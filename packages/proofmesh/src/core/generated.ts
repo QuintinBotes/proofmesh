@@ -5479,6 +5479,13 @@ dependency_missing_by_package?: {
 }
 }
 /**
+ * Files with no adapter, grouped by lower-case extension or by filename when extensionless. Most frequent first, then by name.
+ */
+unsupported_extensions?: {
+extension: string
+files: number
+}[]
+/**
  * Files by disposition, reason and extension, largest group first: what was indexed, excluded or unsupported, without a row per file.
  */
 file_summary: {
