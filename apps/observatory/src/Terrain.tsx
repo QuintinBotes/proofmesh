@@ -107,6 +107,8 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
     }
     sigma.current = s
     s.setCustomBBox({ x: [0, FRAME], y: [ghostAreas(d.areas, GHOSTS).shown.length ? -(GHOST_Y - FRAME + GHOST_SIDE) : 0, FRAME] })
+    // setCustomBBox schedules a draw. Reprocess the anchor coordinates in the new frame before projecting the first labels.
+    s.scheduleRefresh()
     // Symbols show per area as the zoom reaches them, so a large snapshot's overview draws areas and bundles only (FR1404); while
     // searching, the matches show too, at any zoom, at least a few pixels wide. They are one custom layer on sigma's canvas (points.ts).
     const side = Math.max(1, (FRAME * 0.85) / Math.sqrt(Math.max(1, d.n)))

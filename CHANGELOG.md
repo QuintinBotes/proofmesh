@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+Observatory now uses the snapshot bounds for its first visible Terrain labels on a cold load.
+
 TypeScript adapter 0.2.11 indexes named method signatures in object type aliases. Reindex to navigate to these methods and see who calls them and which types they reference.
 
 TypeScript adapter 0.2.10 exposes explicit constructors as navigable symbols. For a class with an explicit constructor, query incoming calls on `Class.constructor` and incoming construction references on `Class`. Observatory Galaxy format 7 keeps symbol positions stable inside unchanged files when their rectangles resize.

@@ -115,10 +115,20 @@ test('FR1223 the map paints at its final positions: no simulation, no layout con
   const fresh = await browser.newContext()
   const cold = await fresh.newPage()
   cold.on('pageerror', (e) => errors.push(e.message))
+  // Playwright can first see the labels after another renderer frame has already moved them.
+  await cold.addInitScript(() => {
+    const capture = () => {
+      const labels = [...document.querySelectorAll('.terrain-label.area')]
+      if (!labels.length) { requestAnimationFrame(capture); return }
+      const first = labels.map(label => label.getBoundingClientRect()).map(r => `${Math.round(r.x)},${Math.round(r.y)}`)
+      Object.assign(window, { firstTerrainLabels: first })
+    }
+    requestAnimationFrame(capture)
+  })
   await cold.goto(second.launchUrl)
   const labels = cold.locator('.terrain-label.area')
   await expect(labels).toHaveCount(4, { timeout: 60000 })
-  const first = await labels.evaluateAll((ls) => ls.map((l) => l.getBoundingClientRect()).map((r) => `${Math.round(r.x)},${Math.round(r.y)}`))
+  const first = await (await cold.waitForFunction(() => (window as Window & { firstTerrainLabels?: string[] }).firstTerrainLabels)).jsonValue()
   await expect(cold.getByRole('toolbar', { name: 'Terrain controls' }).getByRole('button')).toHaveText(['+', '−', '⤢'])
   await expect(cold.getByRole('button', { name: /layout/i })).toHaveCount(0)
   // Long enough for any simulation to have moved a point, and for a settled layout to have been stored.
