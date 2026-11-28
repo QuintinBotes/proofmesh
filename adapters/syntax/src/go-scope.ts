@@ -81,22 +81,28 @@ export function goSelectorType(binding: Node, name: string): Record<string, stri
     if (type?.type === 'generic_type') type = type.childForFieldName('type')
     return type?.type === 'type_identifier' ? { go_receiver_type: type.text } : {}
   }
-  if (binding.hasError || (binding.type !== 'short_var_declaration' && binding.type !== 'var_spec')) return {}
+  return goLiteralInitializer(binding, name)?.detail ?? {}
+}
+
+/** Named type and exact source span for a variable's direct composite-literal initializer. */
+export function goLiteralInitializer(binding: Node, name: string) {
+  if (binding.hasError || (binding.type !== 'short_var_declaration' && binding.type !== 'var_spec')) return
   const ids = binding.type === 'var_spec' ? binding.childrenForFieldName('name') : leftNames(binding)
   const values = children(binding.childForFieldName(binding.type === 'var_spec' ? 'value' : 'right'))
-  if (ids.length !== values.length) return {}
+  if (ids.length !== values.length) return
   let value = unparen(values[ids.findIndex(id => id.text === name)])
   const pointer = value?.type === 'unary_expression' && value.childForFieldName('operator')?.type === '&'
   if (pointer) value = unparen(value?.childForFieldName('operand') ?? undefined)
-  if (value?.type !== 'composite_literal') return {}
+  if (value?.type !== 'composite_literal') return
   const literal = value.childForFieldName('type')
-  if (!literal) return {}
+  if (!literal) return
   // An explicitly typed variable can hold a concrete literal through an interface.
-  if (type && type.text !== (pointer ? '*' : '') + literal.text) return {}
-  type = literal.type === 'generic_type' ? literal.childForFieldName('type') : literal
-  if (!type || (type.type !== 'type_identifier' && type.type !== 'qualified_type')) return {}
+  const annotation = binding.childForFieldName('type')
+  if (annotation && annotation.text !== (pointer ? '*' : '') + literal.text) return
+  const type = literal.type === 'generic_type' ? literal.childForFieldName('type') : literal
+  if (!type || (type.type !== 'type_identifier' && type.type !== 'qualified_type')) return
   const pkg = type.childForFieldName('package')
   const owner = type.childForFieldName('name') ?? type
-  if (goBinding((pkg ?? owner).text, type)) return {}
-  return { go_literal_type: owner.text, ...(pkg ? { go_literal_package: pkg.text } : {}) }
+  if (goBinding((pkg ?? owner).text, type)) return
+  return { node: type, detail: { go_literal_type: owner.text, ...(pkg ? { go_literal_package: pkg.text } : {}) } }
 }

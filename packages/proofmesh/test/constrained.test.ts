@@ -814,3 +814,71 @@ it('FR3020 respects dot imports, cross-package visibility and test-only declarat
     ['Visible', 'go_literal_receiver'], ['hidden', 'unresolved'], ['OnlyTest', 'unresolved'],
   ])
 })
+
+describe('FR3021 Go receiver types from package variable initializers', () => {
+  it('uses the declaration file’s imports before and across files, and updates an unchanged caller after a type edit', async () => {
+    const declarations = [
+      'package app',
+      'import model "example.test/app/alpha"',
+      'func Before() { First.Run() }',
+      'var (First, Second = &model.Actor{}, model.Actor{})',
+      'var hidden = First',
+    ].join('\n')
+    const { repo, dataDir } = await indexedRepo({
+      'go.mod': 'module example.test/app\n\ngo 1.23\n',
+      'vars.go': declarations,
+      'calls.go': [
+        'package app', 'import model "example.test/app/beta"',
+        'func Call(arg interface{ Run() }) {', '  First.Run()', '  Second.Run()',
+        '  { First := arg; First.Run() }', '  { First := model.Actor{}; First.Run() }', '  hidden.Run()', '}',
+      ].join('\n'),
+      'alpha/actor.go': 'package alpha\ntype Actor struct{}\nfunc (Actor) Run() {}',
+      'beta/actor.go': 'package beta\ntype Actor struct{}\nfunc (Actor) Run() {}',
+      'client/use.go': 'package client\nimport a "example.test/app"\nfunc Use() { a.First.Run() }',
+      'other/vars.go': 'package other\nimport base "example.test/app/beta"\nvar First = &base.Actor{}',
+    })
+    const run = () => withSnapshot(dataDir, db => facts(db, f => f.type === 'calls' && f.name === 'Run').map(f =>
+      [f.at, f.rule ?? f.resolution, (f.candidates ?? []).map(candidate => candidate.split('@')[0])]))
+    const expected = (pkg: string) => [
+      ['calls.go:4', 'go_package_variable_receiver', [`${pkg}/actor:Actor.Run`]],
+      ['calls.go:5', 'go_package_variable_receiver', [`${pkg}/actor:Actor.Run`]],
+      ['calls.go:6', 'unresolved', []],
+      ['calls.go:7', 'go_literal_receiver', ['beta/actor:Actor.Run']],
+      ['calls.go:8', 'unresolved', []],
+      ['client/use.go:3', 'go_package_variable_receiver', [`${pkg}/actor:Actor.Run`]],
+      ['vars.go:3', 'go_package_variable_receiver', [`${pkg}/actor:Actor.Run`]],
+    ]
+    const initializersOf = (pkg: string) => tool(dataDir, 'get_relationships', {
+      key: `${pkg}/actor.go#${pkg}/actor:Actor#struct`, direction: 'in', types: ['references'], envelope: 'full',
+    }).data.relationships
+    const first = expect.objectContaining({
+      basis: 'inferred', other: expect.objectContaining({ path: 'vars.go', name: 'First' }),
+      site: expect.objectContaining({ path: 'vars.go', start_line: 4 }),
+      detail: expect.objectContaining({ rule: 'go_package_initializer' }),
+    })
+    expect(initializersOf('alpha')).toContainEqual(first)
+    expect(run()).toEqual(expected('alpha'))
+    fs.writeFileSync(path.join(repo, 'vars.go'), declarations.replace('app/alpha', 'app/beta'))
+    const index = cli(['--data-dir', dataDir, 'index', repo])
+    expect(index.status, index.stderr).toBe(0)
+    expect(run()).toEqual(expected('beta'))
+    expect(initializersOf('beta')).toContainEqual(first)
+    expect(initializersOf('alpha')).not.toContainEqual(first)
+  })
+
+  it('keeps test-only variables inside the declaring package tests and leaves competing build variants unresolved', async () => {
+    const { dataDir } = await indexedRepo({
+      'go.mod': 'module example.test/app\n\ngo 1.23\n',
+      'types.go': 'package app\ntype A struct{}\ntype B struct{}\nfunc (A) Run() {}\nfunc (B) Run() {}\nfunc Prod() { OnlyTest.Run(); Variant.Run() }',
+      'vars_linux.go': 'package app\nvar Variant = A{}',
+      'vars_windows.go': 'package app\nvar Variant = B{}',
+      'vars_test.go': 'package app\nvar OnlyTest = &A{}\nfunc helper() { OnlyTest.Run() }',
+      'other/other_test.go': 'package other\nimport a "example.test/app"\nfunc helper() { a.OnlyTest.Run() }',
+    })
+    const matches = withSnapshot(dataDir, db => facts(db, f => f.type === 'calls' && f.name === 'Run').map(f => [f.at, f.rule ?? f.resolution]))
+    expect(matches).toEqual([
+      ['other/other_test.go:3', 'unresolved'], ['types.go:6', 'unresolved'], ['types.go:6', 'unresolved'],
+      ['vars_test.go:3', 'go_package_variable_receiver'],
+    ])
+  })
+})
