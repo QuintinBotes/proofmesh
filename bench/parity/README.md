@@ -367,3 +367,9 @@ A full-envelope MCP `get_relationships` query with direction `in` returned the f
 | TypeORMError, references | 386 / 386 | 449 / 449 |
 
 The compiler gives TypeORMError 450 class users and Document 204. The snapshot gives 449 and 204. The compiler includes the constructor's `new.target` use in TypeORMError itself. ProofMesh does not record a named-class use there. The site-level audit also found a nested function credited to its outer method, and a callable-type member credited to its enclosing declaration. Equal totals alone do not prove identical owners. The small regression checks exact byte ranges for calls and class ownership of parameter-property annotations.
+
+#### Local TypeScript functions and lexical constructor references (#340, #346)
+
+On the same pinned TypeORM fixture, adapter 0.2.12 adds five local functions and preserves all 7,798 stable keys from 0.2.11. At `src/persistence/SubjectTopoligicalSorter.ts:190`, MCP `get_symbols_at` now returns `SubjectTopoligicalSorter.toposort.visit`. Its outgoing calls include the two constructions of TypeORMError on lines 190 and 196 and the recursive call on line 213. The constructor still has 428 incoming construction sites from 386 distinct callers.
+
+The compiler and MCP `get_relationships` agree on the lexical reference from `TypeORMError.constructor` to the class. MCP `read_evidence` returns `new.target` on lines 12 and 14 of `src/error/TypeORMError.ts`, at UTF-8 byte intervals [356, 366) and [434, 444). The parity score counts that constructor once. The set of distinct users now matches the compiler for TypeORMError (450), Document (204), ColumnMetadata (148) and ObjectLiteral (323).

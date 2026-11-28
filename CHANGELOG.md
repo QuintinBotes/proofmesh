@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+TypeScript adapter 0.2.12 indexes named local functions, including their recursive call sites, and records lexical class references through `new.target`. Reindex to make the new symbols and references available.
+
 Observatory now uses the snapshot bounds for its first visible Terrain labels on a cold load.
 
 TypeScript adapter 0.2.11 indexes named method signatures in object type aliases. Reindex to navigate to these methods and see who calls them and which types they reference.

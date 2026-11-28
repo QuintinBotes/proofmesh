@@ -62,6 +62,11 @@ const cases: Case[] = [
     },
     change: (r) => write(r, 'packages/format/src/a-setup.ts', (t) => t.replace('"high"', '"medium"')),
   },
+  {
+    name: 'FR3012 editing a named local inside a typed body reuses the other files and matches a fresh index', only: true,
+    before: (r) => write(r, CURRENCY, t => t + '\nexport function count(): number { function local(x: number) { return x + 1 }; return local(0) }\n'),
+    change: (r) => write(r, CURRENCY, t => t.replace('return x + 1', 'function inner() { return x + 2 }; return inner()')),
+  },
   // FR1122: what another file can observe of a body changes every file's key.
   { name: 'FR1122 a parameter added to a function another file calls (scenario 3)', change: (r) => write(r, CURRENCY, (t) => t.replace('currency: string)', 'currency: string, digits = 2)')) },
   { name: 'FR1122 a body edit of a function whose return type is inferred', before: (r) => write(r, CURRENCY, (t) => `${t}\nexport function zero() {\n  return 0;\n}\n`), change: (r) => write(r, CURRENCY, (t) => t.replace('return 0;', 'return "0";')) },

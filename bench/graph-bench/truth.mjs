@@ -103,7 +103,9 @@ function register(d) {
   if (kind === 'variable' && !(d.parent?.parent?.parent && ts.isSourceFile(d.parent.parent.parent))) return null
   if (ts.isVariableDeclaration(d) && !(d.parent?.parent?.parent && ts.isSourceFile(d.parent.parent.parent))) return null
   const cls = ts.isVariableDeclaration(d) || ts.isFunctionDeclaration(d) || ts.isClassDeclaration(d) || ts.isInterfaceDeclaration(d) || ts.isTypeAliasDeclaration(d) || ts.isEnumDeclaration(d) ? null : className(d)
-  const qname = cls ? `${cls}.${name}` : name
+  const parent = ts.isFunctionDeclaration(d) ? symbols.get(enclosing(d)) : undefined
+  const scope = parent && ['constructor', 'function', 'method'].includes(parent.kind) ? parent.qname : cls
+  const qname = scope ? `${scope}.${name}` : name
   const file = rel(sf.fileName)
   const line = lineOf(sf, (d.name ?? d).getStart(sf))
   const id = `${file}#${qname}@${line}`
@@ -188,7 +190,8 @@ for (const sf of files) {
       while (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e) || ts.isAsExpression(e)) e = e.expression
       const at = ts.isPropertyAccessExpression(e) ? e.name : ts.isElementAccessExpression(e) ? e.argumentExpression : e
       const sym = resolveSym(at)
-      let callee = targetOf(sym)
+      // The checker names the lexical class of new.target. A call through it has a runtime-dependent callee.
+      let callee = ts.isMetaProperty(e) && e.keywordToken === ts.SyntaxKind.NewKeyword ? null : targetOf(sym)
       const caller = enclosing(node)
       const cls = sym?.valueDeclaration
       if (callee && cls && ts.isClassDeclaration(cls) && (ts.isNewExpression(node) || e.kind === ts.SyntaxKind.SuperKeyword)) {
@@ -209,7 +212,14 @@ for (const sf of files) {
         const to = targetOf(sym)
         if (to) {
           const from = enclosing(node)
-          if (from && from !== to) refs.push({ from, to, file, line: lineOf(sf, node.getStart(sf)) })
+          if (from && from !== to) {
+            const site = { from, to, file, line: lineOf(sf, node.getStart(sf)) }
+            if (ts.isMetaProperty(p) && p.keywordToken === ts.SyntaxKind.NewKeyword) {
+              site.start_byte = Buffer.byteLength(sf.text.slice(0, p.getStart(sf)))
+              site.end_byte = Buffer.byteLength(sf.text.slice(0, p.getEnd()))
+            }
+            refs.push(site)
+          }
         }
       }
     }

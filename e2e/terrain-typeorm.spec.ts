@@ -40,7 +40,7 @@ const table = async () => {
 test('#46 S1 FR1402 FR1407 at fit: areas with their names and counts, no symbol drawn, at most 12 bundles plus every inferred one, and the total in the status line', async () => {
   const { areas, bundles } = await table()
   const labels = await page.locator('.terrain-label').allTextContents()
-  expect(labels).toContain('driver 4,058')
+  expect(labels).toContain('driver 4,059')
   expect(labels).toContain('query-builder 541')
   // Every area is listed in the table; the ones drawn large enough are named in the Terrain, the rest in their tooltip and the table.
   const named = new Set(await page.locator('.terrain-label.area').evaluateAll((ls) => ls.map((l) => l.getAttribute('title'))))
@@ -56,7 +56,7 @@ test('#46 S1 FR1402 FR1407 at fit: areas with their names and counts, no symbol 
 
 test('#46 S2 FR1402 the pointer resting on an area draws every bundle into or out of it, each direction named in words', async () => {
   const { bundles } = await table()
-  const driver = page.locator('.terrain-label.area', { hasText: 'driver 4,058' })
+  const driver = page.locator('.terrain-label.area', { hasText: 'driver 4,059' })
   const box = (await driver.boundingBox())!
   await page.mouse.move(box.x + 40, box.y + 120)
   await expect(page.getByRole('region', { name: 'Bundles' })).toContainText('with every bundle of src/driver')
