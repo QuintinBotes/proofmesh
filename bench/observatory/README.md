@@ -128,6 +128,18 @@ On 2026-11-28, commit `4da4d6b` measured three cold profiles per fixture on an A
 
 Earlier totals varied by 584 bytes depending on whether Chromium exposed the worker body. The complete totals agree across fixtures. TypeORM and the 50,000-symbol fixture exceeded the 10% cold-run agreement criterion for first draw, layout settling and time to interactive. Their largest spreads were 20.6% and 10.3%, respectively. The 250,000-symbol fixture met the agreement criterion. [Full reports for all three fixtures](https://github.com/QuintinBotes/proofmesh/issues/41#issuecomment-7245634737)
 
+### Nearest-rank percentiles and complete budgets
+
+On 2026-11-28, commit `fb0f0a3f` ran on an 18-core Apple M5 Max with 64 GB of memory, Chromium 158.0.8127.18 (Playwright build 1254) and ANGLE Metal. Each fixture used three cold profiles after a separate initial run.
+
+| Fixture | Pan/zoom p95 | Palette p95 | First draw, median | Largest cold timing spread above 100 ms | Over or incomplete budgets |
+| --- | ---: | ---: | ---: | ---: | --- |
+| TypeORM | 16.7 ms | 18.2 ms | 292 ms | 7.9% | None |
+| Synthetic 50,000 | 16.7 ms | 18.1 ms | 351 ms | 10.3% | None |
+| Synthetic 250,000 | 16.7 ms | 17.8 ms | 590 ms | 4.2% | None |
+
+Cold timings exceeded the 10% agreement target on Synthetic 50,000. Synthetic runs marked the three two-snapshot budgets inapplicable. [Full reports for all three fixtures](https://github.com/QuintinBotes/proofmesh/issues/41#issuecomment-7247720664)
+
 ## Budgets
 
 A budget is the bar today's build must meet; `--check` compares it with the median. A target is the bar an Observatory
