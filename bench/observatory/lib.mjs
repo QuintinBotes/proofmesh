@@ -63,7 +63,20 @@ const LABELS = {
   palette_typing_longest_task_ms: 'Command palette, longest task while typing', time_step_ms: 'Time, a step between two loaded snapshots',
 }
 export const labelOf = (key) => { const [phase, k] = key.split('.'); return `${LABELS[k] ?? k}${phase === 'warm' ? ', warm' : phase === 'cold' && /^(fcp|first_draw|settled|tti|tbt|longest_task)_/.test(k) ? ', cold' : ''}` }
-const kb = (n) => `${Math.round(n / 1024).toLocaleString('en')} KB`
+const kb = (n) => n == null ? 'incomplete' : `${Math.round(n / 1024).toLocaleString('en')} KB`
+
+/** A missing measurement makes that column incomplete for its asset type. Zero is a measured value. */
+export function byteTotals(rows) {
+  const totals = {}
+  for (const row of rows) {
+    const total = totals[row.type] ??= { count: 0, raw: 0, gzip: 0, transferred: 0 }
+    total.count++
+    for (const field of ['raw', 'gzip', 'transferred']) {
+      total[field] = row[field] == null || total[field] === null ? null : total[field] + row[field]
+    }
+  }
+  return totals
+}
 
 /** The run as a Markdown page: what ran where, then one row per measure, then bytes, calls and stability. */
 export function markdown(r, rows) {
@@ -90,6 +103,7 @@ export function markdown(r, rows) {
     lines.push('', '| Bytes, cold load | Raw | Gzip | Transferred |', '|---|---|---|---|')
     for (const [t, v] of Object.entries(r.bytes_total)) lines.push(`| ${t} (${v.count}) | ${kb(v.raw)} | ${kb(v.gzip)} | ${kb(v.transferred)} |`)
   }
+  if (r.incomplete_bytes?.length) lines.push('', `Incomplete cold-load byte measurements: ${r.incomplete_bytes.join(', ')}.`)
   if (r.calls?.length) {
     lines.push('', '| API call | Calls | Median | Max |', '|---|---|---|---|')
     for (const c of r.calls) lines.push(`| \`${c.call}\` | ${c.count} | ${c.ms.median} ms | ${c.ms.max} ms |`)

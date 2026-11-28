@@ -49,7 +49,10 @@ missing pinned build stops the run with the install command above.
 - **Memory:** the JS heap (CDP `Performance.getMetrics`) and the resident memory of the browser and every process under it
   (`ps`), once the layout has settled.
 - **Bytes:** raw, gzip (level 6, computed here) and transferred (headers and body as sent) for each script, style sheet and
-  API response of the cold load. **Calls:** the duration of every API request, from resource timing.
+  API response of the cold load. If Chromium withholds a worker body, the benchmark reads the immutable asset outside the
+  measured page after the cold load and compresses its decoded bytes. Transferred bytes come from the original response.
+  An unavailable measurement is listed in `incomplete_bytes`, its column total is null, and `--check` exits 1.
+  **Calls:** the duration of every API request, from resource timing.
 - **Frames:** every `requestAnimationFrame` interval for 3 s at rest, then for 5 s while the mouse pans and zooms.
 - **Interactions:** search, from typing to the status line naming the matches, five times; the Terrain switch (#46
   replaced the Map), from the Terrain tab's click in Diff to the Terrain drawn and two frames painted, first and again; the
@@ -110,6 +113,18 @@ On 2026-11-28, Chromium 158.0.8127.18 (Playwright build 1254, ANGLE Metal) ran o
 | Synthetic (250,000) | 403 | 543, 541, 558 | 663 | 275 |
 
 All three fixtures passed the configured budgets. At 50,000 symbols, first draw and layout settling each had a 27.6% spread and time to interactive had a 27.8% spread. The other two fixtures met the 10% agreement criterion for cold timings above 100 ms. [Full reports for all three fixtures](https://github.com/QuintinBotes/proofmesh/issues/41#issuecomment-7245486001)
+
+### Worker bytes in the initial JavaScript total
+
+On 2026-11-28, commit `4da4d6b` measured three cold profiles per fixture on an Apple M5 Max (18 cores, 64 GB) with Chromium 158.0.8127.18, Playwright build 1254 and ANGLE Metal. Each fixture passed its configured budgets. Independent level-6 compression of the four built scripts reproduced the reported script total. The worker was 1,293 bytes decoded, and the original browser response used Brotli. The measured page still made two versioned Galaxy requests across the load and evidence scenarios.
+
+| Fixture | Previous script gzip total (bytes) | Complete script gzip total (bytes) | Worker gzip (bytes) | Worker transferred (bytes) |
+| --- | ---: | ---: | ---: | ---: |
+| TypeORM (7,033 symbols) | 226153 | 226737 | 584 | 553 |
+| Synthetic (50,000) | 226737 | 226737 | 584 | 553 |
+| Synthetic (250,000) | 226153 | 226737 | 584 | 553 |
+
+Earlier totals varied by 584 bytes depending on whether Chromium exposed the worker body. The complete totals agree across fixtures. TypeORM and the 50,000-symbol fixture exceeded the 10% cold-run agreement criterion for first draw, layout settling and time to interactive. Their largest spreads were 20.6% and 10.3%, respectively. The 250,000-symbol fixture met the agreement criterion. [Full reports for all three fixtures](https://github.com/QuintinBotes/proofmesh/issues/41#issuecomment-7245634737)
 
 ## Budgets
 
