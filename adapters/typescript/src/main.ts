@@ -349,7 +349,7 @@ function indexDeclarations(sf: TS.SourceFile): void {
    * properties included, is a `property` symbol.
    */
   const members = (list: readonly (TS.ClassElement | TS.TypeElement | TS.ObjectLiteralElementLike)[], owner: string) => {
-    const byName = new Map<string, Array<{ node: TS.Node; name: string; signature: () => string | null }>>()
+    const byName = new Map<string | TS.Symbol, Array<{ node: TS.Node; name: string; signature: () => string | null }>>()
     for (const m of list) {
       const name = m.name?.getText(sf)
       const typed = ts.isPropertySignature(m) || (ts.isPropertyDeclaration(m) && !m.initializer)
@@ -357,7 +357,9 @@ function indexDeclarations(sf: TS.SourceFile): void {
       const signature = ts.isMethodDeclaration(m) || ts.isMethodSignature(m) || ts.isAccessor(m) ? () => signatureOf(name!, m)
         : (ts.isPropertyDeclaration(m) || ts.isPropertyAssignment(m)) && isFunctionLike(m.initializer) ? () => signatureOf(name!, m.initializer as TS.ArrowFunction)
           : callable ? () => `${name}${checker.signatureToString(callable)}` : undefined
-      const key = `${hasModifier(m, ts.SyntaxKind.StaticKeyword) ? 'static ' : ''}${name}`
+      // A type literal may spell overloads differently, e.g. receive() and ["receive"]().
+      const aliasMember = ts.isMethodSignature(m) && ts.isTypeLiteralNode(m.parent) ? checker.getSymbolAtLocation(m.name) : undefined
+      const key = aliasMember ?? `${hasModifier(m, ts.SyntaxKind.StaticKeyword) ? 'static ' : ''}${name}`
       if (name && signature) byName.set(key, [...(byName.get(key) ?? []), { node: m, name, signature }])
       // A class or interface property holding no function is a property symbol, so its reads and writes have a target.
       else if (name && (ts.isPropertyDeclaration(m) || ts.isPropertySignature(m))) add(m, 'property', name, `${owner}.${name}`, null)

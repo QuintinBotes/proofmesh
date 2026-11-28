@@ -65,7 +65,7 @@ export interface Dep {}
 export namespace API {
   export type Events = ({
     receive(value: Dep): Dep;
-    receive(value: string): Dep;
+    ["receive"](value: string): Dep;
     ordinary: Dep;
     callback: (arg: Dep) => Dep;
     nested: { receive(value: Dep): Dep };
