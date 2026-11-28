@@ -383,3 +383,43 @@ describe('FR850 FR851 FR852 the syntax tier records a PHP call by a plain or qua
     expect(doc).toContain('a static call (`Mailer::make()`, `parent::boot()`) has its scope as written, and a `new` has `form` `new` (FR851)')
   })
 })
+
+it('FR3016 Lua require and calls only infer candidates supplied by visible module exports', async () => {
+  const { dataDir } = await indexedRepo({
+    'app.lua': [
+      'local one = require "pkg.one"',
+      'one.go()',
+      'local both = require("pkg.both")',
+      'both.go()',
+      'local hidden = require("pkg.one")',
+      'local function another(hidden) hidden.go() end',
+      'local after = require("pkg.one")',
+      'after = different',
+      'after.go()',
+      'require("pkg.one").private()',
+      'require(dynamic).go()',
+      'require("pkg.early").go()',
+      'require("pkg.duplicate").go()',
+      'require("pkg.unknown").go()',
+    ].join('\n'),
+    'pkg/one.lua': 'local M = {}\nlocal function private() end\nfunction M.go() private() end\nreturn M',
+    'pkg/both.lua': 'local function go() end\nreturn { go = go }',
+    'pkg/both/init.lua': 'local function go() end\nreturn { go = go }',
+    'pkg/early.lua': 'local function go() end\nif other then return other end\nreturn { go = go }',
+    'pkg/duplicate.lua': 'local function go() end\nreturn { go = go, go = other }',
+    'pkg/unknown.lua': 'local M = {}\nM[other] = 7\nfunction M.go() end\nreturn M',
+    'shadow.lua': 'local function f(require) return require("pkg.one").go() end',
+  })
+  const facts = withSnapshot(dataDir, db => db.prepare(`select f.path, e.start_line line, a.type, a.resolution,
+    json_extract(a.detail, '$.callee') callee from assertion a join assertion_evidence ae on ae.assertion_id = a.id
+    join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id where a.origin = 'syntax'`).all() as
+    Array<{ path: string; line: number; type: string; resolution: string; callee: string | null }>)
+  const status = (line: number, type: string, callee: string | null) => facts.find(r => r.path === 'app.lua' && r.line === line && r.type === type && r.callee === callee)?.resolution
+  expect(status(1, 'imports', null)).toBe('candidate')
+  expect(status(2, 'calls', 'go')).toBe('candidate')
+  expect(status(3, 'imports', null)).toBe('ambiguous')
+  expect(status(4, 'calls', 'go')).toBe('ambiguous')
+  for (const line of [6, 9, 11, 12, 13, 14]) expect(status(line, 'calls', 'go'), `line ${line}`).toBe('unresolved')
+  expect(status(10, 'calls', 'private')).toBe('unresolved')
+  expect(facts.filter(r => r.path === 'shadow.lua' && r.type === 'imports')).toEqual([])
+})

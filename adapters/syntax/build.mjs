@@ -10,6 +10,7 @@ const require = createRequire(path.join(here, 'package.json'))
 // language: grammar package, its wasm file, and the tags query (the package's own, or ours where it ships none or a poor one)
 const GRAMMARS = {
   python: ['tree-sitter-python', 'tree-sitter-python.wasm'],
+  lua: ['@tree-sitter-grammars/tree-sitter-lua', 'tree-sitter-lua.wasm', 'queries/lua.scm'],
   java: ['tree-sitter-java', 'tree-sitter-java.wasm'],
   go: ['tree-sitter-go', 'tree-sitter-go.wasm'],
   rust: ['tree-sitter-rust', 'tree-sitter-rust.wasm'],

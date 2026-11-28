@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+The experimental Lua syntax tier indexes declarations, call sites, and literal `require` imports. Reindex Lua repositories to see their files and inferred relationships.
+
 `workspace_status` now ranks extensions with no installed adapter by file count in `unsupported_extensions`.
 
 Snapshot export 0.2 lets fresh clones reuse unchanged per-file analysis after import. Use `--include-source` to carry the original source for evidence reads. Existing 0.1 archives remain readable.

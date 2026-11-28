@@ -9,7 +9,7 @@ import { indexedDataDir, ROOT, tmpDir } from './helpers.js'
 
 // Issue 20: one program in every language, the same eight calls, and the rows each tier gives or states it cannot.
 const ROSETTA = path.join(ROOT, 'fixtures', 'rosetta')
-const LANGUAGES = ['cpp', 'csharp', 'go', 'java', 'kotlin', 'php', 'python', 'ruby', 'rust', 'svelte', 'typescript', 'vue']
+const LANGUAGES = ['cpp', 'csharp', 'go', 'java', 'kotlin', 'lua', 'php', 'python', 'ruby', 'rust', 'svelte', 'typescript', 'vue']
 // Vue and Svelte components are read by the TypeScript adapter (FR2286).
 const PRECISE = ['csharp', 'python', 'svelte', 'typescript', 'vue']
 const SYNTAX = LANGUAGES.filter((l) => !PRECISE.includes(l))
@@ -108,13 +108,14 @@ describe('FR211 FR212 one program per language, project-authored, with the expec
 })
 
 describe('FR213 each language answers the eight calls with the rows its expected file holds for the tier that analysed it', () => {
+  // FR3016 includes the experimental Lua tier in each of the eight normal tool calls.
   it.each(LANGUAGES)('FR213 scenario 1: %s', (lang) => {
     const { tier, expected, section, answers } = of(lang)
     expect(section, `${lang} was analysed at tier ${tier}; expected.json has sections for ${Object.keys(expected.tiers).join(', ')}`).toBeDefined()
     expect(CALLS.flatMap((c) => differences(section!, c, answers[c]!))).toEqual([])
   })
 
-  it('FR213 the tier is the one the census names: precise for TypeScript, Vue, Svelte, Python and C#, syntax for the other seven', () => {
+  it('FR213 the tier is the one the census names: precise for TypeScript, Vue, Svelte, Python and C#, syntax for the other languages', () => {
     for (const lang of LANGUAGES) expect(of(lang).tier, lang).toBe(PRECISE.includes(lang) ? 'precise' : 'syntax')
   })
 
@@ -318,9 +319,9 @@ describe('FR218 a language listed as supported for a tier has its Rosetta sectio
   })
 
   it('FR218 scenario 5: a language with no expected file at all fails the check', () => {
-    const r = run(copyDocs('| `lua` | syntax | 0/4 | 0/2 | 0/1 | 0/2 | 0/1 | 0/4 | 0/1 | 0/3 |'))
+    const r = run(copyDocs('| `pascal` | syntax | 0/4 | 0/2 | 0/1 | 0/2 | 0/1 | 0/4 | 0/1 | 0/3 |'))
     expect(r.status).toBe(1)
-    expect(r.stderr).toContain('lua is listed as supported for tier syntax but fixtures/rosetta/lua/expected.json does not exist')
+    expect(r.stderr).toContain('pascal is listed as supported for tier syntax but fixtures/rosetta/pascal/expected.json does not exist')
   })
 
   it('FR218 a section the documentation does not list, and a table that is not the one the files give, fail the check', () => {

@@ -13,7 +13,9 @@ import { readSfc, virtualText } from './sfc.js'
 import { callFacts } from './scope.js'
 import { gtestName, isRubySpec, rubyBlocks, scanRepository, testRoles, unitDependencies, withoutCycles } from './tests.js'
 
-const VERSION = '0.4.0'
+import { luaBindings } from './lua.js'
+
+const VERSION = '0.4.1'
 const SYNTAX_LANGUAGES = Object.keys(manifest).filter((l) => l !== 'hcl')
 // Tags kinds this tier keeps; variables, fields and properties are mostly locals and parameters, so they are left out. Proofmesh's
 // own queries name a property declared in a type's body `member`, and a database table or view `table`.
@@ -94,6 +96,10 @@ function sfcSource(lang: string, text: string): { lang: string; source: string }
 // Roslyn names a generic type with its parameters, `Box<T, U>`, and a member after it.
 const GENERIC_TYPES = new Set(['class_declaration', 'struct_declaration', 'interface_declaration', 'record_declaration'])
 const typeName = (lang: string, def: Node, name: Node) => {
+  if (lang === 'lua') {
+    const target = def.childForFieldName('name') ?? def.namedChildren.find(n => n.type === 'variable_list')?.childForFieldName('name')
+    if (target?.type === 'dot_index_expression' || target?.type === 'method_index_expression') return target.text.replace(/\s+/g, '').replace(':', '.')
+  }
   const list = lang === 'csharp' && GENERIC_TYPES.has(def.type) ? def.namedChildren.find((c) => c.type === 'type_parameter_list') : undefined
   return list ? `${name.text}<${list.namedChildren.map((p) => p.childForFieldName('name')?.text ?? '').join(', ')}>` : name.text
 }
@@ -162,6 +168,7 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
     symbols.push(...r.symbols)
     return { symbols, relationships: r.relationships, result: { path: file, status: 'ok', capabilities: { text: 'complete', syntax, symbols: 'partial', imports: 'unsupported', references: r.unresolved ? 'partial' : 'complete', resolved_calls: 'unsupported', framework: 'complete' } } }
   }
+  const lua = lang === 'lua' && !tree.rootNode.hasError ? luaBindings(tree.rootNode) : undefined
   const query = await tags(grammar)
   const defs: Array<{ id: string; node: Node; qualified: string }> = []
   // An extension's members are named after the type it extends, which it does not declare.
@@ -181,6 +188,7 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
     // An import statement, and a supertype a type names, need no @name: the module and the supertype are their own captures.
     const statement = role('import')
     if (statement) {
+      if (lang === 'lua' && !lua?.requiredModule(statement)) continue
       const spec = role('import.module'), alias = role('import.alias'), names = role('import.names')
       // A wildcard import's module runs to its `*`, as written.
       const include = statement.type === 'preproc_include'
@@ -285,6 +293,22 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
   const extent = (d: (typeof defs)[number]) => { let p = d.node.parent; while (p && /^(pointer|reference|parenthesized)_declarator$/.test(p.type)) p = p.parent; return (lang === 'c' || lang === 'cpp') && d.node.type === 'function_declarator' && p?.type === 'function_definition' ? p : d.node }
   const enclosing = (n: Node) => defs.filter((d) => within(n, extent(d)) || d.node === n).sort((a, b) => b.node.startIndex - a.node.startIndex)[0]?.id ?? moduleId
   const relationships: Array<Record<string, unknown>> = calls.map((c) => ({ type: 'calls', origin: 'syntax', source: { symbol: enclosing(c.node) }, site: { path: file, range: c.site }, resolution: 'unresolved', reason: 'outside_capability', detail: { callee: c.name, ...c.facts, ...(callees ? { callee_start: String(c.at.start_byte), callee_end: String(c.at.end_byte) } : {}) } }))
+  if (lua) {
+    for (const [i, call] of calls.entries()) {
+      const match = lua.callee(call.node)
+      if (match.local !== undefined) {
+        const rel = relationships[i]!
+        delete rel.reason
+        Object.assign(rel, { resolution: 'candidate', candidates: [`${localPrefix}#${match.local}`], detail: { ...rel.detail as object, rule: 'lua_local_function' } })
+      } else if (match.module) {
+        const rel = relationships[i]!
+        rel.detail = { ...rel.detail as object, lua_module: match.module }
+      }
+    }
+    const table = lua.exportedTable
+    if (table) relationships.push({ type: 'references', origin: 'syntax', source: { symbol: moduleId }, site: { path: file, range: range(table.name) }, resolution: 'candidate', candidates: [`${localPrefix}#${table.local}`], detail: { lua_export_table: table.name.text } })
+    for (const e of lua.exports) relationships.push({ type: 'references', origin: 'syntax', source: { symbol: moduleId }, site: { path: file, range: range(e.value) }, resolution: 'candidate', candidates: [`${localPrefix}#${e.local}`], detail: { lua_export: e.field } })
+  }
   // A preprocessor include's node runs through its line break, which is no part of the statement.
   const statementRange = (n: Node): Range => { const r = range(n), extra = n.type === 'preproc_include' ? n.text.slice(n.text.trimEnd().length) : ''; return { ...r, end_byte: r.end_byte - Buffer.byteLength(extra), end_line: r.end_line - (extra.match(/\n/g)?.length ?? 0) } }
   for (const i of imports) relationships.push({ type: 'imports', origin: 'syntax', source: { file }, site: { path: file, range: statementRange(i.node) }, resolution: 'unresolved', reason: 'outside_capability', ...(i.detail ? { detail: i.detail } : {}) })
@@ -318,7 +342,7 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
   }
   // Imports and references are partial wherever the language names any: this tier resolves neither.
   const named = (capture: string, found: number) => (!query.captureNames.includes(capture) ? 'unsupported' : found ? 'partial' : 'complete')
-  return { symbols, relationships, result: { path: file, status: 'ok', capabilities: { text: 'complete', syntax, symbols: 'partial', imports: query.captureNames.includes('import') ? 'partial' : 'unsupported', references: named('reference.table', references.length), resolved_calls: 'unsupported' } } }
+  return { symbols, relationships, result: { path: file, status: 'ok', capabilities: { text: 'complete', syntax, symbols: 'partial', imports: query.captureNames.includes('import') ? 'partial' : 'unsupported', references: lua ? 'partial' : named('reference.table', references.length), resolved_calls: 'unsupported' } } }
 }
 
 readline.createInterface({ input: process.stdin }).on('line', async (line) => {
