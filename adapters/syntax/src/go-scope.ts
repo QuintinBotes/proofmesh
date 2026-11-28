@@ -72,6 +72,32 @@ function unparen(n: Node | undefined): Node | undefined {
   return n
 }
 
+/** The named type in a signature, resolved at its declaration rather than at a later call. */
+function signatureType(node: Node | null, declaration: Node) {
+  if (node?.type === 'pointer_type') node = children(node)[0] ?? null
+  if (node?.type === 'generic_type') node = node.childForFieldName('type')
+  if (!node || (node.type !== 'type_identifier' && node.type !== 'qualified_type')) return
+  const pkg = node.childForFieldName('package')
+  const name = (node.childForFieldName('name') ?? node).text
+  const qualifier = pkg?.text ?? name
+  const generics = declaration.childForFieldName('type_parameters')
+  if (children(generics).some(p => hasName(p, qualifier)) || goBinding(qualifier, node)) return
+  if (declaration.childForFieldName('receiver')?.descendantsOfType('type_arguments').some(args =>
+    args.descendantsOfType('type_identifier').some(t => t.text === qualifier))) return
+  return { node, detail: { go_signature_type: name, ...(pkg ? { go_signature_package: pkg.text } : {}) } }
+}
+
+export function goMethodResult(method: Node) {
+  let type = method.childForFieldName('result')
+  if (!type || type.hasError) return
+  if (type.type === 'parameter_list') {
+    const results = children(type)
+    if (results.length !== 1 || results[0]!.childrenForFieldName('name').length > 1) return
+    type = results[0]!.childForFieldName('type')
+  }
+  return signatureType(type, method)
+}
+
 export function goSelectorType(binding: Node, name: string): Record<string, string> {
   let type = binding.childForFieldName('type')
   const receiver = binding.parent?.parent
@@ -81,6 +107,8 @@ export function goSelectorType(binding: Node, name: string): Record<string, stri
     if (type?.type === 'generic_type') type = type.childForFieldName('type')
     return type?.type === 'type_identifier' ? { go_receiver_type: type.text } : {}
   }
+  if (binding.type === 'parameter_declaration' && receiver && !binding.hasError)
+    return signatureType(type, receiver)?.detail ?? {}
   return goLiteralInitializer(binding, name)?.detail ?? {}
 }
 

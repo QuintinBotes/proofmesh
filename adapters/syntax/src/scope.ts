@@ -40,7 +40,7 @@ function chain(n: Node | null): string | null {
 }
 
 /** The facts of one call: `callee` is the name node, `call` the call expression (a Go call_expression, a Java method_invocation or object_creation_expression). */
-export function callFacts(lang: string, call: Node, callee: Node): CallFacts {
+export function callFacts(lang: string, call: Node, callee: Node, byteOffsets: Uint32Array): CallFacts {
   // A Rust path call names its qualifier as written before the last `::` (FR501).
   if (lang === 'rust') {
     let fn = call.childForFieldName('function')
@@ -69,6 +69,8 @@ export function callFacts(lang: string, call: Node, callee: Node): CallFacts {
     let fn = call.childForFieldName('function')
     while (fn?.type === 'parenthesized_expression' && fn.namedChildCount === 1) fn = fn.namedChildren[0]!
     operand = fn?.type === 'selector_expression' ? fn.childForFieldName('operand') : null
+    while (operand?.type === 'parenthesized_expression') operand = operand.namedChildren.find(n => n.type !== 'comment') ?? null
+    if (operand?.type === 'call_expression') return { receiver: 'expression', go_receiver_call_end: String(byteOffsets[operand.endIndex]) }
     if (fn?.type !== 'selector_expression') return goBinding(callee.text, call) ? { shadowed: 'local' } : {}
   } else {
     operand = call.childForFieldName('object')
