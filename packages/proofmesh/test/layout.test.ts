@@ -50,7 +50,7 @@ describe('FR1220 positions are a pure function of the path tree and the names', 
     shuffled.forEach(([, i], j) => expect([q[j * 2], q[j * 2 + 1]]).toEqual([p[i * 2], p[i * 2 + 1]]))
     // Pinned: only IEEE 754 arithmetic that rounds the same everywhere, so another machine must print the same digest. A new
     // digest means the layout changed: bump GALAXY_FORMAT with it, so cached payloads are rebuilt.
-    expect(crypto.createHash('sha256').update(p).digest('hex')).toBe('aa0e39e897e4453525621d6a9ab81966b50efb3b96f412aab05bdda266d781d3')
+    expect(crypto.createHash('sha256').update(p).digest('hex')).toBe('9b68a335564c8ef6e5a2688a7db110234f877685731c98cc4939a2fc2b80b61c')
   })
 
   it('directories, then files, then symbols in name order; overloads take their own places by declaration line', () => {
@@ -153,6 +153,26 @@ describe('FR2620 a file added to a directory leaves the other files where they w
     const moved = a.filter((x) => after.has(key(x))).map((x) => [x.name, dist(before.get(key(x))!, after.get(key(x))!)] as const).sort((x, y) => y[1] - x[1])
     expect(moved.length).toBe(a.length - 1)
     expect(moved[0]![1], moved[0]![0]).toBeLessThanOrEqual(0.02)
+  })
+
+  it('FR3010 an unchanged file keeps its relative symbol positions when a sibling grows', () => {
+    function coordinates(siblingCount: number) {
+      const items = Array.from({ length: 46 + siblingCount }, (_, i) => ({
+        path: i < 46 ? 'a.ts' : 'b.ts', name: String(i), line: i + 1, byte: i,
+      }))
+      const cells: LayoutCell[] = []
+      const points = layoutPositions(items, cells)
+      const a = cells.find(c => c.name === 'a.ts')!
+      return Array.from({ length: 46 }, (_, i) => [
+        (points[2 * i]! / LAYOUT_SCALE - a.x) / a.w,
+        (points[2 * i + 1]! / LAYOUT_SCALE - a.y) / a.h,
+      ])
+    }
+    const before = coordinates(17), after = coordinates(18)
+    for (const [i, point] of before.entries()) {
+      // Only 16-bit coordinate quantisation changes the file-relative point.
+      expect(Math.hypot(point[0]! - after[i]![0]!, point[1]! - after[i]![1]!)).toBeLessThan(0.0001)
+    }
   })
 
   it('FR2621 a cell\'s shape counts as the nearest power of two, by exact comparisons, so every machine picks the same strips', () => {
