@@ -12,7 +12,7 @@ async function responseBytes(page, res, type) {
   if (body) return { ...row, raw: body.length, gzip: zlib.gzipSync(body).length }
   // Chromium can evict large bodies. Resource Timing still has the decoded size of the original response.
   const raw = await page.evaluate((url) => performance.getEntriesByName(url).at(-1)?.decodedBodySize ?? null, res.url()).catch(() => null)
-  return { ...row, raw, gzip: encoding === 'gzip' ? sizes?.responseBodySize ?? null : null }
+  return { ...row, raw, gzip: type === 'api' && encoding === 'gzip' ? sizes?.responseBodySize ?? null : null }
 }
 
 export function collectLoadBytes(page, origin) {

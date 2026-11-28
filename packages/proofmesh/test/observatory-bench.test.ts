@@ -133,7 +133,7 @@ describe('FR1160 to FR1169 the Observatory benchmark measures what a reader wait
     expect(displacement(old, old)).toMatchObject({ shared: 3, max: 0 })
   })
 
-  it('FR1161 a withheld Brotli worker body is measured outside the page after collection ends', async () => {
+  it.each(['br', 'gzip'])('FR1161 a withheld %s worker body is measured outside the page after collection ends', async (encoding) => {
     const { collectLoadBytes } = await import(path.join(ROOT, 'bench/observatory/bytes.mjs'))
     const origin = 'http://localhost:7317', worker = '/assets/galaxyWorker-example.js'
     const body = Buffer.from('worker body')
@@ -147,7 +147,7 @@ describe('FR1160 to FR1169 the Observatory benchmark measures what a reader wait
     })
     const finish = collectLoadBytes(page, origin)
     const withheld = (url: string, type: string) => ({
-      url: () => origin + url, headers: () => ({ 'content-encoding': 'br' }),
+      url: () => origin + url, headers: () => ({ 'content-encoding': encoding }),
       request: () => ({ resourceType: () => type, sizes: async () => ({ responseBodySize: 8, responseHeadersSize: 40 }) }),
       body: async () => { throw new Error('Body unavailable') },
     })
@@ -156,8 +156,8 @@ describe('FR1160 to FR1169 the Observatory benchmark measures what a reader wait
     expect(reads).toEqual([])
     const rows = await finish()
     expect(reads).toEqual([origin + worker])
-    expect(rows[0]).toMatchObject({ url: worker, encoding: 'br', raw: body.length, gzip: zlib.gzipSync(body).length, transferred: 48 })
-    expect(rows[1]).toMatchObject({ gzip: null, transferred: 48 })
+    expect(rows[0]).toMatchObject({ url: worker, encoding, raw: body.length, gzip: zlib.gzipSync(body).length, transferred: 48 })
+    expect(rows[1]).toMatchObject({ gzip: encoding === 'gzip' ? 8 : null, transferred: 48 })
   })
 
   it('FR1161 a missing byte count makes only its column incomplete', async () => {
