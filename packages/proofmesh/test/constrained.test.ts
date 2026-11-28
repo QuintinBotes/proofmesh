@@ -730,19 +730,19 @@ describe('FR3019 Go selectors on the declared method receiver', () => {
     })
     const calls = () => withSnapshot(dataDir, db => facts(db, f => f.at.startsWith('visit.go:') && f.name === 'Run'))
     const expected = (owner: string) => [
-      ['visit.go:3', 'go_package_member', ['util/run:Run@util/run.go']],
-      ['visit.go:5', 'go_method_receiver', [`types:${owner}.Run@types.go`]],
+      ['visit.go:3', 'go_package_member', [['util/run:Run', 'util/run.go']]],
+      ['visit.go:5', 'go_method_receiver', [[`types:${owner}.Run`, 'types.go']]],
       ['visit.go:6', 'unresolved', []],
-      ['visit.go:7', 'go_method_receiver', [`types:${owner}.Run@types.go`]],
+      ['visit.go:7', 'go_method_receiver', [[`types:${owner}.Run`, 'types.go']]],
       ['visit.go:8', 'unresolved', []],
-      ['visit.go:9', 'go_method_receiver', [`types:${owner}.Run@types.go`]],
+      ['visit.go:9', 'go_method_receiver', [[`types:${owner}.Run`, 'types.go']]],
       ...[10, 11, 12, 13, 14].map(line => [`visit.go:${line}`, 'unresolved', []]),
-      ['visit.go:16', 'go_method_receiver', ['types:B.Run@types.go']],
-      ['visit.go:17', 'go_method_receiver', ['types:Box.Run@types.go']],
-      ['visit.go:18', 'go_method_receiver', ['types:A.Run@types.go']],
+      ['visit.go:16', 'go_method_receiver', [['types:B.Run', 'types.go']]],
+      ['visit.go:17', 'go_method_receiver', [['types:Box.Run', 'types.go']]],
+      ['visit.go:18', 'go_method_receiver', [['types:A.Run', 'types.go']]],
       ['visit.go:19', 'unresolved', []],
     ]
-    const result = () => calls().map(f => [f.at, f.rule ?? f.resolution, f.candidates ?? []])
+    const result = () => calls().map(f => [f.at, f.rule ?? f.resolution, (f.candidates ?? []).map(target => target.split('@'))])
     expect(result()).toEqual(expected('A'))
     fs.writeFileSync(path.join(repo, 'visit.go'), source.replace('(r *A) Visit', '(r *B) Visit'))
     const index = cli(['--data-dir', dataDir, 'index', repo])
