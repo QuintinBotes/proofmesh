@@ -10,7 +10,7 @@ type Pkg = { key: string; project?: Project; dir: string; name: string; files: s
 type Import = { rel: Rel; path: string; alias?: string; pkg?: Pkg; project?: Project; state: 'package' | 'undeclared' | 'missing' | 'internal' | 'external' }
 
 const exported = (name: string) => /^\p{Lu}/u.test(name)
-const FUNC = new Set(['function']), TYPE = new Set(['struct', 'interface', 'type_alias', 'class'])
+const FUNC = new Set(['function']), METHOD = new Set(['method']), TYPE = new Set(['struct', 'interface', 'type_alias', 'class'])
 /** Go builds no package from a vendor or testdata directory, nor from one whose name starts with a dot or an underscore. */
 const ignoredDir = (dir: string) => dir.split('/').some((p) => p === 'vendor' || p === 'testdata' || /^[._]/.test(p))
 /** A file a build constraint of `ignore` keeps out of every build, such as a `package main` generator beside a library. */
@@ -149,6 +149,12 @@ export function resolveGo(m: Model, rels: Rel[]): Map<Rel, Rel> {
       if (own.length) { out.set(rel, bind(rel, own, 'go_same_package')); continue }
       const dotted = exported(callee) ? dots.flatMap((d) => (d.state === 'package' ? declared(d.pkg!, callee, FUNC, file) : [])) : []
       if (dotted.length) out.set(rel, bind(rel, dotted, 'go_dot_import'))
+      continue
+    }
+    if (rel.detail?.go_receiver_type) {
+      const owner = rel.detail.go_receiver_type
+      const methods = declared(pkg, callee, METHOD, file).filter(s => s.qualified_name === `${s.path.slice(0, -3)}:${owner}.${callee}`)
+      if (methods.length) out.set(rel, bind(rel, methods, 'go_method_receiver'))
       continue
     }
     const imp = shadowed || qualifier.includes('.') ? undefined : named.get(qualifier)

@@ -17,7 +17,7 @@ import { luaBindings } from './lua.js'
 
 import { zigCalls } from './zig.js'
 
-const VERSION = '0.4.2'
+const VERSION = '0.4.3'
 const SYNTAX_LANGUAGES = Object.keys(manifest).filter((l) => l !== 'hcl')
 // Tags kinds this tier keeps; variables, fields and properties are mostly locals and parameters, so they are left out. Proofmesh's
 // own queries name a property declared in a type's body `member`, and a database table or view `table`.
