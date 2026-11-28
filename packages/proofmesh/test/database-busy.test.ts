@@ -35,12 +35,20 @@ async function until(what: string, found: () => boolean, ...runs: Run[]): Promis
   throw new Error(`${what} never happened${ended ? '; a run ended first:\n' + runs.map((r) => r.out.stderr).join('\n---\n') : ''}`)
 }
 
-/** Holds a write lock on a database from another process until `release` exists. `fresh` makes the file in rollback-journal mode and holds it exclusively, as a first creator would. */
-function hold(db: string, release: string, fresh = false) {
-  const script = fresh
-    ? `const D=require('better-sqlite3'),fs=require('fs');const db=new D(process.argv[1]);db.exec('create table seed(x)');db.exec('begin exclusive');console.log('held');const t=setInterval(()=>{if(fs.existsSync(process.argv[2])){clearInterval(t);db.exec('rollback');db.close()}},20)`
-    : `const D=require('better-sqlite3'),fs=require('fs');const db=new D(process.argv[1]);db.pragma('journal_mode = WAL');db.exec('begin immediate');console.log('held');const t=setInterval(()=>{if(fs.existsSync(process.argv[2])){clearInterval(t);db.exec('rollback');db.close()}},20)`
-  const child = spawn(process.execPath, ['-e', script, db, release], { cwd: import.meta.dirname })
+/** Hold the chosen lock until the test releases it. A RESERVED rollback-mode lock can reject a WAL upgrade immediately. */
+function hold(db: string, release: string, mode: 'wal' | 'exclusive' | 'reserved' = 'wal') {
+  const script = `
+    const D = require('better-sqlite3'), fs = require('fs')
+    const db = new D(process.argv[1]), mode = process.argv[3]
+    if (mode === 'wal') db.pragma('journal_mode = WAL')
+    else db.exec('create table seed(x)')
+    db.exec(mode === 'exclusive' ? 'begin exclusive' : 'begin immediate')
+    console.log('held')
+    const t = setInterval(() => {
+      if (fs.existsSync(process.argv[2])) { clearInterval(t); db.exec('rollback'); db.close() }
+    }, 20)
+  `
+  const child = spawn(process.execPath, ['-e', script, db, release, mode], { cwd: import.meta.dirname })
   const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()))
   return new Promise<{ release: () => void; exited: Promise<void> }>((resolve, reject) => {
     child.stdout.once('data', () => resolve({ release: () => fs.writeFileSync(release, ''), exited }))
@@ -69,27 +77,33 @@ describe('FR360 two indexes forced to write the catalog and the fact cache at th
       const gates = [gate(), gate()]
       // The job rows and the fact cache's first creation are held busy before either run starts, so both meet the contention at the same point.
       const catalogHold = await hold(path.join(d, 'catalog.db'), releaseFile())
-      const factsHold = await hold(path.join(d, 'cache', 'facts.db'), releaseFile(), true)
+      const factsHold = await hold(path.join(d, 'cache', 'facts.db'), releaseFile(), 'exclusive')
       const runs = roots.map((r, i) => startIndex(d, r, gates[i]!.entry, { PROOFMESH_BUSY_TIMEOUT_MS: '500' }))
-      await until('both runs retrying a catalog write', () => runs.every((r) => r.out.stderr.includes('"db":"catalog.db"')), ...runs)
-      catalogHold.release()
-      await until('both runs retrying the fact cache', () => runs.every((r) => r.out.stderr.includes('"db":"facts.db"')), ...runs)
-      factsHold.release()
-      await until('both runs analysing at once', () => ids.every((id) => analysing(d, id)()), ...runs)
-      gates.forEach((g) => g.open())
-      for (const r of runs) expect(await r.exited, r.out.stderr).toBe(0)
-      await Promise.all([catalogHold.exited, factsHold.exited])
+      try {
+        await until('both runs retrying a catalog write', () => runs.every((r) => r.out.stderr.includes('"db":"catalog.db"')), ...runs)
+        catalogHold.release()
+        await until('both runs retrying the fact cache', () => runs.every((r) => r.out.stderr.includes('"db":"facts.db"')), ...runs)
+        factsHold.release()
+        await until('both runs analysing at once', () => ids.every((id) => analysing(d, id)()), ...runs)
+        gates.forEach((g) => g.open())
+        for (const r of runs) expect(await r.exited, r.out.stderr).toBe(0)
+      } finally {
+        catalogHold.release()
+        factsHold.release()
+        gates.forEach((g) => g.open())
+        await Promise.all([catalogHold.exited, factsHold.exited, ...runs.map(r => r.exited)])
+      }
       ids.forEach((id) => expect(publishedCount(d, id)).toBe(1))
     }
   }, 3_600_000)
 })
 
 describe('FR361 a database another run is creating or writing is waited for, never an internal error', () => {
-  it('the fact cache opened while another run holds it in rollback mode waits and the index succeeds', async () => {
+  it.each(['exclusive', 'reserved'] as const)('the fact cache waits for a rollback-mode %s lock, then the index succeeds', async mode => {
     const { d, roots } = setup(1)
     const g = gate()
     g.open()
-    const factsHold = await hold(path.join(d, 'cache', 'facts.db'), releaseFile(), true)
+    const factsHold = await hold(path.join(d, 'cache', 'facts.db'), releaseFile(), mode)
     const run = startIndex(d, roots[0]!, g.entry, { PROOFMESH_BUSY_TIMEOUT_MS: '500' })
     try {
       await until('a retry on the fact cache', () => run.out.stderr.includes('"db":"facts.db"'), run)
@@ -111,14 +125,15 @@ describe('FR363 a busy error from any connection is BUSY, never INTERNAL_ERROR',
 
 describe('FR362 a write still contended past the retry budget is a BUSY error naming the database and statement', () => {
   it.each([
-    ['catalog.db', 'insert into index_job', false],
-    ['facts.db', 'pragma journal_mode = WAL', true],
-  ])('%s', async (db, statement, fresh) => {
+    ['catalog.db', 'insert into index_job', 'wal'],
+    ['facts.db', 'pragma journal_mode = WAL', 'exclusive'],
+    ['facts.db', 'pragma journal_mode = WAL', 'reserved'],
+  ] as const)('%s with a %s conflict (%s)', async (db, statement, mode) => {
     const { d, roots } = setup(1)
     const g = gate()
     g.open()
     const file = db === 'catalog.db' ? path.join(d, 'catalog.db') : path.join(d, 'cache', 'facts.db')
-    const holder = await hold(file, releaseFile(), fresh)
+    const holder = await hold(file, releaseFile(), mode)
     const run = startIndex(d, roots[0]!, g.entry, { PROOFMESH_BUSY_TIMEOUT_MS: '20' })
     try {
       expect(await run.exited).toBe(1)

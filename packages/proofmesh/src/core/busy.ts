@@ -16,6 +16,23 @@ export function busyTimeoutMs(): number {
 }
 /** Tries of one write after its busy wait ran out. Each try waits busyTimeoutMs itself, so no sleep sits between them. */
 const ATTEMPTS = 10
+const walWait = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT))
+
+/** SQLite can skip its busy handler when upgrading a rollback-mode database with another writer
+ * holding a RESERVED lock. Give this attempt its normal timeout, rechecking as soon as the lock can clear. */
+function enableWal(db: Database.Database, timeout: number): void {
+  const until = performance.now() + timeout
+  for (;;) {
+    try {
+      db.pragma('journal_mode = WAL')
+      return
+    } catch (e) {
+      const left = until - performance.now()
+      if (!isBusy(e) || left <= 0) throw e
+      Atomics.wait(walWait, 0, 0, Math.min(25, left))
+    }
+  }
+}
 
 /**
  * Runs a write again when the database is still busy after its busy wait. What is left of the budget ends as a BUSY error that names the database and the statement,
@@ -43,9 +60,10 @@ export function hardenDatabase(db: Database.Database): void {
   const any = db as unknown as { exec: (sql: string) => unknown; pragma: (s: string, o?: unknown) => unknown; prepare: (sql: string) => Stmt; transaction: (fn: (...a: unknown[]) => unknown) => { immediate: (...a: unknown[]) => unknown } }
   const prepare = any.prepare.bind(db), exec = any.exec.bind(db), pragma = any.pragma.bind(db), transaction = any.transaction.bind(db)
   // The busy timeout comes first: setting WAL or anything else before it meets a lock held by another run with no wait at all.
-  db.pragma(`busy_timeout = ${busyTimeoutMs()}`)
+  const timeout = busyTimeoutMs()
+  db.pragma(`busy_timeout = ${timeout}`)
+  retryBusy(() => enableWal(db, timeout), name, 'pragma journal_mode = WAL')
   any.pragma = (s, o) => retryBusy(() => pragma(s, o), name, `pragma ${s}`)
-  db.pragma('journal_mode = WAL')
   any.exec = (sql) => retryBusy(() => exec(sql), name, sql)
   any.prepare = (sql) => {
     const statement = prepare(sql)
