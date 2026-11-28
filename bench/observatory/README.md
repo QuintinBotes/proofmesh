@@ -17,7 +17,9 @@ pnpm bench:observatory --fixture synthetic --nodes 50000 --check
 ```
 
 Each writes `bench/observatory/out/<fixture>.json` and `.md` (`--out <file.json>` moves them) and prints the Markdown.
-`--check` exits 1 when a median misses its budget.
+`--check` exits 1 when a median exceeds its budget or a numeric budget lacks an applicable measurement. A cold or warm metric needs observations from all requested runs. The two-snapshot comparisons run once on TypeORM. On synthetic and external data, they are marked `not applicable`. The JSON lists missing budget keys in `incomplete_budgets`.
+
+Frame, palette, evidence and stability percentiles use nearest rank. For 20 ordered observations p95 is the 19th. Frame, palette and stability reports produced before this correction used the next observation when the rank was an exact integer below the sample size.
 
 | Option | Default | |
 |---|---|---|

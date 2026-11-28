@@ -108,9 +108,23 @@ describe('FR1160 to FR1169 the Observatory benchmark measures what a reader wait
     expect(a.links / 5000).toBeGreaterThan(2.8)
     expect(a.links / 5000).toBeLessThan(3.1)
     const out = path.join(tmpDir('pm-obs-syn-'), 'obs.json')
-    const r = bench(['--fixture', 'synthetic', '--nodes', '900', '--seed', '7', '--runs', '1', '--out', out], { PARITY_FIXTURE: fixture() })
-    expect(r.status, r.stderr).toBe(0)
+    const budgets = path.join(path.dirname(out), 'budgets.json')
+    fs.writeFileSync(budgets, JSON.stringify({ budgets: {
+      'cold.missing_ms': { label: 'Missing metric', gpu: 100, software: 100 },
+      'warm.time_step_ms': { label: 'Step between snapshots', gpu: 300, software: 300 },
+      'stability.a_to_b.max': { label: 'A-to-B displacement', gpu: 0.02, software: 0.02 },
+    } }))
+    const r = bench(['--fixture', 'synthetic', '--nodes', '900', '--seed', '7', '--runs', '1', '--out', out, '--budgets', budgets, '--check'], { PARITY_FIXTURE: fixture() })
+    expect(r.status, r.stderr).toBe(1)
     const res = JSON.parse(fs.readFileSync(out, 'utf8'))
+    expect(res.over_budget).toEqual([])
+    expect(res.incomplete_bytes).toEqual([])
+    expect(res.incomplete_budgets).toEqual(['cold.missing_ms'])
+    expect(res.budgets.map((b: { measurement: string }) => b.measurement)).toEqual(['incomplete', 'not applicable', 'not applicable'])
+    const md = fs.readFileSync(out.replace(/\.json$/, '.md'), 'utf8')
+    expect(md).toMatch(/^\| Missing metric \|.*\| incomplete \|$/m)
+    expect(md).toContain('Incomplete budget measurements: Missing metric.')
+    expect(md).not.toContain('Every applicable budget is met.')
     expect(res.fixture).toMatchObject({ name: 'synthetic', nodes: 900, seed: 7, symbols: 900 })
     expect(res.fixture.galaxy_sha256).toMatch(/^[0-9a-f]{64}$/)
     expect(res.stability.same_snapshot).toMatchObject({ shared: 900, max: 0 })
@@ -167,6 +181,29 @@ describe('FR1160 to FR1169 the Observatory benchmark measures what a reader wait
       script: { count: 3, raw: 60, gzip: null, transferred: 0 },
       stylesheet: { count: 1, raw: 20, gzip: 10, transferred: 0 },
     })
+  })
+
+  it('FR1166 selects the nearest rank for frames and compares the observed p95 to its budget', async () => {
+    const { pct, checkBudgets } = await lib()
+    const frames = Array.from({ length: 20 }, (_, i) => 20 - i)
+    expect([0, 0.5, 0.91, 0.95, 1].map(p => pct(frames, p))).toEqual([1, 10, 19, 19, 20])
+    expect(pct([], 0.95)).toBeNull()
+    expect(pct([12], 0.95)).toBe(12)
+    expect(checkBudgets({ cold: { frame_idle_p95_ms: pct(frames, 0.95) } },
+      { 'cold.frame_idle_p95_ms': { gpu: 19 } })[0]).toMatchObject({ median: 19, over: false })
+  })
+
+  it('FR1164 requires every applicable run, counts zero, and checks the single TypeORM snapshot switch once', async () => {
+    const { checkBudgets, summarize } = await lib()
+    const budgets = {
+      'cold.a': { gpu: 10 }, 'cold.b': { gpu: 10 }, 'cold.c': { gpu: 10 },
+      'cold.unbudgeted': { gpu: null }, 'warm.time_step_ms': { gpu: 300 }, 'stability.a_to_b.max': { gpu: 0.02 },
+    }
+    const result = { runs: 3, fixture: { name: 'typeorm' }, cold: { a: summarize([0, 0, 0]), b: summarize([1, null, 3]) },
+      warm: { time_step_ms: summarize([150]) }, stability: {} }
+    const statuses = (r: typeof result) => checkBudgets(r, budgets).map((b: { measurement?: string }) => b.measurement ?? null)
+    expect(statuses(result)).toEqual([null, 'incomplete', 'incomplete', null, null, 'incomplete'])
+    expect(statuses({ ...result, fixture: { name: 'data-dir' } })).toEqual([null, 'incomplete', 'incomplete', null, 'not applicable', 'not applicable'])
   })
 
   it('FR1164 FR1165 a value over its budget is marked and counted; a software renderer is checked against the software column', async () => {

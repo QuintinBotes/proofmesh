@@ -399,6 +399,7 @@ const result = {
 const budgets = JSON.parse(fs.readFileSync(budgetsFile, 'utf8')).budgets
 const rows = checkBudgets(result, budgets)
 result.budgets = rows
+result.incomplete_budgets = rows.filter(b => b.measurement === 'incomplete').map(b => b.key)
 result.over_budget = rows.filter((b) => b.over).map((b) => b.key)
 const md = markdown(result, rows)
 fs.mkdirSync(path.dirname(out), { recursive: true })
@@ -406,4 +407,4 @@ fs.writeFileSync(out, JSON.stringify(result, null, 2) + '\n')
 fs.writeFileSync(out.replace(/\.json$/, '') + '.md', md)
 console.log(md)
 log(`wrote ${out} and ${out.replace(/\.json$/, '')}.md`)
-process.exit(args.includes('--check') && (result.over_budget.length || incompleteBytes.size) ? 1 : 0)
+process.exit(args.includes('--check') && (result.over_budget.length || result.incomplete_budgets.length || incompleteBytes.size) ? 1 : 0)
