@@ -9,7 +9,7 @@ import { graphqlDocument } from '../../syntax/src/contracts.js'
 import { readSfc, templateUses, virtualText, type Framework, type Sfc } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.10'
+const VERSION = '0.2.11'
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 
@@ -348,7 +348,7 @@ function indexDeclarations(sf: TS.SourceFile): void {
    * object literal a typed module-level constant holds. Any other property of a class or an interface, a constructor's parameter
    * properties included, is a `property` symbol.
    */
-  const members = (list: TS.NodeArray<TS.ClassElement | TS.TypeElement | TS.ObjectLiteralElementLike>, owner: string) => {
+  const members = (list: readonly (TS.ClassElement | TS.TypeElement | TS.ObjectLiteralElementLike)[], owner: string) => {
     const byName = new Map<string, Array<{ node: TS.Node; name: string; signature: () => string | null }>>()
     for (const m of list) {
       const name = m.name?.getText(sf)
@@ -428,7 +428,11 @@ function indexDeclarations(sf: TS.SourceFile): void {
       } else if (ts.isEnumDeclaration(s)) {
         add(s, 'enum', s.name.text, `${base}:${prefix}${s.name.text}`, null)
       } else if (ts.isTypeAliasDeclaration(s)) {
-        add(s, 'type_alias', s.name.text, `${base}:${prefix}${s.name.text}`, null)
+        const qualified = `${base}:${prefix}${s.name.text}`
+        add(s, 'type_alias', s.name.text, qualified, null)
+        let type = s.type
+        while (ts.isParenthesizedTypeNode(type)) type = type.type
+        if (ts.isTypeLiteralNode(type)) members(type.members.filter(ts.isMethodSignature), qualified)
       } else if (ts.isVariableStatement(s)) {
         for (const d of s.declarationList.declarations) {
           if (!ts.isIdentifier(d.name)) continue

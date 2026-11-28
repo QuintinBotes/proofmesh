@@ -2614,6 +2614,9 @@
     "FR3000": [
       "packages/proofmesh/test/producer.test.ts"
     ],
+    "FR3011": [
+      "packages/proofmesh/test/ts-reference-owners.test.ts"
+    ],
     "FR3010": [
       "packages/proofmesh/test/layout.test.ts",
       "apps/observatory/test/galaxy.test.ts",
