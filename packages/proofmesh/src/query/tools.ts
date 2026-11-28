@@ -957,7 +957,10 @@ function entryWitnesses(ctx: Ctx, roots: EntryPoint[], target: string, alternati
 
 const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Partial> = {
   workspace_status(ctx, input) {
-    const meta = Object.fromEntries((ctx.db.prepare('select key, value from meta').all() as Array<{ key: string; value: string }>).map((m) => [m.key, m.value]))
+    // Keep per-file replay bindings out of status reads on large snapshots.
+    const metadata = ctx.db.prepare(`select key, value from meta where key in
+      ('adapters', 'analysis_config', 'census', 'doc_links', 'ffi_seams', 'generated_policy', 'git', 'module_cycles')`).all() as Array<{ key: string; value: string }>
+    const meta = Object.fromEntries(metadata.map(m => [m.key, m.value]))
     // File rows only when asked: on a large repository they would spend the row budget on unsupported files before anything useful.
     const ask = input.files as { disposition?: string[]; path_prefix?: string } | undefined
     const all = ask
@@ -965,10 +968,14 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         .all(ask.path_prefix ?? null, ask.path_prefix ? `${ask.path_prefix.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null, ...(ask.disposition ?? []), ctx.limits.max_rows + 1, ctx.page.offset) as Array<{ path: string; disposition: string; detail: string | null; language: string | null; capabilities: string }>
       : []
     const files = all.slice(0, ctx.limits.max_rows).map((f) => ({ ...f, capabilities: JSON.parse(f.capabilities) as Record<string, string> }))
+    const unsupported = new Map<string, number>()
     const groups = new Map<string, { disposition: string; detail: string | null; extension: string; files: number }>()
     for (const f of ctx.db.prepare('select path, disposition, disposition_detail as detail from file').all() as Array<{ path: string; disposition: string; detail: string | null }>) {
       const name = f.path.slice(f.path.lastIndexOf('/') + 1), dot = name.lastIndexOf('.')
       const extension = dot > 0 ? name.slice(dot).toLowerCase() : name
+      if (f.disposition === 'unsupported' && f.detail?.startsWith('no_adapter:')) {
+        unsupported.set(extension, (unsupported.get(extension) ?? 0) + 1)
+      }
       const key = `${f.disposition}\u0000${f.detail ?? ''}\u0000${extension}`
       const g = groups.get(key) ?? { disposition: f.disposition, detail: f.detail, extension, files: 0 }
       g.files++
@@ -980,6 +987,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const cycles = (meta.module_cycles ? JSON.parse(meta.module_cycles) : []) as ModuleCycle[]
     const docMentions = { ...mentionCounts(ctx.db), stale: meta.doc_links ? (JSON.parse(meta.doc_links) as { stale: unknown[] }).stale.length : 0 }
     const fileSummary = [...groups.values()].sort((a, b) => b.files - a.files || (a.extension < b.extension ? -1 : 1)).slice(0, 50)
+    const extensionRanking = [...unsupported].map(([extension, files]) => ({ extension, files }))
+      .sort((a, b) => b.files - a.files || (a.extension < b.extension ? -1 : 1))
     const failed = lastIndexFailure(ctx.catalog, ctx.repo.id), coverage = ctx.catalog.coverageImports(ctx.repo.id)
     return {
       data: {
@@ -1000,6 +1009,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         },
         files,
         file_summary: fileSummary,
+        unsupported_extensions: extensionRanking.slice(0, ctx.limits.max_rows),
         languages,
         // The FFI seams by mechanism (FR467); empty for a snapshot sealed before the FFI rules, or with none.
         ffi_seams: (meta.ffi_seams ? JSON.parse(meta.ffi_seams) : {}) as Record<string, number>,
@@ -1012,13 +1022,14 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         ...(coverage.length ? { coverage: coverage.map((c) => ({ source: c.source, format: c.format, imported_at: c.imported_at, window: c.window, files_matched: Object.keys(c.files).length, stale_files: Object.entries(c.files).filter(([p, f]) => (ctx.db.prepare('select content_hash from file where path = ?').get(p) as { content_hash: string | null } | undefined)?.content_hash !== f.hash).length })) } : {}),
       },
       stop_reasons: all.length > ctx.limits.max_rows ? ['max_rows'] : [],
-      shrink: ['files', 'hubs'],
+      shrink: ['files', 'unsupported_extensions', 'hubs'],
       more: all.length > ctx.limits.max_rows,
       limitations: [
         ...(failed ? [`Warning: ${failed.note}; this answer is from snapshot ${ctx.snapshot.id}, which an earlier index published.`] : []),
         ...(docMentions.stale ? [`${docMentions.stale} doc mention${docMentions.stale === 1 ? '' : 's'} name code that was renamed, moved or deleted; find_stale_mentions (profile extra) lists ${docMentions.stale === 1 ? 'it' : 'them'} with ${docMentions.stale === 1 ? 'its' : 'their'} file and line.`] : []),
         ...cycles.map((c) => `Warning: build modules ${c.modules.join(', ')} form a cycle through syntax-tier name matches, and ${c.ecosystem} forbids module cycles; the edges are ${c.edges.map((e) => `${e.from} to ${e.to} (${e.type}, ${e.sites} site${e.sites === 1 ? '' : 's'}, first ${e.path}:${e.line})`).join(', ')}.`),
         ...[generatedLeftOut('hubs', (ctx.db.prepare("select count(*) as n from file where json_extract(capabilities, '$.generated') = 'true'").get() as { n: number }).n, input.include_generated === true)].filter((n): n is string => !!n),
+        ...(extensionRanking.length > ctx.limits.max_rows ? [`Showing the ${ctx.limits.max_rows} most frequent of ${extensionRanking.length} unsupported extensions. Increase limits.max_rows for more.`] : []),
         ...(ask ? [] : ['No file rows were asked for: file_summary groups the files by disposition, reason and extension; pass files to list rows.']),
         ...(!meta.census ? ['This snapshot was sealed before the language census existed, so languages is empty; index again to build it.'] : []),
         ...(meta.census && !censusRows.some((r) => r.kind === 'code' || r.kind === 'template') ? ['No code was recognised in this repository: the rows are data and prose files.'] : []),

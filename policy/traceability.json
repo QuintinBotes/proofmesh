@@ -885,6 +885,9 @@
     "FR137": [
       "packages/proofmesh/test/census.test.ts"
     ],
+    "FR2325": [
+      "packages/proofmesh/test/census.test.ts"
+    ],
     "FR138": [
       "packages/proofmesh/test/census.test.ts"
     ],

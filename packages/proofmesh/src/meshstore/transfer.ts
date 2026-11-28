@@ -64,7 +64,7 @@ function checkRows(db: Database.Database): void {
   for (const [p, h] of capturedFiles(db)) if (!relativePath(p) || !OBJECT_HASH.test(h)) throw corrupt(`it names a doc outside the repository or without a sha256: ${JSON.stringify(p)}`)
 }
 
-const metaOf = (db: Database.Database): Map<string, string> => new Map((db.prepare('select key, value from meta').all() as Array<{ key: string; value: string }>).map((r) => [r.key, r.value]))
+const metaOf = (db: Database.Database): Map<string, string> => new Map((db.prepare("select key, value from meta where key in ('analysis_mode', 'format_version', 'git', 'identity', 'snapshot_id')").all() as Array<{ key: string; value: string }>).map((r) => [r.key, r.value]))
 const adaptersOf = (identity: { adapters?: Array<{ id: string; version: string; entry_sha256: string }> }): Adapter[] => (identity.adapters ?? []).map((a) => ({ id: a.id, version: a.version, entry_sha256: a.entry_sha256 }))
 
 /** Writes a published snapshot built here, with its manifest, to a new file (FR1080). */

@@ -529,6 +529,19 @@
         }
       }
     },
+    "unsupported_extensions": {
+      "type": "array",
+      "description": "Files with no adapter, grouped by lower-case extension or by filename when extensionless. Most frequent first, then by name.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["extension", "files"],
+        "properties": {
+          "extension": { "type": "string" },
+          "files": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
     "file_summary": {
       "type": "array",
       "description": "Files by disposition, reason and extension, largest group first: what was indexed, excluded or unsupported, without a row per file.",

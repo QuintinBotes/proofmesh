@@ -42,6 +42,28 @@ beforeAll(() => {
 }, 240000)
 const row = (language: string) => rows.find((r) => r.language === language)!
 
+it('FR2325 ranks unsupported extensions by file count, including those outside the general file summary', () => {
+  const mixed = write(tmpDir(), {
+    'a.alpha': '1', 'b.ALPHA': '2', 'c.alpha': '3', 'd.beta': '4', 'e.beta': '5',
+    'f.gamma': '6', 'g.delta': '7', 'main.ts': 'export const main = true', 'raw.alpha': Buffer.from([0, 1]),
+    ...Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`extra.t${i}`, 'extra'])),
+  })
+  const dataDir = indexed(mixed)
+  const status = tool(dataDir, 'workspace_status', { envelope: 'full', limits: { max_bytes: 200000 } }).data
+  const ranked = status.unsupported_extensions as Array<{ extension: string; files: number }>
+  expect(ranked).toHaveLength(55)
+  expect(ranked.slice(0, 4)).toEqual([
+    { extension: '.alpha', files: 3 }, { extension: '.beta', files: 2 },
+    { extension: '.delta', files: 1 }, { extension: '.gamma', files: 1 },
+  ])
+  expect(ranked).not.toContainEqual(expect.objectContaining({ extension: '.ts' }))
+  expect(status.file_summary).toHaveLength(50)
+  const limited = tool(dataDir, 'workspace_status', { limits: { max_rows: 2 } })
+  expect(limited.data.unsupported_extensions).toEqual(ranked.slice(0, 2))
+  expect(limited.limitations.join(' ')).toContain('2 most frequent of 55 unsupported extensions')
+  expect(limited.completion.next_cursor).toBeNull()
+})
+
 describe('FR138 workspace_status lists every language with its kind, files, tier and reason (fixtures/polyglot-census)', () => {
   it('scenario 1: exactly the spec rows, code and template first, then by file count, then by name', () => {
     expect(rows.map((r) => [r.language, r.kind, r.files, r.tier, r.reason])).toEqual([
