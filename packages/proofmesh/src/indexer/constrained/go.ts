@@ -151,10 +151,26 @@ export function resolveGo(m: Model, rels: Rel[]): Map<Rel, Rel> {
       if (dotted.length) out.set(rel, bind(rel, dotted, 'go_dot_import'))
       continue
     }
-    if (rel.detail?.go_receiver_type) {
-      const owner = rel.detail.go_receiver_type
-      const methods = declared(pkg, callee, METHOD, file).filter(s => s.qualified_name === `${s.path.slice(0, -3)}:${owner}.${callee}`)
-      if (methods.length) out.set(rel, bind(rel, methods, 'go_method_receiver'))
+    const receiver = rel.detail?.go_receiver_type, literal = rel.detail?.go_literal_type
+    const owner = receiver ?? literal
+    if (owner) {
+      let target: Pkg | undefined = pkg
+      if (literal) {
+        const alias = rel.detail?.go_literal_package
+        if (alias) {
+          const imp = named.get(alias)
+          target = imp?.state === 'package' && exported(literal) ? imp.pkg : undefined
+        } else if (!declared(pkg, owner, TYPE, file).length) {
+          const visible = dots.filter(imp => imp.state === 'package' && exported(owner) &&
+            declared(imp.pkg!, owner, TYPE, file).some(s => !inTest(s.path)))
+          target = visible.length === 1 ? visible[0]!.pkg : undefined
+        }
+      }
+      if (target && (target === pkg || exported(callee))) {
+        const methods = declared(target, callee, METHOD, file).filter(s => (target === pkg || !inTest(s.path)) &&
+          s.qualified_name === `${s.path.slice(0, -3)}:${owner}.${callee}`)
+        if (methods.length) out.set(rel, bind(rel, methods, receiver ? 'go_method_receiver' : 'go_literal_receiver'))
+      }
       continue
     }
     const imp = shadowed || qualifier.includes('.') ? undefined : named.get(qualifier)
