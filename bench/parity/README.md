@@ -353,3 +353,17 @@ The audit joined assertion evidence to compiler occurrences by file and line. At
 The last column is a diagnostic. For each compiler target, map each `Foo.constructor` source to the class declaration in the same file, exclude the target itself, and count the distinct remaining identities. The compiler score uses the original constructor identities. For example, it credits the `extends TypeORMError` clause to AlreadyHasActiveConnectionError and the `super()` call to its constructor. The adapter credits both to the class. At EntityMetadata the remaining one-user difference after grouping constructors is the getter and setter for `Alias.metadata` at lines 37 and 41 in `src/query-builder/Alias.ts`. ProofMesh stores one accessor symbol for that pair.
 
 The snapshot top ten ends with BaseQueryRunner.executeQueries (155). In the compiler ranking EntityMetadata enters eighth (161) and executeQueries falls outside the ten. InstanceChecker has 244 users in both, and QueryBuilder.expressionMap and BaseQueryRunner.connection each have 158 in both. On the same M5 Max, the five full-envelope calls took 174, 121, 121, 121 and 120 ms. Peak server RSS was 130.2 MiB.
+
+#### Explicit TypeScript constructors (#328)
+
+On pinned TypeORM `3d55188c0dd1256f520143379ecf97f45e71acba`, adapter 0.2.10 emits 250 explicit constructors. All 364 existing class stable keys match the 0.2.9 snapshot. The compiler and snapshot agree on top-ten membership for distinct users. They still disagree on some individual sources.
+
+A full-envelope MCP `get_relationships` query with direction `in` returned the following rows with no truncation. Every original construction call on TypeORMError is now reachable through its constructor. The class keeps its construction references together with its type and inheritance references.
+
+| Subject and edge type | 0.2.9 rows / distinct sources | 0.2.10 rows / distinct sources |
+| --- | ---: | ---: |
+| TypeORMError, calls | 428 / 386 | 0 / 0 |
+| TypeORMError.constructor, calls | no symbol | 428 / 386 |
+| TypeORMError, references | 386 / 386 | 449 / 449 |
+
+The compiler gives TypeORMError 450 class users and Document 204. The snapshot gives 449 and 204. The compiler includes the constructor's `new.target` use in TypeORMError itself. ProofMesh does not record a named-class use there. The site-level audit also found a nested function credited to its outer method, and a callable-type member credited to its enclosing declaration. Equal totals alone do not prove identical owners. The small regression checks exact byte ranges for calls and class ownership of parameter-property annotations.

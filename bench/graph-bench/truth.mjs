@@ -46,7 +46,8 @@ function className(node) {
 const isFnLike = (n) => ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n) || ts.isConstructorDeclaration(n) || ts.isGetAccessor(n) || ts.isSetAccessor(n) || ts.isMethodSignature(n)
 function kindOf(d) {
   if (ts.isFunctionDeclaration(d)) return 'function'
-  if (ts.isMethodDeclaration(d) || ts.isMethodSignature(d) || ts.isConstructorDeclaration(d) || ts.isGetAccessor(d) || ts.isSetAccessor(d)) return 'method'
+  if (ts.isConstructorDeclaration(d)) return 'constructor'
+  if (ts.isMethodDeclaration(d) || ts.isMethodSignature(d) || ts.isGetAccessor(d) || ts.isSetAccessor(d)) return 'method'
   if (ts.isClassDeclaration(d)) return 'class'
   if (ts.isInterfaceDeclaration(d)) return 'interface'
   if (ts.isTypeAliasDeclaration(d)) return 'type'
@@ -82,6 +83,11 @@ function register(d) {
       return id
     }
   }
+  if (ts.isConstructorDeclaration(d) && !d.body) {
+    const group = d.parent.members.filter(ts.isConstructorDeclaration)
+    const canonical = group.find(c => c.body) ?? group[0]
+    if (canonical !== d) return register(canonical)
+  }
   const kind = kindOf(d)
   const name = nameOfDecl(d)
   if (!kind || !name) return null
@@ -111,6 +117,10 @@ function targetOf(sym) {
 // property initializers to the property, and expressions directly in a file to the module.
 function enclosing(node) {
   for (let child = node, p = node.parent; p; child = p, p = p.parent) {
+    if (ts.isParameter(p) && ts.isConstructorDeclaration(p.parent) && ts.isParameterPropertyDeclaration(p, p.parent) && child !== p.initializer) {
+      const cls = register(p.parent.parent)
+      if (cls) return cls
+    }
     if (isFnLike(p)) { const id = register(p); if (id) return id }
     if ((ts.isArrowFunction(p) || ts.isFunctionExpression(p)) && p.parent) {
       const h = p.parent
@@ -171,11 +181,15 @@ for (const sf of files) {
       const at = ts.isPropertyAccessExpression(e) ? e.name : ts.isElementAccessExpression(e) ? e.argumentExpression : e
       const sym = resolveSym(at)
       let callee = targetOf(sym)
-      if (callee && ts.isNewExpression(node)) {
-        // new C() calls C's constructor when it declares one; count it against the class too
-        callee = callee
-      }
       const caller = enclosing(node)
+      const cls = sym?.valueDeclaration
+      if (callee && cls && ts.isClassDeclaration(cls) && (ts.isNewExpression(node) || e.kind === ts.SyntaxKind.SuperKeyword)) {
+        const signature = checker.getResolvedSignature(node)?.declaration
+        if (signature && ts.isConstructorDeclaration(signature) && signature.parent === cls) {
+          if (caller && e.kind === ts.SyntaxKind.SuperKeyword) refs.push({ from: caller, to: callee, file, line: lineOf(sf, e.getStart(sf)) })
+          callee = register(signature) ?? callee
+        }
+      }
       if (callee && caller) calls.push({ caller, callee, file, line: lineOf(sf, node.getStart(sf)), kind: ts.isNewExpression(node) ? 'new' : 'call' })
     }
     // references: identifiers that name a repository declaration, other than the declaration's own name
