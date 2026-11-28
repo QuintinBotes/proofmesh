@@ -1,5 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import Database from 'better-sqlite3'
+import { replayFacts } from '../src/indexer/fact-cache.js'
 import { describe, expect, it } from 'vitest'
 import { Catalog } from '../src/meshstore/catalog.js'
 import { sealedPath } from '../src/meshstore/snapshot.js'
@@ -17,21 +19,32 @@ describe('FR051 retention retires old snapshots and unreferenced evidence, never
     for (let i = 1; i <= 3; i++) { fs.appendFileSync(path.join(repo, 'packages/format/src/currency.ts'), `\n// edit ${i}\n`); ids.push(index(dataDir, repo)) }
     expect(new Set(ids).size).toBe(4)
     expect(cli(['--data-dir', dataDir, 'snapshot', 'pin', ids[0]!]).stdout).toMatch(/pinned/)
-    const before = objects(dataDir).length
+    const before = objects(dataDir).sort()
+    const removed = new Set<string>()
+    for (const id of ids.slice(1, 3)) {
+      const db = new Database(sealedPath(dataDir, id), { readonly: true })
+      try {
+        const entry = replayFacts(db).find(f => f.path === 'packages/format/src/currency.ts')!
+        removed.add(entry.content)
+        removed.add(entry.object)
+      } finally { db.close() }
+    }
+    expect(removed.size).toBe(4)
+    expect(before).toEqual(expect.arrayContaining([...removed]))
     const dry = cli(['--data-dir', dataDir, 'gc', '--keep', '1', '--dry-run'])
     expect(dry.stdout).toMatch(`would retire ${ids[1]}`)
     expect(dry.stdout).toMatch(`would retire ${ids[2]}`)
     expect(dry.stdout).not.toMatch(ids[0]!)
     expect(dry.stdout).not.toMatch(ids[3]!)
     expect(published(dataDir).length).toBe(4)
-    expect(objects(dataDir).length).toBe(before)
+    expect(objects(dataDir).sort()).toEqual(before)
     const gc = cli(['--data-dir', dataDir, 'gc', '--keep', '1'])
     expect(gc.status, gc.stderr).toBe(0)
     expect(published(dataDir).sort()).toEqual([ids[0], ids[3]].sort())
     expect(fs.existsSync(sealedPath(dataDir, ids[1]!))).toBe(false)
     expect(fs.existsSync(sealedPath(dataDir, ids[0]!))).toBe(true)
-    // The three edited versions of currency.ts were referenced only by the retired snapshots; the pinned one's objects stay.
-    expect(objects(dataDir).length).toBe(before - 2)
+    // Only the retired snapshots' two source revisions and their two replay objects are reclaimed.
+    expect(objects(dataDir).sort()).toEqual(before.filter(hash => !removed.has(hash)))
     expect(tool(dataDir, 'find_symbols', { text: 'invoiceTotal', snapshot_id: ids[0] }).snapshot!.id).toBe(ids[0])
     expect(tool(dataDir, 'find_symbols', { text: 'invoiceTotal' }).snapshot!.id).toBe(ids[3])
     const c = Catalog.open(dataDir)

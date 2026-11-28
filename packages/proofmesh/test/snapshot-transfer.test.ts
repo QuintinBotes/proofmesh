@@ -9,7 +9,7 @@ import { runTool } from '../src/query/tools.js'
 import { cli, FIXTURE, tmpDir, tool } from './helpers.js'
 
 const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args], { encoding: 'utf8' }).trim()
-const MAGIC = 'proofmesh-snapshot 0.1\n'
+const MAGIC = 'proofmesh-snapshot 0.2\n'
 
 let shared: { origin: string; a: string; file: string } | undefined
 
@@ -59,7 +59,8 @@ function forge(file: string, edit: (db: Database.Database) => void, manifestEdit
   const nl = bytes.indexOf(0x0a, MAGIC.length)
   const manifest = JSON.parse(bytes.subarray(MAGIC.length, nl).toString('utf8'))
   const dir = tmpDir('pm-xfer-forge-'), db = path.join(dir, 'x.db')
-  fs.writeFileSync(db, bytes.subarray(nl + 1))
+  const trailer = bytes.subarray(nl + 1 + manifest.store.bytes)
+  fs.writeFileSync(db, bytes.subarray(nl + 1, nl + 1 + manifest.store.bytes))
   const h = new Database(db)
   edit(h)
   h.close()
@@ -68,7 +69,7 @@ function forge(file: string, edit: (db: Database.Database) => void, manifestEdit
   body.store = { sha256: sha256(store), bytes: store.length }
   manifestEdit(body)
   const out = path.join(dir, 'forged.pms')
-  fs.writeFileSync(out, Buffer.concat([Buffer.from(MAGIC + JSON.stringify({ ...body, manifest_sha256: sha256(canonicalJson(body)) }) + '\n'), store]))
+  fs.writeFileSync(out, Buffer.concat([Buffer.from(MAGIC + JSON.stringify({ ...body, manifest_sha256: sha256(canonicalJson(body)) }) + '\n'), store, trailer]))
   return out
 }
 
@@ -124,6 +125,72 @@ describe('FR1080 to FR1085 start from a snapshot built elsewhere for the same co
     expect((after.data.symbols as Array<{ name: string }>).map((s) => s.name)).toContain('edited')
   })
 
+  it('FR3014 an imported clone reuses the unchanged inputs and produces the same facts as a clean index', () => {
+    const { file, clone, b } = exported()
+    const source = path.join(clone, 'packages/format/src/currency.ts')
+    const before = fs.readFileSync(source, 'utf8')
+    fs.writeFileSync(source, before.replace('  return', '  // body edit\n  return'))
+    expect(fs.readFileSync(source, 'utf8')).not.toBe(before)
+    expect(cli(['--data-dir', b, 'snapshot', 'import', clone, file]).status).toBe(0)
+    const indexed = cli(['--data-dir', b, 'index', clone])
+    expect(indexed.status, indexed.stderr).toBe(0)
+    const reuse = /reused the facts of (\d+) of (\d+) files/.exec(indexed.stdout)
+    expect(reuse, indexed.stdout).not.toBeNull()
+    expect(Number(reuse![1])).toBe(Number(reuse![2]) - 1)
+    const clean = tmpDir()
+    for (const args of [['init'], ['repo', 'add', clone], ['index', clone]]) expect(cli(['--data-dir', clean, ...args]).status).toBe(0)
+    const snapshot = /snapshot (snap_\w+) published/.exec(indexed.stdout)![1]!
+    const dump = (d: string) => cli(['--data-dir', d, 'debug', 'dump', '--normalized', snapshot])
+    const actual = dump(b), expected = dump(clean)
+    expect([actual.status, expected.status]).toEqual([0, 0])
+    expect(actual.stdout).toEqual(expected.stdout)
+  })
+
+  it('FR3014 retained snapshots keep their original replay objects after reindex and GC', () => {
+    const { origin, a, file, clone, b } = exported({})
+    const bytes = fs.readFileSync(file)
+    const manifest = JSON.parse(bytes.subarray(MAGIC.length, bytes.indexOf(10, MAGIC.length)).toString())
+    const source = path.join(origin, 'packages/format/src/currency.ts')
+    fs.writeFileSync(source, fs.readFileSync(source, 'utf8').replace('formatAmount', 'printAmount'))
+    const archived = path.join(tmpDir(), 'retained.pms')
+    for (const args of [['snapshot', 'pin', manifest.snapshot.id], ['index', origin], ['gc', '--keep', '1'], ['snapshot', 'export', origin, '--snapshot', manifest.snapshot.id, '--out', archived]]) {
+      const result = cli(['--data-dir', a, ...args])
+      expect(result.status, result.stderr).toBe(0)
+    }
+    expect(cli(['--data-dir', b, 'snapshot', 'import', clone, archived]).status).toBe(0)
+    const indexed = cli(['--data-dir', b, 'index', clone])
+    expect(indexed.stdout).toMatch(/reused the facts of (\d+) of \1 files/)
+  })
+
+  it('FR3014 a second data directory indexing the same checkout clears the imported label', () => {
+    const { origin, file } = exported()
+    const local = tmpDir()
+    for (const args of [['init'], ['repo', 'add', origin], ['snapshot', 'import', origin, file], ['index', origin]]) {
+      const result = cli(['--data-dir', local, ...args])
+      expect(result.status, result.stderr).toBe(0)
+    }
+    expect(tool(local, 'find_symbols', { text: 'invoiceTotal' }).snapshot).not.toHaveProperty('imported')
+  })
+
+  it('FR3015 explicit source export keeps the sealed bytes readable after the clone edits a file', () => {
+    const { origin, a, clone, b } = exported()
+    const archive = path.join(tmpDir(), 'with-source.pms')
+    expect(cli(['--data-dir', a, 'snapshot', 'export', origin, '--include-source', '--out', archive]).status).toBe(0)
+    const p = 'packages/billing/src/invoice.ts'
+    const original = fs.readFileSync(path.join(origin, p), 'utf8')
+    fs.writeFileSync(path.join(clone, p), '// edited after the snapshot\n')
+    const imported = cli(['--data-dir', b, 'snapshot', 'import', clone, archive])
+    expect(imported.status, imported.stderr).toBe(0)
+    const env = tool(b, 'find_symbols', { text: 'invoiceTotal' })
+    expect((env.snapshot as any).imported.stale_count).toBe(1)
+    const { id } = (env.data.symbols as { id: string }[])[0]!
+    const symbol = tool(b, 'get_symbol', { symbol_id: id }).data.symbol as { evidence_id: string }
+    const evidence = tool(b, 'read_evidence', { evidence_ids: [symbol.evidence_id], envelope: 'full' }).data.evidence as { text: string; integrity: { status: string } }[]
+    expect(evidence[0]!.integrity.status).toBe('verified')
+    expect(evidence[0]!.text).toContain('invoiceTotal')
+    expect(original).toContain(evidence[0]!.text)
+  })
+
   it('FR1082 a snapshot of another commit is refused with both commits, and nothing changes', () => {
     const { file, clone, b } = exported()
     fs.writeFileSync(path.join(clone, 'NOTE.md'), 'later\n')
@@ -169,6 +236,11 @@ describe('FR1080 to FR1085 start from a snapshot built elsewhere for the same co
     const m2 = path.join(tmpDir(), 's.pms')
     fs.writeFileSync(m2, inStore)
     expect(refusal(cli(['--data-dir', b, 'snapshot', 'import', clone, m2]))).toMatch(/the file is corrupt: the snapshot bytes do not match the hash in its manifest; nothing changed/)
+    const inAttachment = Buffer.from(bytes)
+    inAttachment[inAttachment.length - 1] = inAttachment.at(-1)! ^ 1
+    const m3 = path.join(tmpDir(), 'attachment.pms')
+    fs.writeFileSync(m3, inAttachment)
+    expect(refusal(cli(['--data-dir', b, 'snapshot', 'import', clone, m3]))).toContain('an attached object does not match its digest')
     // Not an export at all.
     expect(refusal(cli(['--data-dir', b, 'snapshot', 'import', clone, path.join(clone, 'README.md')]))).toMatch(/is not a proofmesh snapshot export of format 0\.1/)
     expect(state(b)).toEqual(before)

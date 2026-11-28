@@ -38,7 +38,6 @@ export class EvidenceStore {
     }
     const tmpDir = path.join(this.dataDir, 'objects', 'tmp')
     this.mkdir(tmpDir)
-    this.mkdir(path.dirname(target))
     const tmp = path.join(tmpDir, `${hash}.${process.pid}.${Date.now()}`)
     const fd = fs.openSync(tmp, 'w', 0o600)
     try {
@@ -48,10 +47,17 @@ export class EvidenceStore {
       fs.closeSync(fd)
     }
     if (sha256(fs.readFileSync(tmp)) !== hash) throw new Error(`object ${hash} failed verification after write`)
-    fs.chmodSync(tmp, 0o444)
-    fs.renameSync(tmp, target)
-    if (durable === 'later') this.unsynced.push(target)
+    this.installVerified(tmp, hash, durable === 'later')
     return hash
+  }
+
+  /** Install a staged file whose bytes have already been verified against the digest. */
+  installVerified(staged: string, hash: string, deferSync: boolean): void {
+    const target = this.objectPath(hash)
+    this.mkdir(path.dirname(target))
+    fs.chmodSync(staged, 0o444)
+    fs.renameSync(staged, target)
+    if (deferSync) this.unsynced.push(target)
   }
 
   /** Makes every object put with durable 'later' so far, written or found, durable: an fsync of each, a few at a time on the thread pool. */

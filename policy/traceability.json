@@ -1991,6 +1991,12 @@
     "FR1080": [
       "packages/proofmesh/test/snapshot-transfer.test.ts"
     ],
+    "FR3014": [
+      "packages/proofmesh/test/snapshot-transfer.test.ts"
+    ],
+    "FR3015": [
+      "packages/proofmesh/test/snapshot-transfer.test.ts"
+    ],
     "FR1081": [
       "packages/proofmesh/test/snapshot-transfer.test.ts"
     ],

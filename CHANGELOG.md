@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+Snapshot export 0.2 lets fresh clones reuse unchanged per-file analysis after import. Use `--include-source` to carry the original source for evidence reads. Existing 0.1 archives remain readable.
+
 TypeScript adapter 0.2.12 indexes named local functions, including their recursive call sites, and records lexical class references through `new.target`. Reindex to make the new symbols and references available.
 
 Observatory now uses the snapshot bounds for its first visible Terrain labels on a cold load.

@@ -16,17 +16,20 @@ import { EvidenceStore } from '../evidence/store.js'
 import { changes, workingTree } from '../indexer/freshness.js'
 import { gitInfo } from '../indexer/discovery.js'
 import { registryFor } from '../indexer/languages.js'
+import { replayFacts, validateReplay, type ReplayFact } from '../indexer/fact-cache.js'
 import { analysisVersions } from '../indexer/coordinator.js'
 
 const MAGIC = `proofmesh-snapshot ${SNAPSHOT_EXPORT_VERSION}\n`
+const LEGACY_MAGIC = 'proofmesh-snapshot 0.1\n'
 const SCHEMA = `snapshot-export/${SNAPSHOT_EXPORT_VERSION}.schema.json`
 /** The manifest line may be no longer than this; past it the file is not one this build wrote. */
 const MAX_MANIFEST = 256 * 1024 * 1024
 
 type Adapter = { id: string; version: string; entry_sha256: string }
+type Part = { sha256: string; bytes: number }
 type Manifest = {
   schema_version: string; snapshot: { id: string; format_version: string; analysis_mode: 'no_execution' | 'trusted_build'; identity_hash: string }; commit: string
-  adapters: Adapter[]; files: Record<string, string>; origin: ImportedSnapshot['origin']; store: { sha256: string; bytes: number }; manifest_sha256: string
+  adapters: Adapter[]; files: Record<string, string>; origin: ImportedSnapshot['origin']; store: Part; objects?: Part[]; include_source?: boolean; manifest_sha256: string
 }
 
 const refuse = (detail: string, message: string, extra: Record<string, unknown> = {}) => new ProofmeshError('INVALID_ARGUMENT', `snapshot import refused: ${message}; nothing changed`, { detail, ...extra })
@@ -65,7 +68,7 @@ const metaOf = (db: Database.Database): Map<string, string> => new Map((db.prepa
 const adaptersOf = (identity: { adapters?: Array<{ id: string; version: string; entry_sha256: string }> }): Adapter[] => (identity.adapters ?? []).map((a) => ({ id: a.id, version: a.version, entry_sha256: a.entry_sha256 }))
 
 /** Writes a published snapshot built here, with its manifest, to a new file (FR1080). */
-export function exportSnapshot(dataDir: string, repositoryIdOrPath: string, snapshotId: string | undefined, out: string, writer: string): Manifest {
+export function exportSnapshot(dataDir: string, repositoryIdOrPath: string, snapshotId: string | undefined, out: string, writer: string, includeSource = false): Manifest {
   const catalog = Catalog.open(dataDir)
   try {
     const repo = catalog.repository(repositoryIdOrPath)
@@ -75,13 +78,21 @@ export function exportSnapshot(dataDir: string, repositoryIdOrPath: string, snap
     // Exported again, an imported snapshot would name this data directory as its origin.
     if (catalog.imported(snapshot.id)) throw new ProofmeshError('INVALID_ARGUMENT', `snapshot ${snapshot.id} was imported; export it from the data directory that built it`, { detail: 'imported' })
     const db = openSnapshot(catalog, snapshot)
-    let meta: Map<string, string>, files: Map<string, string>
-    try { meta = metaOf(db); files = capturedFiles(db) } finally { db.close() }
+    let meta: Map<string, string>, files: Map<string, string>, replay: ReplayFact[]
+    try { meta = metaOf(db); files = capturedFiles(db); replay = replayFacts(db) } finally { db.close() }
     const commit = (JSON.parse(meta.get('git') ?? '{}') as { commit?: string }).commit
     if (!commit) throw new ProofmeshError('INVALID_ARGUMENT', `snapshot ${snapshot.id} records no git commit, so no clone could be checked against it; index a git working tree`, { detail: 'no_commit' })
     const store = sealedPath(dataDir, snapshot.id)
+    const evidence = new EvidenceStore(dataDir)
+    const hashes = new Set(replay.map(row => row.object))
+    if (includeSource) for (const hash of files.values()) hashes.add(hash)
+    const objects = [...hashes].sort().map(hash => {
+      const bytes = evidence.size(hash)
+      if (bytes === undefined) throw new ProofmeshError('INVALID_ARGUMENT', `snapshot object ${hash} is unavailable for export`)
+      return { sha256: hash, bytes }
+    })
     const body = {
-      schema_version: SNAPSHOT_EXPORT_VERSION,
+      schema_version: SNAPSHOT_EXPORT_VERSION, include_source: includeSource, objects,
       snapshot: { id: snapshot.id, format_version: meta.get('format_version')!, analysis_mode: snapshot.analysis_mode, identity_hash: snapshot.identity_hash },
       commit, adapters: adaptersOf(JSON.parse(meta.get('identity')!)), files: Object.fromEntries(files),
       origin: { repository_id: repo.id, repository_name: repo.name, writer, exported_at: new Date().toISOString() },
@@ -93,7 +104,14 @@ export function exportSnapshot(dataDir: string, repositoryIdOrPath: string, snap
     const fd = fs.openSync(out, 'wx', 0o600)
     try {
       fs.writeSync(fd, MAGIC + JSON.stringify(manifest) + '\n')
-      copyFrom(fs.openSync(store, 'r'), 0, fd)
+      const copy = (file: string, part: Part) => {
+        const input = fs.openSync(file, 'r')
+        try {
+          if (copyBytes(input, 0, fd, part.bytes) !== part.sha256) throw new ProofmeshError('INVALID_ARGUMENT', `snapshot export digest mismatch for ${part.sha256}`)
+        } finally { fs.closeSync(input) }
+      }
+      copy(store, body.store)
+      for (const part of objects) copy(evidence.objectPath(part.sha256), part)
       fs.fsyncSync(fd)
     } catch (e) {
       fs.closeSync(fd)
@@ -107,54 +125,52 @@ export function exportSnapshot(dataDir: string, repositoryIdOrPath: string, snap
   }
 }
 
-/** Copies `from`, starting at `pos`, to the end of `to` a megabyte at a time, and closes `from`; returns the copied bytes' sha256 and size. */
-function copyFrom(from: number, pos: number, to: number): { sha256: string; bytes: number } {
-  const chunk = Buffer.alloc(1 << 20), h = crypto.createHash('sha256')
-  let bytes = 0
-  try {
-    for (let n; (n = fs.readSync(from, chunk, 0, chunk.length, pos + bytes)) > 0; bytes += n) {
-      h.update(chunk.subarray(0, n))
-      fs.writeSync(to, chunk, 0, n)
-    }
-  } finally {
-    fs.closeSync(from)
+/** Copy a bounded section in chunks. File descriptors belong to the caller. */
+function copyBytes(from: number, pos: number, to: number, length: number): string {
+  const chunk = Buffer.allocUnsafe(Math.min(1 << 20, length)), h = crypto.createHash('sha256')
+  for (let seen = 0; seen < length;) {
+    const n = fs.readSync(from, chunk, 0, Math.min(chunk.length, length - seen), pos + seen)
+    if (!n) throw corrupt('a payload ends before its declared size')
+    h.update(chunk.subarray(0, n))
+    for (let off = 0; off < n;) off += fs.writeSync(to, chunk, off, n - off)
+    seen += n
   }
-  return { sha256: h.digest('hex'), bytes }
+  return h.digest('hex')
 }
 
-/** Reads the manifest line and copies the snapshot bytes after it to `to`, returning the manifest and the bytes' hash and size. */
-function unpack(file: string, to: string): { manifest: unknown; sha256: string; bytes: number } {
-  let fd: number
-  try { fd = fs.openSync(file, 'r') } catch { throw refuse('unreadable', `${file} cannot be read`) }
-  let open = true
-  try {
-    const chunk = Buffer.alloc(1 << 20), head: Buffer[] = []
-    let offset = 0, end = -1, seen = 0
-    while (end < 0) {
-      const n = fs.readSync(fd, chunk, 0, chunk.length, offset)
-      if (!offset && chunk.subarray(0, Math.min(n, MAGIC.length)).toString('utf8') !== MAGIC) throw refuse('not_snapshot_export', `${file} is not a proofmesh snapshot export of format ${SNAPSHOT_EXPORT_VERSION}`)
-      if (!n) throw corrupt('it ends before its manifest does')
-      const nl = chunk.subarray(0, n).indexOf(0x0a, Math.max(0, MAGIC.length - seen))
-      head.push(Buffer.from(chunk.subarray(0, nl < 0 ? n : nl + 1)))
-      seen += nl < 0 ? n : nl + 1
-      offset += n
-      if (nl >= 0) end = seen
-      if (seen > MAX_MANIFEST) throw corrupt('its manifest is longer than any this build writes')
+function unpack(fd: number, to: string): { manifest: Manifest; objectsAt: number } {
+  const chunk = Buffer.alloc(1 << 20), head: Buffer[] = []
+  let offset = 0, version: string
+  for (;;) {
+    const n = fs.readSync(fd, chunk, 0, chunk.length, offset)
+    if (!offset) {
+      const magic = chunk.subarray(0, Math.min(n, MAGIC.length)).toString()
+      if (magic !== MAGIC && magic !== LEGACY_MAGIC) throw refuse('not_snapshot_export', 'the file is not a proofmesh snapshot export of format 0.1 or 0.2')
+      version = magic === MAGIC ? SNAPSHOT_EXPORT_VERSION : '0.1'
     }
-    let manifest: unknown
-    try { manifest = JSON.parse(Buffer.concat(head).subarray(MAGIC.length).toString('utf8')) } catch { throw corrupt('its manifest is not JSON') }
-    const out = fs.openSync(to, 'wx', 0o600)
-    try {
-      open = false
-      return { manifest, ...copyFrom(fd, end, out) }
-    } finally {
-      fs.closeSync(out)
-    }
-  } finally {
-    if (open) fs.closeSync(fd)
+    if (!n) throw corrupt('it ends before its manifest does')
+    const newline = chunk.subarray(0, n).indexOf(10, offset ? 0 : MAGIC.length)
+    const take = newline < 0 ? n : newline + 1
+    head.push(Buffer.from(chunk.subarray(0, take)))
+    offset += take
+    if (offset > MAX_MANIFEST) throw corrupt('its manifest is longer than any this build writes')
+    if (newline >= 0) break
   }
+  let manifest: Manifest
+  try { manifest = JSON.parse(Buffer.concat(head).subarray(MAGIC.length).toString()) } catch { throw corrupt('its manifest is not JSON') }
+  const problem = check(`snapshot-export/${version!}.schema.json`, manifest)
+  if (problem) throw corrupt(`its manifest ${problem}`)
+  const { manifest_sha256, ...body } = manifest
+  if (sha256(canonicalJson(body)) !== manifest_sha256) throw corrupt('the manifest hash does not match its content')
+  const objectsAt = offset + manifest.store.bytes
+  const end = (manifest.objects ?? []).reduce((sum, part) => sum + part.bytes, objectsAt)
+  if (!Number.isSafeInteger(end) || fs.fstatSync(fd).size !== end) throw corrupt('the file length differs from its manifest')
+  const out = fs.openSync(to, 'wx', 0o600)
+  try {
+    if (copyBytes(fd, offset, out, manifest.store.bytes) !== manifest.store.sha256) throw corrupt('the snapshot bytes do not match the hash in its manifest')
+  } finally { fs.closeSync(out) }
+  return { manifest, objectsAt }
 }
-
 /** The tables, indexes and triggers a store of this build's format has: an imported file must have exactly these, so no query reads a view or fires a trigger it brought. */
 function formatSchema(db: Database.Database): string {
   return canonicalJson(db.prepare("select type, name, tbl_name, sql from sqlite_master where substr(name, 1, 7) <> 'sqlite_' order by type, name").all())
@@ -176,6 +192,7 @@ export async function importSnapshot(dataDir: string, repositoryIdOrPath: string
   const catalog = Catalog.open(dataDir)
   const repo = (() => { try { return catalog.repository(repositoryIdOrPath) } catch (e) { catalog.close(); throw e } })()
   let held: { release(): void } | undefined
+  let archive: number | undefined
   const work = path.join(dataDir, 'staging', `import-${process.pid}-${Date.now()}`)
   try {
     // An index publishing beside the import could be replaced by it; holding the repository's index lock rules that out.
@@ -184,16 +201,13 @@ export async function importSnapshot(dataDir: string, repositoryIdOrPath: string
     if (current) throw refuse('has_snapshot', `repository ${repo.name} already has snapshot ${current.id}, and an import never replaces a local snapshot`, { snapshot_id: current.id })
     fs.mkdirSync(work, { recursive: true, mode: 0o700 })
     const store = path.join(work, 'snapshot.db')
-    const packed = unpack(file, store)
-    const problem = check(SCHEMA, packed.manifest)
-    if (problem) throw corrupt(`its manifest ${problem}`)
-    const m = packed.manifest as Manifest
-    const { manifest_sha256, ...body } = m
-    if (sha256(canonicalJson(body)) !== manifest_sha256) throw corrupt('the manifest hash does not match its content')
-    if (packed.sha256 !== m.store.sha256 || packed.bytes !== m.store.bytes) throw corrupt('the snapshot bytes do not match the hash in its manifest')
+    let fd: number
+    try { fd = fs.openSync(file, 'r') } catch { throw refuse('unreadable', `${file} cannot be read`) }
+    archive = fd
+    const { manifest: m, objectsAt } = unpack(fd, store)
     if (m.snapshot.format_version !== FORMAT_VERSION) throw refuse('format', `the snapshot is of format ${m.snapshot.format_version}, and this build reads ${FORMAT_VERSION}`)
 
-    let meta: Map<string, string>, files: Map<string, string>
+    let meta: Map<string, string>, files: Map<string, string>, replay: ReplayFact[]
     const db = new Database(store, { readonly: true, fileMustExist: true })
     try {
       db.pragma('trusted_schema = OFF')
@@ -204,6 +218,7 @@ export async function importSnapshot(dataDir: string, repositoryIdOrPath: string
       checkRows(db)
       meta = metaOf(db)
       files = capturedFiles(db)
+      replay = replayFacts(db)
     } finally {
       db.close()
     }
@@ -218,6 +233,25 @@ export async function importSnapshot(dataDir: string, repositoryIdOrPath: string
     if (!matches) throw corrupt('the manifest does not match the snapshot it carries')
     const versions = Object.entries(analysisVersions()).filter(([k, v]) => identity[k] !== v).map(([k, v]) => `${k} ${String(identity[k])} where this build has ${v}`)
     if (versions.length) throw refuse('analysis_version', `the snapshot was built by another version of proofmesh (${versions.join('; ')})`)
+
+    if (identity.repository_id !== m.origin.repository_id) throw corrupt('the origin repository differs from the snapshot identity')
+    const objects = new EvidenceStore(dataDir)
+    const expected = new Set<string>(), factPaths = new Map<string, string[]>()
+    if (!Array.isArray(replay)) throw corrupt('invalid replay metadata')
+    const adapterIds = new Set(m.adapters.map(a => a.id))
+    const bindings = new Set<string>()
+    for (const row of replay) {
+      if (!row || !adapterIds.has(row.adapter) || !files.has(row.path) || files.get(row.path) !== row.content || typeof row.input !== 'string' || !OBJECT_HASH.test(row.input) || typeof row.object !== 'string' || !OBJECT_HASH.test(row.object)) throw corrupt('invalid replay binding')
+      const binding = JSON.stringify([row.adapter, row.path])
+      if (bindings.has(binding)) throw corrupt('duplicate replay binding')
+      bindings.add(binding)
+      expected.add(row.object)
+      const paths = factPaths.get(row.object)
+      if (paths) paths.push(row.path); else factPaths.set(row.object, [row.path])
+    }
+    if (m.include_source) for (const hash of files.values()) expected.add(hash)
+    const parts = m.objects ?? []
+    if (parts.length !== expected.size || parts.some(part => !expected.delete(part.sha256))) throw corrupt('attached objects differ from the snapshot selections')
 
     const head = gitInfo(repo.root).commit
     if (head !== m.commit) throw refuse('commit', `the snapshot is of commit ${m.commit}, and ${repo.root} is ${head ? `at commit ${head}` : 'not a git working tree with a commit'}`, { snapshot_commit: m.commit, local_commit: head ?? null })
@@ -235,10 +269,23 @@ export async function importSnapshot(dataDir: string, repositoryIdOrPath: string
     const tree = workingTree(repo.root, registry)
     // File by file, not by the identity's manifest hash: the file table is what answers name, and it is not part of the identity.
     const stale = new Set(changes(files, tree.hashes).map((c) => c.path))
-    // Evidence comes from this clone's own bytes, read only for paths discovery found here, so no path named in the file is ever opened.
-    // Not fsynced one by one, which took 5 s for 505 files on macOS: an object lost to a crash reads as unavailable or failed, never as other text,
-    // and the next index writes it again from the working tree.
-    const objects = new EvidenceStore(dataDir)
+    // Stage and verify every section before making it visible by its digest.
+    let offset = objectsAt
+    for (const part of parts) {
+      const dest = fs.openSync(path.join(work, part.sha256), 'wx', 0o600)
+      try {
+        if (copyBytes(fd, offset, dest, part.bytes) !== part.sha256) throw corrupt('an attached object does not match its digest')
+      } finally { fs.closeSync(dest) }
+      const paths = factPaths.get(part.sha256)
+      if (paths) {
+        const bytes = fs.readFileSync(path.join(work, part.sha256))
+        try { for (const p of paths) validateReplay(bytes, p) } catch { throw corrupt('invalid per-file adapter facts') }
+      }
+      offset += part.bytes
+    }
+    for (const part of parts) objects.installVerified(path.join(work, part.sha256), part.sha256, true)
+    await objects.flush()
+    // Matching local files can be captured again from the clone after a crash.
     for (const [p, hash] of tree.hashes) {
       if (stale.has(p) || files.get(p) !== hash) continue
       if (objects.put(fs.readFileSync(path.join(repo.root, p)), false) !== hash) stale.add(p)
@@ -256,6 +303,7 @@ export async function importSnapshot(dataDir: string, repositoryIdOrPath: string
     }
     return { snapshotId: m.snapshot.id, commit: m.commit, origin: m.origin, files: files.size, stale: [...stale].sort() }
   } finally {
+    if (archive !== undefined) fs.closeSync(archive)
     fs.rmSync(work, { recursive: true, force: true })
     held?.release()
     catalog.close()
