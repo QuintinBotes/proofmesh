@@ -99,6 +99,18 @@ On 2026-11-28, three fresh profiles per fixture measured the return to the map a
 
 All three fixtures passed their configured budgets. TypeORM and the 50,000-symbol fixture met the 10% agreement criterion for cold timings with medians over 100 ms. At 250,000 symbols, first draw and time to interactive each had a 12.2% spread, and layout settling had an 11.6% spread. The repeat switch stayed within 1 ms across the three runs. [Full reports for all three fixtures](https://github.com/QuintinBotes/proofmesh/issues/41#issuecomment-7245363576)
 
+### First visible Terrain draw
+
+On 2026-11-28, Chromium 158.0.8127.18 (Playwright build 1254, ANGLE Metal) ran on an 18-core Apple M5 Max with 64 GB of memory. Each fixture used three fresh browser profiles and a separate first run. The earlier timing at `ebf6a8b` records when the summary footer displays the symbol count. At `b5c483e`, the first-draw timing records the first visible map frame containing a batch of cells. A small map can draw every cell in that first batch.
+
+| Fixture | Earlier footer (ms) | First visible draw, three cold runs (ms) | Final layout, median (ms) | First visible draw, warm median (ms) |
+| --- | ---: | --- | ---: | ---: |
+| TypeORM (7,033 symbols) | 232 | 328, 328, 330 | 330 | 123 |
+| Synthetic (50,000) | 251 | 377, 369, 473 | 380 | 167 |
+| Synthetic (250,000) | 403 | 543, 541, 558 | 663 | 275 |
+
+All three fixtures passed the configured budgets. At 50,000 symbols, first draw and layout settling each had a 27.6% spread and time to interactive had a 27.8% spread. The other two fixtures met the 10% agreement criterion for cold timings above 100 ms. [Full reports for all three fixtures](https://github.com/QuintinBotes/proofmesh/issues/41#issuecomment-7245486001)
+
 ## Budgets
 
 A budget is the bar today's build must meet; `--check` compares it with the median. A target is the bar an Observatory
