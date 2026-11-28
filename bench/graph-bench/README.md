@@ -186,8 +186,8 @@ Q1 asks for callers of the function `WriteStringAndCheck`. Q2 asks for callers o
 | Cobra v1.8.1 | Reviewed callers | Reviewed sites | Syntax callers / sites found | SCIP fidelity callers / sites found |
 | --- | ---: | ---: | ---: | ---: |
 | Q1, function | 21 | 61 | 21 / 61 | 21 / 61 |
-| Q2, method | 39 | 55 | 10 / 10 | 39 / 55 |
+| Q2, method | 39 | 55 | 34 / 44 | 39 / 55 |
 
-There were zero extra callers or sites. The first Q2 syntax run returned zero callers. Following calls on a method’s own declared receiver recovered 10 callers and 10 sites, giving 100% caller precision, 25.6% caller recall and 18.2% site recall. The JSON includes the missing and extra locations, basis counts, text payload bytes per relationship answer, query latency, index wall time and peak process RSS as reported by the host. The SCIP column measures fidelity because the adapter and the truth use the same compiler index.
+There were zero extra callers or sites. The first Q2 syntax run returned zero callers. Following a method’s own receiver recovered 10 callers and 10 sites. Adding locals initialized with named composite literals raised those totals to 34 callers and 44 sites, giving 100% caller precision, 87.2% caller recall and 80.0% site recall. The JSON includes the missing and extra locations, basis counts, text payload bytes per relationship answer, query latency, index wall time and peak process RSS as reported by the host. The SCIP column measures fidelity because the adapter and the truth use the same compiler index.
 
 The source review in `reviewed/go.json` identifies every direct invocation of these two targets and its enclosing function in Cobra's pinned source. Compiler references and enclosing declaration ranges agreed on all 116 sites. A discrepancy fails the run so a function used as a value cannot silently enter the call counts. The comparison covers 35 tracked compiler documents. It excludes 625 facts from two generated build-cache documents. The Linux compiler omitted the Windows-only `command_win.go`. These two queries do not qualify either tier for the full language benchmark.

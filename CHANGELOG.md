@@ -4,7 +4,7 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
-Go syntax indexing now finds calls on a method’s own named receiver, including pointer and generic receivers, and reports their source lines as inferred candidates.
+Go syntax indexing now finds calls on a method’s own named receiver and on local variables initialized with named composite literals. Pointer and generic receivers carry their original call sites as inferred candidates.
 
 The experimental Zig syntax tier indexes declarations, native tests, and literal `@import` sites, with inferred calls to visible functions. Reindex to include Zig files.
 

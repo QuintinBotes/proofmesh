@@ -750,3 +750,67 @@ describe('FR3019 Go selectors on the declared method receiver', () => {
     expect(result()).toEqual(expected('B'))
   })
 })
+
+describe('FR3020 Go method calls on locals initialized with named composite literals', () => {
+  it('uses the original declaration, defining package and call site across nested scopes and edits', async () => {
+    const source = [
+      'package app',
+      'import alt "example.test/app/other"',
+      'func use(arg I, ch chan B) {',
+      '  x, y := &A{}, B{}',
+      '  x.Run(); y.Run()',
+      '  { x := alt.A{}; x.Run() }',
+      '  x.Run()',
+      '  var z = &alt.Box[int]{}; z.Run()',
+      '  if x := (B{}); true { x.Run() }',
+      '  { x := produce(); x.Run() }',
+      '  func(x I) { x.Run() }(x)',
+      '  select { case x := <-ch: x.Run(); default: }',
+      '  var i I = &A{}; i.Run()',
+      '  arg, n := &A{}, 1; _ = n; arg.Run()',
+      '  { type A = alt.A; local := A{}; local.Run() }',
+      '  { var (b = B{}; f = func() { b.Run() }); f() }',
+      '  x, v := x, 2; _ = v; x.Run()',
+      '  func() { x.Run() }()',
+      '}',
+    ].join('\n')
+    const { repo, dataDir } = await indexedRepo({
+      'go.mod': 'module example.test/app\n\ngo 1.23\n',
+      'types.go': 'package app\ntype I interface { Run() }\ntype A struct{}\ntype B struct{}\nfunc (*A) Run() {}\nfunc (B) Run() {}\nfunc produce() I { return B{} }',
+      'use.go': source,
+      'other/other.go': 'package other\ntype A struct{}\nfunc (A) Run() {}\ntype Box[T any] struct{}\nfunc (*Box[T]) Run() {}',
+    })
+    const targets = () => withSnapshot(dataDir, db => facts(db, f => f.at.startsWith('use.go:') && f.name === 'Run').map(f =>
+      [Number(f.at.split(':')[1]), f.rule ?? f.resolution, (f.candidates ?? []).map(c => c.split('@')[0])]))
+    const expected = (first: string) => [
+      [5, 'go_literal_receiver', [first]], [5, 'go_literal_receiver', ['types:B.Run']],
+      [6, 'go_literal_receiver', ['other/other:A.Run']], [7, 'go_literal_receiver', [first]],
+      [8, 'go_literal_receiver', ['other/other:Box.Run']], [9, 'go_literal_receiver', ['types:B.Run']],
+      ...[10, 11, 12, 13, 14, 15].map(line => [line, 'unresolved', []]),
+      [16, 'go_literal_receiver', ['types:B.Run']],
+      [17, 'go_literal_receiver', [first]], [18, 'go_literal_receiver', [first]],
+    ]
+    // The query can enumerate distinct assertions at the same line in either order.
+    expect(targets().sort()).toEqual(expected('types:A.Run').sort())
+    fs.writeFileSync(path.join(repo, 'use.go'), source.replace('x, y := &A{}', 'x, y := &alt.A{}'))
+    const indexed = cli(['--data-dir', dataDir, 'index', repo])
+    expect(indexed.status, indexed.stderr).toBe(0)
+    expect(targets().sort()).toEqual(expected('other/other:A.Run').sort())
+  })
+})
+
+it('FR3020 respects dot imports, cross-package visibility and test-only declarations for literal receivers', async () => {
+  const { dataDir } = await indexedRepo({
+    'go.mod': 'module example.test/app\n\ngo 1.23\n',
+    'other/types.go': 'package other\ntype X struct{}\nfunc (X) Visible() {}\nfunc (X) hidden() {}',
+    'other/only_test.go': 'package other\nfunc (X) OnlyTest() {}',
+    'caller_test.go': [
+      'package app', 'import . "example.test/app/other"',
+      'func check() {', '  x := X{}', '  x.Visible()', '  x.hidden()', '  x.OnlyTest()', '}',
+    ].join('\n'),
+  })
+  const rows = withSnapshot(dataDir, db => facts(db, f => f.at.startsWith('caller_test.go:') && f.type === 'calls'))
+  expect(rows.map(f => [f.name, f.rule ?? f.resolution])).toEqual([
+    ['Visible', 'go_literal_receiver'], ['hidden', 'unresolved'], ['OnlyTest', 'unresolved'],
+  ])
+})

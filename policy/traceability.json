@@ -2678,6 +2678,9 @@
     ],
     "FR3019": [
       "packages/proofmesh/test/constrained.test.ts"
+    ],
+    "FR3020": [
+      "packages/proofmesh/test/constrained.test.ts"
     ]
   },
   "manual": {
