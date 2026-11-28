@@ -13,8 +13,9 @@ import path from 'node:path'
 import readline from 'node:readline'
 import zlib from 'node:zlib'
 import { chromium } from '@playwright/test'
+import { collectLoadBytes, route } from './bytes.mjs'
 import { generateGalaxy } from './gen-galaxy.mjs'
-import { checkBudgets, isSoftwareRenderer, mainThread, markdown, observePage, pct, summarize, summarizeRuns } from './lib.mjs'
+import { byteTotals, checkBudgets, isSoftwareRenderer, mainThread, markdown, observePage, pct, summarize, summarizeRuns } from './lib.mjs'
 import { decodeLayout, displacement, identifyLayout } from './stability.mjs'
 import { SNAPSHOT_B, writeSnapshotB } from './snapshot-b.mjs'
 
@@ -130,8 +131,6 @@ async function loadMetrics(page, cdp, pid) {
   }
 }
 
-/** A snapshot's Galaxy address (FR1453) with its snapshot id left out, so the tables name the route once. */
-const route = (pathname) => pathname.replace(/^(\/api\/v1\/galaxy\/v\d+\/)[\w-]+$/, '$1:snapshot')
 /**
  * The layout the page receives: the Galaxy payload at the address the page itself fetched last, so it is the same repository and
  * snapshot. Positions are x, y pairs in snapshot-local point order (#44).
@@ -190,24 +189,6 @@ function evidencePoints(g) {
   return Array.from(g.names.keys()).sort((a, b) => callable(b) - callable(a) || g.degree[b] - g.degree[a] || a - b).slice(0, 500).filter((i) => alone(g.names, i, all)).slice(0, 2)
 }
 
-const responses = (page) => {
-  const list = []
-  page.on('response', async (res) => {
-    const type = res.request().resourceType(), u = new URL(res.url())
-    const kind = type === 'script' ? 'script' : type === 'stylesheet' ? 'stylesheet' : u.pathname.startsWith('/api/') ? 'api' : null
-    if (!kind) return
-    const sizes = await res.request().sizes().catch(() => null)
-    const transferred = sizes && sizes.responseBodySize + sizes.responseHeadersSize
-    const body = await res.body().catch(() => null)
-    if (body) return list.push({ url: route(u.pathname), type: kind, raw: body.length, gzip: zlib.gzipSync(body).length, transferred })
-    // A body larger than the browser's network buffer (the galaxy at 250,000 symbols) cannot be read back: its decoded size comes
-    // from resource timing, and its gzip size is the size sent when it was sent gzipped.
-    const raw = await page.evaluate((url) => performance.getEntriesByName(url).at(-1)?.decodedBodySize ?? null, res.url()).catch(() => null)
-    list.push({ url: route(u.pathname), type: kind, raw, gzip: res.headers()['content-encoding'] === 'gzip' ? sizes?.responseBodySize ?? null : null, transferred })
-  })
-  return list
-}
-
 async function coldRun(i, { keepFor } = {}) {
   const v = await startView()
   const server = await chromium.launchServer({ headless, args: GPU_ARGS, ...(exe ? { executablePath: exe } : {}) })
@@ -219,11 +200,14 @@ async function coldRun(i, { keepFor } = {}) {
   page.on('pageerror', (e) => { console.error(`page error: ${e.message}`); server.close().finally(() => process.exit(1)) })
   const cdp = await context.newCDPSession(page)
   await cdp.send('Performance.enable')
-  const bytes = responses(page)
+  const finishLoadBytes = collectLoadBytes(page, v.origin)
   log(`cold run ${i}${i === 0 ? ' (first, reported apart)' : ''}`)
   await page.goto(v.url)
   const run = await loadMetrics(page, cdp, server.process().pid)
-  const loadBytes = [...bytes]
+  const loadBytes = await finishLoadBytes()
+  const totals = byteTotals(loadBytes)
+  const assets = [totals.script, totals.stylesheet].filter(Boolean)
+  const assetTransfer = assets.some((t) => t.transferred == null) ? null : assets.reduce((sum, t) => sum + t.transferred, 0)
   const summary = (await page.getByTestId('conclusion').textContent()).trim()
   const layout = await shownLayout(page)
   const renderer = await page.evaluate(() => {
@@ -331,9 +315,9 @@ async function coldRun(i, { keepFor } = {}) {
     edge_to_evidence_ms: edge?.ms ?? null, edge_to_evidence_requests: edge?.requests ?? null, terrain_switch_ms: switchWarm.ms, terrain_switch_cold_ms: switchCold.ms,
     palette_p50_ms: pct(paletteMs, 0.5), palette_p95_ms: pct(paletteMs, 0.95), palette_max_ms: pct(paletteMs, 1),
     palette_typing_longest_task_ms: Math.max(0, ...typingTasks),
-    script_gzip_kb: Math.round(loadBytes.filter((b) => b.type === 'script').reduce((s, b) => s + b.gzip, 0) / 1024),
+    script_gzip_kb: totals.script?.gzip != null ? Math.round(totals.script.gzip / 1024) : null,
     // Scripts and style sheets only, as #47's target counts them ("before data"); the bytes table lists the data apart.
-    transferred_kb: Math.round(loadBytes.filter((b) => b.type !== 'api').reduce((s, b) => s + b.transferred, 0) / 1024),
+    transferred_kb: assetTransfer == null ? null : Math.round(assetTransfer / 1024),
   })
   for (const k of Object.keys(run)) if (typeof run[k] === 'number') run[k] = Math.round(run[k] * 10) / 10
   // Warm: the Terrain loaded again in the same page, its HTTP cache kept (a reload would reopen the symbol Explore shows).
@@ -384,8 +368,18 @@ if (last.keep) {
 
 const proofmeshCommit = spawnSync('git', ['-C', ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim() || null
 const cold = summarizeRuns(measured.map((r) => r.run)), warm = summarizeRuns(measured.map((r) => r.warm))
-const bytesTotal = {}
-for (const b of measured[0].bytes) { const t = (bytesTotal[b.type] ??= { count: 0, raw: 0, gzip: 0, transferred: 0 }); t.count++; t.raw += b.raw; t.gzip += b.gzip; t.transferred += b.transferred }
+for (const field of ['script_gzip_kb', 'transferred_kb']) {
+  if (measured.some((r) => r.run[field] == null)) cold[field] = null
+}
+const bytesTotal = byteTotals(measured[0].bytes)
+const incompleteBytes = new Set()
+for (const { bytes } of measured) {
+  for (const asset of bytes) {
+    for (const field of ['raw', 'gzip', 'transferred']) {
+      if (asset[field] == null) incompleteBytes.add(`${asset.url} (${field})`)
+    }
+  }
+}
 const callTimes = new Map()
 for (const r of measured) for (const c of r.calls) callTimes.set(c.call, [...(callTimes.get(c.call) ?? []), c.ms])
 const outliers = Object.entries(cold).filter(([k, s]) => k.endsWith('_ms') && s && s.median > 100 && s.spread_pct > 10).map(([k]) => k)
@@ -398,7 +392,7 @@ const result = {
   viewport: { ...VIEWPORT, device_scale_factor: 1 }, webgl_renderer: runs[0].renderer, software_renderer: isSoftwareRenderer(runs[0].renderer),
   galaxy: runs[0].summary, query, evidence_symbol: runs[0].symbol, runs: RUNS, ...(INJECT ? { injected_task_ms: INJECT } : {}),
   cold, warm: { ...warm, ...(timeStep != null ? { time_step_ms: summarize([timeStep]) } : {}) }, first_run: { ...runs[0].run, ...Object.fromEntries(Object.entries(runs[0].warm).map(([k, v]) => [`warm_${k}`, v])) },
-  bytes: measured[0].bytes, bytes_total: bytesTotal,
+  bytes: measured[0].bytes, bytes_total: bytesTotal, incomplete_bytes: [...incompleteBytes],
   calls: [...callTimes].map(([call, ms]) => ({ call, count: ms.length / measured.length, ms: summarize(ms) })).sort((a, b) => (a.call < b.call ? -1 : 1)),
   stability, agreement: measured.length > 1 ? { ok: !outliers.length, outliers } : null,
 }
@@ -412,4 +406,4 @@ fs.writeFileSync(out, JSON.stringify(result, null, 2) + '\n')
 fs.writeFileSync(out.replace(/\.json$/, '') + '.md', md)
 console.log(md)
 log(`wrote ${out} and ${out.replace(/\.json$/, '')}.md`)
-process.exit(args.includes('--check') && result.over_budget.length ? 1 : 0)
+process.exit(args.includes('--check') && (result.over_budget.length || incompleteBytes.size) ? 1 : 0)

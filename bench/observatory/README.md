@@ -49,7 +49,10 @@ missing pinned build stops the run with the install command above.
 - **Memory:** the JS heap (CDP `Performance.getMetrics`) and the resident memory of the browser and every process under it
   (`ps`), once the layout has settled.
 - **Bytes:** raw, gzip (level 6, computed here) and transferred (headers and body as sent) for each script, style sheet and
-  API response of the cold load. **Calls:** the duration of every API request, from resource timing.
+  API response of the cold load. If Chromium withholds a worker body, the benchmark reads the immutable asset outside the
+  measured page after the cold load and compresses its decoded bytes. Transferred bytes come from the original response.
+  An unavailable measurement is listed in `incomplete_bytes`, its column total is null, and `--check` exits 1.
+  **Calls:** the duration of every API request, from resource timing.
 - **Frames:** every `requestAnimationFrame` interval for 3 s at rest, then for 5 s while the mouse pans and zooms.
 - **Interactions:** search, from typing to the status line naming the matches, five times; the Terrain switch (#46
   replaced the Map), from the Terrain tab's click in Diff to the Terrain drawn and two frames painted, first and again; the

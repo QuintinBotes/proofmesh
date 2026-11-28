@@ -1,6 +1,8 @@
 import { execFileSync, spawnSync } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import path from 'node:path'
+import zlib from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { ROOT, tmpDir } from './helpers.js'
 
@@ -66,6 +68,13 @@ describe('FR1160 to FR1169 the Observatory benchmark measures what a reader wait
     expect(res.first_run.symbol_to_evidence_requests).toBe(1)
     expect(res.cold.symbol_to_evidence_requests.values).toEqual([1])
     for (const type of ['script', 'stylesheet', 'api']) expect(res.bytes_total[type]).toMatchObject({ raw: expect.any(Number), gzip: expect.any(Number), transferred: expect.any(Number) })
+    const scripts = res.bytes.filter((b: { type: string }) => b.type === 'script')
+    const worker = scripts.find((b: { url: string }) => b.url.startsWith('/assets/galaxyWorker-'))
+    const built = (url: string) => fs.readFileSync(path.join(ROOT, 'packages/proofmesh/dist/observatory', url))
+    expect(worker.gzip).toBe(zlib.gzipSync(built(worker.url)).length)
+    expect(worker.encoding).toBe('br')
+    expect(worker.transferred).toBeGreaterThan(0)
+    expect(res.bytes_total.script.gzip).toBe(scripts.reduce((sum: number, b: { url: string }) => sum + zlib.gzipSync(built(b.url)).length, 0))
     expect(res.bytes_total.script.raw).toBeGreaterThan(res.bytes_total.script.gzip)
     expect(res.bytes.some((b: { url: string }) => b.url === '/api/v1/galaxy/v6/:snapshot')).toBe(true)
     // The cold document and the fresh evidence document each read the layout once.
@@ -122,6 +131,42 @@ describe('FR1160 to FR1169 the Observatory benchmark measures what a reader wait
     const next = { key: 'B', names: ['run', 'run', 'new'], positions: [90, 0, 0, 0, 100, 100], keys: ['b#run', 'a#run', 'new'] }
     expect(displacement(old, next)).toMatchObject({ shared: 2, max: 0.1, moved_2pct: 0.5 })
     expect(displacement(old, old)).toMatchObject({ shared: 3, max: 0 })
+  })
+
+  it('FR1161 a withheld Brotli worker body is measured outside the page after collection ends', async () => {
+    const { collectLoadBytes } = await import(path.join(ROOT, 'bench/observatory/bytes.mjs'))
+    const origin = 'http://localhost:7317', worker = '/assets/galaxyWorker-example.js'
+    const body = Buffer.from('worker body')
+    const reads: string[] = []
+    const page = Object.assign(new EventEmitter(), {
+      evaluate: async () => body.length,
+      request: { get: async (url: string) => {
+        reads.push(url)
+        return { status: () => 200, body: async () => body, dispose: async () => {} }
+      } },
+    })
+    const finish = collectLoadBytes(page, origin)
+    const withheld = (url: string, type: string) => ({
+      url: () => origin + url, headers: () => ({ 'content-encoding': 'br' }),
+      request: () => ({ resourceType: () => type, sizes: async () => ({ responseBodySize: 8, responseHeadersSize: 40 }) }),
+      body: async () => { throw new Error('Body unavailable') },
+    })
+    page.emit('response', withheld(worker, 'script'))
+    page.emit('response', withheld('/api/v1/example', 'fetch'))
+    expect(reads).toEqual([])
+    const rows = await finish()
+    expect(reads).toEqual([origin + worker])
+    expect(rows[0]).toMatchObject({ url: worker, encoding: 'br', raw: body.length, gzip: zlib.gzipSync(body).length, transferred: 48 })
+    expect(rows[1]).toMatchObject({ gzip: null, transferred: 48 })
+  })
+
+  it('FR1161 a missing byte count makes only its column incomplete', async () => {
+    const { byteTotals } = await lib()
+    const script = { type: 'script', raw: 20, gzip: 10, transferred: 0 }
+    expect(byteTotals([script, { ...script, gzip: null }, script, { ...script, type: 'stylesheet' }])).toEqual({
+      script: { count: 3, raw: 60, gzip: null, transferred: 0 },
+      stylesheet: { count: 1, raw: 20, gzip: 10, transferred: 0 },
+    })
   })
 
   it('FR1164 FR1165 a value over its budget is marked and counted; a software renderer is checked against the software column', async () => {
