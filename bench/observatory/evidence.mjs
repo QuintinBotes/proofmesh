@@ -12,6 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 import { chromium } from '@playwright/test'
+import { pct } from './lib.mjs'
 
 export const BUDGETS = { warm_p95_ms: 150, first_open_p95_ms: 400, requests_per_open: 1 }
 
@@ -29,8 +30,8 @@ const launch = await new Promise((resolve, reject) => {
 })
 const load = { before: os.loadavg(), cpus: os.cpus().length, cpu: os.cpus()[0]?.model ?? 'unknown', memory_gb: Math.round(os.totalmem() / 2 ** 30), platform: `${os.platform()} ${os.release()}`, node: process.version }
 const browser = await chromium.launch({ headless: !args.includes('--headed') })
-const pct = (xs, p) => { const s = [...xs].sort((a, b) => a - b); return s.length ? Math.round(s[Math.min(s.length - 1, Math.ceil(p * s.length) - 1)] * 10) / 10 : null }
-const stats = (xs) => ({ runs: xs.length, median: pct(xs, 0.5), p95: pct(xs, 0.95), max: pct(xs, 1), all: xs.map((x) => Math.round(x * 10) / 10) })
+const roundedPercentile = (xs, p) => xs.length ? Math.round(pct(xs, p) * 10) / 10 : null
+const stats = (xs) => ({ runs: xs.length, median: roundedPercentile(xs, 0.5), p95: roundedPercentile(xs, 0.95), max: roundedPercentile(xs, 1), all: xs.map((x) => Math.round(x * 10) / 10) })
 const first = [], warm = [], requests = [], rows = []
 try {
   // A launch link works once: the first page takes the session, and every later page of the context shares its cookie.

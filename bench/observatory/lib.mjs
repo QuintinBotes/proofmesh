@@ -1,8 +1,13 @@
 // Pure parts of the Observatory benchmark (#41): summaries over runs, the main thread read from long tasks, budgets and the
 // Markdown table. frames.mjs measures; this file only computes, so packages/proofmesh/test/observatory-bench.test.ts can check it.
 
-/** Nearest-rank percentile: the value at floor(p * n) of the sorted values. */
-export const pct = (xs, p) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : null }
+/** Nearest rank is one-based. Rank zero selects the first observation. */
+export function pct(values, p) {
+  if (!values.length) return null
+  const sorted = [...values].sort((a, b) => a - b)
+  const rank = Math.max(1, Math.min(sorted.length, Math.ceil(p * sorted.length)))
+  return sorted[rank - 1]
+}
 const round = (x) => (x == null ? null : Math.round(x * 10) / 10)
 
 /** One measure over the measured runs: the median (lower middle of an even count), the range and the spread as a share of the median. */
@@ -39,13 +44,22 @@ export function mainThread({ longTasks, fcp, firstDraw }) {
 /** SwiftShader and Mesa's llvmpipe or softpipe draw on the CPU: their frame times say nothing of a GPU. */
 export const isSoftwareRenderer = (renderer) => /swiftshader|llvmpipe|softpipe|software/i.test(renderer ?? '')
 
+// Only the TypeORM fixture creates two commits and times the switch between them.
+const twoSnapshotBudgets = new Set(['warm.time_step_ms', ...['shared', 'median', 'p90', 'max', 'moved_2pct', 'moved_5pct'].map(k => 'stability.a_to_b.' + k)])
 const valueAt = (result, key) => key.split('.').reduce((o, k) => o?.[k], result)
 /** Each budget against the median of its measure, or the measure itself when it is one number (stability), from the GPU column or, on a software renderer, the software column. */
 export function checkBudgets(result, budgets) {
   const column = result.software_renderer ? 'software' : 'gpu'
   return Object.entries(budgets).map(([key, b]) => {
-    const v = valueAt(result, key), median = typeof v === 'number' ? v : v?.median ?? null, budget = b[column] ?? null
-    return { key, label: b.label, median, budget, column, target: b.target ?? null, over: budget != null && median != null && median > budget }
+    const v = valueAt(result, key), value = typeof v === 'number' ? v : v?.median
+    const median = Number.isFinite(value) ? value : null, budget = b[column] ?? null
+    const skipped = twoSnapshotBudgets.has(key) && ['synthetic', 'data-dir'].includes(result.fixture?.name)
+    const perRun = /^(cold|warm)\./.test(key) && key !== 'warm.time_step_ms'
+    const count = typeof v === 'number' ? 1 : v?.values?.length
+    const incomplete = median == null || (perRun && result.runs != null && count !== result.runs)
+    const measurement = skipped ? 'not applicable' : budget != null && incomplete ? 'incomplete' : undefined
+    return { key, label: b.label, median, budget, column, target: b.target ?? null, ...(measurement ? { measurement } : {}),
+      over: !measurement && budget != null && median != null && median > budget }
   })
 }
 
@@ -63,6 +77,7 @@ const LABELS = {
   palette_typing_longest_task_ms: 'Command palette, longest task while typing', time_step_ms: 'Time, a step between two loaded snapshots',
 }
 export const labelOf = (key) => { const [phase, k] = key.split('.'); return `${LABELS[k] ?? k}${phase === 'warm' ? ', warm' : phase === 'cold' && /^(fcp|first_draw|settled|tti|tbt|longest_task)_/.test(k) ? ', cold' : ''}` }
+const budgetStatus = b => b?.measurement ?? (b?.budget == null ? '-' : b.over ? 'over budget' : 'within')
 const kb = (n) => n == null ? 'incomplete' : `${Math.round(n / 1024).toLocaleString('en')} KB`
 
 /** A missing measurement makes that column incomplete for its asset type. Zero is a measured value. */
@@ -94,10 +109,10 @@ export function markdown(r, rows) {
   for (const phase of ['cold', 'warm']) for (const [k, s] of Object.entries(r[phase] ?? {})) {
     if (!s) continue
     const key = `${phase}.${k}`, b = byKey.get(key)
-    lines.push(`| ${b?.label ?? labelOf(key)} | ${fmt(s.median, k)} | ${s.min === s.max ? '-' : `${fmt(s.min, k)}–${fmt(s.max, k)} (${s.spread_pct}%)`} | ${phase === 'cold' ? fmt(r.first_run?.[k], k) : '-'} | ${b?.budget != null ? `${fmt(b.budget, k)} (${b.column})` : '-'} | ${b?.target ?? '-'} | ${!b || b.budget == null ? '-' : b.over ? 'over budget' : 'within'} |`)
+    lines.push(`| ${b?.label ?? labelOf(key)} | ${fmt(s.median, k)} | ${s.min === s.max ? '-' : `${fmt(s.min, k)}–${fmt(s.max, k)} (${s.spread_pct}%)`} | ${phase === 'cold' ? fmt(r.first_run?.[k], k) : '-'} | ${b?.budget != null ? `${fmt(b.budget, k)} (${b.column})` : '-'} | ${b?.target ?? '-'} | ${budgetStatus(b)} |`)
   }
-  for (const b of rows) if (b.median != null && !/^(cold|warm)\./.test(b.key)) lines.push(`| ${b.label} | ${fmt(b.median, b.key)} | - | - | ${b.budget != null ? `${fmt(b.budget, b.key)} (${b.column})` : '-'} | ${b.target ?? '-'} | ${b.budget == null ? '-' : b.over ? 'over budget' : 'within'} |`)
-  for (const b of rows) if (b.median == null) lines.push(`| ${b.label} | not measured | - | - | ${b.budget ?? '-'} (${b.column}) | ${b.target ?? '-'} | not measured |`)
+  for (const b of rows) if (b.median != null && !/^(cold|warm)\./.test(b.key)) lines.push(`| ${b.label} | ${fmt(b.median, b.key)} | - | - | ${b.budget != null ? `${fmt(b.budget, b.key)} (${b.column})` : '-'} | ${b.target ?? '-'} | ${budgetStatus(b)} |`)
+  for (const b of rows) if (b.median == null) lines.push(`| ${b.label} | not measured | - | - | ${b.budget ?? '-'} (${b.column}) | ${b.target ?? '-'} | ${b.measurement ?? 'not measured'} |`)
   if (r.agreement) lines.push('', r.agreement.ok ? `Cold runs agree within 10% on every time over 100 ms.` : `Cold runs differ by more than 10% on: ${r.agreement.outliers.join(', ')}.`)
   if (r.bytes_total) {
     lines.push('', '| Bytes, cold load | Raw | Gzip | Transferred |', '|---|---|---|---|')
@@ -116,7 +131,12 @@ export function markdown(r, rows) {
     }
   }
   const over = rows.filter((b) => b.over)
-  lines.push('', over.length ? `Over budget: ${over.map((b) => b.label).join(', ')}.` : 'Every budget is met.')
+  const incomplete = rows.filter(b => b.measurement === 'incomplete')
+  lines.push('')
+  if (over.length) lines.push(`Over budget: ${over.map(b => b.label).join(', ')}.`)
+  if (incomplete.length) lines.push(`Incomplete budget measurements: ${incomplete.map(b => b.label).join(', ')}.`)
+  if (!over.length && !incomplete.length) lines.push(rows.some(b => b.budget != null && !b.measurement)
+    ? 'Every applicable budget is met.' : 'No numeric budgets applied to this fixture.')
   return lines.join('\n') + '\n'
 }
 
