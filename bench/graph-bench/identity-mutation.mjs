@@ -60,7 +60,7 @@ for (const m of mutations) {
 git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'mutate')
 const headSnap = indexRev('sc2-head')
 
-const mcp = new McpClient('node', [PM, '--data-dir', data, 'mcp'], { cwd: repo })
+const mcp = new McpClient('node', [PM, '--data-dir', data, 'mcp', '--tools', 'core,extra'], { cwd: repo })
 await mcp.init()
 const r = await mcp.call('compare_snapshots', { base_snapshot_id: baseSnap, snapshot_id: headSnap, limits: { max_rows: 5000, max_bytes: 50000000 } })
 mcp.close()
