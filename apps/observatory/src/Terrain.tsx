@@ -69,7 +69,8 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
   const [shown, setShown] = useState<{ matched: number } | null>(null)
 
   useEffect(() => {
-    if (!box.current) return
+    const canvasBox = box.current
+    if (!canvasBox) return
     const graph = new Graph({ type: 'directed', multi: true })
     const r = d.cells.rects
     // Cells: every area and what it holds, nested by depth; directories above the areas are not drawn. They join the graph once the
@@ -99,7 +100,7 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
     })
     let s: Sigma
     try {
-      s = new Sigma(graph, box.current, sigmaOptions() as never)
+      s = new Sigma(graph, canvasBox, sigmaOptions() as never)
     } catch {
       handlers.current.onWebGlFailure()
       return
@@ -185,6 +186,9 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
     let batch = 0
     const addCells = (from: number) => {
       for (let k = from; k < Math.min(cells.length, from + CELL_BATCH); k++) graph.addNode(cells[k]![0], cells[k]![1])
+      // The first frame with area geometry is observable separately from the frame with every cell.
+      if (from === 0) s.once('afterRender' as never, (() => { canvasBox.dataset.drawn = 'true' }) as never)
+      if (!cells.length) s.scheduleRender()
       if (from + CELL_BATCH < cells.length) batch = window.setTimeout(() => addCells(from + CELL_BATCH), 0)
       // Ready once sigma has drawn the last cells, so a pointer finds them from then on.
       else s.once('afterRender' as never, (() => { setReady(true); update() }) as never)
@@ -194,7 +198,7 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
       s.addCustomLayerProgram('points', 'nodes' as never, layer.program as never)
       batch = window.setTimeout(() => addCells(0), 0)
     }, 0)
-    return () => { clearTimeout(batch); cancelAnimationFrame(frame); s.kill(); sigma.current = null; graphRef.current = null; hoverPoint.current = () => {}; setReady(false) }
+    return () => { clearTimeout(batch); cancelAnimationFrame(frame); s.kill(); delete canvasBox.dataset.drawn; sigma.current = null; graphRef.current = null; hoverPoint.current = () => {}; setReady(false) }
   }, [d, t])
   const graphRef = useRef<{ graph: Graph; search: (picked: number[] | null) => void } | null>(null)
   const hoverPoint = useRef<(x: number, y: number) => void>(() => {})

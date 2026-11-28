@@ -41,8 +41,8 @@ missing pinned build stops the run with the install command above.
   `$TMPDIR` (a copy of the fixture and a fresh data directory), removed when the run ends. Each measure is the median of
   the measured runs, with its range and spread; a time over 100 ms whose runs differ by more than 10% is listed.
 - **Warm:** the Galaxy opened again in the same tab after the cold run, with its cached layout and HTTP cache.
-- **Load**, timed inside the page from navigation: first contentful paint; the first drawn map (the status bar names the
-  galaxy); final positions (the Galaxy has drawn the positions the snapshot carries, #44, and marks itself `data-ready`); long tasks from a `PerformanceObserver`
+- **Load**, timed inside the page from navigation: first contentful paint; the first visible Terrain frame rendered with its first batch of cells;
+  final positions once the renderer has drawn the last batch (`data-ready`); long tasks from a `PerformanceObserver`
   from the first script on; time to interactive, the end of the last long task before a quiet second after the first draw;
   total blocking time, each long task's time over 50 ms between first contentful paint and time to interactive; the longest
   task.

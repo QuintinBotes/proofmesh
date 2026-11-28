@@ -105,3 +105,29 @@ export function markdown(r, rows) {
   lines.push('', over.length ? `Over budget: ${over.map((b) => b.label).join(', ')}.` : 'Every budget is met.')
   return lines.join('\n') + '\n'
 }
+
+// Long tasks and the moments the map is drawn and settles are recorded from the first script on, by observers in the page.
+export function observePage(injectTaskMs) {
+  const o = window.__obs = { longTasks: [], marks: {}, apiRequests: 0 }
+  const fetch = window.fetch.bind(window)
+  window.fetch = (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input, location.href)
+    if (url.origin === location.origin && url.pathname.startsWith('/api/')) o.apiRequests++
+    return fetch(input, init)
+  }
+  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) o.longTasks.push({ start: e.startTime, duration: e.duration }) }).observe({ type: 'longtask', buffered: true }) } catch {}
+  const observer = new MutationObserver(() => {
+    const canvas = Array.from(document.querySelectorAll('.terrain-canvas[data-drawn]')).find((el) => el.checkVisibility({ visibilityProperty: true }))
+    if (!canvas) return
+    if (!o.marks.first_draw) {
+      o.marks.first_draw = performance.now()
+      // Stand in for a slowed build with a main-thread task immediately after the first drawn frame.
+      if (injectTaskMs) setTimeout(() => { const end = performance.now() + injectTaskMs; while (performance.now() < end) {} }, 0)
+    }
+    if (canvas.closest('.terrain[data-ready]')) {
+      o.marks.settled = performance.now()
+      observer.disconnect()
+    }
+  })
+  observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-drawn', 'data-ready', 'style', 'inert'] })
+}

@@ -44,6 +44,30 @@ test.describe('FR1452 the Galaxy payload is parsed off the page', () => {
     } finally { again.stop() }
   })
 
+  test('FR1161 first draw waits for the visible Terrain even when the footer has already loaded', async ({ page }) => {
+    const again = await serveView(small.dataDir)
+    const { observePage } = await import(path.join(ROOT, 'bench/observatory/lib.mjs'))
+    const gate = Promise.withResolvers<void>()
+    const marks = () => page.evaluate(() => (window as unknown as { __obs: { marks: { first_draw?: number; settled?: number } } }).__obs.marks)
+    try {
+      await page.addInitScript(observePage, 0)
+      await page.route('**/assets/Terrain-*.js', async (route) => { await gate.promise; await route.continue() })
+      await page.goto(again.launchUrl, { waitUntil: 'domcontentloaded' })
+      await expect(page.getByTestId('conclusion')).toContainText('8 symbols in 4 areas')
+      expect(await marks()).toEqual({})
+      await page.getByRole('tab', { name: 'Diff' }).click()
+      gate.resolve()
+      await page.locator('.terrain[data-ready]').waitFor({ state: 'attached' })
+      expect(await marks()).toEqual({})
+      const release = await page.evaluate(() => performance.now())
+      await page.getByRole('tab', { name: 'Terrain' }).click()
+      await expect.poll(async () => (await marks()).settled).toBeGreaterThanOrEqual(release)
+      const drawn = await marks()
+      expect(drawn.first_draw).toBeGreaterThanOrEqual(release)
+      expect(drawn.first_draw).toBeLessThanOrEqual(drawn.settled!)
+    } finally { gate.resolve(); again.stop() }
+  })
+
   test('FR1452 a browser without Web Workers parses it on the page, in slices, and search still works', async ({ page }) => {
     const again = await serveView(small.dataDir)
     try {
