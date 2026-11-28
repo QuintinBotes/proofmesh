@@ -1,0 +1,147 @@
+{
+  "language": "zig",
+  "census_language": "Zig",
+  "tiers": {
+    "syntax": {
+      "subjects": {
+        "$Shape": {
+          "name": "Shape",
+          "path": "shapes.zig"
+        },
+        "$Shape.area": {
+          "name": "Shape.area",
+          "path": "shapes.zig"
+        },
+        "$Circle.area": {
+          "name": "Circle.area",
+          "path": "shapes.zig"
+        },
+        "$shapes-file": {
+          "name": "shapes.zig",
+          "path": "shapes.zig"
+        },
+        "$total": {
+          "name": "total",
+          "path": "shapes.zig"
+        },
+        "$totalOfTwo": {
+          "name": "test.totalOfTwo",
+          "path": "shapes_test.zig"
+        }
+      },
+      "calls": {
+        "find_symbols": {
+          "rows": [
+            {
+              "role": "Circle.area",
+              "row": "Circle.area shapes.zig:3 method"
+            },
+            {
+              "role": "Shape.area",
+              "row": "Shape.area shapes.zig:18 method"
+            },
+            {
+              "role": "Square.area",
+              "row": "Square.area shapes.zig:10 method"
+            },
+            {
+              "role": "circleArea",
+              "row": "circleArea shapes.zig:32 function"
+            }
+          ]
+        },
+        "implements": {
+          "rows": [],
+          "not_at_tier": [
+            {
+              "role": "Circle",
+              "reason": "Zig tagged union variants have no declared implements relation."
+            },
+            {
+              "role": "Square",
+              "reason": "Zig tagged union variants have no declared implements relation."
+            }
+          ]
+        },
+        "calls_shape_area": {
+          "rows": [],
+          "not_at_tier": [
+            {
+              "role": "total",
+              "reason": "The receiver is a captured value. The syntax tier does not infer its type."
+            }
+          ]
+        },
+        "calls_circle_area": {
+          "rows": [
+            {
+              "role": "circleArea",
+              "row": "circleArea shapes.zig:33 candidate inferred"
+            }
+          ],
+          "not_at_tier": [
+            {
+              "role": "total",
+              "reason": "The path from total uses union values whose types require semantic analysis."
+            }
+          ]
+        },
+        "imports": {
+          "rows": [
+            {
+              "role": "report",
+              "row": "report.zig:1 candidate inferred"
+            }
+          ]
+        },
+        "impact": {
+          "rows": [
+            {
+              "role": "circleArea",
+              "row": "circleArea shapes.zig:33 depth=1 calls inferred"
+            }
+          ],
+          "not_at_tier": [
+            {
+              "role": "total",
+              "reason": "The route through total depends on calls through values of the tagged union."
+            },
+            {
+              "role": "report",
+              "reason": "The route through total depends on calls through values of the tagged union."
+            },
+            {
+              "role": "totalOfTwo",
+              "reason": "The route through total depends on calls through values of the tagged union."
+            }
+          ]
+        },
+        "find_tests": {
+          "rows": [
+            {
+              "role": "totalOfTwo",
+              "row": "test.totalOfTwo shapes_test.zig:6 depth=1 inferred"
+            }
+          ]
+        },
+        "trace_paths": {
+          "rows": [],
+          "not_at_tier": [
+            {
+              "role": "totalOfTwo",
+              "reason": "The call from the test reaches total. The loop then calls through a captured value."
+            },
+            {
+              "role": "total",
+              "reason": "The call from the test reaches total. The loop then calls through a captured value."
+            },
+            {
+              "role": "Shape.area",
+              "reason": "The call from the test reaches total. The loop then calls through a captured value."
+            }
+          ]
+        }
+      }
+    }
+  }
+}

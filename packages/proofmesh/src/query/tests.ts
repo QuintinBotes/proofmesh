@@ -10,6 +10,7 @@ const TEST_PROJECT = /(^|\.)(Tests?|UnitTests|IntegrationTests|Specs?)(\.|$)|Uni
 /** The file names the other languages give tests; case matters, since a name like Contest.php is no PHPUnit file. */
 const CONVENTIONS = [
   /(^|\/)test_[^/]*\.py$/, /_test\.py$/, /(^|\/)conftest\.py$/, // pytest and unittest discovery
+  /_test\.zig$/, // Zig projects also keep named test blocks alongside production declarations
   /Test\.php$/, // PHPUnit
   /_(spec|test)\.rb$/, // RSpec and Minitest
   /_(unit)?test\.(c|cc|cpp|cxx|h|hh|hpp|hxx)$/, // gtest

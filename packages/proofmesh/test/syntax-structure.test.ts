@@ -423,3 +423,49 @@ it('FR3016 Lua require and calls only infer candidates supplied by visible modul
   expect(status(10, 'calls', 'private')).toBe('unresolved')
   expect(facts.filter(r => r.path === 'shadow.lua' && r.type === 'imports')).toEqual([])
 })
+
+it('FR3017 Zig imports use the caller directory and bind only visible declarations, including after a visibility edit', async () => {
+  const { dataDir, repo } = await indexedRepo({
+    'lib.zig': 'pub fn run() void {}',
+    'app/lib.zig': [
+      'pub fn run() void {}',
+      'fn privateFn() void {}',
+      'pub const Api = struct { pub fn exposed() void {} fn hidden() void {} };',
+      'const Internal = struct { pub fn exposed() void {} };',
+    ].join('\n'),
+    'app/main.zig': [
+      'const lib = @import("lib.zig");',
+      'const external = @import("vendor");',
+      'pub fn check(obj: anytype) void {',
+      '    lib.run();',
+      '    lib.privateFn();',
+      '    lib.Api.exposed();',
+      '    lib.Api.hidden();',
+      '    lib.Internal.exposed();',
+      '    obj.run();',
+      '    external.run();',
+      '    @import("../lib.zig").run();',
+      '}',
+    ].join('\n'),
+  })
+  const result = () => withSnapshot(dataDir, db => db.prepare(`select e.start_line line, a.type, a.resolution, dest.path target
+    from assertion a join assertion_evidence ae on ae.assertion_id = a.id join evidence e on e.id = ae.evidence_id
+    join file src on src.id=e.file_id left join assertion_candidate ac on ac.assertion_id=a.id
+    left join symbol s on s.id=ac.symbol_id left join file dest on dest.id=s.file_id
+    where src.path='app/main.zig' and a.type in ('calls','imports') order by e.start_line,a.type`).all())
+  expect(result()).toEqual([
+    { line: 1, type: 'imports', resolution: 'candidate', target: 'app/lib.zig' },
+    { line: 2, type: 'imports', resolution: 'unresolved', target: null },
+    { line: 4, type: 'calls', resolution: 'candidate', target: 'app/lib.zig' },
+    { line: 5, type: 'calls', resolution: 'unresolved', target: null },
+    { line: 6, type: 'calls', resolution: 'candidate', target: 'app/lib.zig' },
+    ...[7, 8, 9, 10].map(line => ({ line, type: 'calls', resolution: 'unresolved', target: null })),
+    { line: 11, type: 'calls', resolution: 'candidate', target: 'lib.zig' },
+    { line: 11, type: 'imports', resolution: 'candidate', target: 'lib.zig' },
+  ])
+  const file = path.join(repo, 'app', 'lib.zig')
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('pub fn run', 'fn run'))
+  const indexed = cli(['--data-dir', dataDir, 'index', repo])
+  expect(indexed.status, indexed.stderr).toBe(0)
+  expect(result()).toContainEqual({ line: 4, type: 'calls', resolution: 'unresolved', target: null })
+})

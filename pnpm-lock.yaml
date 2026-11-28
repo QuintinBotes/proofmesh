@@ -72,6 +72,9 @@ importers:
       '@tree-sitter-grammars/tree-sitter-lua':
         specifier: 0.4.1
         version: 0.4.1
+      '@tree-sitter-grammars/tree-sitter-zig':
+        specifier: 1.1.2
+        version: 1.1.2
       tree-sitter-bash:
         specifier: 0.25.1
         version: 0.25.1
@@ -504,6 +507,14 @@ packages:
     resolution: {integrity: sha512-EwagFaU6ZveVk18/Y8qUhZkkiBKnQ7dSCHbm//TUroLVKy3i1rOYGy/cNHtSkAb1eDvS1HhCLybH2S541Cya/g==}
     peerDependencies:
       tree-sitter: ^0.22.4
+    peerDependenciesMeta:
+      tree-sitter:
+        optional: true
+
+  '@tree-sitter-grammars/tree-sitter-zig@1.1.2':
+    resolution: {integrity: sha512-J0L31HZ2isy3F5zb2g5QWQOv2r/pbruQNL9ADhuQv2pn5BQOzxt80WcEJaYXBeuJ8GHxVT42slpCna8k1c8LOw==}
+    peerDependencies:
+      tree-sitter: ^0.22.1
     peerDependenciesMeta:
       tree-sitter:
         optional: true
@@ -1632,6 +1643,11 @@ snapshots:
       npm-check-updates: 17.1.18
 
   '@tree-sitter-grammars/tree-sitter-lua@0.4.1':
+    dependencies:
+      node-addon-api: 8.9.2
+      node-gyp-build: 4.8.4
+
+  '@tree-sitter-grammars/tree-sitter-zig@1.1.2':
     dependencies:
       node-addon-api: 8.9.2
       node-gyp-build: 4.8.4

@@ -268,6 +268,7 @@ export function rubyBlocks(root: Node): { examples: Array<{ node: Node; name: st
 /** The roles of the symbols a file declares, by local id. `text` is the file's source, for the languages whose imports are read from it. */
 export function testRoles(lang: string, file: string, text: string, defs: Def[], imports: Import[], examples: Set<string>): Map<string, string[]> {
   switch (lang) {
+    case 'zig': return new Map(defs.filter(d => d.node.type === 'test_declaration').map(d => [d.id, [TEST]]))
     case 'go': return goRoles(file, defs, imports)
     case 'rust': return rustRoles(file, defs)
     case 'java': return jvmRoles('java', file, text, defs)

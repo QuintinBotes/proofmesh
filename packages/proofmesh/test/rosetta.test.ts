@@ -9,7 +9,7 @@ import { indexedDataDir, ROOT, tmpDir } from './helpers.js'
 
 // Issue 20: one program in every language, the same eight calls, and the rows each tier gives or states it cannot.
 const ROSETTA = path.join(ROOT, 'fixtures', 'rosetta')
-const LANGUAGES = ['cpp', 'csharp', 'go', 'java', 'kotlin', 'lua', 'php', 'python', 'ruby', 'rust', 'svelte', 'typescript', 'vue']
+const LANGUAGES = ['cpp', 'csharp', 'go', 'java', 'kotlin', 'lua', 'php', 'python', 'ruby', 'rust', 'svelte', 'typescript', 'vue', 'zig']
 // Vue and Svelte components are read by the TypeScript adapter (FR2286).
 const PRECISE = ['csharp', 'python', 'svelte', 'typescript', 'vue']
 const SYNTAX = LANGUAGES.filter((l) => !PRECISE.includes(l))
@@ -108,7 +108,7 @@ describe('FR211 FR212 one program per language, project-authored, with the expec
 })
 
 describe('FR213 each language answers the eight calls with the rows its expected file holds for the tier that analysed it', () => {
-  // FR3016 includes the experimental Lua tier in each of the eight normal tool calls.
+  // FR3016 and FR3017 include experimental Lua and Zig in each of the eight normal tool calls.
   it.each(LANGUAGES)('FR213 scenario 1: %s', (lang) => {
     const { tier, expected, section, answers } = of(lang)
     expect(section, `${lang} was analysed at tier ${tier}; expected.json has sections for ${Object.keys(expected.tiers).join(', ')}`).toBeDefined()

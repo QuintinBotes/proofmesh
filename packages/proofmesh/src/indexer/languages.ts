@@ -50,7 +50,7 @@ export const CONTRACT_NAME = /\.(proto|graphql|gql)$/i
 
 const SYNTAX: Record<string, string> = {
   '.ipynb': 'jupyter',
-  '.java': 'java', '.go': 'go', '.rs': 'rust', '.rb': 'ruby', '.lua': 'lua', '.php': 'php',
+  '.java': 'java', '.go': 'go', '.rs': 'rust', '.rb': 'ruby', '.lua': 'lua', '.zig': 'zig', '.php': 'php',
   '.c': 'c', '.h': 'c', '.cpp': 'cpp', '.cc': 'cpp', '.cxx': 'cpp', '.hpp': 'cpp', '.hh': 'cpp', '.hxx': 'cpp',
   '.sh': 'bash', '.bash': 'bash', '.scala': 'scala', '.sc': 'scala', '.kt': 'kotlin', '.kts': 'kotlin',
   '.swift': 'swift', '.sql': 'sql', '.prisma': 'prisma',
