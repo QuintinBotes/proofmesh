@@ -187,7 +187,8 @@ describe('NFR013 compiled grammars carry their notices', () => {
     const dir = path.join(root, 'adapters', 'syntax', 'dist', 'grammars')
     const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'grammars.json'), 'utf8')) as Record<string, { package: string; version: string; license: string }>
     const notices = fs.readFileSync(path.join(root, 'THIRD_PARTY_NOTICES.md'), 'utf8')
-    expect(Object.keys(manifest).length).toBe(18)
+    expect(Object.keys(manifest).length).toBe(19)
+    expect(manifest.lua).toMatchObject({ package: '@tree-sitter-grammars/tree-sitter-lua', version: '0.4.1', license: 'MIT' })
     for (const [language, g] of Object.entries(manifest)) {
       expect(fs.readFileSync(path.join(dir, `${language}.LICENSE`), 'utf8'), language).toMatch(g.license === 'MIT' ? /Permission is hereby granted, free of charge/ : /Apache License/)
       expect(notices, g.package).toContain(`| ${g.package} | ${g.version} | ${g.license} |`)
