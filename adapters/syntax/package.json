@@ -20,6 +20,7 @@
     "@derekstride/tree-sitter-sql": "0.3.13",
     "@tree-sitter-grammars/tree-sitter-hcl": "1.2.0",
     "@tree-sitter-grammars/tree-sitter-kotlin": "1.1.0",
+    "@tree-sitter-grammars/tree-sitter-lua": "0.4.1",
     "tree-sitter-bash": "0.25.1",
     "tree-sitter-c": "0.24.1",
     "tree-sitter-c-sharp": "0.23.1",

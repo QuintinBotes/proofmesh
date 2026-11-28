@@ -1,0 +1,151 @@
+{
+  "language": "lua",
+  "census_language": "Lua",
+  "tiers": {
+    "syntax": {
+      "subjects": {
+        "$Shape": {
+          "name": "Shape",
+          "path": "shapes.lua"
+        },
+        "$Shape.area": {
+          "name": "Shape.area",
+          "path": "shapes.lua"
+        },
+        "$Circle.area": {
+          "name": "Circle.area",
+          "path": "shapes.lua"
+        },
+        "$shapes-file": {
+          "name": "shapes.lua",
+          "path": "shapes.lua"
+        },
+        "$total": {
+          "name": "total",
+          "path": "shapes.lua"
+        },
+        "$totalOfTwo": {
+          "name": "totalOfTwo",
+          "path": "tests/shapes_test.lua"
+        }
+      },
+      "calls": {
+        "find_symbols": {
+          "rows": [
+            {
+              "role": "Circle.area",
+              "row": "Circle.area shapes.lua:7 method"
+            },
+            {
+              "role": "Shape.area",
+              "row": "Shape.area shapes.lua:2 method"
+            },
+            {
+              "role": "Square.area",
+              "row": "Square.area shapes.lua:12 method"
+            },
+            {
+              "role": "circleArea",
+              "row": "circleArea shapes.lua:22 function"
+            }
+          ]
+        },
+        "implements": {
+          "rows": [],
+          "not_at_tier": [
+            {
+              "role": "Circle",
+              "reason": "Lua tables have no declared implements relation."
+            },
+            {
+              "role": "Square",
+              "reason": "Lua tables have no declared implements relation."
+            }
+          ]
+        },
+        "calls_shape_area": {
+          "rows": [],
+          "not_at_tier": [
+            {
+              "role": "total",
+              "reason": "The receiver is a loop variable and its metatable is unknown."
+            }
+          ]
+        },
+        "calls_circle_area": {
+          "rows": [
+            {
+              "role": "circleArea",
+              "row": "circleArea shapes.lua:23 candidate inferred"
+            }
+          ],
+          "not_at_tier": [
+            {
+              "role": "total",
+              "reason": "The loop variable in total has no statically known metatable."
+            }
+          ]
+        },
+        "imports": {
+          "rows": [
+            {
+              "role": "report",
+              "row": "report.lua:1 candidate inferred"
+            }
+          ]
+        },
+        "impact": {
+          "rows": [
+            {
+              "role": "circleArea",
+              "row": "circleArea shapes.lua:23 depth=1 calls inferred"
+            }
+          ],
+          "not_at_tier": [
+            {
+              "role": "total",
+              "reason": "The path through total depends on the runtime metatable of the loop variable."
+            },
+            {
+              "role": "report",
+              "reason": "The path through total depends on the runtime metatable of the loop variable."
+            },
+            {
+              "role": "totalOfTwo",
+              "reason": "The path through total depends on the runtime metatable of the loop variable."
+            }
+          ]
+        },
+        "find_tests": {
+          "rows": [
+            {
+              "role": "totalOfTwo",
+              "row": "totalOfTwo tests/shapes_test.lua:6 depth=1 inferred"
+            },
+            {
+              "extra": "The test script invokes totalOfTwo at module scope. The generic test-file rule also lists that call site.",
+              "row": "tests/shapes_test.lua:9 depth=2 inferred"
+            }
+          ]
+        },
+        "trace_paths": {
+          "rows": [],
+          "not_at_tier": [
+            {
+              "role": "totalOfTwo",
+              "reason": "The test calls total, whose dynamic area receiver has no known metatable."
+            },
+            {
+              "role": "total",
+              "reason": "The test calls total, whose dynamic area receiver has no known metatable."
+            },
+            {
+              "role": "Shape.area",
+              "reason": "The test calls total, whose dynamic area receiver has no known metatable."
+            }
+          ]
+        }
+      }
+    }
+  }
+}
