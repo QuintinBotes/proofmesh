@@ -2614,6 +2614,14 @@
     "FR3000": [
       "packages/proofmesh/test/producer.test.ts"
     ],
+    "FR3010": [
+      "packages/proofmesh/test/layout.test.ts",
+      "apps/observatory/test/galaxy.test.ts",
+      "e2e/time.spec.ts"
+    ],
+    "FR3009": [
+      "packages/proofmesh/test/ts-constructors.test.ts"
+    ],
     "FR3008": [
       "e2e/diff.spec.ts"
     ],

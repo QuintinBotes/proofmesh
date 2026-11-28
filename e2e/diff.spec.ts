@@ -107,23 +107,29 @@ test('FR3008 snapshot Diff returns to the same zoomed map and releases it for co
     const labels = page.locator('.terrain-label')
     const positions = () => labels.evaluateAll((els) => els.map((el) => [el.getAttribute('title'), el.getAttribute('style')]))
     await expect(labels.first()).toBeVisible()
-    const fit = await positions()
+    // Wait for the requested camera zoom to be visible before taking its coordinates.
+    const areaDistance = () => page.locator('.terrain-label.area[title="packages/billing"], .terrain-label.area[title="packages/api"]')
+      .evaluateAll(els => els.length === 2 ? Math.abs(parseFloat((els[0] as HTMLElement).style.left) - parseFloat((els[1] as HTMLElement).style.left)) : 0)
+    const fitDistance = await areaDistance()
+    expect(fitDistance).toBeGreaterThan(0)
     await controls.getByRole('button', { name: 'Zoom in' }).click()
-    await page.waitForTimeout(400) // The camera animates for 250 ms.
+    await expect.poll(areaDistance).toBeCloseTo(fitDistance * 1.6, 1)
     const zoomed = await positions()
-    expect(zoomed).not.toEqual(fit)
+    const viewport = page.viewportSize()!
 
     await page.getByRole('tab', { name: 'Diff' }).click()
     await expect(page.getByRole('group', { name: 'Compare' })).toBeVisible()
     await expect(controls).toHaveCount(0)
     await expect(canvas).toBeHidden()
+    await page.setViewportSize({ width: viewport.width - 150, height: viewport.height - 160 })
     await page.locator('#diff-base').selectOption(BASE)
     await answered(page, () => page.getByRole('button', { name: 'Compare' }).click())
     await page.getByRole('tab', { name: 'Terrain' }).click()
     await expect(controls).toBeVisible()
     expect(await canvas.evaluate((el, old) => el === old, original)).toBe(true)
     await expect(page.locator('.diff-legend')).toBeVisible()
-    expect(await positions()).toEqual(zoomed)
+    await page.setViewportSize(viewport)
+    await expect.poll(positions).toEqual(zoomed)
 
     await page.getByRole('tab', { name: 'Diff' }).click()
     await page.getByRole('button', { name: 'Commits', exact: true }).click()

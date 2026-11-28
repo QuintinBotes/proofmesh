@@ -36,4 +36,6 @@ Changed between `proofmesh view` and its browser (#47): the Observatory reads a 
 
 Changed between `proofmesh view` and its browser (#275): the Galaxy payload is format 6. Its sections and header are format 5's; the layout's strip counts changed, so every snapshot's positions and cells differ from format 5's. A data directory rebuilds each payload once as `cache/galaxy-v6-<snapshot>`, and the `galaxy-v5` files can be deleted. The snapshot file format and every MCP answer do not change.
 
+Galaxy format 7 keeps the format 6 sections and changes the symbol layout inside each file. The server builds `cache/galaxy-v7-<snapshot>` on first use and the browser requests `/api/v1/galaxy/v7/<snapshot>`. Existing sealed snapshots can be viewed without reindexing. Reindex a TypeScript repository with adapter 0.2.10 to expose its explicit constructor symbols.
+
 Deprecations are listed in CHANGELOG.md under the release that announces them.

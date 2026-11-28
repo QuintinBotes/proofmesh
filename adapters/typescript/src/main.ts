@@ -9,7 +9,7 @@ import { graphqlDocument } from '../../syntax/src/contracts.js'
 import { readSfc, templateUses, virtualText, type Framework, type Sfc } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.9'
+const VERSION = '0.2.10'
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 
@@ -28,6 +28,7 @@ let checker: TS.TypeChecker
 const use = (p: Project) => { program = p.program; checker = p.checker }
 /** Declarations by file and position, not node identity, so a call from one project finds a declaration another project read. */
 const declLocal = new Map<string, string>()
+const constructorOf = new Map<string, string>()
 /** Pulumi resources by the `new` expression that constructs each (A8, A25). */
 const resourceLocal = new Map<string, string>()
 /** TypeORM and Prisma tables already declared, each at its first mapping or Prisma Client access in index order (A9, A36). */
@@ -405,7 +406,15 @@ function indexDeclarations(sf: TS.SourceFile): void {
         const local = add(s, 'function', s.name.text, `${base}:${prefix}${s.name.text}`, signatureOf(s.name.text, s))
         if (s === main) for (const signature of signatures) declLocal.set(keyOf(signature), local)
       } else if (ts.isClassDeclaration(s) && s.name) {
-        add(s, 'class', s.name.text, `${base}:${prefix}${s.name.text}`, null)
+        const qualified = `${base}:${prefix}${s.name.text}`
+        const cls = add(s, 'class', s.name.text, qualified, null)
+        const constructors = s.members.filter(ts.isConstructorDeclaration)
+        const main = constructors.find(c => c.body) ?? constructors[0]
+        if (main) {
+          const local = add(main, 'constructor', 'constructor', `${qualified}.constructor`, signatureOf('constructor', main))
+          constructorOf.set(cls, local)
+          for (const decl of constructors) declLocal.set(keyOf(decl), local)
+        }
         for (const d of ts.getDecorators(s) ?? []) {
           const orm = importedDecorator(d, 'typeorm'), t = orm?.name === 'Entity' ? entityTable(orm.call, s.name.text) : null
           if (!t || declaredTables.has(t.qualified)) continue
@@ -1052,6 +1061,11 @@ function graphqlTemplate(node: TS.TaggedTemplateExpression, sf: TS.SourceFile): 
 function owner(node: TS.Node): string | undefined {
   for (let c = node, n: TS.Node | undefined = node.parent; n; c = n, n = n.parent) {
     const local = declLocal.get(keyOf(n))
+    // A parameter property's type and decorators belong to the class. Its default expression runs in the constructor.
+    if (ts.isParameter(n) && ts.isConstructorDeclaration(n.parent) && n.initializer !== c && ts.isParameterPropertyDeclaration(n, n.parent)) {
+      const cls = declLocal.get(keyOf(n.parent.parent))
+      if (cls) return cls
+    }
     // A property's declared type and decorators are its class's, as before it was a symbol (#182); only its initializer is its own.
     if (local?.startsWith(`${rel(n.getSourceFile().fileName)}#property#`) && !(ts.isPropertyDeclaration(n) && n.initializer === c)) continue
     // A component's top-level variables are locals of the setup its component runs, so what their initializers call the component calls (FR2281).
@@ -1311,6 +1325,14 @@ function analyze(paths: string[]) {
         const from = owner(node) ?? declLocal.get(keyOf(sf))
         if (from) {
           const r = resolveCall(node.expression)
+          if ((ts.isNewExpression(node) || node.expression.kind === ts.SyntaxKind.SuperKeyword) && r.target && 'symbol' in r.target) {
+            const cls = r.target.symbol, ctor = constructorOf.get(cls)
+            if (ctor) {
+              // The new expression's class identifier carries its create reference. super has no identifier to visit.
+              if (node.expression.kind === ts.SyntaxKind.SuperKeyword) refer(from, cls, node.expression.getStart(sf), node.expression.getEnd(), 'create')
+              r.target = { symbol: ctor }
+            }
+          }
           const isSelf = r.resolution === 'resolved' && 'symbol' in (r.target ?? {}) && (r.target as { symbol: string }).symbol === from
           if (!isSelf) {
             if (r.resolution !== 'resolved' && r.resolution !== 'resolved_external') unresolvedCalls++
