@@ -174,4 +174,20 @@ Preparation fetches the corpus, checks the archive hashes and verifies the downl
 
 Each JSON line represents a symbol, a site or a declared relationship. Sites retain the document path, position encoding, SCIP identifier, role bits and source and enclosing ranges. Relationships retain every flag from the indexer. Sorting records preserves repeated occurrences and removes variation in the order of the protobuf records.
 
-On the pinned Cobra checkout both runs produced 37 documents, 3,672 symbol records, 21,617 occurrences and eight declared relationships. The SHA-256 of the JSON lines was `9f43976797cf4b0b052d4bcfcf34d40557fc14560428840ca9cf892a96275a06`. These are compiler observations. The per-question scores, independently reviewed truth sets and supported-tier decision remain tracked in #9.
+On the pinned Cobra checkout both runs produced 37 documents, 3,672 symbol records, 21,617 occurrences and eight declared relationships. The SHA-256 of the JSON lines was `9f43976797cf4b0b052d4bcfcf34d40557fc14560428840ca9cf892a96275a06`. The Go caller scores below use the tracked documents in this artifact. The other question classes and language qualification remain open in #9.
+
+
+### Go caller scores
+
+From a built checkout, run `sh bench/graph-bench/run-lang.sh go`. The first run prepares Cobra and its pinned tools in `~/.cache/proofmesh/cobra-v1.8.1`. To reuse another prepared cache or write results elsewhere, pass its path and an optional results directory after `go`. The run holds the shared benchmark lock through both offline compiler runs, indexing and scoring. It writes `bench/graph-bench/out/go/results.md` and `results.json`.
+
+Q1 asks for callers of the function `WriteStringAndCheck`. Q2 asks for callers of the instance method `Command.PersistentFlags`. Each tier gets a fresh data directory and snapshot. The runner verifies the target's key and compiler identity through `get_symbol`, then calls `get_relationships` on that snapshot with tests included. A distinct caller is identified by its path and declaration line. A cited site also has to match the call's path and line on that caller. Repeated site rows count toward the number returned.
+
+| Cobra v1.8.1 | Reviewed callers | Reviewed sites | Syntax callers / sites found | SCIP fidelity callers / sites found |
+| --- | ---: | ---: | ---: | ---: |
+| Q1, function | 21 | 61 | 21 / 61 | 21 / 61 |
+| Q2, method | 39 | 55 | 0 / 0 | 39 / 55 |
+
+There were zero extra callers or sites. Q2 syntax recall was 0% and its precision was undefined because the query returned no callers. The JSON includes the missing and extra locations, basis counts, text payload bytes per relationship answer, query latency, index wall time and peak process RSS as reported by the host. The SCIP column measures fidelity because the adapter and the truth use the same compiler index.
+
+The source review in `reviewed/go.json` identifies every direct invocation of these two targets and its enclosing function in Cobra's pinned source. Compiler references and enclosing declaration ranges agreed on all 116 sites. A discrepancy fails the run so a function used as a value cannot silently enter the call counts. The comparison covers 35 tracked compiler documents. It excludes 625 facts from two generated build-cache documents. The Linux compiler omitted the Windows-only `command_win.go`. These two queries do not qualify either tier for the full language benchmark.

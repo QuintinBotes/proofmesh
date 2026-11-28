@@ -32,3 +32,34 @@ describe('FR3001 Go compiler observations for the language benchmark', () => {
     expect(normalize([{ relative_path: 'a.go', occurrences: [{ symbol: 'local 1' }] }]).stderr).toContain('Missing location')
   })
 })
+
+describe('FR3018 Go caller scores retain scoped occurrences, attribution and tier', () => {
+  const scorer = path.join(ROOT, 'bench/graph-bench/go_callers.py')
+  const python = (body: string, input: unknown) => spawnSync('python3', ['-B', '-c',
+    "import json, runpy, sys\nfrom collections import Counter\nmodule = runpy.run_path(sys.argv[1])\ndata = json.load(sys.stdin)\n" + body, scorer],
+  { input: JSON.stringify(input), encoding: 'utf8' })
+
+  it('matches compiler spans to the reviewed caller, excluding cache paths and reporting files outside the build', () => {
+    const facts = [
+      ['symbol', 'p.go', 'caller', 17, 'caller'],
+      ['site', 'p.go', 1, 'caller', 1, [2, 5, 11], { MultiLineEnclosingRange: { start_line: 2, end_line: 6, end_character: 1 } }],
+      ['site', 'p.go', 1, 'target', 8, { SingleLineRange: { line: 4, start_character: 4, end_character: 10 } }, null],
+      ['site', '../cache/gen', 1, 'target', 8, [0, 4, 10], null],
+    ]
+    const command = "scope, docs, truth = module['truth'](data, {'p.go','win.go'}, {'Q1': {'symbol': 'target'}}, {'Q1': [{'path':'p.go','caller_line':3,'call_lines':[5]}]})\nprint(json.dumps([scope, sorted(docs), list(truth['Q1'].elements())]))"
+    const result = python(command, facts)
+    expect(result.status, result.stderr).toBe(0)
+    expect(JSON.parse(result.stdout)).toEqual([{ compiler_documents: 2, tracked_documents: 1, outside_documents: ['../cache/gen'], outside_facts: 1, unindexed_go_files: ['win.go'] }, ['p.go'], [['p.go', 3, 'p.go', 5]]])
+    expect(python(command, [...facts, facts[2]]).stderr).toContain('compiler/review disagreement')
+  })
+
+  it('penalizes duplicate sites and incorrect callers, keeps empty precision undefined, and rejects mixed-tier rows', () => {
+    const row = (path: string, owner: number, line: number) => ({ origin: 'syntax', basis: 'inferred', other: { path, start_line: owner }, site: { path, start_line: line } })
+    const command = "print(json.dumps(module['grade'](Counter({('a.go',1,'a.go',3): 1, ('a.go',1,'a.go',4): 1}), {'rows':data,'bytes':120,'ms':1,'snapshot':'snap_a'}, {'a.go'}, 'syntax')))"
+    const result = python(command, [row('a.go', 1, 3), row('a.go', 1, 3), row('a.go', 2, 4), row('win.go', 1, 3)])
+    expect(result.status, result.stderr).toBe(0)
+    expect(JSON.parse(result.stdout)).toMatchObject({ callers: { hits: 1, reported: 2, expected: 1 }, sites: { hits: 1, reported: 3, expected: 2 }, cited_rows: 3, outside_rows: 1 })
+    expect(JSON.parse(python(command, []).stdout).sites).toMatchObject({ precision: null, recall: 0 })
+    expect(python(command, [{ ...row('a.go', 1, 3), basis: 'observed' }]).stderr).toContain('unexpected relationship origin or basis')
+  })
+})

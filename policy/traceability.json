@@ -2672,6 +2672,9 @@
     ],
     "FR3001": [
       "packages/proofmesh/test/go-benchmark.test.ts"
+    ],
+    "FR3018": [
+      "packages/proofmesh/test/go-benchmark.test.ts"
     ]
   },
   "manual": {

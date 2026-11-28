@@ -91,7 +91,7 @@ def fact_lines(index):
     return sorted(json.dumps(row, sort_keys=True, ensure_ascii=False, separators=(",", ":")) for row in rows)
 
 
-def run(cache, output):
+def run(cache, output, index_output=None):
     check_source(cache)
     for name, asset in GO["tools"].items():
         if sha256(cache / "bin" / name) != asset["binary_sha256"]:
@@ -111,12 +111,17 @@ def run(cache, output):
             subprocess.run(docker(cache, mounts, "/tool/scip-go", "--output", "/out/index.scip", offline=True), check=True)
             index = json.loads(subprocess.check_output(docker(cache, mounts, "/tool/scip", "print", "--json",
                                                              "/out/index.scip", offline=True)))
+            tool = index["metadata"]["tool_info"]
+            if tool["name"] != "scip-go" or tool["version"] != GO["tools"]["scip-go"]["version"]:
+                raise ValueError(f"Unexpected compiler producer: {tool}")
             facts = fact_lines(index)
             candidate = work / "facts.jsonl"
             candidate.write_bytes(("\n".join(facts) + "\n").encode("utf-8"))
             digests.append(sha256(candidate))
         if digests[0] != digests[1]:
             raise SystemExit("The two independent compiler runs produced different facts.")
+        if index_output is not None:
+            os.replace(work / "index.scip", index_output)
         os.replace(candidate, output)
         print(json.dumps({"commit": GO["commit"], "tool": index["metadata"]["tool_info"],
                           "documents": len(index["documents"]), "facts": len(facts), "sha256": digests[0]}))
@@ -124,12 +129,12 @@ def run(cache, output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["prepare", "run"])
+    parser.add_argument("command", choices=["prepare", "run", "score"])
     parser.add_argument("cache", type=Path)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
-    if (args.command == "run") != bool(args.out):
-        parser.error("run requires --out FILE, and prepare takes only the cache directory")
+    if (args.command != "prepare") != bool(args.out):
+        parser.error("run requires --out FILE, score requires --out DIR, and prepare takes only the cache directory")
     allowed = json.loads((HERE.parents[1] / "policy/licenses.json").read_text())["allowed"]
     if GO["license"] not in allowed:
         raise SystemExit(f"Go corpus license {GO['license']} is outside the allowlist.")
@@ -139,5 +144,13 @@ if __name__ == "__main__":
         fcntl.flock(handle, fcntl.LOCK_EX)
         if args.command == "prepare":
             prepare(args.cache.resolve())
+        elif args.command == "score":
+            from go_callers import score
+            cache, output = args.cache.resolve(), args.out.resolve()
+            if output == cache or cache in output.parents:
+                parser.error("Choose a results directory outside the compiler inputs.")
+            if not cache.exists():
+                prepare(cache)
+            score(GO, cache, output, run)
         else:
             run(args.cache.resolve(), args.out.resolve())
