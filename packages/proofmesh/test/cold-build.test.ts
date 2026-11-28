@@ -64,7 +64,8 @@ describe('FR1241 capture makes its objects durable off the main thread, before t
       const files = Object.fromEntries(Array.from({ length: n }, (_, i) => [`m${i}.py`, `def f${i}():\n    return ${i}\n`]))
       const { dataDir } = await indexedRepo(files)
       vi.restoreAllMocks()
-      expect(events.filter((e) => e === 'object')).toHaveLength(n)
+      // Each file contributes both its captured source and a portable adapter response.
+      expect(events.filter((e) => e === 'object')).toHaveLength(2 * n)
       expect(events.indexOf('seal')).toBeGreaterThan(events.lastIndexOf('object'))
       counts.push(events.filter((e) => e === 'seal').length)
       expect(withSnapshot(dataDir, (db) => (db.prepare("select count(*) n from file where disposition = 'indexed'").get() as { n: number }).n)).toBe(n)
