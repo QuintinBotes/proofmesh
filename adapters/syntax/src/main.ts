@@ -15,7 +15,9 @@ import { gtestName, isRubySpec, rubyBlocks, scanRepository, testRoles, unitDepen
 
 import { luaBindings } from './lua.js'
 
-const VERSION = '0.4.1'
+import { zigCalls } from './zig.js'
+
+const VERSION = '0.4.2'
 const SYNTAX_LANGUAGES = Object.keys(manifest).filter((l) => l !== 'hcl')
 // Tags kinds this tier keeps; variables, fields and properties are mostly locals and parameters, so they are left out. Proofmesh's
 // own queries name a property declared in a type's body `member`, and a database table or view `table`.
@@ -96,6 +98,7 @@ function sfcSource(lang: string, text: string): { lang: string; source: string }
 // Roslyn names a generic type with its parameters, `Box<T, U>`, and a member after it.
 const GENERIC_TYPES = new Set(['class_declaration', 'struct_declaration', 'interface_declaration', 'record_declaration'])
 const typeName = (lang: string, def: Node, name: Node) => {
+  if (lang === 'zig' && def.type === 'test_declaration') return `test.${name.text}`
   if (lang === 'lua') {
     const target = def.childForFieldName('name') ?? def.namedChildren.find(n => n.type === 'variable_list')?.childForFieldName('name')
     if (target?.type === 'dot_index_expression' || target?.type === 'method_index_expression') return target.text.replace(/\s+/g, '').replace(':', '.')
@@ -169,6 +172,7 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
     return { symbols, relationships: r.relationships, result: { path: file, status: 'ok', capabilities: { text: 'complete', syntax, symbols: 'partial', imports: 'unsupported', references: r.unresolved ? 'partial' : 'complete', resolved_calls: 'unsupported', framework: 'complete' } } }
   }
   const lua = lang === 'lua' && !tree.rootNode.hasError ? luaBindings(tree.rootNode) : undefined
+  const zig = lang === 'zig' && !tree.rootNode.hasError ? zigCalls(tree.rootNode) : undefined
   const query = await tags(grammar)
   const defs: Array<{ id: string; node: Node; qualified: string }> = []
   // An extension's members are named after the type it extends, which it does not declare.
@@ -222,7 +226,7 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
       const [first, last] = name.startIndex <= ref.startIndex ? [name, ref] : [ref, name]
       // A Java call's arguments are the capture; the invocation is their parent.
       const call = lang === 'java' && ref.type === 'argument_list' ? ref.parent! : ref
-      calls.push({ name: callee.text, site: range(first, last.endIndex >= first.endIndex ? last : first), node: ref, at: range(callee), facts: callFacts(lang, call, name) })
+      calls.push({ name: callee.text, site: range(first, last.endIndex >= first.endIndex ? last : first), node: ref, at: range(callee), facts: zig ? zig(call) : callFacts(lang, call, name) })
     } else if (role('reference.table')) {
       const parts = dbName(name)
       if (parts) tables.push({ name, parts })

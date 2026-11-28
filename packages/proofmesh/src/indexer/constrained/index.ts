@@ -12,6 +12,7 @@ import { resolveC } from './c.js'
 import { resolveGo } from './go.js'
 import { resolveJava } from './java.js'
 import { resolveKotlin } from './kotlin.js'
+import { resolveZig } from './zig.js'
 import { resolveLua } from './lua.js'
 import { resolvePhp } from './php.js'
 import { resolveRuby } from './ruby.js'
@@ -20,10 +21,10 @@ import { resolveRust } from './rust.js'
 export type { Sym } from './common.js'
 
 /** Bump when a rule changes what is bound: it is part of a snapshot's identity, so an older snapshot is never reused. A test keeps the hash of this directory's sources in resolution.lock.json beside it. */
-export const RESOLUTION_VERSION = 7
+export const RESOLUTION_VERSION = 8
 /** The conventional place of test sources in a Maven or Gradle module. */
 const RECENT_FILES = 64
-const LANGUAGES = /\.(go|java|rs|c|h|cc|cpp|cxx|hpp|hh|hxx|kt|php|rb|lua)$/
+const LANGUAGES = /\.(go|java|rs|c|h|cc|cpp|cxx|hpp|hh|hxx|kt|php|rb|lua|zig)$/
 const TEST_SOURCES = /(^|\/)src\/[^/]*[tT]est[^/]*\//
 const ECO: Array<[RegExp, Project['eco']]> = [[/^go\.mod$/, 'go'], [/^pom\.xml$/, 'maven'], [/^(settings|build)\.gradle(\.kts)?$/, 'gradle'], [/^Cargo\.toml$/, 'cargo'], [/^composer\.json$/, 'composer'], [/\.gemspec$/, 'gem']]
 const ecoOf = (manifest: string): Project['eco'] => ECO.find(([re]) => re.test(path.posix.basename(manifest)))?.[1] ?? 'npm'
@@ -82,6 +83,6 @@ export function constrain<P extends { id: string }>(symbols: Sym[], items: Array
     autoload,
   }
   const replaced = new Map<Rel, Rel>()
-  for (const resolve of [resolveGo, resolveJava, resolveRust, resolveC, resolveKotlin, resolvePhp, resolveRuby, resolveLua]) for (const [from, to] of resolve(model, syntaxRels)) replaced.set(from, to)
+  for (const resolve of [resolveGo, resolveJava, resolveRust, resolveC, resolveKotlin, resolvePhp, resolveRuby, resolveLua, resolveZig]) for (const [from, to] of resolve(model, syntaxRels)) replaced.set(from, to)
   return replaced.size ? items.map((i) => (replaced.has(i.rel) ? { ...i, rel: replaced.get(i.rel)! } : i)) : items
 }

@@ -121,6 +121,7 @@ Each grammar's WebAssembly build ships in `dist/grammars/` with its license text
 | @tree-sitter-grammars/tree-sitter-hcl | 1.2.0 | Apache-2.0 |
 | @tree-sitter-grammars/tree-sitter-kotlin | 1.1.0 | MIT |
 | @tree-sitter-grammars/tree-sitter-lua | 0.4.1 | MIT |
+| @tree-sitter-grammars/tree-sitter-zig | 1.1.2 | MIT |
 | tree-sitter-bash | 0.25.1 | MIT |
 | tree-sitter-c | 0.24.1 | MIT |
 | tree-sitter-c-sharp | 0.23.1 | MIT |
