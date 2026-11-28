@@ -19,7 +19,7 @@ import { manifestHash, unstable } from './freshness.js'
 import { fillBodyHashes } from './body-hash.js'
 import { fillTerms, TERMS_VERSION } from './terms.js'
 import { adapterBudget, AdapterBudgetError, AdapterProcess, AdapterProtocolError, PROTOCOL_VERSION } from './adapter-host.js'
-import { assemble, FactCache, fileKeys, splitByFile, type FileFacts } from './fact-cache.js'
+import { assemble, FactCache, fileKeys, replayFacts, splitByFile, type FileFacts, type ReplayFact } from './fact-cache.js'
 import { analysisConfig, checkoutCommit, discoverAsync, gitInfo, type Discovered } from './discovery.js'
 import { CONTRACT_NAME, registryFor, type AdapterSpec, type Registry } from './languages.js'
 import { buildCensus } from './census.js'
@@ -247,7 +247,7 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
     // Raising a budget must index again: a file the old budget failed is not the answer under the new one. Facts do not change with it.
     const budgets = Object.fromEntries(runs.map((r) => [r.spec.id, r.budgetMb!]))
     // site_key: an assertion is keyed by its site's span, not its start byte (#134), so a snapshot written the old way is not reused.
-    const identity = { repository_id: repo.id, manifest_hash: manifest, config_hash: sha256(canonicalJson({ ...analysisConfig(), generated_policy: GENERATED_POLICY, adapters: configs, adapter_memory_mb: budgets })), analysis_mode: analysisMode, adapters, ...analysisVersions() }
+    const identity = { replay_version: 1, repository_id: repo.id, manifest_hash: manifest, config_hash: sha256(canonicalJson({ ...analysisConfig(), generated_policy: GENERATED_POLICY, adapters: configs, adapter_memory_mb: budgets })), analysis_mode: analysisMode, adapters, ...analysisVersions() }
     // The fallbacks a published snapshot recorded. One made while analysing (an adapter died) is not a function of the inputs, so it is never the answer to a later index:
     // the identity takes a `retry` number past each such snapshot, and the adapter is asked again.
     const recorded = (id: string): Array<{ adapter: string; files: number; reason: string; kind: string }> => {
@@ -264,8 +264,11 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
     }
     let retry = 0, identityJson = canonicalJson(identity)
     // A partial snapshot is not a function of the inputs either: the next index asks the adapter again, and the cache replays what finished.
-    while (recorded(`snap_${sha256(identityJson).slice(0, 24)}`).some((h) => h.kind === 'failed') || wasPartial(`snap_${sha256(identityJson).slice(0, 24)}`)) identityJson = canonicalJson({ ...identity, retry: ++retry })
-    const snapshotId = `snap_${sha256(identityJson).slice(0, 24)}`
+    let snapshotId = `snap_${sha256(identityJson).slice(0, 24)}`
+    while (catalog.imported(snapshotId) || recorded(snapshotId).some(h => h.kind === 'failed') || wasPartial(snapshotId)) {
+      identityJson = canonicalJson({ ...identity, retry: ++retry })
+      snapshotId = `snap_${sha256(identityJson).slice(0, 24)}`
+    }
     const adapterBudgets = Object.fromEntries(runs.map((r) => [r.spec.id, { mb: r.budgetMb!, source: r.budgetSource! }]))
     const peaks = async () => {
       await Promise.all(runs.map((r) => r.process?.sampleRss()))
@@ -277,13 +280,25 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
       if (catalog.currentSnapshot(repo.id)?.id !== snapshotId) catalog.publish(snapshotId, repo.id, existing.store_digest!, keepCurrent)
       return settle({ snapshotId, status: 'unchanged', analysisMode, counts: countDispositions(discovered.map((d) => (d.status === 'capture' ? 'indexed' : DISPOSITION[d.status]))), commit: checkout?.git.commit, adapterPeakRssKb: await peaks(), adapterBudgets, ...(recorded(snapshotId).length ? { fallbacks: recorded(snapshotId).map(said) } : {}) })
     }
-    for (const run of runs) {
-      run.keys = fileKeys({
-        repository: repo.id, adapter: { ...run.manifest, entry_sha256: run.entrySha256 }, analysisMode: run.mode, config: configs[run.spec.id], externalInputs: run.inputs ?? [],
-        configs: run.configs.map((c) => ({ path: c.path, hash: hashOf.get(c.path)! })), sources: run.sources.map((s) => s.path), units: run.units, hashOf: (p) => hashOf.get(p),
-      })
-    }
     cache = new FactCache(dataDir)
+    const previous = catalog.currentSnapshot(repo.id)
+    const imported = previous && catalog.imported(previous.id)
+    let replay: ReplayFact[] = []
+    if (previous && imported) {
+      const db = openSnapshot(catalog, previous)
+      try { replay = replayFacts(db) } finally { db.close() }
+    }
+    const prepareKeys = (run: AdapterRun, config: Record<string, unknown>) => {
+      const inputs = { adapter: { ...run.manifest, entry_sha256: run.entrySha256 }, analysisMode: run.mode, config,
+        externalInputs: run.inputs ?? [], configs: run.configs.map(c => ({ path: c.path, hash: hashOf.get(c.path)! })),
+        sources: run.sources.map(s => s.path), units: run.units, hashOf: (p: string) => hashOf.get(p) }
+      run.keys = fileKeys({ ...inputs, repository: repo.id })
+      if (replay.length && imported) {
+        const producer = fileKeys({ ...inputs, repository: imported.origin.repository_id })
+        cache!.adopt(repo.id, run.spec.id, replay, run.keys, producer, hashOf)
+      }
+    }
+    for (const run of runs) prepareKeys(run, configs[run.spec.id]!)
     catalog.beginStaging(snapshotId, repo.id, sha256(identityJson), analysisMode)
     const stagingFile = path.join(stagingDir(dataDir, snapshotId), 'snapshot.db')
     const resume = resumable(stagingFile)
@@ -358,7 +373,7 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
           })
           late.manifest = init?.adapter ?? { id: late.spec.id, version: 'not_started', protocol_version: PROTOCOL_VERSION, languages: [...late.spec.languages], toolchain: {} }; late.inputs = []; late.units = init?.units
           late.entrySha256 = init ? sha256File(syntaxSpec!.entry()!) : 'not_started'
-          late.keys = fileKeys({ repository: repo.id, adapter: { ...late.manifest, entry_sha256: late.entrySha256 }, analysisMode: late.mode, config: lateConfig, externalInputs: [], configs: [], sources: late.sources.map((c) => c.path), units: late.units, hashOf: (p) => hashOf.get(p) })
+          prepareKeys(late, lateConfig)
         }
         for (const c of run.configs) if (c.role === 'config') fileResults.set(c.path, { status: 'ok', capabilities: { text: 'complete' } })
         const producer: Producer = { id: run.manifest!.id, version: run.manifest!.version, mode: run.mode }
@@ -461,7 +476,18 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
           progress({ phase: 'analyze', adapter: run.spec.id, language: languagesOf(run), done: i, total: run.sources.length })
           let response: AnalyzeResponse
           if (done.has(`${run.spec.id}#${number}`)) {
-            response = demote(run, JSON.parse(fs.readFileSync(journal, 'utf8')) as AnalyzeResponse)
+            const raw = JSON.parse(fs.readFileSync(journal, 'utf8')) as AnalyzeResponse
+            // GC can remove unpublished objects between a checkpoint and its resumption.
+            const missing = batch.filter(p => !cache!.has(run.keys!.get(p)!))
+            if (missing.length) {
+              const facts = splitByFile(raw, batch)
+              cache!.put(repo.id, run.spec.id, missing.flatMap(p => {
+                const fact = facts.get(p)!
+                if (fact.file_result?.detail === DIED || fact.file_result?.detail === 'memory_budget' || (run.spec.fallback && fact.file_result?.status === 'failed')) return []
+                return [[run.keys!.get(p)!, fact]]
+              }))
+            }
+            response = demote(run, raw)
             writer.remember(response.symbols, producer)
             batches.done++
           } else {
@@ -578,7 +604,9 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
       const partialResult: IndexResult['partial'] = partial.size ? { adapters: [...partial.keys()].sort(), missing, files: runs.filter((r) => partial.has(r.spec.id)).reduce((n, r) => n + r.sources.length, 0) } : undefined
       if (partialResult) db.prepare("insert into meta (key, value) values ('partial', ?)").run(canonicalJson({ ...partialResult, paths: [...partial.values()].flatMap((p) => p.paths).sort().slice(0, 20), reason: [...partial].map(([a, p]) => `${a}: ${p.reason}`).join('; ') }))
       progress({ phase: 'seal', done: 0, total: 0 })
-      await durable
+      const portable = runs.filter(r => r !== late && !r.unstartable && !r.initFailure && !r.dead).flatMap(r => cache!.snapshotRows(r.spec.id, r.keys!, hashOf))
+      db.prepare("insert into meta (key, value) values ('replay_facts', ?)").run(canonicalJson(portable))
+      await Promise.all([durable, cache.flush()])
       sealAndPublish(catalog, db, stagingFile, snapshotId, repo.id, keepCurrent)
       fs.rmSync(stagingDir(dataDir, snapshotId), { recursive: true, force: true })
       for (const run of runs) cache.prune(repo.id, run.spec.id, run.keys!.values())

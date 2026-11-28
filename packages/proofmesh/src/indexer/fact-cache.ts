@@ -4,6 +4,8 @@ import { hardenDatabase } from '../core/busy.js'
 import Database from 'better-sqlite3'
 import { canonicalJson, sha256 } from '../core/hash.js'
 import type { AnalyzeResponse, InitializeResponse } from '../core/generated.js'
+import { EvidenceStore } from '../evidence/store.js'
+import { check } from '../core/schemas.js'
 import { AdapterProtocolError } from './adapter-host.js'
 
 /** One file's answer to analyze: its symbols, the relationships sited in it, and its file result. */
@@ -30,7 +32,7 @@ export type KeyInputs = {
  * source, so an adapter that declares no units reanalyses everything on any change.
  */
 export function fileKeys(k: KeyInputs): Map<string, string> {
-  const global = sha256(canonicalJson({ repository: k.repository, adapter: k.adapter, analysis_mode: k.analysisMode, config: k.config, external_inputs: k.externalInputs, configs: [...k.configs].sort((a, b) => (a.path < b.path ? -1 : 1)).map((c) => [c.path, c.hash]) }))
+  const global = sha256(canonicalJson({ cache_format: 2, repository: k.repository, adapter: k.adapter, analysis_mode: k.analysisMode, config: k.config, external_inputs: k.externalInputs, configs: [...k.configs].sort((a, b) => (a.path < b.path ? -1 : 1)).map((c) => [c.path, c.hash]) }))
   const contents = (files: string[]) => [...new Set(files)].sort().map((p) => [p, k.hashOf(p) ?? null])
   const byId = new Map((k.units ?? []).map((u) => [u.id, u]))
   // Keys are memoised by id, so two units with one id would share the first one's key and replay one file's facts for another.
@@ -78,30 +80,80 @@ export function assemble(files: FileFacts[]): AnalyzeResponse {
   }
 }
 
+export type ReplayFact = { adapter: string; path: string; input: string; content: string; object: string }
+
+/** Validate a transferred file exactly as a live adapter batch, including ownership of every emitted site. */
+export function validateReplay(bytes: Buffer, file: string): void {
+  const facts = JSON.parse(bytes.toString('utf8')) as FileFacts
+  if (!facts || (typeof facts.file_result !== 'object' || Array.isArray(facts.file_result)) || !Array.isArray(facts.symbols) || !Array.isArray(facts.relationships)) throw new AdapterProtocolError('invalid per-file facts')
+  const response = assemble([facts])
+  const problem = check('adapter-protocol/analyze.response.schema.json', response)
+  if (problem) throw new AdapterProtocolError(problem)
+  splitByFile(response, [file])
+}
+
+/** The sealed snapshot names immutable fact objects. Older snapshots have no replay metadata. */
+export function replayFacts(db: Database.Database): ReplayFact[] {
+  const row = db.prepare("select value from meta where key = 'replay_facts'").get() as { value: string } | undefined
+  return row ? JSON.parse(row.value) : []
+}
+
 /** Per-file analyze answers by key, in `<dataDir>/cache/facts.db`. Rows a published index of the repository did not use are pruned. */
 export class FactCache {
   private readonly db: Database.Database
+  private readonly objects: EvidenceStore
 
   constructor(dataDir: string) {
+    this.objects = new EvidenceStore(dataDir)
     fs.mkdirSync(path.join(dataDir, 'cache'), { recursive: true })
     this.db = new Database(path.join(dataDir, 'cache', 'facts.db'))
     hardenDatabase(this.db)
     this.db.exec('create table if not exists fact (key text primary key, repository text not null, adapter text not null, facts text not null)')
   }
 
-  get(key: string): FileFacts | undefined {
+  private object(key: string): string | undefined {
     const row = this.db.prepare('select facts from fact where key = ?').get(key) as { facts: string } | undefined
-    return row ? (JSON.parse(row.facts) as FileFacts) : undefined
+    return row?.facts
+  }
+
+  get(key: string): FileFacts | undefined {
+    const hash = this.object(key)
+    const bytes = hash && this.objects.read(hash)
+    return bytes && sha256(bytes) === hash ? JSON.parse(bytes.toString('utf8')) : undefined
   }
 
   /** Whether facts are cached under the key, without reading them. */
   has(key: string): boolean {
-    return !!this.db.prepare('select 1 from fact where key = ?').get(key)
+    const hash = this.object(key)
+    return !!hash && this.objects.size(hash) !== undefined
   }
 
   put(repository: string, adapter: string, rows: Array<[string, FileFacts]>): void {
     const insert = this.db.prepare('insert or replace into fact (key, repository, adapter, facts) values (?, ?, ?, ?)')
-    this.db.transaction(() => { for (const [key, facts] of rows) insert.run(key, repository, adapter, JSON.stringify(facts)) })()
+    this.db.transaction(() => { for (const [key, facts] of rows) insert.run(key, repository, adapter, this.objects.put(Buffer.from(JSON.stringify(facts)), 'later')) })()
+  }
+
+  async flush(): Promise<void> { await this.objects.flush() }
+
+  snapshotRows(adapter: string, keys: Map<string, string>, hashes: Map<string, string>): ReplayFact[] {
+    const rows: ReplayFact[] = []
+    for (const [file, input] of keys) {
+      const object = this.object(input), content = hashes.get(file)
+      if (object && content && this.objects.size(object) !== undefined) rows.push({ adapter, path: file, input, content, object })
+    }
+    return rows
+  }
+
+  /** Only adopt facts for the same local source, adapter and dependency inputs. The archive reader validated the adapter protocol and site ownership. */
+  adopt(repository: string, adapter: string, rows: ReplayFact[], local: Map<string, string>, producer: Map<string, string>, hashes: Map<string, string>): void {
+    const insert = this.db.prepare('insert or ignore into fact (key, repository, adapter, facts) values (?, ?, ?, ?)')
+    this.db.transaction(() => {
+      for (const row of rows) {
+        if (row.adapter !== adapter || row.content !== hashes.get(row.path) || row.input !== producer.get(row.path)) continue
+        if (this.objects.size(row.object) === undefined) continue
+        insert.run(local.get(row.path), repository, adapter, row.object)
+      }
+    })()
   }
 
   prune(repository: string, adapter: string, keep: Iterable<string>): void {
