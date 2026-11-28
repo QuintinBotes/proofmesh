@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+Concurrent indexers now wait for a SQLite writer to release its reservation when opening the fact cache in WAL mode.
+
 The experimental Lua syntax tier indexes declarations, call sites, and literal `require` imports. Reindex Lua repositories to see their files and inferred relationships.
 
 `workspace_status` now ranks extensions with no installed adapter by file count in `unsupported_extensions`.
