@@ -14,7 +14,7 @@ import readline from 'node:readline'
 import zlib from 'node:zlib'
 import { chromium } from '@playwright/test'
 import { generateGalaxy } from './gen-galaxy.mjs'
-import { checkBudgets, isSoftwareRenderer, mainThread, markdown, pct, summarize, summarizeRuns } from './lib.mjs'
+import { checkBudgets, isSoftwareRenderer, mainThread, markdown, observePage, pct, summarize, summarizeRuns } from './lib.mjs'
 import { decodeLayout, displacement, identifyLayout } from './stability.mjs'
 import { SNAPSHOT_B, writeSnapshotB } from './snapshot-b.mjs'
 
@@ -107,29 +107,6 @@ if (fixtureName === 'synthetic') {
 }
 
 // ---------- one page load, timed inside the page ----------
-// Long tasks and the moments the map is drawn and settles are recorded from the first script on, by observers in the page.
-const INIT = `(() => {
-  const o = window.__obs = { longTasks: [], marks: {}, apiRequests: 0 }
-  const fetch = window.fetch.bind(window)
-  window.fetch = (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : input, location.href)
-    if (url.origin === location.origin && url.pathname.startsWith('/api/')) o.apiRequests++
-    return fetch(input, init)
-  }
-  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) o.longTasks.push({ start: e.startTime, duration: e.duration }) }).observe({ type: 'longtask', buffered: true }) } catch {}
-  const check = () => {
-    const c = document.querySelector('[data-testid=conclusion]')
-    if (!o.marks.first_draw && c && /symbols in \\d/.test(c.textContent)) {
-      o.marks.first_draw = performance.now()
-      // --inject-task-ms: a main-thread task of that length right after the first draw, standing in for a slowed build.
-      if (${INJECT}) setTimeout(() => { const end = performance.now() + ${INJECT}; while (performance.now() < end) {} }, 0)
-    }
-    // Positions come with the snapshot (#44): they are final once the Terrain has drawn them and marks itself ready (#46).
-    if (o.marks.first_draw && !o.marks.settled && document.querySelector('.terrain[data-ready]')) o.marks.settled = performance.now()
-  }
-  new MutationObserver(check).observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
-})()`
-
 /** The process tree's resident memory, in MB, from the browser process down. */
 function treeRss(rootPid) {
   const rows = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,rss='], { encoding: 'utf8' }).trim().split('\n').map((l) => l.trim().split(/\s+/).map(Number))
@@ -236,7 +213,7 @@ async function coldRun(i, { keepFor } = {}) {
   const server = await chromium.launchServer({ headless, args: GPU_ARGS, ...(exe ? { executablePath: exe } : {}) })
   const browser = await chromium.connect(server.wsEndpoint())
   const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 })
-  await context.addInitScript(INIT)
+  await context.addInitScript(observePage, INJECT)
   const page = await context.newPage()
   // A page error means the view is broken; stop at once rather than wait out a timeout.
   page.on('pageerror', (e) => { console.error(`page error: ${e.message}`); server.close().finally(() => process.exit(1)) })

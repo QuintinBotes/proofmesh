@@ -41,8 +41,8 @@ missing pinned build stops the run with the install command above.
   `$TMPDIR` (a copy of the fixture and a fresh data directory), removed when the run ends. Each measure is the median of
   the measured runs, with its range and spread; a time over 100 ms whose runs differ by more than 10% is listed.
 - **Warm:** the Galaxy opened again in the same tab after the cold run, with its cached layout and HTTP cache.
-- **Load**, timed inside the page from navigation: first contentful paint; the first drawn map (the status bar names the
-  galaxy); final positions (the Galaxy has drawn the positions the snapshot carries, #44, and marks itself `data-ready`); long tasks from a `PerformanceObserver`
+- **Load**, timed inside the page from navigation: first contentful paint; the first visible Terrain frame rendered with its first batch of cells;
+  final positions once the renderer has drawn the last batch (`data-ready`); long tasks from a `PerformanceObserver`
   from the first script on; time to interactive, the end of the last long task before a quiet second after the first draw;
   total blocking time, each long task's time over 50 ms between first contentful paint and time to interactive; the longest
   task.
@@ -98,6 +98,18 @@ On 2026-11-28, three fresh profiles per fixture measured the return to the map a
 | Synthetic (250,000) | 265 | 51, 50, 50 | 403 | 662 |
 
 All three fixtures passed their configured budgets. TypeORM and the 50,000-symbol fixture met the 10% agreement criterion for cold timings with medians over 100 ms. At 250,000 symbols, first draw and time to interactive each had a 12.2% spread, and layout settling had an 11.6% spread. The repeat switch stayed within 1 ms across the three runs. [Full reports for all three fixtures](https://github.com/QuintinBotes/proofmesh/issues/41#issuecomment-7245363576)
+
+### First visible Terrain draw
+
+On 2026-11-28, Chromium 158.0.8127.18 (Playwright build 1254, ANGLE Metal) ran on an 18-core Apple M5 Max with 64 GB of memory. Each fixture used three fresh browser profiles and a separate first run. The earlier timing at `ebf6a8b` records when the summary footer displays the symbol count. At `b5c483e`, the first-draw timing records the first visible map frame containing a batch of cells. A small map can draw every cell in that first batch.
+
+| Fixture | Earlier footer (ms) | First visible draw, three cold runs (ms) | Final layout, median (ms) | First visible draw, warm median (ms) |
+| --- | ---: | --- | ---: | ---: |
+| TypeORM (7,033 symbols) | 232 | 328, 328, 330 | 330 | 123 |
+| Synthetic (50,000) | 251 | 377, 369, 473 | 380 | 167 |
+| Synthetic (250,000) | 403 | 543, 541, 558 | 663 | 275 |
+
+All three fixtures passed the configured budgets. At 50,000 symbols, first draw and layout settling each had a 27.6% spread and time to interactive had a 27.8% spread. The other two fixtures met the 10% agreement criterion for cold timings above 100 ms. [Full reports for all three fixtures](https://github.com/QuintinBotes/proofmesh/issues/41#issuecomment-7245486001)
 
 ## Budgets
 
