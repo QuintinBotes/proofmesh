@@ -109,7 +109,7 @@ export function resolveGo(m: Model, rels: Rel[]): Map<Rel, Rel> {
     declared(pkg, name, kinds, from).filter(s => (pkg === pkgOf.get(from) || !inTest(s.path)) &&
       s.qualified_name === `${s.path.slice(0, -3)}:${name}`)
 
-  function literalPackage(file: string, name: string, alias: string | undefined): Pkg | undefined {
+  function typePackage(file: string, name: string, alias: string | undefined): Pkg | undefined {
     const pkg = pkgOf.get(file)
     if (!pkg) return
     const { named, dots } = qualifiers(file)
@@ -123,16 +123,32 @@ export function resolveGo(m: Model, rels: Rel[]): Map<Rel, Rel> {
     return visible.length === 1 ? visible[0]!.pkg : undefined
   }
 
-  // A package variable's initializer uses its own file's imports, including when the caller is in another file.
-  const initializers = new Map<string, { pkg: Pkg; type: string }>()
+  // Both the variable initializer and the method signature use their declaration file's imports.
+  type Owner = { pkg: Pkg; type: string }
+  const initializers = new Map<string, Owner>(), results = new Map<string, Owner>()
   for (const ref of mine) {
-    const type = ref.detail?.go_literal_type
-    if (ref.type !== 'references' || !ref.detail?.go_package_initializer || !ref.source.symbol || !type) continue
-    const file = ref.site.path, pkg = literalPackage(file, type, ref.detail.go_literal_package)
+    const initializer = ref.detail?.go_package_initializer
+    const type = initializer ? ref.detail?.go_literal_type : ref.detail?.go_signature_type
+    if (ref.type !== 'references' || !ref.source.symbol || !type) continue
+    const file = ref.site.path, pkg = typePackage(file, type, initializer ? ref.detail?.go_literal_package : ref.detail?.go_signature_package)
     if (!pkg) continue
     const types = packageDeclarations(pkg, type, TYPE, file)
-    if (types.length) out.set(ref, bind(ref, types, 'go_package_initializer'))
-    if (types.length === 1) initializers.set(ref.source.symbol, { pkg, type })
+    if (types.length) out.set(ref, bind(ref, types, initializer ? 'go_package_initializer' : 'go_method_result'))
+    if (types.length !== 1) continue
+    if (initializer) initializers.set(ref.source.symbol, { pkg, type })
+    else if (types[0]!.kind !== 'interface') results.set(ref.source.symbol, { pkg, type })
+  }
+
+  const chainCalls: Rel[] = [], returnedAt = new Map<string, Owner>()
+  function bindMethod(rel: Rel, owner: Owner, callee: string, rule: string) {
+    const file = rel.site.path, same = owner.pkg === pkgOf.get(file)
+    if (!same && (!exported(callee) || !m.sees(pkgOf.get(file)?.project, owner.pkg.project, file))) return
+    const methods = declared(owner.pkg, callee, METHOD, file).filter(s => (same || !inTest(s.path)) &&
+      s.qualified_name === `${s.path.slice(0, -3)}:${owner.type}.${callee}`)
+    if (!methods.length) return
+    out.set(rel, bind(rel, methods, rule))
+    const result = methods.length === 1 && results.get(methods[0]!.local_id)
+    if (result) returnedAt.set(`${file}#${rel.site.range.end_byte}`, result)
   }
 
   for (const rel of mine) {
@@ -172,6 +188,10 @@ export function resolveGo(m: Model, rels: Rel[]): Map<Rel, Rel> {
     const callee = rel.detail?.callee
     if (!callee) continue
     const qualifier = rel.detail?.qualifier, shadowed = rel.detail?.shadowed === 'local'
+    if (rel.detail?.receiver === 'expression') {
+      if (rel.detail.go_receiver_call_end) chainCalls.push(rel)
+      continue
+    }
     if (!qualifier) {
       // A bare name is a function of this package, or an exported one of a dot import; a local of the same name hides both.
       if (shadowed) { out.set(rel, unresolved(rel, 'unknown_name', { shadowed: 'local' })); continue }
@@ -182,9 +202,16 @@ export function resolveGo(m: Model, rels: Rel[]): Map<Rel, Rel> {
       continue
     }
     const receiver = rel.detail?.go_receiver_type, literal = rel.detail?.go_literal_type
-    let owner = receiver ?? literal
-    let target = literal ? literalPackage(file, literal, rel.detail?.go_literal_package) : pkg
+    const parameter = rel.detail?.go_signature_type
+    let owner = receiver ?? literal ?? parameter
+    let target = literal ? typePackage(file, literal, rel.detail?.go_literal_package) : pkg
     let rule = receiver ? 'go_method_receiver' : 'go_literal_receiver'
+    if (parameter) {
+      target = typePackage(file, parameter, rel.detail?.go_signature_package)
+      const types = target && packageDeclarations(target, parameter, TYPE, file)
+      if (types?.length !== 1 || types[0]!.kind === 'interface') continue
+      rule = 'go_parameter_receiver'
+    }
     if (!owner && !shadowed) {
       // x.M() in this package, or imported.X.M() on an exported variable in a visible package.
       const parts = qualifier.split('.'), imp = named.get(parts[0]!)
@@ -198,11 +225,7 @@ export function resolveGo(m: Model, rels: Rel[]): Map<Rel, Rel> {
       }
     }
     if (owner) {
-      if (target && (target === pkg || exported(callee))) {
-        const methods = declared(target, callee, METHOD, file).filter(s => (target === pkg || !inTest(s.path)) &&
-          s.qualified_name === `${s.path.slice(0, -3)}:${owner}.${callee}`)
-        if (methods.length) out.set(rel, bind(rel, methods, rule))
-      }
+      if (target) bindMethod(rel, { pkg: target, type: owner }, callee, rule)
       continue
     }
     const imp = shadowed || qualifier.includes('.') ? undefined : named.get(qualifier)
@@ -217,6 +240,11 @@ export function resolveGo(m: Model, rels: Rel[]): Map<Rel, Rel> {
       continue
     }
     // A package outside the repository, or a receiver of a type the tier cannot know: bound to nothing, for any method of that name would be a guess.
+  }
+  // Inner calls always close before their enclosing selectors, including nested chains on one line.
+  for (const rel of chainCalls.sort((a, b) => a.site.range.end_byte - b.site.range.end_byte)) {
+    const owner = returnedAt.get(`${rel.site.path}#${rel.detail!.go_receiver_call_end}`)
+    if (owner) bindMethod(rel, owner, rel.detail!.callee!, 'go_method_result_receiver')
   }
   return out
 }

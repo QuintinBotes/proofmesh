@@ -15,10 +15,10 @@ import { gtestName, isRubySpec, rubyBlocks, scanRepository, testRoles, unitDepen
 
 import { luaBindings } from './lua.js'
 
-import { goLiteralInitializer } from './go-scope.js'
+import { goLiteralInitializer, goMethodResult } from './go-scope.js'
 import { zigCalls } from './zig.js'
 
-const VERSION = '0.4.5'
+const VERSION = '0.4.6'
 const SYNTAX_LANGUAGES = Object.keys(manifest).filter((l) => l !== 'hcl')
 // Tags kinds this tier keeps; variables, fields and properties are mostly locals and parameters, so they are left out. Proofmesh's
 // own queries name a property declared in a type's body `member`, and a database table or view `table`.
@@ -179,7 +179,7 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
   // An extension's members are named after the type it extends, which it does not declare.
   const scopes: Array<{ node: Node; qualified: string }> = []
   const calls: Array<{ name: string; site: Range; node: Node; at: Range; facts: Record<string, string> }> = []
-  const goInitializers: Array<{ id: string; node: Node; detail: Record<string, string> }> = []
+  const goTypeReferences: Array<{ id: string; node: Node; detail: Record<string, string> }> = []
   const imports: Array<{ node: Node; detail?: Record<string, string> }> = []
   const supertypes: Array<{ type: string; relation?: string; node: Node; owner?: Node; conditional?: boolean }> = []
   const tables: Array<{ name: Node; parts: string[] }> = []
@@ -218,7 +218,10 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
       if (def.name === 'definition.go_package_variable') {
         if (name.text === '_') continue
         const literal = goLiteralInitializer(name.parent!, name.text)
-        if (literal) goInitializers.push({ id, ...literal })
+        if (literal) goTypeReferences.push({ id, node: literal.node, detail: { ...literal.detail, go_package_initializer: 'true' } })
+      } else if (lang === 'go' && def.node.type === 'method_declaration') {
+        const result = goMethodResult(def.node)
+        if (result) goTypeReferences.push({ id, ...result })
       }
       // A node two patterns match is one definition; a method beats a plain function (Rust matches both inside an impl).
       const seen = symbols.find((s) => s.local_id === id)
@@ -233,7 +236,7 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
       const [first, last] = name.startIndex <= ref.startIndex ? [name, ref] : [ref, name]
       // A Java call's arguments are the capture; the invocation is their parent.
       const call = lang === 'java' && ref.type === 'argument_list' ? ref.parent! : ref
-      calls.push({ name: callee.text, site: range(first, last.endIndex >= first.endIndex ? last : first), node: ref, at: range(callee), facts: zig ? zig(call) : callFacts(lang, call, name) })
+      calls.push({ name: callee.text, site: range(first, last.endIndex >= first.endIndex ? last : first), node: ref, at: range(callee), facts: zig ? zig(call) : callFacts(lang, call, name, at) })
     } else if (role('reference.table')) {
       const parts = dbName(name)
       if (parts) tables.push({ name, parts })
@@ -304,9 +307,9 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
   const extent = (d: (typeof defs)[number]) => { let p = d.node.parent; while (p && /^(pointer|reference|parenthesized)_declarator$/.test(p.type)) p = p.parent; return (lang === 'c' || lang === 'cpp') && d.node.type === 'function_declarator' && p?.type === 'function_definition' ? p : d.node }
   const enclosing = (n: Node) => defs.filter((d) => within(n, extent(d)) || d.node === n).sort((a, b) => b.node.startIndex - a.node.startIndex)[0]?.id ?? moduleId
   const relationships: Array<Record<string, unknown>> = calls.map((c) => ({ type: 'calls', origin: 'syntax', source: { symbol: enclosing(c.node) }, site: { path: file, range: c.site }, resolution: 'unresolved', reason: 'outside_capability', detail: { callee: c.name, ...c.facts, ...(callees ? { callee_start: String(c.at.start_byte), callee_end: String(c.at.end_byte) } : {}) } }))
-  for (const v of goInitializers) relationships.push({
+  for (const v of goTypeReferences) relationships.push({
     type: 'references', origin: 'syntax', source: { symbol: v.id }, site: { path: file, range: range(v.node) },
-    resolution: 'unresolved', reason: 'outside_capability', detail: { ...v.detail, go_package_initializer: 'true' },
+    resolution: 'unresolved', reason: 'outside_capability', detail: v.detail,
   })
   if (lua) {
     for (const [i, call] of calls.entries()) {
@@ -357,7 +360,7 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
   }
   // Imports and references are partial wherever the language names any: this tier resolves neither.
   const named = (capture: string, found: number) => (!query.captureNames.includes(capture) ? 'unsupported' : found ? 'partial' : 'complete')
-  return { symbols, relationships, result: { path: file, status: 'ok', capabilities: { text: 'complete', syntax, symbols: 'partial', imports: query.captureNames.includes('import') ? 'partial' : 'unsupported', references: lua || goInitializers.length ? 'partial' : named('reference.table', references.length), resolved_calls: 'unsupported' } } }
+  return { symbols, relationships, result: { path: file, status: 'ok', capabilities: { text: 'complete', syntax, symbols: 'partial', imports: query.captureNames.includes('import') ? 'partial' : 'unsupported', references: lua || goTypeReferences.length ? 'partial' : named('reference.table', references.length), resolved_calls: 'unsupported' } } }
 }
 
 readline.createInterface({ input: process.stdin }).on('line', async (line) => {

@@ -147,6 +147,9 @@ The syntax tier never knows a call's target, so for Go and Java a pass over the 
 | `go_same_package` | a bare call to a function of the same package (the same directory and package clause; a test file's own declarations stay in test files), an embedded `T` to a type of it |
 | `go_method_receiver` | a call on the enclosing method’s own named pointer or value receiver to a method declared on that type in the same Go package; an inner declaration that shadows the receiver suppresses the match |
 | `go_literal_receiver` | a direct call on a local initialized with a named value or pointer composite literal to a method of that type; uses the declaration in lexical scope, including imported types, and enforces package and test visibility |
+| `go_parameter_receiver` | a call on a parameter of a named concrete type, including parameters of function literals |
+| `go_method_result` | a method to the named type in its single result, using the imports in the method’s declaration file |
+| `go_method_result_receiver` | a call on the single concrete result of an inferred method, including successive calls in a chain |
 | `go_package_initializer` | a package variable to the named type at its composite literal, using the declaration file’s imports |
 | `go_package_variable_receiver` | calls on that variable to methods of its type, including calls from other files; exported variables can be reached through a package import, and test-only variables stay inside their package tests |
 | `go_dot_import` | a bare call to an exported function of a dot-imported package; a blank import binds nothing |

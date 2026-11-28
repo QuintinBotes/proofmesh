@@ -15,8 +15,11 @@
       "at": "svc/main.go:7",
       "type": "calls",
       "name": "Total",
-      "resolution": "unresolved",
-      "reason": "outside_capability"
+      "resolution": "candidate",
+      "rule": "go_parameter_receiver",
+      "candidates": [
+        "lib/lib:Item.Total@lib/lib.go"
+      ]
     },
     {
       "at": "svc/main.go:8",
@@ -100,8 +103,11 @@
       "at": "svc/collide.go:11",
       "type": "calls",
       "name": "Write",
-      "resolution": "unresolved",
-      "reason": "outside_capability"
+      "resolution": "candidate",
+      "rule": "go_parameter_receiver",
+      "candidates": [
+        "lib/lib:Item.Write@lib/lib.go"
+      ]
     },
     {
       "at": "svc/internal_use.go:6",

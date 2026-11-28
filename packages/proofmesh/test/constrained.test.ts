@@ -79,13 +79,11 @@ describe('FR173 issue 16 scenarios 1 and 2: Go binds a name through its package,
   }, 240000)
 
   it('FR173 review 4: a method called on a receiver whose type the tier cannot know binds to nothing, whatever type of the repository has a method of that name', () => {
-    // lib.Item has exported Total and Write methods; none of these receivers is known to be one.
-    for (const [at, name] of [['svc/main.go:7', 'Total'], ['svc/collide.go:10', 'Write'], ['svc/collide.go:11', 'Write']] as const) {
-      expect(actual(at, name)).toMatchObject({ resolution: 'unresolved', reason: 'outside_capability' })
-      expect(actual(at, name)!.candidates).toBeUndefined()
-    }
-    // The positive control: a qualified call whose package is known does bind.
-    expect(actual('svc/main.go:9', 'Format')).toMatchObject({ resolution: 'candidate' })
+    const external = actual('svc/collide.go:10', 'Write')
+    expect(external).toMatchObject({ resolution: 'unresolved', reason: 'outside_capability' })
+    expect(external!.candidates).toBeUndefined()
+    for (const [at, name] of [['svc/main.go:7', 'Total'], ['svc/collide.go:11', 'Write']] as const)
+      expect(actual(at, name)).toMatchObject({ resolution: 'candidate', rule: 'go_parameter_receiver' })
   }, 240000)
 
   it('FR173 a struct embeds the type of its own package, or of an imported one, as a candidate with its rule', () => {
@@ -271,7 +269,7 @@ describe('FR179 languages.md states the rules, one row per rule the tier applies
   it('FR179 every rule the fixtures show is named in docs/proofmesh/languages.md, and so is the cap and the cycle warning', () => {
     const doc = fs.readFileSync(path.join(ROOT, 'docs', 'proofmesh', 'languages.md'), 'utf8')
     const rules = new Set(all().flatMap((f) => (f.rule ? [f.rule] : [])))
-    expect(rules.size).toBe(37)
+    expect(rules.size).toBe(38)
     for (const rule of rules) expect(doc, rule).toContain(`\`${rule}\``)
     expect(doc).toContain('`module_cycles`')
     expect(doc).toContain('`detail.more`')
@@ -734,9 +732,10 @@ describe('FR3019 Go selectors on the declared method receiver', () => {
       ['visit.go:5', 'go_method_receiver', [[`types:${owner}.Run`, 'types.go']]],
       ['visit.go:6', 'unresolved', []],
       ['visit.go:7', 'go_method_receiver', [[`types:${owner}.Run`, 'types.go']]],
-      ['visit.go:8', 'unresolved', []],
+      ['visit.go:8', 'go_parameter_receiver', [['types:B.Run', 'types.go']]],
       ['visit.go:9', 'go_method_receiver', [[`types:${owner}.Run`, 'types.go']]],
-      ...[10, 11, 12, 13, 14].map(line => [`visit.go:${line}`, 'unresolved', []]),
+      ...[10, 11, 12, 13].map(line => [`visit.go:${line}`, 'unresolved', []]),
+      ['visit.go:14', 'go_parameter_receiver', [['types:B.Run', 'types.go']]],
       ['visit.go:16', 'go_method_receiver', [['types:B.Run', 'types.go']]],
       ['visit.go:17', 'go_method_receiver', [['types:Box.Run', 'types.go']]],
       ['visit.go:18', 'go_method_receiver', [['types:A.Run', 'types.go']]],
@@ -880,5 +879,73 @@ describe('FR3021 Go receiver types from package variable initializers', () => {
       ['other/other_test.go:3', 'unresolved'], ['types.go:6', 'unresolved'], ['types.go:6', 'unresolved'],
       ['vars_test.go:3', 'go_package_variable_receiver'],
     ])
+  })
+})
+
+describe('FR3022 Go calls on typed parameters and single method results', () => {
+  it('uses the signature’s import and updates the unchanged call chain after a return type edit', async () => {
+    const decl = [
+      'package app', 'import model "example.test/app/alpha"', 'import other "example.test/app/beta"', 'type Factory struct{}', 'var _ other.Actor', 'var _ model.Actor',
+      'func (*Factory) Next() (value *model.Actor) { return nil }',
+    ].join('\n')
+    const actor = (pkg: string) => [
+      'package ' + pkg, 'type Actor struct{}', 'func (*Actor) Run() {}',
+      'func (v *Actor) Same() *Actor { return v }', 'func (*Actor) hidden() {}',
+    ].join('\n')
+    const { repo, dataDir } = await indexedRepo({
+      'go.mod': 'module example.test/app\n\ngo 1.23\n',
+      'decl.go': decl, 'alpha/actor.go': actor('alpha'), 'beta/actor.go': actor('beta'),
+      'use.go': [
+        'package app', 'import model "example.test/app/beta"', 'func Use(f *Factory, i interface{ Run() }) {',
+        '  /* café */ f.Next().Same().Run(); f.Next().Run()',
+        '  func(v, w *model.Actor) { w.Run(); { w := i; w.Run() }; v.Run() }(nil, nil)',
+        '  f.Next().hidden()', '}',
+      ].join('\n'),
+    })
+    const calls = () => withSnapshot(dataDir, db => facts(db, f => f.at.startsWith('use.go:') && ['Run', 'hidden'].includes(f.name ?? ''))
+      .map(f => [f.at, f.rule ?? f.resolution, (f.candidates ?? []).map(c => c.split('@')[0])]).sort())
+    const expected = (pkg: string) => [
+      ...Array.from({ length: 2 }, () => ['use.go:4', 'go_method_result_receiver', [pkg + '/actor:Actor.Run']]),
+      ...Array.from({ length: 2 }, () => ['use.go:5', 'go_parameter_receiver', ['beta/actor:Actor.Run']]),
+      ['use.go:5', 'unresolved', []], ['use.go:6', 'unresolved', []],
+    ].sort()
+    expect(calls()).toEqual(expected('alpha'))
+    fs.writeFileSync(path.join(repo, 'decl.go'), decl.replace('value *model.Actor', 'value *other.Actor'))
+    const indexed = cli(['--data-dir', dataDir, 'index', repo])
+    expect(indexed.status, indexed.stderr).toBe(0)
+    expect(calls()).toEqual(expected('beta'))
+  })
+
+  it('leaves interface, generic parameter, tuple and ambiguous results unresolved even with a package function of the same name', async () => {
+    const { dataDir } = await indexedRepo({
+      'go.mod': 'module example.test/app\n\ngo 1.23\n',
+      'decl.go': [
+        'package app', 'type A struct{}', 'type I interface{ Run() }', 'func (A) Run() {}', 'func Run() {}',
+        'func (A) Iface() I { return A{} }', 'func (A) Pair() (a,b A) { return }',
+        'type Box[T any] struct{}', 'func (Box[A]) Value() A { panic("unused") }',
+      ].join('\n'),
+      'variant_linux.go': 'package app\nfunc (A) Variant() A { return A{} }',
+      'variant_windows.go': 'package app\nfunc (A) Variant() A { return A{} }',
+      'use.go': [
+        'package app', 'func Use(x A, b Box[I]) {', '  x.Iface().Run()', '  x.Pair().Run()', '  x.Variant().Run()',
+        '  b.Value().Run()', '}', 'func Generic[A I](x A) { x.Run() }',
+      ].join('\n'),
+    })
+    const rows = withSnapshot(dataDir, db => facts(db, f => f.at.startsWith('use.go:') && f.name === 'Run'))
+    expect(rows.map(f => [f.at, f.resolution])).toEqual([3, 4, 5, 6, 8].map(line => ['use.go:' + line, 'unresolved']))
+  })
+
+  it('keeps the return type visible in its declaration module without adding a caller edge to an undeclared module', async () => {
+    const mod = (name: string, dependency?: string) => 'module example.test/' + name + '\n\ngo 1.23\n' +
+      (dependency ? '\nrequire example.test/' + dependency + ' v0.0.0\nreplace example.test/' + dependency + ' => ../' + dependency + '\n' : '')
+    const { dataDir } = await indexedRepo({
+      'go.work': 'go 1.23\nuse (\n ./client\n ./factory\n ./model\n)\n',
+      'client/go.mod': mod('client', 'factory'), 'factory/go.mod': mod('factory', 'model'), 'model/go.mod': mod('model'),
+      'client/use.go': 'package client\nimport "example.test/factory"\nfunc Use(f factory.F) { f.Get().Run() }',
+      'factory/api.go': 'package factory\nimport "example.test/model"\ntype F struct{}\nfunc (F) Get() model.A { return model.A{} }',
+      'model/model.go': 'package model\ntype A struct{}\nfunc (A) Run() {}',
+    })
+    const calls = withSnapshot(dataDir, db => facts(db, f => f.at === 'client/use.go:3' && f.type === 'calls'))
+    expect(calls.map(f => [f.name, f.rule ?? f.resolution])).toEqual([['Get', 'go_parameter_receiver'], ['Run', 'unresolved']])
   })
 })
