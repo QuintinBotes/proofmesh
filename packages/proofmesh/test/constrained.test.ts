@@ -698,3 +698,55 @@ describe('FR1040 issue 180: a Composer require-dev dependency is of the test sco
     })
   }, 240000)
 })
+
+describe('FR3019 Go selectors on the declared method receiver', () => {
+  it('binds the receiver type within its package, respects local scopes, and updates the target after a type edit', async () => {
+    const source = [
+      'package app',
+      'import r "example.test/app/util"',
+      'func PackageCall() { r.Run() }',
+      'func (r *A) Visit(b B, ch chan B, xs []B, v any) {',
+      '  r.Run()',
+      '  { r := b; r.Run() }',
+      '  r.Run()',
+      '  func(r B) { r.Run() }(b)',
+      '  func() { r.Run() }()',
+      '  for _, r := range xs { r.Run() }',
+      '  if r := b; true { r.Run() }',
+      '  switch r := v.(type) { case B: r.Run() }',
+      '  select { case r := <-ch: r.Run(); default: }',
+      '  b.Run()',
+      '}',
+      'func (r B) Value() { r.Run() }',
+      'func (r *Box[T]) Generic() { r.Run() }',
+      'func (r *A) Reassign() { r, n := r, 1; _ = n; r.Run() }',
+      'func (r *A) Group(b B) { { var (r = b; x = func() { r.Run() }); _ = x } }',
+    ].join('\n')
+    const { dataDir, repo } = await indexedRepo({
+      'go.mod': 'module example.test/app\n\ngo 1.23\n',
+      'visit.go': source,
+      'types.go': 'package app\ntype A struct{}\ntype B struct{}\ntype Box[T any] struct{}\nfunc (*A) Run() {}\nfunc (B) Run() {}\nfunc (*Box[T]) Run() {}\n',
+      'util/run.go': 'package util\nfunc Run() {}\ntype A struct{}\nfunc (*A) Run() {}\n',
+    })
+    const calls = () => withSnapshot(dataDir, db => facts(db, f => f.at.startsWith('visit.go:') && f.name === 'Run'))
+    const expected = (owner: string) => [
+      ['visit.go:3', 'go_package_member', [['util/run:Run', 'util/run.go']]],
+      ['visit.go:5', 'go_method_receiver', [[`types:${owner}.Run`, 'types.go']]],
+      ['visit.go:6', 'unresolved', []],
+      ['visit.go:7', 'go_method_receiver', [[`types:${owner}.Run`, 'types.go']]],
+      ['visit.go:8', 'unresolved', []],
+      ['visit.go:9', 'go_method_receiver', [[`types:${owner}.Run`, 'types.go']]],
+      ...[10, 11, 12, 13, 14].map(line => [`visit.go:${line}`, 'unresolved', []]),
+      ['visit.go:16', 'go_method_receiver', [['types:B.Run', 'types.go']]],
+      ['visit.go:17', 'go_method_receiver', [['types:Box.Run', 'types.go']]],
+      ['visit.go:18', 'go_method_receiver', [['types:A.Run', 'types.go']]],
+      ['visit.go:19', 'unresolved', []],
+    ]
+    const result = () => calls().map(f => [f.at, f.rule ?? f.resolution, (f.candidates ?? []).map(target => target.split('@'))])
+    expect(result()).toEqual(expected('A'))
+    fs.writeFileSync(path.join(repo, 'visit.go'), source.replace('(r *A) Visit', '(r *B) Visit'))
+    const index = cli(['--data-dir', dataDir, 'index', repo])
+    expect(index.status, index.stderr).toBe(0)
+    expect(result()).toEqual(expected('B'))
+  })
+})

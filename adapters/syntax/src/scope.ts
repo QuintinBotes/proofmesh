@@ -11,6 +11,7 @@ const names = (n: Node | null | undefined, type = 'identifier'): string[] => (n 
 /** The identifiers a Go declaration statement introduces. */
 function goDeclared(n: Node): string[] {
   if (n.type === 'short_var_declaration') return names(n.childForFieldName('left'))
+  if (n.type === 'type_declaration') return n.descendantsOfType(['type_spec', 'type_alias']).flatMap(s => s.childrenForFieldName('name').map(c => c.text))
   if (n.type === 'var_declaration' || n.type === 'const_declaration') return n.descendantsOfType(['var_spec', 'const_spec']).flatMap((s) => s!.childrenForFieldName('name').map((c) => c!.text))
   return []
 }
@@ -19,21 +20,32 @@ function goParameters(list: Node | null): string[] {
 }
 
 /** Whether `name` is declared by a variable, parameter or field in scope at `at`, for the languages whose locals hide a package or type. */
-export function declaredLocally(lang: 'go' | 'java', name: string, at: Node): boolean {
-  for (let child: Node = at, parent = at.parent; parent; child = parent, parent = parent.parent) {
+export function declaredLocally(lang: 'go' | 'java', name: string, at: Node, until?: Node): boolean {
+  for (let child: Node = at, parent = at.parent; parent && parent.id !== until?.id; child = parent, parent = parent.parent) {
     if (lang === 'go') {
       if (parent.type === 'statement_list' || parent.type === 'source_file') {
-        if (parent.type === 'statement_list' && parent.namedChildren.some((s) => before(s, child) && goDeclared(s).includes(name))) return true
+        // A short declaration in the outer method block can reassign its receiver alongside a new variable.
+        const receiverBlock = until && parent.parent?.id === until.childForFieldName('body')?.id
+        if (parent.type === 'statement_list' && parent.namedChildren.some(s =>
+          before(s, child) && !(receiverBlock && s.type === 'short_var_declaration') && goDeclared(s).includes(name))) return true
       } else if (parent.type === 'function_declaration' || parent.type === 'method_declaration' || parent.type === 'func_literal') {
         if ([parent.childForFieldName('parameters'), parent.childForFieldName('receiver'), parent.childForFieldName('result')].some((l) => l?.type === 'parameter_list' && goParameters(l).includes(name))) return true
-      } else if (parent.type === 'range_clause') { /* the range expression sits in the clause; its variables are the loop's */ }
-      else if (parent.type === 'for_statement') {
-        const clause = parent.namedChildren.find((c) => c.type === 'range_clause' || c.type === 'for_clause')
-        if (clause && clause !== child && (names(clause.childForFieldName('left')).includes(name) || goDeclared(clause.childForFieldName('initializer') ?? clause)?.includes(name))) return true
+      } else if (parent.type === 'communication_case') {
+        const receive = parent.childForFieldName('communication')
+        if (receive?.type === 'receive_statement' && receive.children.some(c => c.type === ':=') && before(receive, at) && names(receive.childForFieldName('left')).includes(name)) return true
+      } else if (parent.type === 'for_statement') {
+        const clause = parent.namedChildren.find(c => c.type === 'range_clause' || c.type === 'for_clause')
+        const init = clause?.childForFieldName('initializer')
+        if (clause && clause.children.some(c => c.type === ':=') && before(clause, at) && names(clause.childForFieldName('left')).includes(name)) return true
+        if (init && before(init, at) && goDeclared(init).includes(name)) return true
       } else if (['if_statement', 'switch_statement', 'type_switch_statement', 'expression_switch_statement'].includes(parent.type)) {
         const init = parent.childForFieldName('initializer')
-        if (init && init !== child && goDeclared(init).includes(name)) return true
+        if (init && before(init, at) && goDeclared(init).includes(name)) return true
         if (parent.type === 'type_switch_statement' && parent.childForFieldName('alias')?.text === name) return true
+      } else if (['var_declaration', 'const_declaration', 'type_declaration'].includes(parent.type)) {
+        // An earlier spec in a grouped local declaration can hide the receiver inside a later initializer.
+        const specs = parent.descendantsOfType(['var_spec', 'const_spec', 'type_spec', 'type_alias'])
+        if (specs.some(s => before(s, at) && s.childrenForFieldName('name').some(id => id.text === name))) return true
       }
     } else {
       if (parent.type === 'block' || parent.type === 'switch_block_statement_group' || parent.type === 'constructor_body') {
@@ -55,6 +67,20 @@ export function declaredLocally(lang: 'go' | 'java', name: string, at: Node): bo
     }
   }
   return false
+}
+
+/** A direct selector on the method's receiver, after checking nested scopes up to its declaration. */
+function goReceiver(name: string, call: Node): string | undefined {
+  let method = call.parent
+  while (method && method.type !== 'method_declaration') method = method.parent
+  const body = method?.childForFieldName('body')
+  if (!method || method.hasError || !body || call.startIndex < body.startIndex) return
+  const receiver = method.childForFieldName('receiver')?.namedChildren.find(n => n.type === 'parameter_declaration')
+  if (receiver?.childForFieldName('name')?.text !== name || declaredLocally('go', name, call, method)) return
+  let type = receiver.childForFieldName('type')
+  if (type?.type === 'pointer_type') type = type.namedChildren.find(n => n.type !== 'comment') ?? null
+  if (type?.type === 'generic_type') type = type.childForFieldName('type')
+  if (type?.type === 'type_identifier') return type.text
 }
 
 /** An operand written as identifiers joined by dots, or null for anything else (a call result, an index, a literal). */
@@ -105,5 +131,9 @@ export function callFacts(lang: string, call: Node, callee: Node): CallFacts {
   const q = chain(operand)
   if (q === null) return { receiver: 'expression' }
   const first = q.split('.')[0]!
+  if (lang === 'go' && first === q) {
+    const receiver = goReceiver(first, call)
+    if (receiver) return { qualifier: q, shadowed: 'local', go_receiver_type: receiver }
+  }
   return { qualifier: q, ...(first !== 'this' && first !== 'super' && declaredLocally(lang, first, call) ? { shadowed: 'local' } : {}) }
 }
