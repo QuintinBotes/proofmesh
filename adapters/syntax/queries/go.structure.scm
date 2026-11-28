@@ -9,3 +9,6 @@
 (type_spec name: (type_identifier) @name type: (struct_type)) @definition.struct
 (type_spec name: (type_identifier) @name type: (interface_type)) @definition.interface
 (type_alias name: (type_identifier) @name) @definition.type
+; A package variable is visible throughout its package. Capture each name even if it shares a var spec.
+(source_file (var_declaration (var_spec name: (identifier) @name @definition.go_package_variable)))
+(source_file (var_declaration (var_spec_list (var_spec name: (identifier) @name @definition.go_package_variable))))

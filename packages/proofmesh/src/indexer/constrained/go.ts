@@ -10,7 +10,7 @@ type Pkg = { key: string; project?: Project; dir: string; name: string; files: s
 type Import = { rel: Rel; path: string; alias?: string; pkg?: Pkg; project?: Project; state: 'package' | 'undeclared' | 'missing' | 'internal' | 'external' }
 
 const exported = (name: string) => /^\p{Lu}/u.test(name)
-const FUNC = new Set(['function']), METHOD = new Set(['method']), TYPE = new Set(['struct', 'interface', 'type_alias', 'class'])
+const FUNC = new Set(['function']), METHOD = new Set(['method']), VARIABLE = new Set(['variable']), TYPE = new Set(['struct', 'interface', 'type_alias', 'class'])
 /** Go builds no package from a vendor or testdata directory, nor from one whose name starts with a dot or an underscore. */
 const ignoredDir = (dir: string) => dir.split('/').some((p) => p === 'vendor' || p === 'testdata' || /^[._]/.test(p))
 /** A file a build constraint of `ignore` keeps out of every build, such as a `package main` generator beside a library. */
@@ -105,6 +105,36 @@ export function resolveGo(m: Model, rels: Rel[]): Map<Rel, Rel> {
     return { named, dots }
   }
 
+  const packageDeclarations = (pkg: Pkg, name: string, kinds: Set<string>, from: string) =>
+    declared(pkg, name, kinds, from).filter(s => (pkg === pkgOf.get(from) || !inTest(s.path)) &&
+      s.qualified_name === `${s.path.slice(0, -3)}:${name}`)
+
+  function literalPackage(file: string, name: string, alias: string | undefined): Pkg | undefined {
+    const pkg = pkgOf.get(file)
+    if (!pkg) return
+    const { named, dots } = qualifiers(file)
+    if (alias) {
+      const imp = named.get(alias)
+      return imp?.state === 'package' && exported(name) ? imp.pkg : undefined
+    }
+    if (packageDeclarations(pkg, name, TYPE, file).length) return pkg
+    const visible = dots.filter(imp => imp.state === 'package' && exported(name) &&
+      packageDeclarations(imp.pkg!, name, TYPE, file).length)
+    return visible.length === 1 ? visible[0]!.pkg : undefined
+  }
+
+  // A package variable's initializer uses its own file's imports, including when the caller is in another file.
+  const initializers = new Map<string, { pkg: Pkg; type: string }>()
+  for (const ref of mine) {
+    const type = ref.detail?.go_literal_type
+    if (ref.type !== 'references' || !ref.detail?.go_package_initializer || !ref.source.symbol || !type) continue
+    const file = ref.site.path, pkg = literalPackage(file, type, ref.detail.go_literal_package)
+    if (!pkg) continue
+    const types = packageDeclarations(pkg, type, TYPE, file)
+    if (types.length) out.set(ref, bind(ref, types, 'go_package_initializer'))
+    if (types.length === 1) initializers.set(ref.source.symbol, { pkg, type })
+  }
+
   for (const rel of mine) {
     const file = rel.site.path, pkg = pkgOf.get(file)
     if (rel.type === 'imports') {
@@ -152,24 +182,26 @@ export function resolveGo(m: Model, rels: Rel[]): Map<Rel, Rel> {
       continue
     }
     const receiver = rel.detail?.go_receiver_type, literal = rel.detail?.go_literal_type
-    const owner = receiver ?? literal
-    if (owner) {
-      let target: Pkg | undefined = pkg
-      if (literal) {
-        const alias = rel.detail?.go_literal_package
-        if (alias) {
-          const imp = named.get(alias)
-          target = imp?.state === 'package' && exported(literal) ? imp.pkg : undefined
-        } else if (!declared(pkg, owner, TYPE, file).length) {
-          const visible = dots.filter(imp => imp.state === 'package' && exported(owner) &&
-            declared(imp.pkg!, owner, TYPE, file).some(s => !inTest(s.path)))
-          target = visible.length === 1 ? visible[0]!.pkg : undefined
-        }
+    let owner = receiver ?? literal
+    let target = literal ? literalPackage(file, literal, rel.detail?.go_literal_package) : pkg
+    let rule = receiver ? 'go_method_receiver' : 'go_literal_receiver'
+    if (!owner && !shadowed) {
+      // x.M() in this package, or imported.X.M() on an exported variable in a visible package.
+      const parts = qualifier.split('.'), imp = named.get(parts[0]!)
+      const variablePkg = parts.length === 1 && !imp ? pkg :
+        parts.length === 2 && imp?.state === 'package' && exported(parts[1]!) ? imp.pkg : undefined
+      if (variablePkg) {
+        const name = parts.at(-1)!
+        const vars = packageDeclarations(variablePkg, name, VARIABLE, file)
+        const init = vars.length === 1 ? initializers.get(vars[0]!.local_id) : undefined
+        if (init) { owner = init.type; target = init.pkg; rule = 'go_package_variable_receiver' }
       }
+    }
+    if (owner) {
       if (target && (target === pkg || exported(callee))) {
         const methods = declared(target, callee, METHOD, file).filter(s => (target === pkg || !inTest(s.path)) &&
           s.qualified_name === `${s.path.slice(0, -3)}:${owner}.${callee}`)
-        if (methods.length) out.set(rel, bind(rel, methods, receiver ? 'go_method_receiver' : 'go_literal_receiver'))
+        if (methods.length) out.set(rel, bind(rel, methods, rule))
       }
       continue
     }
