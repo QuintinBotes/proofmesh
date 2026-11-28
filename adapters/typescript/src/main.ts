@@ -9,7 +9,7 @@ import { graphqlDocument } from '../../syntax/src/contracts.js'
 import { readSfc, templateUses, virtualText, type Framework, type Sfc } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.10'
+const VERSION = '0.2.11'
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 
@@ -348,8 +348,8 @@ function indexDeclarations(sf: TS.SourceFile): void {
    * object literal a typed module-level constant holds. Any other property of a class or an interface, a constructor's parameter
    * properties included, is a `property` symbol.
    */
-  const members = (list: TS.NodeArray<TS.ClassElement | TS.TypeElement | TS.ObjectLiteralElementLike>, owner: string) => {
-    const byName = new Map<string, Array<{ node: TS.Node; name: string; signature: () => string | null }>>()
+  const members = (list: readonly (TS.ClassElement | TS.TypeElement | TS.ObjectLiteralElementLike)[], owner: string) => {
+    const byName = new Map<string | TS.Symbol, Array<{ node: TS.Node; name: string; signature: () => string | null }>>()
     for (const m of list) {
       const name = m.name?.getText(sf)
       const typed = ts.isPropertySignature(m) || (ts.isPropertyDeclaration(m) && !m.initializer)
@@ -357,7 +357,9 @@ function indexDeclarations(sf: TS.SourceFile): void {
       const signature = ts.isMethodDeclaration(m) || ts.isMethodSignature(m) || ts.isAccessor(m) ? () => signatureOf(name!, m)
         : (ts.isPropertyDeclaration(m) || ts.isPropertyAssignment(m)) && isFunctionLike(m.initializer) ? () => signatureOf(name!, m.initializer as TS.ArrowFunction)
           : callable ? () => `${name}${checker.signatureToString(callable)}` : undefined
-      const key = `${hasModifier(m, ts.SyntaxKind.StaticKeyword) ? 'static ' : ''}${name}`
+      // A type literal may spell overloads differently, e.g. receive() and ["receive"]().
+      const aliasMember = ts.isMethodSignature(m) && ts.isTypeLiteralNode(m.parent) ? checker.getSymbolAtLocation(m.name) : undefined
+      const key = aliasMember ?? `${hasModifier(m, ts.SyntaxKind.StaticKeyword) ? 'static ' : ''}${name}`
       if (name && signature) byName.set(key, [...(byName.get(key) ?? []), { node: m, name, signature }])
       // A class or interface property holding no function is a property symbol, so its reads and writes have a target.
       else if (name && (ts.isPropertyDeclaration(m) || ts.isPropertySignature(m))) add(m, 'property', name, `${owner}.${name}`, null)
@@ -428,7 +430,11 @@ function indexDeclarations(sf: TS.SourceFile): void {
       } else if (ts.isEnumDeclaration(s)) {
         add(s, 'enum', s.name.text, `${base}:${prefix}${s.name.text}`, null)
       } else if (ts.isTypeAliasDeclaration(s)) {
-        add(s, 'type_alias', s.name.text, `${base}:${prefix}${s.name.text}`, null)
+        const qualified = `${base}:${prefix}${s.name.text}`
+        add(s, 'type_alias', s.name.text, qualified, null)
+        let type = s.type
+        while (ts.isParenthesizedTypeNode(type)) type = type.type
+        if (ts.isTypeLiteralNode(type)) members(type.members.filter(ts.isMethodSignature), qualified)
       } else if (ts.isVariableStatement(s)) {
         for (const d of s.declarationList.declarations) {
           if (!ts.isIdentifier(d.name)) continue

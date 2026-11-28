@@ -31,6 +31,14 @@ function nameOfDecl(d) {
   return null
 }
 function className(node) {
+  if (ts.isMethodSignature(node) && ts.isTypeLiteralNode(node.parent)) {
+    let literal = node.parent
+    while (ts.isParenthesizedTypeNode(literal.parent)) literal = literal.parent
+    const alias = literal.parent
+    if (ts.isTypeAliasDeclaration(alias) && alias.type === literal) {
+      return checker.getFullyQualifiedName(checker.getSymbolAtLocation(alias.name)).replace(/^".*"\./, '')
+    }
+  }
   for (let p = node.parent; p; p = p.parent) {
     if ((ts.isClassDeclaration(p) || ts.isClassExpression(p)) && p.name) return p.name.text
     if (ts.isInterfaceDeclaration(p)) return p.name.text
