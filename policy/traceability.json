@@ -2614,6 +2614,13 @@
     "FR3000": [
       "packages/proofmesh/test/producer.test.ts"
     ],
+    "FR3013": [
+      "packages/proofmesh/test/ts-local-functions.test.ts"
+    ],
+    "FR3012": [
+      "packages/proofmesh/test/ts-local-functions.test.ts",
+      "packages/proofmesh/test/fast-rebuild.test.ts"
+    ],
     "FR3011": [
       "packages/proofmesh/test/ts-reference-owners.test.ts"
     ],

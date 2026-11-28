@@ -9,7 +9,7 @@ import { graphqlDocument } from '../../syntax/src/contracts.js'
 import { readSfc, templateUses, virtualText, type Framework, type Sfc } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.11'
+const VERSION = '0.2.12'
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 
@@ -57,6 +57,8 @@ const unique = (id: string) => { const n = (named.get(id) ?? 0) + 1; named.set(i
  * imports and renaming imports or exports give; only an identifier with one of these names can reference one, and the checker decides whether it does.
  */
 const refNames = new Set<string>()
+/** Local function IDs distinguish direct recursion from a fallback to an enclosing declaration. */
+const localFunctions = new Set<string>()
 /** Symbol kinds a use can reference. */
 const REFERABLE = /^(class|interface|enum|type_alias|variable|function|method|property)$/
 /** Per file, the UTF-8 offset of each UTF-16 position; for a file of ASCII text, whose offsets are its positions, only its byte order mark (#32). */
@@ -333,10 +335,12 @@ function signatureOf(name: string, node: TS.SignatureDeclaration | undefined): s
 
 function indexDeclarations(sf: TS.SourceFile): void {
   const p = rel(sf.fileName), base = noExt(p), out: Array<Record<string, unknown>> = []
+  const callableNames = new Map<TS.Node, string>()
   const add = (node: TS.Node, kind: string, name: string, qualified: string, signature: string | null, start = node.getStart(sf), end = node.getEnd()) => {
     const r = range(sf, start, end)
     const local = unique(`${p}#${kind}#${qualified}`)
     declLocal.set(keyOf(node), local)
+    if (kind === 'function' || kind === 'constructor' || kind === 'method') callableNames.set(node, qualified)
     out.push({ local_id: local, path: p, kind, name, qualified_name: qualified, range: r, signature })
     if (REFERABLE.test(kind)) refNames.add(name)
     return local
@@ -461,7 +465,39 @@ function indexDeclarations(sf: TS.SourceFile): void {
   if (methods && ts.isObjectLiteralExpression(methods)) members(methods.properties, `${base}:${path.posix.basename(base)}`)
   const sites: number[] = []
   globalSites.set(p, sites)
+  const localCounts = new Map<string, number>()
+  const indexLocal = (fn: TS.FunctionDeclaration, name: TS.Identifier) => {
+    const scopes: string[] = []
+    let nested = false
+    for (let parent: TS.Node | undefined = fn.parent; parent; parent = parent.parent) {
+      const known = callableNames.get(parent)
+      if (known) { scopes.unshift(known); nested = true; break }
+      if (ts.isFunctionLike(parent)) {
+        nested = true
+        // Top-level arrows and function-valued members take the name registered on their holder.
+        if (callableNames.has(parent.parent)) continue
+        const holder = parent.name ?? (ts.isVariableDeclaration(parent.parent) ? parent.parent.name : undefined)
+        if (holder) scopes.unshift(holder.getText(sf))
+      }
+      if (ts.isSourceFile(parent)) scopes.unshift(`${base}:<anonymous>`)
+    }
+    if (!nested) return
+    const stem = [...scopes, name.text].join('.')
+    const occurrence = (localCounts.get(stem) ?? 0) + 1
+    localCounts.set(stem, occurrence)
+    const qualified = occurrence === 1 ? stem : `${stem}~${occurrence}`
+    const declarations = !fn.body && ts.isBlock(fn.parent)
+      ? fn.parent.statements.filter((s): s is TS.FunctionDeclaration => ts.isFunctionDeclaration(s) && s.name?.text === name.text)
+      : [fn]
+    const main = declarations.find(d => d.body) ?? fn
+    // A typed outer body may be absent from other files' cache keys. Reading local signature syntax keeps compiler type creation in public declarations independent of that body.
+    const signature = sf.text.slice(main.name!.getStart(sf), main.body?.getStart(sf) ?? main.getEnd()).trimEnd()
+    const local = add(main, 'function', name.text, qualified, signature)
+    localFunctions.add(local)
+    for (const d of declarations) declLocal.set(keyOf(d), local)
+  }
   const resources = (n: TS.Node): void => {
+    if (ts.isFunctionDeclaration(n) && n.name && !declLocal.has(keyOf(n))) indexLocal(n, n.name)
     const r = ts.isNewExpression(n) ? pulumiResource(n) : undefined
     if (r) {
       const local = unique(`${p}#resource#${r.token}::${r.name}`)
@@ -689,6 +725,11 @@ function boundMember(decl: TS.Node | undefined): string | undefined {
  */
 function referenceOf(id: TS.Identifier): { target: string; use: string; access?: string } | undefined {
   const p = id.parent
+  if (ts.isMetaProperty(p) && p.keywordToken === ts.SyntaxKind.NewKeyword && p.name === id) {
+    const decl = checker.getSymbolAtLocation(id)?.valueDeclaration
+    const target = decl && declLocal.get(keyOf(decl))
+    return target ? { target, use: 'new_target' } : undefined
+  }
   // A shorthand destructuring (`const { escape } = driver`) names the member it reads, as a value use of that member.
   if (ts.isBindingElement(p) && p.name === id) {
     const member = refNames.has(id.text) ? boundMember(p) : undefined
@@ -1095,7 +1136,9 @@ function classify(callee: TS.Expression): string {
   return ts.isIdentifier(callee) ? 'unknown_name' : 'outside_capability'
 }
 
-function resolveCall(callee: TS.Expression): { resolution: string; target?: Ref; reason?: string; candidates?: string[] } {
+function resolveCall(callee: TS.Expression, localCaller = false): { resolution: string; target?: Ref; reason?: string; candidates?: string[] } {
+  const expression = unwrap(callee)!
+  if (ts.isMetaProperty(expression) && expression.keywordToken === ts.SyntaxKind.NewKeyword) return { resolution: 'unresolved', reason: 'outside_capability' }
   if (ts.isElementAccessExpression(callee) && !ts.isStringLiteralLike(callee.argumentExpression)) return { resolution: 'unresolved', reason: 'dynamic_element_access' }
   const nameNode = ts.isPropertyAccessExpression(callee) ? callee.name : ts.isElementAccessExpression(callee) ? callee.argumentExpression : callee
   let sym = checker.getSymbolAtLocation(nameNode)
@@ -1114,7 +1157,11 @@ function resolveCall(callee: TS.Expression): { resolution: string; target?: Ref;
   for (const d of decls) {
     for (let n: TS.Node | undefined = d; n; n = n.parent) {
       const local = declLocal.get(keyOf(n))
-      if (local) { targets.add(local); break }
+      if (!local) continue
+      // Calling a captured parameter or variable does not call the function that declared it.
+      const binding = ts.isParameter(d) || ts.isVariableDeclaration(d) || ts.isBindingElement(d)
+      if (n === d || !(localFunctions.has(local) || (localCaller && binding))) targets.add(local)
+      break
     }
   }
   const list = [...targets]
@@ -1330,7 +1377,8 @@ function analyze(paths: string[]) {
       if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
         const from = owner(node) ?? declLocal.get(keyOf(sf))
         if (from) {
-          const r = resolveCall(node.expression)
+          const localCaller = localFunctions.has(from)
+          const r = resolveCall(localCaller ? unwrap(node.expression)! : node.expression, localCaller)
           if ((ts.isNewExpression(node) || node.expression.kind === ts.SyntaxKind.SuperKeyword) && r.target && 'symbol' in r.target) {
             const cls = r.target.symbol, ctor = constructorOf.get(cls)
             if (ctor) {
@@ -1340,7 +1388,7 @@ function analyze(paths: string[]) {
             }
           }
           const isSelf = r.resolution === 'resolved' && 'symbol' in (r.target ?? {}) && (r.target as { symbol: string }).symbol === from
-          if (!isSelf) {
+          if (!isSelf || localCaller) {
             if (r.resolution !== 'resolved' && r.resolution !== 'resolved_external') unresolvedCalls++
             // A call that does not resolve keeps the name it calls and its argument count, which find its likely targets by name.
             const callee = ts.isPropertyAccessExpression(node.expression) ? node.expression.name.text : ts.isIdentifier(node.expression) ? node.expression.text : undefined
@@ -1379,7 +1427,10 @@ function analyze(paths: string[]) {
       if (ts.isVariableDeclaration(node)) relationships.push(...literalFacts(node, p, sf))
       const reference = ts.isIdentifier(node) ? referenceOf(node) : undefined
       const user = reference && (owner(node) ?? declLocal.get(keyOf(sf)))
-      if (reference && user && user !== reference.target) refer(user, reference.target, node.getStart(sf), node.getEnd(), reference.use, reference.access)
+      if (reference && user && user !== reference.target) {
+        const site = reference.use === 'new_target' ? node.parent : node
+        refer(user, reference.target, site.getStart(sf), site.getEnd(), reference.use, reference.access)
+      }
       const resource = ts.isNewExpression(node) ? resourceLocal.get(keyOf(node)) : undefined
       if (resource) relationships.push(...resourceFacts(node as TS.NewExpression, resource, p, sf))
       if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
