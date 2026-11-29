@@ -104,6 +104,29 @@ describe('FR422 list_queries lists every tool and its profile', () => {
 })
 
 describe('FR423 a tool outside the loaded profiles fails with the profile that has it', () => {
+  it('FR423 the suggested option preserves active profiles and loads the missing tool', async () => {
+    for (const [active, missing, expected] of [
+      ['extra', 'read_evidence', 'extra,core'],
+      ['data,extra,data', 'read_evidence', 'data,extra,core'],
+      ['core', 'list_snapshots', 'core,extra'],
+    ] as const) {
+      const original = await mcpClient(d, '--tools', active)
+      try {
+        const originalNames = (await original.listTools()).tools.map(t => t.name)
+        expect(originalNames).not.toContain(missing)
+        const denied = await original.callTool({ name: missing, arguments: {} })
+        const { error } = denied.structuredContent as { error: { message: string } }
+        const suggested = /--tools ([\w,]+) or --tools all/.exec(error.message)?.[1]
+        expect(suggested).toBe(expected)
+        const recovered = await mcpClient(d, '--tools', suggested!)
+        try {
+          const names = (await recovered.listTools()).tools.map(t => t.name)
+          expect(names).toEqual(expect.arrayContaining([...originalNames, missing]))
+        } finally { await recovered.close() }
+      } finally { await original.close() }
+    }
+  })
+
   it('FR423 calling verify_claim and get_table_reach under core is INVALID_ARGUMENT naming claims and data', async () => {
     for (const [name, profile] of [['verify_claim', 'claims'], ['get_table_reach', 'data'], ['list_snapshots', 'extra']] as const) {
       const r = await core.callTool({ name, arguments: {} })
