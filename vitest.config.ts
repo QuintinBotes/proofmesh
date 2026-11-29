@@ -1,8 +1,22 @@
-import { defineConfig } from 'vitest/config'
+import { defaultExclude, defineConfig } from 'vitest/config'
+
+const definitions = 'packages/proofmesh/test/definition-at.test.ts'
 
 export default defineConfig({
   test: {
-    include: ['packages/*/test/**/*.test.ts', 'apps/*/test/**/*.test.ts'],
+    // FR2364 measures wall-clock lookup latency. Finish its file before the other projects spawn indexers.
+    projects: [
+      { extends: true, test: { name: 'definitions', include: [definitions] } },
+      {
+        extends: true,
+        test: {
+          name: 'suite',
+          include: ['packages/*/test/**/*.test.ts', 'apps/*/test/**/*.test.ts'],
+          exclude: [...defaultExclude, definitions],
+          sequence: { groupOrder: 1 },
+        },
+      },
+    ],
     globalSetup: ['packages/proofmesh/test/global-setup.ts'],
     testTimeout: 60000,
     hookTimeout: 180000,
