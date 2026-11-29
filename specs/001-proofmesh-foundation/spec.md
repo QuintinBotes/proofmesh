@@ -1289,3 +1289,4 @@ Each must produce a tested result or an explicit unsupported limitation, never s
 - FR3027: MUST identify default-library type and value references by module and qualified name, preserving local shadowing and citing the use site. A call retains its call relationship.
 - FR3028: MUST locate the compiler-selected TypeScript overload declaration at a call, with exact callee and declaration evidence, preserving one callable identity for graph traversal and cache replay.
 - FR3029: MUST navigate compiler-resolved destructured keys, local exports, unresolved import aliases, enum members, index signatures, overload declaration names and unambiguous contextual union keys, citing the use and declaration across incremental builds.
+- FR3030: MUST seal cross-file navigation declarations reached by indexed uses, retaining the candidate declarations in cached adapter output so later caller edits and resumed batches can select a new destination.
