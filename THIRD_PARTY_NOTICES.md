@@ -4,6 +4,7 @@ Production dependencies of the Proofmesh packages, with their licenses as declar
 
 | Package | Versions | License |
 |---|---|---|
+| @astrojs/compiler | 4.0.0 | MIT |
 | @hono/node-server | 2.1.6 | MIT |
 | @modelcontextprotocol/sdk | 1.32.2 | MIT |
 | accepts | 2.0.0 | MIT |

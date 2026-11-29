@@ -9,7 +9,7 @@ import { Parser, Query, type Node, type Tree } from 'web-tree-sitter'
 import { byteOffsets, grammarsDir, language, lastLine, manifest, parser, send, toolchain, type Range } from './common.js'
 import { readNotebook, type NotebookCell } from './notebook.js'
 import { prismaFacts } from './prisma.js'
-import { readSfc, virtualText } from './sfc.js'
+import { isFramework, readSfc, virtualText } from './sfc.js'
 import { callFacts } from './scope.js'
 import { gtestName, isRubySpec, rubyBlocks, scanRepository, testRoles, unitDependencies, withoutCycles } from './tests.js'
 
@@ -18,7 +18,7 @@ import { luaBindings } from './lua.js'
 import { goLiteralInitializer, goMethodResult } from './go-scope.js'
 import { zigCalls } from './zig.js'
 
-const VERSION = '0.4.7'
+const VERSION = '0.4.8'
 const SYNTAX_LANGUAGES = Object.keys(manifest).filter((l) => l !== 'hcl')
 // Tags kinds this tier keeps; variables, fields and properties are mostly locals and parameters, so they are left out. Proofmesh's
 // own queries name a property declared in a type's body `member`, and a database table or view `table`.
@@ -92,7 +92,7 @@ const queries = new Map<string, Promise<Query>>()
 const grammarOf = (lang: string, file: string) => (lang !== 'typescript' && lang !== 'javascript' ? lang : /\.[mc]?ts$/i.test(file) ? 'typescript' : 'tsx')
 /** A Vue or Svelte component the TypeScript adapter could not read is read as its script blocks, everything else blanked, so offsets stay the file's (FR2284). */
 function sfcSource(lang: string, text: string): { lang: string; source: string } | undefined {
-  if (lang !== 'vue' && lang !== 'svelte') return undefined
+  if (!isFramework(lang)) return undefined
   const { scripts } = readSfc(text, lang)
   return { lang: scripts.some((s) => s.lang === 'ts' || s.lang === 'typescript') ? 'typescript' : 'javascript', source: virtualText(text, scripts) }
 }

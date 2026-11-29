@@ -6,10 +6,10 @@ import path from 'node:path'
 import readline from 'node:readline'
 import type * as TS from 'typescript'
 import { graphqlDocument } from '../../syntax/src/contracts.js'
-import { readSfc, templateUses, virtualText, type Framework, type Sfc } from '../../syntax/src/sfc.js'
+import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.20'
+const VERSION = '0.2.21'
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 
@@ -220,13 +220,13 @@ function buildProjects(): void {
   const dirOf = (c: string) => path.posix.dirname(c)
   const nearest = (p: string) => configs.filter((c) => dirOf(c) === '.' || p.startsWith(`${dirOf(c)}/`)).sort((a, b) => dirOf(b).length - dirOf(a).length || (a < b ? -1 : 1))[0] ?? ''
   for (const f of files) {
-    if (f.language !== 'vue' && f.language !== 'svelte') continue
+    if (!isFramework(f.language)) continue
     const abs = path.join(workspace, f.path), text = ts.sys.readFile(abs) ?? '', sfc = readSfc(text, f.language)
     const lang = sfc.scripts.map((s) => s.lang ?? '').find((l) => !Object.hasOwn(SCRIPT_KINDS, l))
     sfcs.set(abs, { ...sfc, framework: f.language, text, unread: sfc.error ?? (lang === undefined ? undefined : `unsupported_script_lang:${lang}`) })
   }
   const owned = new Map<string, string[]>()
-  for (const f of files) if (f.language === 'typescript' || f.language === 'javascript' || f.language === 'vue' || f.language === 'svelte') owned.set(nearest(f.path), [...(owned.get(nearest(f.path)) ?? []), f.path])
+  for (const f of files) if (f.language === 'typescript' || f.language === 'javascript' || isFramework(f.language)) owned.set(nearest(f.path), [...(owned.get(nearest(f.path)) ?? []), f.path])
   for (const [config, mine] of [...owned].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     let options = { ...DEFAULT_OPTIONS }
     let rootNames = mine.map((p) => path.join(workspace, p))
@@ -1461,6 +1461,60 @@ function mountFact(call: TS.CallExpression): Record<string, unknown> | undefined
   return r.target && 'symbol' in r.target && components.has(r.target.symbol) ? { type: 'renders', ...r, detail: { rule: 'mount' } } : undefined
 }
 
+// Only expressions that declare bindings need a scope check. Their synthetic source has a null
+// at each nested tag and no imports or libraries, so every visible declaration belongs to the template.
+const astroScopes = new WeakMap<TemplateScope['expression'], { source: TS.SourceFile; checker: TS.TypeChecker }>()
+function astroTemplateLocal(name: string, scope: TemplateScope | undefined) {
+  for (let at = scope; at; at = at.outer) {
+    const { expression, offset } = at
+    if (!/=>|\b(?:function|const|let|var|class|catch)\b/.test(expression.text)) continue
+    let model = astroScopes.get(expression)
+    if (!model) {
+      const file = 'astro-expression.ts', source = ts.createSourceFile(file, '(' + expression.text + ')', ts.ScriptTarget.Latest, true)
+      const options = { noLib: true, noResolve: true }, host = ts.createCompilerHost(options)
+      host.getSourceFile = n => n === file ? source : undefined
+      const program = ts.createProgram([file], options, host)
+      model = { source, checker: program.getTypeChecker() }
+      astroScopes.set(expression, model)
+    }
+    let node: TS.Node = model.source
+    for (;;) {
+      const next = ts.forEachChild(node, child => child.pos <= offset + 1 && child.end > offset + 1 ? child : undefined)
+      if (!next) break
+      node = next
+    }
+    if (model.checker.getSymbolsInScope(node, ts.SymbolFlags.Value).some(s => s.name === name && s.declarations?.length)) return true
+  }
+  return false
+}
+
+function astroRender(tag: string, bindings: Map<string, TS.Identifier>, scope?: TemplateScope) {
+  const [name, ...members] = tag.split('.')
+  let id = bindings.get(name!)
+  const unresolved = (reason: string, why: string) => ({ resolution: 'unresolved', reason, detail: { rule: 'astro_template', why } })
+  if (astroTemplateLocal(name!, scope)) return unresolved('outside_capability', 'template_local')
+  if (!id) return unresolved('unknown_name', 'unbound_component')
+  const seen = new Set<TS.Identifier>()
+  while (ts.isVariableDeclaration(id.parent) && ts.isVariableDeclarationList(id.parent.parent) && (id.parent.parent.flags & ts.NodeFlags.Const)) {
+    const init = id.parent.initializer && unwrap(id.parent.initializer)
+    if (!init || !ts.isIdentifier(init) || seen.has(id)) break
+    seen.add(id)
+    const next = bindings.get(init.text)
+    if (!next) break
+    id = next
+  }
+  if (!(ts.isImportClause(id.parent) || ts.isImportSpecifier(id.parent) || ts.isNamespaceImport(id.parent))) return unresolved('outside_capability', 'dynamic_component')
+  if (!members.length) return { ...resolveCall(id), detail: { rule: 'astro_template' } }
+  let symbol = aliased(checker.getSymbolAtLocation(id))
+  for (const member of members) {
+    if (!symbol || !(symbol.flags & ts.SymbolFlags.Module)) return unresolved('outside_capability', 'dynamic_component')
+    symbol = aliased(checker.getExportsOfModule(symbol).find(s => s.name === member))
+  }
+  const decl = symbol?.valueDeclaration ?? symbol?.declarations?.[0]
+  const target = decl && (declLocal.get(keyOf(decl)) ?? (ts.isExportAssignment(decl) ? declLocal.get(keyOf(decl.getSourceFile())) : undefined))
+  return target ? { resolution: 'resolved', target: { symbol: target }, detail: { rule: 'astro_template' } } : unresolved('unknown_name', 'unbound_component')
+}
+
 const VUE_BUILT_INS = new Set(['Component', 'Transition', 'TransitionGroup', 'KeepAlive', 'Teleport', 'Suspense', 'Slot', 'Template'])
 /**
  * A component's template (FR2283): a tag naming a component is a `renders` from the component, resolved through the script binding of its
@@ -1487,6 +1541,10 @@ function templateFacts(sf: TS.SourceFile, sfc: Sfc & { framework: Framework; tex
   const out: Array<Record<string, unknown>> = [], rule = `${sfc.framework}_template`
   for (const u of templateUses(sfc.text, sfc, sfc.framework)) {
     if ('tag' in u) {
+      if (sfc.framework === 'astro') {
+        out.push({ type: 'renders', origin: 'framework_adapter', source: { symbol: component }, site: { path: p, range: range(sf, u.start, u.end) }, ...astroRender(u.tag, bindings, u.scope) })
+        continue
+      }
       const pascal = u.tag.replace(/(?:^|-)(\w)/g, (_, c: string) => c.toUpperCase())
       if (sfc.framework === 'svelte' ? !/^[A-Z]\w*$/.test(u.tag) : !(/^[A-Z]/.test(u.tag) || u.tag.includes('-')) || VUE_BUILT_INS.has(pascal)) continue
       const id = bindings.get(u.tag) ?? bindings.get(pascal)

@@ -1,11 +1,15 @@
 // Vue and Svelte single-file components (FR2280, FR2283): their script blocks and template, read by offset with no framework compiler.
 
-export type Framework = 'vue' | 'svelte'
+import { readAstro } from './astro.js'
+
+export type Framework = 'vue' | 'svelte' | 'astro'
+export const isFramework = (lang: string): lang is Framework => lang === 'vue' || lang === 'svelte' || lang === 'astro'
 export type Script = { start: number; end: number; lang: string | undefined }
 /** A component's script blocks, the ranges its template markup spans, and why it cannot be read, if it cannot. */
-export type Sfc = { scripts: Script[]; markup: Array<[number, number]>; error?: string }
+export type Sfc = { scripts: Script[]; markup: Array<[number, number]>; error?: string; uses?: Use[] }
 /** What a template uses: a tag, or the text of an expression at its offset in the file. */
-export type Use = { tag: string; start: number; end: number } | { expr: string; start: number }
+export type TemplateScope = { expression: { text: string }; offset: number; outer?: TemplateScope }
+export type Use = { tag: string; start: number; end: number; scope?: TemplateScope } | { expr: string; start: number }
 
 const blank = (s: string) => s.replace(/[^\n\r]/g, ' ')
 const attr = (attrs: string, name: string) => {
@@ -15,6 +19,7 @@ const attr = (attrs: string, name: string) => {
 
 /** The blocks of a component: each `<script>` (Vue's `<script>` and `<script setup>` both), and the markup: Vue's top-level `<template>`, or all of a Svelte file outside its scripts and styles. */
 export function readSfc(text: string, framework: Framework): Sfc {
+  if (framework === 'astro') return readAstro(text)
   const code = text.replace(/<!--[\s\S]*?(?:-->|$)/g, blank), lower = code.toLowerCase()
   const scripts: Script[] = [], blocks: Array<[number, number]> = []
   for (const m of code.matchAll(/<(script|style)\b([^>]*)>/gi)) {
@@ -76,6 +81,7 @@ function svelteExpr(text: string, start: number, end: number): Use | undefined {
  */
 // shortcut: a name a v-for, slot or {#each} binds in the template still reads as the script binding of that name; scope template names if a fixture needs it.
 export function templateUses(text: string, sfc: Sfc, framework: Framework): Use[] {
+  if (sfc.uses) return sfc.uses
   const code = text.replace(/<!--[\s\S]*?(?:-->|$)/g, blank), out: Use[] = []
   const brace = (at: number) => { const end = braceEnd(code, at), u = svelteExpr(text, at + 1, end); if (u) out.push(u); return end + 1 }
   for (const [from, to] of sfc.markup) {
