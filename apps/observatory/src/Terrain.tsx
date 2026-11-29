@@ -167,9 +167,9 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
         if (Math.abs(units - perPx) > perPx * 0.04) { perPx = units; graph.updateEachEdgeAttributes((_, a) => ({ ...a, size: (a.px as number) * units })) }
         if (symbolSide(d, v) < POINTS_PX) return
         const before = loaded.size
-        d.areas.forEach((_, k) => {
+        d.areas.forEach((area, k) => {
           const c = t.areaCell[k]!
-          if (c < 0 || loaded.has(k)) return
+          if (!area.count || c < 0 || loaded.has(k)) return
           const q = cellRect(d, v, c)
           if (q.left > v.width || q.top > v.height || q.left + q.width < 0 || q.top + q.height < 0) return
           loaded.add(k)
