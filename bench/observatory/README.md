@@ -140,6 +140,18 @@ On 2026-11-28, commit `fb0f0a3f` ran on an 18-core Apple M5 Max with 64 GB of me
 
 Cold timings exceeded the 10% agreement target on Synthetic 50,000. Synthetic runs marked the three two-snapshot budgets inapplicable. [Full reports for all three fixtures](https://github.com/QuintinBotes/proofmesh/issues/41#issuecomment-7247720664)
 
+### Three cold profiles on all fixtures
+
+On 2026-11-29, commit `24bc04a5` met the 10% cold-run agreement criterion on TypeORM and both synthetic fixtures. Each fixture used three fresh Chromium profiles after a separate initial run. The machine was an 18-core Apple M5 Max with 64 GB RAM, running Chromium 158.0.8127.18, Playwright build 1254, and ANGLE Metal.
+
+| Fixture | First draw, three cold runs (ms) | Largest spread among cold timings with median over 100 ms | Median browser RSS (MiB) |
+| --- | --- | ---: | ---: |
+| TypeORM (8,218 symbols) | 326, 361, 350 | 10.0% | 389 |
+| Synthetic (50,000 symbols) | 416, 417, 398 | 4.6% | 448 |
+| Synthetic (250,000 symbols) | 552, 565, 563 | 2.3% | 657 |
+
+All three fixtures reported every applicable budget within its limit. The TypeORM run with a deliberate 200 ms main-thread task measured 200 ms against the 100 ms budget and exited 1. The undelayed runs exited 0. [Full reports, including load averages and individual budgets](https://github.com/QuintinBotes/proofmesh/issues/41#issuecomment-7254354965)
+
 ## Budgets
 
 A budget is the bar today's build must meet; `--check` compares it with the median. A target is the bar an Observatory
