@@ -193,6 +193,29 @@ describe('FR2360 to FR2363 get_definitions_at on fixtures/definition-at', () => 
     expect(shadow!.sites.map(s => s.target?.kind)).toEqual(['type_parameter', 'parameter'])
   }, 180000)
 
+  it('FR3030 seals only referenced declarations and picks up a new target from the unchanged file’s cache', async () => {
+    const repo = copy('definition-at'), model = 'src/choices.ts', file = 'src/choose.ts'
+    fs.writeFileSync(path.join(repo, model), 'export enum Choice { First, Second, NeverUsed }')
+    const source = 'import { Choice } from "./choices"\nexport function choose(): Choice { return Choice.First }'
+    fs.writeFileSync(path.join(repo, file), source)
+    const { dataDir, repoId } = await indexedDataDir(repo)
+    function check(member: string) {
+      const names = withSnapshot(dataDir, db => db.prepare(
+        'select d.name from navigation_declaration d join evidence e on e.id=d.evidence_id join file f on f.id=e.file_id where f.path=?'
+      ).pluck().all(model))
+      expect(names).toEqual([member])
+      const [row] = results(dataDir, [file + ':2'], { name: member })
+      expect(row!.sites[0]!.target).toMatchObject({ name: member, path: model, line: 1, column: col(repo, model, 1, member) })
+      const target = row!.sites[0]!.target!
+      const evidence = tool(dataDir, 'read_evidence', { evidence_ids: [target.declaration_evidence_id] }).data.evidence
+      expect(evidence).toEqual([expect.objectContaining({ path: model, text: member })])
+    }
+    check('First')
+    fs.writeFileSync(path.join(repo, file), source.replace('Choice.First', 'Choice.Second'))
+    expect((await indexRepository(dataDir, repoId)).reuse?.analysed).toBe(1)
+    check('Second')
+  }, 180000)
+
   it('FR3029 follows declaration tokens across files and cached batches with evidence for both ends', async () => {
     const repo = copy('definition-at'), model = 'src/types.ts', file = 'src/positions.ts'
     const modelText = [

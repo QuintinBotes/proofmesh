@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import Database from 'better-sqlite3'
 import { describe, expect, it } from 'vitest'
-import { cli, fixtureRepo, tmpDir } from './helpers.js'
+import { cli, fixtureRepo, tmpDir, withSnapshot } from './helpers.js'
 
 const index = (d: string, repo: string, env: Record<string, string> = {}) => cli(['--data-dir', d, 'index', repo], { PROOFMESH_INDEX_BATCH: '1', ...env })
 const fresh = (repo: string) => {
@@ -33,6 +33,21 @@ describe('FR007 an interrupted index resumes from its last checkpoint', () => {
       expect(fs.existsSync(path.join(d, 'staging', id))).toBe(false)
     }, 300000)
   }
+
+  it('FR3030 restores the declarations of an earlier batch when a later batch uses one', () => {
+    const repo = fs.realpathSync(tmpDir())
+    fs.writeFileSync(path.join(repo, 'a.ts'), 'export enum Choice { First, Second }')
+    fs.writeFileSync(path.join(repo, 'b.ts'), 'import { Choice } from "./a"; export const chosen = Choice.Second')
+    const d = fresh(repo)
+    expect(index(d, repo, { PROOFMESH_FAULT_POINT: 'after_batch' }).status).toBe(70)
+    const resumed = index(d, repo)
+    expect(resumed.status).toBe(0)
+    expect(resumed.stdout).toContain('resumed from checkpoint: 1')
+    const rows = withSnapshot(d, db => db.prepare(`select f.path as caller, g.path as target, d.name
+      from navigation_use u join navigation_declaration d using(extractor,stable_key)
+      join evidence e on e.id=d.evidence_id join file f on f.id=u.file_id join file g on g.id=e.file_id`).all())
+    expect(rows).toEqual([{ caller: 'b.ts', target: 'a.ts', name: 'Second' }])
+  }, 300000)
 
   it('a checkpoint written by a different build of the writer is not resumed', () => {
     const repo = fixtureRepo('ts-invoicing')

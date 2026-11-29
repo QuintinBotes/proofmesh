@@ -247,7 +247,7 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
     // Raising a budget must index again: a file the old budget failed is not the answer under the new one. Facts do not change with it.
     const budgets = Object.fromEntries(runs.map((r) => [r.spec.id, r.budgetMb!]))
     // site_key: an assertion is keyed by its site's span, not its start byte (#134), so a snapshot written the old way is not reused.
-    const identity = { replay_version: 1, repository_id: repo.id, manifest_hash: manifest, config_hash: sha256(canonicalJson({ ...analysisConfig(), generated_policy: GENERATED_POLICY, adapters: configs, adapter_memory_mb: budgets })), analysis_mode: analysisMode, adapters, ...analysisVersions() }
+    const identity = { replay_version: 1, navigation_storage: 'referenced', repository_id: repo.id, manifest_hash: manifest, config_hash: sha256(canonicalJson({ ...analysisConfig(), generated_policy: GENERATED_POLICY, adapters: configs, adapter_memory_mb: budgets })), analysis_mode: analysisMode, adapters, ...analysisVersions() }
     // The fallbacks a published snapshot recorded. One made while analysing (an adapter died) is not a function of the inputs, so it is never the answer to a later index:
     // the identity takes a `retry` number past each such snapshot, and the adapter is asked again.
     const recorded = (id: string): Array<{ adapter: string; files: number; reason: string; kind: string }> => {
@@ -385,7 +385,7 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
         let ws: AnalyzeResponse, wsFailed = false
         if (done.has(`${run.spec.id}#-1`)) {
           ws = JSON.parse(fs.readFileSync(wsJournal, 'utf8')) as AnalyzeResponse
-          writer.remember(ws.symbols, producer)
+          writer.remember(ws, producer)
         } else {
           try {
             ws = run.unstartable || run.initFailure ? { symbols: [], relationships: [], file_results: [], diagnostics: [] } : await run.process!.workspace()
@@ -488,7 +488,7 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
               }))
             }
             response = demote(run, raw)
-            writer.remember(response.symbols, producer)
+            writer.remember(response, producer)
             batches.done++
           } else {
             let raw: AnalyzeResponse
@@ -529,7 +529,10 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
       // Each HTTP client is then linked to the handler of the endpoint it names, whatever language either is in (FR255), and each gRPC or
       // GraphQL contract to the code that implements and calls it (FR403, FR404).
       const linked = [...ffi, ...linkHttp(declared, endpoints.filter((e) => !isContract(e.qualified_name)), bound, { id: 'seams-http', version: SEAMS_VERSION, mode: analysisMode }), ...linkSchemas(declared, endpoints, bound, { id: 'seams-schema', version: SCHEMA_SEAMS_VERSION, mode: analysisMode })]
-      db.transaction(() => writer.relationships(linked, (done) => progress({ phase: 'write', done, total: linked.length })))()
+      db.transaction(() => {
+        writer.referencedDeclarations()
+        writer.relationships(linked, (done) => progress({ phase: 'write', done, total: linked.length }))
+      })()
       const ownershipFiles = captured.filter((c) => c.role === 'ownership' && !notUtf8.has(c.path))
       const ownersFile = effectiveCodeowners(ownershipFiles.map((c) => c.path))
       if (ownersFile) {
@@ -654,6 +657,7 @@ class FactWriter {
   /** Keys that took a `~n` because an adapter gave two symbols the same one, for the snapshot's meta. */
   readonly disambiguated: Array<[string, string]> = []
   private sizes = new Map<string, number | undefined>()
+  private navigationProducers = new Map<string, Producer>()
   private stmt: Record<string, Database.Statement>
 
   constructor(
@@ -664,7 +668,12 @@ class FactWriter {
     private readonly hashOf: Map<string, string>,
     private readonly configPaths: Set<string>,
   ) {
+    // Candidates are replayable from batch journals. Keeping them in a temporary B-tree avoids retaining all declarations in the host heap.
+    db.exec('create temp table navigation_input (extractor text, stable_key text, path text, name text, kind text, symbol_id text, start_byte integer, end_byte integer, start_line integer, end_line integer, primary key(extractor,stable_key)) without rowid')
     this.stmt = {
+      navigationInput: db.prepare('insert into navigation_input values (?,?,?,?,?,?,?,?,?,?)'),
+      usedNavigationKeys: db.prepare('select distinct extractor,stable_key from navigation_use order by extractor,stable_key'),
+      navigationAtKey: db.prepare('select * from navigation_input where extractor=? and stable_key=?'),
       overloadDeclaration: db.prepare('select json_extract(detail, ?) from symbol where id=?').pluck(),
       navigationDeclaration: db.prepare('insert into navigation_declaration (extractor,stable_key,evidence_id,name,kind,symbol_id) values (?,?,?,?,?,?)'),
       navigationUse: db.prepare('insert into navigation_use (file_id,line,start_byte,extractor,stable_key,evidence_id) values (?,?,?,?,?,?)'),
@@ -682,13 +691,18 @@ class FactWriter {
     }
   }
 
-  private evidence(filePath: string, range: { start_byte: number; end_byte: number; start_line: number; end_line: number }, kind: string, p: Producer, lexical = false): string {
+  private capturedHash(filePath: string, range: { start_byte: number; end_byte: number }): string {
     const hash = this.hashOf.get(filePath)
     if (!hash) throw new AdapterProtocolError(`adapter referenced ${filePath}, which was not captured`)
     const size = this.sizes.has(hash) ? this.sizes.get(hash) : this.sizes.set(hash, this.store.size(hash)).get(hash)
     if (size === undefined || range.end_byte > size || range.start_byte < 0 || range.end_byte <= range.start_byte) {
       throw new AdapterProtocolError(`range ${range.start_byte}-${range.end_byte} does not fit ${filePath}`)
     }
+    return hash
+  }
+
+  private evidence(filePath: string, range: { start_byte: number; end_byte: number; start_line: number; end_line: number }, kind: string, p: Producer, lexical = false): string {
+    const hash = this.capturedHash(filePath, range)
     // Local uses and declarations cite a specific path even when a sibling file has identical bytes.
     const id = lexical ? derivedId('ev', 24, hash, range.start_byte, range.end_byte, p.id, 'lexical', filePath)
       : derivedId('ev', 24, hash, range.start_byte, range.end_byte, p.id)
@@ -699,14 +713,33 @@ class FactWriter {
     return id
   }
 
-  /** Navigation-only facts are committed with their symbol batch so cache replay and crash recovery agree. */
+  /** Stage all candidates from fresh, cached or resumed batches, including targets whose first use may arrive in a later batch. */
+  private stageNavigation(files: AnalyzeResponse['file_results'], producer: Producer): void {
+    this.navigationProducers.set(producer.id, producer)
+    for (const file of files) for (const d of file.navigation_declarations ?? []) {
+      const symbol = d.symbol ? this.symbol(producer, d.symbol) : null
+      const r = d.range
+      this.capturedHash(file.path, r)
+      this.stmt.navigationInput!.run(producer.id, d.key, file.path, d.name, d.kind, symbol, r.start_byte, r.end_byte, r.start_line, r.end_line)
+    }
+  }
+
+  /** Only declarations reachable from an indexed use need a sealed row and evidence. A partial index can omit the target. */
+  referencedDeclarations(): void {
+    type Input = AnalyzeResponse['symbols'][number]['range'] & { path: string; name: string; kind: string; symbol_id: string | null }
+    const keys = this.stmt.usedNavigationKeys!.all() as Array<{ extractor: string; stable_key: string }>
+    for (const { extractor, stable_key } of keys) {
+      const d = this.stmt.navigationAtKey!.get(extractor, stable_key) as Input | undefined
+      if (!d) continue
+      const evidence = this.evidence(d.path, d, 'declaration', this.navigationProducers.get(extractor)!, true)
+      this.stmt.navigationDeclaration!.run(extractor, stable_key, evidence, d.name, d.kind, d.symbol_id)
+    }
+  }
+
+  /** The uses and same-file lexical bindings are committed with their symbol batch. */
   positionFacts(files: AnalyzeResponse['file_results'], producer: Producer): void {
+    this.stageNavigation(files, producer)
     for (const file of files) {
-      for (const declaration of file.navigation_declarations ?? []) {
-        const evidence = this.evidence(file.path, declaration.range, 'declaration', producer, true)
-        const symbol = declaration.symbol ? this.symbol(producer, declaration.symbol) : null
-        this.stmt.navigationDeclaration!.run(producer.id, declaration.key, evidence, declaration.name, declaration.kind, symbol)
-      }
       for (const use of file.navigation_uses ?? []) {
         const evidence = this.evidence(file.path, use.range, 'reference_site', producer, true)
         this.stmt.navigationUse!.run(this.fileId(file.path), use.range.start_line, use.range.start_byte, producer.id, use.key, evidence)
@@ -727,9 +760,10 @@ class FactWriter {
     return derivedId('sym', 24, this.snapshotId, s.path, s.kind, s.qualified_name, s.range.start_byte)
   }
 
-  /** Symbols of a batch an earlier run already wrote: only their local IDs are needed again. */
-  remember(symbols: AnalyzeResponse['symbols'], p: Producer): void {
-    for (const s of symbols) this.localToSymbol.set(`${p.id}:${s.local_id}`, this.symbolId(s))
+  /** Restore the in-memory symbol IDs and temporary navigation candidates of a checkpointed batch. */
+  remember(batch: AnalyzeResponse, p: Producer): void {
+    for (const s of batch.symbols) this.localToSymbol.set(`${p.id}:${s.local_id}`, this.symbolId(s))
+    this.db.transaction(() => this.stageNavigation(batch.file_results, p))()
   }
 
   /**
