@@ -183,7 +183,9 @@ max_depth?: number
 export interface AnalyzeImpactData {
 subjects: string[]
 types: string[]
-dependents: {
+dependents: ({
+[k: string]: unknown
+} & {
 id: string
 kind: string
 name: string
@@ -201,7 +203,7 @@ depth: number
 /**
  * inferred when the strongest chain to the dependent has an inferred hop; the strongest chain is the shortest all-observed chain where one exists, and depth is that chain's.
  */
-basis: ("observed" | "inferred")
+basis?: ("observed" | "inferred")
 /**
  * How many imported SARIF findings (get_findings) are on this symbol; absent when none are (#30).
  */
@@ -234,7 +236,8 @@ id: string
 name: string
 commit: (string | null)
 }
-}[]
+runtime?: true
+})[]
 totals: {
 dependents: number
 /**
@@ -357,6 +360,10 @@ include_inferred?: (boolean | "auto")
  * true continues the walk into the other repositories of this repository's workspaces through the packages it builds (an npm package.json), read from the workspace's sealed link file: a site there that reaches a dependent is one deeper, and its own dependents follow. Each such dependent carries its repository and commit.
  */
 include_workspace?: boolean
+/**
+ * Follow fresh imported runtime calls. Runtime rows identify observations from a named window.
+ */
+include_observed?: boolean
 }
 
 export interface CheckBoundariesData {
@@ -1266,7 +1273,9 @@ include_ids?: boolean
 }
 
 export interface FindTestsData {
-tests: {
+tests: ({
+[k: string]: unknown
+} & {
 id: string
 /**
  * The symbol's kind; file for an import_only row, which is the test file itself.
@@ -1284,11 +1293,11 @@ line: number
 /**
  * How the graph knows the test reaches the subject, strongest first: call (the test calls or constructs it), transitive_call (through two or more resolved calls), dispatch (a call resolved to an interface or base member the subject implements or overrides), reference (the test reads or passes it without calling it), import_only (the test file imports it and nothing in the file calls or references it). coverage (an imported coverage report names the test as running the subject, and no chain above reaches it; depth 1 and an empty chain). A test is listed once, at its strongest evidence.
  */
-evidence: ("call" | "transitive_call" | "dispatch" | "reference" | "import_only" | "coverage")
+evidence: ("call" | "transitive_call" | "dispatch" | "reference" | "import_only" | "coverage" | "runtime")
 /**
  * inferred when the chain that reaches the test has an inferred hop; a test an all-observed chain also reaches is observed, with that chain.
  */
-basis: ("observed" | "inferred")
+basis?: ("observed" | "inferred")
 /**
  * How many imported SARIF findings (get_findings) are on this symbol; absent when none are (#30).
  */
@@ -1312,6 +1321,7 @@ generated?: boolean
  * The stable_key of the symbol at this hop (FR280).
  */
 key?: string
+runtime?: true
 }[]
 /**
  * Present and true when the file is generated (FR292); absent otherwise.
@@ -1329,7 +1339,8 @@ id: string
 name: string
 commit: (string | null)
 }
-}[]
+runtime?: true
+})[]
 totals: {
 /**
  * Every row, on this page or not.
@@ -1484,6 +1495,10 @@ include_inferred?: (boolean | "auto")
  * true adds the tests in the other repositories of this repository's workspaces that reach the subjects through a package it builds (an npm package.json), or through a repository that does, read from the workspace's sealed link file. Each such test carries its repository and commit, one deeper than the site that crosses into this repository; its chain runs in its own repository and ends at that site.
  */
 include_workspace?: boolean
+/**
+ * Follow fresh imported runtime calls. Runtime rows identify observations from a named window.
+ */
+include_observed?: boolean
 }
 
 export interface FindUnusedData {
@@ -2805,6 +2820,36 @@ commit: (string | null)
 snapshot_id: string
 current: boolean
 }[]
+}[]
+observed_calls?: {
+direction: ("in" | "out")
+from: {
+id: string
+name: string
+stable_key: string
+repository_id: string
+path: string
+start_line: number
+hash: string
+}
+to: {
+id: string
+name: string
+stable_key: string
+repository_id: string
+path: string
+start_line: number
+hash: string
+}
+also_static: boolean
+stale: boolean
+count: number
+source: string
+window: {
+from: string
+to: string
+}
+site?: string
 }[]
 }
 
@@ -5179,14 +5224,17 @@ importing?: [string, ...(string)[]]
 
 export interface TracePathsData {
 conclusion: ("path_found" | "no_path_within_bounds" | "no_resolved_path" | "no_path_exhaustive")
-paths: {
+paths: ({
+[k: string]: unknown
+} & {
 nodes: string[]
 assertions: string[]
 /**
  * inferred when any hop of the path is.
  */
-basis: ("observed" | "inferred")
-}[]
+basis?: ("observed" | "inferred")
+runtime?: true
+})[]
 search: {
 levels: {
 depth: number
@@ -5287,6 +5335,18 @@ start_line: number
  */
 generated?: boolean
 }
+} | {
+type: "calls"
+runtime: true
+observations: {
+count: number
+source: string
+window: {
+from: string
+to: string
+}
+site?: string
+}[]
 }
 }
 /**
@@ -5391,6 +5451,10 @@ include_inferred?: (boolean | "auto")
  * true lets source_id or target_id be a symbol of another repository of this repository's workspaces, by its id in the snapshot the workspace's sealed link file was built from, and lets a path cross into another repository where a call reaches a package that repository builds (an npm package.json). Each node of another repository carries its repository and commit; a crossing hop's rule is package_symbol, inferred when the installed version is not the built one.
  */
 include_workspace?: boolean
+/**
+ * Follow fresh imported runtime calls. Runtime rows identify observations from a named window.
+ */
+include_observed?: boolean
 }
 
 export interface VerifyClaimData {

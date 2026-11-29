@@ -29,6 +29,7 @@ import { serveHttp, serveStdio, toolProfiles } from '../mcp/server.js'
 import { startViewServer } from '../http/server.js'
 import { galaxyFor } from '../query/galaxy.js'
 import { fingerprint, readNotes } from '../query/notes.js'
+import { convertOtlp } from '../observations/otlp.js'
 import { observe } from './observe.js'
 import { runDiscover } from './discover.js'
 import { runTests } from './tests.js'
@@ -76,7 +77,8 @@ Usage: proofmesh [--data-dir DIR] <command>
   workspace add <name> <repository>... [--registry <repository>:<path>]   group repositories into an ecosystem; links and the overview are per workspace; --registry names the file a member lists its service callers in
   workspace list | workspace remove <name> [<repository>...]
   workspace link <name>   seal the cross-repository link file of the workspace's current snapshots (A7, A28)
-  observe import <repository> <file.json> | observe list <repository> | observe validate <file.json>   import runtime observations (schemas/observations/0.3) to show beside static reach
+  observe convert --from otlp-json <file>   convert a local trace export to observations JSON
+  observe import <repository> <file.json> | observe list <repository> | observe validate <file.json>   import runtime observations (schemas/observations/0.4) to show beside static reach
   observe import <repository> <report> --format lcov|cobertura|jacoco|go-cover [--source NAME] [--test NAME] [--strip-prefix P]   import a coverage report a test run wrote, to show beside static test reach; Proofmesh runs no test (observe validate takes --format too)
   discover --anchor <repository> [--org ORG] [--limit N] [--json]   rank related GitHub repositories by this one's evidence, through read-only gh queries
   clone <owner/repo> --into <dir> [--add [--workspace NAME]]   gh repo clone one repository, and optionally register it
@@ -261,6 +263,14 @@ export async function main(argv: string[]): Promise<number> {
         }
       }
       case 'observe': {
+        if (rest[0] === 'convert') {
+          const opts = rest.slice(1)
+          if (take(opts, '--from') !== 'otlp-json' || opts.length !== 1) throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh observe convert --from otlp-json <file>')
+          const result = convertOtlp(opts[0]!)
+          console.log(JSON.stringify(result.observations, null, 2))
+          console.error(`${result.unnamed} unnamed spans, ${result.unknownParents} missing parents`)
+          return 0
+        }
         const catalog = Catalog.open(dataDir)
         try { return observe(catalog, [...rest], take) } finally { catalog.close() }
       }

@@ -1,0 +1,10 @@
+{
+  "schema_version": "0.4",
+  "source": "registry-smoke",
+  "window": { "from": "2026-01-01T00:00:00Z", "to": "2026-01-01T00:01:00Z" },
+  "calls": [
+    { "from": "registry.ts#dispatch", "to": "registry.ts:2", "count": 3, "site": "registry.ts:6" },
+    { "from": "registry.ts#dispatch", "to": "registry.ts#receipt", "count": 1, "site": "registry.ts:6" },
+    { "from": "registry.ts#endpoint", "to": "registry.ts#dispatch", "count": 4 }
+  ]
+}

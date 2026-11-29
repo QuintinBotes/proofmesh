@@ -2789,6 +2789,27 @@
     ],
     "FR3031": [
       "packages/proofmesh/test/astro-components.test.ts"
+    ],
+    "FR2080": [
+      "packages/proofmesh/test/observed-calls.test.ts"
+    ],
+    "FR2081": [
+      "packages/proofmesh/test/observed-calls.test.ts"
+    ],
+    "FR2082": [
+      "packages/proofmesh/test/observed-calls.test.ts"
+    ],
+    "FR2083": [
+      "packages/proofmesh/test/observed-calls.test.ts"
+    ],
+    "FR2084": [
+      "packages/proofmesh/test/observed-calls.test.ts"
+    ],
+    "FR2085": [
+      "packages/proofmesh/test/observed-calls.test.ts"
+    ],
+    "FR2086": [
+      "packages/proofmesh/test/observed-calls.test.ts"
     ]
   },
   "manual": {

@@ -1316,3 +1316,13 @@ Each must produce a tested result or an explicit unsupported limitation, never s
 ### Astro single-file components (#405)
 
 - FR3031: MUST index Astro frontmatter declarations, imports, calls and references with the TypeScript checker and static template component uses as renders at their original source sites. Report unresolved dynamic, shadowed and unbound tags, per-file parsing limitations and the Astro census tier. Work without installing or executing the indexed project's framework.
+
+### Imported runtime calls (#242)
+
+- FR2080: Observations 0.4 accepts caller, callee, count and optional call site alongside existing metrics. Earlier schema versions remain valid.
+- FR2081: Import resolves stable keys, file and symbol names, and file and line selectors, aggregates repeated pairs, and reports unresolved and ambiguous names with candidates. Qualified workspace members may supply either endpoint.
+- FR2082: Relationship answers show inbound and outbound observed calls with source, window, count and static overlap. An absent observation conveys no evidence of absence.
+- FR2083: Path, impact and test queries follow fresh observed calls only when requested. Runtime paths, hops and additional rows carry a runtime marker and omit static basis.
+- FR2084: The offline OTLP JSON converter aggregates named parent and child spans within a trace, reads code or HTTP route attributes, and reports unnameable spans.
+- FR2085: A change to an endpoint file hash in the queried snapshot marks the observation stale and excludes it from traversal.
+- FR2086: Each runtime call requirement maps to an executable test in the traceability manifest.

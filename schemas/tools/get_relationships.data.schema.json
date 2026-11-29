@@ -408,6 +408,134 @@
           }
         }
       }
+    },
+    "observed_calls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "enum": [
+              "in",
+              "out"
+            ]
+          },
+          "from": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "stable_key": {
+                "type": "string"
+              },
+              "repository_id": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "start_line": {
+                "type": "integer"
+              },
+              "hash": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "stable_key",
+              "repository_id",
+              "path",
+              "start_line",
+              "hash"
+            ]
+          },
+          "to": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "stable_key": {
+                "type": "string"
+              },
+              "repository_id": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "start_line": {
+                "type": "integer"
+              },
+              "hash": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "stable_key",
+              "repository_id",
+              "path",
+              "start_line",
+              "hash"
+            ]
+          },
+          "also_static": {
+            "type": "boolean"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "source": {
+            "type": "string"
+          },
+          "window": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "site": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "direction",
+          "from",
+          "to",
+          "also_static",
+          "stale",
+          "source",
+          "window",
+          "count"
+        ]
+      }
     }
   }
 }

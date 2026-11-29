@@ -26,7 +26,6 @@
           "depth",
           "line",
           "evidence",
-          "basis",
           "chain"
         ],
         "properties": {
@@ -68,7 +67,8 @@
               "dispatch",
               "reference",
               "import_only",
-              "coverage"
+              "coverage",
+              "runtime"
             ],
             "description": "How the graph knows the test reaches the subject, strongest first: call (the test calls or constructs it), transitive_call (through two or more resolved calls), dispatch (a call resolved to an interface or base member the subject implements or overrides), reference (the test reads or passes it without calling it), import_only (the test file imports it and nothing in the file calls or references it). coverage (an imported coverage report names the test as running the subject, and no chain above reaches it; depth 1 and an empty chain). A test is listed once, at its strongest evidence."
           },
@@ -117,6 +117,9 @@
                 "key": {
                   "type": "string",
                   "description": "The stable_key of the symbol at this hop (FR280)."
+                },
+                "runtime": {
+                  "const": true
                 }
               }
             }
@@ -152,8 +155,23 @@
                 ]
               }
             }
+          },
+          "runtime": {
+            "const": true
           }
-        }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "basis"
+            ]
+          },
+          {
+            "required": [
+              "runtime"
+            ]
+          }
+        ]
       }
     },
     "totals": {

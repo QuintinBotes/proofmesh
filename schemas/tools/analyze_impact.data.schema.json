@@ -38,7 +38,6 @@
           "path",
           "project",
           "depth",
-          "basis",
           "line",
           "relationship"
         ],
@@ -142,8 +141,23 @@
                 ]
               }
             }
+          },
+          "runtime": {
+            "const": true
           }
-        }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "basis"
+            ]
+          },
+          {
+            "required": [
+              "runtime"
+            ]
+          }
+        ]
       }
     },
     "totals": {
