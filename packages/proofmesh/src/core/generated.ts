@@ -1792,7 +1792,7 @@ path: string
  */
 line: number
 /**
- * The exact declaration column of a lexical binding in UTF-16 code units.
+ * The declaration column in UTF-16 code units when the name position is available.
  */
 column?: number
 }

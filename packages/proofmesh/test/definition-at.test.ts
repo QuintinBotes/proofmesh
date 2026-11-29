@@ -160,6 +160,61 @@ describe('FR2360 to FR2363 get_definitions_at on fixtures/definition-at', () => 
     expect(shadow!.sites.map(s => s.target?.kind)).toEqual(['type_parameter', 'parameter'])
   }, 180000)
 
+  it('FR3026 links inline property reads and writes to their own declaration across files and leaves ambiguous unions unbound', async () => {
+    const repo = copy('definition-at')
+    const model = 'src/model.ts', use = 'src/use.ts'
+    fs.writeFileSync(path.join(repo, model), [
+      'export function first(a: { value: number }): { "row-key": number } {',
+      '  return { "row-key": a.value }',
+      '}',
+      'export function second(a: { value: number }) { return a.value }',
+      'export type Shape = { nested: { value: string } }',
+      'export type Mixed = { shared: number } | { shared: string }',
+    ].join('\n'))
+    fs.writeFileSync(path.join(repo, use), [
+      'import { first, second, type Mixed, type Shape } from "./model"',
+      'export const test = first({ value: 1 })["row-key"]',
+      'export const also = second({ value: 2 })',
+      'export const nested = (x: Shape) => x.nested.value',
+      'export const ambiguous = (x: Mixed) => x.shared',
+      'export const mixed: Mixed = { shared: 1 }',
+    ].join('\n'))
+    const { dataDir } = await indexedDataDir(repo)
+    for (const [line, name, declared] of [[2, 'value', 1], [2, 'row-key', 1], [3, 'value', 4], [4, 'value', 5]] as const) {
+      const [row] = results(dataDir, [`${use}:${line}:${col(repo, use, line, name)}`])
+      expect(row!.sites).toMatchObject([{ basis: 'observed', target: { name, path: model, line: declared, column: col(repo, model, declared, name) } }])
+      const evidence = tool(dataDir, 'read_evidence', { evidence_ids: row!.sites[0]!.evidence_ids }).data.evidence
+      expect(evidence).toMatchObject([{ path: use, start_line: line, text: name === 'row-key' ? '"row-key"' : name }])
+    }
+    for (const row of results(dataDir, [`${use}:5`, `${use}:6`], { name: 'shared' })) expect(row.sites).toEqual([])
+  }, 180000)
+
+  it('FR3027 returns compiler identities for default-library uses, respecting shadowing, union ambiguity and call sites', async () => {
+    const repo = copy('definition-at'), file = 'src/library.ts'
+    fs.writeFileSync(path.join(repo, file), [
+      'export function count(list: string[]): Promise<number> {',
+      '  const value = list.length + list["length"]',
+      '  return Promise.resolve(Number(value))',
+      '}',
+      'export type Context<A> = ThisType<A>',
+      'export const shadow = (Number: number) => Number',
+      'export const ambiguous = (x: string[] | string) => x.length',
+    ].join('\n'))
+    const { dataDir } = await indexedDataDir(repo)
+    for (const [line, name, external] of [[1, 'Promise', 'Promise'], [2, 'length', 'Array.length'], [5, 'ThisType', 'ThisType']] as const) {
+      const [row] = results(dataDir, [`${file}:${line}`], { name })
+      expect(row!.sites).toHaveLength(line === 2 ? 2 : 1)
+      for (const site of row!.sites) {
+        expect(site).toMatchObject({ basis: 'observed', relationships: ['references'], external: { name: external, module: 'lib.es5.d.ts' } })
+        expect(tool(dataDir, 'read_evidence', { evidence_ids: site.evidence_ids }).data.evidence).toMatchObject([{ path: file, start_line: line }])
+      }
+    }
+    const [call, shadow, ambiguous] = results(dataDir, [`${file}:3:${col(repo,file,3,'Number')}`, `${file}:6:${col(repo,file,6,'Number',2)}`, `${file}:7:${col(repo,file,7,'length')}`])
+    expect(call!.sites).toMatchObject([{ relationships: ['calls'] }])
+    expect(shadow!.sites).toMatchObject([{ target: { name: 'Number', kind: 'parameter' } }])
+    expect(ambiguous!.sites).toEqual([])
+  }, 180000)
+
   it('FR2363 edge: a name used twice on one line, which the adapter keeps as one reference with a further site, answers at both sites', () => {
     const [r] = results(d, ['src/pay.ts:4'], { name: 'Account' })
     expect(r!.sites.map((s) => [s.column, at(s.target)])).toEqual([[col(repo, 'src/pay.ts', 4, 'Account'), 'src/ledger.ts:2'], [col(repo, 'src/pay.ts', 4, 'Account', 2), 'src/ledger.ts:2']])

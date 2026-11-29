@@ -45,7 +45,10 @@ try {
     const defs = ls.getDefinitionAtPosition(sf.fileName, pos) ?? []
     const self = defs.some(d => d.fileName === sf.fileName && d.textSpan.start <= pos && pos < d.textSpan.start + d.textSpan.length)
     const inRepo = defs.filter(d => d.fileName.startsWith(repo + path.sep) && !d.fileName.includes('/node_modules/'))
-    const matches = new Set(inRepo.map(d => path.relative(repo, d.fileName) + ':' + (program.getSourceFile(d.fileName).getLineAndCharacterOfPosition(d.textSpan.start).line + 1)))
+    const matches = inRepo.map(d => {
+      const start = program.getSourceFile(d.fileName).getLineAndCharacterOfPosition(d.textSpan.start)
+      return { path: path.relative(repo, d.fileName), line: start.line + 1, column: start.character + 1, length: d.textSpan.length }
+    })
     const outside = defs.filter(d => !inRepo.includes(d))
     if (!self && defs.length) expected++
     const start = performance.now()
@@ -53,7 +56,7 @@ try {
     times.push(performance.now() - start)
     if (answer.isError) throw Error(answer.content[0].text)
     const sites = JSON.parse(answer.content[0].text).data.results[0].sites
-    const got = sites.flatMap(s => s.target ? [s.target] : s.candidates ?? []).map(s => s.path + ':' + s.line)
+    const got = sites.flatMap(s => s.target ? [s.target] : s.candidates ?? []).map(({ path, line, column }) => ({ path, line, column }))
     const ext = sites.flatMap(s => s.external ? [s.external] : [])
     if (!got.length && !ext.length) continue
     if (ext.length) external++
@@ -68,7 +71,9 @@ try {
       return file.includes('/node_modules/' + e.module + '/') && e.name === full.replace(/^"[^"]+"\./, '')
     })
     returned++
-    if (!self && got.every(target => matches.has(target)) && ext.every(correctExternal)) correct++
+    const correctLocal = target => matches.some(m => m.path === target.path && m.line === target.line &&
+      (target.column === undefined || (target.column >= m.column && target.column < m.column + m.length)))
+    if (!self && got.every(correctLocal) && ext.every(correctExternal)) correct++
     else wrong.push({ location, got, ext, expected: [...matches], externalDefinitions: outside.map(d => ({name:d.name, file:path.basename(d.fileName)})), self })
   }
   const p95 = times.sort((a,b) => a-b)[189]
