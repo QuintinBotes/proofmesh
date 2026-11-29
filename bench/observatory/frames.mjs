@@ -15,7 +15,7 @@ import zlib from 'node:zlib'
 import { chromium } from '@playwright/test'
 import { collectLoadBytes, route } from './bytes.mjs'
 import { generateGalaxy } from './gen-galaxy.mjs'
-import { byteTotals, checkBudgets, isSoftwareRenderer, mainThread, markdown, observePage, pct, summarize, summarizeRuns } from './lib.mjs'
+import { byteTotals, checkBudgets, coldAgreement, isSoftwareRenderer, mainThread, markdown, observePage, pct, summarize, summarizeRuns } from './lib.mjs'
 import { decodeLayout, displacement, identifyLayout } from './stability.mjs'
 import { SNAPSHOT_B, writeSnapshotB } from './snapshot-b.mjs'
 
@@ -125,7 +125,7 @@ async function loadMetrics(page, cdp, pid) {
   const o = await page.evaluate(() => ({ ...window.__obs, fcp: performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? null }))
   const heap = (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'JSHeapUsedSize').value
   return {
-    fcp_ms: Math.round(o.fcp), first_draw_ms: Math.round(o.marks.first_draw), settled_ms: Math.round(o.marks.settled),
+    fcp_ms: o.fcp, first_draw_ms: o.marks.first_draw, settled_ms: o.marks.settled,
     ...mainThread({ longTasks: o.longTasks, fcp: o.fcp ?? 0, firstDraw: o.marks.first_draw }),
     js_heap_mb: Math.round(heap / 1048576), browser_rss_mb: treeRss(pid),
   }
@@ -167,7 +167,7 @@ const timedClick = (page, find, ready, arg) => page.evaluate(async ({ find, read
   el.click()
   await new Promise((resolve, reject) => { const stop = performance.now() + 60000; const poll = () => (isReady(arg) ? requestAnimationFrame(() => requestAnimationFrame(resolve)) : performance.now() > stop ? reject(new Error(`not ready: ${ready}`)) : requestAnimationFrame(poll)); poll() })
   const t1 = performance.now()
-  return { ms: Math.round(t1 - t0), requests: window.__obs.apiRequests - requestsBefore }
+  return { ms: t1 - t0, requests: window.__obs.apiRequests - requestsBefore }
 }, { find: find.toString(), ready: ready.toString(), arg })
 /** The galaxy of a snapshot (or the only one) in the server's cache: the name, degree and kind of each point. */
 function cachedGalaxy(snapshotId) {
@@ -319,7 +319,6 @@ async function coldRun(i, { keepFor } = {}) {
     // Scripts and style sheets only, as #47's target counts them ("before data"); the bytes table lists the data apart.
     transferred_kb: assetTransfer == null ? null : Math.round(assetTransfer / 1024),
   })
-  for (const k of Object.keys(run)) if (typeof run[k] === 'number') run[k] = Math.round(run[k] * 10) / 10
   // Warm: the Terrain loaded again in the same page, its HTTP cache kept (a reload would reopen the symbol Explore shows).
   await page.goto(galaxyUrl)
   const warm = await loadMetrics(page, cdp, server.process().pid)
@@ -382,7 +381,6 @@ for (const { bytes } of measured) {
 }
 const callTimes = new Map()
 for (const r of measured) for (const c of r.calls) callTimes.set(c.call, [...(callTimes.get(c.call) ?? []), c.ms])
-const outliers = Object.entries(cold).filter(([k, s]) => k.endsWith('_ms') && s && s.median > 100 && s.spread_pct > 10).map(([k]) => k)
 const result = {
   measured_at: new Date().toISOString(),
   fixture: { ...fixture, symbols: Number(/^([\d,]+) symbols/.exec(runs[0].summary)?.[1].replace(/,/g, '')) || null },
@@ -394,7 +392,7 @@ const result = {
   cold, warm: { ...warm, ...(timeStep != null ? { time_step_ms: summarize([timeStep]) } : {}) }, first_run: { ...runs[0].run, ...Object.fromEntries(Object.entries(runs[0].warm).map(([k, v]) => [`warm_${k}`, v])) },
   bytes: measured[0].bytes, bytes_total: bytesTotal, incomplete_bytes: [...incompleteBytes],
   calls: [...callTimes].map(([call, ms]) => ({ call, count: ms.length / measured.length, ms: summarize(ms) })).sort((a, b) => (a.call < b.call ? -1 : 1)),
-  stability, agreement: measured.length > 1 ? { ok: !outliers.length, outliers } : null,
+  stability, agreement: measured.length > 1 ? coldAgreement(cold) : null,
 }
 const budgets = JSON.parse(fs.readFileSync(budgetsFile, 'utf8')).budgets
 const rows = checkBudgets(result, budgets)
