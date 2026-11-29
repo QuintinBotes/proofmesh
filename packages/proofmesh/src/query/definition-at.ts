@@ -214,9 +214,11 @@ export class Definitions {
       // On older snapshots, or other adapters, a single quoted module path can still be located.
       const literals = [...raw.matchAll(/(['"])((?:[^'"\\\n]|\\.)*)\1/g)]
       const lit = literals.length === 1 ? literals[0] : literals.find(m => m[2] === detail?.module)
-      if (lit) {
-        const bytes = Buffer.byteLength(raw.slice(0, lit.index))
-        anchors = [[r.start_byte + bytes, r.start_byte + bytes + Buffer.byteLength(lit[0])]]
+      const moduleName = typeof detail?.module === 'string' ? detail.module : undefined
+      const match = lit ?? (moduleName ? word(moduleName).exec(raw) : null)
+      if (match) {
+        const bytes = Buffer.byteLength(raw.slice(0, match.index))
+        anchors = [[r.start_byte + bytes, r.start_byte + bytes + Buffer.byteLength(match[0])]]
       }
     }
     if (!Array.isArray(anchors)) return out

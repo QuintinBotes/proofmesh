@@ -2,6 +2,7 @@
 // against the TypeScript language service, fixtures/rename-parity.
 import fs from 'node:fs'
 import path from 'node:path'
+import { createHash } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
 import ts from 'typescript'
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -124,6 +125,14 @@ describe('FR2360 to FR2363 get_definitions_at on fixtures/definition-at', () => 
     expect((env.data as { results: Result[] }).results[0]!.sites).toHaveLength(2)
     expect(env.limitations.join('\n')).toMatch(/src\/pay\.ts changed since snapshot .*lines and columns are the snapshot's/)
   })
+
+  it('reports unavailable captured source when the current file is still readable', async () => {
+    const repo = copy('definition-at')
+    const hash = createHash('sha256').update(fs.readFileSync(path.join(repo, 'src/pay.ts'))).digest('hex')
+    const { dataDir } = await indexedDataDir(repo)
+    fs.unlinkSync(path.join(dataDir, 'objects', 'sha256', hash.slice(0, 2), hash.slice(2, 4), hash))
+    expect(results(dataDir, ['src/pay.ts:5'])[0]).toMatchObject({ sites: [], reason: 'source_unavailable' })
+  }, 180000)
 
   it('FR2360 the tool is a read tool of the extra profile', () => {
     expect(CAPABILITY.get_definitions_at).toBe('read')

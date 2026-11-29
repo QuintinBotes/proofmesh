@@ -1422,7 +1422,7 @@ function analyze(paths: string[]) {
             // A call that does not resolve keeps the name it calls and its argument count, which find its likely targets by name.
             const callee = ts.isPropertyAccessExpression(node.expression) ? node.expression.name.text : ts.isIdentifier(node.expression) ? node.expression.text : undefined
             const unbound = r.resolution === 'resolved' || r.resolution === 'resolved_external' ? {} : { detail: { ...('detail' in r ? (r.detail as Record<string, string>) : {}), ...(callee ? { callee } : {}), arity: String(node.arguments?.length ?? 0) } }
-            let expr = node.expression
+            let expr: TS.Expression = node.expression
             while (ts.isParenthesizedExpression(expr) || ts.isNonNullExpression(expr)) expr = expr.expression
             const token = ts.isPropertyAccessExpression(expr) ? expr.name : ts.isIdentifier(expr) || expr.kind === ts.SyntaxKind.SuperKeyword ? expr : undefined
             const callDetail = { ...('detail' in r ? r.detail as Record<string, string> : {}), ...unbound.detail,
