@@ -56,6 +56,7 @@ import { compare, hasBodyHash, side, unreadableFiles } from './compare.js'
 import { importersOf, MAX_FILE_BYTES, MAX_SOURCE_BYTES, reachSet, searchStructure, type StructureMatch } from './structure-search.js'
 import { loadSchema } from '../core/schemas.js'
 import { changes, workingTree } from '../indexer/freshness.js'
+import { diagramPoint, projectAnswer, renderDiagram, type DiagramTool, type DiagramFormat, type DiagramHop } from './diagram.js'
 import { registryFor } from '../indexer/languages.js'
 import { prepare, requireEnabled } from '../verification/prepare.js'
 import { verifyRecord, type RunRecord } from '../verification/binding.js'
@@ -63,7 +64,7 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
-export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_definitions_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters'] as const
+export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_definitions_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters', 'export_graph'] as const
 export type ToolName = (typeof TOOLS)[number]
 /** The query tools whose results are code locations: they answer in the lean envelope on request, and by default over MCP (FR099). */
 export const LEAN = new Set<string>(['find_symbols', 'search_concepts', 'get_symbol', 'get_symbols_at', 'get_definitions_at', 'get_relationships', 'trace_paths', 'analyze_impact', 'find_tests', 'get_session_trail', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'search_structure', 'query_graph', 'get_cochanges', 'find_duplicates', 'find_clusters'])
@@ -81,7 +82,7 @@ export const CAPABILITY: Record<ToolName, ListQueriesData['tools'][number]['capa
   verify_claim: 'read', request_index: 'management', get_job: 'read', get_claims: 'read', save_memory: 'management', get_table_reach: 'read',
   get_property_reads: 'read', get_external_usage: 'read', find_query_source: 'read', compare_snapshots: 'read', list_queries: 'read',
   get_ecosystem: 'read', prepare_verification: 'management', get_verification: 'read', impact_completeness: 'management', get_symbols_at: 'read', get_definitions_at: 'read', get_session_trail: 'read', find_stale_mentions: 'read',
-  find_unused: 'read', find_cycles: 'read', find_entry_points: 'read', find_hubs: 'read', get_context_map: 'read', plan_rename: 'read', plan_move: 'read', search_structure: 'read', search_concepts: 'read', get_symbol_card: 'read', query_graph: 'read', get_findings: 'read', get_cochanges: 'read', find_duplicates: 'read', find_clusters: 'read',
+  find_unused: 'read', find_cycles: 'read', find_entry_points: 'read', find_hubs: 'read', get_context_map: 'read', plan_rename: 'read', plan_move: 'read', search_structure: 'read', search_concepts: 'read', get_symbol_card: 'read', query_graph: 'read', get_findings: 'read', get_cochanges: 'read', find_duplicates: 'read', find_clusters: 'read', export_graph: 'read',
 }
 
 /**
@@ -108,7 +109,7 @@ export const PROFILE: Record<ToolName, ListQueriesData['tools'][number]['profile
   // Imported analyser findings (#30); analyze_impact and find_tests rows in core already carry their count.
   get_findings: 'extra',
   // Files that change together from git history (#239): asked before finishing a change, like impact_completeness.
-  get_cochanges: 'extra', find_duplicates: 'extra', find_clusters: 'extra',
+  get_cochanges: 'extra', find_duplicates: 'extra', find_clusters: 'extra', export_graph: 'extra',
 }
 /** How a client loads the tools of another profile, said by list_queries, which lists them all (FR422). */
 const PROFILES_NOTE = 'Over MCP, proofmesh mcp lists the core profile; start it with --tools <profile[,profile]> (core, data, claims, extra) or --tools all to list the others. A tool outside the profiles it was started with answers INVALID_ARGUMENT naming its profile.'
@@ -129,7 +130,8 @@ const TRUNCATED = 'Results were truncated and this tool does not page; narrow th
 const NARROW = 'Results were truncated; narrow the query or raise the limits.'
 const CONTINUED = 'Results were truncated; pass completion.next_cursor as cursor to get the next page.'
 
-type Ctx = { edit?: Envelope['edit']; dataDir: string; db: Database.Database; catalog: Catalog; snapshot: SnapshotRow; limits: AppliedLimits; started: number; store: EvidenceStore; repo: { id: string; name: string; root: string }; page: { offset: number; query: string }; compact: boolean; lean: boolean }
+type DiagramContext = { traceEnds?: string[]; impact: Map<string, DiagramHop & { to: string }>; completeness: Map<string, DiagramHop> }
+type Ctx = { diagram?: DiagramContext; edit?: Envelope['edit']; dataDir: string; db: Database.Database; catalog: Catalog; snapshot: SnapshotRow; limits: AppliedLimits; started: number; store: EvidenceStore; repo: { id: string; name: string; root: string }; page: { offset: number; query: string }; compact: boolean; lean: boolean }
 /** Lean leaves out the standing notes, so a lean answer that asks for references says what the snapshot records of them. */
 const leanReferencesNote = (ctx: Ctx, types: readonly string[]): string[] => {
   const note = ctx.lean && types.includes('references') ? referencesNote(snapshotSummary(ctx.db, ctx.snapshot.id).capabilities.references) : null
@@ -173,8 +175,15 @@ export function runTool(dataDir: string, tool: string, input: Record<string, unk
   // (timeout_ms), so a cancellation that arrives meanwhile is seen after it ends. Run queries off the event loop if that proves too coarse.
   if (signal?.aborted) throw new ProofmeshError('CANCELLED', `the ${tool} request was cancelled before it ran`)
   if (!(TOOLS as readonly string[]).includes(tool)) throw new ProofmeshError('NOT_FOUND', `unknown tool ${tool}`)
+  if (tool === 'export_graph' && ['csv', 'graphml'].includes(String(input?.format))) throw new ProofmeshError('INVALID_ARGUMENT', 'For a whole-snapshot export use proofmesh export <repository> --format graphml|csv --out PATH')
   const problem = check(`tools/${tool}.input.schema.json`, input ?? {})
   if (problem) throw new ProofmeshError('INVALID_ARGUMENT', `invalid input: ${problem}; ${tool} accepts ${Object.keys((loadSchema(`tools/${tool}.input.schema.json`) as { properties?: Record<string, unknown> }).properties ?? {}).join(', ')}`)
+  if (tool === 'export_graph') {
+    const { tool: name, input: query } = input.query as { tool: DiagramTool; input: Record<string, unknown> }
+    const problem = check(`tools/${name}.input.schema.json`, query)
+    if (problem) throw new ProofmeshError('INVALID_ARGUMENT', `invalid ${name} query: ${problem}`)
+    input = { ...input, repository_id: input.repository_id ?? query.repository_id, snapshot_id: input.snapshot_id === undefined ? query.snapshot_id : input.snapshot_id }
+  }
   // get_context_map's budget_bytes is its answer's max_bytes, so the cut that holds every answer to max_bytes holds it (FR922).
   const out = answer(dataDir, tool as ToolName, tool === 'get_context_map' ? { ...input, limits: { ...(input.limits as object | undefined), max_bytes: input.budget_bytes ?? CONTEXT_BUDGET } } : input, session)
   // An answer that breaks its own schema is a defect: refused as one rather than sent as if it were right (FR037). A lean answer's
@@ -848,6 +857,7 @@ function tracePaths(ctx: Ctx, input: Record<string, unknown>, ws: Workspace | nu
   if (types.includes('imports')) for (const r of ctx.db.prepare("select id, file_id from symbol where kind = 'module' order by id desc").all() as Array<{ id: string; file_id: string }>) { moduleOf.set(r.file_id, r.id); fileOf.set(r.id, r.file_id) }
   const one = (id: string) => moduleOf.get(id) ?? id
   const source = end(input.source_id, input.source_path, 'source'), target = end(input.target_id, input.target_path, 'target')
+  if (ctx.diagram) ctx.diagram.traceEnds = [source, target]
   const follow = resolveFollow(ctx.db, input.include_inferred, [source, target].filter((id) => !sideOf(id)))
   const sqlite = new SqliteEdges(ctx.db, follow.on ? (nodes) => candidatesFrom(ctx.db, nodes, types) : undefined)
   const withFiles = (nodes: string[]) => [...nodes, ...nodes.flatMap((n) => fileOf.get(n) ?? [])]
@@ -1122,6 +1132,15 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       for (const d of ws.dependents) { r.totals.by_basis[d.basis]++; r.totals.by_depth[String(d.depth)] = (r.totals.by_depth[String(d.depth)] ?? 0) + 1 }
       if (ws.stopped && !r.stopped_by) r.stopped_by = 'max_depth'
     }
+    if (ctx.diagram) {
+      const edge = ctx.db.prepare('select target_id, type, resolution, origin, detail from assertion where id = ?')
+      for (const row of r.dependents) {
+        const via = reached_by.get(row.id)
+        if (!via) continue
+        const a = edge.get(via) as { target_id: string | null; type: string; resolution: string; origin: string; detail: string | null }
+        if (a.target_id) ctx.diagram.impact.set(row.id, { to: a.target_id, type: a.type, basis: basisOf(a)! })
+      }
+    }
     const calls = snapshotSummary(ctx.db, ctx.snapshot.id).unresolved_calls
     // Lean states only what applies to this answer; the tool description carries the standing caveat.
     const limitations = [
@@ -1163,6 +1182,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const zero = { changed_symbols: 0, dependents: 0, changed: 0, tested: 0, neither: 0, by_basis: { observed: 0, inferred: 0 } }
     const missing = [...(headRow ? [] : [head]), ...(baseRow ? [] : [base])]
     if (missing.length) {
+      if (ctx.diagram) throw new ProofmeshError('SNAPSHOT_UNAVAILABLE', 'Index both revisions before exporting an impact_completeness diagram.')
       // One index job per repository at a time: the first missing side now, the other on a later call.
       const { id: job, created } = startIndex(ctx, missing[0] ?? undefined)
       const side = missing[0] ?? 'the working tree'
@@ -1196,6 +1216,25 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       const unanalysed = [...new Set([...[...diff.head.keys()].filter((p) => !indexed(headDb, p)), ...[...diff.base.keys()].filter((p) => !indexed(baseDb, p) && !diff.head.has(p))])].sort()
       const end = ctx.page.offset + ctx.limits.max_rows
       const page = all.slice(ctx.page.offset, end)
+      if (ctx.diagram) {
+        const lookup = (db: Database.Database) => db.prepare(
+          'select a.type, a.resolution, a.origin, a.detail, s.stable_key as target_key from assertion a left join symbol s on s.id = a.target_id where a.id = ?')
+        const baseHop = lookup(baseDb), headHop = lookup(headDb)
+        for (const change of page) {
+          const deleted = change.change === 'deleted'
+          const snapshot = deleted ? baseSnap.id : headSnap.id
+          for (const dependent of change.dependents) {
+            for (const hop of dependent.chain) {
+              const key = snapshot + ':' + hop.assertion_id
+              if (!hop.assertion_id || ctx.diagram.completeness.has(key)) continue
+              const a = (deleted ? baseHop : headHop).get(hop.assertion_id) as { type: string; resolution: string; origin: string; detail: string | null; target_key: string | null }
+              const reverse = a.target_key && a.target_key === hop.key
+              const type = reverse && a.type === 'implements' ? 'implemented by' : reverse && a.type === 'overrides' ? 'overridden by' : a.type
+              ctx.diagram.completeness.set(key, { type, basis: basisOf(a)! })
+            }
+          }
+        }
+      }
       const duplicates = input.include_duplicates === true ? unchangedTwins(baseDb, ctx.store, new Set(touched.map((c) => c.sym.stable_key)), page) : undefined
       const co = input.include_cochanges === true ? cochangesOf(root, base, baseDb, diff) : null
       return {
@@ -2117,6 +2156,40 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         : ['body_hash is null: the declaration span is no more than the name, so there is no text to hash.'],
       lean: () => [leanRow(leanName(s), s.path, s.start_line, [s.kind, ...cellLabel(cell.notebook_cell), `stable_key=${quote(identity.stable_key)}`, ...(identity.body_hash ? [`body_hash=${identity.body_hash}`] : [])]), ...navigation.map((r) => leanRow(r.endpoint.name, r.endpoint.path, r.endpoint.start_line, [r.direction, `key=${quote(r.endpoint.key)}`, `producer=${quote(r.producer)}`]))],
     }
+  },
+
+  export_graph(ctx, input) {
+    const { tool, input: args } = input.query as { tool: DiagramTool; input: Record<string, unknown> }
+    const format = input.format as DiagramFormat
+    if (format === 'mermaid-sequence' && tool !== 'trace_paths') throw new ProofmeshError('INVALID_ARGUMENT', 'mermaid-sequence requires trace_paths')
+    if ((args.snapshot_id && args.snapshot_id !== ctx.snapshot.id) || (args.repository_id && args.repository_id !== ctx.repo.id)) {
+      throw new ProofmeshError('INVALID_ARGUMENT', 'the query and export must name the same repository and snapshot')
+    }
+    if (args.freshness === 'strict') throw new ProofmeshError('INVALID_ARGUMENT', 'export_graph reads a sealed snapshot; run the freshness check before exporting')
+    const query = queryHash(tool, args)
+    const cursor = typeof args.cursor === 'string' ? openCursor(ctx.dataDir, args.cursor, { tool, repo: ctx.repo.id, snapshot: ctx.snapshot.id, query }) : null
+    const limits = { ...ctx.limits }
+    for (const k of Object.keys(limits) as Array<keyof AppliedLimits>) limits[k] = Math.min(limits[k], (args.limits as Limits | undefined)?.[k] ?? limits[k])
+    const diagram: DiagramContext = { impact: new Map(), completeness: new Map() }
+    const nested = { ...ctx, diagram, limits, page: { query, offset: cursor?.offset ?? 0 }, compact: true, lean: false }
+    const named = withNamedIds(ctx.db, tool, args)
+    const partial = IMPL[tool](nested, named)
+    const answer = envelope(nested, tool, limits, partial, [], SNAPSHOT_FRESHNESS)
+    const subjects = [...((named.subject_ids as string[] | undefined) ?? [])]
+    if (named.subject_id) subjects.push(String(named.subject_id))
+    for (const p of (named.paths as string[] | undefined) ?? []) subjects.push(fileAt(ctx, p).id)
+    if (named.path) subjects.push(fileAt(ctx, String(named.path)).id)
+    const lookup = ctx.db.prepare(`select s.stable_key as key, s.name, f.path, s.start_line as line from symbol s join file f on f.id=s.file_id where s.id=?
+      union all select id, path, path, 1 from file where id=?
+      union all select id, name, module, null from external_symbol where id=?`)
+    const graph = projectAnswer(tool, answer.data, diagram.traceEnds ?? subjects, k => {
+      const row = lookup.get(k, k, k) as { key: string; name: string; path: string; line?: number } | undefined
+      if (!row) throw new ProofmeshError('NOT_FOUND', `missing diagram endpoint ${k}`)
+      return diagramPoint(row)
+    }, diagram.impact, diagram.completeness)
+    const text = renderDiagram(graph, { tool, format, direction: String(input.direction ?? 'LR'), maxNodes: Number(input.max_nodes ?? 40),
+      snapshot: ctx.snapshot.id, commit: answer.snapshot!.commit ?? null, truncated: answer.completion.truncated })
+    return { data: { tool, format, diagram: text }, stop_reasons: answer.completion.stop_reasons, limitations: answer.limitations }
   },
 
   get_relationships(ctx, input) {

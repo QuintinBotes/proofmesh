@@ -88,6 +88,14 @@ Import refuses, with the reason, and changes nothing when:
 
 A file edited in the clone before import is published stale: import prints it, and every answer says so. By default, evidence uses matching files in the clone. With `--include-source`, a stale file’s evidence can show the original snapshot bytes, verified against their digest. Every answer from an imported snapshot carries `snapshot.imported` (origin, time, stale count), a first limitation beginning `imported:` and, in lean text, `imported` in the header line. The digests show that the file is the one that was exported and unchanged; they do not show who exported it, so its facts are only as honest as the data directory that built it. Import never grants build evaluation and runs no code. The next `proofmesh index` seals a local snapshot. It reuses per-file facts whose adapter, analysis mode, configuration, file and dependency inputs still match, and recomputes workspace facts. Older 0.1 archives carry no reusable facts and require a full first index. Retention (`gc`) keeps fact objects referenced by retained snapshots.
 
+## Exporting a query diagram
+
+```sh
+proofmesh export my-repo --format mermaid --query '{"tool":"get_relationships","input":{"path":"src/index.ts","direction":"out"}}'
+```
+
+Paste the output into a Mermaid code block. Use `--format dot` for Graphviz, or `--format mermaid-sequence` for the hops of a `trace_paths` query in order. The CLI and the MCP tool `export_graph` produce the same text. Use `--max-nodes N` to change the default limit of 40 nodes. Larger answers collapse by directory and the diagram names each collapsed group. Use `--direction TD` for a top-down flowchart. The first comment records the snapshot, commit and query tool.
+
 ## Exporting a graph for Gephi or Neo4j
 
 ```sh

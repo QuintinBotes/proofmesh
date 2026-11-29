@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "export_graph.input.schema.json",
+  "title": "export_graph input",
+  "description": "Render a bounded query answer as a text diagram. For whole-snapshot GraphML or CSV use proofmesh export <repository> --format graphml|csv --out PATH.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "query",
+    "format"
+  ],
+  "properties": {
+    "repository_id": {
+      "type": "string",
+      "pattern": "^repo_[0-9a-z]+$",
+      "description": "Optional when exactly one repository is registered."
+    },
+    "snapshot_id": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^snap_[0-9a-z]+$"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Null pins the current published snapshot."
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_rows": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_depth": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tool",
+        "input"
+      ],
+      "properties": {
+        "tool": {
+          "enum": [
+            "trace_paths",
+            "get_relationships",
+            "analyze_impact",
+            "find_tests",
+            "impact_completeness"
+          ]
+        },
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "format": {
+      "enum": [
+        "mermaid",
+        "dot",
+        "mermaid-sequence"
+      ]
+    },
+    "max_nodes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+    },
+    "direction": {
+      "enum": [
+        "LR",
+        "RL",
+        "TD",
+        "BT"
+      ]
+    }
+  }
+}

@@ -75,7 +75,8 @@
         "get_findings",
         "get_cochanges",
         "find_duplicates",
-        "find_clusters"
+        "find_clusters",
+        "export_graph"
       ]
     },
     "snapshot": {
