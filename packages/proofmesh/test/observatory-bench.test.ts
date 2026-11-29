@@ -68,6 +68,8 @@ describe('FR1160 to FR1169 the Observatory benchmark measures what a reader wait
     expect(res.first_run.symbol_to_evidence_requests).toBe(1)
     expect(res.cold.symbol_to_evidence_requests.values).toEqual([1])
     for (const type of ['script', 'stylesheet', 'api']) expect(res.bytes_total[type]).toMatchObject({ raw: expect.any(Number), gzip: expect.any(Number), transferred: expect.any(Number) })
+    expect(res.cold.transferred_kb.median).toBe((res.bytes_total.script.transferred + res.bytes_total.stylesheet.transferred) / 1024)
+    expect(res.cold.script_gzip_kb.median).toBe(res.bytes_total.script.gzip / 1024)
     const scripts = res.bytes.filter((b: { type: string }) => b.type === 'script')
     const worker = scripts.find((b: { url: string }) => b.url.startsWith('/assets/galaxyWorker-'))
     const built = (url: string) => fs.readFileSync(path.join(ROOT, 'packages/proofmesh/dist/observatory', url))
@@ -181,6 +183,23 @@ describe('FR1160 to FR1169 the Observatory benchmark measures what a reader wait
       script: { count: 3, raw: 60, gzip: null, transferred: 0 },
       stylesheet: { count: 1, raw: 20, gzip: 10, transferred: 0 },
     })
+  })
+
+  it('FR1164 checks the cold transfer limit down to a single byte on either renderer (#397)', async () => {
+    const { coldAssetSizes, checkBudgets } = await lib()
+    const budgets = JSON.parse(fs.readFileSync(path.join(ROOT, 'bench', 'observatory', 'budgets.json'), 'utf8')).budgets
+    const key = 'cold.transferred_kb'
+    const check = (stylesheet: number | null, software_renderer: boolean) => {
+      const cold = coldAssetSizes({ script: { gzip: 1001, transferred: 255000 }, stylesheet: { transferred: stylesheet }, api: { transferred: 900000 } })
+      return checkBudgets({ cold, software_renderer }, { [key]: budgets[key] })[0]
+    }
+    for (const software of [false, true]) {
+      expect(check(1000, software)).toMatchObject({ budget: 250, median: 250, over: false })
+      expect(check(1001, software)).toMatchObject({ budget: 250, median: 250 + 1 / 1024, over: true })
+      expect(check(null, software)).toMatchObject({ median: null, measurement: 'incomplete' })
+    }
+    expect(coldAssetSizes({ script: { gzip: 1001, transferred: 0 } })).toEqual({ script_gzip_kb: 1001 / 1024, transferred_kb: 0 })
+    expect(coldAssetSizes({})).toEqual({ script_gzip_kb: null, transferred_kb: null })
   })
 
   it('FR1166 selects the nearest rank for frames and compares the observed p95 to its budget', async () => {

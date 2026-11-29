@@ -100,6 +100,18 @@ export function byteTotals(rows) {
   return totals
 }
 
+/** Budget only the initial scripts and styles. One byte remains exactly representable in KiB. */
+export function coldAssetSizes(totals) {
+  const { script, stylesheet } = totals
+  const transferred = script?.transferred == null || (stylesheet && stylesheet.transferred == null)
+    ? null
+    : script.transferred + (stylesheet?.transferred ?? 0)
+  return {
+    script_gzip_kb: script?.gzip == null ? null : script.gzip / 1024,
+    transferred_kb: transferred == null ? null : transferred / 1024,
+  }
+}
+
 /** The run as a Markdown page: what ran where, then one row per measure, then bytes, calls and stability. */
 export function markdown(r, rows) {
   const byKey = new Map(rows.map((x) => [x.key, x]))
