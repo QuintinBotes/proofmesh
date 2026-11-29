@@ -2540,6 +2540,12 @@
     "FR2067": [
       "policy/check-traceability.mjs"
     ],
+    "FR2103": [
+      "packages/proofmesh/test/export-graph.test.ts"
+    ],
+    "FR2104": [
+      "packages/proofmesh/test/export-graph.test.ts"
+    ],
     "FR2140": [
       "packages/proofmesh/test/completeness-report.test.ts"
     ],

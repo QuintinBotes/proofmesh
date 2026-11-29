@@ -88,6 +88,19 @@ Import refuses, with the reason, and changes nothing when:
 
 A file edited in the clone before import is published stale: import prints it, and every answer says so. By default, evidence uses matching files in the clone. With `--include-source`, a stale file’s evidence can show the original snapshot bytes, verified against their digest. Every answer from an imported snapshot carries `snapshot.imported` (origin, time, stale count), a first limitation beginning `imported:` and, in lean text, `imported` in the header line. The digests show that the file is the one that was exported and unchanged; they do not show who exported it, so its facts are only as honest as the data directory that built it. Import never grants build evaluation and runs no code. The next `proofmesh index` seals a local snapshot. It reuses per-file facts whose adapter, analysis mode, configuration, file and dependency inputs still match, and recomputes workspace facts. Older 0.1 archives carry no reusable facts and require a full first index. Retention (`gc`) keeps fact objects referenced by retained snapshots.
 
+## Exporting a graph for Gephi or Neo4j
+
+```sh
+proofmesh export my-repo --format graphml --out graph.graphml
+proofmesh export my-repo --format csv --out graph-csv --path-prefix src/core
+```
+
+Use a new output path for each export. Both formats read the current sealed snapshot. Add `--snapshot ID` to repeat an earlier export. The snapshot ID and recorded Git commit travel with the graph. The CSV directory also contains `metadata.json`, including for an empty selection.
+
+GraphML opens as a directed graph. Filter nodes by `entity=symbol` to count declarations. File endpoints, external dependencies and boundaries have their own entity types. Each edge represents one assertion and records its resolution, basis when available, and first evidence location. A candidate or ambiguous assertion also carries its ranked candidate stable keys as JSON. With `--path-prefix`, the graph includes declarations under that path and both directions of crossing relationships. The far local endpoint carries `external_to_export=true`. Source text stays in the evidence store.
+
+To load the CSV export into Neo4j 5.26 or later, copy `nodes.csv` and `edges.csv` to the database's import directory, give the database process read access, and run `cypher-shell -f graph-csv/load.cypher` with your database credentials. The loader identifies a node by snapshot and ID so loading the same export again preserves counts.
+
 ## Retention and garbage collection (FR051)
 
 `proofmesh gc [--keep N] [--dry-run]` keeps the newest N published snapshots per repository (default 3) and retires the rest, deleting their sealed files, then deletes evidence objects no remaining snapshot references. It never retires the current snapshot, a pinned one (`proofmesh snapshot pin <id>`), or a member of a recorded workspace link file, and it refuses to run while an index holds a lock; an index started while gc runs waits for it. `--dry-run` lists what would go. A retired snapshot keeps its catalog row, so its id still names what existed.
