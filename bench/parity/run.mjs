@@ -13,7 +13,7 @@ import os from 'node:os'
 import { once } from 'node:events'
 import { spawnSync } from 'node:child_process'
 import { McpClient } from '../graph-bench/mcp-client.mjs'
-import { makeTruth, score, graphifyAdapter, proofmeshAdapter, queryGraphAdapter, bfs, tarjan, last } from '../graph-bench/lib.mjs'
+import { makeTruth, score, scoreAnswer, graphifyAdapter, proofmeshAdapter, queryGraphAdapter, bfs, tarjan, last } from '../graph-bench/lib.mjs'
 
 const HERE = path.dirname(new URL(import.meta.url).pathname)
 const ROOT = path.resolve(HERE, '../..')
@@ -220,7 +220,7 @@ function runScip() {
         case 'type_users': return { answer: new Set(callersOf(t).map((r) => r.file)) }
         case 'dead_code': return { answer: new Set([...S.info].filter(([sym, p]) => p.file.startsWith(q.scope) && /^[\w$]+\(\)\.$/.test(p.desc) && !callersOf(sym).some((r) => r.from !== sym)).map(([sym]) => S.key(sym))), mark: 'data' }
         case 'cycles': { const adj = new Map(); for (const [to, from] of importers) for (const f of from) { if (!adj.has(f)) adj.set(f, new Set()); adj.get(f).add(to) } return { answer: new Set(tarjan(new Set(srcFiles), adj).flat()), mark: 'data' } }
-        case 'roots': { const imported = new Set([...importers].filter(([, from]) => [...from].some((f) => f.startsWith(q.scope))).map(([to]) => to)); return { answer: new Set(srcFiles.filter((f) => modules.has(f) && !imported.has(f))), mark: 'data' } }
+        case 'roots': { const imported = new Set([...importers].filter(([, from]) => [...from].some((f) => f.startsWith(q.scope))).map(([to]) => to)); return { answer: new Set([...modules.keys()].filter(f => f.startsWith(q.scope) && !imported.has(f))), mark: 'data' } }
         default: return { none: true }
       }
     })()
@@ -395,14 +395,14 @@ function cell(toolId, q) {
   const mark = a.mark ? ` (${a.mark})` : ''
   if (a.context) return a.context.map((c) => `${c.tokens / 1024}k: in ${pc(c.inbound)} out ${pc(c.outbound)}`).join('; ')
   if (q.kind === 'path') return `${a.path_valid ? 'valid' : 'invalid'} ${a.path_hops ?? '-'} hops (shortest ${truthFor(q).shortest})${mark}`
-  return `${rp(score(truthFor(q).items, a.answer))}${mark}`
+  return `${rp(scoreAnswer(truthFor(q), a.answer))}${mark}`
 }
 const scored = Q.map((q) => {
   const t = truthFor(q)
   const row = { id: q.id, kind: q.kind, ask: q.ask, truth_n: t.items?.size ?? null, shortest: t.shortest ?? null }
   for (const tool of TOOLS) {
     const a = results[tool.id].answers?.[q.id]
-    row[tool.id] = { cell: cell(tool.id, q), ms: a?.ms ?? null, bytes: a?.bytes ?? null, ...(a?.answer ? score(t.items, a.answer) : {}), ...(a?.sites && t.sites ? { sites: score(t.sites, a.sites), files: score(t.files, a.files) } : {}), ...(a?.context ? { context: a.context } : {}) }
+    row[tool.id] = { cell: cell(tool.id, q), ms: a?.ms ?? null, bytes: a?.bytes ?? null, ...(a?.answer ? scoreAnswer(t, a.answer) : {}), ...(a?.sites && t.sites ? { sites: score(t.sites, a.sites), files: score(t.files, a.files) } : {}), ...(a?.context ? { context: a.context } : {}) }
   }
   return row
 })
@@ -413,8 +413,8 @@ const qg = Q.map((q) => {
   const a = pmr.query_graph[q.id], typed = pmr.answers[q.id], t = truthFor(q)
   const same = a.error ? 'error' : q.kind === 'path' ? (a.path_hops === typed.path_hops && a.path_valid === typed.path_valid ? 'yes' : `no (${typed.path_hops} hops)`)
     : (() => { const extra = [...a.answer].filter((x) => !typed.answer.has(x)).length, missing = [...typed.answer].filter((x) => !a.answer.has(x)).length; return extra || missing ? `no (+${extra} −${missing})` : 'yes' })()
-  const cellOf = () => a.error ? `error: ${short(a.error)}` : q.kind === 'path' ? `${a.path_valid ? 'valid' : 'invalid'} ${a.path_hops ?? '-'} hops (shortest ${t.shortest})` : `${rp(score(t.items, a.answer))}${a.cut ? ' (cut)' : ''}`
-  return { id: q.id, kind: q.kind, query: a.query, cell: cellOf(), same, ms: a.ms, all_ms: a.all_ms, bytes: a.bytes, ...(a.answer ? score(t.items, a.answer) : {}) }
+  const cellOf = () => a.error ? `error: ${short(a.error)}` : q.kind === 'path' ? `${a.path_valid ? 'valid' : 'invalid'} ${a.path_hops ?? '-'} hops (shortest ${t.shortest})` : `${rp(scoreAnswer(t, a.answer))}${a.cut ? ' (cut)' : ''}`
+  return { id: q.id, kind: q.kind, query: a.query, cell: cellOf(), same, ms: a.ms, all_ms: a.all_ms, bytes: a.bytes, ...(a.answer ? scoreAnswer(t, a.answer) : {}) }
 })
 const allMs = qg.filter((r) => Number(r.id.slice(1)) <= 12).flatMap((r) => r.all_ms ?? []).sort((a, b) => a - b)
 const p95 = allMs.length ? allMs[Math.ceil(allMs.length * 0.95) - 1] : null
@@ -457,6 +457,9 @@ const md = [
   '## Quality: recall / precision (%)',
   '',
   head, sep, ...quality,
+  ...scored.flatMap(row => TOOLS.flatMap(({ id, label }) => row[id].out_of_scope?.length
+    ? [`- ${row.id}: ${label} returned ${row[id].out_of_scope.length} files outside the compiler program (paths in results.json).`] : [])),
+  ...scored.flatMap(row => row.proofmesh.limitation ? [`- ${row.id}: ${row.proofmesh.limitation}`] : []),
   '',
   '(derived): computed by the harness from an index that has no query for it. (data): computed from stored data; no tool answers it. aider is scored as context: the share of the truth\'s files its map names, inbound and outbound, at 1k and 4k tokens.',
   '',

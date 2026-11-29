@@ -9,7 +9,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { McpClient } from './mcp-client.mjs'
 import { measureSymbolAt } from './symbol-at-latency.mjs'
-import { makeTruth, score, graphifyAdapter, proofmeshAdapter } from './lib.mjs'
+import { makeTruth, score, scoreAnswer, graphifyAdapter, proofmeshAdapter } from './lib.mjs'
 
 const HERE = path.dirname(new URL(import.meta.url).pathname)
 const argv = process.argv.slice(2)
@@ -47,7 +47,7 @@ for (const q of Q) {
   for (const [name, a] of [['graphify', g], ['proofmesh', p]]) {
     const r = { ms: Math.round(a.ms ?? 0), bytes: a.bytes ?? 0, calls: a.calls ?? (a.cmd ? 1 : 0), cites_file_line: !!a.cites, note: a.note ?? null, graph_level: !!a.graph_level, error: a.error ?? null, cmd: a.cmd, ...(a.lookup ? { lookup: { ...a.lookup, ms: Math.round(a.lookup.ms) } } : {}), ...(a.rows !== undefined ? { rows: a.rows } : {}) }
     if (q.kind === 'path') Object.assign(r, { shortest_truth: truth.shortest, path_hops: a.path_hops ?? null, path_valid: !!a.path_valid, path_text: a.path_text })
-    else Object.assign(r, score(truth.items, a.answer))
+    else Object.assign(r, scoreAnswer(truth, a.answer))
     // Bytes of the answering call(s) per correct row, the lookup apart (#41). A row is correct when what it states is true: for a caller
     // question a true caller at a site where it makes the call (each tool lists a caller once per site it reports), otherwise the item it names.
     if (a.facts) {
@@ -88,6 +88,12 @@ for (const r of results) {
   lines.push(`| ${r.id} | ${r.kind} | ${r.truth_n ?? '-'} | ${rp(g)} | ${rp(p)} | ${g.ms} / ${g.bytes} | ${p.ms} / ${p.bytes} / ${p.calls} | ${p.lookup ? `${p.lookup.bytes} / ${p.lookup.calls}` : '-'} | ${g.correct_rows ?? '-'} / ${p.correct_rows ?? '-'} | ${g.bytes_per_correct_row ?? '-'} / ${p.bytes_per_correct_row ?? '-'} | ${bound(r)} | ${g.cites_file_line ? 'y' : 'n'} / ${fl(p)} |`)
 }
 const extra = results.filter((r) => r.graphify.sites).map((r) => `- ${r.id} call sites (file:line): Graphify R ${pct(r.graphify.sites.recall)} P ${pct(r.graphify.sites.precision)}; ProofMesh R ${pct(r.proofmesh.sites?.recall)} P ${pct(r.proofmesh.sites?.precision)}. Caller files: Graphify R ${pct(r.graphify.files?.recall)} P ${pct(r.graphify.files?.precision)}; ProofMesh R ${pct(r.proofmesh.files?.recall)} P ${pct(r.proofmesh.files?.precision)}`)
+for (const r of results) {
+  if (r.proofmesh.limitation) extra.push(`- ${r.id}: ${r.proofmesh.limitation}`)
+  for (const name of ['graphify', 'proofmesh']) if (r[name].out_of_scope?.length) {
+    extra.push(`- ${r.id} ${name} returned ${r[name].out_of_scope.length} files outside the compiler program. See out_of_scope in results.json for the paths.`)
+  }
+}
 extra.push('- ProofMesh answers are its default MCP envelope, lean; bytes are the answering call(s) only, and the symbol lookup (find_symbols) is the lookup column; Q5 and Q6 name their file by path and look nothing up.')
 extra.push('- A correct row states a true fact: for callers, a true caller at a site where it makes the call (ProofMesh lists each call site, Graphify one site per caller); otherwise a true caller, implementer, file or dependent. Per correct item instead: ' + results.filter((r) => r.proofmesh.bytes_per_correct_item).map((r) => `${r.id} G ${r.graphify.bytes_per_correct_item ?? '-'} / P ${r.proofmesh.bytes_per_correct_item}`).join('; ') + '.')
 extra.push(`- get_symbols_at (FR122), warm, MCP stdio: p95 ${symbol_at_latency.single_p95_ms} ms over ${symbol_at_latency.single_calls} single-location calls (budget ${symbol_at_latency.budget.single_p95_ms} ms), p95 ${symbol_at_latency.batch_p95_ms} ms over ${symbol_at_latency.batch_calls} calls of 100 locations (budget ${symbol_at_latency.budget.batch_p95_ms} ms): ${symbol_at_latency.within_budget ? 'within' : 'OVER'} budget.`)
