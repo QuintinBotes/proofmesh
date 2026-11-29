@@ -87,7 +87,10 @@ function createServer(dataDir: string, version: string, profiles: string[], sess
       }
       const name = req.params.name as ToolName, profile = Object.hasOwn(PROFILE, name) ? PROFILE[name] : undefined
       // A tool of a profile not loaded is refused by name, never answered as if it did not exist (FR423).
-      if (profile && !loaded(name)) throw new ProofmeshError('INVALID_ARGUMENT', `${name} is in the ${profile} tool profile, which this server was not started with; start proofmesh mcp with --tools core,${profile} or --tools all`, { detail: 'tool_not_loaded', profile })
+      if (profile && !loaded(name)) {
+        const suggested = [...new Set([...profiles, profile])].join(',')
+        throw new ProofmeshError('INVALID_ARGUMENT', `${name} requires the ${profile} tool profile. Start proofmesh mcp with --tools ${suggested} or --tools all`, { detail: 'tool_not_loaded', profile })
+      }
       if (restricted(name) && args.freshness === 'strict') throw new ProofmeshError('INVALID_ARGUMENT', 'the evidence profile reads published snapshots; strict freshness can start indexing')
       // The query tools answer lean unless a client names compact or full; a lean answer is its text alone (FR099).
       const view = editor?.route(name, args)
