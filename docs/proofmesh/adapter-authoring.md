@@ -20,7 +20,7 @@ The adapter reads files from the workspace directory, which holds exactly the ca
 
 ## Versions (A22)
 
-The core speaks protocol 1.3 and accepts any adapter that answers `1.x`. Protocol 1.1 added the optional `roles` of a symbol (see Test roles below), 1.2 its optional `detail` (see Symbol detail below), and 1.3 the optional `sites` of a relationship (see Further sites below); an adapter that never sends them is as valid as before. A minor version only adds optional fields, and each side ignores the fields it does not know. The core sends fields your adapter has never seen; accept them. An adapter that answers another major version is refused with both versions named. A breaking change to the protocol needs 2.0.
+The core sends protocol 1.4 and accepts any adapter that answers `1.x`. Each minor version has added optional facts. Version 1.1 added symbol `roles`, 1.2 added symbol `detail`, 1.3 added further relationship `sites`, and 1.4 added file-level `local_bindings`. Adapters can omit any of these fields. Accept unfamiliar fields from the core. If an adapter answers with a different major version, the core reports both versions and refuses the connection. A breaking change requires protocol 2.0.
 
 ## Test roles (protocol 1.1)
 
@@ -33,6 +33,29 @@ A symbol may carry `detail`, an object of facts kept beside its name. Its one fi
 ## Further sites (protocol 1.3)
 
 A relationship may carry `sites`, further ranges in the same file as its `site` that are evidence of the same relationship: every later use of a type that one function names on several lines, say. The core writes each as one more evidence row of the one assertion, which `site` still names and orders, so `get_relationships` answers one row with every site among its evidence and `plan_rename` can list every line. Send it where your adapter folds several uses into one relationship; otherwise leave it out.
+
+## Local bindings (protocol 1.4)
+
+To support go-to-definition for local names, include `local_bindings` on the file result that contains the declaration and its uses. Supply one binding per declaration and at least one use per binding. Its `kind` is `parameter`, `variable`, or `type_parameter`. Give each declaration a stable `key` that distinguishes names shadowed in different scopes.
+
+For a file `identity.ts` containing `function id(x: number) { return x }`, the parameter and its use occupy the half-open UTF-8 byte ranges `[12, 13)` and `[32, 33)`. Lines start at 1. The file result can include the following facts.
+
+```json
+{
+  "path": "identity.ts",
+  "status": "ok",
+  "capabilities": { "references": "partial" },
+  "local_bindings": [{
+    "name": "x",
+    "kind": "parameter",
+    "key": "identity.ts#id#parameter#x",
+    "declaration": { "start_byte": 12, "end_byte": 13, "start_line": 1, "end_line": 1 },
+    "sites": [{ "start_byte": 32, "end_byte": 33, "start_line": 1, "end_line": 1 }]
+  }]
+}
+```
+
+At `identity.ts:1:33`, `get_definitions_at` returns the parameter at line 1, column 13. Its target ID identifies the declaration evidence, and the site's evidence ID identifies the use. Pass either ID to `read_evidence` to inspect the original text. These facts live alongside the graph and are optional for adapters that provide only symbols and relationships.
 
 ## Facts
 
