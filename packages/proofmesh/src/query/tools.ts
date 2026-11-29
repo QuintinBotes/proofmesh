@@ -1,7 +1,7 @@
 import { readNotebook, type NotebookCell } from '../../../../adapters/syntax/src/notebook.js'
 import type Database from 'better-sqlite3'
 import { ProofmeshError } from '../core/errors.js'
-import { queryId } from '../core/hash.js'
+import { queryId, sha256 } from '../core/hash.js'
 import { applyLimits, type AppliedLimits } from '../core/limits.js'
 import { BUNDLE_FORMAT_VERSION, check, ENVELOPE_VERSION, SNAPSHOT_EXPORT_VERSION } from '../core/schemas.js'
 import type { Envelope, Limits, ListQueriesData } from '../core/generated.js'
@@ -41,6 +41,7 @@ import { addKeys } from './keys.js'
 import { leanName, leanRow, leanText, quote } from './lean.js'
 import { leanQueryRows, parseGraphQuery, runGraphQuery, type Param, type QueryRow } from './graph-query.js'
 import { generatedLeftOut, generatedPaths, markGenerated, withGeneratedPaths } from './generated-policy.js'
+import { Definitions } from './definition-at.js'
 import { innermost } from './symbol-at.js'
 import { findingDetails, attachFindings, findingCounts } from './findings.js'
 import { DEFAULT_THRESHOLDS, historyHeader, historyNotes, leanPartner, partners, type Partner, type Thresholds } from './cochanges.js'
@@ -62,10 +63,10 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
-export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters'] as const
+export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_definitions_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters'] as const
 export type ToolName = (typeof TOOLS)[number]
 /** The query tools whose results are code locations: they answer in the lean envelope on request, and by default over MCP (FR099). */
-export const LEAN = new Set<string>(['find_symbols', 'search_concepts', 'get_symbol', 'get_symbols_at', 'get_relationships', 'trace_paths', 'analyze_impact', 'find_tests', 'get_session_trail', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'search_structure', 'query_graph', 'get_cochanges', 'find_duplicates', 'find_clusters'])
+export const LEAN = new Set<string>(['find_symbols', 'search_concepts', 'get_symbol', 'get_symbols_at', 'get_definitions_at', 'get_relationships', 'trace_paths', 'analyze_impact', 'find_tests', 'get_session_trail', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'search_structure', 'query_graph', 'get_cochanges', 'find_duplicates', 'find_clusters'])
 /** A lean answer is its text; the envelope beside it is what the text was rendered from, for in-process callers. */
 export type Answer = Envelope & { text?: string }
 
@@ -79,7 +80,7 @@ export const CAPABILITY: Record<ToolName, ListQueriesData['tools'][number]['capa
   read_evidence: 'read', get_overview: 'read', analyze_impact: 'read', find_tests: 'read', search_sources: 'read', get_memory: 'read',
   verify_claim: 'read', request_index: 'management', get_job: 'read', get_claims: 'read', save_memory: 'management', get_table_reach: 'read',
   get_property_reads: 'read', get_external_usage: 'read', find_query_source: 'read', compare_snapshots: 'read', list_queries: 'read',
-  get_ecosystem: 'read', prepare_verification: 'management', get_verification: 'read', impact_completeness: 'management', get_symbols_at: 'read', get_session_trail: 'read', find_stale_mentions: 'read',
+  get_ecosystem: 'read', prepare_verification: 'management', get_verification: 'read', impact_completeness: 'management', get_symbols_at: 'read', get_definitions_at: 'read', get_session_trail: 'read', find_stale_mentions: 'read',
   find_unused: 'read', find_cycles: 'read', find_entry_points: 'read', find_hubs: 'read', get_context_map: 'read', plan_rename: 'read', plan_move: 'read', search_structure: 'read', search_concepts: 'read', get_symbol_card: 'read', query_graph: 'read', get_findings: 'read', get_cochanges: 'read', find_duplicates: 'read', find_clusters: 'read',
 }
 
@@ -92,7 +93,7 @@ export const PROFILE: Record<ToolName, ListQueriesData['tools'][number]['profile
   read_evidence: 'core', get_overview: 'core', analyze_impact: 'core', find_tests: 'core', search_sources: 'core', search_concepts: 'core', list_queries: 'core',
   get_table_reach: 'data', get_property_reads: 'data', get_external_usage: 'data', find_query_source: 'data', get_session_trail: 'data', get_context_map: 'data',
   verify_claim: 'claims', get_claims: 'claims', prepare_verification: 'claims', get_verification: 'claims',
-  list_snapshots: 'extra', list_workspaces: 'extra', get_ecosystem: 'extra', compare_snapshots: 'extra', impact_completeness: 'extra', request_index: 'extra',
+  get_definitions_at: 'extra', list_snapshots: 'extra', list_workspaces: 'extra', get_ecosystem: 'extra', compare_snapshots: 'extra', impact_completeness: 'extra', request_index: 'extra',
   // A maintainer's question after a refactor, like compare_snapshots; workspace_status (core) counts the stale mentions and says how to list them.
   get_job: 'extra', get_memory: 'extra', save_memory: 'extra', find_stale_mentions: 'extra',
   find_unused: 'extra', find_cycles: 'extra', find_entry_points: 'extra', find_hubs: 'extra',
@@ -160,7 +161,7 @@ type Partial = {
 }
 
 /** Tools whose shrink list has a total order and honours ctx.page.offset, so a cursor continues it with no omission or duplicate. */
-const PAGED = new Set<ToolName>(['get_symbols_at', 'find_symbols', 'get_relationships', 'search_sources', 'workspace_status', 'find_tests', 'impact_completeness', 'find_unused', 'find_cycles', 'find_entry_points', 'get_context_map', 'search_structure', 'find_duplicates', 'find_clusters'])
+const PAGED = new Set<ToolName>(['get_symbols_at', 'get_definitions_at', 'find_symbols', 'get_relationships', 'search_sources', 'workspace_status', 'find_tests', 'impact_completeness', 'find_unused', 'find_cycles', 'find_entry_points', 'get_context_map', 'search_structure', 'find_duplicates', 'find_clusters'])
 /** Tools that answer over a workspace's link file rather than one repository snapshot (A28). None yet in this file; get_ecosystem joins at integration. */
 const WORKSPACE_SCOPED = new Set<ToolName>([])
 
@@ -745,6 +746,42 @@ const snapshotCommit = (db: Database.Database) => (JSON.parse((db.prepare("selec
 /** Whether a file of the snapshot is test code, by its path and project naming. */
 const isTestFile = (db: Database.Database, p: string) => { const f = db.prepare('select id from file where path = ?').get(p) as { id: string } | undefined; return f ? inTestCode(db, { path: p, file_id: f.id }, isTestCode) : isTestPath(p) }
 
+/** Compare only regular working files, bounded by the captured size, without following symlinks. */
+function matchesSnapshot(live: string, file: { hash: string; size: number }): boolean {
+  try {
+    if (fs.realpathSync(live) !== live) return false
+    const fd = fs.openSync(live, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
+    try {
+      const stat = fs.fstatSync(fd)
+      if (!stat.isFile() || stat.size !== file.size) return false
+      const content = Buffer.alloc(file.size)
+      let read = 0
+      while (read < content.length) {
+        const n = fs.readSync(fd, content, read, content.length - read, null)
+        if (!n) return false
+        read += n
+      }
+      return sha256(content) === file.hash
+    } finally { fs.closeSync(fd) }
+  } catch { return false }
+}
+
+/** A location `path:line[:column]` as its indexed file, or the error or reason that answers it alone (FR119, FR2360). */
+function locate(ctx: Ctx, location: string): { file: { id: string; path: string }; line: number; column?: number } | { failed: { error: { code: string; message: string } } | { disposition: string; reason: 'not_indexed' } } {
+  // The input schema holds every location to path:line, so the pattern matches.
+  const m = /^(.+?):(\d+)(?::(\d+))?$/.exec(location)!
+  try {
+    const file = fileAt(ctx, m[1]!)
+    return { file, line: Number(m[2]), ...(m[3] !== undefined ? { column: Number(m[3]) } : {}) }
+  } catch (e) {
+    if (!(e instanceof ProofmeshError) || e.code !== 'INVALID_ARGUMENT') throw e
+    const disposition = e.details.disposition as string | undefined
+    if (e.details.detail === 'path_outside_repository') return { failed: { error: { code: 'path_outside_repository', message: e.message } } }
+    if (disposition === 'not found') return { failed: { error: { code: 'not_found', message: `${m[1]} is not a file of snapshot ${ctx.snapshot.id}` } } }
+    return { failed: { disposition: disposition!, reason: 'not_indexed' } }
+  }
+}
+
 /**
  * A file named by its repository-relative path (FR089, FR094). `..`, an absolute path inside the repository and backslashes are
  * normalised; a path outside the repository, or one the snapshot does not index, is refused naming its disposition, never answered empty.
@@ -1238,22 +1275,11 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const end = ctx.page.offset + ctx.limits.max_rows, asked = all.slice(ctx.page.offset, end)
     type At = { id: string; kind: string; name: string; qualified_name: string; stable_key: string; path: string; start_line: number; end_line: number; extractor: string }
     const files = new Map<string, At[]>()
-    let column = false
+    const column = asked.some(location => /:\d+:\d+$/.test(location))
     const results = asked.map((location) => {
-      const m = /^(.+?):(\d+)(?::(\d+))?$/.exec(location)
-      // The input schema holds every location to path:line, so the pattern matches.
-      column ||= m![3] !== undefined
-      const line = Number(m![2])
-      let file: { id: string; path: string }
-      try {
-        file = fileAt(ctx, m![1]!)
-      } catch (e) {
-        if (!(e instanceof ProofmeshError) || e.code !== 'INVALID_ARGUMENT') throw e
-        const disposition = e.details.disposition as string | undefined
-        if (e.details.detail === 'path_outside_repository') return { location, symbol: null, error: { code: 'path_outside_repository', message: e.message } }
-        if (disposition === 'not found') return { location, symbol: null, error: { code: 'not_found', message: `${m![1]} is not a file of snapshot ${ctx.snapshot.id}` } }
-        return { location, symbol: null, disposition: disposition!, reason: 'not_indexed' }
-      }
+      const at = locate(ctx, location)
+      if ('failed' in at) return { location, symbol: null, ...at.failed }
+      const { file, line } = at
       let syms = files.get(file.id)
       if (!syms) files.set(file.id, syms = ctx.db.prepare('select s.id, s.kind, s.name, s.qualified_name, s.stable_key, f.path, s.start_line, s.end_line, ev.extractor from symbol s join file f on f.id = s.file_id join evidence ev on ev.id = s.evidence_id where s.file_id = ?').all(file.id) as At[])
       if (!syms.length) return { location, symbol: null, reason: 'no_symbol' }
@@ -1270,6 +1296,57 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         const s = r.symbol as { kind: string; name: string; qualified_name: string; path: string; start_line: number } | null
         const reason = 'error' in r ? r.error!.code : 'reason' in r ? r.reason : undefined
         return `${quote(r.location)} ${s ? symbolRow(s as never) : `- ${reason}`}`
+      }),
+    }
+  },
+
+  get_definitions_at(ctx, input) {
+    const all = input.locations as string[], name = input.name as string | undefined
+    if (all.length > MAX_LOCATIONS) throw new ProofmeshError('INVALID_ARGUMENT', `get_definitions_at takes at most ${MAX_LOCATIONS} locations per call; ${all.length} were given`, { detail: 'too_many_locations', limit: MAX_LOCATIONS })
+    const end = ctx.page.offset + ctx.limits.max_rows, asked = all.slice(ctx.page.offset, end)
+    const defs = new Definitions(ctx.db, ctx.store), changed = new Map<string, boolean>()
+    const adapters = JSON.parse(ctx.db.prepare("select value from meta where key = 'adapters'").pluck().get() as string ?? '[]') as Array<{ id: string; protocol_version: string }>
+    const firstSiteOnly = adapters.filter(a => ['typescript', 'python', 'csharp'].includes(a.id) && /^1\.[012]$/.test(a.protocol_version))
+    const lookup = (location: string) => {
+      const at = locate(ctx, location)
+      if ('failed' in at) return { location, sites: [], ...at.failed }
+      const { line } = at
+      const stored = ctx.db.prepare('select content_hash as hash, size from file where id = ?').get(at.file.id) as { hash: string; size: number }
+      const file = { ...at.file, ...stored }
+      const lines = defs.lines(file.hash)
+      if (lines === undefined) return { location, sites: [], reason: 'source_unavailable' as const }
+      if (line < 1 || line > lines) return { location, sites: [], error: { code: 'line_out_of_range', message: `${file.path} has no line ${line}` } }
+      if (!changed.has(file.path)) {
+        changed.set(file.path, !matchesSnapshot(path.join(ctx.repo.root, file.path), file))
+      }
+      const sites = defs.at(file, line, at.column, name)
+      return sites.length ? { location, sites } : { location, sites, reason: 'no_name_at_position' as const }
+    }
+    const results: ReturnType<typeof lookup>[] = []
+    for (const location of asked) {
+      if (results.length && Date.now() - ctx.started >= ctx.limits.timeout_ms) break
+      results.push(lookup(location))
+    }
+    const more = ctx.page.offset + results.length < all.length
+    const stale = [...changed].filter(([, c]) => c).map(([p]) => p)
+    return {
+      data: { results }, evidence_ids: [...new Set(results.flatMap(r => r.sites.flatMap(site => site.evidence_ids)))],
+      stop_reasons: results.length < asked.length ? ['timeout'] : more ? ['max_rows'] : [], more, shrink: 'results',
+      limitations: [
+        ...stale.map((p) => `${p} changed since snapshot ${ctx.snapshot.id}, so its lines and columns are the snapshot's; index again to answer the working tree.`),
+        ...firstSiteOnly.map(a => `The ${a.id} adapter in this snapshot retained only the first evidence site of folded references. A later use queried at a location with no navigation site requires reindexing.`),
+        'Definitions cover the relationships and identifier spans captured in this snapshot. A local variable without a symbol or a use without evidence has no navigation site.',
+      ],
+      lean: (data) => (data.results as typeof results).flatMap((r) => {
+        if (!r.sites.length) return [`${quote(r.location)} - ${'error' in r ? r.error.code : r.reason}`]
+        const [p] = r.location.split(/:(?=\d+(?::\d+)?$)/)
+        return r.sites.flatMap((s) => {
+          const head = `${quote(`${p}:${s.line}:${s.column}`)} ${quote(s.name)}`, tags = [...s.relationships, ...(s.basis === 'inferred' ? ['inferred'] : [])]
+          if (s.target) return [`${head} ${leanRow(leanName(s.target), s.target.path, s.target.line, [s.target.kind, ...tags])}`]
+          if (s.external) return [`${head} ${leanRow(`${s.external.module}:${s.external.name}`, null, null, ['external', ...tags])}`]
+          if (s.candidates?.length) return s.candidates.map((c) => `${head} ${leanRow(leanName(c), c.path, c.line, [c.kind, s.resolution, ...tags])}`)
+          return [`${head} - ${s.resolution}:${s.reason}`]
+        })
       }),
     }
   },

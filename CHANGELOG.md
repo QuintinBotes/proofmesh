@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+The extra MCP profile includes `get_definitions_at` for looking up a declaration from its usage position. Reindex to capture exact TypeScript call and import alias positions.
+
 Go syntax indexing now finds calls on a method’s own named receiver and on local and package variables initialized with named composite literals. Package-variable calls can occur before the declaration or in another file. Calls on explicitly typed parameters, including callback parameters, and on the single concrete result of a method also resolve. Pointer and generic receivers carry their original call sites as inferred candidates.
 
 The experimental Zig syntax tier indexes declarations, native tests, and literal `@import` sites, with inferred calls to visible functions. Reindex to include Zig files.

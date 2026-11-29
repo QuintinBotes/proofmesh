@@ -9,7 +9,7 @@ import { graphqlDocument } from '../../syntax/src/contracts.js'
 import { readSfc, templateUses, virtualText, type Framework, type Sfc } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.12'
+const VERSION = '0.2.13'
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 
@@ -28,6 +28,8 @@ let checker: TS.TypeChecker
 const use = (p: Project) => { program = p.program; checker = p.checker }
 /** Declarations by file and position, not node identity, so a call from one project finds a declaration another project read. */
 const declLocal = new Map<string, string>()
+// Import bindings use declaration identities so edits in another file can move their targets.
+const declarationKeys = new Map<string, string>()
 const constructorOf = new Map<string, string>()
 /** Pulumi resources by the `new` expression that constructs each (A8, A25). */
 const resourceLocal = new Map<string, string>()
@@ -340,6 +342,7 @@ function indexDeclarations(sf: TS.SourceFile): void {
     const r = range(sf, start, end)
     const local = unique(`${p}#${kind}#${qualified}`)
     declLocal.set(keyOf(node), local)
+    declarationKeys.set(local, `${p}#${qualified}#${kind}`)
     if (kind === 'function' || kind === 'constructor' || kind === 'method') callableNames.set(node, qualified)
     out.push({ local_id: local, path: p, kind, name, qualified_name: qualified, range: r, signature })
     if (REFERABLE.test(kind)) refNames.add(name)
@@ -381,6 +384,7 @@ function indexDeclarations(sf: TS.SourceFile): void {
     const endLine = own.endsWith('\n') ? r.end_line - 1 : r.end_line
     const local = `${p}#module#${base}#0`
     declLocal.set(keyOf(sf), local)
+    declarationKeys.set(local, `${p}#${base}#module`)
     // The module is the whole file, its byte order mark included.
     out.push({ local_id: local, path: p, kind: 'module', name: path.posix.basename(p), qualified_name: base, range: { ...r, start_byte: 0, end_line: Math.max(1, endLine) }, signature: null })
     if (sfc) {
@@ -1307,6 +1311,30 @@ const mapsName = (paths: TS.MapLike<string[]> | undefined, spec: string) => Obje
   return star < 0 ? k === spec : spec.length >= k.length - 1 && spec.startsWith(k.slice(0, star)) && spec.endsWith(k.slice(star + 1))
 })
 
+/** Exact identifier anchors for imports and re-exports, including their local aliases. */
+function importBindings(node: TS.Node, specifier: TS.Node, sf: TS.SourceFile): string | undefined {
+  // A pair without a declaration key names the module that this import assertion targets.
+  const anchors: Array<[number, number, string?]> = ts.isStringLiteralLike(specifier)
+    ? [[bytesAt(sf, specifier.getStart(sf)), bytesAt(sf, specifier.end)]] : []
+  function bind(name: TS.Node, symbolAt: TS.Node = name) {
+    const sym = aliased(checker.getSymbolAtLocation(symbolAt))
+    const keys = new Set(sym?.declarations?.map(d => declarationKeys.get(declLocal.get(keyOf(d)) ?? '')).filter(Boolean))
+    if (keys.size !== 1) return
+    const key = [...keys][0]!
+    anchors.push([bytesAt(sf, name.getStart(sf)), bytesAt(sf, name.end), key])
+  }
+  const clause = ts.isImportDeclaration(node) ? node.importClause : undefined
+  if (clause?.name) bind(clause.name)
+  const bindings = clause?.namedBindings ?? (ts.isExportDeclaration(node) ? node.exportClause : undefined)
+  if (bindings && (ts.isNamedImports(bindings) || ts.isNamedExports(bindings))) {
+    for (const e of bindings.elements) {
+      if (e.propertyName) bind(e.propertyName, e.name)
+      bind(e.name)
+    }
+  } else if (bindings) bind(bindings.name)
+  return anchors.length ? JSON.stringify(anchors) : undefined
+}
+
 /** What an import specifier names: a Node.js built-in (FR093), a file this adapter indexes, a package, or why none of them. */
 function importTarget(spec: string, p: string, sf: TS.SourceFile, project: Project): Resolution {
   const resolve = () => resolveModule(spec, sf.fileName, program!.getCompilerOptions(), project.host)
@@ -1372,7 +1400,8 @@ function analyze(paths: string[]) {
       if (kind && spec) {
         const r = ts.isStringLiteralLike(spec) ? importTarget(spec.text, p, sf, project) : { resolution: 'unresolved', reason: 'dynamic_specifier' }
         if (r.resolution === 'unresolved') unresolvedImports++
-        relationships.push({ type: 'imports', origin: 'semantic_resolver', source: { file: p }, site: { path: p, range: range(sf, node.getStart(sf), node.getEnd()) }, ...r, detail: { kind } })
+        const bindings = importBindings(node, spec, sf)
+        relationships.push({ type: 'imports', origin: 'semantic_resolver', source: { file: p }, site: { path: p, range: range(sf, node.getStart(sf), node.getEnd()) }, ...r, detail: { kind, ...(bindings ? { definition_bindings: bindings } : {}) } })
       }
       if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
         const from = owner(node) ?? declLocal.get(keyOf(sf))
@@ -1393,7 +1422,12 @@ function analyze(paths: string[]) {
             // A call that does not resolve keeps the name it calls and its argument count, which find its likely targets by name.
             const callee = ts.isPropertyAccessExpression(node.expression) ? node.expression.name.text : ts.isIdentifier(node.expression) ? node.expression.text : undefined
             const unbound = r.resolution === 'resolved' || r.resolution === 'resolved_external' ? {} : { detail: { ...('detail' in r ? (r.detail as Record<string, string>) : {}), ...(callee ? { callee } : {}), arity: String(node.arguments?.length ?? 0) } }
-            relationships.push({ type: 'calls', origin: 'semantic_resolver', source: { symbol: from }, site: { path: p, range: range(sf, node.getStart(sf), node.getEnd()) }, ...r, ...unbound })
+            let expr: TS.Expression = node.expression
+            while (ts.isParenthesizedExpression(expr) || ts.isNonNullExpression(expr)) expr = expr.expression
+            const token = ts.isPropertyAccessExpression(expr) ? expr.name : ts.isIdentifier(expr) || expr.kind === ts.SyntaxKind.SuperKeyword ? expr : undefined
+            const callDetail = { ...('detail' in r ? r.detail as Record<string, string> : {}), ...unbound.detail,
+              ...(token ? { callee_start: String(bytesAt(sf, token.getStart(sf))), callee_end: String(bytesAt(sf, token.end)) } : {}) }
+            relationships.push({ type: 'calls', origin: 'semantic_resolver', source: { symbol: from }, site: { path: p, range: range(sf, node.getStart(sf), node.getEnd()) }, ...r, ...(Object.keys(callDetail).length ? { detail: callDetail } : {}) })
           }
           const client = ts.isCallExpression(node) ? httpClient(node) : undefined
           if (client) {

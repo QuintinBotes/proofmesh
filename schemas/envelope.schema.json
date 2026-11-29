@@ -58,6 +58,7 @@
         "get_verification",
         "impact_completeness",
         "get_symbols_at",
+        "get_definitions_at",
         "get_session_trail",
         "find_stale_mentions",
         "find_unused",

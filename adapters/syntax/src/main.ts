@@ -18,7 +18,7 @@ import { luaBindings } from './lua.js'
 import { goLiteralInitializer, goMethodResult } from './go-scope.js'
 import { zigCalls } from './zig.js'
 
-const VERSION = '0.4.6'
+const VERSION = '0.4.7'
 const SYNTAX_LANGUAGES = Object.keys(manifest).filter((l) => l !== 'hcl')
 // Tags kinds this tier keeps; variables, fields and properties are mostly locals and parameters, so they are left out. Proofmesh's
 // own queries name a property declared in a type's body `member`, and a database table or view `table`.
@@ -306,7 +306,7 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
   // A C or C++ definition is tagged at its declarator, and the body it holds hangs from the function_definition above.
   const extent = (d: (typeof defs)[number]) => { let p = d.node.parent; while (p && /^(pointer|reference|parenthesized)_declarator$/.test(p.type)) p = p.parent; return (lang === 'c' || lang === 'cpp') && d.node.type === 'function_declarator' && p?.type === 'function_definition' ? p : d.node }
   const enclosing = (n: Node) => defs.filter((d) => within(n, extent(d)) || d.node === n).sort((a, b) => b.node.startIndex - a.node.startIndex)[0]?.id ?? moduleId
-  const relationships: Array<Record<string, unknown>> = calls.map((c) => ({ type: 'calls', origin: 'syntax', source: { symbol: enclosing(c.node) }, site: { path: file, range: c.site }, resolution: 'unresolved', reason: 'outside_capability', detail: { callee: c.name, ...c.facts, ...(callees ? { callee_start: String(c.at.start_byte), callee_end: String(c.at.end_byte) } : {}) } }))
+  const relationships: Array<Record<string, unknown>> = calls.map((c) => ({ type: 'calls', origin: 'syntax', source: { symbol: enclosing(c.node) }, site: { path: file, range: c.site }, resolution: 'unresolved', reason: 'outside_capability', detail: { callee: c.name, ...c.facts, callee_start: String(c.at.start_byte), callee_end: String(c.at.end_byte) } }))
   for (const v of goTypeReferences) relationships.push({
     type: 'references', origin: 'syntax', source: { symbol: v.id }, site: { path: file, range: range(v.node) },
     resolution: 'unresolved', reason: 'outside_capability', detail: v.detail,

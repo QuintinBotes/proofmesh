@@ -1,0 +1,250 @@
+// What the name at a position refers to (#264, FR2360 to FR2365): fixtures/definition-at, fixtures/seams-http, fixtures/syntax-tier and,
+// against the TypeScript language service, fixtures/rename-parity.
+import fs from 'node:fs'
+import path from 'node:path'
+import { createHash } from 'node:crypto'
+import { performance } from 'node:perf_hooks'
+import ts from 'typescript'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { ProofmeshError } from '../src/core/errors.js'
+import { CAPABILITY, PROFILE, runTool } from '../src/query/tools.js'
+import { fixtureRepo, indexedDataDir, tmpDir, tool } from './helpers.js'
+
+type Target = { id: string; key: string; name: string; qualified_name: string; kind: string; path: string; line: number }
+type Site = { line: number; column: number; name: string; relationships: string[]; evidence_ids: string[]; resolution: string; basis?: string; target?: Target; external?: { module: string; name: string }; candidates?: Target[]; reason?: string }
+type Result = { location: string; sites: Site[]; reason?: string; disposition?: string; error?: { code: string } }
+
+const copy = (name: string) => {
+  const dir = fs.realpathSync(tmpDir(`pm-${name}-`))
+  fs.cpSync(fixtureRepo(name), dir, { recursive: true })
+  return dir
+}
+const ask = (dataDir: string, locations: string[], extra: Record<string, unknown> = {}) => tool(dataDir, 'get_definitions_at', { locations, envelope: 'full', ...extra })
+const results = (dataDir: string, locations: string[], extra: Record<string, unknown> = {}) => (ask(dataDir, locations, extra).data as { results: Result[] }).results
+const at = (t?: Target) => (t ? `${t.path}:${t.line}` : null)
+/** The 1-based column of the n-th occurrence of a word on a line of a file. */
+const col = (repo: string, file: string, line: number, word: string, n = 1) => {
+  const text = fs.readFileSync(path.join(repo, file), 'utf8').split('\n')[line - 1]!
+  let i = -1
+  for (let k = 0; k < n; k++) i = text.indexOf(word, i + 1)
+  if (i < 0) throw new Error(`${word} is not on ${file}:${line}`)
+  return i + 1
+}
+
+describe('FR2360 to FR2363 get_definitions_at on fixtures/definition-at', () => {
+  let d = '', repo = ''
+  beforeAll(async () => {
+    repo = copy('definition-at')
+    d = (await indexedDataDir(repo)).dataDir
+  }, 180000)
+
+  it('FR2360 scenario 1: path:line with a name answers the declaration path:line, kind, key and basis of every site of that name', () => {
+    const [r] = results(d, ['src/pay.ts:5'], { name: 'consume' })
+    expect(r!.sites.map((s) => [s.name, s.column, at(s.target), s.target?.kind, s.basis, s.relationships])).toEqual([
+      ['consume', col(repo, 'src/pay.ts', 5, 'consume'), 'src/ledger.ts:7', 'method', 'observed', ['calls']],
+      ['consume', col(repo, 'src/pay.ts', 5, 'consume', 2), 'src/ledger.ts:7', 'method', 'observed', ['calls']],
+    ])
+    expect(r!.sites[0]!.target).toMatchObject({ name: 'consume', key: expect.any(String), id: expect.stringMatching(/^sym_/) })
+    const evidence = r!.sites.map(site => site.evidence_ids[0])
+    expect(new Set(evidence).size).toBe(2)
+    expect(evidence.every(id => typeof id === 'string')).toBe(true)
+    // With a column, only the name under it.
+    const [one] = results(d, [`src/pay.ts:5:${col(repo, 'src/pay.ts', 5, 'consume', 2) + 3}`])
+    expect(one!.sites.map((s) => [s.column, at(s.target)])).toEqual([[col(repo, 'src/pay.ts', 5, 'consume', 2), 'src/ledger.ts:7']])
+  })
+
+  it('FR2361 scenario 2: a line with several sites and no column or name answers every site on it, in column order', () => {
+    const [r] = results(d, ['src/pay.ts:5'])
+    expect(r!.sites.map((s) => [s.name, at(s.target)])).toEqual([['consume', 'src/ledger.ts:7'], ['consume', 'src/ledger.ts:7'], ['round', 'src/ledger.ts:16']])
+    expect(r!.sites.map((s) => s.column)).toEqual([...r!.sites.map((s) => s.column)].sort((a, b) => a - b))
+  })
+
+  it('distinguishes two identically named methods in a chain after a non-ASCII comment', () => {
+    const [r] = results(d, ['src/chain.ts:4'])
+    expect(r!.sites.filter(s => s.name === 'next').map(s => [s.column, s.target?.qualified_name])).toEqual([
+      [col(repo, 'src/chain.ts', 4, 'next'), 'src/chain:First.next'],
+      [col(repo, 'src/chain.ts', 4, 'next', 2), 'src/chain:Second.next'],
+    ])
+  })
+
+  it('FR2362 scenario 3: a reference, an import, an aliased import and a heritage clause each answer their target', () => {
+    const [ref, imp, alias, spec, ext, impl] = results(d, [
+      `src/pay.ts:4:${col(repo, 'src/pay.ts', 4, 'Ledger')}`, 'src/pay.ts:1', `src/pay.ts:2:${col(repo, 'src/pay.ts', 2, 'round ') + 1}`, `src/pay.ts:1:${col(repo, 'src/pay.ts', 1, '"./ledger"') + 2}`,
+      'src/ledger.ts:12', 'src/ledger.ts:12',
+    ])
+    expect(ref!.sites.map((s) => [s.name, at(s.target), s.relationships])).toEqual([['Ledger', 'src/ledger.ts:6', ['references']]])
+    expect(imp!.sites.map((s) => [s.name, at(s.target), s.relationships])).toEqual([['Ledger', 'src/ledger.ts:6', ['imports']], ['Account', 'src/ledger.ts:2', ['imports']], ['"./ledger"', 'src/ledger.ts:1', ['imports']]])
+    expect(alias!.sites.map((s) => [s.name, at(s.target)])).toEqual([['round', 'src/ledger.ts:16']])
+    expect(spec!.sites.map((s) => [at(s.target), s.target?.kind])).toEqual([['src/ledger.ts:1', 'module']])
+    // extends Ledger implements Account: one row per name, with both relationships the adapter recorded at it.
+    expect(ext!.sites.map((s) => [s.name, at(s.target), s.relationships, s.basis])).toEqual([['Ledger', 'src/ledger.ts:6', ['inherits', 'references'], 'observed'], ['Account', 'src/ledger.ts:2', ['implements', 'references'], 'observed']])
+    expect(impl).toEqual(ext)
+  })
+
+  it('FR2363 edge: a name used twice on one line, which the adapter keeps as one reference with a further site, answers at both sites', () => {
+    const [r] = results(d, ['src/pay.ts:4'], { name: 'Account' })
+    expect(r!.sites.map((s) => [s.column, at(s.target)])).toEqual([[col(repo, 'src/pay.ts', 4, 'Account'), 'src/ledger.ts:2'], [col(repo, 'src/pay.ts', 4, 'Account', 2), 'src/ledger.ts:2']])
+  })
+
+  it('FR2360 scenario 5: a site the index carries as unresolved answers the reason it carries', () => {
+    const [r] = results(d, ['src/pay.ts:6'], { name: 'settle' })
+    expect(r!.sites).toEqual([expect.objectContaining({ name: 'settle', resolution: 'unresolved', reason: 'untyped_receiver' })])
+    expect(r!.sites[0]!.target).toBeUndefined()
+  })
+
+  it('FR2360 edges: a position outside any name answers no_name_at_position; a member of a heritage declaration is not a use', () => {
+    const [outside, keyword, member] = results(d, [`src/pay.ts:4:${col(repo, 'src/pay.ts', 4, 'number')}`, 'src/pay.ts:7', 'src/ledger.ts:13'])
+    expect(outside).toMatchObject({ sites: [], reason: 'no_name_at_position' })
+    expect(keyword).toMatchObject({ sites: [], reason: 'no_name_at_position' })
+    // id = "audited" implements Account.id, but the name there is a declaration, not a use of Account.id.
+    expect(member).toMatchObject({ sites: [], reason: 'no_name_at_position' })
+    const [missing, far] = results(d, ['nope.ts:1', 'src/pay.ts:99'])
+    expect(missing).toMatchObject({ sites: [], error: { code: 'not_found' } })
+    expect(far).toMatchObject({ sites: [], error: { code: 'line_out_of_range' } })
+  })
+
+  it('FR2360 a name that is not at the line answers no_name_at_position, and the input takes 1 to 100 locations', () => {
+    expect(results(d, ['src/pay.ts:5'], { name: 'nothing' })[0]).toMatchObject({ sites: [], reason: 'no_name_at_position' })
+    for (const bad of [[], Array.from({ length: 101 }, () => 'src/pay.ts:5'), ['src/pay.ts']]) {
+      let err: unknown
+      try { ask(d, bad) } catch (e) { err = e }
+      expect((err as ProofmeshError | undefined)?.code).toBe('INVALID_ARGUMENT')
+    }
+  })
+
+  it('SC-003 the answer is byte-identical for the same snapshot and request; lean rows name the position, the name and its declaration', () => {
+    const once = runTool(d, 'get_definitions_at', { locations: ['src/pay.ts:5', 'src/ledger.ts:12'], envelope: 'lean' }).text
+    expect(runTool(d, 'get_definitions_at', { locations: ['src/pay.ts:5', 'src/ledger.ts:12'], envelope: 'lean' }).text).toBe(once)
+    expect(once).toContain(`src/pay.ts:5:${col(repo, 'src/pay.ts', 5, 'consume')} consume Ledger.consume src/ledger.ts:7 method calls`)
+    expect(once).toContain('src/ledger.ts:12:')
+  })
+
+  it('FR2360 edge: a file changed since the snapshot answers with the snapshot\'s lines and says so', () => {
+    fs.writeFileSync(path.join(repo, 'src/pay.ts'), `// moved\n${fs.readFileSync(path.join(repo, 'src/pay.ts'), 'utf8')}`)
+    const env = ask(d, ['src/pay.ts:5'], { name: 'consume' })
+    expect((env.data as { results: Result[] }).results[0]!.sites).toHaveLength(2)
+    expect(env.limitations.join('\n')).toMatch(/src\/pay\.ts changed since snapshot .*lines and columns are the snapshot's/)
+  })
+
+  it('reports unavailable captured source when the current file is still readable', async () => {
+    const repo = copy('definition-at')
+    const hash = createHash('sha256').update(fs.readFileSync(path.join(repo, 'src/pay.ts'))).digest('hex')
+    const { dataDir } = await indexedDataDir(repo)
+    fs.unlinkSync(path.join(dataDir, 'objects', 'sha256', hash.slice(0, 2), hash.slice(2, 4), hash))
+    expect(results(dataDir, ['src/pay.ts:5'])[0]).toMatchObject({ sites: [], reason: 'source_unavailable' })
+  }, 180000)
+
+  it('FR2360 the tool is a read tool of the extra profile', () => {
+    expect(CAPABILITY.get_definitions_at).toBe('read')
+    expect(PROFILE.get_definitions_at).toBe('extra')
+  })
+})
+
+describe('FR2362 FR2365 seams and the syntax tier', () => {
+  it('FR2362 scenario 3: a route string answers the handler it resolves to, as inferred', async () => {
+    const d = (await indexedDataDir(copy('seams-http'))).dataDir
+    const [r] = results(d, ['web/src/orders.ts:2'], { name: '/api/orders' })
+    const handler = r!.sites.find((s) => s.target?.name === 'list_orders')
+    const [punctuation] = results(d, ['web/src/orders.ts:2:40'])
+    expect(punctuation!.sites.some(s => s.target?.name === 'list_orders')).toBe(false)
+    expect(handler).toMatchObject({ basis: 'inferred', relationships: ['dispatches_to'], target: { path: 'api/main.py', line: 13 } })
+  }, 180000)
+
+  it('FR2363 preserves repeated C# and Python reference sites across lines', async () => {
+    const d = (await indexedDataDir(copy('rename-seams'))).dataDir
+    for (const [name, file, lines, declaration] of [
+      ['CustomerName', 'src/Wire/OrderDto.cs', [27, 28], 'src/Wire/OrderDto.cs'],
+      ['Totals', 'tools/report.py', [4, 5], 'tools/totals.py'],
+    ] as const) {
+      for (const row of results(d, lines.map(line => `${file}:${line}`), { name })) {
+        expect(row.sites).toContainEqual(expect.objectContaining({
+          name, basis: 'observed', target: expect.objectContaining({ name, path: declaration }),
+        }))
+      }
+    }
+  }, 180000)
+
+  it('FR2365 scenario 4: a name in a file the syntax tier analysed answers candidates labelled inferred, never one resolved target', async () => {
+    const d = (await indexedDataDir(copy('syntax-tier'))).dataDir
+    const [r] = results(d, ['go/main.go:3'], { name: 'helper' })
+    expect(r!.sites).toHaveLength(1)
+    expect(r!.sites[0]).toMatchObject({ basis: 'inferred', resolution: 'candidate' })
+    expect(r!.sites[0]!.target).toBeUndefined()
+    expect(r!.sites[0]!.candidates!.map(at)).toEqual(['go/main.go:5'])
+  }, 180000)
+})
+
+/** Every identifier of the fixture's source files, as `path:line:column` with its offset, in file and offset order. */
+function identifiers(repo: string, program: ts.Program): Array<{ file: string; pos: number; location: string }> {
+  const out: Array<{ file: string; pos: number; location: string }> = []
+  for (const sf of program.getSourceFiles().filter((f) => !f.isDeclarationFile && f.fileName.startsWith(repo)).sort((a, b) => (a.fileName < b.fileName ? -1 : 1))) {
+    const file = path.relative(repo, sf.fileName)
+    const visit = (n: ts.Node): void => {
+      if (ts.isIdentifier(n)) {
+        const p = n.getStart(sf), lc = sf.getLineAndCharacterOfPosition(p)
+        out.push({ file, pos: p, location: `${file}:${lc.line + 1}:${lc.character + 1}` })
+      }
+      ts.forEachChild(n, visit)
+    }
+    visit(sf)
+  }
+  return out
+}
+
+describe('FR2364 against the TypeScript language service on fixtures/rename-parity', () => {
+  it('FR2364 scenario 6: 200 sampled identifier positions answer the language service\'s definition with 100% precision, a stated recall and p95 under 50 ms', async () => {
+    const repo = copy('rename-parity')
+    const d = (await indexedDataDir(repo)).dataDir
+    const cfg = ts.getParsedCommandLineOfConfigFile(path.join(repo, 'tsconfig.json'), {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: (x) => { throw new Error(String(x.messageText)) } })!
+    const ls = ts.createLanguageService({
+      getScriptFileNames: () => cfg.fileNames, getScriptVersion: () => '1', getScriptSnapshot: (f) => (fs.existsSync(f) ? ts.ScriptSnapshot.fromString(fs.readFileSync(f, 'utf8')) : undefined),
+      getCurrentDirectory: () => repo, getCompilationSettings: () => cfg.options, getDefaultLibFileName: ts.getDefaultLibFilePath,
+      fileExists: ts.sys.fileExists, readFile: ts.sys.readFile, readDirectory: ts.sys.readDirectory, directoryExists: ts.sys.directoryExists, getDirectories: ts.sys.getDirectories,
+    })
+    const program = ls.getProgram()!
+    const all = identifiers(repo, program)
+    expect(all.length).toBeGreaterThanOrEqual(200)
+    // Evenly spaced over every identifier, so the sample is the same on every run.
+    const sample = Array.from({ length: 200 }, (_, i) => all[Math.floor((i * all.length) / 200)]!)
+    tool(d, 'get_definitions_at', { locations: [sample[0]!.location] })
+    let answered = 0, correct = 0, truthful = 0
+    const wrong: string[] = [], ms: number[] = []
+    for (const s of sample) {
+      const abs = path.join(repo, s.file)
+      const defs = ls.getDefinitionAtPosition(abs, s.pos) ?? []
+      // A declaration's own name defines itself; it is not a use, so it is out of the recall count.
+      const self = defs.some((x) => x.fileName === abs && x.textSpan.start <= s.pos && s.pos < x.textSpan.start + x.textSpan.length)
+      const inRepo = new Set(defs.filter((x) => x.fileName.startsWith(repo) && !x.fileName.includes('node_modules')).map((x) => `${path.relative(repo, x.fileName)}:${program.getSourceFile(x.fileName)!.getLineAndCharacterOfPosition(x.textSpan.start).line + 1}`))
+      if (defs.length && !self) truthful++
+      const t0 = performance.now()
+      const r = (tool(d, 'get_definitions_at', { locations: [s.location], envelope: 'full' }).data as { results: Result[] }).results[0]!
+      ms.push(performance.now() - t0)
+      const got = r.sites.flatMap((x) => (x.target ? [at(x.target)!] : x.external ? ['external'] : (x.candidates ?? []).map((c) => at(c)!)))
+      if (!got.length) continue
+      answered++
+      const ok = got.every((g) => (g === 'external' ? defs.length > 0 && !inRepo.size : inRepo.has(g)))
+      if (ok) correct++
+      else wrong.push(`${s.location} answered ${got.join(', ')}, the language service ${[...inRepo].join(', ') || 'nothing in the repository'}`)
+    }
+    const p95 = [...ms].sort((a, b) => a - b)[Math.ceil(0.95 * ms.length) - 1]!
+    const recall = correct / truthful
+    console.log(`FR2364 rename-parity: ${answered} of 200 positions answered, precision ${correct}/${answered}, recall ${correct}/${truthful} = ${(100 * recall).toFixed(1)}%, p95 ${p95.toFixed(2)} ms`)
+    expect(wrong).toEqual([])
+    expect(answered).toBeGreaterThan(0)
+    expect(p95).toBeLessThan(50)
+    // Guard the local fixture against a loss of previously answered positions.
+    expect(correct).toBeGreaterThanOrEqual(77)
+  }, 300000)
+})
+
+it('FR2366 FR2367 records the protocol decision and maps every position-lookup requirement', () => {
+  const root = new URL('../../../', import.meta.url)
+  const read = (file: string) => fs.readFileSync(new URL(file, root), 'utf8')
+  expect(read('docs/proofmesh/adr/0001-proofmesh.md')).toMatch(/A39.*Language Server Protocol/)
+  const spec = read('specs/001-proofmesh-foundation/spec.md')
+  const trace = JSON.parse(read('policy/traceability.json')).items
+  for (let id = 2360; id <= 2367; id++) {
+    expect(spec).toContain(`- FR${id}:`)
+    expect(trace[`FR${id}`]).toContain('packages/proofmesh/test/definition-at.test.ts')
+  }
+})

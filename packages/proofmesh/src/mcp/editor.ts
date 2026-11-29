@@ -12,7 +12,7 @@ import { openSnapshot } from '../meshstore/snapshot.js'
 
 const typescript = BUILT_IN.find(spec => spec.id === 'typescript')!
 const registry = new Registry([{ ...typescript, config: () => ({ captured_only: true }) }])
-const reads = new Set(['find_symbols', 'get_symbols_at', 'get_symbol', 'get_relationships', 'trace_paths', 'analyze_impact', 'find_tests', 'read_evidence', 'get_symbol_card'])
+const reads = new Set(['find_symbols', 'get_symbols_at', 'get_definitions_at', 'get_symbol', 'get_relationships', 'trace_paths', 'analyze_impact', 'find_tests', 'read_evidence', 'get_symbol_card'])
 export const editorTools = ['apply_edit', 'discard_edit'] as const
 type Control = (typeof editorTools)[number]
 type Edit = NonNullable<Envelope['edit']>

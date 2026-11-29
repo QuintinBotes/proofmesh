@@ -843,6 +843,10 @@ class FactWriter {
         // An unresolved statement is its own assertion, so it keeps the adapter's detail: the module it names (FR115).
         const entry = imports.get(key) ?? { source: source.id, target: target.id, targetKind: target.kind, resolution: r.resolution, reason: r.reason ?? null, group, kind, ...(!r.detail || (target.id && !r.detail.rule) ? {} : { detail: r.detail }), evidence: [], origin: r.origin, p }
         if (IMPORT_KINDS.indexOf(kind) < IMPORT_KINDS.indexOf(entry.kind)) entry.kind = kind
+        if (p.id === 'typescript' && r.detail?.definition_bindings) {
+          entry.detail = { ...entry.detail, [`definition_bindings_${r.site.range.start_byte}`]: r.detail.definition_bindings }
+          delete entry.detail.definition_bindings
+        }
         entry.evidence.push(ev)
         imports.set(key, entry)
         continue
@@ -864,7 +868,8 @@ class FactWriter {
     for (const imp of imports.values()) {
       const id = derivedId('as', 24, this.snapshotId, 'imports', imp.source, imp.group, imp.target ?? `unresolved:${imp.evidence[0]}`)
       const reason = imp.target ? null : (imp.reason ?? 'import_unresolved')
-      this.stmt.assertion!.run(id, 'imports', imp.origin, imp.target ? imp.resolution : 'unresolved', 'file', imp.source, imp.targetKind, imp.target, reason, imp.detail ? canonicalJson(imp.detail) : imp.kind ? canonicalJson({ kind: imp.kind }) : null, imp.p.id, imp.p.version, imp.p.mode)
+      const detail = { ...imp.detail, ...(imp.kind ? { kind: imp.kind } : {}) }
+      this.stmt.assertion!.run(id, 'imports', imp.origin, imp.target ? imp.resolution : 'unresolved', 'file', imp.source, imp.targetKind, imp.target, reason, Object.keys(detail).length ? canonicalJson(detail) : null, imp.p.id, imp.p.version, imp.p.mode)
       for (const ev of imp.evidence) this.stmt.assertionEvidence!.run(id, ev)
       if (imp.target) this.stmt.edge!.run(imp.source, 'imports', imp.target, imp.resolution, id)
     }
