@@ -1,5 +1,5 @@
 // Compare snapshot answers at 200 evenly spaced TypeORM identifier positions with the TypeScript language service.
-// Usage: node bench/parity/definitions.mjs [--data-dir <indexed parity data directory>]
+// Usage: node bench/parity/definitions.mjs [--data-dir <indexed parity data directory>] [--holdout]
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -35,17 +35,22 @@ try {
     }
     visit(sf)
   }
-  if (positions.length < 200) throw Error('parity fixture has fewer than 200 identifier positions')
+  const holdout = process.argv.includes('--holdout')
+  const sampled = holdout ? 1000 : 200
+  if (positions.length < sampled) throw Error(`parity fixture has fewer than ${sampled} identifier positions`)
   let returned = 0, expected = 0, correct = 0, external = 0
   const times = [], wrong = []
-  for (let i = 0; i < 200; i++) {
-    const { sf, pos } = positions[Math.floor(i * positions.length / 200)]
+  for (let i = 0; i < sampled; i++) {
+    const { sf, pos } = positions[Math.floor((i + (holdout ? 0.5 : 0)) * positions.length / sampled)]
     const lc = sf.getLineAndCharacterOfPosition(pos)
     const location = path.relative(repo, sf.fileName) + ':' + (lc.line + 1) + ':' + (lc.character + 1)
     const defs = ls.getDefinitionAtPosition(sf.fileName, pos) ?? []
     const self = defs.some(d => d.fileName === sf.fileName && d.textSpan.start <= pos && pos < d.textSpan.start + d.textSpan.length)
     const inRepo = defs.filter(d => d.fileName.startsWith(repo + path.sep) && !d.fileName.includes('/node_modules/'))
-    const matches = new Set(inRepo.map(d => path.relative(repo, d.fileName) + ':' + (program.getSourceFile(d.fileName).getLineAndCharacterOfPosition(d.textSpan.start).line + 1)))
+    const matches = inRepo.map(d => {
+      const start = program.getSourceFile(d.fileName).getLineAndCharacterOfPosition(d.textSpan.start)
+      return { path: path.relative(repo, d.fileName), line: start.line + 1, column: start.character + 1, length: d.textSpan.length }
+    })
     const outside = defs.filter(d => !inRepo.includes(d))
     if (!self && defs.length) expected++
     const start = performance.now()
@@ -53,7 +58,7 @@ try {
     times.push(performance.now() - start)
     if (answer.isError) throw Error(answer.content[0].text)
     const sites = JSON.parse(answer.content[0].text).data.results[0].sites
-    const got = sites.flatMap(s => s.target ? [s.target] : s.candidates ?? []).map(s => s.path + ':' + s.line)
+    const got = sites.flatMap(s => s.target ? [s.target] : s.candidates ?? []).map(({ path, line, column }) => ({ path, line, column }))
     const ext = sites.flatMap(s => s.external ? [s.external] : [])
     if (!got.length && !ext.length) continue
     if (ext.length) external++
@@ -68,11 +73,13 @@ try {
       return file.includes('/node_modules/' + e.module + '/') && e.name === full.replace(/^"[^"]+"\./, '')
     })
     returned++
-    if (!self && got.every(target => matches.has(target)) && ext.every(correctExternal)) correct++
+    const correctLocal = target => matches.some(m => m.path === target.path && m.line === target.line &&
+      (target.column === undefined || (target.column >= m.column && target.column < m.column + m.length)))
+    if (!self && got.every(correctLocal) && ext.every(correctExternal)) correct++
     else wrong.push({ location, got, ext, expected: [...matches], externalDefinitions: outside.map(d => ({name:d.name, file:path.basename(d.fileName)})), self })
   }
-  const p95 = times.sort((a,b) => a-b)[189]
-  console.log(JSON.stringify({ sampled: 200, expected, returned, external, correct, precision: correct / returned, recall: correct / expected, p95_ms: p95, wrong }, null, 2))
+  const p95 = times.sort((a,b) => a-b)[Math.ceil(sampled * 0.95) - 1]
+  console.log(JSON.stringify({ sampled, expected, returned, external, correct, precision: correct / returned, recall: correct / expected, p95_ms: p95, wrong }, null, 2))
   if (wrong.length || !correct || p95 >= 50) process.exitCode = 1
 } finally {
   await client.close()

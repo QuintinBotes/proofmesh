@@ -96,7 +96,7 @@ export function send(e: API.Events, d: Dep) { return e.receive(d) }
     })
     const navigation = tool(dataDir, 'get_symbols_at', { locations: ['a.ts:5', 'a.ts:7', 'a.ts:10'], envelope: 'full' })
     const positions = navigation.data.results as { symbol: { qualified_name: string } }[]
-    expect(positions.map(p => p.symbol.qualified_name)).toEqual(['a:API.Events.receive', 'a:API.Events', 'a:API.Events.wrap'])
+    expect(positions.map(p => p.symbol.qualified_name)).toEqual(['a:API.Events.receive', 'a:API.Events.ordinary', 'a:API.Events.wrap'])
     const out = path.join(dataDir, 'truth.json')
     execFileSync(process.execPath, [path.join(ROOT, 'bench/graph-bench/truth.mjs'), repo, out])
     const truth = JSON.parse(fs.readFileSync(out, 'utf8')) as {

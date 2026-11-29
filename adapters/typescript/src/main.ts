@@ -9,7 +9,7 @@ import { graphqlDocument } from '../../syntax/src/contracts.js'
 import { readSfc, templateUses, virtualText, type Framework, type Sfc } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.15'
+const VERSION = '0.2.16'
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 
@@ -317,8 +317,8 @@ function unresolvedImport(id: TS.Identifier): string | undefined {
 /** An external target named by package and symbol, never by a machine path, so the same tree seals the same facts anywhere. */
 function externalRef(sym: TS.Symbol, decl: TS.Declaration): Ref {
   const sf = decl.getSourceFile(), full = checker.getFullyQualifiedName(sym)
-  if (program!.isSourceFileDefaultLibrary(sf)) return { external: { module: path.basename(sf.fileName), name: full } }
   const quoted = /^"([^"]+)"\.(.+)$/.exec(full)
+  if (program!.isSourceFileDefaultLibrary(sf)) return { external: { module: path.basename(sf.fileName), name: quoted && path.isAbsolute(quoted[1]!) ? quoted[2]! : full } }
   if (quoted && !path.isAbsolute(quoted[1]!)) return { external: { module: quoted[1]!, name: quoted[2]! } }
   return { external: { module: packageOf(sf.fileName) ?? path.basename(sf.fileName), name: quoted ? quoted[2]! : full } }
 }
@@ -337,11 +337,13 @@ function signatureOf(name: string, node: TS.SignatureDeclaration | undefined): s
 
 function indexDeclarations(sf: TS.SourceFile): void {
   const p = rel(sf.fileName), base = noExt(p), out: Array<Record<string, unknown>> = []
+  const qualifiedNames = new Map<TS.Node, string>()
   const callableNames = new Map<TS.Node, string>()
   const add = (node: TS.Node, kind: string, name: string, qualified: string, signature: string | null, start = node.getStart(sf), end = node.getEnd()) => {
     const r = range(sf, start, end)
     const local = unique(`${p}#${kind}#${qualified}`)
     declLocal.set(keyOf(node), local)
+    qualifiedNames.set(node, qualified)
     declarationKeys.set(local, `${p}#${qualified}#${kind}`)
     if (kind === 'function' || kind === 'constructor' || kind === 'method') callableNames.set(node, qualified)
     out.push({ local_id: local, path: p, kind, name, qualified_name: qualified, range: r, signature })
@@ -500,7 +502,24 @@ function indexDeclarations(sf: TS.SourceFile): void {
     localFunctions.add(local)
     for (const d of declarations) declLocal.set(keyOf(d), local)
   }
+  const inlineCounts = new Map<string, number>()
+  function indexInlineProperty(member: TS.PropertySignature) {
+    if (!ts.isIdentifier(member.name) && !ts.isStringLiteral(member.name) && !ts.isNumericLiteral(member.name)) return
+    const parts = [member.name.text]
+    let scope = base
+    for (let child: TS.Node = member, node = child.parent; node; child = node, node = node.parent) {
+      if (ts.isFunctionLike(node) && node.type === child) parts.unshift('<return>')
+      const known = qualifiedNames.get(node)
+      if (known) { scope = known; break }
+      if (ts.isParameter(node) || ts.isVariableDeclaration(node)) parts.unshift(node.name.getText(sf))
+    }
+    const stem = [scope, ...parts].join('.')
+    const n = (inlineCounts.get(stem) ?? 0) + 1
+    inlineCounts.set(stem, n)
+    add(member, 'property', member.name.text, n === 1 ? stem : `${stem}~${n}`, null, member.name.getStart(sf), member.end)
+  }
   const resources = (n: TS.Node): void => {
+    if (ts.isPropertySignature(n) && ts.isTypeLiteralNode(n.parent)) indexInlineProperty(n)
     if (ts.isFunctionDeclaration(n) && n.name && !declLocal.has(keyOf(n))) indexLocal(n, n.name)
     const r = ts.isNewExpression(n) ? pulumiResource(n) : undefined
     if (r) {
@@ -751,6 +770,9 @@ function referenceOf(id: TS.Identifier): { target: string; use: string; access?:
     : ts.isTypeQueryNode(at) ? 'typeof' : ts.isTypeReferenceNode(at) || ts.isImportTypeNode(at) ? 'type' : ts.isNewExpression(at) && at.expression === n ? 'create' : 'value'
   // A name that is both a value and a type (a constant and the type inferred from it) means the value outside type positions.
   const sym = aliased(ts.isShorthandPropertyAssignment(p) ? checker.getShorthandAssignmentValueSymbol(p) : checker.getSymbolAtLocation(id))
+  // A union can expose several unrelated properties under one spelling.
+  if (ts.isPropertyAccessExpression(p) && p.name === id && sym?.declarations && new Set(sym.declarations).size > 1 &&
+      sym.declarations.some(d => ts.isPropertySignature(d) && ts.isTypeLiteralNode(d.parent))) return undefined
   const member = use === 'value' ? boundMember(sym?.valueDeclaration) : undefined
   if (member) return { target: member, use }
   const decls = use === 'value' || use === 'create' || use === 'typeof' ? [sym?.valueDeclaration] : sym?.declarations ?? []
@@ -813,6 +835,43 @@ function lexicalBindings(sf: TS.SourceFile, file: string) {
     return out
   }
   return { visit, result }
+}
+
+/** A quoted bracket key is a reference; the callee of an invocation already has its own call site. */
+function invoked(expression: TS.Node): boolean {
+  while (ts.isNonNullExpression(expression.parent) || ts.isParenthesizedExpression(expression.parent)) expression = expression.parent
+  const parent = expression.parent
+  if (ts.isTaggedTemplateExpression(parent)) return parent.tag === expression
+  return (ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression === expression
+}
+
+function elementProperty(key: TS.StringLiteralLike): string | undefined {
+  const element = key.parent
+  if (!ts.isElementAccessExpression(element) || element.argumentExpression !== key || invoked(element)) return undefined
+  const declarations = checker.getSymbolAtLocation(key)?.declarations
+  const first = declarations?.[0]
+  if (!first || !ts.isPropertySignature(first) || declarations?.some(d => d !== first)) return undefined
+  return declLocal.get(keyOf(first))
+}
+
+/** An external use must bind entirely to one default-library symbol, even when its declarations are merged across lib files. */
+function libraryReference(node: TS.Identifier | TS.StringLiteralLike): Ref | undefined {
+  const parent = node.parent
+  const element = ts.isElementAccessExpression(parent) && parent.argumentExpression === node
+  if (!ts.isIdentifier(node) && !element) return undefined
+  if ((parent as TS.NamedDeclaration).name === node && !ts.isPropertyAccessExpression(parent) && !ts.isShorthandPropertyAssignment(parent)) return undefined
+  const expression = element || (ts.isPropertyAccessExpression(parent) && parent.name === node) ? parent : node
+  if (invoked(expression)) return undefined
+  const symbol = ts.isShorthandPropertyAssignment(parent) ? checker.getShorthandAssignmentValueSymbol(parent) : checker.getSymbolAtLocation(node)
+  const declarations = symbol?.declarations
+  if (!symbol || !declarations?.length || !declarations.every(d => program!.isSourceFileDefaultLibrary(d.getSourceFile()))) return undefined
+  const roots = checker.getRootSymbols(symbol)
+  if (roots.length !== 1) return undefined
+  const root = roots[0]!
+  const declaration = ts.isPartOfTypeNode(node)
+    ? declarations.find(d => ts.isInterfaceDeclaration(d) || ts.isTypeAliasDeclaration(d) || ts.isClassDeclaration(d)) ?? declarations[0]!
+    : symbol.valueDeclaration ?? declarations[0]!
+  return externalRef(root, declaration)
 }
 
 /** The property written by a typed object literal. Shorthand also keeps its ordinary value reference. */
@@ -1442,12 +1501,13 @@ function analyze(paths: string[]) {
     let unresolvedCalls = 0, unresolvedImports = 0, graphqlUnread = 0
     const endpoints = new Set<string>(), clientEndpoints: Array<Record<string, unknown>> = []
     /** One reference per user and target (and access, for a property), cited at its first site, with every way the user uses the target and every further site (protocol 1.3). */
-    const references = new Map<string, { from: string; target: string; site: [number, number]; more: Array<[number, number]>; uses: Set<string>; access?: string }>()
-    const refer = (from: string, target: string, start: number, end: number, use: string, access?: string) => {
+    const references = new Map<string, { from: string; target: Ref; site: [number, number]; more: Array<[number, number]>; uses: Set<string>; access?: string }>()
+    const refer = (from: string, target: string | Ref, start: number, end: number, use: string, access?: string) => {
       // A property's reads and writes are apart, each citing every site of its access.
-      const key = access ? `${from}|${target}|${access}` : `${from}|${target}`
+      const ref = typeof target === 'string' ? { symbol: target } : target
+      const key = JSON.stringify([from, ref, access])
       const r = references.get(key)
-      if (!r) references.set(key, { from, target, site: [start, end], more: [], uses: new Set([use]), access }); else { r.more.push([start, end]); r.uses.add(use) }
+      if (!r) references.set(key, { from, target: ref, site: [start, end], more: [], uses: new Set([use]), access }); else { r.more.push([start, end]); r.uses.add(use) }
     }
     const lexical = lexicalBindings(sf, p)
     const visit = (node: TS.Node) => {
@@ -1532,6 +1592,16 @@ function analyze(paths: string[]) {
         const site = reference.use === 'new_target' ? node.parent : node
         refer(user, reference.target, site.getStart(sf), site.getEnd(), reference.use, reference.access)
       }
+      if (ts.isIdentifier(node) || ts.isStringLiteralLike(node)) {
+        const key = ts.isStringLiteralLike(node)
+        const local = key ? elementProperty(node) : undefined
+        const target = local ?? (!reference ? libraryReference(node) : undefined)
+        if (target) {
+          const use = key ? 'element_access' : ts.isPartOfTypeNode(node) ? 'type' : 'value'
+          refer(owner(node) ?? declLocal.get(keyOf(sf))!, target, node.getStart(sf), node.end, use,
+            local ? (written(node.parent) ? 'write' : 'read') : undefined)
+        }
+      }
       const resource = ts.isNewExpression(node) ? resourceLocal.get(keyOf(node)) : undefined
       if (resource) relationships.push(...resourceFacts(node as TS.NewExpression, resource, p, sf))
       if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
@@ -1543,7 +1613,7 @@ function analyze(paths: string[]) {
     }
     visit(sf)
     if (sfc) relationships.push(...templateFacts(sf, sfc, p, (target, start, end) => refer(declLocal.get(keyOf(sf))!, target, start, end, 'value')))
-    for (const r of references.values()) relationships.push({ type: 'references', origin: 'semantic_resolver', source: { symbol: r.from }, site: { path: p, range: range(sf, ...r.site) }, ...(r.more.length ? { sites: r.more.map((at) => range(sf, ...at)) } : {}), resolution: 'resolved', target: { symbol: r.target }, detail: { use: [...r.uses].sort().join(','), ...(r.access ? { access: r.access } : {}) } })
+    for (const r of references.values()) relationships.push({ type: 'references', origin: 'semantic_resolver', source: { symbol: r.from }, site: { path: p, range: range(sf, ...r.site) }, ...(r.more.length ? { sites: r.more.map((at) => range(sf, ...at)) } : {}), resolution: 'external' in r.target ? 'resolved_external' : 'resolved', target: r.target, detail: { use: [...r.uses].sort().join(','), ...(r.access ? { access: r.access } : {}) } })
     relationships.push(...(routeFacts.get(p) ?? []))
     symbols.push(...clientEndpoints)
     file_results.push({

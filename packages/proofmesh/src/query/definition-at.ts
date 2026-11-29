@@ -100,7 +100,8 @@ export class Definitions {
     const t = this.text(s.hash)
     if (t) {
       const from = t.char(s.start_byte), m = word(s.name).exec(blank(t.text.slice(from, t.char(s.end_byte))))
-      if (m) target.line = t.at(from + m.index).line
+      if (target.kind === 'property' && /^['"]/.test(t.text[from] ?? '')) Object.assign(target, t.at(from + 1))
+      else if (m) Object.assign(target, target.kind === 'property' ? t.at(from + m.index) : { line: t.at(from + m.index).line })
     }
     return target
   }
@@ -182,7 +183,7 @@ export class Definitions {
         }
       } else if (r.type === 'references' && identifier.test(span)) {
         // Repeated evidence and aliases cite the exact identifier even when its spelling differs from the target.
-      } else if (r.type === 'references' && detail?.use?.split(',').includes('property_key') && /^["']/.test(t.text.slice(from, from + 1))) {
+      } else if (r.type === 'references' && detail?.use?.split(',').some(use => use === 'property_key' || use === 'element_access') && /^["']/.test(t.text.slice(from, from + 1))) {
         // The adapter gives the whole literal. Select its written key, including any source escapes.
         start = from + 1
         end = to - 1

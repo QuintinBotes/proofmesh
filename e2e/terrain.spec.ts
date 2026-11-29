@@ -23,11 +23,11 @@ test.afterAll(async () => { await context?.close(); view?.stop() })
 test('A11 FR1400 the Terrain opens first with every area, and search shows only the matches and lists them', async () => {
   await expect(page.getByRole('tab', { name: 'Terrain' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('tab')).toHaveText(['Terrain', 'Explore', 'Claims', 'Diff', 'Ecosystem'])
-  await expect(page.getByTestId('conclusion')).toHaveText('8 symbols in 4 areas; 2 of 2 bundles between areas drawn; 1 more area holds files the graph cannot see. Search, zoom into an area, or open a bundle.', { timeout: 60000 })
+  await expect(page.getByTestId('conclusion')).toHaveText('10 symbols in 4 areas; 2 of 2 bundles between areas drawn; 1 more area holds files the graph cannot see. Search, zoom into an area, or open a bundle.', { timeout: 60000 })
   await expect(page.getByRole('region', { name: 'Areas' })).toContainText('packages/api')
   await page.getByLabel('Search').fill('format')
   await expect(page.getByTestId('conclusion')).toHaveText('“format”: showing the 2 matching symbols; click one to explore it.')
-  await expect(page.getByRole('status').filter({ hasText: 'of 8 symbols' })).toContainText('“format”: 2 of 8 symbols')
+  await expect(page.getByRole('status').filter({ hasText: 'of 10 symbols' })).toContainText('“format”: 2 of 10 symbols')
   await page.getByRole('button', { name: 'Table', exact: true }).click()
   await expect(page.getByRole('table', { name: 'Symbols matching “format”' }).locator('tbody tr td:nth-child(3)')).toHaveText(['packages/format/src/currency:formatAmount', 'packages/legacy/src/format:formatAmount'])
 })
@@ -52,7 +52,7 @@ test('FR059 FR1405 FR1407 SC011 files the graph cannot see are drawn as ghost ce
   await expect(rows.filter({ hasText: 'packages/api' }).locator('td:nth-child(8)')).toHaveText('ghost: files not analysed')
   await expect(rows.filter({ hasText: 'packages/billing' }).locator('td')).toHaveText(['packages/billing', '3', '2', '0', '1', '0 of 2', '**/dist/** 1', 'complete', 'Show'])
   const bundles = page.getByRole('table', { name: 'Bundles between areas' }).locator('tbody tr')
-  await expect(bundles.locator('td:nth-child(-n+5)')).toHaveText(['packages/billing', 'packages/format', '1', '0', 'calls 1', 'packages/api', 'packages/billing', '1', '0', 'calls 1'])
+  await expect(bundles.locator('td:nth-child(-n+5)')).toHaveText(['packages/api', 'packages/billing', '1', '0', 'calls 1', 'packages/billing', 'packages/format', '1', '0', 'calls 1'])
 })
 
 test('FR1560 every ghost cell and its label lie inside the Terrain and clear of its controls, after the first paint and after Fit everything', async ({ browser }) => {
@@ -145,7 +145,7 @@ test('A11 B5 B20 a one-character search says why nothing shows, and every area i
   await expect(page.getByTestId('conclusion')).toHaveText('Type at least two characters to search.')
   await page.getByLabel('Search').fill('')
   // Every area is named with its count, largest first (FR1404).
-  await expect(page.locator('.terrain-label.area')).toHaveText(['billing 3', 'api 3', 'format 1', 'legacy 1'])
+  await expect(page.locator('.terrain-label.area')).toHaveText(['api 5', 'billing 3', 'format 1', 'legacy 1'])
 })
 
 test.describe('FR1220 the TypeORM sample draws the same map everywhere', () => {

@@ -2721,6 +2721,12 @@
     ],
     "FR3025": [
       "packages/proofmesh/test/definition-at.test.ts"
+    ],
+    "FR3026": [
+      "packages/proofmesh/test/definition-at.test.ts"
+    ],
+    "FR3027": [
+      "packages/proofmesh/test/definition-at.test.ts"
     ]
   },
   "manual": {

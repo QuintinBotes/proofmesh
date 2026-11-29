@@ -28,7 +28,7 @@ test.describe('FR1452 the Galaxy payload is parsed off the page', () => {
     const workers: string[] = []
     page.on('worker', (w) => workers.push(w.url()))
     await page.goto(small.launchUrl)
-    await expect(page.getByTestId('conclusion')).toContainText('8 symbols in 4 areas', { timeout: 60000 })
+    await expect(page.getByTestId('conclusion')).toContainText('10 symbols in 4 areas', { timeout: 60000 })
     expect(workers.filter((u) => /\/assets\/galaxyWorker-[\w-]+\.js$/.test(u))).toHaveLength(1)
   })
 
@@ -53,7 +53,7 @@ test.describe('FR1452 the Galaxy payload is parsed off the page', () => {
       await page.addInitScript(observePage, 0)
       await page.route('**/assets/Terrain-*.js', async (route) => { await gate.promise; await route.continue() })
       await page.goto(again.launchUrl, { waitUntil: 'domcontentloaded' })
-      await expect(page.getByTestId('conclusion')).toContainText('8 symbols in 4 areas')
+      await expect(page.getByTestId('conclusion')).toContainText('10 symbols in 4 areas')
       expect(await marks()).toEqual({})
       await page.getByRole('tab', { name: 'Diff' }).click()
       gate.resolve()
@@ -74,7 +74,7 @@ test.describe('FR1452 the Galaxy payload is parsed off the page', () => {
       await page.addInitScript(() => { delete (window as { Worker?: unknown }).Worker })
       await page.goto(again.launchUrl)
       const conclusion = page.getByTestId('conclusion')
-      await expect(conclusion).toContainText('8 symbols in 4 areas', { timeout: 60000 })
+      await expect(conclusion).toContainText('10 symbols in 4 areas', { timeout: 60000 })
       await page.getByLabel('Search').fill('format')
       await expect(conclusion).toHaveText('“format”: showing the 2 matching symbols; click one to explore it.')
     } finally { again.stop() }

@@ -1285,3 +1285,5 @@ Each must produce a tested result or an explicit unsupported limitation, never s
 - FR3023: MUST resolve an explicit or shorthand object-literal key to a unique indexed TypeScript contextual property, preserving shorthand value references and abstaining on untyped objects and ambiguous targets.
 - FR3024: MUST retain exact TypeScript local variable and parameter uses for position navigation, including shadowed and destructured bindings, with readable evidence for the use and declaration. Preserve graph symbols and relationships.
 - FR3025: MUST resolve same-file TypeScript type parameter uses to their exact declaration in class, method and function scopes, including nested type expressions, constraints and shadowed value names.
+- FR3026: MUST resolve inline TypeScript property reads and contextual writes to their unique declaration, including cross-file return types and quoted keys, with exact evidence. Ambiguous union members remain unbound.
+- FR3027: MUST identify default-library type and value references by module and qualified name, preserving local shadowing and citing the use site. A call retains its call relationship.

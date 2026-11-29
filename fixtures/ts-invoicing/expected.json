@@ -88,6 +88,24 @@
       "signature": "handleInvoice(request: { lines: { cents: number; }[]; }): string"
     },
     {
+      "kind": "property",
+      "qualified_name": "packages/api/src/handler:handleInvoice.request.lines",
+      "lines": [
+        3,
+        3
+      ],
+      "signature": null
+    },
+    {
+      "kind": "property",
+      "qualified_name": "packages/api/src/handler:handleInvoice.request.lines.cents",
+      "lines": [
+        3,
+        3
+      ],
+      "signature": null
+    },
+    {
       "kind": "variable",
       "qualified_name": "packages/api/src/handler:handlers",
       "lines": [
