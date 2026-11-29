@@ -42,12 +42,12 @@ describe('FR2120 FR2121 FR2122 FR2123 FR2124 FR2125 FR2126 FR2127 architecture r
   it('pages MCP results on one rules hash, and identifies a proposed dependency with its rule line', async () => {
     const client = await mcpClient(index.dataDir, '--tools', 'extra')
     try {
-      const call = async (args: object) => client.callTool({ name: 'check_boundaries', arguments: args })
+      const call = async (args: Record<string, unknown>) => client.callTool({ name: 'check_boundaries', arguments: args })
       const denied = await call({ from: 'src/domain/new.ts', to: 'src/infra/database.ts', envelope: 'compact' })
-      expect(denied.structuredContent?.data).toMatchObject({ status: 'denied', rules: [{ name: 'domain-storage', line: 12 }] })
+      expect(denied.structuredContent).toMatchObject({ data: { status: 'denied', rules: [{ name: 'domain-storage', line: 12 }] } })
       expect(ask({ from: 'src/infra/new.ts', to: 'src/domain/order.ts' }).status).toBe('allowed')
       const first = await call({ limits: { max_rows: 1 }, envelope: 'compact' })
-      const cursor = (first.structuredContent?.completion as { next_cursor: string }).next_cursor
+      const cursor = (first.structuredContent as { completion: { next_cursor: string } }).completion.next_cursor
       const second = await call({ cursor, envelope: 'lean' })
       expect(second.content).toMatchObject([{ text: expect.stringContaining('py/domain.py:1') }])
       fs.writeFileSync(policy, source + '\n# a revised policy\n')
