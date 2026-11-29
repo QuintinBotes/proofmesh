@@ -790,6 +790,11 @@ From #239. Files that change together though no relationship links them, from th
 - FR2025: MUST answer lean rows `<path> shared=<n> degree=<d> [linked]`.
 - FR2026: MUST trace each of FR2020 to FR2025 in `policy/traceability.json` and state it here (CONTRIBUTING.md).
 
+### Snapshot graph export
+
+- FR2103: MUST stream the symbols and assertions of a sealed snapshot as GraphML or as node and edge CSV with a Neo4j loader. Preserve stable keys, declaration locations, tier, relationship basis, resolution and site. Represent unresolved endpoints as boundary nodes. A repository-relative path prefix includes crossing assertions and marks outside endpoints.
+- FR2104: MUST identify the exported snapshot and its recorded commit, and produce byte-identical graph files for repeated exports of that snapshot with the same arguments.
+
 ### Impact completeness
 
 - FR108: MUST provide `impact_completeness` with `base`, a commit-ish, optional `head` (omitted, the working tree), `depth` (default 1, at most 5), `include_tests` and the usual limits, and the CLI `proofmesh completeness <repository> <base>[..<head>] [--depth N] [--json]`.

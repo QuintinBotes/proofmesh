@@ -1,0 +1,172 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import type Database from 'better-sqlite3'
+import { ProofmeshError } from '../core/errors.js'
+import { Catalog, noSnapshot } from '../meshstore/catalog.js'
+import { openSnapshot } from '../meshstore/snapshot.js'
+import { inferredSql } from '../query/basis.js'
+
+const USAGE = 'usage: proofmesh export <repository> --format graphml|csv [--snapshot ID] [--path-prefix PATH] --out PATH'
+type Row = Record<string, string | number | null>
+const nodeFields = ['stable_key', 'entity', 'kind', 'name', 'path', 'line', 'tier', 'external_to_export']
+const edgeFields = ['type', 'basis', 'resolution', 'reason', 'path', 'line', 'candidate_keys']
+type Metadata = { snapshot: string; commit: string | null }
+
+// Read each assertion once as an edge. A boundary is identified by the assertion that records it.
+// Select by either local endpoint so incoming and outgoing crossings survive a path filter.
+function scope(db: Database.Database): string {
+  // Before format 0.8 several declarations could share a stable key. Preserve both the
+  // recorded key and each endpoint's identity in those snapshots.
+  const uniqueKeys = db.prepare("select 1 from pragma_index_list('symbol') where name = 'symbol_by_key' and [unique] = 1").get()
+  const identity = uniqueKeys ? "entity || ':' || stable_key" : `case when entity = 'symbol' and
+    count(*) over (partition by entity, stable_key) > 1 then 'legacy-symbol:' || raw else entity || ':' || stable_key end`
+  const hasDetail = db.prepare("select 1 from pragma_table_info('assertion') where name = 'detail'").get()
+  return `with records(raw, entity, stable_key, kind, name, path, line, tier) as (
+  select s.id, 'symbol', s.stable_key, s.kind, s.name, f.path, s.start_line, json_extract(f.capabilities, '$.tier')
+    from symbol s join file f on f.id = s.file_id
+  union all select id, 'file', path, 'file', path, path, null, null from file
+  union all select id, 'external', id, 'external', module || ':' || name, null, null, null from external_symbol
+  union all select id, 'boundary', id, 'boundary', reason, null, null, null from assertion where target_id is null
+), endpoints as (
+  select *, ${identity} as graph_id from records
+), local as (
+  select raw from endpoints where path is not null and
+    (@prefix = '' or path = @prefix or substr(path, 1, length(@prefix) + 1) = @prefix || '/')
+), selected as (
+  select a.*${hasDetail ? '' : ', null as detail'} from assertion a where @prefix = '' or a.source_id in local or a.target_id in local
+)`
+}
+
+function* nodes(db: Database.Database, prefix: string): Generator<Row> {
+  yield* db.prepare(`${scope(db)}
+    select graph_id as id, stable_key, entity, kind, name, path, line, tier,
+      case when path is not null and raw not in local then 'true' else 'false' end as external_to_export
+    from endpoints where (entity = 'symbol' and raw in local)
+      or raw in (select source_id from selected union select coalesce(target_id, id) from selected)
+    order by id`).iterate({ prefix }) as Iterable<Row>
+}
+
+function* edges(db: Database.Database, prefix: string): Generator<Row> {
+  yield* db.prepare(`${scope(db)}
+    select a.id, src.graph_id as source, dst.graph_id as target,
+      a.type, case when a.resolution = 'unresolved' then null when ${inferredSql()} then 'inferred' else 'observed' end as basis,
+      a.resolution, a.reason, f.path, e.start_line as line,
+      (select json_group_array(stable_key order by c.rank, s.stable_key) from assertion_candidate c
+        join symbol s on s.id = c.symbol_id where c.assertion_id = a.id) as candidate_keys
+    from selected a join endpoints src on src.raw = a.source_id join endpoints dst on dst.raw = coalesce(a.target_id, a.id)
+    left join evidence e on e.id = (select ev.id from assertion_evidence ae join evidence ev on ev.id = ae.evidence_id
+      join file ef on ef.id = ev.file_id where ae.assertion_id = a.id order by ef.path, ev.start_byte, ev.id limit 1)
+    left join file f on f.id = e.file_id order by a.id`).iterate({ prefix }) as Iterable<Row>
+}
+
+function xml(value: string | number): string {
+  const text = String(value)
+  if (/[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u.test(text)) {
+    throw new ProofmeshError('INVALID_ARGUMENT', 'a graph field contains a character XML 1.0 cannot represent; use --format csv')
+  }
+  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('\r', '&#13;')
+}
+
+const graphId = (value: Row[string]) => 'n' + Buffer.from(String(value)).toString('base64url')
+function data(row: Row, fields: string[], prefix: string): string {
+  return fields.filter(k => row[k] != null).map(k => `<data key="${prefix}_${k}">${xml(row[k]!)}</data>`).join('')
+}
+
+function* graphml(db: Database.Database, prefix: string, meta: Metadata) {
+  yield '<?xml version="1.0" encoding="UTF-8"?>\n<graphml xmlns="http://graphml.graphdrawing.org/xmlns">\n'
+  for (const [domain, tag, fields] of [['graph', 'g', ['snapshot', 'commit']], ['node', 'n', nodeFields], ['edge', 'e', edgeFields]] as const) {
+    for (const k of fields) {
+      const type = k === 'line' ? 'long' : k === 'external_to_export' ? 'boolean' : 'string'
+      yield `<key id="${tag}_${k}" for="${domain}" attr.name="${k}" attr.type="${type}"/>\n`
+    }
+  }
+  yield `<graph edgedefault="directed">${data(meta, ['snapshot', 'commit'], 'g')}\n`
+  for (const row of nodes(db, prefix)) yield `<node id="${graphId(row.id!)}">${data(row, nodeFields, 'n')}</node>\n`
+  for (const row of edges(db, prefix)) yield `<edge id="${graphId(row.id!)}" source="${graphId(row.source!)}" target="${graphId(row.target!)}">${data(row, edgeFields, 'e')}</edge>\n`
+  yield '</graph>\n</graphml>\n'
+}
+
+function* csv(rows: Iterable<Row>, fields: string[], meta: Metadata) {
+  yield [...fields, 'snapshot', 'commit'].join(',') + '\r\n'
+  for (const row of rows) {
+    yield [...fields.map(k => row[k]), meta.snapshot, meta.commit].map(v => '"' + String(v ?? '').replaceAll('"', '""') + '"').join(',') + '\r\n'
+  }
+}
+
+const loadCypher = `CREATE CONSTRAINT proofmesh_node_id IF NOT EXISTS
+FOR (n:ProofMeshNode) REQUIRE (n.snapshot, n.id) IS UNIQUE;
+
+LOAD CSV WITH HEADERS FROM 'file:///nodes.csv' AS row
+CALL (row) {
+  MERGE (n:ProofMeshNode {snapshot: row.snapshot, id: row.id})
+  SET n += row, n.line = toInteger(row.line), n.external_to_export = toBoolean(row.external_to_export)
+} IN TRANSACTIONS OF 1000 ROWS;
+
+LOAD CSV WITH HEADERS FROM 'file:///edges.csv' AS row
+CALL (row) {
+  MATCH (a:ProofMeshNode {snapshot: row.snapshot, id: row.source})
+  MATCH (b:ProofMeshNode {snapshot: row.snapshot, id: row.target})
+  MERGE (a)-[r:PROOFMESH {id: row.id}]->(b)
+  SET r += row, r.line = toInteger(row.line)
+} IN TRANSACTIONS OF 1000 ROWS;
+`
+
+async function writeGraph(db: Database.Database, prefix: string, meta: Metadata, format: string, out: string) {
+  const stage = fs.mkdtempSync(path.join(path.dirname(path.resolve(out)), '.proofmesh-export-'))
+  const write = (name: string, lines: Iterable<string>) => pipeline(Readable.from(lines), fs.createWriteStream(path.join(stage, name), { mode: 0o600 }))
+  try {
+    if (format === 'graphml') {
+      await write('graph.graphml', graphml(db, prefix, meta))
+      fs.linkSync(path.join(stage, 'graph.graphml'), out)
+    } else {
+      await write('nodes.csv', csv(nodes(db, prefix), ['id', ...nodeFields], meta))
+      await write('edges.csv', csv(edges(db, prefix), ['id', 'source', 'target', ...edgeFields], meta))
+      fs.writeFileSync(path.join(stage, 'metadata.json'), JSON.stringify(meta) + '\n')
+      fs.writeFileSync(path.join(stage, 'load.cypher'), loadCypher)
+      // Claim the destination only once all files are ready. Never replace another export on retry.
+      fs.mkdirSync(out, { mode: 0o700 })
+      const published: string[] = []
+      try {
+        for (const name of ['nodes.csv', 'edges.csv', 'metadata.json', 'load.cypher']) {
+          const dest = path.join(out, name)
+          fs.linkSync(path.join(stage, name), dest)
+          published.push(dest)
+        }
+      } catch (error) {
+        for (const dest of published) fs.unlinkSync(dest)
+        if (!fs.readdirSync(out).length) fs.rmdirSync(out)
+        throw error
+      }
+    }
+  } finally { fs.rmSync(stage, { recursive: true, force: true }) }
+}
+
+export async function runGraphExport(dataDir: string, args: string[]) {
+  const [repository, ...flags] = args
+  const options = new Map<string, string>()
+  for (let i = 0; i < flags.length; i += 2) {
+    const flag = flags[i]!, value = flags[i + 1]
+    if (!['--format', '--out', '--snapshot', '--path-prefix'].includes(flag) || options.has(flag) || !value || value.startsWith('--')) throw new ProofmeshError('INVALID_ARGUMENT', USAGE)
+    options.set(flag, value)
+  }
+  const format = options.get('--format'), out = options.get('--out')
+  if (!repository || !out || (format !== 'graphml' && format !== 'csv')) throw new ProofmeshError('INVALID_ARGUMENT', USAGE)
+  const prefix = (options.get('--path-prefix') ?? '').replace(/\/+$/, '')
+  if (options.get('--path-prefix')?.startsWith('/') || prefix.split('/').some(s => s === '..' || s === '.')) throw new ProofmeshError('INVALID_ARGUMENT', '--path-prefix must be a repository-relative path')
+  const catalog = Catalog.open(dataDir)
+  try {
+    const repo = catalog.repository(repository), id = options.get('--snapshot')
+    const snapshot = id ? catalog.snapshot(id) : catalog.currentSnapshot(repo.id)
+    if (!snapshot) throw id ? new ProofmeshError('NOT_FOUND', `unknown snapshot ${id}`) : noSnapshot(catalog, repo.id)
+    if (snapshot.repository_id !== repo.id) throw new ProofmeshError('INVALID_ARGUMENT', `snapshot ${id} belongs to a different repository`)
+    const db = openSnapshot(catalog, snapshot)
+    try {
+      const git = db.prepare("select value from meta where key = 'git'").pluck().get() as string | undefined
+      await writeGraph(db, prefix, { snapshot: snapshot.id, commit: JSON.parse(git ?? '{}').commit ?? null }, format, out)
+    } finally { db.close() }
+    console.log(`Exported ${snapshot.id} to ${out}`)
+    return 0
+  } finally { catalog.close() }
+}
