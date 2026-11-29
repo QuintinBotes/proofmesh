@@ -9,7 +9,7 @@ import { graphqlDocument } from '../../syntax/src/contracts.js'
 import { readSfc, templateUses, virtualText, type Framework, type Sfc } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.16'
+const VERSION = '0.2.17'
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 
@@ -28,6 +28,9 @@ let checker: TS.TypeChecker
 const use = (p: Project) => { program = p.program; checker = p.checker }
 /** Declarations by file and position, not node identity, so a call from one project finds a declaration another project read. */
 const declLocal = new Map<string, string>()
+// Ordinals are local to the target symbol and survive line shifts in a replayed caller.
+const overloadOrdinals = new Map<string, number>()
+const overloadedSymbols = new Set<string>()
 // Import bindings use declaration identities so edits in another file can move their targets.
 const declarationKeys = new Map<string, string>()
 const constructorOf = new Map<string, string>()
@@ -339,16 +342,33 @@ function indexDeclarations(sf: TS.SourceFile): void {
   const p = rel(sf.fileName), base = noExt(p), out: Array<Record<string, unknown>> = []
   const qualifiedNames = new Map<TS.Node, string>()
   const callableNames = new Map<TS.Node, string>()
-  const add = (node: TS.Node, kind: string, name: string, qualified: string, signature: string | null, start = node.getStart(sf), end = node.getEnd()) => {
-    const r = range(sf, start, end)
+  const add = (node: TS.Node, kind: string, name: string, qualified: string, signature: string | null, options: { start?: number; end?: number; signatures?: readonly TS.Node[] } = {}) => {
+    const r = range(sf, options.start ?? node.getStart(sf), options.end ?? node.end)
     const local = unique(`${p}#${kind}#${qualified}`)
     declLocal.set(keyOf(node), local)
     qualifiedNames.set(node, qualified)
     declarationKeys.set(local, `${p}#${qualified}#${kind}`)
     if (kind === 'function' || kind === 'constructor' || kind === 'method') callableNames.set(node, qualified)
-    out.push({ local_id: local, path: p, kind, name, qualified_name: qualified, range: r, signature })
+    const detail = options.signatures && registerSignatures(local, options.signatures)
+    out.push({ local_id: local, path: p, kind, name, qualified_name: qualified, range: r, signature, ...(detail ? { detail } : {}) })
     if (REFERABLE.test(kind)) refNames.add(name)
     return local
+  }
+  function registerSignatures(local: string, group: readonly TS.Node[]) {
+    for (const node of group) declLocal.set(keyOf(node), local)
+    if (group.length < 2) return
+    const overloads: Range[] = []
+    for (const node of group) {
+      if (!(ts.isMethodSignature(node) || ts.isMethodDeclaration(node) || ts.isFunctionDeclaration(node) || ts.isConstructorDeclaration(node)) || ('body' in node && node.body)) continue
+      const name = ts.isConstructorDeclaration(node) ? node.getChildren(sf).find(n => n.kind === ts.SyntaxKind.ConstructorKeyword) : node.name
+      if (!name) continue
+      overloadOrdinals.set(keyOf(node), overloads.length)
+      overloads.push(range(sf, name.getStart(sf), name.end))
+    }
+    if (overloads.length) {
+      overloadedSymbols.add(local)
+      return { overloads }
+    }
   }
   /**
    * One method symbol per member name, static and instance apart: the implementation, else the first declaration, so an abstract
@@ -376,8 +396,7 @@ function indexDeclarations(sf: TS.SourceFile): void {
     }
     for (const decls of byName.values()) {
       const main = decls.find((d) => !ts.isMethodDeclaration(d.node) || d.node.body) ?? decls[0]!
-      const local = add(main.node, 'method', main.name, `${owner}.${main.name}`, main.signature())
-      for (const d of decls) declLocal.set(keyOf(d.node), local)
+      add(main.node, 'method', main.name, `${owner}.${main.name}`, main.signature(), { signatures: decls.map(d => d.node) })
     }
   }
   const sfc = sfcs.get(sf.fileName), own = sfc?.text ?? sf.text
@@ -415,17 +434,16 @@ function indexDeclarations(sf: TS.SourceFile): void {
       if (ts.isFunctionDeclaration(s) && s.name) {
         const { main, signatures } = functions.get(s.name.text)!
         if (!s.body && s !== main) continue
-        const local = add(s, 'function', s.name.text, `${base}:${prefix}${s.name.text}`, signatureOf(s.name.text, s))
-        if (s === main) for (const signature of signatures) declLocal.set(keyOf(signature), local)
+        const group = s === main ? (main.body ? [...signatures, main] : signatures) : []
+        add(s, 'function', s.name.text, `${base}:${prefix}${s.name.text}`, signatureOf(s.name.text, s), { signatures: group })
       } else if (ts.isClassDeclaration(s) && s.name) {
         const qualified = `${base}:${prefix}${s.name.text}`
         const cls = add(s, 'class', s.name.text, qualified, null)
         const constructors = s.members.filter(ts.isConstructorDeclaration)
         const main = constructors.find(c => c.body) ?? constructors[0]
         if (main) {
-          const local = add(main, 'constructor', 'constructor', `${qualified}.constructor`, signatureOf('constructor', main))
+          const local = add(main, 'constructor', 'constructor', `${qualified}.constructor`, signatureOf('constructor', main), { signatures: constructors })
           constructorOf.set(cls, local)
-          for (const decl of constructors) declLocal.set(keyOf(decl), local)
         }
         for (const d of ts.getDecorators(s) ?? []) {
           const orm = importedDecorator(d, 'typeorm'), t = orm?.name === 'Entity' ? entityTable(orm.call, s.name.text) : null
@@ -449,7 +467,7 @@ function indexDeclarations(sf: TS.SourceFile): void {
         for (const d of s.declarationList.declarations) {
           if (!ts.isIdentifier(d.name)) continue
           const fn = isFunctionLike(d.initializer)
-          add(d, fn ? 'function' : 'variable', d.name.text, `${base}:${prefix}${d.name.text}`, fn ? signatureOf(d.name.text, d.initializer as TS.ArrowFunction) : null, s.getStart(sf), s.getEnd())
+          add(d, fn ? 'function' : 'variable', d.name.text, `${base}:${prefix}${d.name.text}`, fn ? signatureOf(d.name.text, d.initializer as TS.ArrowFunction) : null, { start: s.getStart(sf), end: s.end })
           if (d.type && d.initializer && ts.isObjectLiteralExpression(d.initializer) && s.declarationList.flags & ts.NodeFlags.Const) members(d.initializer.properties, `${base}:${prefix}${d.name.text}`)
         }
       } else if (ts.isModuleDeclaration(s) && s.body && ts.isModuleBlock(s.body) && ts.isIdentifier(s.name)) {
@@ -498,9 +516,8 @@ function indexDeclarations(sf: TS.SourceFile): void {
     const main = declarations.find(d => d.body) ?? fn
     // A typed outer body may be absent from other files' cache keys. Reading local signature syntax keeps compiler type creation in public declarations independent of that body.
     const signature = sf.text.slice(main.name!.getStart(sf), main.body?.getStart(sf) ?? main.getEnd()).trimEnd()
-    const local = add(main, 'function', name.text, qualified, signature)
+    const local = add(main, 'function', name.text, qualified, signature, { signatures: declarations })
     localFunctions.add(local)
-    for (const d of declarations) declLocal.set(keyOf(d), local)
   }
   const inlineCounts = new Map<string, number>()
   function indexInlineProperty(member: TS.PropertySignature) {
@@ -516,7 +533,7 @@ function indexDeclarations(sf: TS.SourceFile): void {
     const stem = [scope, ...parts].join('.')
     const n = (inlineCounts.get(stem) ?? 0) + 1
     inlineCounts.set(stem, n)
-    add(member, 'property', member.name.text, n === 1 ? stem : `${stem}~${n}`, null, member.name.getStart(sf), member.end)
+    add(member, 'property', member.name.text, n === 1 ? stem : `${stem}~${n}`, null, { start: member.name.getStart(sf), end: member.end })
   }
   const resources = (n: TS.Node): void => {
     if (ts.isPropertySignature(n) && ts.isTypeLiteralNode(n.parent)) indexInlineProperty(n)
@@ -1545,9 +1562,14 @@ function analyze(paths: string[]) {
             let expr: TS.Expression = node.expression
             while (ts.isParenthesizedExpression(expr) || ts.isNonNullExpression(expr)) expr = expr.expression
             const token = ts.isPropertyAccessExpression(expr) ? expr.name : ts.isIdentifier(expr) || expr.kind === ts.SyntaxKind.SuperKeyword ? expr : undefined
+            const symbol = r.target && 'symbol' in r.target ? r.target.symbol : undefined
+            const selected = symbol && overloadedSymbols.has(symbol) ? checker.getResolvedSignature(node)?.declaration : undefined
+            const index = selected && declLocal.get(keyOf(selected)) === symbol ? overloadOrdinals.get(keyOf(selected)) : undefined
+            const calleeToken = token ?? (index !== undefined && ts.isElementAccessExpression(expr) && ts.isStringLiteralLike(expr.argumentExpression) ? expr.argumentExpression : undefined)
+            const overload = index !== undefined && calleeToken ? { index, callee: range(sf, calleeToken.getStart(sf), calleeToken.end) } : undefined
             const callDetail = { ...('detail' in r ? r.detail as Record<string, string> : {}), ...unbound.detail,
-              ...(token ? { callee_start: String(bytesAt(sf, token.getStart(sf))), callee_end: String(bytesAt(sf, token.end)) } : {}) }
-            relationships.push({ type: 'calls', origin: 'semantic_resolver', source: { symbol: from }, site: { path: p, range: range(sf, node.getStart(sf), node.getEnd()) }, ...r, ...(Object.keys(callDetail).length ? { detail: callDetail } : {}) })
+              ...(calleeToken ? { callee_start: String(bytesAt(sf, calleeToken.getStart(sf))), callee_end: String(bytesAt(sf, calleeToken.end)) } : {}) }
+            relationships.push({ type: 'calls', origin: 'semantic_resolver', source: { symbol: from }, site: { path: p, range: range(sf, node.getStart(sf), node.getEnd()) }, ...r, ...(overload ? { overload } : {}), ...(Object.keys(callDetail).length ? { detail: callDetail } : {}) })
           }
           const client = ts.isCallExpression(node) ? httpClient(node) : undefined
           if (client) {
@@ -1645,7 +1667,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       // Built now, not at the first analyze, so the manifest lists exactly the packages the analysis reads.
       buildProjects()
       send({ jsonrpc: '2.0', id: req.id, result: {
-        adapter: { id: 'typescript', version: VERSION, protocol_version: '1.4', languages: ['typescript', 'javascript'], toolchain: { typescript: ts.version } },
+        adapter: { id: 'typescript', version: VERSION, protocol_version: '1.5', languages: ['typescript', 'javascript'], toolchain: { typescript: ts.version } },
         capabilities: { syntax: true, symbols: true, imports: true, resolved_calls: true, references: true, framework: false },
         external_inputs: externalInputs,
         // One unit per file, keyed by every file's outline: an edit inside a body reanalyses that file alone (#31).

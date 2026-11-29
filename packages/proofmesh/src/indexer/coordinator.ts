@@ -665,6 +665,7 @@ class FactWriter {
     private readonly configPaths: Set<string>,
   ) {
     this.stmt = {
+      overloadDeclaration: db.prepare('select json_extract(detail, ?) from symbol where id=?').pluck(),
       binding: db.prepare('insert into local_binding (file_id, declaration_byte, evidence_id, name, stable_key, kind) values (?,?,?,?,?,?)'),
       localUse: db.prepare('insert into local_use (file_id, line, start_byte, declaration_byte, evidence_id) values (?,?,?,?,?)'),
       evidence: db.prepare('insert or ignore into evidence (id, file_id, object_hash, start_byte, end_byte, start_line, end_line, source_kind, extractor, extractor_version, analysis_mode) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
@@ -765,7 +766,9 @@ class FactWriter {
         throw new AdapterProtocolError(`duplicate symbol ${s.local_id}`)
       }
       const ev = this.evidence(s.path, s.range, this.configPaths.has(s.path) ? 'configuration' : 'declaration', p)
-      this.stmt.symbol!.run(id, this.fileId(s.path), s.kind, s.name, s.qualified_name, s.range.start_byte, s.range.end_byte, s.range.start_line, s.range.end_line, s.signature, stableKeys.get(s)!, ev, s.roles?.length ? JSON.stringify([...new Set(s.roles)].sort()) : null, s.detail?.scip !== undefined ? JSON.stringify(s.detail) : null)
+      const overloads = s.detail?.overloads?.map(range => this.evidence(s.path, range, 'declaration', p, true))
+      const detail = s.detail && { ...(s.detail.scip !== undefined ? { scip: s.detail.scip } : {}), ...(overloads ? { overload_evidence_ids: overloads } : {}) }
+      this.stmt.symbol!.run(id, this.fileId(s.path), s.kind, s.name, s.qualified_name, s.range.start_byte, s.range.end_byte, s.range.start_line, s.range.end_line, s.signature, stableKeys.get(s)!, ev, s.roles?.length ? JSON.stringify([...new Set(s.roles)].sort()) : null, detail && Object.keys(detail).length ? JSON.stringify(detail) : null)
       this.stmt.fts!.run(id, s.name, s.qualified_name)
       this.localToSymbol.set(key, id)
     }
@@ -874,7 +877,19 @@ class FactWriter {
       const id = derivedId('as', 24, this.snapshotId, r.type, source.id, r.site.path, r.site.range.start_byte, r.site.range.end_byte, target.id ?? '')
       if (!this.seenAssertion.has(id)) {
         const reason = resolved ? null : (r.reason ?? r.resolution)
-        this.stmt.assertion!.run(id, r.type, r.origin, r.resolution, source.kind, source.id, target.kind, target.id, reason, r.detail ? canonicalJson(r.detail) : null, p.id, p.version, p.mode)
+        let detail = r.detail
+        if (r.overload) {
+          const { index, callee } = r.overload
+          const declaration = this.stmt.overloadDeclaration!.get(`$.overload_evidence_ids[${index}]`, target.id) as string | null
+          if (r.type !== 'calls' || r.resolution !== 'resolved' || target.kind !== 'symbol' || !declaration ||
+              callee.start_byte < r.site.range.start_byte || callee.end_byte > r.site.range.end_byte ||
+              callee.start_line < r.site.range.start_line || callee.end_line > r.site.range.end_line || callee.start_line > callee.end_line) {
+            throw new AdapterProtocolError('selected overload must belong to the call target and its callee must lie inside the invocation')
+          }
+          detail = { ...detail, callee_start: String(callee.start_byte), callee_end: String(callee.end_byte),
+            overload_declaration: declaration, overload_use: this.evidence(r.site.path, callee, 'call_site', p, true) }
+        }
+        this.stmt.assertion!.run(id, r.type, r.origin, r.resolution, source.kind, source.id, target.kind, target.id, reason, detail ? canonicalJson(detail) : null, p.id, p.version, p.mode)
         if (target.id) this.stmt.edge!.run(source.id, r.type, target.id, r.resolution, id)
         ;(r.candidates ?? []).forEach((c, rank) => this.stmt.candidate!.run(id, this.symbol(p, c), rank, r.resolution))
         this.seenAssertion.add(id)

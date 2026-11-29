@@ -111,6 +111,10 @@
                       "type": "integer",
                       "minimum": 1,
                       "description": "The declaration column in UTF-16 code units when the name position is available."
+                    },
+                    "declaration_evidence_id": {
+                      "type": "string",
+                      "description": "For a selected overload, the evidence for its declaration name. The symbol ID and stable key identify the shared callable."
                     }
                   }
                 },

@@ -1287,3 +1287,4 @@ Each must produce a tested result or an explicit unsupported limitation, never s
 - FR3025: MUST resolve same-file TypeScript type parameter uses to their exact declaration in class, method and function scopes, including nested type expressions, constraints and shadowed value names.
 - FR3026: MUST resolve inline TypeScript property reads and contextual writes to their unique declaration, including cross-file return types and quoted keys, with exact evidence. Ambiguous union members remain unbound.
 - FR3027: MUST identify default-library type and value references by module and qualified name, preserving local shadowing and citing the use site. A call retains its call relationship.
+- FR3028: MUST locate the compiler-selected TypeScript overload declaration at a call, with exact callee and declaration evidence, preserving one callable identity for graph traversal and cache replay.

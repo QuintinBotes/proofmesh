@@ -121,9 +121,16 @@
               "scip": {
                 "type": "string",
                 "description": "The SCIP index's own symbol for this definition, as the index wrote it (FR441)."
+              },
+              "overloads": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/properties/symbols/items/properties/range"
+                },
+                "description": "Protocol 1.5. Source-ordered declaration name ranges for the signatures of a shared callable symbol."
               }
             },
-            "description": "Optional (protocol 1.2). Facts about the symbol beside its name: scip, the symbol a SCIP index gave the definition, which the qualified name replaces with the form of its language (FR441). Absent: none."
+            "description": "Optional symbol facts supplied by the adapter."
           }
         }
       }
@@ -354,6 +361,24 @@
               "type": "string"
             },
             "description": "Small adapter-specific attributes, such as a DI lifetime or an HTTP verb."
+          },
+          "overload": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "index",
+              "callee"
+            ],
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "callee": {
+                "$ref": "#/properties/symbols/items/properties/range"
+              }
+            },
+            "description": "Protocol 1.5. For a resolved call, the zero-based index in the target symbol’s overloads and the exact callee token in the caller."
           }
         }
       }

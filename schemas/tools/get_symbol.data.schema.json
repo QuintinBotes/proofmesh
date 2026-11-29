@@ -116,9 +116,16 @@
             "scip": {
               "type": "string",
               "description": "The SCIP index's own symbol for this definition, as the index wrote it (FR441)."
+            },
+            "overload_evidence_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Declaration evidence for each overload in source order."
             }
           },
-          "description": "What the adapter recorded beside the symbol's name, when it recorded any: scip, the SCIP index's own symbol for a definition the SCIP importer declared (FR441). Absent when the adapter sent none (no built-in adapter but the SCIP importer sends it), and in a snapshot sealed before format 0.11."
+          "description": "Optional symbol details, including SCIP identity and evidence for overload declarations."
         },
         "notebook_cell": {
           "type": "object",

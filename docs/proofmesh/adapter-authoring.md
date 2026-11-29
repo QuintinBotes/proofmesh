@@ -20,7 +20,7 @@ The adapter reads files from the workspace directory, which holds exactly the ca
 
 ## Versions (A22)
 
-The core sends protocol 1.4 and accepts any adapter that answers `1.x`. Each minor version has added optional facts. Version 1.1 added symbol `roles`, 1.2 added symbol `detail`, 1.3 added further relationship `sites`, and 1.4 added file-level `local_bindings`. Adapters can omit any of these fields. Accept unfamiliar fields from the core. If an adapter answers with a different major version, the core reports both versions and refuses the connection. A breaking change requires protocol 2.0.
+The core sends protocol 1.5 and accepts any adapter that answers `1.x`. Each minor version has added optional facts. Version 1.1 added symbol `roles`, 1.2 added symbol `detail`, 1.3 added further relationship `sites`, 1.4 added file-level `local_bindings`, and 1.5 added overload navigation. Adapters can omit any of these fields. Accept unfamiliar fields from the core. If an adapter answers with a different major version, the core reports both versions and refuses the connection. A breaking change requires protocol 2.0.
 
 ## Test roles (protocol 1.1)
 
@@ -28,7 +28,7 @@ A symbol may carry `roles`, a list of `test` (a test entry point, by its framewo
 
 ## Symbol detail (protocol 1.2)
 
-A symbol may carry `detail`, an object of facts kept beside its name. Its one field is `scip`: the SCIP importer puts the index's own symbol there, since the qualified name is the language's form and not the index's (FR441). The core stores it and answers it in `get_symbol`. Other adapters need not send it.
+A symbol may carry `detail`, an object of facts kept beside its name. The SCIP importer uses `scip` to store the index's own symbol there, since the qualified name is the language's form and not the index's (FR441). The core stores it and answers it in `get_symbol`. Other adapters need not send it.
 
 ## Further sites (protocol 1.3)
 
@@ -56,6 +56,10 @@ For a file `identity.ts` containing `function id(x: number) { return x }`, the p
 ```
 
 At `identity.ts:1:33`, `get_definitions_at` returns the parameter at line 1, column 13. Its target ID identifies the declaration evidence, and the site's evidence ID identifies the use. Pass either ID to `read_evidence` to inspect the original text. These facts live alongside the graph and are optional for adapters that provide only symbols and relationships.
+
+## Overloaded calls (protocol 1.5)
+
+A callable symbol may include `detail.overloads`, an array of declaration name ranges in source order in the symbol’s file. A resolved call to that symbol can supply `overload.index`, the zero-based index of the signature selected by the compiler, and `overload.callee`, the exact token range in the call’s file. All ranges use the same offsets as a relationship site. The index stays valid when a body edit moves every declaration in the target file. The core records separate evidence for each signature and keeps one symbol for graph traversal.
 
 ## Facts
 

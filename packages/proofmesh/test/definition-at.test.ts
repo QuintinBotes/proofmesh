@@ -6,11 +6,12 @@ import { createHash } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
 import ts from 'typescript'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { indexRepository } from '../src/indexer/coordinator.js'
 import { ProofmeshError } from '../src/core/errors.js'
 import { CAPABILITY, PROFILE, runTool } from '../src/query/tools.js'
 import { fixtureRepo, indexedDataDir, tmpDir, tool, withSnapshot } from './helpers.js'
 
-type Target = { id: string; key: string; name: string; qualified_name: string; kind: string; path: string; line: number }
+type Target = { id: string; key: string; name: string; qualified_name: string; kind: string; path: string; line: number; column?: number; declaration_evidence_id?: string }
 type Site = { line: number; column: number; name: string; relationships: string[]; evidence_ids: string[]; resolution: string; basis?: string; target?: Target; external?: { module: string; name: string }; candidates?: Target[]; reason?: string }
 type Result = { location: string; sites: Site[]; reason?: string; disposition?: string; error?: { code: string } }
 
@@ -190,6 +191,67 @@ describe('FR2360 to FR2363 get_definitions_at on fixtures/definition-at', () => 
     }
     const [shadow] = results(dataDir, [`${file}:8`], { name: 'Value' })
     expect(shadow!.sites.map(s => s.target?.kind)).toEqual(['type_parameter', 'parameter'])
+  }, 180000)
+
+  it('FR3028 locates each selected overload and keeps its graph identity when declarations move', async () => {
+    const repo = copy('definition-at'), model = 'src/parser.ts', file = 'src/calls.ts'
+    const source = [
+      'export function earlier(): number { return 1 }',
+      'export class Parser {',
+      '  /* π */ parse(v: number): number; parse(v: string): string;',
+      '  parse(v: any): any { return v }',
+      '}',
+      'export function run(v: number): number;',
+      'export function run(v: string): string;',
+      'export function run(v: any): any { return v }',
+      'export class Box { constructor(v: number); constructor(v: string); constructor(v: any) {} }',
+      'export interface Reader { read(n: number): number; read(s: string): string }',
+    ].join('\n')
+    fs.writeFileSync(path.join(repo, model), source)
+    fs.writeFileSync(path.join(repo, file), [
+      'import { Parser, run as alias, Box, Reader } from "./parser"',
+      'export function use(p: Parser) {',
+      '  return [p.parse(1), p.parse("a"), alias("x")]',
+      '}',
+      'export const more = (r: Reader) => [new Box("x"), r.read("x")]',
+    ].join('\n'))
+    const { dataDir, repoId } = await indexedDataDir(repo)
+    function check(shift: number) {
+      const [row] = results(dataDir, [file + ':3'])
+      const calls = row!.sites.filter(s => s.relationships.includes('calls'))
+      expect(calls.map(s => [s.name, s.target?.line, s.target?.column])).toEqual([
+        ['parse', 3 + shift, col(repo, model, 3 + shift, 'parse')],
+        ['parse', 3 + shift, col(repo, model, 3 + shift, 'parse', 2)],
+        ['alias', 7 + shift, col(repo, model, 7 + shift, 'run')],
+      ])
+      expect(calls[0]!.target!.id).toBe(calls[1]!.target!.id)
+      for (const site of calls) {
+        const target = site.target!
+        const ids = [target.declaration_evidence_id, ...site.evidence_ids]
+        const evidence = tool(dataDir, 'read_evidence', { evidence_ids: ids }).data.evidence
+        expect(evidence).toEqual(expect.arrayContaining([
+          expect.objectContaining({ path: model, start_line: target.line, text: target.name }),
+          expect.objectContaining({ path: file, start_line: 3, text: site.name }),
+        ]))
+      }
+      const [more] = results(dataDir, [file + ':5'])
+      const selected = more!.sites.filter(s => s.target?.declaration_evidence_id)
+      expect(selected.map(s => [s.name, s.target!.line, s.target!.column])).toEqual([
+        ['Box', 9 + shift, col(repo, model, 9 + shift, 'constructor', 2)],
+        ['read', 10 + shift, col(repo, model, 10 + shift, 'read', 2)],
+      ])
+      const incoming = tool(dataDir, 'get_relationships', { subject_id: calls[0]!.target!.id, types: ['calls'], direction: 'in' })
+      expect(incoming.data.relationships).toHaveLength(2)
+      const symbol = tool(dataDir, 'get_symbol', { symbol_id: calls[0]!.target!.id }).data.symbol
+      expect(symbol).toMatchObject({ start_line: 4 + shift, detail: { overload_evidence_ids: calls.slice(0, 2).map(s => s.target!.declaration_evidence_id) } })
+    }
+    check(0)
+    // This body edit shifts the overloads but leaves the public outline and the caller’s cache key intact.
+    fs.writeFileSync(path.join(repo, model), source.replace('return 1', '\n  return 1\n'))
+    const indexed = await indexRepository(dataDir, repoId)
+    expect(indexed.reuse?.analysed).toBe(1)
+    expect(indexed.reuse?.reused).toBeGreaterThan(0)
+    check(2)
   }, 180000)
 
   it('FR3026 links inline property reads and writes to their own declaration across files and leaves ambiguous unions unbound', async () => {
