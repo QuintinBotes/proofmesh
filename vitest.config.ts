@@ -1,8 +1,16 @@
-import { defineConfig } from 'vitest/config'
+import { defaultExclude, defineConfig } from 'vitest/config'
+
+// FR2364 measures wall-clock lookup latency. Finish its file before the rest of the suite spawns indexers.
+export function testProjects(definitions: string, include: string[]) {
+  return [
+    { extends: true, test: { name: 'definitions', include: [definitions] } },
+    { extends: true, test: { name: 'suite', include, exclude: [...defaultExclude, definitions], sequence: { groupOrder: 1 } } },
+  ]
+}
 
 export default defineConfig({
   test: {
-    include: ['packages/*/test/**/*.test.ts', 'apps/*/test/**/*.test.ts'],
+    projects: testProjects('packages/proofmesh/test/definition-at.test.ts', ['packages/*/test/**/*.test.ts', 'apps/*/test/**/*.test.ts']),
     globalSetup: ['packages/proofmesh/test/global-setup.ts'],
     testTimeout: 60000,
     hookTimeout: 180000,
