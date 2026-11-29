@@ -99,7 +99,7 @@ Use a new output path for each export. Both formats read the current sealed snap
 
 GraphML opens as a directed graph. Filter nodes by `entity=symbol` to count declarations. File endpoints, external dependencies and boundaries have their own entity types. Each edge represents one assertion and records its resolution, basis when available, and first evidence location. A candidate or ambiguous assertion also carries its ranked candidate stable keys as JSON. With `--path-prefix`, the graph includes declarations under that path and both directions of crossing relationships. The far local endpoint carries `external_to_export=true`. Source text stays in the evidence store.
 
-To load the CSV export into Neo4j 5.26 or later, copy `nodes.csv` and `edges.csv` to the database's import directory, give the database process read access, and run `cypher-shell -f graph-csv/load.cypher` with your database credentials. The loader identifies a node by snapshot and ID so loading the same export again preserves counts. [Neo4j local CSV imports](https://neo4j.com/docs/cypher-manual/current/clauses/load-csv/)
+To load the CSV export into Neo4j 5.26 or later, copy `nodes.csv` and `edges.csv` to the database's import directory, give the database process read access, and run `cypher-shell -f graph-csv/load.cypher` with your database credentials. The loader identifies a node by snapshot and ID so loading the same export again preserves counts.
 
 ## Retention and garbage collection (FR051)
 
