@@ -116,6 +116,17 @@ function register(d) {
 function resolveSym(node) {
   let s = checker.getSymbolAtLocation(node)
   if (!s) return null
+  // A const destructured from a module namespace names its export, including a renamed import.
+  // The checker returns the local binding element at a call such as run() after const { start: run } = await import('./lib').
+  const binding = s.valueDeclaration
+  if (binding && ts.isBindingElement(binding) && ts.isObjectBindingPattern(binding.parent) && !binding.dotDotDotToken && !binding.initializer) {
+    const decl = binding.parent.parent
+    const key = binding.propertyName ?? binding.name
+    if (ts.isVariableDeclaration(decl) && decl.initializer && (decl.parent.flags & ts.NodeFlags.Const) && (ts.isIdentifier(key) || ts.isStringLiteral(key))) {
+      const namespace = checker.getTypeAtLocation(decl.initializer)
+      if (namespace.symbol?.declarations?.some(ts.isSourceFile)) s = namespace.getProperty(key.text) ?? s
+    }
+  }
   if (s.flags & ts.SymbolFlags.Alias) { try { s = checker.getAliasedSymbol(s) } catch { return null } }
   return s
 }

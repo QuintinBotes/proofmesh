@@ -25,6 +25,20 @@ export function score(truth, answer) {
   return { hits: hit, recall: truth.size ? hit / truth.size : (answer.size ? 0 : 1), precision: answer.size ? hit / answer.size : (truth.size ? null : 1), n_truth: truth.size, n_answer: answer.size, missed: [...truth].filter((x) => !answer.has(x)).slice(0, 15), extra: [...answer].filter((x) => !truth.has(x)).slice(0, 15) }
 }
 
+// Only files the compiler examined can be classified as roots or non-roots. Keep every tool's
+// raw answer intact and account for its out-of-scope files separately from false positives.
+export function scoreAnswer(truth, answer) {
+  if (!answer) return score(truth.items, answer)
+  if (truth.eligibleFiles) {
+    const outside = [...answer].filter(file => !truth.eligibleFiles.has(file)).sort()
+    const inside = new Set([...answer].filter(file => truth.eligibleFiles.has(file)))
+    return { ...score(truth.items, inside), out_of_scope: outside }
+  }
+  const result = score(truth.items, answer)
+  if (truth.emptySample) return { ...result, recall: null, precision: answer.size ? 0 : null, limitation: truth.emptySample }
+  return result
+}
+
 // ---------- ground truth ----------
 export function makeTruth(T) {
   const sym = new Map(T.symbols.map((s) => [s.id, s]))
@@ -48,10 +62,14 @@ export function makeTruth(T) {
       case 'type_users': return { items: new Set(T.refs.filter((r) => r.to === s && r.file !== q.target.file).map((r) => r.file)) }
       case 'dead_code': {
         const used = new Set(); for (const r of T.refs) if (r.from !== r.to) used.add(r.to); for (const c of T.calls) if (c.caller !== c.callee) used.add(c.callee)
-        return { items: new Set(T.symbols.filter((x) => x.kind === 'function' && x.file.startsWith(q.scope) && !x.qname.includes('.') && !used.has(x.id)).map((x) => tKey(x.id))) }
+        const items = new Set(T.symbols.filter((x) => x.kind === 'function' && x.file.startsWith(q.scope) && !x.qname.includes('.') && !used.has(x.id)).map((x) => tKey(x.id)))
+        return { items, emptySample: items.size ? undefined : 'The compiler found no unused top-level functions in scope, so recall cannot be measured.' }
       }
       case 'cycles': { const adj = group(T.imports, 'from', 'to'); return { items: new Set(tarjan(new Set(srcFiles), adj).flat()) } }
-      case 'roots': return { items: new Set(srcFiles.filter((f) => ![...(impIn.get(f) ?? [])].some((x) => x.startsWith(q.scope)))) }
+      case 'roots': {
+        const files = T.files.filter(f => f.startsWith(q.scope))
+        return { eligibleFiles: new Set(files), items: new Set(files.filter(f => ![...(impIn.get(f) ?? [])].some(x => x.startsWith(q.scope)))) }
+      }
       case 'hubs': {
         // The top symbols by distinct callers and referrers (a symbol's use of itself is none); ties at the cut are listed beside it.
         const users = new Map(); for (const [from, to] of [...T.calls.map((c) => [c.caller, c.callee]), ...T.refs.map((r) => [r.from, r.to])]) if (from !== to && sym.has(to)) { if (!users.has(to)) users.set(to, new Set()); users.get(to).add(from) }
@@ -124,7 +142,7 @@ export function graphifyAdapter(repo, { sym, tFind, srcFiles, callNames }) {
         const t0 = performance.now(); const fileOf = (id) => { const n = gNode.get(id); return n && FILE_LABEL.test(n.label) ? n.source_file : null }
         const imported = new Set(G.links.filter((e) => FILE_RELS.includes(e.relation) && fileOf(e.source)?.startsWith(q.scope)).map((e) => fileOf(e.target)).filter(Boolean))
         const present = new Set(G.nodes.filter((n) => FILE_LABEL.test(n.label)).map((n) => n.source_file))
-        return { answer: new Set(srcFiles.filter((f) => present.has(f) && !imported.has(f))), ms: performance.now() - t0, bytes: 0, note: 'no built-in tool: computed from graph.json', graph_level: true }
+        return { answer: new Set([...present].filter(f => f?.startsWith(q.scope) && !imported.has(f))), ms: performance.now() - t0, bytes: 0, note: 'no built-in tool: computed from graph.json', graph_level: true }
       }
       case 'hubs': {
         // Distinct sources per target over the use relations, as the truth ranks; god-nodes ranks by degree, which mixes in what a node uses.

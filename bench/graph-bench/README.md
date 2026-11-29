@@ -157,6 +157,12 @@ sealed snapshot (`snap_7be31f93fdcb4923d3b72b56`); Graphify 0.9.108.
   TypeScript adapter records no property read as a reference, so `find_hubs` ranks `OrbitConfig`, `Clock` and the test harness
   `Lab` in their place.
 
+## Orbit entry points and unused functions (2026-11-29)
+
+On Orbit `5bd5dffa`, the TypeScript 6.0.3 program contains eight entry points under `src/`. ProofMesh and Graphify both returned all eight and had no extra in-program roots (100% recall and precision). Both also returned `src/isolation/srt-chromium-preload.mjs` and its `.d.mts` declaration outside the program. Q12 now reports these paths separately in `results.json`. The raw ProofMesh answer still contains all ten rows and takes 991 bytes.
+
+Q10 has no positive examples on this checkout. The previous four candidates all have calls through destructured module exports. The checker identifies two call sites for `recordLaunchMeta`, one for `dirtyPaths`, four for `baseConflict`, and five for `onOutputStreamError`. ProofMesh returned zero rows tagged `unused`. Recall is undefined for this sample. A separate regression fixture contains a known unused export alongside two called exports to exercise recall and precision.
+
 ## Symbol identity across renames and moves (issue 7, SC-2)
 
 `node bench/graph-bench/identity-mutation.mjs [<orbit-clone-or-url>] [--n 50] [--seed 7]` clones the same Orbit commit into a temporary directory, renames 25 and moves 25 random top-level functions (one per file, seeded), commits, indexes both trees with `index --rev`, and checks what `compare_snapshots` pairs. It exits 1 on any wrong pair or a paired rate below 95%. Result of 2026-11-24 (seed 7, 3,881 candidate functions in 685 files): 50 of 50 mutated functions paired as `renamed` or `moved` with the right target, 0 wrong pairs among 50 pairs, 0 ambiguous, 0 below the pairing floor. About 80 seconds.
