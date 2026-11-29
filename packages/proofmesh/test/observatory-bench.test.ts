@@ -241,6 +241,20 @@ describe('FR1160 to FR1169 the Observatory benchmark measures what a reader wait
     expect(row(0.1624)).toMatchObject({ median: 0.1624, budget: 0.02, over: true })
   })
 
+  it('FR1166 applies the 100 ms and 10% cutoffs before rounding the report (#395)', async () => {
+    const { summarize, coldAgreement } = await lib()
+    const cold = {
+      exact_ms: summarize([190, 200, 210]),
+      short_ms: summarize([80, 100, 120]),
+      narrow_ms: summarize([300, 309, 331]),
+      fractional_ms: summarize([90, 100.04, 111]),
+      memory_mb: summarize([300, 309, 331]),
+    }
+    expect(coldAgreement(cold)).toEqual({ ok: false, outliers: ['narrow_ms', 'fractional_ms'] })
+    expect(cold.narrow_ms.spread_pct).toBeCloseTo(10.03236, 5)
+    expect(coldAgreement({ exact_ms: cold.exact_ms })).toEqual({ ok: true, outliers: [] })
+  })
+
   it('FR1166 the main thread is read from long tasks: blocking time and the quiet window that ends it', async () => {
     const { mainThread } = await lib()
     // Long tasks at 100 (80 ms), 300 (120 ms) and 3000 (60 ms); first paint at 50, first draw at 200; quiet for a second after 420.

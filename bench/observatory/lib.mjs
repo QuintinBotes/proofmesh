@@ -8,17 +8,24 @@ export function pct(values, p) {
   const rank = Math.max(1, Math.min(sorted.length, Math.ceil(p * sorted.length)))
   return sorted[rank - 1]
 }
-const round = (x) => (x == null ? null : Math.round(x * 10) / 10)
 
 /** One measure over the measured runs: the median (lower middle of an even count), the range and the spread as a share of the median. */
 export function summarize(values) {
   const v = values.filter((x) => typeof x === 'number' && Number.isFinite(x))
   if (!v.length) return null
   const s = [...v].sort((a, b) => a - b), median = s[(s.length - 1) >> 1]
-  return { median: round(median), min: round(s[0]), max: round(s.at(-1)), spread_pct: median ? round(((s.at(-1) - s[0]) / median) * 100) : 0, values: v.map(round) }
+  return { median, min: s[0], max: s.at(-1), spread_pct: median ? ((s.at(-1) - s[0]) / median) * 100 : 0, values: v }
 }
 /** Each key of a list of flat runs, summarised. */
 export const summarizeRuns = (runs) => Object.fromEntries([...new Set(runs.flatMap(Object.keys))].map((k) => [k, summarize(runs.map((r) => r[k]))]))
+
+/** Repeatability applies to cold timings whose measured median exceeds 100 ms. */
+export function coldAgreement(cold) {
+  const outliers = Object.entries(cold)
+    .filter(([key, summary]) => key.endsWith('_ms') && summary?.median > 100 && summary.spread_pct > 10)
+    .map(([key]) => key)
+  return { ok: outliers.length === 0, outliers }
+}
 
 /**
  * The main thread over a load, from its long tasks (start and duration, ms since navigation). Time to interactive is the end of
@@ -38,7 +45,7 @@ export function mainThread({ longTasks, fcp, firstDraw }) {
     const d = Math.min(t.start + t.duration, tti) - Math.max(t.start, fcp)
     if (d > 50) tbt += d - 50
   }
-  return { tti_ms: round(tti), tbt_ms: round(tbt), longest_task_ms: round(Math.max(0, ...tasks.map((t) => t.duration))) }
+  return { tti_ms: tti, tbt_ms: tbt, longest_task_ms: Math.max(0, ...tasks.map((t) => t.duration)) }
 }
 
 /** SwiftShader and Mesa's llvmpipe or softpipe draw on the CPU: their frame times say nothing of a GPU. */
@@ -109,7 +116,7 @@ export function markdown(r, rows) {
   for (const phase of ['cold', 'warm']) for (const [k, s] of Object.entries(r[phase] ?? {})) {
     if (!s) continue
     const key = `${phase}.${k}`, b = byKey.get(key)
-    lines.push(`| ${b?.label ?? labelOf(key)} | ${fmt(s.median, k)} | ${s.min === s.max ? '-' : `${fmt(s.min, k)}–${fmt(s.max, k)} (${s.spread_pct}%)`} | ${phase === 'cold' ? fmt(r.first_run?.[k], k) : '-'} | ${b?.budget != null ? `${fmt(b.budget, k)} (${b.column})` : '-'} | ${b?.target ?? '-'} | ${budgetStatus(b)} |`)
+    lines.push(`| ${b?.label ?? labelOf(key)} | ${fmt(s.median, k)} | ${s.min === s.max ? '-' : `${fmt(s.min, k)}–${fmt(s.max, k)} (${s.spread_pct.toLocaleString('en', { maximumFractionDigits: 3 })}%)`} | ${phase === 'cold' ? fmt(r.first_run?.[k], k) : '-'} | ${b?.budget != null ? `${fmt(b.budget, k)} (${b.column})` : '-'} | ${b?.target ?? '-'} | ${budgetStatus(b)} |`)
   }
   for (const b of rows) if (b.median != null && !/^(cold|warm)\./.test(b.key)) lines.push(`| ${b.label} | ${fmt(b.median, b.key)} | - | - | ${b.budget != null ? `${fmt(b.budget, b.key)} (${b.column})` : '-'} | ${b.target ?? '-'} | ${budgetStatus(b)} |`)
   for (const b of rows) if (b.median == null) lines.push(`| ${b.label} | not measured | - | - | ${b.budget ?? '-'} (${b.column}) | ${b.target ?? '-'} | ${b.measurement ?? 'not measured'} |`)
@@ -121,7 +128,7 @@ export function markdown(r, rows) {
   if (r.incomplete_bytes?.length) lines.push('', `Incomplete cold-load byte measurements: ${r.incomplete_bytes.join(', ')}.`)
   if (r.calls?.length) {
     lines.push('', '| API call | Calls | Median | Max |', '|---|---|---|---|')
-    for (const c of r.calls) lines.push(`| \`${c.call}\` | ${c.count} | ${c.ms.median} ms | ${c.ms.max} ms |`)
+    for (const c of r.calls) lines.push(`| \`${c.call}\` | ${c.count} | ${fmt(c.ms.median, 'call_ms')} | ${fmt(c.ms.max, 'call_ms')} |`)
   }
   if (r.stability) {
     lines.push('', '| Stability (share of map width) | Shared symbols | Median | p90 | Max | Moved > 2% | Moved > 5% |', '|---|---|---|---|---|---|---|')
