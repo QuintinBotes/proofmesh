@@ -15,7 +15,7 @@ import zlib from 'node:zlib'
 import { chromium } from '@playwright/test'
 import { collectLoadBytes, route } from './bytes.mjs'
 import { generateGalaxy } from './gen-galaxy.mjs'
-import { byteTotals, checkBudgets, coldAgreement, isSoftwareRenderer, mainThread, markdown, observePage, pct, summarize, summarizeRuns } from './lib.mjs'
+import { byteTotals, checkBudgets, coldAgreement, coldAssetSizes, isSoftwareRenderer, mainThread, markdown, observePage, pct, summarize, summarizeRuns } from './lib.mjs'
 import { decodeLayout, displacement, identifyLayout } from './stability.mjs'
 import { SNAPSHOT_B, writeSnapshotB } from './snapshot-b.mjs'
 
@@ -205,9 +205,6 @@ async function coldRun(i, { keepFor } = {}) {
   await page.goto(v.url)
   const run = await loadMetrics(page, cdp, server.process().pid)
   const loadBytes = await finishLoadBytes()
-  const totals = byteTotals(loadBytes)
-  const assets = [totals.script, totals.stylesheet].filter(Boolean)
-  const assetTransfer = assets.some((t) => t.transferred == null) ? null : assets.reduce((sum, t) => sum + t.transferred, 0)
   const summary = (await page.getByTestId('conclusion').textContent()).trim()
   const layout = await shownLayout(page)
   const renderer = await page.evaluate(() => {
@@ -315,9 +312,7 @@ async function coldRun(i, { keepFor } = {}) {
     edge_to_evidence_ms: edge?.ms ?? null, edge_to_evidence_requests: edge?.requests ?? null, terrain_switch_ms: switchWarm.ms, terrain_switch_cold_ms: switchCold.ms,
     palette_p50_ms: pct(paletteMs, 0.5), palette_p95_ms: pct(paletteMs, 0.95), palette_max_ms: pct(paletteMs, 1),
     palette_typing_longest_task_ms: Math.max(0, ...typingTasks),
-    script_gzip_kb: totals.script?.gzip != null ? Math.round(totals.script.gzip / 1024) : null,
-    // Scripts and style sheets only, as #47's target counts them ("before data"); the bytes table lists the data apart.
-    transferred_kb: assetTransfer == null ? null : Math.round(assetTransfer / 1024),
+    ...coldAssetSizes(byteTotals(loadBytes)),
   })
   // Warm: the Terrain loaded again in the same page, its HTTP cache kept (a reload would reopen the symbol Explore shows).
   await page.goto(galaxyUrl)

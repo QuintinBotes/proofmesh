@@ -181,7 +181,7 @@ a task that long delays the answer to a click visibly. It is what makes `--check
 | Command palette, longest task while typing | `cold.palette_typing_longest_task_ms` | 50 ms | 50 ms | - |
 | Terrain switch | `cold.terrain_switch_ms` | 2,000 ms | 2,000 ms | - |
 | Initial JavaScript, gzip | `cold.script_gzip_kb` | - | - | ≤ 150 KB (#47 SC-001) |
-| Transferred on a cold load, before data | `cold.transferred_kb` | - | - | ≤ 250 KB before data (#47 SC-001) |
+| Transferred on a cold load, before data | `cold.transferred_kb` | 250 | 250 | ≤ 250 KB before data (#47 SC-001) |
 | Browser memory, all processes | `cold.browser_rss_mb` | - | - | ≤ 300 MB at 50,000, ≤ 600 MB at 250,000 (#47 SC-005) |
 | First drawn map, warm | `warm.first_draw_ms` | - | - | ≤ 300 ms at 50,000 symbols (#47 SC-003) |
 | Time, a step between two loaded snapshots | `warm.time_step_ms` | 300 ms (#48) | 300 ms | ≤ 300 ms (#48 SC-002) |
