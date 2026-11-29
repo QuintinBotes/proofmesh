@@ -174,6 +174,10 @@ export class Definitions {
         }
       } else if (r.type === 'references' && identifier.test(span)) {
         // Repeated evidence and aliases cite the exact identifier even when its spelling differs from the target.
+      } else if (r.type === 'references' && detail?.use?.split(',').includes('property_key') && /^["']/.test(t.text.slice(from, from + 1))) {
+        // The adapter gives the whole literal. Select its written key, including any source escapes.
+        start = from + 1
+        end = to - 1
       } else {
         const found = name && word(name).exec(span)
         if (found) {
