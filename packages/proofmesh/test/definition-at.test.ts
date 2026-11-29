@@ -81,6 +81,22 @@ describe('FR2360 to FR2363 get_definitions_at on fixtures/definition-at', () => 
     expect(impl).toEqual(ext)
   })
 
+  it('FR3023 resolves contextual property keys to a single declaration and preserves the value of shorthand', () => {
+    const locations = [7, 8, 10, 12, 13].map(line => {
+      const name = line === 7 ? 'version' : 'synchronize'
+      return `src/options.ts:${line}:${col(repo, 'src/options.ts', line, name)}`
+    })
+    locations.push(`src/options.ts:14:${col(repo, 'src/options.ts', 14, 'synchro')}`)
+    locations.push(`src/options.ts:17:${col(repo, 'src/options.ts', 17, 'synchronize')}`)
+    const [shorthand, explicit, untyped, ambiguous, quoted, escaped, partial] = results(d, locations)
+    expect(shorthand!.sites.map(s => at(s.target)).sort()).toEqual(['src/options.ts:2', 'src/options.ts:5'])
+    expect(explicit!.sites).toMatchObject([{ basis: 'observed', relationships: ['references'], target: { line: 3 } }])
+    expect(quoted!.sites).toMatchObject([{ name: 'synchronize', basis: 'observed', target: { line: 3 } }])
+    expect(escaped!.sites).toMatchObject([{ target: { name: 'synchronize', line: 3 } }])
+    expect(partial!.sites).toMatchObject([{ target: { name: 'synchronize', line: 3 } }])
+    for (const absent of [untyped, ambiguous]) expect(absent).toMatchObject({ sites: [], reason: 'no_name_at_position' })
+  })
+
   it('FR2363 edge: a name used twice on one line, which the adapter keeps as one reference with a further site, answers at both sites', () => {
     const [r] = results(d, ['src/pay.ts:4'], { name: 'Account' })
     expect(r!.sites.map((s) => [s.column, at(s.target)])).toEqual([[col(repo, 'src/pay.ts', 4, 'Account'), 'src/ledger.ts:2'], [col(repo, 'src/pay.ts', 4, 'Account', 2), 'src/ledger.ts:2']])

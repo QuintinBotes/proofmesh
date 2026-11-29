@@ -9,7 +9,7 @@ import { graphqlDocument } from '../../syntax/src/contracts.js'
 import { readSfc, templateUses, virtualText, type Framework, type Sfc } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.13'
+const VERSION = '0.2.14'
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 
@@ -769,6 +769,18 @@ function referenceOf(id: TS.Identifier): { target: string; use: string; access?:
   return undefined
 }
 
+/** The property written by a typed object literal. Shorthand also keeps its ordinary value reference. */
+function contextualProperty(name: TS.PropertyName, literal: TS.ObjectLiteralExpression): string | undefined {
+  if ((!ts.isIdentifier(name) && !ts.isStringLiteral(name)) || !refNames.has(name.text)) return undefined
+  const contextual = checker.getContextualType(literal)?.getNonNullableType()
+  const declarations = contextual?.getProperty(name.text)?.declarations
+  // A union or merged declaration can bind the same spelling to several different properties.
+  const declaration = declarations?.[0]
+  if (!declaration || declarations?.some(d => d !== declaration)) return undefined
+  if (!ts.isPropertySignature(declaration) && !ts.isPropertyDeclaration(declaration)) return undefined
+  return declLocal.get(keyOf(declaration))
+}
+
 /** Whether an expression is assigned (`=` or a compound assignment), incremented, decremented or deleted. */
 function written(n: TS.Node): boolean {
   const at = n.parent
@@ -1459,6 +1471,13 @@ function analyze(paths: string[]) {
       if (ts.isClassDeclaration(node)) relationships.push(...typeormFacts(node, p, sf))
       if (ts.isClassDeclaration(node) || ts.isInterfaceDeclaration(node)) relationships.push(...heritageFacts(node, p, sf))
       if (ts.isVariableDeclaration(node)) relationships.push(...literalFacts(node, p, sf))
+      if ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) && ts.isObjectLiteralExpression(node.parent)) {
+        const property = contextualProperty(node.name, node.parent)
+        if (property) {
+          const user = owner(node) ?? declLocal.get(keyOf(sf))!
+          refer(user, property, node.name.getStart(sf), node.name.getEnd(), 'property_key', 'write')
+        }
+      }
       const reference = ts.isIdentifier(node) ? referenceOf(node) : undefined
       const user = reference && (owner(node) ?? declLocal.get(keyOf(sf)))
       if (reference && user && user !== reference.target) {
