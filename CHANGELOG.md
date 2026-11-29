@@ -4,7 +4,7 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
-TypeScript definition lookup now includes local variables, callback parameters and destructured names. Reindex to capture the exact declaration and use positions.
+TypeScript definition lookup now includes local variables, callback parameters, generic type parameters and destructured names. Reindex to capture the exact declaration and use positions.
 
 The extra MCP profile includes `get_definitions_at` for looking up a declaration from its usage position. Reindex to capture exact TypeScript call and import alias positions.
 

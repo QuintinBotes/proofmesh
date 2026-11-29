@@ -771,8 +771,8 @@ function referenceOf(id: TS.Identifier): { target: string; use: string; access?:
 
 /** Same-file lexical uses are position data. Keep them out of the searchable symbol and relationship graph. */
 function lexicalBindings(sf: TS.SourceFile, file: string) {
-  type Binding = TS.VariableDeclaration | TS.ParameterDeclaration | TS.BindingElement
-  const binding = (d: TS.Node): d is Binding => ts.isVariableDeclaration(d) || ts.isParameter(d) || ts.isBindingElement(d)
+  type Binding = TS.VariableDeclaration | TS.ParameterDeclaration | TS.BindingElement | TS.TypeParameterDeclaration
+  const binding = (d: TS.Node): d is Binding => ts.isVariableDeclaration(d) || ts.isParameter(d) || ts.isBindingElement(d) || ts.isTypeParameterDeclaration(d)
   const declarations = new Map<Binding, Range[]>()
   function visit(id: TS.Identifier) {
     const parent = id.parent
@@ -782,7 +782,10 @@ function lexicalBindings(sf: TS.SourceFile, file: string) {
     }
     const symbol = ts.isShorthandPropertyAssignment(parent) && parent.name === id
       ? checker.getShorthandAssignmentValueSymbol(parent) : checker.getSymbolAtLocation(id)
-    const decl = symbol?.valueDeclaration
+    // Type and value declarations may share a name. A typeof query reads the value.
+    const typeDeclarations = symbol && (symbol.flags & ts.SymbolFlags.TypeParameter) && ts.isPartOfTypeNode(id)
+      ? symbol.declarations?.filter(ts.isTypeParameterDeclaration) : undefined
+    const decl = typeDeclarations?.length === 1 ? typeDeclarations[0] : symbol?.valueDeclaration
     if (!decl || !binding(decl) || !ts.isIdentifier(decl.name) || decl.getSourceFile() !== sf || declLocal.has(keyOf(decl))) return
     // A parameter's call may navigate to a declared signature rather than to the variable holding the callable.
     if ((ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression === id) {
@@ -800,7 +803,7 @@ function lexicalBindings(sf: TS.SourceFile, file: string) {
       if (!ts.isIdentifier(decl.name) || declLocal.has(keyOf(decl))) continue
       let root: TS.Node = decl
       while (ts.isBindingElement(root)) root = root.parent.parent
-      const kind = ts.isParameter(root) ? 'parameter' : 'variable'
+      const kind = ts.isTypeParameterDeclaration(root) ? 'type_parameter' : ts.isParameter(root) ? 'parameter' : 'variable'
       const scope = declarationKeys.get(owner(decl) ?? '') ?? file
       const base = JSON.stringify([scope, kind, decl.name.text])
       const ordinal = (counts.get(base) ?? 0) + 1

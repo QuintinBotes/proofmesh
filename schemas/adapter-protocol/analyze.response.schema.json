@@ -418,7 +418,8 @@
                 "kind": {
                   "enum": [
                     "parameter",
-                    "variable"
+                    "variable",
+                    "type_parameter"
                   ]
                 },
                 "declaration": {

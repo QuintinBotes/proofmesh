@@ -1284,3 +1284,4 @@ Each must produce a tested result or an explicit unsupported limitation, never s
 - FR2367: MUST map each definition lookup requirement to the specification and its tests.
 - FR3023: MUST resolve an explicit or shorthand object-literal key to a unique indexed TypeScript contextual property, preserving shorthand value references and abstaining on untyped objects and ambiguous targets.
 - FR3024: MUST retain exact TypeScript local variable and parameter uses for position navigation, including shadowed and destructured bindings, with readable evidence for the use and declaration. Preserve graph symbols and relationships.
+- FR3025: MUST resolve same-file TypeScript type parameter uses to their exact declaration in class, method and function scopes, including nested type expressions, constraints and shadowed value names.

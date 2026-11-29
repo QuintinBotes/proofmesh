@@ -75,7 +75,7 @@ CREATE TABLE term_file (file_id TEXT PRIMARY KEY, terms INTEGER NOT NULL) STRICT
 CREATE TABLE local_binding (
   file_id TEXT NOT NULL REFERENCES file(id), declaration_byte INTEGER NOT NULL,
   evidence_id TEXT NOT NULL REFERENCES evidence(id), name TEXT NOT NULL, stable_key TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('parameter','variable')),
+  kind TEXT NOT NULL CHECK (kind IN ('parameter','variable','type_parameter')),
   PRIMARY KEY(file_id, declaration_byte)
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE local_use (

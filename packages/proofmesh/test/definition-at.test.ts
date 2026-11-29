@@ -134,6 +134,32 @@ describe('FR2360 to FR2363 get_definitions_at on fixtures/definition-at', () => 
     expect(tool(dataDir, 'find_symbols', { text: 'localAmount' }).data.symbols).toEqual([])
   }, 180000)
 
+  it('FR3025 resolves type parameters in nested types and constraints to the declaring scope', async () => {
+    const repo = copy('definition-at'), file = 'src/generic.ts'
+    fs.writeFileSync(path.join(repo, file), [
+      'export class Registry<Item> {',
+      '  entries!: Array<{value: Item}>',
+      '  map<Item>(value: Item): Item { return value }',
+      '}',
+      'export function keys<Value, Key extends keyof Value>(value: Value, key: Key): Value[Key] {',
+      '  return value[key]',
+      '}',
+      'export function shadow<Value>(Value: number, arg: Value) { return Value }',
+    ].join('\n'))
+    const { dataDir } = await indexedDataDir(repo)
+    for (const [line, name, count, declaration] of [
+      [2, 'Item', 1, 1], [3, 'Item', 2, 3], [5, 'Value', 3, 5], [5, 'Key', 2, 5],
+    ] as const) {
+      const [row] = results(dataDir, [`${file}:${line}`], { name })
+      expect(row!.sites).toHaveLength(count)
+      for (const site of row!.sites) expect(site).toMatchObject({ basis: 'observed', target: {
+        path: file, kind: 'type_parameter', line: declaration, column: col(repo, file, declaration, name),
+      } })
+    }
+    const [shadow] = results(dataDir, [`${file}:8`], { name: 'Value' })
+    expect(shadow!.sites.map(s => s.target?.kind)).toEqual(['type_parameter', 'parameter'])
+  }, 180000)
+
   it('FR2363 edge: a name used twice on one line, which the adapter keeps as one reference with a further site, answers at both sites', () => {
     const [r] = results(d, ['src/pay.ts:4'], { name: 'Account' })
     expect(r!.sites.map((s) => [s.column, at(s.target)])).toEqual([[col(repo, 'src/pay.ts', 4, 'Account'), 'src/ledger.ts:2'], [col(repo, 'src/pay.ts', 4, 'Account', 2), 'src/ledger.ts:2']])

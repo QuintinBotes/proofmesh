@@ -5915,7 +5915,7 @@ capabilities: {
 local_bindings?: {
 name: string
 key: string
-kind: ("parameter" | "variable")
+kind: ("parameter" | "variable" | "type_parameter")
 declaration: {
 start_byte: number
 end_byte: number
