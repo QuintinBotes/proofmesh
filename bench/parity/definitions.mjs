@@ -1,5 +1,5 @@
 // Compare snapshot answers at 200 evenly spaced TypeORM identifier positions with the TypeScript language service.
-// Usage: node bench/parity/definitions.mjs [--data-dir <indexed parity data directory>]
+// Usage: node bench/parity/definitions.mjs [--data-dir <indexed parity data directory>] [--holdout]
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -35,11 +35,13 @@ try {
     }
     visit(sf)
   }
-  if (positions.length < 200) throw Error('parity fixture has fewer than 200 identifier positions')
+  const holdout = process.argv.includes('--holdout')
+  const sampled = holdout ? 1000 : 200
+  if (positions.length < sampled) throw Error(`parity fixture has fewer than ${sampled} identifier positions`)
   let returned = 0, expected = 0, correct = 0, external = 0
   const times = [], wrong = []
-  for (let i = 0; i < 200; i++) {
-    const { sf, pos } = positions[Math.floor(i * positions.length / 200)]
+  for (let i = 0; i < sampled; i++) {
+    const { sf, pos } = positions[Math.floor((i + (holdout ? 0.5 : 0)) * positions.length / sampled)]
     const lc = sf.getLineAndCharacterOfPosition(pos)
     const location = path.relative(repo, sf.fileName) + ':' + (lc.line + 1) + ':' + (lc.character + 1)
     const defs = ls.getDefinitionAtPosition(sf.fileName, pos) ?? []
@@ -76,8 +78,8 @@ try {
     if (!self && got.every(correctLocal) && ext.every(correctExternal)) correct++
     else wrong.push({ location, got, ext, expected: [...matches], externalDefinitions: outside.map(d => ({name:d.name, file:path.basename(d.fileName)})), self })
   }
-  const p95 = times.sort((a,b) => a-b)[189]
-  console.log(JSON.stringify({ sampled: 200, expected, returned, external, correct, precision: correct / returned, recall: correct / expected, p95_ms: p95, wrong }, null, 2))
+  const p95 = times.sort((a,b) => a-b)[Math.ceil(sampled * 0.95) - 1]
+  console.log(JSON.stringify({ sampled, expected, returned, external, correct, precision: correct / returned, recall: correct / expected, p95_ms: p95, wrong }, null, 2))
   if (wrong.length || !correct || p95 >= 50) process.exitCode = 1
 } finally {
   await client.close()

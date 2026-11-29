@@ -34,7 +34,7 @@ function synthetic(areas: number, files: number, inferredEvery = 0): GalaxyData 
 describe('FR056 FR1400 FR1401 the Terrain draws each area as a cell of the snapshot\'s layout', () => {
   it('every area with symbols is the cell of its two directories, holding its symbols, and every symbol sits in its area\'s cell', () => {
     const g = load(), t = terrainOf(g)
-    expect(g.areas.map((a, k) => [a.name, t.areaCell[k]! >= 0 ? t.paths[t.areaCell[k]!] : null])).toEqual([['packages/billing', 'packages/billing'], ['packages/api', 'packages/api'], ['packages/format', 'packages/format'], ['packages/legacy', 'packages/legacy'], ['(root)', null]])
+    expect(g.areas.map((a, k) => [a.name, t.areaCell[k]! >= 0 ? t.paths[t.areaCell[k]!] : null])).toEqual([['packages/api', 'packages/api'], ['packages/billing', 'packages/billing'], ['packages/format', 'packages/format'], ['packages/legacy', 'packages/legacy'], ['(root)', null]])
     g.areas.forEach((a, k) => { if (a.count) expect(g.cells.count[t.areaCell[k]!]).toBe(a.count) })
     const r = g.cells.rects
     for (let i = 0; i < g.n; i++) {
@@ -67,7 +67,7 @@ describe('FR1402 bundles: at rest the twelve strongest, plus every inferred one;
   it('pairs the payload\'s bundles by direction, with each basis\'s count and type', () => {
     const g = load(), t = terrainOf(g)
     const name = (k: number) => g.areas[k]!.name
-    expect(t.pairs.map((p) => [name(p.from), name(p.to), p.observed, p.inferred])).toEqual([['packages/billing', 'packages/format', 1, 0], ['packages/api', 'packages/billing', 1, 0]])
+    expect(t.pairs.map((p) => [name(p.from), name(p.to), p.observed, p.inferred])).toEqual([['packages/api', 'packages/billing', 1, 0], ['packages/billing', 'packages/format', 1, 0]])
     expect(t.pairs[0]!.types).toEqual([{ type: 'calls', observed: 1, inferred: 0 }])
   })
 
@@ -89,7 +89,7 @@ describe('FR1402 bundles: at rest the twelve strongest, plus every inferred one;
 describe('FR1404 semantic zoom: labels by on-screen size, never overlapping', () => {
   it('at fit, every area large enough is named with its count; files are named once zoomed in, and symbols after them', () => {
     const g = load(), t = terrainOf(g)
-    expect(labels(g, t, fit(800)).filter((l) => l.kind === 'area').map((l) => l.text).sort()).toEqual(['api 3', 'billing 3', 'format 1', 'legacy 1'])
+    expect(labels(g, t, fit(800)).filter((l) => l.kind === 'area').map((l) => l.text).sort()).toEqual(['api 5', 'billing 3', 'format 1', 'legacy 1'])
     // An area too small to label has no label at all: its name is in the tooltip and the table.
     expect(labels(g, t, fit(60)).filter((l) => l.kind === 'area')).toEqual([])
     // Thirty areas of 72 symbols: areas at fit, then files, then symbols, as the cells grow on screen.

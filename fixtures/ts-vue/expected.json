@@ -31,6 +31,7 @@
     ["src/App.vue", 20, "renders", "src/App:App", "src/Badge:Badge", "resolved", null, "vue_template"],
     ["src/App.vue", 20, "references", "src/App:App", "src/App:added", "resolved", null, null],
     ["src/App.vue", 21, "renders", "src/App:App", null, "unresolved", "unknown_name", "global_or_auto_import"],
+    ["src/Badge.vue", 3, "references", "src/Badge:Badge", "lib.es5.d.ts:Number", "resolved_external", null, null],
     ["src/Badge.vue", 13, "references", "src/Badge:Badge", "src/Badge:Badge.label", "resolved", null, null],
     ["src/Button.vue", 3, "imports", "src/Button.vue", "src/cart.ts", "resolved", null, "static"],
     ["src/Button.vue", 5, "calls", "src/Button:Button", "src/cart:useCart", "resolved", null, null],

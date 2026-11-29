@@ -9,7 +9,7 @@ describe('FR056 FR019 get_overview: the repository as a graph of areas', () => {
   it('the root collapses single-child chains and aggregates resolved calls and imports between areas', () => {
     const o = view({})
     expect(o.path).toBe('packages')
-    expect(o.children.map((c) => [c.name, c.kind, c.symbols])).toEqual([['api/src', 'directory', 3], ['billing/src', 'directory', 3], ['format/src', 'directory', 1], ['legacy/src', 'directory', 1]])
+    expect(o.children.map((c) => [c.name, c.kind, c.symbols])).toEqual([['api/src', 'directory', 5], ['billing/src', 'directory', 3], ['format/src', 'directory', 1], ['legacy/src', 'directory', 1]])
     expect(o.links).toEqual([
       { from: 'packages/api/src', to: 'packages/billing/src', count: 2, by_type: { calls: 1, imports: 1 } },
       { from: 'packages/billing/src', to: 'packages/format/src', count: 2, by_type: { calls: 1, imports: 1 } },
