@@ -5,7 +5,7 @@ import { cmp } from '../meshstore/order.js'
 
 export type DiagramTool = 'trace_paths' | 'get_relationships' | 'analyze_impact' | 'find_tests' | 'impact_completeness'
 export type DiagramFormat = 'mermaid' | 'dot' | 'mermaid-sequence'
-type Basis = 'observed' | 'inferred' | 'unresolved'
+type Basis = 'observed' | 'inferred' | 'unresolved' | 'runtime'
 export type DiagramHop = { type: string; basis: Basis }
 export type DiagramNode = { key: string; name: string; path: string; line?: number }
 type Edge = { from: string; to: string; type: string; basis: Basis; assertion?: string }
@@ -24,7 +24,7 @@ export function projectAnswer(tool: DiagramTool, data: unknown, subjects: string
   const g: Graph = { nodes: new Map(), edges: [], paths: [], notes: [] }
   const add = (n: DiagramNode) => { if (!g.nodes.has(n.key)) g.nodes.set(n.key, n); return n.key }
   const connect = (from: string, to: string, type: string, basis: Basis, assertion?: string): Edge => {
-    const e = { from, to, type, basis, assertion }
+    const e = { from, to, type: basis === 'runtime' ? type + ' (runtime)' : type, basis, assertion }
     g.edges.push(e)
     return e
   }
@@ -44,7 +44,7 @@ export function projectAnswer(tool: DiagramTool, data: unknown, subjects: string
       p.nodes.forEach(node)
       g.paths.push(p.assertions.map((a, i) => {
         const hop = r.relationships[a]!
-        return connect(node(p.nodes[i]!), node(p.nodes[i + 1]!), hop.type, hop.basis, a)
+        return connect(node(p.nodes[i]!), node(p.nodes[i + 1]!), hop.type, 'runtime' in hop ? 'runtime' : hop.basis, a)
       }))
     }
     for (const b of r.boundaries) boundary(node(b.from_id), b)
@@ -62,6 +62,11 @@ export function projectAnswer(tool: DiagramTool, data: unknown, subjects: string
       const far = add(point({ ...row.other, name: row.other.name ?? row.other.id, path: row.other.path ?? row.other.module ?? '' }, row.repository?.id))
       connect(row.direction === 'in' ? far : subject, row.direction === 'in' ? subject : far, row.type, row.basis ?? 'unresolved')
     }
+    for (const c of r.observed_calls ?? []) {
+      const other = c.direction === 'in' ? c.from : c.to
+      const far = add(point({ ...other, key: other.stable_key }, other.repository_id))
+      connect(c.direction === 'in' ? far : subject, c.direction === 'in' ? subject : far, c.stale ? 'stale call' : 'calls', 'runtime')
+    }
     for (const b of r.boundaries) if (!seen.has(b.assertion_id)) boundary(add(lookup(b.from_id)), b)
   } else if (tool === 'analyze_impact') {
     const r = data as AnalyzeImpactData
@@ -69,19 +74,19 @@ export function projectAnswer(tool: DiagramTool, data: unknown, subjects: string
       const from = add(point(row, row.repository?.id))
       const edge = !row.repository && impactEdges.get(row.id)
       if (edge) connect(from, add(lookup(edge.to)), edge.type, edge.basis)
-      else connect(from, targetSet(), `impact at depth ${row.depth} (${row.relationship})`, row.basis)
+      else connect(from, targetSet(), `impact at depth ${row.depth} (${row.relationship})`, row.basis ?? 'runtime')
     }
   } else if (tool === 'find_tests') {
     for (const row of (data as FindTestsData).tests) {
       const from = add(point(row, row.repository?.id))
       if (row.basis === 'inferred' && row.chain.length > 1) {
-        connect(from, add(point(row.chain.at(-1)!, row.repository?.id)), row.evidence, row.basis)
+        connect(from, add(point(row.chain.at(-1)!, row.repository?.id)), row.evidence, row.basis ?? 'runtime')
         continue
       }
       const chain = row.chain.map(p => add(point(p, row.repository?.id)))
       if (chain.length > 1) {
-        for (let i = 1; i < chain.length; i++) connect(chain[i - 1]!, chain[i]!, 'test reach', row.basis)
-      } else connect(from, targetSet(), row.evidence, row.basis)
+        for (let i = 1; i < chain.length; i++) connect(chain[i - 1]!, chain[i]!, 'test reach', row.basis ?? 'runtime')
+      } else connect(from, targetSet(), row.evidence, row.basis ?? 'runtime')
     }
   } else {
     const r = data as ImpactCompletenessData
@@ -97,13 +102,14 @@ export function projectAnswer(tool: DiagramTool, data: unknown, subjects: string
           const assertion = row.chain[i]!.assertion_id!
           const hop = completenessHops.get(scope + ':' + assertion)!
           const to = i + 2 === row.chain.length ? changed : add(point(row.chain[i + 1]!, scope))
-          connect(from, to, hop.type, hop.basis, assertion)
+          connect(from, to, hop.type, 'runtime' in hop ? 'runtime' : hop.basis, assertion)
           from = to
         }
         if (row.test) connect(add(point(row.test, scope)), dependent, row.test.evidence, row.test.basis)
       }
     }
   }
+  if (g.edges.some(e => e.basis === 'runtime')) g.notes.push('An absent call may still occur outside the observed window.')
   return g
 }
 
@@ -191,8 +197,8 @@ export function renderDiagram(g: Graph, o: Options): string {
     if (!sequence && seen.has(key) && (groups.size || e.assertion)) return
     seen.add(key)
     const a = ids.get(from)!, b = ids.get(to)!
-    if (dot) lines.push(`  ${a} -> ${b} [label=${quoted(e.type)}, style=${{ observed: 'solid', inferred: 'dashed', unresolved: 'dotted' }[e.basis]}];`)
-    else if (sequence) lines.push(`  ${a}${{ observed: '->>', inferred: '-->>', unresolved: '--x' }[e.basis]}${b}: ${mermaid(e.type)}`)
+    if (dot) lines.push(`  ${a} -> ${b} [label=${quoted(e.type)}, style=${{ observed: 'solid', inferred: 'dashed', unresolved: 'dotted', runtime: 'bold' }[e.basis]}];`)
+    else if (sequence) lines.push(`  ${a}${{ observed: '->>', inferred: '-->>', unresolved: '--x', runtime: '->>' }[e.basis]}${b}: ${mermaid(e.type)}`)
     else {
       lines.push(`  ${a} ${e.basis === 'observed' ? '-->' : '-.->'}|"${mermaid(e.type)}"| ${b}`)
       if (e.basis !== 'observed') lines.push(`  linkStyle ${edgeIndex} stroke-dasharray:${e.basis === 'inferred' ? '6 4' : '1 3'}`)

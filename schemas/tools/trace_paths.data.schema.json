@@ -28,8 +28,7 @@
         "additionalProperties": false,
         "required": [
           "nodes",
-          "assertions",
-          "basis"
+          "assertions"
         ],
         "properties": {
           "nodes": {
@@ -42,7 +41,7 @@
             "type": "array",
             "items": {
               "type": "string",
-              "pattern": "^as_[0-9a-z]+$"
+              "pattern": "^(as|run)_[0-9a-z]+$"
             }
           },
           "basis": {
@@ -51,8 +50,23 @@
               "inferred"
             ],
             "description": "inferred when any hop of the path is."
+          },
+          "runtime": {
+            "const": true
           }
-        }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "basis"
+            ]
+          },
+          {
+            "required": [
+              "runtime"
+            ]
+          }
+        ]
       }
     },
     "search": {
@@ -186,7 +200,7 @@
         "properties": {
           "assertion_id": {
             "type": "string",
-            "pattern": "^as_[0-9a-z]+$"
+            "pattern": "^(as|run)_[0-9a-z]+$"
           },
           "reason": {
             "enum": [
@@ -294,56 +308,116 @@
       "type": "object",
       "description": "Type, origin, and producing rule of every relationship on a path or explored by the search, keyed by assertion ID.",
       "additionalProperties": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "type",
-          "origin",
-          "basis",
-          "rule"
-        ],
-        "properties": {
-          "type": {
-            "type": "string"
-          },
-          "origin": {
-            "type": "string"
-          },
-          "basis": {
-            "enum": [
-              "observed",
-              "inferred"
-            ],
-            "description": "The hop's own basis."
-          },
-          "rule": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "site": {
+        "oneOf": [
+          {
             "type": "object",
             "additionalProperties": false,
             "required": [
-              "path",
-              "start_line"
+              "type",
+              "origin",
+              "basis",
+              "rule"
             ],
-            "description": "On a hop of a path: where the relationship is written, its first evidence's file and line. Absent on an edge the search only explored.",
             "properties": {
-              "path": {
+              "type": {
                 "type": "string"
               },
-              "start_line": {
-                "type": "integer"
+              "origin": {
+                "type": "string"
               },
-              "generated": {
-                "type": "boolean",
-                "description": "Present and true when the file is generated (FR292); absent otherwise."
+              "basis": {
+                "enum": [
+                  "observed",
+                  "inferred"
+                ],
+                "description": "The hop's own basis."
+              },
+              "rule": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "site": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "path",
+                  "start_line"
+                ],
+                "description": "On a hop of a path: where the relationship is written, its first evidence's file and line. Absent on an edge the search only explored.",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "start_line": {
+                    "type": "integer"
+                  },
+                  "generated": {
+                    "type": "boolean",
+                    "description": "Present and true when the file is generated (FR292); absent otherwise."
+                  }
+                }
               }
             }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "const": "calls"
+              },
+              "runtime": {
+                "const": true
+              },
+              "observations": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "count": {
+                      "type": "integer"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "window": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "from": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "to"
+                      ]
+                    },
+                    "site": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "count",
+                    "source",
+                    "window"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "type",
+              "runtime",
+              "observations"
+            ]
           }
-        }
+        ]
       }
     },
     "workspace": {

@@ -4,7 +4,7 @@ Proofmesh never connects to a metrics system or a running service (A30). A perso
 
 ## The file
 
-`schemas/observations/0.3.schema.json` (0.1 and 0.2 files are still accepted):
+`schemas/observations/0.4.schema.json` accepts these fields. Versions 0.1 through 0.3 remain supported.
 
 - `source`: where the numbers came from; `window`: the observed interval, RFC 3339.
 - `counts`: requests per endpoint, rows read or written per table, messages per channel.
@@ -48,3 +48,18 @@ A recipe that produced valid files for an ASP.NET application with an EF6 model,
 2. Label each request. A Harmony prefix on the endpoint middleware's invoke method stores `METHOD RoutePattern.RawText` in an `AsyncLocal`, which matches Proofmesh endpoint names exactly. Clear the label when the request ends, or later reads inherit it.
 3. Classify each read by walking the stack of every getter call: a frame inside the ORM's namespaces is an `orm` read, anything else an `application` read, and the nearest application frame is the caller. Sampling the first few stacks per property misclassifies everything as ORM, because the ORM reads first.
 4. Aggregate per endpoint, runtime type, declaring type, property and kind: requests that read it, getter calls, up to twenty callers. Write the file and run `proofmesh observe validate`.
+
+## Runtime call traces
+
+Export an OTLP trace to a local file, then convert and import it.
+
+```sh
+proofmesh observe convert --from otlp-json traces.json > calls.json
+proofmesh observe import shop calls.json
+```
+
+Observations 0.4 accepts a `calls` array, for example `{"from":"registry.ts#dispatch","to":"handlers.ts:12","count":4,"site":"registry.ts:6"}`. Both ends accept a stable key, a file and name, or a file and line. Prefix an endpoint with `repository::` to select another member of a shared workspace. Ambiguous names appear in the import summary with candidate keys. Reimporting a source and window replaces its aggregates.
+
+The converter pairs spans by trace and parent span ID across exported resources and scopes. It takes names from code file and function attributes, falls back to a code line or HTTP route, and reports unnamed spans and missing parents on stderr. [OpenTelemetry trace format](https://github.com/open-telemetry/opentelemetry-proto/blob/main/opentelemetry/proto/trace/v1/trace.proto)
+
+`get_relationships` lists observed calls with their source and window. Set `include_observed` on `trace_paths`, `analyze_impact` or `find_tests` to follow them. Changed endpoint files in the selected snapshot mark calls stale. An unobserved call may still occur.

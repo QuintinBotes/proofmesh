@@ -206,6 +206,11 @@
     "include_workspace": {
       "type": "boolean",
       "description": "true lets source_id or target_id be a symbol of another repository of this repository's workspaces, by its id in the snapshot the workspace's sealed link file was built from, and lets a path cross into another repository where a call reaches a package that repository builds (an npm package.json). Each node of another repository carries its repository and commit; a crossing hop's rule is package_symbol, inferred when the installed version is not the built one."
+    },
+    "include_observed": {
+      "type": "boolean",
+      "default": false,
+      "description": "Follow fresh imported runtime calls. Runtime rows identify observations from a named window."
     }
   }
 }

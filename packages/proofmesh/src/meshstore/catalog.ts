@@ -9,6 +9,7 @@ import { liveLocks, lockHolder, ownerOf } from './index-lock.js'
 import { schemasDir } from '../core/paths.js'
 import { readSql } from '../core/schemas.js'
 import type { Finding, Unattached } from '../sarif/read.js'
+import type { ResolvedCall } from '../observations/calls.js'
 import type { Unmatched } from '../coverage/read.js'
 
 export type RepositoryRow = { id: string; root: string; name: string; created_at: string }
@@ -444,16 +445,19 @@ export class Catalog {
   }
 
   /** Imports a validated observations file (A30), replacing earlier rows from the same source and window. Returns rows written and replaced. */
-  importObservations(repositoryId: string, o: { source: string; window: { from: string; to: string }; counts: Array<{ subject: { kind: string; name: string }; metric: string; value: number }>; property_reads?: PropertyReadInput[] }, by: string): { written: number; replaced: number } {
+  importObservations(repositoryId: string, o: { source: string; window: { from: string; to: string }; counts: Array<{ subject: { kind: string; name: string }; metric: string; value: number }>; property_reads?: PropertyReadInput[]; resolved_calls?: ResolvedCall[] }, by: string): { written: number; replaced: number } {
     return this.db.transaction(() => {
       const key = [repositoryId, o.source, o.window.from, o.window.to] as const
       const replaced = this.db.prepare('delete from observation where repository_id = ? and source = ? and window_from = ? and window_to = ?').run(...key).changes
         + this.db.prepare('delete from observation_property_read where repository_id = ? and source = ? and window_from = ? and window_to = ?').run(...key).changes
+        + this.db.prepare('delete from observation_call where repository_id=? and source=? and window_from=? and window_to=?').run(...key).changes
+      const call = this.db.prepare('insert into observation_call values (?,?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict do update set count=count+excluded.count')
+      for (const c of o.resolved_calls ?? []) call.run(...key, c.from.repository_id, c.from.stable_key, c.to.repository_id, c.to.stable_key, JSON.stringify(c.from), JSON.stringify(c.to), c.site, c.count, by, now())
       const insert = this.db.prepare('insert or replace into observation (repository_id, source, window_from, window_to, subject_kind, subject_name, metric, value, imported_by, imported_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       for (const c of o.counts) insert.run(...key, c.subject.kind, c.subject.name, c.metric, c.value, by, now())
       const read = this.db.prepare('insert or replace into observation_property_read (repository_id, source, window_from, window_to, endpoint, entity, property, read_kind, reads, declaring_type, calls, callers, imported_by, imported_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       for (const r of o.property_reads ?? []) read.run(...key, r.endpoint, r.entity, r.property, r.read_kind ?? 'application', r.reads, r.declaring_type ?? null, r.calls ?? null, r.callers ? JSON.stringify(r.callers) : null, by, now())
-      return { written: o.counts.length + (o.property_reads?.length ?? 0), replaced }
+      return { written: o.counts.length + (o.property_reads?.length ?? 0) + (o.resolved_calls?.length ?? 0), replaced }
     })()
   }
 

@@ -1,3 +1,6 @@
+import { areaOf } from './galaxy.js'
+import { runtimeCalls, absenceNote } from '../observations/calls.js'
+import { callGraph, runtimeDependents } from './runtime-calls.js'
 import { noRules, parsePolicy, policyFile, type Policy } from './boundary-policy.js'
 import { checkBoundaries, violationText, type Violation } from './boundaries.js'
 import { readNotebook, type NotebookCell } from '../../../../adapters/syntax/src/notebook.js'
@@ -866,11 +869,13 @@ function tracePaths(ctx: Ctx, input: Record<string, unknown>, ws: Workspace | nu
   const sqlite = new SqliteEdges(ctx.db, follow.on ? (nodes) => candidatesFrom(ctx.db, nodes, types) : undefined)
   const withFiles = (nodes: string[]) => [...nodes, ...nodes.flatMap((n) => fileOf.get(n) ?? [])]
   // A hop into another member: the site's assertion, with the link's basis and the repository it enters.
+  const runtime = input.include_observed === true && types.includes('calls') ? callGraph(ctx, ws) : null
   const crossing = new Map<string, { basis: Basis }>()
   const edges = {
     outEdges: (nodes: string[], ty: string[], rs: string[]) => {
       const here = nodes.filter((n) => !sideOf(n))
       const out = sqlite.outEdges(withFiles(here), ty, rs).map((e) => ({ ...e, src: one(e.src), dst: one(e.dst) }))
+      for (const src of nodes) for (const [dst, assertion_id] of runtime?.outgoing.get(src) ?? []) out.push({ src, dst, assertion_id })
       if (!ws) return out
       // Each member's nodes over its own side, then the links out of every side's nodes, this snapshot's included.
       const bySide = new Map<Side, string[]>()
@@ -881,7 +886,7 @@ function tracePaths(ctx: Ctx, input: Record<string, unknown>, ws: Workspace | nu
       return out
     },
   }
-  const rank = (id: string) => (id.startsWith('as_') ? assertionKey(dbOf(id), id) : nodeKey(dbOf(id), id))
+  const rank = (id: string) => runtime?.hops.has(id) ? id : (id.startsWith('as_') ? assertionKey(dbOf(id), id) : nodeKey(dbOf(id), id))
   const t = trace(edges, { source, target, types, resolutions, maxDepth: ctx.limits.max_depth, maxRows: ctx.limits.max_rows, deadline: ctx.started + ctx.limits.timeout_ms, rank })
   // Boundaries and candidate notes are this snapshot's: a member's unresolved sites are its own.
   const expanded = withFiles(t.expanded.filter((n) => !sideOf(n)))
@@ -894,10 +899,11 @@ function tracePaths(ctx: Ctx, input: Record<string, unknown>, ws: Workspace | nu
     : conclusion === 'no_resolved_path' ? ['Unresolved call sites in the explored region could lead to the target.']
     : conclusion === 'no_path_exhaustive' ? ['Exhaustive only for the declared relationship types and resolutions in this snapshot.', 'Calls made from code outside the repository, such as library callbacks, are not modelled.']
     : []
-  const hopType = (a: string) => (dbOf(a).prepare('select type from assertion where id = ?').get(a) as { type: string }).type
+  const hopType = (a: string) => runtime?.hops.has(a) ? 'runtime' : (dbOf(a).prepare('select type from assertion where id = ?').get(a) as { type: string }).type
   const isDispatch = (type: string) => (DISPATCH_TYPES as readonly string[]).includes(type)
   // Lean states the dispatch caveat only when the path it shows has a dispatch hop, and says when it shows one of several paths.
   if (types.some(isDispatch) && (!ctx.lean || !!t.paths[0]?.assertions.some((a) => isDispatch(hopType(a))))) limitations.push('implements and overrides hops run both ways: a call to an interface or virtual member may dispatch to any implementation, and the path shows the one found.')
+  if (runtime) limitations.push(absenceNote)
   limitations.push(...leanReferencesNote(ctx, types))
   limitations.push(...inferredNotes(follow, sitesNaming(ctx.db, expanded, types, 'src'), 2))
   if (ctx.lean && t.paths.length > 1) limitations.push(`${t.paths.length - 1} other shortest path${t.paths.length === 2 ? '' : 's'} of the same length; envelope compact lists them.`)
@@ -919,6 +925,11 @@ function tracePaths(ctx: Ctx, input: Record<string, unknown>, ws: Workspace | nu
   // A hop of a path carries its call site, so a reader sees each hop's proof with no request per hop (FR1185).
   const onPath = new Set(t.paths.flatMap((p) => p.assertions))
   for (const id of [...new Set([...t.paths.flatMap((p) => p.assertions), ...t.explored.map((e) => e.assertion_id)])].sort(byKey((i) => assertionKey(dbOf(i), i)))) {
+    const observations = runtime?.hops.get(id)
+    if (observations) {
+      relationships[id] = { type: 'calls', runtime: true, observations: observations.map(({ count, source, window, site }) => ({ count, source, window, ...(site ? { site } : {}) })) }
+      continue
+    }
     const a = dbOf(id).prepare('select type, origin, resolution, detail from assertion where id = ?').get(id) as { type: string; origin: string; resolution: string; detail: string | null }
     const across = crossing.get(id)
     const basis = across?.basis ?? basisOf(a) ?? 'observed'
@@ -927,7 +938,7 @@ function tracePaths(ctx: Ctx, input: Record<string, unknown>, ws: Workspace | nu
     relationships[id] = { type: a.type, origin: a.origin, basis, rule: across ? 'package_symbol' : a.detail ? ((JSON.parse(a.detail) as { rule?: string }).rule ?? null) : null, ...(site ? { site: { path: site.path, start_line: site.start_line } } : {}) }
   }
   // A path is inferred when any hop is.
-  const paths = t.paths.map((p) => ({ ...p, basis: p.assertions.some((a) => hopBasis.get(a) === 'inferred') ? 'inferred' as const : 'observed' as const }))
+  const paths = t.paths.map((p) => p.assertions.some(a => runtime?.hops.has(a)) ? { ...p, runtime: true } : ({ ...p, basis: p.assertions.some((a) => hopBasis.get(a) === 'inferred') ? 'inferred' as const : 'observed' as const }))
   const stop = t.stopped_by ? [t.stopped_by] : []
   // Under the byte budget the explored edges go first, then boundaries, then paths beyond the first: a found path is never cut away.
   const exploredTotal = t.explored.length
@@ -940,11 +951,11 @@ function tracePaths(ctx: Ctx, input: Record<string, unknown>, ws: Workspace | nu
     if (d.search.explored.length < exploredTotal) d.search.explored_truncated = true
   }
   // The first path's hops, read now: a member's snapshot is closed by the time a lean answer is written.
-  const hops = new Map((t.paths[0]?.assertions ?? []).map((a) => [a, { type: hopType(a), site: siteOf(dbOf(a), a) }]))
+  const hops = new Map((t.paths[0]?.assertions ?? []).map((a) => [a, { type: hopType(a), site: runtime?.hops.has(a) ? undefined : siteOf(dbOf(a), a) }]))
   return {
     data: { conclusion, paths, search: { levels: t.levels, stopped_by: t.stopped_by, horizon: t.horizon, explored: t.explored, explored_truncated: t.explored_truncated }, boundaries: boundaries.items, nodes, relationships, ...(ws ? { workspace: ws.header } : {}) },
     // The envelope's evidence is this snapshot's; a hop in another repository has its own.
-    evidence_ids: [...new Set(t.paths.flatMap((p) => p.assertions.filter((a) => !sideOf(a)).flatMap((a) => siteOf(ctx.db, a).evidence)))].sort(byKey((i) => evidenceKey(ctx.db, i))),
+    evidence_ids: [...new Set(t.paths.flatMap((p) => p.assertions.filter((a) => !runtime?.hops.has(a) && !sideOf(a)).flatMap((a) => siteOf(ctx.db, a).evidence)))].sort(byKey((i) => evidenceKey(ctx.db, i))),
     unresolved: { scope: 'query', items: boundaries.items, count: boundaries.count, by_reason: boundaries.by_reason }, stop_reasons: stop, limitations, shrink: ['search.explored', 'boundaries', 'search.horizon', 'paths'], keep: 1, prune,
     // The first path's hops in order: each node at its call to the next (at its declaration for a dispatch hop), then the target (FR098).
     lean: (data) => {
@@ -953,8 +964,9 @@ function tracePaths(ctx: Ctx, input: Record<string, unknown>, ws: Workspace | nu
         const n = nodes[id]!, hop = i < p!.assertions.length ? hops.get(p!.assertions[i]!)! : null, type = hop?.type ?? null
         if (n.kind === 'external') return leanRow(n.name, null, null)
         const tags = [...(type !== null && hopBasis.get(p!.assertions[i]!) === 'inferred' ? ['inferred'] : []), ...(n.repository ? [repoTag(n.repository)] : [])]
+        if (type === 'runtime') return leanRow(leanName(n), n.path, n.start_line, ['runtime', ...tags])
         if (type === null || isDispatch(type)) return leanRow(leanName(n), n.path, n.start_line, [...(type ? ['dispatch'] : []), ...tags])
-        return leanRow(leanName(n), hop!.site.path, hop!.site.start_line, [...(type === 'calls' ? [] : [type]), ...tags])
+        return leanRow(leanName(n), hop!.site!.path, hop!.site!.start_line, [...(type === 'calls' ? [] : [type]), ...tags])
       })
     },
   }
@@ -1120,7 +1132,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const types = (input.types as string[] | undefined) ?? [...IMPACT_TYPES]
     const follow = resolveFollow(ctx.db, input.include_inferred, subjects)
     const across = input.include_workspace === true
-    const { reached_by, sites, ...r } = analyzeImpact(ctx.db, ctx.snapshot.id, subjects, types, ctx.limits.max_depth, across ? Number.MAX_SAFE_INTEGER : ctx.limits.max_rows, undefined, follow.on)
+    const { reached_by, sites, ...r } = analyzeImpact(ctx.db, ctx.snapshot.id, subjects, types, ctx.limits.max_depth, across || input.include_observed === true ? Number.MAX_SAFE_INTEGER : ctx.limits.max_rows, undefined, follow.on)
     // FR903: dependents in the other members of this repository's workspaces, through the packages it builds, after the local walk.
     const ws = across ? withWorkspace(ctx.catalog, ctx.repo, ctx.snapshot, ctx.db, (w) => {
       const reached = new Map<string, number>(), { membersOf } = structure(ctx.db, ctx.snapshot.id)
@@ -1131,7 +1143,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     if (ws) {
       const all: Array<Impact['dependents'][number] & { repository?: WorkspaceDependent['repository'] }> = [...r.dependents, ...ws.dependents]
       all.sort((a, b) => a.depth - b.depth || (a.repository?.name ?? '').localeCompare(b.repository?.name ?? '') || a.qualified_name.localeCompare(b.qualified_name) || a.path.localeCompare(b.path))
-      r.dependents = all.slice(0, ctx.limits.max_rows)
+      r.dependents = input.include_observed === true ? all : all.slice(0, ctx.limits.max_rows)
       r.totals.dependents += ws.dependents.length
       for (const d of ws.dependents) { r.totals.by_basis[d.basis]++; r.totals.by_depth[String(d.depth)] = (r.totals.by_depth[String(d.depth)] ?? 0) + 1 }
       if (ws.stopped && !r.stopped_by) r.stopped_by = 'max_depth'
@@ -1156,13 +1168,40 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...leanReferencesNote(ctx, types),
       ...(ws ? [...ws.limitations, ...mismatchNotes(ws.notes), ...(ws.dependents.length ? ['Dependents in other repositories carry their repository; by_project, by_area and by_team count this repository\'s dependents only.'] : [])] : []),
     ]
-    const stop: Array<'max_depth' | 'max_rows'> = [...(r.stopped_by === 'max_depth' ? ['max_depth' as const] : []), ...(r.stopped_by === 'node_budget' || r.totals.dependents > ctx.limits.max_rows ? ['max_rows' as const] : [])]
+    const stop: Array<'max_depth' | 'max_rows' | 'timeout'> = [...(r.stopped_by === 'max_depth' ? ['max_depth' as const] : []), ...(r.stopped_by === 'node_budget' || r.totals.dependents > ctx.limits.max_rows ? ['max_rows' as const] : [])]
     const counts = findingCounts(ctx.db, ctx.catalog.sarifImports(ctx.repo.id))
     // A dependent in another repository is from its own snapshot, whose findings are not asked here.
     const rows = impactRows(ctx, r.dependents, reached_by).map((x) => !('repository' in x && x.repository) && counts.get(x.id) ? { ...x, findings: counts.get(x.id)! } : x)
+    const run = (w: Workspace | null) => runtimeDependents(ctx, w, subjects, types, false)
+    const runtime = input.include_observed === true && types.includes('calls') ? (across ? withWorkspace(ctx.catalog, ctx.repo, ctx.snapshot, ctx.db, run) : run(null)) : null
+    const staticIds = new Set(rows.map(x => x.id))
+    const extra = (runtime?.rows ?? []).filter(x => !staticIds.has(x.id)).map(({ chain, ...row }) => row)
+    const addGroup = (groups: Array<{name: string; count: number}>, name: string) => {
+      const group = groups.find(g => g.name === name)
+      if (group) group.count++
+      else groups.push({name, count: 1})
+    }
+    for (const row of extra) {
+      r.totals.by_depth[row.depth] = (r.totals.by_depth[row.depth] ?? 0) + 1
+      if (row.repository) continue
+      addGroup(r.totals.by_area, areaOf(row.path))
+      addGroup(r.totals.by_project, row.project ?? '(no project)')
+      if (row.project) {
+        const teams = ctx.db.prepare("select distinct t.qualified_name as name from assertion a join symbol p on p.id=a.source_id join symbol t on t.id=a.target_id where a.type='owned_by' and p.kind='project' and p.qualified_name=?").all(row.project) as Array<{name: string}>
+        for (const team of teams) addGroup(r.totals.by_team, team.name)
+      }
+    }
+    if (extra.length) for (const groups of [r.totals.by_area, r.totals.by_project, r.totals.by_team]) groups.sort((a, b) => b.count - a.count || cmp(a.name, b.name))
+    r.totals.dependents += extra.length
+    if (runtime) limitations.push(absenceNote)
+    if (runtime?.stopped) {
+      stop.push(runtime.stopped === 'node_budget' ? 'max_rows' : runtime.stopped)
+      limitations.push(`Runtime traversal stopped at ${runtime.stopped}.`)
+    }
+    if (extra.length && r.totals.dependents > ctx.limits.max_rows && !stop.includes('max_rows')) stop.push('max_rows')
     return {
-      data: { subjects, types, ...r, dependents: rows, ...(ws ? { workspace: ws.header } : {}) }, stop_reasons: stop, limitations, shrink: 'dependents', total: r.totals.dependents,
-      lean: (data) => (data.dependents as typeof rows).map((x) => leanRow(leanName(x), x.site?.path ?? x.path, x.site?.start_line ?? x.line, [`depth=${x.depth}`, ...(x.relationship === 'dispatch' ? ['dispatch'] : types.length > 1 ? [x.relationship] : []), ...('repository' in x && x.repository ? [repoTag(x.repository)] : []), ...(x.basis === 'inferred' ? ['inferred'] : []), ...('findings' in x && x.findings ? [`findings=${x.findings}`] : [])])),
+      data: { subjects, types, ...r, dependents: extra.length ? [...rows, ...extra].sort((a, b) => a.depth - b.depth || cmp(a.qualified_name, b.qualified_name)).slice(0, ctx.limits.max_rows) : rows.slice(0, ctx.limits.max_rows), ...(ws ? { workspace: ws.header } : {}) }, stop_reasons: stop, limitations, shrink: 'dependents', total: r.totals.dependents,
+      lean: (data) => (data.dependents as Array<typeof rows[number] | typeof extra[number]>).map((x) => 'runtime' in x ? leanRow(leanName(x), x.path, x.line, ['runtime', `depth=${x.depth}`]) : leanRow(leanName(x), x.site?.path ?? x.path, x.site?.start_line ?? x.line, [`depth=${x.depth}`, ...(x.relationship === 'dispatch' ? ['dispatch'] : types.length > 1 ? [x.relationship] : []), ...('repository' in x && x.repository ? [repoTag(x.repository)] : []), ...(x.basis === 'inferred' ? ['inferred'] : []), ...('findings' in x && x.findings ? [`findings=${x.findings}`] : [])])),
     }
   },
 
@@ -1860,7 +1899,12 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       return listed.has(h.id) ? [] : [{ id: h.id, kind: h.kind, name: h.name, qualified_name: h.qualified_name, path: h.path, project: projectOf(ctx.db, h.file_id), line: h.start_line, depth: 1, evidence: 'coverage', basis: 'observed', chain: [] }]
     })
     const r = { ...local, rows: [...local.rows.map((t): Row => ({ ...t, chain: local.chain(t) })), ...(ws?.rows ?? []), ...byCoverage] }
-    const end = ctx.page.offset + ctx.limits.max_rows, executing = r.rows.filter((t) => EXECUTING.has(t.evidence)).length
+    const run = (w: Workspace | null) => runtimeDependents(ctx, w, ids, ['calls','uses_hook','renders'], true)
+    const runtime = input.include_observed === true ? (input.include_workspace === true ? withWorkspace(ctx.catalog, ctx.repo, ctx.snapshot, ctx.db, run) : run(null)) : null
+    const staticIds = new Set(r.rows.map(x => x.id))
+    const extra = (runtime?.rows ?? []).filter(x => !staticIds.has(x.id)).map(({ relationship, ...x }) => ({ ...x, evidence: 'runtime' as const }))
+    const allRows = [...r.rows, ...extra]
+    const end = ctx.page.offset + ctx.limits.max_rows, executing = extra.length + r.rows.filter((t) => EXECUTING.has(t.evidence)).length
     // A subject whose file's calls are not resolved has no call to find a test through: say so, since no row would not mean no test.
     // Not for a subject whose candidate calls were followed: it has candidate sites of its own, so some of its calls are read, as inferred (FR205).
     const ownSites = (id: string) => { const n = sitesNaming(ctx.db, [id], ['calls']); return n.followable + n.capped > 0 }
@@ -1869,11 +1913,13 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       return f?.language && f.calls === 'unsupported' && !(follow.on && ownSites(id)) ? [ADAPTER_LANGUAGE_NAMES[f.language] ?? f.language] : []
     }))].sort()
     const byProject = new Map<string, number>()
-    for (const t of local.rows) byProject.set(t.project ?? '(no project)', (byProject.get(t.project ?? '(no project)') ?? 0) + 1)
+    for (const t of [...local.rows, ...extra.filter(x => !x.repository)]) byProject.set(t.project ?? '(no project)', (byProject.get(t.project ?? '(no project)') ?? 0) + 1)
     // Lean states only what applies to this answer; the tool description carries the standing caveats.
     const limitations = [
+      ...(runtime ? [absenceNote] : []),
+      ...(runtime?.stopped ? [`Runtime traversal stopped at ${runtime.stopped}.`] : []),
       ...(ctx.lean ? [] : [
-        'Static reach only: tests that reach the code through unresolved calls, reflection, or configuration are missed.',
+        runtime ? 'Runtime rows follow imported calls. Tests behind other unresolved calls can still be missed.' : 'Static reach only: tests that reach the code through unresolved calls, reflection, or configuration are missed.',
         `Test code is recognised ${TEST_RECOGNISED}.`,
         'In a file whose adapter sent no test roles (TypeScript, JavaScript, a language with no markers, a file with no test attribute or marker), every symbol in test code counts as a test, so a helper there, such as a fixture builder or a beforeEach body, is listed as one.',
       ]),
@@ -1892,14 +1938,14 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const stopped = r.stopped_by ?? (ws?.stopped ? 'max_depth' : null), counts = findingCounts(ctx.db, ctx.catalog.sarifImports(ctx.repo.id))
     return {
       data: {
-        tests: r.rows.slice(ctx.page.offset, end).map((t): Row => !t.repository && counts.get(t.id) ? { ...t, findings: counts.get(t.id)! } : t),
-        totals: { tests: r.rows.length, executing, not_executing: r.rows.length - executing, by_basis: byBasis(r.rows), by_project: [...byProject].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([name, count]) => ({ name, count })) },
+        tests: allRows.slice(ctx.page.offset, end).map((t) => !t.repository && counts.get(t.id) ? { ...t, findings: counts.get(t.id)! } : t),
+        totals: { tests: allRows.length, executing, not_executing: allRows.length - executing, by_basis: byBasis(r.rows), by_project: [...byProject].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([name, count]) => ({ name, count })) },
         observed: observedOf(cov, coverage.length > 0), ...(cov ? { coverage: coverageData(cov) } : {}), stopped_by: stopped, ...(ws ? { workspace: ws.header } : {}),
       },
       ...(cov ? { header: cov.stale ? `coverage stale ${cov.source}` : `${cov.executed ? '' : 'not '}executed by coverage ${cov.source}` } : {}),
-      stop_reasons: [...(stopped === 'max_depth' ? ['max_depth' as const] : []), ...(r.rows.length > end ? ['max_rows' as const] : [])], more: r.rows.length > end, limitations, shrink: 'tests', total: r.rows.length,
+      stop_reasons: [...(runtime?.stopped ? [runtime.stopped === 'node_budget' ? 'max_rows' as const : runtime.stopped] : []), ...(stopped === 'max_depth' ? ['max_depth' as const] : []), ...(allRows.length > end ? ['max_rows' as const] : [])], more: allRows.length > end, limitations, shrink: 'tests', total: allRows.length,
       // A lean row is the test at its first call toward the subject, as an impact row is; a call is depth=1, a transitive call deeper (FR097, FR101).
-      lean: (data) => (data.tests as Row[]).map((t) => t.evidence === 'import_only'
+      lean: (data) => (data.tests as Array<Row | typeof extra[number]>).map((t) => t.evidence === 'runtime' ? leanRow(leanName(t), t.path, t.line, ['runtime', `depth=${t.depth}`]) : t.evidence === 'import_only'
         ? leanRow(null, t.path, t.line, ['import_only', ...(t.basis === 'inferred' ? ['inferred'] : []), ...(t.repository ? [repoTag(t.repository)] : [])])
         : t.evidence === 'coverage' ? leanRow(leanName(t), t.path, t.line, ['coverage', ...(t.findings ? [`findings=${t.findings}`] : [])])
         : leanRow(leanName(t), t.chain[0]!.path, t.chain[0]!.line, [`depth=${t.depth}`, ...(t.evidence === 'dispatch' || t.evidence === 'reference' ? [t.evidence] : []), ...(t.basis === 'inferred' ? ['inferred'] : []), ...(t.repository ? [repoTag(t.repository)] : []), ...(t.findings ? [`findings=${t.findings}`] : [])])),
@@ -2310,6 +2356,13 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const wsBasis = byBasis(ws?.rows ?? [])
     const totals = { in: (inCount?.total ?? 0) + (ws?.rows.length ?? 0), out: outCount ? outCount.total + inherited.length : 0, by_basis: { observed: (outCount?.observed ?? 0) + (inCount?.observed ?? 0) + (outCount ? inheritedBasis.observed : 0) + wsBasis.observed, inferred: (outCount?.inferred ?? 0) + (inCount?.inferred ?? 0) + (outCount ? inheritedBasis.inferred : 0) + wsBasis.inferred }, ...(boundaries !== NO_BOUNDARIES ? { boundaries_calling_name: boundaries.name_matched } : {}), ...(outExternal ? { out_external: outExternal } : {}) }
     for (const g of outGroups) byReason[g.reason] = (byReason[g.reason] ?? 0) + g.n
+    const keys = types.includes('calls') ? (ctx.db.prepare(`select stable_key from symbol where id in (${sp})`).all(...ids) as Array<{stable_key:string}>).map(r => r.stable_key) : []
+    const observed = runtimeCalls(ctx.catalog, ctx.repo.id, ctx.db, keys).flatMap(c => {
+      const directions = []
+      if (direction !== 'in' && c.from.repository_id === ctx.repo.id && keys.includes(c.from.stable_key)) directions.push('out')
+      if (direction !== 'out' && c.to.repository_id === ctx.repo.id && keys.includes(c.to.stable_key)) directions.push('in')
+      return directions.map(direction => ({ ...c, direction }))
+    })
     const truncated = relationships.length > ctx.limits.max_rows
     const limitations = [
       // Lean rows leave the boundaries out, so its note counts those calling the subject's name and says how to list them.
@@ -2319,15 +2372,16 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(inherited.length ? ['Ownership is recorded on the file module; the owned_by rows are the owners of this symbol\'s file.'] : []),
       ...(isExternal ? ['The subject is an external symbol: only resolved calls into it are listed, and a closed generic is a separate external symbol from its open definition.'] : []),
       ...(input.include_tests === false ? [`Rows whose other side is test code were left out: ${TEST_RECOGNISED}.`] : []),
+      ...(observed.length ? [absenceNote, ...(observed.length > ctx.limits.max_rows ? [`Showing ${ctx.limits.max_rows} of ${observed.length} observed calls.`] : [])] : []),
       ...leanReferencesNote(ctx, types),
       ...(ws ? [...ws.limitations, ...mismatchNotes(ws.rows), ...(ws.rows.length ? ['Rows from other repositories carry their repository and commit; their ids and evidence ids are of that repository\'s snapshot.'] : [])] : []),
     ]
     return {
-      data: { relationships: relationships.slice(0, ctx.limits.max_rows), boundaries: boundaries.items, totals, ...(ws ? { workspace: ws.header } : {}) },
+      data: { ...(observed.length ? { observed_calls: observed.slice(0, ctx.limits.max_rows) } : {}), relationships: relationships.slice(0, ctx.limits.max_rows), boundaries: boundaries.items, totals, ...(ws ? { workspace: ws.header } : {}) },
       // The envelope's evidence is this snapshot's; a row of another repository lists its own.
       evidence_ids: [...new Set(relationships.slice(0, ctx.limits.max_rows).filter((r) => !r.repository).flatMap((r) => r.evidence_ids))].sort(byKey((i) => evidenceKey(ctx.db, i))),
       unresolved: { scope: 'query', items: [...boundaries.items, ...outUnresolved], count: boundaries.count + outGroups.reduce((n, g) => n + g.n, 0), by_reason: byReason },
-      stop_reasons: truncated ? ['max_rows'] : [], more: relationships.length > ctx.limits.max_rows, limitations, shrink: ['relationships', 'boundaries'],
+      stop_reasons: truncated ? ['max_rows'] : [], more: relationships.length > ctx.limits.max_rows, limitations, shrink: ['relationships', 'boundaries', 'observed_calls'],
       // One row per site: the other side's name at the call, import or reference line, tagged with what a plain row would hide (FR096).
       lean: (data) => (data.relationships as typeof relationships).map((r) => {
         const o = r.other as { kind: string; symbol_kind?: string; name?: string; qualified_name?: string; path?: string }
@@ -2338,7 +2392,10 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
           ...(r.resolution === 'unresolved' ? [`unresolved:${r.reason}`] : r.resolution === 'candidate' || r.resolution === 'ambiguous' ? [r.resolution] : []),
           ...(r.basis === 'inferred' ? ['inferred'] : []), ...(r.repository ? [repoTag(r.repository)] : []),
         ])
-      }),
+      }).concat(((data.observed_calls ?? []) as typeof observed).map(c => {
+        const other = c.direction === 'out' ? c.to : c.from
+        return leanRow(other.name, other.path, other.start_line, [c.direction, 'runtime', `count=${c.count}`, c.source, c.window.from, c.window.to, ...(c.stale ? ['stale'] : []), ...(c.also_static ? ['also_static'] : [])])
+      })),
     }
   },
 
