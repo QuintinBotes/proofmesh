@@ -193,6 +193,66 @@ describe('FR2360 to FR2363 get_definitions_at on fixtures/definition-at', () => 
     expect(shadow!.sites.map(s => s.target?.kind)).toEqual(['type_parameter', 'parameter'])
   }, 180000)
 
+  it('FR3029 follows declaration tokens across files and cached batches with evidence for both ends', async () => {
+    const repo = copy('definition-at'), model = 'src/types.ts', file = 'src/positions.ts'
+    const modelText = [
+      'export function before(): number { return 1 }',
+      'export interface Shape { field: string }',
+      'export interface Bag { [key: string]: unknown }',
+      'export enum Mode { On }',
+      'export class Example {}',
+      'export interface Handler { handle(n: number): void; handle(s: string): void }',
+      'export function parse(n: number): number;',
+      'export function parse(n: any): any { return n }',
+    ].join('\n')
+    fs.writeFileSync(path.join(repo, model), modelText)
+    fs.writeFileSync(path.join(repo, file), [
+      'import dep, { type Missing } from "missing-package"',
+      'import { Shape, Bag, Mode, Example as Imported } from "./types"',
+      'export { Imported as Public }',
+      'export function run({ field }: Shape, bag: Bag, input: Missing) {',
+      '  const { field: renamed } = {} as Shape',
+      '  return [field, renamed, bag.anything, Mode.On, dep.value]',
+      '}',
+      'export const item: Shape | number = { field: "value" }',
+      'type Ambiguous = { field: string } | { field: string }',
+      'export function ambiguous({ field }: Ambiguous) {}',
+    ].join('\n'))
+    const { dataDir, repoId } = await indexedDataDir(repo)
+    function check(shift: number) {
+      function verify(source: string, line: number, word: string, dest: string, destLine: number, token: string, occurrence = 1) {
+        const location = [source, line, col(repo, source, line, word)].join(':')
+        const [result] = results(dataDir, [location])
+        expect(result!.sites, location).toHaveLength(1)
+        const site = result!.sites[0]!, target = site.target!
+        expect(target, location).toMatchObject({ path: dest, line: destLine, column: col(repo, dest, destLine, token, occurrence) })
+        const evidence = tool(dataDir, 'read_evidence', { evidence_ids: [target.declaration_evidence_id, ...site.evidence_ids] }).data.evidence
+        expect(evidence).toEqual(expect.arrayContaining([
+          expect.objectContaining({ path: source, start_line: line, text: word }),
+          expect.objectContaining({ path: dest, start_line: destLine, text: token }),
+        ]))
+        return target
+      }
+      verify(file, 4, 'field', model, 2 + shift, 'field')
+      verify(file, 5, 'field', model, 2 + shift, 'field')
+      verify(file, 6, 'anything', model, 3 + shift, '[key: string]: unknown')
+      verify(file, 6, 'On', model, 4 + shift, 'On')
+      verify(file, 3, 'Imported', model, 5 + shift, 'Example')
+      verify(file, 6, 'dep', file, 1, 'dep')
+      verify(file, 4, 'Missing', file, 1, 'Missing')
+      verify(file, 8, 'field', model, 2 + shift, 'field')
+      expect(verify(model, 6 + shift, 'handle', model, 6 + shift, 'handle', 2).id).toMatch(/^sym_/)
+      expect(verify(model, 7 + shift, 'parse', model, 8 + shift, 'parse').id).toMatch(/^sym_/)
+      expect(results(dataDir, [file + ':6'], { name: 'renamed' })[0]!.sites[0]!.target).toMatchObject({ path: file, line: 5, kind: 'variable' })
+      expect(results(dataDir, [file + ':10'], { name: 'field' })[0]!.sites).toEqual([])
+    }
+    check(0)
+    fs.writeFileSync(path.join(repo, model), modelText.replace('return 1', '\n  return 1\n'))
+    const indexed = await indexRepository(dataDir, repoId)
+    expect(indexed.reuse?.analysed).toBe(1)
+    check(2)
+  }, 180000)
+
   it('FR3028 locates each selected overload and keeps its graph identity when declarations move', async () => {
     const repo = copy('definition-at'), model = 'src/parser.ts', file = 'src/calls.ts'
     const source = [

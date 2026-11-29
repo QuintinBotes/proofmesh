@@ -509,6 +509,62 @@
                 }
               }
             }
+          },
+          "navigation_declarations": {
+            "type": "array",
+            "description": "Protocol 1.6. Exact declaration tokens addressable by adapter-scoped, position-independent keys.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "key",
+                "name",
+                "kind",
+                "range"
+              ],
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "kind": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "range": {
+                  "$ref": "#/properties/symbols/items/properties/range"
+                },
+                "symbol": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          },
+          "navigation_uses": {
+            "type": "array",
+            "description": "Protocol 1.6. Position-only references to a navigation declaration in this or another file.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "key",
+                "range"
+              ],
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "range": {
+                  "$ref": "#/properties/symbols/items/properties/range"
+                }
+              }
+            }
           }
         }
       }

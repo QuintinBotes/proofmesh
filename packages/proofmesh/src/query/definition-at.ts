@@ -60,6 +60,7 @@ class Text {
 export class Definitions {
   private readonly texts = new Map<string, Text | null>()
   private readonly files = new Map<string, Located[]>()
+  private readonly navigation?: Database.Statement
   private readonly locals?: Database.Statement
   private readonly sym: Database.Statement
   private readonly targets = new Map<string, Target>()
@@ -70,6 +71,13 @@ export class Definitions {
           b.declaration_byte, b.evidence_id as declaration_id, f.path
         from local_use u join local_binding b using (file_id,declaration_byte)
         join evidence e on e.id=u.evidence_id join file f on f.id=u.file_id
+        where u.file_id=? and u.line=? order by u.start_byte`)
+    }
+    if (db.prepare("select 1 from sqlite_master where type='table' and name='navigation_use'").get()) {
+      this.navigation = db.prepare(`select u.start_byte, site.end_byte, u.evidence_id, d.stable_key, d.name, d.kind,
+          d.symbol_id, d.evidence_id as declaration_id, decl.start_byte as declaration_byte, decl.object_hash, f.path
+        from navigation_use u join navigation_declaration d using (extractor,stable_key)
+        join evidence site on site.id=u.evidence_id join evidence decl on decl.id=d.evidence_id join file f on f.id=decl.file_id
         where u.file_id=? and u.line=? order by u.start_byte`)
     }
     this.sym = db.prepare(`${SYM_SQL} where s.id = ?`)
@@ -165,6 +173,20 @@ export class Definitions {
           kind: local.kind, id: local.declaration_id, key: local.stable_key }
         out.push({ ...t.at(start), name: t.text.slice(start, end), relationships: ['references'], resolution: 'resolved', basis: 'observed',
           evidence_ids: [local.evidence_id], target, start, end, whole: false, group: `${start}|${target.id}` })
+      }
+    }
+    if (this.navigation) {
+      type Navigation = { start_byte: number; end_byte: number; evidence_id: string; stable_key: string; name: string; kind: string;
+        symbol_id: string | null; declaration_id: string; declaration_byte: number; object_hash: string; path: string }
+      for (const nav of this.navigation.iterate(file.id, line) as Iterable<Navigation>) {
+        const text = this.text(nav.object_hash)
+        if (!text) continue
+        const start = t.char(nav.start_byte), end = t.char(nav.end_byte)
+        const symbol = nav.symbol_id ? this.target(nav.symbol_id) : undefined
+        const target = { ...(symbol ?? { id: nav.declaration_id, key: nav.stable_key, name: nav.name, kind: nav.kind, qualified_name: nav.name }),
+          path: nav.path, ...text.at(text.char(nav.declaration_byte)), declaration_evidence_id: nav.declaration_id }
+        out.push({ ...t.at(start), name: t.text.slice(start, end), relationships: ['references'], resolution: 'resolved', basis: 'observed',
+          evidence_ids: [nav.evidence_id], target, start, end, whole: false, group: `${start}|${target.id}` })
       }
     }
     for (const r of rows) {
