@@ -26,7 +26,8 @@ type Props = {
 const POINTS_PX = 4
 /** Cells added to the graph per task: each batch, and sigma's processing of all the cells added so far, stays inside the main thread's 100 ms budget (#208). */
 const CELL_BATCH = 16000
-const BYTES = (hex: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number]
+const rgbBytes = (hex: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number]
+const symbolRGB = rgbBytes(SYMBOL), matchRGB = rgbBytes(MATCH)
 
 /** The renderer's settings, programs and styles; the warm-up below builds the same programs. */
 const sigmaOptions = () => ({
@@ -114,39 +115,61 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
     const side = Math.max(1, (FRAME * 0.85) / Math.sqrt(Math.max(1, d.n)))
     const colour = (i: number): [number, number, number] => {
       const mark = pointOverlay.current?.[i]
-      return mark ? OVERLAY_RGB[mark]!.map((v) => Math.round(v * 255)) as [number, number, number] : BYTES(SYMBOL)
+      return mark ? OVERLAY_RGB[mark]!.map((v) => Math.round(v * 255)) as [number, number, number] : symbolRGB
     }
-    const pos = new Float32Array(d.n * 2)
-    for (let i = 0; i < d.n; i++) { pos[i * 2] = d.positions[i * 2]!; pos[i * 2 + 1] = FRAME - d.positions[i * 2 + 1]! }
-    // The points layer and its grid are built in a task of their own, after the renderer's (#208).
     let layer: ReturnType<typeof points> | undefined, find: ReturnType<typeof grid> | undefined
+    let pointTask: number | undefined
     const loaded = new Set<number>()
     let matches: Set<number> | null = null
-    const paint = () => { layer?.paint((i) => loaded.has(d.area[i]!) || !!matches?.has(i), (i) => (matches?.has(i) ? BYTES(MATCH) : colour(i)), (i) => !!matches?.has(i)); s.scheduleRender() }
-    /** The shown point under a viewport position, if any. */
-    const pointAt = (vx: number, vy: number) => {
-      const v = viewOf(), k = Math.abs(v.kx)
-      return find && layer ? find((vx - v.bx) / v.kx, FRAME - (vy - v.by) / v.ky, Math.max(side * POINT, 3 / k) + 2 / k, (i) => layer!.shown[i] === 1) : -1
-    }
     let frame = 0, perPx = 0
     const viewOf = (): View => {
       const o = s.graphToViewport({ x: 0, y: FRAME }), e = s.graphToViewport({ x: FRAME, y: 0 }), dim = s.getDimensions()
       return { kx: (e.x - o.x) / FRAME, bx: o.x, ky: (e.y - o.y) / FRAME, by: o.y, width: dim.width, height: dim.height }
     }
+    const framePoints = (v: View) => {
+      if (!layer) return
+      const f0 = s.graphToFramedGraph({ x: 0, y: 0 }), f1 = s.graphToFramedGraph({ x: FRAME, y: FRAME }), ratio = window.devicePixelRatio || 1
+      layer.frame([(f1.x - f0.x) / FRAME, (f1.y - f0.y) / FRAME, f0.x, f0.y], 2 * side * POINT * Math.abs(v.kx) * ratio, 6 * ratio)
+    }
+    const paint = () => {
+      if (layer) {
+        layer.paint((i) => loaded.has(d.area[i]!) || !!matches?.has(i), (i) => (matches?.has(i) ? matchRGB : colour(i)), (i) => !!matches?.has(i))
+        s.scheduleRender()
+      } else if (pointTask === undefined && (loaded.size || matches?.size)) {
+        // An overview of areas needs neither symbol buffers nor a picking grid. Build them on first use, outside the renderer's task.
+        pointTask = window.setTimeout(() => {
+          pointTask = undefined
+          if (!loaded.size && !matches?.size) return
+          const pos = new Float32Array(d.n * 2)
+          for (let i = 0; i < d.n; i++) { pos[i * 2] = d.positions[i * 2]!; pos[i * 2 + 1] = FRAME - d.positions[i * 2 + 1]! }
+          layer = points(pos, d.n)
+          find = grid(pos, d.n, side)
+          framePoints(viewOf())
+          s.addCustomLayerProgram('points', 'nodes' as never, layer.program as never)
+          paint()
+        }, 0)
+      }
+    }
+    /** The shown point under a viewport position, if any. */
+    const pointAt = (vx: number, vy: number) => {
+      if (!find || !layer) return -1
+      const v = viewOf(), k = Math.abs(v.kx)
+      return find((vx - v.bx) / v.kx, FRAME - (vy - v.by) / v.ky, Math.max(side * POINT, 3 / k) + 2 / k, (i) => layer!.shown[i] === 1)
+    }
     const update = () => {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
-        const v = viewOf(), f0 = s.graphToFramedGraph({ x: 0, y: 0 }), f1 = s.graphToFramedGraph({ x: FRAME, y: FRAME }), ratio = window.devicePixelRatio || 1
-        layer?.frame([(f1.x - f0.x) / FRAME, (f1.y - f0.y) / FRAME, f0.x, f0.y], 2 * side * POINT * Math.abs(v.kx) * ratio, 6 * ratio)
+        const v = viewOf()
+        framePoints(v)
         setView(v)
         // Sizes are in layout units so cells scale with the zoom; a bundle keeps its width in pixels, so it is resized as the zoom changes.
         const units = 1 / Math.abs(v.kx)
         if (Math.abs(units - perPx) > perPx * 0.04) { perPx = units; graph.updateEachEdgeAttributes((_, a) => ({ ...a, size: (a.px as number) * units })) }
         if (symbolSide(d, v) < POINTS_PX) return
         const before = loaded.size
-        d.areas.forEach((_, k) => {
+        d.areas.forEach((area, k) => {
           const c = t.areaCell[k]!
-          if (c < 0 || loaded.has(k)) return
+          if (!area.count || c < 0 || loaded.has(k)) return
           const q = cellRect(d, v, c)
           if (q.left > v.width || q.top > v.height || q.left + q.width < 0 || q.top + q.height < 0) return
           loaded.add(k)
@@ -195,12 +218,8 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
       // Ready once sigma has drawn the last cells, so a pointer finds them from then on.
       else s.once('afterRender' as never, (() => { setReady(true); update() }) as never)
     }
-    batch = window.setTimeout(() => {
-      layer = points(pos, d.n); find = grid(pos, d.n, side)
-      s.addCustomLayerProgram('points', 'nodes' as never, layer.program as never)
-      batch = window.setTimeout(() => addCells(0), 0)
-    }, 0)
-    return () => { clearTimeout(batch); cancelAnimationFrame(frame); s.kill(); delete canvasBox.dataset.drawn; sigma.current = null; graphRef.current = null; hoverPoint.current = () => {}; setReady(false) }
+    batch = window.setTimeout(() => addCells(0), 0)
+    return () => { clearTimeout(batch); clearTimeout(pointTask); cancelAnimationFrame(frame); s.kill(); delete canvasBox.dataset.drawn; sigma.current = null; graphRef.current = null; hoverPoint.current = () => {}; setReady(false) }
   }, [d, t])
   const graphRef = useRef<{ graph: Graph; search: (picked: number[] | null) => void } | null>(null)
   const hoverPoint = useRef<(x: number, y: number) => void>(() => {})

@@ -54,6 +54,41 @@ test('#46 S1 FR1402 FR1407 at fit: areas with their names and counts, no symbol 
   await expect(page.getByTestId('conclusion')).toContainText(`of ${bundles.length.toLocaleString('en')} bundles between areas drawn`)
 })
 
+test('FR1404 the overview allocates the symbol GPU buffers only when a search or zoom shows points', async () => {
+  const probe = await context.newPage()
+  try {
+    await probe.setViewportSize({ width: 760, height: 540 })
+    await probe.addInitScript(() => {
+      const getAttribute = WebGL2RenderingContext.prototype.getAttribLocation
+      Object.assign(window, { pointPrograms: 0 })
+      WebGL2RenderingContext.prototype.getAttribLocation = function (program, name) {
+        if (name === 'a_match') (window as typeof window & { pointPrograms: number }).pointPrograms++
+        return getAttribute.call(this, program, name)
+      }
+    })
+    const count = () => probe.evaluate(() => (window as typeof window & { pointPrograms: number }).pointPrograms)
+    await probe.goto(view.origin)
+    await expect(probe.locator('.terrain[data-ready]')).toBeVisible()
+    expect(await count()).toBe(0)
+    const search = probe.getByLabel('Search', { exact: true })
+    await search.fill('noSuchSymbolInTheMap')
+    await expect(probe.getByText('No symbol matches', { exact: false }).first()).toBeVisible()
+    expect(await count()).toBe(0)
+    await search.fill('DataSource')
+    await expect.poll(count).toBe(1)
+    await search.fill('')
+    await search.fill('Repository')
+    await expect(probe.getByRole('status').filter({ hasText: /“Repository”: [\d,]+ of/ }).first()).toBeVisible()
+    expect(await count()).toBe(1)
+
+    await probe.goto(view.origin)
+    await expect(probe.locator('.terrain[data-ready]')).toBeVisible()
+    expect(await count()).toBe(0)
+    await probe.getByRole('region', { name: 'Areas' }).getByRole('button', { name: /^src\/data-source/ }).click()
+    await expect.poll(count).toBe(1)
+  } finally { await probe.close() }
+})
+
 test('#46 S2 FR1402 the pointer resting on an area draws every bundle into or out of it, each direction named in words', async () => {
   const { bundles } = await table()
   const driver = page.locator('.terrain-label.area[title="src/driver"]')
