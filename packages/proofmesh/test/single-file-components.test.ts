@@ -52,7 +52,7 @@ describe('FR2280 to FR2285 Vue and Svelte single-file components are part of the
       expect(got.symbols).toEqual(want.symbols)
       expect(got.facts).toEqual(want.facts)
       expect(got.callers).toEqual(want.callers)
-      expect(got.bases).toEqual(['observed', 'observed'])
+      expect(got.bases).toEqual(['observed'])
       expect(got.press).toMatch(/^function press\(\) \{\n\s+cart\.add\('apple'\)\n\s*\}$/)
       expect(got.tests).toEqual(want.tests)
     }, 120000)

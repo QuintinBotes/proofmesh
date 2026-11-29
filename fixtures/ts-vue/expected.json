@@ -35,13 +35,12 @@
     ["src/Badge.vue", 13, "references", "src/Badge:Badge", "src/Badge:Badge.label", "resolved", null, null],
     ["src/Button.vue", 3, "imports", "src/Button.vue", "src/cart.ts", "resolved", null, "static"],
     ["src/Button.vue", 5, "calls", "src/Button:Button", "src/cart:useCart", "resolved", null, null],
-    ["src/Button.vue", 8, "calls", "src/Button:press", "src/cart:useCart", "resolved", null, null],
+    ["src/Button.vue", 8, "calls", "src/Button:press", "src/cart:useCart.add", "resolved", null, null],
     ["src/Button.vue", 8, "references", "src/Button:press", "src/Button:cart", "resolved", null, null],
     ["src/Button.vue", 13, "references", "src/Button:Button", "src/Button:press", "resolved", null, null]
   ],
   "callers": [
     "Button src/Button.vue:5",
-    "press src/Button.vue:8",
     "# 3 unresolved call sites in this snapshot have unknown targets and may call this symbol, 0 by its name; envelope compact lists them."
   ],
   "tests": [

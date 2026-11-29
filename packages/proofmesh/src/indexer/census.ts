@@ -68,7 +68,11 @@ export const REMEDY_TABLE: Route[] = [
  * rules, so a change to any of them rebuilds the snapshots that carry the old census. A change to the census logic itself bumps
  * DETECTION_RULES.revision.
  */
-export const censusVersion = (table: Route[] = REMEDY_TABLE): string => sha256(JSON.stringify({ table, linguist: LINGUIST, rules: DETECTION_RULES, rows: MAX_ROWS })).slice(0, 16)
+const { vue, svelte, ...ordinaryAdapterNames } = DETECTION_RULES.adapterNames
+export const censusVersion = (table: Route[] = REMEDY_TABLE, adapterNames = ordinaryAdapterNames): string =>
+  sha256(JSON.stringify({ table, linguist: LINGUIST, rules: { ...DETECTION_RULES, adapterNames }, rows: MAX_ROWS })).slice(0, 16)
+/** Component routing changes census rows only in repositories where components enter the inventory. */
+export const COMPONENT_CENSUS_VERSION = censusVersion(REMEDY_TABLE, DETECTION_RULES.adapterNames)
 export const CENSUS_VERSION = censusVersion()
 const route = (language: string) => REMEDY_TABLE.find((r) => r.language === language)
 
