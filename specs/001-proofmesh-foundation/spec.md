@@ -1312,3 +1312,7 @@ Each must produce a tested result or an explicit unsupported limitation, never s
 - FR3028: MUST locate the compiler-selected TypeScript overload declaration at a call, with exact callee and declaration evidence, preserving one callable identity for graph traversal and cache replay.
 - FR3029: MUST navigate compiler-resolved destructured keys, local exports, unresolved import aliases, enum members, index signatures, overload declaration names and unambiguous contextual union keys, citing the use and declaration across incremental builds.
 - FR3030: MUST seal cross-file navigation declarations reached by indexed uses, retaining the candidate declarations in cached adapter output so later caller edits and resumed batches can select a new destination.
+
+### Astro single-file components (#405)
+
+- FR3031: MUST index Astro frontmatter declarations, imports, calls and references with the TypeScript checker and static template component uses as renders at their original source sites. Report unresolved dynamic, shadowed and unbound tags, per-file parsing limitations and the Astro census tier. Work without installing or executing the indexed project's framework.

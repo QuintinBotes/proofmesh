@@ -12,6 +12,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@astrojs/compiler": "4.0.0",
     "typescript": "^6.0.3"
   }
 }

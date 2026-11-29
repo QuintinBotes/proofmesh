@@ -2786,6 +2786,9 @@
     ],
     "FR2127": [
       "packages/proofmesh/test/boundaries.test.ts"
+    ],
+    "FR3031": [
+      "packages/proofmesh/test/astro-components.test.ts"
     ]
   },
   "manual": {

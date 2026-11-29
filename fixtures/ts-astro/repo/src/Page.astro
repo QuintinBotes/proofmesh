@@ -1,0 +1,20 @@
+---
+import Card from './Card.astro'
+import * as UI from './ui'
+import { headline } from './model'
+const title = headline('café')
+const Dynamic = Math.random() ? Card : UI.Badge
+const cards = [Card], Alias = Card
+export function heading() { return title }
+---
+<main>🌱 <Card title={title} /></main>
+<UI.Badge />
+<Dynamic />
+<Missing />
+{cards.map(Card => <Card />)}
+{cards.map(item => <Card />)}
+<script>const literal = '<NotAComponent/>'</script>
+<!-- <NotAComponent/> -->
+<Alias />
+{cards.map(Card => Card).length && <Card />}
+<div is:raw><NotAComponent /></div>
