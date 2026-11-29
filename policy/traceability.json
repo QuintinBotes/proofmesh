@@ -2687,6 +2687,31 @@
     ],
     "FR3021": [
       "packages/proofmesh/test/constrained.test.ts"
+    ],
+    "FR2360": [
+      "packages/proofmesh/test/definition-at.test.ts"
+    ],
+    "FR2361": [
+      "packages/proofmesh/test/definition-at.test.ts"
+    ],
+    "FR2362": [
+      "packages/proofmesh/test/definition-at.test.ts"
+    ],
+    "FR2363": [
+      "packages/proofmesh/test/definition-at.test.ts",
+      "packages/proofmesh/test/scip-calls.test.ts"
+    ],
+    "FR2364": [
+      "packages/proofmesh/test/definition-at.test.ts"
+    ],
+    "FR2365": [
+      "packages/proofmesh/test/definition-at.test.ts"
+    ],
+    "FR2366": [
+      "packages/proofmesh/test/definition-at.test.ts"
+    ],
+    "FR2367": [
+      "packages/proofmesh/test/definition-at.test.ts"
     ]
   },
   "manual": {

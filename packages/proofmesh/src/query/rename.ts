@@ -24,7 +24,7 @@ const DI_CALLEES = /^(register\w*|bind|provide|inject|Inject|resolve|make|single
  * Strings and comments blanked to spaces, keeping offsets and newlines, so a name inside them is not taken for code. A template's
  * `${...}` stays: it is code.
  */
-const blank = (s: string) => s.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g, (m) => m.replace(m[0] === '`' ? /\$\{[^}]*\}|[^\n]/g : /[^\n]/g, (x) => (x.length > 1 ? x : ' ')))
+export const blank = (s: string) => s.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g, (m) => m.replace(m[0] === '`' ? /\$\{[^}]*\}|[^\n]/g : /[^\n]/g, (x) => (x.length > 1 ? x : ' ')))
 
 /**
  * The public entry, among `paths`, of a package.json the snapshot indexed: its `main`, `module`, `types`, `typings`, `source` or any

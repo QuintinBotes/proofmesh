@@ -4,7 +4,7 @@
 export interface Envelope {
 schema_version: "0.1"
 query_id: string
-tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters")
+tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_definitions_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters")
 /**
  * The sealed snapshot or link file that answered; null for a catalog tool, which answers from the list of registered repositories.
  */
@@ -1738,6 +1738,123 @@ limits?: {
 timeout_ms?: number
 max_rows?: number
 }
+/**
+ * snapshot (default) answers from the published snapshot. strict first checks that the working tree is exactly what the snapshot was built from; if not, it starts an index and refuses with STALE_INPUT naming the changed files.
+ */
+freshness?: ("snapshot" | "strict")
+/**
+ * lean, the default over MCP: plain text with no JSON and no structuredContent. A header `# <tool> · <n> rows · <snapshot> current` (stale when the snapshot is older than the repository's current one), one `<name> <path>:<line>` row per result, then `# ` lines for the limitations of this answer and `# more: cursor <c>` when a next page exists. The line is the call, import or reference site for relationship, impact and path rows and the declaration for symbol rows; tags follow: in or out when both directions are asked, depth=<n>, dispatch, external, candidate, ambiguous, unresolved:<reason>, and the relationship type when the query mixes types. A name or path with a space, quote or # is quoted as JSON. compact: the JSON envelope without the snapshot-wide parts an earlier answer gave (coverage, unresolved reasons, standing limitations). full: the whole JSON envelope. Ask for compact or full for ids, evidence and totals.
+ */
+envelope?: ("full" | "compact" | "lean")
+/**
+ * The next_cursor of the previous page. It continues the same query on the same snapshot; it expires after an hour.
+ */
+cursor?: string
+}
+
+export interface GetDefinitionsAtData {
+results: {
+location: string
+sites: {
+line: number
+/**
+ * 1-based, in UTF-16 code units.
+ */
+column: number
+/**
+ * The name as written at the site; for a seam, its path or the site's text.
+ */
+name: string
+/**
+ * The relationship types recorded at this name with this target, sorted.
+ */
+relationships: string[]
+resolution: ("resolved" | "resolved_external" | "candidate" | "ambiguous" | "unresolved")
+/**
+ * Absent for an unresolved site.
+ */
+basis?: ("observed" | "inferred")
+target?: {
+id: string
+/**
+ * The stable key.
+ */
+key: string
+name: string
+qualified_name: string
+kind: string
+path: string
+/**
+ * The line of the name in its declaration; 1 for a file's module.
+ */
+line: number
+}
+external?: {
+module: string
+name: string
+}
+candidates?: {
+id: string
+/**
+ * The stable key.
+ */
+key: string
+name: string
+qualified_name: string
+kind: string
+path: string
+/**
+ * The line of the name in its declaration; 1 for a file's module.
+ */
+line: number
+}[]
+reason?: string
+/**
+ * Snapshot evidence at this use. Pass an ID to read_evidence.
+ */
+evidence_ids: string[]
+}[]
+/**
+ * The file's disposition when the snapshot does not index it.
+ */
+disposition?: string
+reason?: ("not_indexed" | "no_name_at_position" | "source_unavailable")
+error?: {
+code: ("not_found" | "line_out_of_range" | "path_outside_repository")
+message: string
+}
+}[]
+}
+
+/**
+ * What the name written at each of 1 to 100 locations path:line[:column] refers to, from the sites the snapshot holds: calls, references, imports, heritage clauses and seams. Each site answers its name, line and column, the relationships recorded there, and the declaration it resolves to (id, key, kind, path:line) with its basis, or its candidates (inferred), an external target, or the unresolved reason. Without a column every site on the line, in column order; with name only the sites that name it. A location with no site answers no_name_at_position. Lean rows: path:line:column, the name, then the declaration as name path:line kind relationships, or - and the reason.
+ */
+export interface GetDefinitionsAtInput {
+/**
+ * Optional when exactly one repository is registered.
+ */
+repository_id?: string
+/**
+ * Null pins the current published snapshot.
+ */
+snapshot_id?: (string | null)
+limits?: {
+timeout_ms?: number
+max_rows?: number
+max_bytes?: number
+max_depth?: number
+}
+/**
+ * Locations as path:line or path:line:column, path being repository-relative, column 1-based in UTF-16 code units as editors and the language server protocol count it. At most 100 per call.
+ * 
+ * @minItems 1
+ * @maxItems 100
+ */
+locations: [string, ...(string)[]]
+/**
+ * Only the sites whose written name is this, as `consume` in `ledger.consume(x)`; a seam matches when its site holds it.
+ */
+name?: string
 /**
  * snapshot (default) answers from the published snapshot. strict first checks that the working tree is exactly what the snapshot was built from; if not, it starts an index and refuses with STALE_INPUT naming the changed files.
  */

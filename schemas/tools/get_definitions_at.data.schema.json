@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "get_definitions_at.data.schema.json",
+  "title": "get_definitions_at data",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "results"
+  ],
+  "properties": {
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "location",
+          "sites"
+        ],
+        "properties": {
+          "location": {
+            "type": "string"
+          },
+          "sites": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "line",
+                "column",
+                "name",
+                "relationships",
+                "resolution",
+                "evidence_ids"
+              ],
+              "properties": {
+                "line": {
+                  "type": "integer"
+                },
+                "column": {
+                  "type": "integer",
+                  "description": "1-based, in UTF-16 code units."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The name as written at the site; for a seam, its path or the site's text."
+                },
+                "relationships": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The relationship types recorded at this name with this target, sorted."
+                },
+                "resolution": {
+                  "enum": [
+                    "resolved",
+                    "resolved_external",
+                    "candidate",
+                    "ambiguous",
+                    "unresolved"
+                  ]
+                },
+                "basis": {
+                  "enum": [
+                    "observed",
+                    "inferred"
+                  ],
+                  "description": "Absent for an unresolved site."
+                },
+                "target": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "key",
+                    "name",
+                    "qualified_name",
+                    "kind",
+                    "path",
+                    "line"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^sym_[0-9a-z]+$"
+                    },
+                    "key": {
+                      "type": "string",
+                      "description": "The stable key."
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "qualified_name": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "integer",
+                      "description": "The line of the name in its declaration; 1 for a file's module."
+                    }
+                  }
+                },
+                "external": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "module",
+                    "name"
+                  ],
+                  "properties": {
+                    "module": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "candidates": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "key",
+                      "name",
+                      "qualified_name",
+                      "kind",
+                      "path",
+                      "line"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^sym_[0-9a-z]+$"
+                      },
+                      "key": {
+                        "type": "string",
+                        "description": "The stable key."
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "qualified_name": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "line": {
+                        "type": "integer",
+                        "description": "The line of the name in its declaration; 1 for a file's module."
+                      }
+                    }
+                  }
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "evidence_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Snapshot evidence at this use. Pass an ID to read_evidence."
+                }
+              }
+            }
+          },
+          "disposition": {
+            "type": "string",
+            "description": "The file's disposition when the snapshot does not index it."
+          },
+          "reason": {
+            "enum": [
+              "not_indexed",
+              "no_name_at_position",
+              "source_unavailable"
+            ]
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "enum": [
+                  "not_found",
+                  "line_out_of_range",
+                  "path_outside_repository"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

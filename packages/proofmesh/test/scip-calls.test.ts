@@ -100,6 +100,16 @@ describe('FR161 FR162 FR163 FR169 calls, inheritance and imports from a SCIP ind
   let d: string, repo: string
   beforeAll(() => { ({ d, repo } = named('scip-calls', fixtureIndex)) }, 240000)
 
+  it('FR2363 resolves the SCIP reference to Total in Handle and its call in Checkout', () => {
+    const locations = ['api/handler.go:9', 'cart/cart.go:14']
+    const answer = tool(d, 'get_definitions_at', { locations, name: 'Total', envelope: 'full' })
+    const rows = (answer.data as { results: Array<{ sites: unknown[] }> }).results
+    expect(rows).toHaveLength(2)
+    for (const row of rows) expect(row.sites).toContainEqual(expect.objectContaining({
+      basis: 'observed', target: expect.objectContaining({ path: 'pricing/pricing.go', name: 'Total' }),
+    }))
+  })
+
   it('FR161 scenario 1: the inbound calls of pricing.Total are one row, from Checkout at its call line, resolved by the index', () => {
     const rows = (tool(d, 'get_relationships', { subject_id: idOf(d, 'pricing/pricing:Total'), direction: 'in', types: ['calls'], envelope: 'full' }).data as { relationships: Array<Record<string, unknown>> }).relationships
     expect(rows).toHaveLength(1)

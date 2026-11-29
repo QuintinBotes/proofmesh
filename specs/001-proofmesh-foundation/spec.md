@@ -1271,3 +1271,14 @@ Each must produce a tested result or an explicit unsupported limitation, never s
 - FR3003: MUST let a dedicated MCP session replace one sealed TypeScript source in a private graph, bind answers and evidence to its revision and base snapshot, reject a stale file hash, and release the graph on discard or disconnect.
 - FR3004: MUST isolate opt-in local HTTP editor views by MCP session, retain loopback and bearer validation, and reclaim private files after discard, session termination, server shutdown or 30 minutes of inactivity.
 - FR3005: MUST measure pinned Gortex, GitNexus and Codebase-Memory answers against the common TypeORM fixture for all thirteen parity questions, verify the endpoints and directed calls in each path, check unused functions and hub rankings, report callers and cited sites separately for direct calls, retain missing and extra results, and separate retrieval cost from correctness.
+
+### Definition lookup by usage position
+
+- FR2360: MUST resolve 1 to 100 usage positions with an optional name filter and report declaration path, line, kind, key and basis or an absence reason.
+- FR2361: MUST return all sites in column order when the caller supplies only a line.
+- FR2362: MUST cover stored calls, references, imports, heritage relationships and framework seams.
+- FR2363: MUST resolve every retained occurrence of a repeated reference from precise or SCIP analysis and document its measured storage cost and earlier snapshot limits.
+- FR2364: MUST compare 200 sampled identifiers with the TypeScript language service, achieve 100% precision, report recall and keep p95 under 50 ms.
+- FR2365: MUST present syntax-tier local targets as inferred candidates.
+- FR2366: MUST record the Language Server Protocol decision in the foundation ADR.
+- FR2367: MUST map each definition lookup requirement to the specification and its tests.
