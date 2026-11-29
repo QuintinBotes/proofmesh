@@ -113,18 +113,38 @@ function register(d) {
   declId.set(d, id)
   return id
 }
+// Trace a value to a static namespace import or to import(). A mock can have the same type
+// as the module without implementing any of its functions.
+function isModuleValue(value) {
+  const seen = new Set()
+  while (value && !seen.has(value)) {
+    seen.add(value)
+    if (ts.isParenthesizedExpression(value) || ts.isAwaitExpression(value)) { value = value.expression; continue }
+    if (ts.isCallExpression(value)) return value.expression.kind === ts.SyntaxKind.ImportKeyword
+    if (!ts.isIdentifier(value)) return false
+    const symbol = checker.getSymbolAtLocation(value)
+    if (symbol?.declarations?.some(ts.isNamespaceImport)) return true
+    const decl = symbol?.valueDeclaration
+    if (!decl || !ts.isVariableDeclaration(decl) || !(decl.parent.flags & ts.NodeFlags.Const)) return false
+    value = decl.initializer
+  }
+  return false
+}
 function resolveSym(node) {
   let s = checker.getSymbolAtLocation(node)
   if (!s) return null
   // A const destructured from a module namespace names its export, including a renamed import.
   // The checker returns the local binding element at a call such as run() after const { start: run } = await import('./lib').
-  const binding = s.valueDeclaration
+  const binding = ts.isBindingElement(node.parent) && node.parent.propertyName === node ? node.parent : s.valueDeclaration
   if (binding && ts.isBindingElement(binding) && ts.isObjectBindingPattern(binding.parent) && !binding.dotDotDotToken && !binding.initializer) {
     const decl = binding.parent.parent
     const key = binding.propertyName ?? binding.name
     if (ts.isVariableDeclaration(decl) && decl.initializer && (decl.parent.flags & ts.NodeFlags.Const) && (ts.isIdentifier(key) || ts.isStringLiteral(key))) {
       const namespace = checker.getTypeAtLocation(decl.initializer)
-      if (namespace.symbol?.declarations?.some(ts.isSourceFile)) s = namespace.getProperty(key.text) ?? s
+      if (namespace.symbol?.declarations?.some(ts.isSourceFile)) {
+        if (!isModuleValue(decl.initializer)) return null
+        s = namespace.getProperty(key.text) ?? s
+      }
     }
   }
   if (s.flags & ts.SymbolFlags.Alias) { try { s = checker.getAliasedSymbol(s) } catch { return null } }

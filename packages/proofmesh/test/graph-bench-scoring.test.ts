@@ -32,6 +32,12 @@ it('identifies actual uses of destructured module exports and measures a known u
       'declare const runtime: any',
       'const { unused } = runtime',
       'unused()',
+      "const fake: typeof import('./api') = { direct() {}, renamed() {}, unused() {} }",
+      'const { unused: fakeCall } = fake',
+      'fakeCall()',
+      "const api = await import('./api')",
+      'const { direct: again } = api',
+      'again()',
       'export {}',
     ]
     fs.writeFileSync(path.join(repo, 'src/main.ts'), source.join('\n'))
@@ -40,7 +46,7 @@ it('identifies actual uses of destructured module exports and measures a known u
     const parsed = JSON.parse(fs.readFileSync(output, 'utf8'))
     const truth = makeTruth(parsed)
     const calls = parsed.calls.map((c: { callee: string; line: number }) => [truth.tKey(c.callee), c.line])
-    expect(calls).toEqual([['src/api.ts::direct', 2], ['src/api.ts::renamed', 3]])
+    expect(calls).toEqual([['src/api.ts::direct', 2], ['src/api.ts::renamed', 3], ['src/api.ts::direct', 12]])
     const dead = truth.truthFor({ kind: 'dead_code', scope: 'src/' })
     expect([...dead.items]).toEqual(['src/api.ts::unused'])
     expect(scoreAnswer(dead, new Set(['src/api.ts::unused']))).toMatchObject({ hits: 1, recall: 1, precision: 1 })
