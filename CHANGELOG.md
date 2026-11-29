@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+TypeScript definition lookup covers destructured property keys, local exports, unresolved import aliases, enum members, index signatures, overload declarations and contextual keys unique to one union member. Reindex to capture their declaration and use evidence.
+
 TypeScript go-to-definition opens the overload selected for each call. Use the shared symbol to traverse callers and the declaration evidence to inspect the selected signature. Reindex to capture overloads.
 
 Go-to-definition on a destructured TypeScript value now returns its local binding. A typed shorthand object key also returns its contextual property. Existing snapshots with local binding evidence support this fix.

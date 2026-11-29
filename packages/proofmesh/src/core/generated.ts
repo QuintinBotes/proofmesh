@@ -1776,7 +1776,7 @@ resolution: ("resolved" | "resolved_external" | "candidate" | "ambiguous" | "unr
 basis?: ("observed" | "inferred")
 target?: {
 /**
- * A graph symbol ID, or for a lexical binding its declaration evidence ID for read_evidence.
+ * A graph symbol ID or a position-only declaration evidence ID for read_evidence.
  */
 id: string
 /**
@@ -1796,7 +1796,7 @@ line: number
  */
 column?: number
 /**
- * For a selected overload, the evidence for its declaration name. The symbol ID and stable key identify the shared callable.
+ * Evidence for the exact compiler-selected declaration when available. Overloads share their callable symbol ID and stable key.
  */
 declaration_evidence_id?: string
 }
@@ -5950,6 +5950,23 @@ end_byte: number
 start_line: number
 end_line: number
 })[]]
+}[]
+/**
+ * Protocol 1.6. Exact declaration tokens addressable by adapter-scoped, position-independent keys.
+ */
+navigation_declarations?: {
+key: string
+name: string
+kind: string
+range: Range
+symbol?: string
+}[]
+/**
+ * Protocol 1.6. Position-only references to a navigation declaration in this or another file.
+ */
+navigation_uses?: {
+key: string
+range: Range
 }[]
 }[]
 diagnostics: {

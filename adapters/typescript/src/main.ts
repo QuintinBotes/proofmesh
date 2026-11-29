@@ -9,7 +9,7 @@ import { graphqlDocument } from '../../syntax/src/contracts.js'
 import { readSfc, templateUses, virtualText, type Framework, type Sfc } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.17'
+const VERSION = '0.2.18'
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 
@@ -29,6 +29,9 @@ const use = (p: Project) => { program = p.program; checker = p.checker }
 /** Declarations by file and position, not node identity, so a call from one project finds a declaration another project read. */
 const declLocal = new Map<string, string>()
 // Ordinals are local to the target symbol and survive line shifts in a replayed caller.
+type NavigationDeclaration = { key: string; range: Range; kind: string; name: string; symbol?: string }
+const navigationByFile = new Map<string, NavigationDeclaration[]>()
+const navigationKeys = new Map<string, string>()
 const overloadOrdinals = new Map<string, number>()
 const overloadedSymbols = new Set<string>()
 // Import bindings use declaration identities so edits in another file can move their targets.
@@ -535,9 +538,31 @@ function indexDeclarations(sf: TS.SourceFile): void {
     inlineCounts.set(stem, n)
     add(member, 'property', member.name.text, n === 1 ? stem : `${stem}~${n}`, null, { start: member.name.getStart(sf), end: member.end })
   }
+  const navigation: NavigationDeclaration[] = []
+  function registerNavigation(n: TS.Node) {
+    const local = declLocal.get(keyOf(n))
+    const token = (n as TS.NamedDeclaration).name
+    let kind: string
+    if (ts.isEnumMember(n)) kind = 'enum_member'
+    else if (ts.isIndexSignatureDeclaration(n)) kind = 'index_signature'
+    else if (ts.isImportClause(n) || ts.isImportSpecifier(n) || ts.isNamespaceImport(n)) kind = 'import_alias'
+    else if (local && (ts.isPropertySignature(n) || ts.isPropertyDeclaration(n) || ts.isParameter(n) ||
+        ts.isClassDeclaration(n) || ts.isInterfaceDeclaration(n) || ts.isEnumDeclaration(n) || ts.isTypeAliasDeclaration(n) ||
+        ts.isVariableDeclaration(n) || ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n) || ts.isMethodSignature(n))) {
+      kind = local.slice(p.length + 1).split('#')[0]!
+    } else return
+    const anchor = ts.isIndexSignatureDeclaration(n) ? n : token
+    if (!anchor || (!ts.isIndexSignatureDeclaration(n) && !ts.isIdentifier(anchor) && !ts.isStringLiteralLike(anchor))) return
+    const name = ts.isIndexSignatureDeclaration(n) ? n.parameters.map(p => p.getText(sf)).join(', ') : anchor.getText(sf)
+    const ordinal = overloadOrdinals.get(keyOf(n))
+    const key = local ? JSON.stringify([local, ordinal ?? null]) : unique(JSON.stringify([p, owner(n), kind, name]))
+    navigationKeys.set(keyOf(n), key)
+    navigation.push({ key, kind, name, range: range(sf, anchor.getStart(sf), anchor.end), ...(local ? { symbol: local } : {}) })
+  }
   const resources = (n: TS.Node): void => {
     if (ts.isPropertySignature(n) && ts.isTypeLiteralNode(n.parent)) indexInlineProperty(n)
     if (ts.isFunctionDeclaration(n) && n.name && !declLocal.has(keyOf(n))) indexLocal(n, n.name)
+    registerNavigation(n)
     const r = ts.isNewExpression(n) ? pulumiResource(n) : undefined
     if (r) {
       const local = unique(`${p}#resource#${r.token}::${r.name}`)
@@ -556,6 +581,7 @@ function indexDeclarations(sf: TS.SourceFile): void {
     ts.forEachChild(n, resources)
   }
   resources(sf)
+  navigationByFile.set(p, navigation)
   symbolsByFile.set(p, out)
 }
 
@@ -806,6 +832,43 @@ function referenceOf(id: TS.Identifier): { target: string; use: string; access?:
     if (kind) return { target: local!, use }
   }
   return undefined
+}
+
+/** Compiler definitions that need a token-to-declaration link independent of graph traversal. */
+function navigationTarget(id: TS.Identifier): TS.Declaration | undefined {
+  const parent = id.parent
+  const only = (declarations: readonly TS.Declaration[] | undefined) =>
+    declarations?.length && declarations.every(d => d === declarations[0]) ? declarations[0] : undefined
+  if (ts.isBindingElement(parent) && ts.isObjectBindingPattern(parent.parent) &&
+      !parent.dotDotDotToken && (parent.propertyName ?? parent.name) === id) {
+    return only(checker.getTypeAtLocation(parent.parent).getProperty(id.text)?.declarations)
+  }
+  if (ts.isExportSpecifier(parent) && !parent.parent.parent.moduleSpecifier) {
+    return only(aliased(checker.getExportSpecifierLocalTargetSymbol(parent))?.declarations)
+  }
+  if ((ts.isMethodSignature(parent) || ts.isMethodDeclaration(parent) || ts.isFunctionDeclaration(parent)) && parent.name === id) {
+    if (!overloadOrdinals.has(keyOf(parent))) return
+    const group = checker.getSymbolAtLocation(id)?.declarations
+    if (!group?.length) return
+    const implementations = group.filter(d => (ts.isFunctionDeclaration(d) || ts.isMethodDeclaration(d)) && d.body)
+    const selected = implementations.length ? only(implementations) : group[group.length - 1]
+    return selected !== parent ? selected : undefined
+  }
+  if (ts.isPropertyAssignment(parent) && parent.name === id && ts.isObjectLiteralExpression(parent.parent)) {
+    const type = checker.getContextualType(parent.parent)?.getNonNullableType()
+    if (type?.isUnion() && !type.getProperty(id.text)) {
+      return only(type.types.flatMap(t => t.getProperty(id.text)?.declarations ?? []))
+    }
+    return
+  }
+  if ((parent as TS.NamedDeclaration).name === id && !ts.isPropertyAccessExpression(parent)) return
+  if (ts.isImportSpecifier(parent) || ts.isExportSpecifier(parent)) return
+  const symbol = checker.getSymbolAtLocation(id)
+  const declaration = only(symbol?.declarations)
+  if (!declaration || !symbol) return
+  if (ts.isEnumMember(declaration) || ts.isIndexSignatureDeclaration(declaration)) return declaration
+  if ((symbol.flags & ts.SymbolFlags.Alias) && (ts.isImportClause(declaration) || ts.isImportSpecifier(declaration) ||
+      ts.isNamespaceImport(declaration)) && !aliased(symbol)?.declarations?.length) return declaration
 }
 
 /** Same-file lexical uses are position data. Keep them out of the searchable symbol and relationship graph. */
@@ -1527,8 +1590,14 @@ function analyze(paths: string[]) {
       if (!r) references.set(key, { from, target: ref, site: [start, end], more: [], uses: new Set([use]), access }); else { r.more.push([start, end]); r.uses.add(use) }
     }
     const lexical = lexicalBindings(sf, p)
+    const uses: Array<{ key: string; range: Range }> = []
     const visit = (node: TS.Node) => {
-      if (ts.isIdentifier(node)) lexical.visit(node)
+      if (ts.isIdentifier(node)) {
+        lexical.visit(node)
+        const declaration = navigationTarget(node)
+        const key = declaration && navigationKeys.get(keyOf(declaration))
+        if (key) uses.push({ key, range: range(sf, node.getStart(sf), node.end) })
+      }
       // Every import carries its kind (FR092): import, import type, export ... from, and import() with a literal specifier.
       const kind = ts.isImportDeclaration(node) ? (node.importClause?.isTypeOnly ? 'type_only' : 'static')
         : ts.isExportDeclaration(node) ? (node.isTypeOnly ? 'type_only' : 're_export')
@@ -1640,6 +1709,7 @@ function analyze(paths: string[]) {
     symbols.push(...clientEndpoints)
     file_results.push({
       path: p, status: 'ok', local_bindings: lexical.result(),
+      navigation_declarations: navigationByFile.get(p), navigation_uses: uses,
       capabilities: { text: 'complete', syntax: 'complete', symbols: 'complete', imports: unresolvedImports ? 'partial' : 'complete', references: 'partial', resolved_calls: unresolvedCalls ? 'partial' : 'complete', framework: sfc || clientEndpoints.length || graphqlUnread ? 'partial' : 'unsupported' },
     })
   }
@@ -1667,7 +1737,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       // Built now, not at the first analyze, so the manifest lists exactly the packages the analysis reads.
       buildProjects()
       send({ jsonrpc: '2.0', id: req.id, result: {
-        adapter: { id: 'typescript', version: VERSION, protocol_version: '1.5', languages: ['typescript', 'javascript'], toolchain: { typescript: ts.version } },
+        adapter: { id: 'typescript', version: VERSION, protocol_version: '1.6', languages: ['typescript', 'javascript'], toolchain: { typescript: ts.version } },
         capabilities: { syntax: true, symbols: true, imports: true, resolved_calls: true, references: true, framework: false },
         external_inputs: externalInputs,
         // One unit per file, keyed by every file's outline: an edit inside a body reanalyses that file alone (#31).

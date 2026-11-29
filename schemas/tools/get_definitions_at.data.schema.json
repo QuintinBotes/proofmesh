@@ -85,7 +85,7 @@
                     "id": {
                       "type": "string",
                       "pattern": "^(sym|ev)_[0-9a-z]+$",
-                      "description": "A graph symbol ID, or for a lexical binding its declaration evidence ID for read_evidence."
+                      "description": "A graph symbol ID or a position-only declaration evidence ID for read_evidence."
                     },
                     "key": {
                       "type": "string",
@@ -114,7 +114,7 @@
                     },
                     "declaration_evidence_id": {
                       "type": "string",
-                      "description": "For a selected overload, the evidence for its declaration name. The symbol ID and stable key identify the shared callable."
+                      "description": "Evidence for the exact compiler-selected declaration when available. Overloads share their callable symbol ID and stable key."
                     }
                   }
                 },

@@ -407,7 +407,7 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
           // A workspace that failed is not journalled: a resumed run asks again, and replays only the handoffs its batches journalled.
           if (!wsFailed) {
             fs.writeFileSync(wsJournal, JSON.stringify(ws))
-            db.transaction(() => { writer.symbols(ws.symbols, producer); writer.localBindings(ws.file_results, producer); markDone.run(run.spec.id, -1) })()
+            db.transaction(() => { writer.symbols(ws.symbols, producer); writer.positionFacts(ws.file_results, producer); markDone.run(run.spec.id, -1) })()
           }
         }
         note(ws.symbols, producer)
@@ -503,7 +503,7 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
             }
             fs.writeFileSync(journal, JSON.stringify(raw))
             response = demote(run, raw)
-            db.transaction(() => { writer.symbols(response.symbols, producer); writer.localBindings(response.file_results, producer); markDone.run(run.spec.id, number) })()
+            db.transaction(() => { writer.symbols(response.symbols, producer); writer.positionFacts(response.file_results, producer); markDone.run(run.spec.id, number) })()
             faultPoint('after_batch')
           }
           note(response.symbols, producer)
@@ -666,6 +666,8 @@ class FactWriter {
   ) {
     this.stmt = {
       overloadDeclaration: db.prepare('select json_extract(detail, ?) from symbol where id=?').pluck(),
+      navigationDeclaration: db.prepare('insert into navigation_declaration (extractor,stable_key,evidence_id,name,kind,symbol_id) values (?,?,?,?,?,?)'),
+      navigationUse: db.prepare('insert into navigation_use (file_id,line,start_byte,extractor,stable_key,evidence_id) values (?,?,?,?,?,?)'),
       binding: db.prepare('insert into local_binding (file_id, declaration_byte, evidence_id, name, stable_key, kind) values (?,?,?,?,?,?)'),
       localUse: db.prepare('insert into local_use (file_id, line, start_byte, declaration_byte, evidence_id) values (?,?,?,?,?)'),
       evidence: db.prepare('insert or ignore into evidence (id, file_id, object_hash, start_byte, end_byte, start_line, end_line, source_kind, extractor, extractor_version, analysis_mode) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
@@ -698,8 +700,17 @@ class FactWriter {
   }
 
   /** Navigation-only facts are committed with their symbol batch so cache replay and crash recovery agree. */
-  localBindings(files: AnalyzeResponse['file_results'], producer: Producer): void {
+  positionFacts(files: AnalyzeResponse['file_results'], producer: Producer): void {
     for (const file of files) {
+      for (const declaration of file.navigation_declarations ?? []) {
+        const evidence = this.evidence(file.path, declaration.range, 'declaration', producer, true)
+        const symbol = declaration.symbol ? this.symbol(producer, declaration.symbol) : null
+        this.stmt.navigationDeclaration!.run(producer.id, declaration.key, evidence, declaration.name, declaration.kind, symbol)
+      }
+      for (const use of file.navigation_uses ?? []) {
+        const evidence = this.evidence(file.path, use.range, 'reference_site', producer, true)
+        this.stmt.navigationUse!.run(this.fileId(file.path), use.range.start_line, use.range.start_byte, producer.id, use.key, evidence)
+      }
       for (const binding of file.local_bindings ?? []) {
         const fileId = this.fileId(file.path)
         const declaration = this.evidence(file.path, binding.declaration, 'declaration', producer, true)
