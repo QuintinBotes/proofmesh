@@ -376,7 +376,7 @@ The compiler and MCP `get_relationships` agree on the lexical reference from `Ty
 
 ### Definition lookup by usage position
 
-Run `pnpm build` and then `node bench/parity/definitions.mjs`. The benchmark indexes the pinned TypeORM source in a temporary directory, samples 200 evenly spaced identifier tokens in file and offset order, and sends one MCP request per position. The independent TypeScript language service supplies the expected local declaration file and line or the external module and qualified name. Declaration tokens that refer to themselves are excluded from the recall denominator.
+Run `pnpm build` and then `node bench/parity/definitions.mjs`. The benchmark indexes the pinned TypeORM source in a temporary directory, samples 200 evenly spaced identifier tokens in file and offset order, and sends one MCP request per position. The independent TypeScript language service supplies the expected local declaration file and line or the external module and qualified name. Declaration tokens that refer to themselves are excluded from the recall denominator. The command fails if any eligible position has no answer, any returned target disagrees with the compiler, or p95 reaches 50 ms. The JSON lists unanswered uses under `missing` with their locations and compiler destinations, and incorrect answers under `wrong`.
 
 On TypeORM commit `3d55188c`, 159 positions had an eligible definition. All 77 answers matched (64 local and 13 external), giving 100% precision, 48.4% recall and 9.4 ms p95 across all 200 requests. The tool can answer only positions with retained relationship evidence. Local parameters and variables frequently have no graph symbol.
 

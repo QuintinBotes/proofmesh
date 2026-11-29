@@ -39,7 +39,7 @@ try {
   const sampled = holdout ? 1000 : 200
   if (positions.length < sampled) throw Error(`parity fixture has fewer than ${sampled} identifier positions`)
   let returned = 0, expected = 0, correct = 0, external = 0
-  const times = [], wrong = []
+  const times = [], wrong = [], missing = []
   for (let i = 0; i < sampled; i++) {
     const { sf, pos } = positions[Math.floor((i + (holdout ? 0.5 : 0)) * positions.length / sampled)]
     const lc = sf.getLineAndCharacterOfPosition(pos)
@@ -52,7 +52,8 @@ try {
       return { path: path.relative(repo, d.fileName), line: start.line + 1, column: start.character + 1, length: d.textSpan.length }
     })
     const outside = defs.filter(d => !inRepo.includes(d))
-    if (!self && defs.length) expected++
+    const eligible = !self && defs.length > 0
+    if (eligible) expected++
     const start = performance.now()
     const answer = await client.callTool({ name: 'get_definitions_at', arguments: { locations: [location], envelope: 'full' } })
     times.push(performance.now() - start)
@@ -60,7 +61,11 @@ try {
     const sites = JSON.parse(answer.content[0].text).data.results[0].sites
     const got = sites.flatMap(s => s.target ? [s.target] : s.candidates ?? []).map(({ path, line, column }) => ({ path, line, column }))
     const ext = sites.flatMap(s => s.external ? [s.external] : [])
-    if (!got.length && !ext.length) continue
+    const externalDefinitions = outside.map(d => ({ name: d.name, file: path.basename(d.fileName) }))
+    if (!got.length && !ext.length) {
+      if (eligible) missing.push({ location, name: ts.getTokenAtPosition(sf, pos).getText(sf), expected: matches, externalDefinitions })
+      continue
+    }
     if (ext.length) external++
     const correctExternal = e => outside.some(d => {
       const sf = program.getSourceFile(d.fileName)
@@ -76,11 +81,11 @@ try {
     const correctLocal = target => matches.some(m => m.path === target.path && m.line === target.line &&
       (target.column === undefined || (target.column >= m.column && target.column < m.column + m.length)))
     if (!self && got.every(correctLocal) && ext.every(correctExternal)) correct++
-    else wrong.push({ location, got, ext, expected: [...matches], externalDefinitions: outside.map(d => ({name:d.name, file:path.basename(d.fileName)})), self })
+    else wrong.push({ location, got, ext, expected: matches, externalDefinitions, self })
   }
   const p95 = times.sort((a,b) => a-b)[Math.ceil(sampled * 0.95) - 1]
-  console.log(JSON.stringify({ sampled, expected, returned, external, correct, precision: correct / returned, recall: correct / expected, p95_ms: p95, wrong }, null, 2))
-  if (wrong.length || !correct || p95 >= 50) process.exitCode = 1
+  console.log(JSON.stringify({ sampled, expected, returned, external, correct, precision: correct / returned, recall: correct / expected, p95_ms: p95, wrong, missing }, null, 2))
+  if (missing.length || wrong.length || !correct || p95 >= 50) process.exitCode = 1
 } finally {
   await client.close()
   ls.dispose()
