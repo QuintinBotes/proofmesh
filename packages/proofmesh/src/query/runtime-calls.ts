@@ -66,12 +66,12 @@ export function runtimeDependents(ctx: Context, ws: Workspace | null, roots: str
   }
   const rows = [],
     rootSet = new Set(roots)
-  let stopped: 'max_depth' | 'node_budget' | 'timeout' | null = null
+  const status: { stopped: 'max_depth' | 'node_budget' | 'timeout' | null } = { stopped: null }
   for (let i = 0; graph.hops.size && i < states.length; i++) {
     const s = states[i]!,
       db = dbOf(s.id)
     if (Date.now() - ctx.started > ctx.limits.timeout_ms) {
-      stopped = 'timeout'
+      status.stopped = 'timeout'
       break
     }
     if (s.runtime && !rootSet.has(s.id)) {
@@ -110,11 +110,11 @@ export function runtimeDependents(ctx: Context, ws: Workspace | null, roots: str
         key = id + ':' + runtime
       if (seen.has(key)) return
       if (s.depth >= ctx.limits.max_depth) {
-        stopped ??= 'max_depth'
+        status.stopped ??= 'max_depth'
         return
       }
       if (seen.size >= 50000) {
-        stopped = 'node_budget'
+        status.stopped = 'node_budget'
         return
       }
       seen.add(key)
@@ -127,7 +127,7 @@ export function runtimeDependents(ctx: Context, ws: Workspace | null, roots: str
       )
       .all(s.id, ...types) as Array<{ src: string; type: string }>)
       next(r.src, r.type)
-    if (stopped === 'node_budget') break
+    if (status.stopped === 'node_budget') break
   }
-  return { rows, stopped }
+  return { rows, stopped: status.stopped }
 }
