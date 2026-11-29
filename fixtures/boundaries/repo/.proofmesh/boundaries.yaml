@@ -1,0 +1,14 @@
+schema_version: "0.1"
+areas:
+  domain:
+    - src/domain/**
+    - py/domain.py
+    - go/domain.go
+  storage:
+    - src/infra/**
+    - py/storage.py
+    - go/storage.go
+rules:
+  - name: domain-storage
+    from: domain
+    deny: [storage]

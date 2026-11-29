@@ -108,6 +108,7 @@ Production dependencies of the Proofmesh packages, with their licenses as declar
 | web-tree-sitter | 0.27.2 | MIT |
 | which | 2.0.2 | ISC |
 | wrappy | 1.0.2 | ISC |
+| yaml | 2.9.1 | ISC |
 | zod | 4.6.7 | MIT |
 | zod-to-json-schema | 3.25.2 | ISC |
 

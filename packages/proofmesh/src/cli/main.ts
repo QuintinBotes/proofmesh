@@ -42,6 +42,7 @@ import { runGc } from './gc.js'
 import { runTrail } from './trail.js'
 import { runGraphExport } from './graph-export.js'
 import { runMcpConfig } from './mcp-config.js'
+import { registerBoundaries, runBoundaryCheck } from './boundaries.js'
 import { runConventions } from './conventions.js'
 import { weakestCapability, type CensusRow } from '../indexer/census.js'
 import { countLabel, duration, phaseLabel, progressReporter } from './progress.js'
@@ -59,6 +60,8 @@ Usage: proofmesh [--data-dir DIR] <command>
   repo move <repo> <new-path>       re-root a registered repository at another working tree of the same git repository
   repo trust <repo> --build-evaluation   allow build logic to run for this repository: C# build evaluation while indexing, and scip run indexers
   repo untrust <repo>               revoke that trust
+  repo boundaries <repo> [<file> | --clear]   register or print architecture rules
+  check <repo> [--since BASE] [--observed-only] [--baseline FILE | --write-baseline FILE] [--json]
   repo conventions <repo> [<file> | --clear]   job bases, flag keys and team enums only the repository can name (data, runs nothing)
   extension add <file> [--adapter csharp]   install a rules extension for every repository (runs its code)
   extension list | extension remove <file> [--adapter csharp]
@@ -429,7 +432,15 @@ export async function main(argv: string[]): Promise<number> {
           catalog.close()
         }
       }
+      case 'check': {
+        const catalog = Catalog.open(dataDir)
+        try { return runBoundaryCheck(catalog, rest) } finally { catalog.close() }
+      }
       case 'repo': {
+        if (rest[0] === 'boundaries') {
+          const catalog = Catalog.open(dataDir)
+          try { return registerBoundaries(catalog, rest.slice(1)) } finally { catalog.close() }
+        }
         if (rest[0] === 'conventions') {
           const catalog = Catalog.open(dataDir)
           try { return runConventions(catalog, rest.slice(1)) } finally { catalog.close() }
@@ -792,7 +803,7 @@ export async function main(argv: string[]): Promise<number> {
     process.stderr.write(`proofmesh: ${err.code}: ${err.message}\n`)
     // Asked for JSON, the refusal comes as JSON too, with its details (FR872).
     if (argv.includes('--json')) console.log(JSON.stringify(err.toJSON(), null, 2))
-    return 1
+    return cmd === 'check' || (cmd === 'repo' && rest[0] === 'boundaries') ? 2 : 1
   }
 }
 

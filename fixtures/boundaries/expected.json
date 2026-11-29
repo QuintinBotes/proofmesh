@@ -1,0 +1,5 @@
+[
+  ["go/domain.go", 3, "calls", "inferred"],
+  ["py/domain.py", 1, "imports", "observed"],
+  ["src/domain/order.ts", 1, "imports", "observed"]
+]
