@@ -6,9 +6,10 @@ import type Database from 'better-sqlite3'
 import { ProofmeshError } from '../core/errors.js'
 import { Catalog, noSnapshot } from '../meshstore/catalog.js'
 import { openSnapshot } from '../meshstore/snapshot.js'
+import { runTool } from '../query/tools.js'
 import { inferredSql } from '../query/basis.js'
 
-const USAGE = 'usage: proofmesh export <repository> --format graphml|csv [--snapshot ID] [--path-prefix PATH] --out PATH'
+const USAGE = 'usage: proofmesh export <repository> --format graphml|csv [--snapshot ID] [--path-prefix PATH] --out PATH | export <repository> --query JSON --format mermaid|dot|mermaid-sequence [--max-nodes N] [--direction LR|RL|TD|BT]'
 type Row = Record<string, string | number | null>
 const nodeFields = ['stable_key', 'entity', 'kind', 'name', 'path', 'line', 'tier', 'external_to_export']
 const edgeFields = ['type', 'basis', 'resolution', 'reason', 'path', 'line', 'candidate_keys']
@@ -148,10 +149,24 @@ export async function runGraphExport(dataDir: string, args: string[]) {
   const options = new Map<string, string>()
   for (let i = 0; i < flags.length; i += 2) {
     const flag = flags[i]!, value = flags[i + 1]
-    if (!['--format', '--out', '--snapshot', '--path-prefix'].includes(flag) || options.has(flag) || !value || value.startsWith('--')) throw new ProofmeshError('INVALID_ARGUMENT', USAGE)
+    if (!['--format', '--out', '--snapshot', '--path-prefix', '--query', '--max-nodes', '--direction'].includes(flag) || options.has(flag) || !value || value.startsWith('--')) throw new ProofmeshError('INVALID_ARGUMENT', USAGE)
     options.set(flag, value)
   }
   const format = options.get('--format'), out = options.get('--out')
+  if (options.has('--query')) {
+    if (!repository || out || options.has('--path-prefix')) throw new ProofmeshError('INVALID_ARGUMENT', USAGE)
+    let query: unknown
+    try { query = JSON.parse(options.get('--query')!) } catch { throw new ProofmeshError('INVALID_ARGUMENT', '--query must be a JSON object with tool and input') }
+    const catalog = Catalog.open(dataDir)
+    try {
+      const answer = runTool(dataDir, 'export_graph', { repository_id: catalog.repository(repository).id, query, format,
+        snapshot_id: options.get('--snapshot'), max_nodes: options.has('--max-nodes') ? Number(options.get('--max-nodes')) : undefined,
+        direction: options.get('--direction') })
+      process.stdout.write(String(answer.data.diagram))
+      return 0
+    } finally { catalog.close() }
+  }
+  if (options.has('--max-nodes') || options.has('--direction')) throw new ProofmeshError('INVALID_ARGUMENT', USAGE)
   if (!repository || !out || (format !== 'graphml' && format !== 'csv')) throw new ProofmeshError('INVALID_ARGUMENT', USAGE)
   const prefix = (options.get('--path-prefix') ?? '').replace(/\/+$/, '')
   if (options.get('--path-prefix')?.startsWith('/') || prefix.split('/').some(s => s === '..' || s === '.')) throw new ProofmeshError('INVALID_ARGUMENT', '--path-prefix must be a repository-relative path')

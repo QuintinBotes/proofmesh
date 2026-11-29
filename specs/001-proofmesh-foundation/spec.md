@@ -790,10 +790,16 @@ From #239. Files that change together though no relationship links them, from th
 - FR2025: MUST answer lean rows `<path> shared=<n> degree=<d> [linked]`.
 - FR2026: MUST trace each of FR2020 to FR2025 in `policy/traceability.json` and state it here (CONTRIBUTING.md).
 
-### Snapshot graph export
+### Query and snapshot graph export
 
+- FR2100: MUST expose a bounded, read-only `export_graph` in the extra profile for relationships, paths, impact, test reach and impact completeness. Query diagrams carry the source query’s bounds and use sealed snapshots.
+- FR2101: MUST show observed, inferred and unresolved edges distinctly in Mermaid and DOT with a legend and a reason for each boundary.
+- FR2102: MUST collapse directory groups deepest first until the diagram fits `max_nodes` (default 40), name the groups and counts, and give equal inputs deterministic output.
 - FR2103: MUST stream the symbols and assertions of a sealed snapshot as GraphML or as node and edge CSV with a Neo4j loader. Preserve stable keys, declaration locations, tier, relationship basis, resolution and site. Represent unresolved endpoints as boundary nodes. A repository-relative path prefix includes crossing assertions and marks outside endpoints.
-- FR2104: MUST identify the exported snapshot and its recorded commit, and produce byte-identical graph files for repeated exports of that snapshot with the same arguments.
+- FR2104: MUST identify the exported snapshot and its recorded commit, and produce byte-identical files or diagrams for repeated exports of that snapshot with the same arguments.
+- FR2105: MUST print the same diagram through `proofmesh export <repository> --query JSON --format mermaid|dot` as through MCP.
+- FR2106: MUST render trace paths as Mermaid sequence diagrams in hop order, preserving their edge basis and unresolved endpoints.
+- FR2107: MUST trace both query and snapshot graph export requirements to the tests that cover them.
 
 ### Impact completeness
 

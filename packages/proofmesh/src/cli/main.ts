@@ -83,6 +83,7 @@ Usage: proofmesh [--data-dir DIR] <command>
   notes add <dir> | notes sync | notes list | notes accept <id>   curated memory notes
   bundle export <repository> --out <dir.pmb> [--query <json>]... [--include-source]   portable evidence bundle; source only with consent
   export <repository> --format graphml|csv --out PATH [--path-prefix PATH] [--snapshot ID]   stream snapshot symbols and relationships
+  export <repository> --query JSON --format mermaid|dot|mermaid-sequence [--max-nodes N]   print a query diagram
   bundle check <dir.pmb>            verify a bundle offline, with no data directory
   backup <dir> | restore <dir> --into <data-dir>   consistent copy of the data directory, verified on restore
   gc [--keep N] [--records-days D] [--dry-run]   retire old snapshots and unreferenced evidence, never current, pinned or linked ones; delete query records, with their subjects, and session trail entries recorded more than D days ago (default 30)

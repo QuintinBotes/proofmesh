@@ -2544,7 +2544,8 @@
       "packages/proofmesh/test/export-graph.test.ts"
     ],
     "FR2104": [
-      "packages/proofmesh/test/export-graph.test.ts"
+      "packages/proofmesh/test/export-graph.test.ts",
+      "packages/proofmesh/test/query-diagrams.test.ts"
     ],
     "FR2140": [
       "packages/proofmesh/test/completeness-report.test.ts"
@@ -2743,6 +2744,24 @@
     "FR3030": [
       "packages/proofmesh/test/definition-at.test.ts",
       "packages/proofmesh/test/resume.test.ts"
+    ],
+    "FR2100": [
+      "packages/proofmesh/test/query-diagrams.test.ts"
+    ],
+    "FR2101": [
+      "packages/proofmesh/test/query-diagrams.test.ts"
+    ],
+    "FR2102": [
+      "packages/proofmesh/test/query-diagrams.test.ts"
+    ],
+    "FR2105": [
+      "packages/proofmesh/test/query-diagrams.test.ts"
+    ],
+    "FR2106": [
+      "packages/proofmesh/test/query-diagrams.test.ts"
+    ],
+    "FR2107": [
+      "packages/proofmesh/test/query-diagrams.test.ts"
     ]
   },
   "manual": {
