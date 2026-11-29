@@ -1335,7 +1335,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       limitations: [
         ...stale.map((p) => `${p} changed since snapshot ${ctx.snapshot.id}, so its lines and columns are the snapshot's; index again to answer the working tree.`),
         ...firstSiteOnly.map(a => `The ${a.id} adapter in this snapshot retained only the first evidence site of folded references. A later use queried at a location with no navigation site requires reindexing.`),
-        'Definitions cover the relationships and identifier spans captured in this snapshot. A local variable without a symbol or a use without evidence has no navigation site.',
+        'Definitions cover the relationships and identifier spans captured in this snapshot. Uses without captured navigation evidence have no navigation site. Reindex older TypeScript snapshots to include local bindings.',
       ],
       lean: (data) => (data.results as typeof results).flatMap((r) => {
         if (!r.sites.length) return [`${quote(r.location)} - ${'error' in r ? r.error.code : r.reason}`]

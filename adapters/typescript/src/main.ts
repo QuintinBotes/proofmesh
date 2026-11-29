@@ -9,7 +9,7 @@ import { graphqlDocument } from '../../syntax/src/contracts.js'
 import { readSfc, templateUses, virtualText, type Framework, type Sfc } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.14'
+const VERSION = '0.2.15'
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 
@@ -769,6 +769,52 @@ function referenceOf(id: TS.Identifier): { target: string; use: string; access?:
   return undefined
 }
 
+/** Same-file lexical uses are position data. Keep them out of the searchable symbol and relationship graph. */
+function lexicalBindings(sf: TS.SourceFile, file: string) {
+  type Binding = TS.VariableDeclaration | TS.ParameterDeclaration | TS.BindingElement | TS.TypeParameterDeclaration
+  const binding = (d: TS.Node): d is Binding => ts.isVariableDeclaration(d) || ts.isParameter(d) || ts.isBindingElement(d) || ts.isTypeParameterDeclaration(d)
+  const declarations = new Map<Binding, Range[]>()
+  function visit(id: TS.Identifier) {
+    const parent = id.parent
+    if (binding(parent) && parent.name === id) {
+      if (!declarations.has(parent)) declarations.set(parent, [])
+      return
+    }
+    const symbol = ts.isShorthandPropertyAssignment(parent) && parent.name === id
+      ? checker.getShorthandAssignmentValueSymbol(parent) : checker.getSymbolAtLocation(id)
+    // Type and value declarations may share a name. A typeof query reads the value.
+    const typeDeclarations = symbol && (symbol.flags & ts.SymbolFlags.TypeParameter) && ts.isPartOfTypeNode(id)
+      ? symbol.declarations?.filter(ts.isTypeParameterDeclaration) : undefined
+    const decl = typeDeclarations?.length === 1 ? typeDeclarations[0] : symbol?.valueDeclaration
+    if (!decl || !binding(decl) || !ts.isIdentifier(decl.name) || decl.getSourceFile() !== sf || declLocal.has(keyOf(decl))) return
+    // A parameter's call may navigate to a declared signature rather than to the variable holding the callable.
+    if ((ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression === id) {
+      const signature = checker.getResolvedSignature(parent)?.declaration
+      if (signature && !ts.isFunctionTypeNode(signature)) return
+    }
+    const uses = declarations.get(decl) ?? []
+    uses.push(range(sf, id.getStart(sf), id.end))
+    declarations.set(decl, uses)
+  }
+  function result() {
+    const counts = new Map<string, number>()
+    const out = []
+    for (const [decl, sites] of [...declarations].sort(([a], [b]) => a.pos - b.pos)) {
+      if (!ts.isIdentifier(decl.name) || declLocal.has(keyOf(decl))) continue
+      let root: TS.Node = decl
+      while (ts.isBindingElement(root)) root = root.parent.parent
+      const kind = ts.isTypeParameterDeclaration(root) ? 'type_parameter' : ts.isParameter(root) ? 'parameter' : 'variable'
+      const scope = declarationKeys.get(owner(decl) ?? '') ?? file
+      const base = JSON.stringify([scope, kind, decl.name.text])
+      const ordinal = (counts.get(base) ?? 0) + 1
+      counts.set(base, ordinal)
+      if (sites.length) out.push({ name: decl.name.text, kind, key: `local:${base}:${ordinal}`, declaration: range(sf, decl.name.getStart(sf), decl.name.end), sites })
+    }
+    return out
+  }
+  return { visit, result }
+}
+
 /** The property written by a typed object literal. Shorthand also keeps its ordinary value reference. */
 function contextualProperty(name: TS.PropertyName, literal: TS.ObjectLiteralExpression): string | undefined {
   if ((!ts.isIdentifier(name) && !ts.isStringLiteral(name)) || !refNames.has(name.text)) return undefined
@@ -1403,7 +1449,9 @@ function analyze(paths: string[]) {
       const r = references.get(key)
       if (!r) references.set(key, { from, target, site: [start, end], more: [], uses: new Set([use]), access }); else { r.more.push([start, end]); r.uses.add(use) }
     }
+    const lexical = lexicalBindings(sf, p)
     const visit = (node: TS.Node) => {
+      if (ts.isIdentifier(node)) lexical.visit(node)
       // Every import carries its kind (FR092): import, import type, export ... from, and import() with a literal specifier.
       const kind = ts.isImportDeclaration(node) ? (node.importClause?.isTypeOnly ? 'type_only' : 'static')
         : ts.isExportDeclaration(node) ? (node.isTypeOnly ? 'type_only' : 're_export')
@@ -1499,7 +1547,7 @@ function analyze(paths: string[]) {
     relationships.push(...(routeFacts.get(p) ?? []))
     symbols.push(...clientEndpoints)
     file_results.push({
-      path: p, status: 'ok',
+      path: p, status: 'ok', local_bindings: lexical.result(),
       capabilities: { text: 'complete', syntax: 'complete', symbols: 'complete', imports: unresolvedImports ? 'partial' : 'complete', references: 'partial', resolved_calls: unresolvedCalls ? 'partial' : 'complete', framework: sfc || clientEndpoints.length || graphqlUnread ? 'partial' : 'unsupported' },
     })
   }
@@ -1527,7 +1575,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       // Built now, not at the first analyze, so the manifest lists exactly the packages the analysis reads.
       buildProjects()
       send({ jsonrpc: '2.0', id: req.id, result: {
-        adapter: { id: 'typescript', version: VERSION, protocol_version: '1.3', languages: ['typescript', 'javascript'], toolchain: { typescript: ts.version } },
+        adapter: { id: 'typescript', version: VERSION, protocol_version: '1.4', languages: ['typescript', 'javascript'], toolchain: { typescript: ts.version } },
         capabilities: { syntax: true, symbols: true, imports: true, resolved_calls: true, references: true, framework: false },
         external_inputs: externalInputs,
         // One unit per file, keyed by every file's outline: an edit inside a body reanalyses that file alone (#31).

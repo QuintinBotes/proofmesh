@@ -392,6 +392,98 @@
                 "not_run"
               ]
             }
+          },
+          "local_bindings": {
+            "type": "array",
+            "description": "Optional in protocol 1.4. Same-file lexical bindings for position navigation. Every site is a use of the declared name in this file.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "key",
+                "kind",
+                "declaration",
+                "sites"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "key": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "kind": {
+                  "enum": [
+                    "parameter",
+                    "variable",
+                    "type_parameter"
+                  ]
+                },
+                "declaration": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "start_byte",
+                    "end_byte",
+                    "start_line",
+                    "end_line"
+                  ],
+                  "properties": {
+                    "start_byte": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "end_byte": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "start_line": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "end_line": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                },
+                "sites": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "start_byte",
+                      "end_byte",
+                      "start_line",
+                      "end_line"
+                    ],
+                    "properties": {
+                      "start_byte": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "end_byte": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "start_line": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "end_line": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }

@@ -1775,6 +1775,9 @@ resolution: ("resolved" | "resolved_external" | "candidate" | "ambiguous" | "unr
  */
 basis?: ("observed" | "inferred")
 target?: {
+/**
+ * A graph symbol ID, or for a lexical binding its declaration evidence ID for read_evidence.
+ */
 id: string
 /**
  * The stable key.
@@ -1788,6 +1791,10 @@ path: string
  * The line of the name in its declaration; 1 for a file's module.
  */
 line: number
+/**
+ * The exact declaration column of a lexical binding in UTF-16 code units.
+ */
+column?: number
 }
 external?: {
 module: string
@@ -5902,6 +5909,34 @@ detail?: string
 capabilities: {
 [k: string]: "complete" | "partial" | "unsupported" | "failed" | "not_run"
 }
+/**
+ * Optional in protocol 1.4. Same-file lexical bindings for position navigation. Every site is a use of the declared name in this file.
+ */
+local_bindings?: {
+name: string
+key: string
+kind: ("parameter" | "variable" | "type_parameter")
+declaration: {
+start_byte: number
+end_byte: number
+start_line: number
+end_line: number
+}
+/**
+ * @minItems 1
+ */
+sites: [{
+start_byte: number
+end_byte: number
+start_line: number
+end_line: number
+}, ...({
+start_byte: number
+end_byte: number
+start_line: number
+end_line: number
+})[]]
+}[]
 }[]
 diagnostics: {
 level: ("info" | "warning" | "error")

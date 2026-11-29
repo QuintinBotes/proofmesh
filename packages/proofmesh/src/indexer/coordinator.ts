@@ -407,7 +407,7 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
           // A workspace that failed is not journalled: a resumed run asks again, and replays only the handoffs its batches journalled.
           if (!wsFailed) {
             fs.writeFileSync(wsJournal, JSON.stringify(ws))
-            db.transaction(() => { writer.symbols(ws.symbols, producer); markDone.run(run.spec.id, -1) })()
+            db.transaction(() => { writer.symbols(ws.symbols, producer); writer.localBindings(ws.file_results, producer); markDone.run(run.spec.id, -1) })()
           }
         }
         note(ws.symbols, producer)
@@ -503,7 +503,7 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
             }
             fs.writeFileSync(journal, JSON.stringify(raw))
             response = demote(run, raw)
-            db.transaction(() => { writer.symbols(response.symbols, producer); markDone.run(run.spec.id, number) })()
+            db.transaction(() => { writer.symbols(response.symbols, producer); writer.localBindings(response.file_results, producer); markDone.run(run.spec.id, number) })()
             faultPoint('after_batch')
           }
           note(response.symbols, producer)
@@ -665,6 +665,8 @@ class FactWriter {
     private readonly configPaths: Set<string>,
   ) {
     this.stmt = {
+      binding: db.prepare('insert into local_binding (file_id, declaration_byte, evidence_id, name, stable_key, kind) values (?,?,?,?,?,?)'),
+      localUse: db.prepare('insert into local_use (file_id, line, start_byte, declaration_byte, evidence_id) values (?,?,?,?,?)'),
       evidence: db.prepare('insert or ignore into evidence (id, file_id, object_hash, start_byte, end_byte, start_line, end_line, source_kind, extractor, extractor_version, analysis_mode) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
       symbol: db.prepare('insert into symbol (id, file_id, kind, name, qualified_name, start_byte, end_byte, start_line, end_line, signature, stable_key, evidence_id, roles, detail) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
       fts: db.prepare('insert into symbol_fts (symbol_id, name, qualified_name) values (?, ?, ?)'),
@@ -677,19 +679,36 @@ class FactWriter {
     }
   }
 
-  private evidence(filePath: string, range: { start_byte: number; end_byte: number; start_line: number; end_line: number }, kind: string, p: Producer): string {
+  private evidence(filePath: string, range: { start_byte: number; end_byte: number; start_line: number; end_line: number }, kind: string, p: Producer, lexical = false): string {
     const hash = this.hashOf.get(filePath)
     if (!hash) throw new AdapterProtocolError(`adapter referenced ${filePath}, which was not captured`)
     const size = this.sizes.has(hash) ? this.sizes.get(hash) : this.sizes.set(hash, this.store.size(hash)).get(hash)
     if (size === undefined || range.end_byte > size || range.start_byte < 0 || range.end_byte <= range.start_byte) {
       throw new AdapterProtocolError(`range ${range.start_byte}-${range.end_byte} does not fit ${filePath}`)
     }
-    const id = derivedId('ev', 24, hash, range.start_byte, range.end_byte, p.id)
+    // Local uses and declarations cite a specific path even when a sibling file has identical bytes.
+    const id = lexical ? derivedId('ev', 24, hash, range.start_byte, range.end_byte, p.id, 'lexical', filePath)
+      : derivedId('ev', 24, hash, range.start_byte, range.end_byte, p.id)
     if (!this.seenEvidence.has(id)) {
       this.stmt.evidence!.run(id, this.fileId(filePath), hash, range.start_byte, range.end_byte, range.start_line, range.end_line, kind, p.id, p.version, p.mode)
       this.seenEvidence.add(id)
     }
     return id
+  }
+
+  /** Navigation-only facts are committed with their symbol batch so cache replay and crash recovery agree. */
+  localBindings(files: AnalyzeResponse['file_results'], producer: Producer): void {
+    for (const file of files) {
+      for (const binding of file.local_bindings ?? []) {
+        const fileId = this.fileId(file.path)
+        const declaration = this.evidence(file.path, binding.declaration, 'declaration', producer, true)
+        this.stmt.binding!.run(fileId, binding.declaration.start_byte, declaration, binding.name, binding.key, binding.kind)
+        for (const site of binding.sites) {
+          const evidence = this.evidence(file.path, site, 'reference_site', producer, true)
+          this.stmt.localUse!.run(fileId, site.start_line, site.start_byte, binding.declaration.start_byte, evidence)
+        }
+      }
+    }
   }
 
   private symbolId(s: AnalyzeResponse['symbols'][number]): string {
