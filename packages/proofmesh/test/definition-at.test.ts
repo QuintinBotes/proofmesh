@@ -207,7 +207,8 @@ describe('FR2360 to FR2363 get_definitions_at on fixtures/definition-at', () => 
       const [row] = results(dataDir, [file + ':2'], { name: member })
       expect(row!.sites[0]!.target).toMatchObject({ name: member, path: model, line: 1, column: col(repo, model, 1, member) })
       const target = row!.sites[0]!.target!
-      expect(tool(dataDir, 'read_evidence', { evidence_ids: [target.declaration_evidence_id] }).data.evidence[0]).toMatchObject({ path: model, text: member })
+      const evidence = tool(dataDir, 'read_evidence', { evidence_ids: [target.declaration_evidence_id] }).data.evidence
+      expect(evidence).toEqual([expect.objectContaining({ path: model, text: member })])
     }
     check('First')
     fs.writeFileSync(path.join(repo, file), source.replace('Choice.First', 'Choice.Second'))
