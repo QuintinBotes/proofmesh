@@ -84,7 +84,8 @@
                   "properties": {
                     "id": {
                       "type": "string",
-                      "pattern": "^sym_[0-9a-z]+$"
+                      "pattern": "^(sym|ev)_[0-9a-z]+$",
+                      "description": "A graph symbol ID, or for a lexical binding its declaration evidence ID for read_evidence."
                     },
                     "key": {
                       "type": "string",
@@ -105,6 +106,11 @@
                     "line": {
                       "type": "integer",
                       "description": "The line of the name in its declaration; 1 for a file's module."
+                    },
+                    "column": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "The exact declaration column of a lexical binding in UTF-16 code units."
                     }
                   }
                 },

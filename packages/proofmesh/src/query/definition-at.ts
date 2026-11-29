@@ -6,7 +6,7 @@ import { blank } from './rename.js'
 // get_definitions_at (#264, FR2360 to FR2365): what the name written at a position refers to, from the sites the snapshot already holds.
 // Every site is an evidence row of an assertion, so a further site of a folded reference (protocol 1.3) answers as its first does (FR2363).
 
-export type Target = { id: string; key: string; name: string; qualified_name: string; kind: string; path: string; line: number }
+export type Target = { id: string; key: string; name: string; qualified_name: string; kind: string; path: string; line: number; column?: number }
 export type NameSite = {
   line: number; column: number; name: string; relationships: string[]; evidence_ids: string[]; resolution: string; basis?: Basis
   target?: Target; external?: { module: string; name: string }; candidates?: Target[]; reason?: string
@@ -60,10 +60,18 @@ class Text {
 export class Definitions {
   private readonly texts = new Map<string, Text | null>()
   private readonly files = new Map<string, Located[]>()
+  private readonly locals?: Database.Statement
   private readonly sym: Database.Statement
   private readonly targets = new Map<string, Target>()
   private readonly declared = new Map<Target, Sym>()
   constructor(private readonly db: Database.Database, private readonly store: EvidenceStore) {
+    if (db.prepare("select 1 from sqlite_master where type='table' and name='local_use'").get()) {
+      this.locals = db.prepare(`select u.start_byte, e.end_byte, u.evidence_id, b.name, b.kind, b.stable_key,
+          b.declaration_byte, b.evidence_id as declaration_id, f.path
+        from local_use u join local_binding b using (file_id,declaration_byte)
+        join evidence e on e.id=u.evidence_id join file f on f.id=u.file_id
+        where u.file_id=? and u.line=? order by u.start_byte`)
+    }
     this.sym = db.prepare(`${SYM_SQL} where s.id = ?`)
   }
 
@@ -196,6 +204,16 @@ export class Definitions {
       const basis = r.origin === 'syntax' && resolution !== 'unresolved' ? 'inferred' : basisOf(r)
       const group = `${start}|${target?.id ?? ext?.name ?? cands?.map((c) => c.id).join(',') ?? `${resolution}:${r.reason}`}`
       out.push({ ...t.at(start), name: written, relationships: [r.type], evidence_ids: [r.evidence_id], resolution, ...(basis ? { basis } : {}), ...(target ? { target } : {}), ...(ext ? { external: ext } : {}), ...(cands ? { candidates: cands } : {}), ...(r.reason ? { reason: r.reason } : {}), start, end, whole, group })
+    }
+    if (this.locals) {
+      type Local = { start_byte: number; end_byte: number; evidence_id: string; name: string; kind: string; stable_key: string; declaration_byte: number; declaration_id: string; path: string }
+      for (const local of this.locals.iterate(file.id, line) as Iterable<Local>) {
+        const start = t.char(local.start_byte), end = t.char(local.end_byte)
+        const target = { ...t.at(t.char(local.declaration_byte)), path: local.path, name: local.name, qualified_name: local.name,
+          kind: local.kind, id: local.declaration_id, key: local.stable_key }
+        out.push({ ...t.at(start), name: t.text.slice(start, end), relationships: ['references'], resolution: 'resolved', basis: 'observed',
+          evidence_ids: [local.evidence_id], target, start, end, whole: false, group: `${start}|${target.id}` })
+      }
     }
     for (const r of imports) out.push(...this.importSites(r, t))
     const merged = merge(out)

@@ -55,7 +55,7 @@ describe('FR2360 to FR2363 get_definitions_at on fixtures/definition-at', () => 
 
   it('FR2361 scenario 2: a line with several sites and no column or name answers every site on it, in column order', () => {
     const [r] = results(d, ['src/pay.ts:5'])
-    expect(r!.sites.map((s) => [s.name, at(s.target)])).toEqual([['consume', 'src/ledger.ts:7'], ['consume', 'src/ledger.ts:7'], ['round', 'src/ledger.ts:16']])
+    expect(r!.sites.map((s) => [s.name, at(s.target)])).toEqual([['ledger', 'src/pay.ts:4'], ['consume', 'src/ledger.ts:7'], ['x', 'src/pay.ts:4'], ['ledger', 'src/pay.ts:4'], ['consume', 'src/ledger.ts:7'], ['round', 'src/ledger.ts:16'], ['x', 'src/pay.ts:4']])
     expect(r!.sites.map((s) => s.column)).toEqual([...r!.sites.map((s) => s.column)].sort((a, b) => a - b))
   })
 
@@ -97,6 +97,43 @@ describe('FR2360 to FR2363 get_definitions_at on fixtures/definition-at', () => 
     for (const absent of [untyped, ambiguous]) expect(absent).toMatchObject({ sites: [], reason: 'no_name_at_position' })
   })
 
+  it('FR3024 resolves shadowed locals, renamed destructuring, callbacks and pre-declaration uses with exact evidence', async () => {
+    const repo = copy('definition-at'), file = 'src/bindings.ts', twin = 'src/twin.ts'
+    const source = [
+      'export function compute(input: { amount: number }, callback: (n: number) => number) {',
+      '  const { amount: localAmount } = input',
+      '  const useLater = () => later',
+      '  const later = localAmount',
+      '  return [1].map(localAmount => {',
+      '    const twice = localAmount + localAmount',
+      '    return callback(twice)',
+      '  })[0] + localAmount + useLater()',
+      '}',
+    ].join('\n')
+    for (const target of [file, twin]) fs.writeFileSync(path.join(repo, target), source)
+    const { dataDir } = await indexedDataDir(repo)
+    const uses = [
+      [2, 'input', 1, 'parameter'], [3, 'later', 4, 'variable'], [4, 'localAmount', 2, 'variable'],
+      [6, 'localAmount', 5, 'parameter'], [7, 'callback', 1, 'parameter'], [7, 'twice', 6, 'variable'], [8, 'localAmount', 2, 'variable'],
+    ] as const
+    const keys = new Map<number, string>()
+    for (const [line, name, decl, kind] of uses) {
+      const [row] = results(dataDir, [`${file}:${line}:${col(repo, file, line, name)}`])
+      const site = row!.sites.find(s => s.target?.kind === kind)!
+      expect(site, `${line} ${name}`).toMatchObject({ basis: 'observed', target: { path: file, name, line: decl, column: col(repo, file, decl, name), id: expect.stringMatching(/^ev_/) } })
+      if (name === 'localAmount') keys.set(decl, site.target!.key)
+      const evidence = tool(dataDir, 'read_evidence', { evidence_ids: [site.evidence_ids[0], site.target!.id] }).data.evidence as Array<{path: string; text: string; start_line: number}>
+      expect(evidence.map(e => [e.path, e.text, e.start_line])).toEqual(expect.arrayContaining([[file, name, line], [file, name, decl]]))
+    }
+    expect(new Set(keys.values()).size).toBe(2)
+    const [other] = results(dataDir, [`${twin}:6`], { name: 'localAmount' })
+    expect(other!.sites).toHaveLength(2)
+    const local = other!.sites[0]!.target!
+    expect(local.path).toBe(twin)
+    expect(tool(dataDir, 'read_evidence', { evidence_ids: [local.id] }).data.evidence).toMatchObject([{ path: twin }])
+    expect(tool(dataDir, 'find_symbols', { text: 'localAmount' }).data.symbols).toEqual([])
+  }, 180000)
+
   it('FR2363 edge: a name used twice on one line, which the adapter keeps as one reference with a further site, answers at both sites', () => {
     const [r] = results(d, ['src/pay.ts:4'], { name: 'Account' })
     expect(r!.sites.map((s) => [s.column, at(s.target)])).toEqual([[col(repo, 'src/pay.ts', 4, 'Account'), 'src/ledger.ts:2'], [col(repo, 'src/pay.ts', 4, 'Account', 2), 'src/ledger.ts:2']])
@@ -109,7 +146,7 @@ describe('FR2360 to FR2363 get_definitions_at on fixtures/definition-at', () => 
   })
 
   it('FR2360 edges: a position outside any name answers no_name_at_position; a member of a heritage declaration is not a use', () => {
-    const [outside, keyword, member] = results(d, [`src/pay.ts:4:${col(repo, 'src/pay.ts', 4, 'number')}`, 'src/pay.ts:7', 'src/ledger.ts:13'])
+    const [outside, keyword, member] = results(d, [`src/pay.ts:4:${col(repo, 'src/pay.ts', 4, 'number')}`, 'src/pay.ts:7:3', 'src/ledger.ts:13'])
     expect(outside).toMatchObject({ sites: [], reason: 'no_name_at_position' })
     expect(keyword).toMatchObject({ sites: [], reason: 'no_name_at_position' })
     // id = "audited" implements Account.id, but the name there is a declaration, not a use of Account.id.
