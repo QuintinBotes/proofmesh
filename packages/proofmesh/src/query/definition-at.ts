@@ -155,10 +155,26 @@ export class Definitions {
       where a.type in ('calls','references','imports','inherits','implements','renders','dispatches_to','injects','registered_as','handles','exposes','maps_to','reads_config','evaluates_flag','publishes','consumes','sends_to','listens_on','runs','uses_hook','provides_context','uses_context') order by a.id`).all(file.id, line) as Row[]
     const external = this.db.prepare('select module, name from external_symbol where id = ?')
     const imports: Row[] = []
+    const lexicalSpans = new Map<number, number>()
+    if (this.locals) {
+      type Local = { start_byte: number; end_byte: number; evidence_id: string; name: string; kind: string; stable_key: string; declaration_byte: number; declaration_id: string; path: string }
+      for (const local of this.locals.iterate(file.id, line) as Iterable<Local>) {
+        lexicalSpans.set(local.start_byte, local.end_byte)
+        const start = t.char(local.start_byte), end = t.char(local.end_byte)
+        const target = { ...t.at(t.char(local.declaration_byte)), path: local.path, name: local.name, qualified_name: local.name,
+          kind: local.kind, id: local.declaration_id, key: local.stable_key }
+        out.push({ ...t.at(start), name: t.text.slice(start, end), relationships: ['references'], resolution: 'resolved', basis: 'observed',
+          evidence_ids: [local.evidence_id], target, start, end, whole: false, group: `${start}|${target.id}` })
+      }
+    }
     for (const r of rows) {
       if (r.type === 'imports') { imports.push(r); continue }
       if (DECLARING.has(r.type) && MEMBER.has(r.source_kind ?? '')) continue
       const detail = r.detail ? (JSON.parse(r.detail) as Record<string, string>) : null
+      // A destructured value can also point to its original member for relationship traversal.
+      // At that exact use the lexical declaration wins. A shorthand key's separate write still answers.
+      if (r.type === 'references' && r.origin === 'semantic_resolver' && r.target_kind === 'symbol' &&
+          lexicalSpans.get(r.start_byte) === r.end_byte && !detail?.access && detail?.use?.split(',').includes('value')) continue
       const from = t.char(r.start_byte), to = t.char(r.end_byte)
       let target = r.target_kind === 'symbol' && r.target_id ? this.target(r.target_id) : r.target_kind === 'file' && r.target_id ? this.target(this.moduleOf(r.target_id) ?? '') : undefined
       let cands = this.candidates(r)
@@ -205,16 +221,6 @@ export class Definitions {
       const basis = r.origin === 'syntax' && resolution !== 'unresolved' ? 'inferred' : basisOf(r)
       const group = `${start}|${target?.id ?? ext?.name ?? cands?.map((c) => c.id).join(',') ?? `${resolution}:${r.reason}`}`
       out.push({ ...t.at(start), name: written, relationships: [r.type], evidence_ids: [r.evidence_id], resolution, ...(basis ? { basis } : {}), ...(target ? { target } : {}), ...(ext ? { external: ext } : {}), ...(cands ? { candidates: cands } : {}), ...(r.reason ? { reason: r.reason } : {}), start, end, whole, group })
-    }
-    if (this.locals) {
-      type Local = { start_byte: number; end_byte: number; evidence_id: string; name: string; kind: string; stable_key: string; declaration_byte: number; declaration_id: string; path: string }
-      for (const local of this.locals.iterate(file.id, line) as Iterable<Local>) {
-        const start = t.char(local.start_byte), end = t.char(local.end_byte)
-        const target = { ...t.at(t.char(local.declaration_byte)), path: local.path, name: local.name, qualified_name: local.name,
-          kind: local.kind, id: local.declaration_id, key: local.stable_key }
-        out.push({ ...t.at(start), name: t.text.slice(start, end), relationships: ['references'], resolution: 'resolved', basis: 'observed',
-          evidence_ids: [local.evidence_id], target, start, end, whole: false, group: `${start}|${target.id}` })
-      }
     }
     for (const r of imports) out.push(...this.importSites(r, t))
     const merged = merge(out)

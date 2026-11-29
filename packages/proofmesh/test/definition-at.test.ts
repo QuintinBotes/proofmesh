@@ -8,7 +8,7 @@ import ts from 'typescript'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { ProofmeshError } from '../src/core/errors.js'
 import { CAPABILITY, PROFILE, runTool } from '../src/query/tools.js'
-import { fixtureRepo, indexedDataDir, tmpDir, tool } from './helpers.js'
+import { fixtureRepo, indexedDataDir, tmpDir, tool, withSnapshot } from './helpers.js'
 
 type Target = { id: string; key: string; name: string; qualified_name: string; kind: string; path: string; line: number }
 type Site = { line: number; column: number; name: string; relationships: string[]; evidence_ids: string[]; resolution: string; basis?: string; target?: Target; external?: { module: string; name: string }; candidates?: Target[]; reason?: string }
@@ -132,6 +132,38 @@ describe('FR2360 to FR2363 get_definitions_at on fixtures/definition-at', () => 
     expect(local.path).toBe(twin)
     expect(tool(dataDir, 'read_evidence', { evidence_ids: [local.id] }).data.evidence).toMatchObject([{ path: twin }])
     expect(tool(dataDir, 'find_symbols', { text: 'localAmount' }).data.symbols).toEqual([])
+  }, 180000)
+
+  it('FR3024 distinguishes destructured value uses from member reads and contextual shorthand writes', async () => {
+    const repo = copy('definition-at'), file = 'src/bindings.ts'
+    fs.writeFileSync(path.join(repo, file), [
+      'export interface Source { prepare(): void }',
+      'export interface Output { prepare: () => void }',
+      'export function inspect(source: Source) {',
+      '  const { prepare } = source',
+      '  const { prepare: alias } = source',
+      '  const member = source.prepare',
+      '  const same = typeof prepare === typeof alias',
+      '  const output: Output = { prepare }',
+      '  return [prepare, alias, member, same, output]',
+      '}',
+    ].join('\n'))
+    const { dataDir } = await indexedDataDir(repo)
+    for (const [line, name, declarations] of [
+      [4, 'prepare', [1]], [5, 'prepare', [1]], [6, 'prepare', [1]],
+      [7, 'prepare', [4]], [7, 'alias', [5]], [8, 'prepare', [2, 4]],
+      [9, 'prepare', [4]], [9, 'alias', [5]],
+    ] as const) {
+      const [row] = results(dataDir, [`${file}:${line}:${col(repo, file, line, name)}`])
+      expect(row!.sites.map(s => s.target?.line).sort(), `${line} ${name}`).toEqual(declarations)
+      expect(row!.sites.every(s => s.target?.path === file && s.basis === 'observed')).toBe(true)
+    }
+    withSnapshot(dataDir, db => {
+      const lines = db.prepare(`select distinct e.start_line from assertion a join symbol s on s.id=a.target_id
+        join assertion_evidence ae on ae.assertion_id=a.id join evidence e on e.id=ae.evidence_id
+        where a.type='references' and s.qualified_name='src/bindings:Source.prepare' order by e.start_line`).pluck().all()
+      expect(lines).toEqual([4, 5, 6, 7, 8, 9])
+    })
   }, 180000)
 
   it('FR3025 resolves type parameters in nested types and constraints to the declaring scope', async () => {
