@@ -395,3 +395,22 @@ Use `--holdout` to check 1,000 identifiers at the midpoint of each interval. Wit
 With TypeScript adapter 0.2.18 (#385), all 159 eligible positions in the original sample and all 798 in the holdout matched the compiler (14.9 ms and 15.6 ms p95 respectively). Each of the 17 previously unanswered uses was also checked against the compiler's exact declaration path, line, column and source text, with readable evidence at both ends. The snapshot grew from 97,255,424 to 102,899,712 bytes (+5.8%). Both snapshots contain 8,722 symbols, 42,312 edges and 43,243 assertions.
 
 The writer subsequently reduced the same sealed snapshot to 97,783,808 bytes by storing the 392 navigation declarations reached by uses. All 1,033 position links retained their destinations and evidence. Both samples still matched all eligible positions. This saves 5,115,904 bytes against the first format 0.15 writer and leaves 528,384 bytes of growth against the format 0.14 baseline.
+
+### Vue and Svelte composable callers
+
+On the VitePress v1.6.4 client, ProofMesh matched all 23 compiler call sites for ten composables with zero extras. Each composable met the 95% precision and recall target individually. Of those sites, 21 were in Vue components and two in TypeScript files. The Vue and Svelte fixtures each had one call to `useCart`. Both checkers placed it on the initialization of `cart`; the later `cart.add()` calls the returned function. [Pinned client](https://github.com/vuejs/vitepress/tree/1fc537b78cda287fa23c1129a815ad9455fd8106/src/client)
+
+The benchmark selects the first ten exported `use*` functions in the default theme’s composables directory, ordered by file and declaration. It compares the declaration plus each calling path, line and UTF-16 column. On the unmodified Vue sources, it resolves call signatures with the TypeScript program and Vue language plugin used by `vue-tsc`, mapping virtual offsets back to their original files. In separate copies, it adds a distinct TypeScript `this` parameter to each sampled declaration. Both `vue-tsc` and `svelte-check` diagnose invocations at their source coordinates. Existing fixture diagnostics are expected. The benchmark requires each sampled declaration to have a witness and checks both Vue compiler results agree before scoring ProofMesh.
+
+Run from the repository root with Python 3.12+ and a built CLI. The framework compilers are benchmark-only dependencies.
+
+```sh
+benchdir=$(mktemp -d)
+git clone --depth 1 --branch v1.6.4 https://github.com/vuejs/vitepress.git "$benchdir/vitepress"
+npm install --prefix "$benchdir/tools" --ignore-scripts --no-audit --no-fund \
+  vue-tsc@3.2.4 typescript@5.9.3 vue@3.5.25 svelte-check@4.3.4 svelte@5.45.2 \
+  vite@5.4.14 @types/node@22.13.4 @vueuse/core@12.7.0
+pnpm build
+python3 bench/parity/components/callers.py --vitepress "$benchdir/vitepress" \
+  --node-modules "$benchdir/tools/node_modules"
+```

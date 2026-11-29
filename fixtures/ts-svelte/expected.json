@@ -37,13 +37,12 @@
     ["src/Badge.svelte", 9, "references", "src/Badge:Badge", "src/Badge:label", "resolved", null, null],
     ["src/Button.svelte", 2, "imports", "src/Button.svelte", "src/cart.ts", "resolved", null, "static"],
     ["src/Button.svelte", 4, "calls", "src/Button:Button", "src/cart:useCart", "resolved", null, null],
-    ["src/Button.svelte", 7, "calls", "src/Button:press", "src/cart:useCart", "resolved", null, null],
+    ["src/Button.svelte", 7, "calls", "src/Button:press", "src/cart:useCart.add", "resolved", null, null],
     ["src/Button.svelte", 7, "references", "src/Button:press", "src/Button:cart", "resolved", null, null],
     ["src/Button.svelte", 11, "references", "src/Button:Button", "src/Button:press", "resolved", null, null]
   ],
   "callers": [
     "Button src/Button.svelte:4",
-    "press src/Button.svelte:7",
     "# 3 unresolved call sites in this snapshot have unknown targets and may call this symbol, 0 by its name; envelope compact lists them."
   ],
   "tests": [

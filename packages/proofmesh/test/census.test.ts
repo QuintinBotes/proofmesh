@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { detectLanguage } from '../src/indexer/language-detect.js'
 import Database from 'better-sqlite3'
-import { buildCensus, CENSUS_VERSION, censusVersion, remedyTableMarkdown, REMEDY_TABLE } from '../src/indexer/census.js'
+import { buildCensus, CENSUS_VERSION, COMPONENT_CENSUS_VERSION, censusVersion, remedyTableMarkdown, REMEDY_TABLE } from '../src/indexer/census.js'
 import { manifestHash, workingTree } from '../src/indexer/freshness.js'
 import { Catalog } from '../src/meshstore/catalog.js'
 import { sealedPath } from '../src/meshstore/snapshot.js'
@@ -368,6 +368,13 @@ describe('FR138 a snapshot sealed before this census is stale, answers no rows, 
     const d = [{ path: 'a.ts', size: 1, status: 'capture' as const, detail: null, language: 'typescript', role: 'source' as const }]
     expect(manifestHash(d, () => 'h', 'one')).not.toBe(manifestHash(d, () => 'h', 'two'))
     expect(manifestHash(d, () => 'h')).toBe(manifestHash(d, () => 'h', CENSUS_VERSION))
+    for (const language of ['Vue', 'Svelte']) {
+      const component = { ...d[0]!, path: 'A.' + language.toLowerCase(), language: language.toLowerCase(), census: { language, kind: 'code' as const } }
+      expect(manifestHash([component], () => 'h')).toBe(manifestHash([component], () => 'h', COMPONENT_CENSUS_VERSION))
+      expect(manifestHash([component], () => 'h')).not.toBe(manifestHash([component], () => 'h', CENSUS_VERSION))
+      const ignored = { ...component, status: 'excluded' as const, detail: 'gitignore' }
+      expect(manifestHash([...d, ignored], () => 'h')).toBe(manifestHash(d, () => 'h'))
+    }
     expect(workingTree(fixtureRepo('polyglot-census')).manifest).toBeTruthy()
     expect(censusVersion([...REMEDY_TABLE, { language: 'Zig' }])).not.toBe(CENSUS_VERSION)
     expect(censusVersion(REMEDY_TABLE)).toBe(CENSUS_VERSION)

@@ -9,7 +9,7 @@ import { graphqlDocument } from '../../syntax/src/contracts.js'
 import { readSfc, templateUses, virtualText, type Framework, type Sfc } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.19'
+const VERSION = '0.2.20'
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 
@@ -1356,6 +1356,15 @@ function resolveCall(callee: TS.Expression, localCaller = false): { resolution: 
   }
   const targets = new Set<string>()
   for (const d of decls) {
+    // A returned shorthand property points at its value, not the function containing the object.
+    if (ts.isShorthandPropertyAssignment(d)) {
+      const value = aliased(checker.getShorthandAssignmentValueSymbol(d))
+      for (const declaration of value?.declarations ?? []) {
+        const local = declLocal.get(keyOf(declaration))
+        if (local) targets.add(local)
+      }
+      continue
+    }
     for (let n: TS.Node | undefined = d; n; n = n.parent) {
       const local = declLocal.get(keyOf(n))
       if (!local) continue
