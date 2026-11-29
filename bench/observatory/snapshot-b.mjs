@@ -7,7 +7,7 @@ import path from 'node:path'
 /** What the commit does, by name: the symbols it adds (beside the new file's module), removes and changes. */
 export const SNAPSHOT_B = {
   file: 'src/util/Retry.ts',
-  added: ['src/util/Retry:withRetry', 'src/util/Retry:backoffDelay', 'src/util/Retry:isRetryable', 'src/query-builder/QueryBuilder:QueryBuilder.clearParameters'],
+  added: ['src/util/Retry:withRetry', 'src/util/Retry:backoffDelay', 'src/util/Retry:isRetryable', 'src/util/Retry:isRetryable.code.code', 'src/query-builder/QueryBuilder:QueryBuilder.clearParameters'],
   removed: ['src/util/StringUtils:titleCase'],
   changed: 'src/data-source/DataSource:DataSource.initialize',
 }

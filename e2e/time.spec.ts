@@ -82,11 +82,11 @@ test('#48 S1 FR1163 FR1761 FR1762 FR1763 FR2620 FR3010 from A to B: no shared sy
   expect(moved.max).toBeLessThanOrEqual(0.02)
   expect(moved.moved_2pct).toBeLessThanOrEqual(0.01)
 
-  // The new file is its module symbol, added beside its three functions; QueryBuilder gains a method; titleCase is gone.
+  // The new module has three functions and one inline property. QueryBuilder gains a method and titleCase is removed.
   expect(await marked('added')).toEqual([...SNAPSHOT_B.added, SNAPSHOT_B.file.replace(/\.ts$/, '')].sort())
   expect(await marked('removed')).toEqual(SNAPSHOT_B.removed)
   const { counts } = compared.symbols
-  expect([counts.added, counts.removed]).toEqual([5, 1])
+  expect([counts.added, counts.removed]).toEqual([6, 1])
   const lines = compared.symbols.changed.filter((s) => !declared(s)).length
   await expect(page.getByTestId('time-counts')).toHaveText(`Since ${A.slice(0, 13)}: ${counts.added} added, ${counts.removed} removed, 1 changed, 0 moved, ${counts.changed - lines - 1} changed through members, ${lines} moved lines.`)
 })
