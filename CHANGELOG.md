@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+TypeScript go-to-definition opens the overload selected for each call. Use the shared symbol to traverse callers and the declaration evidence to inspect the selected signature. Reindex to capture overloads.
+
 Go-to-definition on a destructured TypeScript value now returns its local binding. A typed shorthand object key also returns its contextual property. Existing snapshots with local binding evidence support this fix.
 
 TypeScript definition lookup now finds inline property declarations across files and identifies non-call references to standard library types, values and members.

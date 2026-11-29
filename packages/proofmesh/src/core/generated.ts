@@ -1795,6 +1795,10 @@ line: number
  * The declaration column in UTF-16 code units when the name position is available.
  */
 column?: number
+/**
+ * For a selected overload, the evidence for its declaration name. The symbol ID and stable key identify the shared callable.
+ */
+declaration_evidence_id?: string
 }
 external?: {
 module: string
@@ -2931,13 +2935,17 @@ roles?: ("test" | "test_support")[]
  */
 generated?: boolean
 /**
- * What the adapter recorded beside the symbol's name, when it recorded any: scip, the SCIP index's own symbol for a definition the SCIP importer declared (FR441). Absent when the adapter sent none (no built-in adapter but the SCIP importer sends it), and in a snapshot sealed before format 0.11.
+ * Optional symbol details, including SCIP identity and evidence for overload declarations.
  */
 detail?: {
 /**
  * The SCIP index's own symbol for this definition, as the index wrote it (FR441).
  */
 scip?: string
+/**
+ * Declaration evidence for each overload in source order.
+ */
+overload_evidence_ids?: string[]
 }
 /**
  * Position in the decoded notebook cell. Ordinals, lines and UTF-16 columns start at one. The end is exclusive.
@@ -5834,25 +5842,24 @@ path: string
 kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "team" | "service" | "resource" | "output" | "module_call")
 name: string
 qualified_name: string
-range: {
-start_byte: number
-end_byte: number
-start_line: number
-end_line: number
-}
+range: Range
 signature: (string | null)
 /**
  * Optional (protocol 1.1). test: the symbol is a test entry point by its framework's marker. test_support: the symbol is test code without being an entry point, by its scope, such as the members of a Rust #[cfg(test)] module or the helpers of a test class. Absent or empty: no role.
  */
 roles?: ("test" | "test_support")[]
 /**
- * Optional (protocol 1.2). Facts about the symbol beside its name: scip, the symbol a SCIP index gave the definition, which the qualified name replaces with the form of its language (FR441). Absent: none.
+ * Optional symbol facts supplied by the adapter.
  */
 detail?: {
 /**
  * The SCIP index's own symbol for this definition, as the index wrote it (FR441).
  */
 scip?: string
+/**
+ * Protocol 1.5. Source-ordered declaration name ranges for the signatures of a shared callable symbol.
+ */
+overloads?: Range[]
 }
 }[]
 relationships: {
@@ -5901,6 +5908,13 @@ candidates?: string[]
 detail?: {
 [k: string]: string
 }
+/**
+ * Protocol 1.5. For a resolved call, the zero-based index in the target symbol’s overloads and the exact callee token in the caller.
+ */
+overload?: {
+index: number
+callee: Range
+}
 }[]
 file_results: {
 path: string
@@ -5943,6 +5957,12 @@ level: ("info" | "warning" | "error")
 message: string
 path?: string
 }[]
+}
+export interface Range {
+start_byte: number
+end_byte: number
+start_line: number
+end_line: number
 }
 
 export interface InitializeRequest {

@@ -6,7 +6,7 @@ import { blank } from './rename.js'
 // get_definitions_at (#264, FR2360 to FR2365): what the name written at a position refers to, from the sites the snapshot already holds.
 // Every site is an evidence row of an assertion, so a further site of a folded reference (protocol 1.3) answers as its first does (FR2363).
 
-export type Target = { id: string; key: string; name: string; qualified_name: string; kind: string; path: string; line: number; column?: number }
+export type Target = { id: string; key: string; name: string; qualified_name: string; kind: string; path: string; line: number; column?: number; declaration_evidence_id?: string }
 export type NameSite = {
   line: number; column: number; name: string; relationships: string[]; evidence_ids: string[]; resolution: string; basis?: Basis
   target?: Target; external?: { module: string; name: string }; candidates?: Target[]; reason?: string
@@ -182,6 +182,15 @@ export class Definitions {
       // The syntax tier binds by name, so what it resolved is a candidate, never one resolved target (FR2365).
       if (r.origin === 'syntax' && target) { cands = [target]; target = undefined; resolution = 'candidate' }
       const ext = r.target_kind === 'external' && r.target_id ? (external.get(r.target_id) as { module: string; name: string } | undefined) : undefined
+      let evidence = r.evidence_id
+      if (r.type === 'calls' && target && detail?.overload_declaration && detail.overload_use) {
+        const decl = this.db.prepare('select e.start_byte, e.object_hash from evidence e join file f on f.id=e.file_id where e.id=? and f.path=?').get(detail.overload_declaration, target.path) as { start_byte: number; object_hash: string } | undefined
+        const text = decl && this.text(decl.object_hash)
+        if (decl && text) {
+          target = { ...target, ...text.at(text.char(decl.start_byte)), declaration_evidence_id: detail.overload_declaration }
+          evidence = detail.overload_use
+        }
+      }
       const name = target?.kind === 'module' ? undefined : target?.name ?? ext?.name ?? detail?.callee ?? detail?.name ?? cands?.[0]?.name
       const span = blankFor(r, t.text.slice(from, to))
       let whole = false, start = from, end = to
@@ -220,7 +229,7 @@ export class Definitions {
       const written = t.text.slice(start, end)
       const basis = r.origin === 'syntax' && resolution !== 'unresolved' ? 'inferred' : basisOf(r)
       const group = `${start}|${target?.id ?? ext?.name ?? cands?.map((c) => c.id).join(',') ?? `${resolution}:${r.reason}`}`
-      out.push({ ...t.at(start), name: written, relationships: [r.type], evidence_ids: [r.evidence_id], resolution, ...(basis ? { basis } : {}), ...(target ? { target } : {}), ...(ext ? { external: ext } : {}), ...(cands ? { candidates: cands } : {}), ...(r.reason ? { reason: r.reason } : {}), start, end, whole, group })
+      out.push({ ...t.at(start), name: written, relationships: [r.type], evidence_ids: [evidence], resolution, ...(basis ? { basis } : {}), ...(target ? { target } : {}), ...(ext ? { external: ext } : {}), ...(cands ? { candidates: cands } : {}), ...(r.reason ? { reason: r.reason } : {}), start, end, whole, group })
     }
     for (const r of imports) out.push(...this.importSites(r, t))
     const merged = merge(out)
