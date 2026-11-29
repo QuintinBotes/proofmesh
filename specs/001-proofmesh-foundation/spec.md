@@ -801,6 +801,17 @@ From #239. Files that change together though no relationship links them, from th
 - FR2106: MUST render trace paths as Mermaid sequence diagrams in hop order, preserving their edge basis and unresolved endpoints.
 - FR2107: MUST trace both query and snapshot graph export requirements to the tests that cover them.
 
+### Declared architecture boundaries (#244)
+
+- FR2120: MUST register, print and clear repository rules in JSON or YAML and read the default `.proofmesh/boundaries.yaml`. Reject invalid rules with their source line.
+- FR2121: MUST support path- and module-based areas, deny, allow_only, deny_siblings and external package restrictions. Reject overlapping areas.
+- FR2122: MUST check import, call, reference and heritage evidence in the current graph. The CLI supports JSON, changed symbols since a base and observed-only results. It exits 0 for a pass, 1 for violations and 2 for a check error.
+- FR2123: MUST offer the read-only `check_boundaries` tool, with proposed dependencies, paged violations and guidance for repositories with no rules.
+- FR2124: MUST identify the rule and its line, both endpoint keys and names, relationship type, basis and evidence site for each violation.
+- FR2125: MUST evaluate rules at query time, identify their content hash and keep them outside snapshot identity.
+- FR2126: MUST write and compare baselines by rule, endpoint keys and relationship type, report fixed entries and fail on new violations.
+- FR2127: MUST trace the boundary requirements to their automated checks.
+
 ### Impact completeness
 
 - FR108: MUST provide `impact_completeness` with `base`, a commit-ish, optional `head` (omitted, the working tree), `depth` (default 1, at most 5), `include_tests` and the usual limits, and the CLI `proofmesh completeness <repository> <base>[..<head>] [--depth N] [--json]`.

@@ -9,7 +9,7 @@ import { graphqlDocument } from '../../syntax/src/contracts.js'
 import { readSfc, templateUses, virtualText, type Framework, type Sfc } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.18'
+const VERSION = '0.2.19'
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 
@@ -1607,7 +1607,7 @@ function analyze(paths: string[]) {
         const r = ts.isStringLiteralLike(spec) ? importTarget(spec.text, p, sf, project) : { resolution: 'unresolved', reason: 'dynamic_specifier' }
         if (r.resolution === 'unresolved') unresolvedImports++
         const bindings = importBindings(node, spec, sf)
-        relationships.push({ type: 'imports', origin: 'semantic_resolver', source: { file: p }, site: { path: p, range: range(sf, node.getStart(sf), node.getEnd()) }, ...r, detail: { kind, ...(bindings ? { definition_bindings: bindings } : {}) } })
+        relationships.push({ type: 'imports', origin: 'semantic_resolver', source: { file: p }, site: { path: p, range: range(sf, node.getStart(sf), node.getEnd()) }, ...r, detail: { kind, ...(r.resolution === 'unresolved' && ts.isStringLiteralLike(spec) && /^[a-zA-Z@]/.test(spec.text) ? { package_specifier: spec.text } : {}), ...(bindings ? { definition_bindings: bindings } : {}) } })
       }
       if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
         const from = owner(node) ?? declLocal.get(keyOf(sf))

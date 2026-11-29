@@ -1,0 +1,216 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "boundaries-0.1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "0.1"
+    },
+    "areas": {
+      "type": "object",
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "string",
+            "minLength": 1
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "paths": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              },
+              "modules": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              }
+            },
+            "required": [],
+            "minProperties": 1
+          }
+        ]
+      },
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "include_tests": {
+            "type": "boolean"
+          },
+          "ignore_type_only": {
+            "type": "boolean"
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1
+          },
+          "deny": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "allow_only": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "deny_siblings": {
+            "const": true
+          },
+          "only": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "may_use": {
+            "type": "string",
+            "pattern": "^package:.+"
+          }
+        },
+        "required": [],
+        "oneOf": [
+          {
+            "required": [
+              "from",
+              "deny"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "only"
+                  ]
+                },
+                {
+                  "required": [
+                    "may_use"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "from",
+              "allow_only"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "only"
+                  ]
+                },
+                {
+                  "required": [
+                    "may_use"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "from",
+              "deny_siblings"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "only"
+                  ]
+                },
+                {
+                  "required": [
+                    "may_use"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "only",
+              "may_use"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "from"
+                  ]
+                },
+                {
+                  "required": [
+                    "deny"
+                  ]
+                },
+                {
+                  "required": [
+                    "allow_only"
+                  ]
+                },
+                {
+                  "required": [
+                    "deny_siblings"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "areas",
+    "rules"
+  ]
+}

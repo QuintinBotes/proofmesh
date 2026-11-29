@@ -141,6 +141,8 @@ function* walk(root: string, registry: Registry, ignored: (rel: string) => boole
     for (const entry of entries) {
       if (entry.name === '.git') continue
       const rel = (dirRel ? `${dirRel}/${entry.name}` : entry.name).normalize('NFC')
+      // Architecture rules are read at query time and are outside snapshot identity (FR2125).
+      if (rel === '.proofmesh/boundaries.yaml') continue
       if (entry.isSymbolicLink()) {
         out.push({ path: rel, size: 0, status: 'unsupported', detail: 'symlink_not_followed', language: null, role: null })
       } else if (entry.isDirectory() && ignored(`${rel}/`)) {

@@ -1,3 +1,5 @@
+import { noRules, parsePolicy, policyFile, type Policy } from './boundary-policy.js'
+import { checkBoundaries, violationText, type Violation } from './boundaries.js'
 import { readNotebook, type NotebookCell } from '../../../../adapters/syntax/src/notebook.js'
 import type Database from 'better-sqlite3'
 import { ProofmeshError } from '../core/errors.js'
@@ -64,10 +66,10 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
-export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_definitions_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters', 'export_graph'] as const
+export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_definitions_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters', 'export_graph', 'check_boundaries'] as const
 export type ToolName = (typeof TOOLS)[number]
 /** The query tools whose results are code locations: they answer in the lean envelope on request, and by default over MCP (FR099). */
-export const LEAN = new Set<string>(['find_symbols', 'search_concepts', 'get_symbol', 'get_symbols_at', 'get_definitions_at', 'get_relationships', 'trace_paths', 'analyze_impact', 'find_tests', 'get_session_trail', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'search_structure', 'query_graph', 'get_cochanges', 'find_duplicates', 'find_clusters'])
+export const LEAN = new Set<string>(['find_symbols', 'search_concepts', 'get_symbol', 'get_symbols_at', 'get_definitions_at', 'get_relationships', 'trace_paths', 'analyze_impact', 'find_tests', 'get_session_trail', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'search_structure', 'query_graph', 'get_cochanges', 'find_duplicates', 'find_clusters', 'check_boundaries'])
 /** A lean answer is its text; the envelope beside it is what the text was rendered from, for in-process callers. */
 export type Answer = Envelope & { text?: string }
 
@@ -82,7 +84,7 @@ export const CAPABILITY: Record<ToolName, ListQueriesData['tools'][number]['capa
   verify_claim: 'read', request_index: 'management', get_job: 'read', get_claims: 'read', save_memory: 'management', get_table_reach: 'read',
   get_property_reads: 'read', get_external_usage: 'read', find_query_source: 'read', compare_snapshots: 'read', list_queries: 'read',
   get_ecosystem: 'read', prepare_verification: 'management', get_verification: 'read', impact_completeness: 'management', get_symbols_at: 'read', get_definitions_at: 'read', get_session_trail: 'read', find_stale_mentions: 'read',
-  find_unused: 'read', find_cycles: 'read', find_entry_points: 'read', find_hubs: 'read', get_context_map: 'read', plan_rename: 'read', plan_move: 'read', search_structure: 'read', search_concepts: 'read', get_symbol_card: 'read', query_graph: 'read', get_findings: 'read', get_cochanges: 'read', find_duplicates: 'read', find_clusters: 'read', export_graph: 'read',
+  find_unused: 'read', find_cycles: 'read', find_entry_points: 'read', find_hubs: 'read', get_context_map: 'read', plan_rename: 'read', plan_move: 'read', search_structure: 'read', search_concepts: 'read', get_symbol_card: 'read', query_graph: 'read', get_findings: 'read', get_cochanges: 'read', find_duplicates: 'read', find_clusters: 'read', export_graph: 'read', check_boundaries: 'read',
 }
 
 /**
@@ -109,7 +111,7 @@ export const PROFILE: Record<ToolName, ListQueriesData['tools'][number]['profile
   // Imported analyser findings (#30); analyze_impact and find_tests rows in core already carry their count.
   get_findings: 'extra',
   // Files that change together from git history (#239): asked before finishing a change, like impact_completeness.
-  get_cochanges: 'extra', find_duplicates: 'extra', find_clusters: 'extra', export_graph: 'extra',
+  get_cochanges: 'extra', find_duplicates: 'extra', find_clusters: 'extra', export_graph: 'extra', check_boundaries: 'extra',
 }
 /** How a client loads the tools of another profile, said by list_queries, which lists them all (FR422). */
 const PROFILES_NOTE = 'Over MCP, proofmesh mcp lists the core profile; start it with --tools <profile[,profile]> (core, data, claims, extra) or --tools all to list the others. A tool outside the profiles it was started with answers INVALID_ARGUMENT naming its profile.'
@@ -131,7 +133,7 @@ const NARROW = 'Results were truncated; narrow the query or raise the limits.'
 const CONTINUED = 'Results were truncated; pass completion.next_cursor as cursor to get the next page.'
 
 type DiagramContext = { traceEnds?: string[]; impact: Map<string, DiagramHop & { to: string }>; completeness: Map<string, DiagramHop> }
-type Ctx = { diagram?: DiagramContext; edit?: Envelope['edit']; dataDir: string; db: Database.Database; catalog: Catalog; snapshot: SnapshotRow; limits: AppliedLimits; started: number; store: EvidenceStore; repo: { id: string; name: string; root: string }; page: { offset: number; query: string }; compact: boolean; lean: boolean }
+type Ctx = { boundaryPolicy?: Policy; diagram?: DiagramContext; edit?: Envelope['edit']; dataDir: string; db: Database.Database; catalog: Catalog; snapshot: SnapshotRow; limits: AppliedLimits; started: number; store: EvidenceStore; repo: { id: string; name: string; root: string }; page: { offset: number; query: string }; compact: boolean; lean: boolean }
 /** Lean leaves out the standing notes, so a lean answer that asks for references says what the snapshot records of them. */
 const leanReferencesNote = (ctx: Ctx, types: readonly string[]): string[] => {
   const note = ctx.lean && types.includes('references') ? referencesNote(snapshotSummary(ctx.db, ctx.snapshot.id).capabilities.references) : null
@@ -163,7 +165,7 @@ type Partial = {
 }
 
 /** Tools whose shrink list has a total order and honours ctx.page.offset, so a cursor continues it with no omission or duplicate. */
-const PAGED = new Set<ToolName>(['get_symbols_at', 'get_definitions_at', 'find_symbols', 'get_relationships', 'search_sources', 'workspace_status', 'find_tests', 'impact_completeness', 'find_unused', 'find_cycles', 'find_entry_points', 'get_context_map', 'search_structure', 'find_duplicates', 'find_clusters'])
+const PAGED = new Set<ToolName>(['get_symbols_at', 'get_definitions_at', 'find_symbols', 'get_relationships', 'search_sources', 'workspace_status', 'find_tests', 'impact_completeness', 'find_unused', 'find_cycles', 'find_entry_points', 'get_context_map', 'search_structure', 'find_duplicates', 'find_clusters', 'check_boundaries'])
 /** Tools that answer over a workspace's link file rather than one repository snapshot (A28). None yet in this file; get_ecosystem joins at integration. */
 const WORKSPACE_SCOPED = new Set<ToolName>([])
 
@@ -295,7 +297,9 @@ function runRepositoryTool(dataDir: string, tool: string, input: Record<string, 
     if (strict && (input.snapshot_id || input.cursor)) {
       throw new ProofmeshError('INVALID_ARGUMENT', 'strict freshness answers from the working tree; it cannot be combined with snapshot_id or cursor', { detail: 'strict_with_pinned_snapshot' })
     }
-    const query = queryHash(tool, input)
+    const rulesFile = tool === 'check_boundaries' ? policyFile(catalog, repo) : undefined
+    const boundaryPolicy = rulesFile ? parsePolicy(rulesFile) : undefined
+    const query = queryHash(tool, tool === 'check_boundaries' ? { ...input, rules_hash: boundaryPolicy?.hash ?? null } : input)
     const cursor = typeof input.cursor === 'string' ? openCursor(dataDir, input.cursor, { tool, repo: repo.id, query, snapshot: input.snapshot_id as string | undefined }) : null
     const pinned = cursor?.snap ?? (input.snapshot_id as string | undefined)
     const snapshot = pinned ? catalog.snapshot(pinned) : catalog.currentSnapshot(repo.id)
@@ -312,7 +316,7 @@ function runRepositoryTool(dataDir: string, tool: string, input: Record<string, 
       registerTestFilter(db)
       // Lean leaves out what compact leaves out: it states only this answer's limitations.
       const lean = input.envelope === 'lean'
-      const ctx: Ctx = { edit: session?.edit, dataDir, db, catalog, snapshot, limits: applied, started: Date.now(), store: new EvidenceStore(dataDir), repo: { id: repo.id, name: repo.name, root: repo.root }, page: { offset: cursor?.offset ?? 0, query }, compact: lean || input.envelope === 'compact' || (input.envelope === undefined && !!session?.fullSent.has(snapshot.id)), lean }
+      const ctx: Ctx = { boundaryPolicy, edit: session?.edit, dataDir, db, catalog, snapshot, limits: applied, started: Date.now(), store: new EvidenceStore(dataDir), repo: { id: repo.id, name: repo.name, root: repo.root }, page: { offset: cursor?.offset ?? 0, query }, compact: lean || input.envelope === 'compact' || (input.envelope === undefined && !!session?.fullSent.has(snapshot.id)), lean }
       const freshness = strict ? strictFreshness(ctx, repo.root) : SNAPSHOT_FRESHNESS
       // Every row that names a file the policy flags generated says so, in the data and in a lean row (FR292).
       const generated = generatedPaths(db)
@@ -2156,6 +2160,16 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         : ['body_hash is null: the declaration span is no more than the name, so there is no text to hash.'],
       lean: () => [leanRow(leanName(s), s.path, s.start_line, [s.kind, ...cellLabel(cell.notebook_cell), `stable_key=${quote(identity.stable_key)}`, ...(identity.body_hash ? [`body_hash=${identity.body_hash}`] : [])]), ...navigation.map((r) => leanRow(r.endpoint.name, r.endpoint.path, r.endpoint.start_line, [r.direction, `key=${quote(r.endpoint.key)}`, `producer=${quote(r.producer)}`]))],
     }
+  },
+
+  check_boundaries(ctx, input) {
+    const data = checkBoundaries(ctx.db, ctx.boundaryPolicy, { from: input.from as string | undefined, to: input.to as string | undefined,
+      observedOnly: input.observed_only === true, offset: ctx.page.offset, limit: ctx.limits.max_rows, deadline: ctx.started + ctx.limits.timeout_ms })
+    const more = ctx.page.offset + data.violations.length < data.total
+    return { data: { ...data }, total: data.total, more, shrink: 'violations', stop_reasons: more ? ['max_rows'] : [],
+      limitations: data.status === 'no_rules' ? [noRules] : data.inferred_omitted ? [`${data.inferred_omitted} inferred violations omitted.`] : [],
+      lean: d => data.status === 'checked' ? (d.violations as Violation[]).map(violationText) :
+        [data.status, ...data.rules.map(r => `${quote(r.name)} ${quote(ctx.boundaryPolicy!.source)}:${r.line}`)] }
   },
 
   export_graph(ctx, input) {

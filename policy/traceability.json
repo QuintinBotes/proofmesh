@@ -2762,6 +2762,30 @@
     ],
     "FR2107": [
       "packages/proofmesh/test/query-diagrams.test.ts"
+    ],
+    "FR2120": [
+      "packages/proofmesh/test/boundaries.test.ts"
+    ],
+    "FR2121": [
+      "packages/proofmesh/test/boundaries.test.ts"
+    ],
+    "FR2122": [
+      "packages/proofmesh/test/boundaries.test.ts"
+    ],
+    "FR2123": [
+      "packages/proofmesh/test/boundaries.test.ts"
+    ],
+    "FR2124": [
+      "packages/proofmesh/test/boundaries.test.ts"
+    ],
+    "FR2125": [
+      "packages/proofmesh/test/boundaries.test.ts"
+    ],
+    "FR2126": [
+      "packages/proofmesh/test/boundaries.test.ts"
+    ],
+    "FR2127": [
+      "packages/proofmesh/test/boundaries.test.ts"
     ]
   },
   "manual": {

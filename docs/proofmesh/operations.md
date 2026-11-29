@@ -126,3 +126,32 @@ To load the CSV export into Neo4j 5.26 or later, copy `nodes.csv` and `edges.csv
 `pnpm eval -- <set.json> <with.json> <without.json>` scores two recorded sessions again, or sessions recorded some other way. A question is correct when every expected fact, or one of a fact's listed alternatives, appears in the answer, ignoring case: a proxy a reader can check by hand, not a judgment. The report holds only what the sessions recorded.
 
 `bench/eval/samples/ts-invoicing-golden.json` is a public golden set for `fixtures/ts-invoicing`, written by hand from its source; measured runs on it are in `bench/results/eval-ts-invoicing-*`. A private set about a large private repository lives in the gitignored `eval/results/`. On a subscription sign-in, the reported cost is what the same tokens would cost on the API, not a charge.
+
+## Checking architecture rules
+
+Put a rules file at `.proofmesh/boundaries.yaml` in the repository, or register a copy with `proofmesh repo boundaries <repository> <file>`. Registration accepts JSON or YAML (up to 1 MiB). Omit the file argument to print the effective rules. Use `--clear` to remove the registered copy and use the repository file again.
+
+```yaml
+schema_version: "0.1"
+areas:
+  domain: src/domain/**
+  storage: src/storage/**
+  api: { modules: [public-api] }
+rules:
+  - { name: domain-storage, from: domain, deny: [storage] }
+  - { name: feature-siblings, from: "features/*", deny_siblings: true }
+  - { name: orm, only: [api], may_use: "package:typeorm" }
+```
+
+An area accepts one repository-relative path glob, an array of globs or an object with `paths` and `modules`. A module selector matches the name or stable key of a recorded build project. Globs support `*` and `?` within a path component and `**` as a whole component. For sibling rules, the first whole-component `*` identifies the sibling. Each file may belong to one area. A matching `deny` prohibits the target areas. `allow_only` prohibits every target outside the listed areas. Any matching prohibition reports a violation. Rules skip generated code and, by default, tests. Add `include_tests: true` or `ignore_type_only: true` to an individual rule.
+
+```sh
+proofmesh check my-repo
+proofmesh check my-repo --since origin/main --observed-only --json
+proofmesh check my-repo --write-baseline architecture-baseline.json
+proofmesh check my-repo --baseline architecture-baseline.json
+```
+
+The exit status is 0 for a clean check or a successful baseline write, 1 for new violations and 2 for a check error, including missing rules. Baselines identify a violation by rule name, both endpoint keys and relationship type. A line move preserves that identity. Checks report fixed baseline entries alongside new violations. Use explicit rule names to keep those identities stable when reordering rules.
+
+The check uses recorded relationships with evidence. An external import may name a package directly or by subpath. For an unresolved literal TypeScript import, adapter 0.2.19 also records its specifier. A matching dependency declared by its owning build project supplies an inferred package edge for this check. Dynamic imports without a known target cannot prove a violation.
