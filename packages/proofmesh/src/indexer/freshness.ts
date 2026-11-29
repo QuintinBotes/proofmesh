@@ -24,6 +24,8 @@ export const manifestHash = (discovered: Discovered[], hashOf: (p: string) => st
     .map((d) => `${d.path}\t${hashOf(d.path) ?? '-'}\t${d.status === 'capture' ? (d.detail?.startsWith('scip_revoked:') ? `capture:${d.detail}` : 'capture') + (d.generated ? ':generated' : '') : `${d.status}:${d.detail}${d.generated ? ':generated' : ''}`}`).join('\n'))
 }
 
+export type Change = { path: string; change: 'added' | 'modified' | 'deleted' }
+
 /** The working tree as the indexer would capture it now. A file that vanishes while it is read makes the tree unstable. */
 export function workingTree(root: string, registry: Registry = BUILT_IN_REGISTRY): { manifest: string; hashes: Map<string, string> } {
   const discovered = discover(root, registry)
