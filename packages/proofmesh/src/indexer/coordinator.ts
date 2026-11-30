@@ -32,7 +32,7 @@ import { ffiCensus, FFI_PRODUCER, FFI_SEAMS_VERSION, linkFfi } from './seams-ffi
 import { moduleCycles } from './module-cycles.js'
 import { DOC_LINKS_VERSION, isDoc, resolveMentions, scanDoc, staleMentions, type Mention, type Stale } from './doc-links.js'
 import { DOC_COMMENTS_VERSION, fillDocComments } from './doc-comments.js'
-import { envFile, envRows, ENV_VARS_VERSION, isEnvDefiner, READ_LANGUAGES, type EnvRow } from './env-vars.js'
+import { envFile, envRows, ENV_VARS_VERSION, envCandidate, isEnvDefiner, redactValues, READ_LANGUAGES, type EnvRow } from './env-vars.js'
 
 export type IndexResult = {
   snapshotId: string
@@ -193,9 +193,9 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
     for (const [i, d] of discovered.entries()) {
       if (i && i % 1000 === 0) progress({ phase: 'capture', done: i, total: discovered.length })
       if (isDoc(d)) docs.push({ path: d.path, hash: store.put(fs.readFileSync(path.join(root, d.path)), 'later'), ...(d.generated ? { generated: d.generated } : {}) })
-      else if (isEnvDefiner(d)) { const e = envFile(d.path, fs.readFileSync(path.join(root, d.path))); if (e) envFiles.push({ path: d.path, hash: store.put(e.blob, 'later'), defs: e.defs }) }
+      else if (isEnvDefiner(d) || (d.status === 'capture' && d.language === 'deploy' && envCandidate(d.path))) { const e = envFile(d.path, fs.readFileSync(path.join(root, d.path))); if (e) envFiles.push({ path: d.path, hash: store.put(e.blob, 'later'), defs: e.defs }) }
       if (d.status !== 'capture') continue
-      const bytes = fs.readFileSync(path.join(root, d.path))
+      const bytes = d.language === 'deploy' ? redactValues(d.path, fs.readFileSync(path.join(root, d.path))) : fs.readFileSync(path.join(root, d.path))
       if (d.role !== 'registry' && !isUtf8(bytes)) notUtf8.add(d.path)
       captured.push({ ...d, hash: store.put(bytes, 'later') })
     }
@@ -207,9 +207,9 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
     progress({ phase: 'capture', done: discovered.length, total: discovered.length })
     // What follows capture has its own stage line: a crash must show where it stopped, not only that capture had ended.
     progress({ phase: 'prepare', done: 0, total: 0 })
-    const hashOf = new Map([...captured, ...docs, ...envFiles].map((c) => [c.path, c.hash]))
+    const hashOf = new Map([...envFiles, ...captured, ...docs].map((c) => [c.path, c.hash]))
     // A build manifest is a source of the build adapter, and still configuration as evidence (FR129).
-    const configPaths = new Set(captured.filter((c) => c.role === 'config' || (c.role === 'source' && registry!.manifestLanguage(path.posix.basename(c.path)) && !CONTRACT_NAME.test(c.path))).map((c) => c.path))
+    const configPaths = new Set(captured.filter((c) => c.role === 'config' || (c.role === 'source' && (c.language === 'deploy' || registry!.manifestLanguage(path.posix.basename(c.path))) && !CONTRACT_NAME.test(c.path))).map((c) => c.path))
     const manifest = manifestHash(discovered, (p) => hashOf.get(p))
 
     const workspace = path.join(jobDir, 'workspace')
@@ -553,7 +553,8 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
       const tierOf = (c: Captured): { tier: string } | {} => {
         if (c.role !== 'source') return {}
         if (c.adapter === 'scip') return { tier: `scip:${c.scip}` }
-        if (c.adapter === 'syntax') return { tier: 'syntax' }
+        // A deploy file is read by pattern, never by its toolchain: the syntax tier, whichever adapter reads it (FR2246).
+        if (c.adapter === 'syntax' || c.language === 'deploy') return { tier: 'syntax' }
         const id = owner(c.language!)?.id
         return id ? { tier: id === 'syntax' ? 'syntax' : `precise:${id}` } : {}
       }

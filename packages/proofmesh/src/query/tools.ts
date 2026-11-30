@@ -394,7 +394,7 @@ export function treeFreshness(db: Database.Database, dataDir: string, root: stri
   for (const [p, h] of Object.entries(docs ? (JSON.parse(docs.value) as { docs: Record<string, string> }).docs : {})) captured.set(p, h)
   // So are the files that define environment variables, by the copy of their names the snapshot kept (FR2263).
   const env = db.prepare("select value from meta where key = 'env_vars'").get() as { value: string } | undefined
-  for (const [p, h] of Object.entries(env ? (JSON.parse(env.value) as { files: Record<string, string> }).files : {})) captured.set(p, h)
+  for (const [p, h] of Object.entries(env ? (JSON.parse(env.value) as { files: Record<string, string> }).files : {})) { if (!captured.has(p)) captured.set(p, h) }
   return { current: false, changed: changes(captured, tree.hashes) }
 }
 
@@ -2128,11 +2128,11 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const search = input.target_id ? entryWitnesses(ctx, roots, String(input.target_id), input.alternative === true) : undefined
     const rows = search?.hits ?? roots
     const end = ctx.page.offset + ctx.limits.max_rows
-    const totals = { not_imported: 0, endpoint: 0, job: 0, main: 0, bin: 0, exports: 0 }
+    const totals = { not_imported: 0, endpoint: 0, job: 0, main: 0, bin: 0, exports: 0, deploy: 0 }
     for (const e of rows) totals[e.reason]++
     const limitations = [
       'A module is not_imported when no file under the prefix imports it through a resolved import (static, dynamic or re-export): an entry point, a script, or a file nothing uses. A file loaded by path at run time (a worker, a preload, a config) is listed too.',
-      'Framework entry points are the endpoints and jobs the snapshot records; package entries come from package.json main, module, types, exports and bin, mapped to the indexed file they name (a .js path to its .ts source), else shown at the manifest as not_indexed.',
+      'Framework entry points are the endpoints and jobs the snapshot records; package entries come from package.json main, module, types, exports and bin, mapped to the indexed file they name (a .js path to its .ts source), else shown at the manifest as not_indexed. A deploy entry is a module a Dockerfile, Compose service, Kubernetes workload or CI job runs, inferred from the command its deploy file writes.',
       ...generatedNote(ctx, 'entry points', input),
     ]
     if (search) limitations.push('Static reachability on this snapshot through resolved calls, registered handlers, jobs and possible dispatch. Unresolved sites and search limits can hide other roots. Each witness lists its call sites in order.')

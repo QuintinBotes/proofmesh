@@ -60,7 +60,9 @@
               "service",
               "resource",
               "output",
-              "module_call"
+              "module_call",
+              "image",
+              "workload"
             ]
           },
           "name": {
@@ -177,7 +179,8 @@
               "renders",
               "uses_hook",
               "provides_context",
-              "uses_context"
+              "uses_context",
+              "builds_from"
             ]
           },
           "origin": {

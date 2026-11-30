@@ -2553,6 +2553,33 @@
     "FR2287": [
       "packages/proofmesh/test/single-file-components.test.ts"
     ],
+    "FR2240": [
+      "packages/proofmesh/test/deploy-files.test.ts"
+    ],
+    "FR2241": [
+      "packages/proofmesh/test/deploy-files.test.ts"
+    ],
+    "FR2242": [
+      "packages/proofmesh/test/deploy-files.test.ts"
+    ],
+    "FR2243": [
+      "packages/proofmesh/test/deploy-files.test.ts"
+    ],
+    "FR2244": [
+      "packages/proofmesh/test/deploy-files.test.ts"
+    ],
+    "FR2245": [
+      "packages/proofmesh/test/deploy-files.test.ts"
+    ],
+    "FR2246": [
+      "packages/proofmesh/test/deploy-files.test.ts"
+    ],
+    "FR2247": [
+      "packages/proofmesh/test/deploy-files.test.ts"
+    ],
+    "FR2248": [
+      "packages/proofmesh/test/deploy-files.test.ts"
+    ],
     "FR2060": [
       "packages/proofmesh/test/coverage-import.test.ts"
     ],
