@@ -4,7 +4,7 @@
 export interface Envelope {
 schema_version: "0.1"
 query_id: string
-tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_definitions_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters" | "export_graph" | "check_boundaries" | "get_advisories")
+tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_definitions_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters" | "export_graph" | "check_boundaries" | "get_advisories" | "find_hotspots")
 /**
  * The sealed snapshot or link file that answered; null for a catalog tool, which answers from the list of registered repositories.
  */
@@ -952,6 +952,136 @@ target_id?: string
 alternative?: boolean
 }
 
+/**
+ * The files or symbols that change most, from git history, with their dependents (FR2000 to FR2004).
+ */
+export interface FindHotspotsData {
+level: ("file" | "symbol")
+/**
+ * File rows, or with level symbol symbol rows, which also have id, kind, name and qualified_name.
+ */
+hotspots: {
+id?: string
+kind?: string
+name?: string
+qualified_name?: string
+path: string
+/**
+ * 1 for a file; the declaration line for a symbol.
+ */
+line: number
+/**
+ * Commits of the window that change the file, or a line inside the symbol.
+ */
+commits: number
+/**
+ * Lines those commits added to it; null when one changed it as a binary file.
+ */
+lines_added: (number | null)
+/**
+ * Lines those commits deleted from it; null when one changed it as a binary file.
+ */
+lines_deleted: (number | null)
+/**
+ * The commit date of the newest of those commits, ISO 8601.
+ */
+last_changed: string
+/**
+ * For a file, the other files holding a symbol that uses one of its symbols through a resolved relationship; for a symbol, the distinct symbols that use it (find_hubs' fan_in).
+ */
+dependents: number
+/**
+ * A file renamed in the window: its path before its newest rename. Its commits include those made under the old path.
+ */
+renamed_from?: string
+/**
+ * Present and true when the file is generated (FR292); absent otherwise.
+ */
+generated?: boolean
+}[]
+history: {
+/**
+ * false when the root is not a git working tree or lacks the snapshot's commit (no_history in limitations).
+ */
+available: boolean
+/**
+ * The snapshot's commit, where the window ends.
+ */
+commit: (string | null)
+window: ({
+days: number
+} | {
+commits: number
+})
+/**
+ * Commits of the window read along the first-parent line.
+ */
+commits_read: number
+/**
+ * Commits touching more than max_files_per_commit files, which were skipped.
+ */
+bulk_commits: number
+/**
+ * The repository is a shallow clone (history_shallow in limitations).
+ */
+shallow: boolean
+/**
+ * The window held more than the 10,000 commits read; the oldest were left out.
+ */
+capped: boolean
+}
+max_files_per_commit: number
+}
+
+/**
+ * The files, or with level symbol the symbols, that changed in the most commits of the repository's local git history, each with its dependents, so review and test effort goes where changes and dependents meet. Ordered by commits, then path. History is read along the first-parent line back from the snapshot's commit, never the clock, so one snapshot always gives one answer: a merge counts once, by its diff against its first parent; renames are followed (renamed_from). dependents is the other files using a file's symbols, or a symbol's fan_in as find_hubs counts it. No history answers no rows and says no_history or history_shallow.
+ */
+export interface FindHotspotsInput {
+repository_id?: string
+/**
+ * Default is the repository's current snapshot; its commit ends the window.
+ */
+snapshot_id?: string
+/**
+ * file (default): a row per file; symbol: a row per symbol, counting only commits that change a line inside it, so a symbol that only moved is not counted.
+ */
+level?: ("file" | "symbol")
+/**
+ * Only files under this repository-relative prefix.
+ */
+path_prefix?: string
+/**
+ * The commits read, back from the snapshot's commit: a number of commits, or of days before that commit's date. Default { days: 365 }; at most 10,000 commits are read either way.
+ */
+window?: ({
+days: number
+} | {
+commits: number
+})
+/**
+ * A commit touching more files than this (a formatter run, a licence header) is skipped and counted in the limitations; default 100.
+ */
+max_files_per_commit?: number
+/**
+ * List generated and vendored files too; left out by default, as in find_hubs.
+ */
+include_generated?: boolean
+limits?: {
+timeout_ms?: number
+max_rows?: number
+max_bytes?: number
+max_depth?: number
+}
+/**
+ * lean (the default over MCP): a row `<name> <path>:<line> commits=<n> dependents=<n>` per hotspot (a file row has no name), then `# ` lines for the limitations.
+ */
+envelope?: ("full" | "compact" | "lean")
+/**
+ * The next_cursor of the previous page. It continues the same query on the same snapshot; it expires after an hour.
+ */
+cursor?: string
+}
+
 export interface FindHubsData {
 hubs: {
 id: string
@@ -971,6 +1101,10 @@ generated?: boolean
 fan_in: number
 fan_out: number
 betweenness?: number
+/**
+ * Full envelope only, when the snapshot has git history: the commits of the 365 days back from the snapshot's commit that change a line inside the symbol, as find_hotspots counts them (FR2005).
+ */
+commits?: number
 }[]
 by: ("fan_in" | "fan_out" | "betweenness")
 /**
@@ -3255,6 +3389,10 @@ start_column: number
 end_line: number
 end_column: number
 }
+/**
+ * Full envelope only, when the snapshot has git history: the commits of the 365 days back from the snapshot's commit that change a line inside the symbol, as find_hotspots counts them (FR2005).
+ */
+commits?: number
 }
 /**
  * Present only in the full envelope and only when an imported coverage report covers the subject's file (#241): what the newest import of that file that is not stale says of the lines whose innermost symbol is the subject, or the newest stale one when every import is stale.

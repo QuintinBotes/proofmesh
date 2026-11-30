@@ -106,6 +106,7 @@ Usage: proofmesh [--data-dir DIR] <command>
   cquery add|deps|status <repository>   import and query a configured Bazel graph
   generates add|status <repository>   import and inspect a generated-source mapping
   duplicates <repository> [--min-tokens N] [--json]   list exact duplicate declarations in the current snapshot
+  hotspots <repository> [--level file|symbol] [--json]   the files or symbols that changed in the most commits of the last 365 days of git history, each with its dependents
   completeness <repository> <base>[..<head>] [--depth N] [--static-only] [--format lean|json|markdown|sarif|github] [--max-bytes N]   every symbol the change made and what calls, implements, references or imports it, each changed, tested, covered (by an imported coverage report) or neither; markdown is a pull request report cut to --max-bytes (default 60000), sarif one result per dependent neither changed nor tested, github workflow annotations and the report appended to $GITHUB_STEP_SUMMARY; --json is --format json; indexes a side with no snapshot and waits; exits 0 when no dependent is neither, 1 when one is (or with --static-only is only covered), 2 on a usage error or unknown commit
   completeness <repository> --branches [--depth N] [--json]   the local branches with commits the checked-out one lacks, ranked by blast radius (changed symbols with a dependent neither changed nor tested), then by changed symbols shared with the other branches; local refs only
   tests <repository> <path | path#name> [--json]   the tests that reach a file or symbol, how each is known and its chain; exits 0 when one executes it, 1 when none does, 2 on a usage error or unknown subject
@@ -402,6 +403,16 @@ export async function main(argv: string[]): Promise<number> {
         return 0
       }
       case 'advisories': return runAdvisories(dataDir, rest, take)
+      case 'hotspots': {
+        // FR2006: find_hotspots' rows, lean text or its JSON answer.
+        const opts = [...rest], json = has(opts, '--json'), level = take(opts, '--level') ?? 'file'
+        if (opts.length !== 1 || !['file', 'symbol'].includes(level)) throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh hotspots <repository> [--level file|symbol] [--json]')
+        const catalog = Catalog.open(dataDir)
+        const repo = (() => { try { return catalog.repository(opts[0]!) } finally { catalog.close() } })()
+        const env = runTool(dataDir, 'find_hotspots', { repository_id: repo.id, level, ...(json ? {} : { envelope: 'lean' }) })
+        console.log(json ? JSON.stringify(env, null, 2) : env.text)
+        return 0
+      }
       case 'discover': return runDiscover(dataDir, rest, take, has)
       case 'tests': return runTests(dataDir, rest, take, has)
       case 'completeness': return runCompleteness(dataDir, rest, take, has)

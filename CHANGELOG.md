@@ -11,6 +11,12 @@ Reachability of vulnerable dependencies from an imported OSV advisory file (#246
 - `analyze_impact` and `impact_completeness` rows that call an affected symbol carry `advisories` (lean `advisories=<n>`). Answers for a repository with no import are unchanged; core `tools/list` is unchanged.
 - Upgrade note: catalog migration 0029 (`advisory_import`). Back up the data directory before upgrading.
 
+Hotspots: the files and symbols that change most, from git history, weighed by dependents (#238; FR2000 to FR2007):
+
+- New tool `find_hotspots` (profile `extra`, lean by default) and `proofmesh hotspots <repository> [--level file|symbol] [--json]`: the files, or symbols, that changed in the most commits of a window (default 365 days back from the snapshot's commit, or a number of commits), each with `commits`, `lines_added`, `lines_deleted`, `last_changed` and `dependents`, ordered by commits, then path. History is read along the first-parent line, so a merge counts once; renames are followed and say `renamed_from`. A symbol counts only commits that change a line inside it, traced back through each commit's hunks, so a symbol that only moved is not counted. Commits touching more than `max_files_per_commit` files (default 100) are skipped and counted; generated files are left out unless asked. No history says `no_history` or `history_shallow`, never zero counts.
+- `get_symbol` and `find_hubs` rows carry `commits` in the full envelope when the snapshot has history.
+- `fixtures/history` grows to 30 commits: pricing.ts, a bulk commit of 101 files, a merged branch and a merge that changes nothing. `get_cochanges`' declared pairs are unchanged.
+
 TypeScript definition lookup covers destructured property keys, local exports, unresolved import aliases, enum members, index signatures, overload declarations and contextual keys unique to one union member. Reindex to capture their declaration and use evidence.
 
 TypeScript go-to-definition opens the overload selected for each call. Use the shared symbol to traverse callers and the declaration evidence to inspect the selected signature. Reindex to capture overloads.

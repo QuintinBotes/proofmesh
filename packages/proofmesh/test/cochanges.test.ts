@@ -37,7 +37,8 @@ describe('FR2020 FR2021 FR2022 FR2024 FR2025 get_cochanges: files that change to
     expect(listed).toEqual(declared)
     // Partners are ordered by degree, then shared, then path.
     expect((env.data as Answer).subjects.find((s) => s.path === 'src/model.ts')!.partners.map((p) => p.path)).toEqual(['db/schema.sql', 'src/types.ts', 'test/model.test.ts'])
-    expect((env.data as Answer).history).toMatchObject({ available: true, commits_read: COMMITS.length, bulk_commits: 0, shallow: false })
+    // Merges are left out; the bulk commit of 101 files forms no pairs.
+    expect((env.data as Answer).history).toMatchObject({ available: true, commits_read: (COMMITS as Array<{ merge?: string }>).filter((c) => !c.merge).length, bulk_commits: 1, shallow: false })
   })
 
   it('scenario 2: a partner a relationship joins says linked with its type, either direction; only_unlinked leaves it out', () => {
@@ -69,15 +70,16 @@ describe('FR2020 FR2021 FR2022 FR2024 FR2025 get_cochanges: files that change to
 
   it('a commit touching more than max_files_per_commit files forms no pairs and is counted; window bounds the commits read', () => {
     const env = cochanges(d, { paths: ['src/model.ts'], max_files_per_commit: 2 })
-    const bulk = (COMMITS as Array<{ files?: string[] }>).filter((c) => (c.files?.length ?? 1) > 2).length
+    const bulk = (COMMITS as Array<{ files?: string[]; merge?: string }>).filter((c) => !c.merge && (c.files?.length ?? 1) > 2).length
     expect((env.data as Answer).history.bulk_commits).toBe(bulk)
     expect(env.limitations.join('\n')).toContain(`${bulk} commits touching more than 2 files formed no pairs`)
     expect((env.data as Answer).subjects[0]!.partners).toEqual([expect.objectContaining({ path: 'db/schema.sql', shared: 3, subject_commits: 3, partner_commits: 5, degree: 1 })])
-    const last = cochanges(d, { paths: ['src/client.ts'], window: { commits: 3 } })
-    expect((last.data as Answer).history.commits_read).toBe(3)
+    // The nine newest commits but merges, 29 back to 20, hold client.ts's last two.
+    const last = cochanges(d, { paths: ['src/client.ts'], window: { commits: 9 } })
+    expect((last.data as Answer).history.commits_read).toBe(9)
     expect((last.data as Answer).subjects[0]!.commits).toBe(2)
-    // The fixture's commits are a day apart, the last on 2026-01-21: five days back from it reach commit 16.
-    expect((cochanges(d, { paths: ['src/model.ts'], window: { days: 5 } }).data as Answer).history.commits_read).toBe(6)
+    // The fixture's commits are a day apart, the last on 2026-01-30: five days back from it reach commit 25, so 25, 26, 27 and 29, merges left out.
+    expect((cochanges(d, { paths: ['src/model.ts'], window: { days: 5 } }).data as Answer).history.commits_read).toBe(4)
   })
 
   it('determinism: the window ends at the snapshot\'s commit, so a commit made after it changes nothing', () => {
