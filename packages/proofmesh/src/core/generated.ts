@@ -1098,6 +1098,10 @@ max_files_per_commit?: number
  * List generated and vendored files too; left out by default, as in find_hubs.
  */
 include_generated?: boolean
+/**
+ * File level: only files holding a symbol, leaving out documentation, ledgers and data that every change touches; default false.
+ */
+code_only?: boolean
 limits?: {
 timeout_ms?: number
 max_rows?: number
