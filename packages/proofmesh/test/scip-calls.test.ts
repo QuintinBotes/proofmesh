@@ -322,6 +322,14 @@ describe('FR166 FR167 FR168 FR170 edge cases of the join between call sites and 
     expect(circle('inherits')).toEqual([['com.shop.Circle', 'resolved_external', 'jdk:java.io.Serializable', 'semantic_resolver', 3, null, { kind: 'unknown' }], ['com.shop.Circle', 'resolved_external', 'jdk:java.lang.Thread', 'semantic_resolver', 3, null, null]])
   }, 240000)
 
+  it('FR3036 an import with no index occurrence (a scip-clang #include) is bound through the build graph, marked as the syntax tier\'s rule and not the index\'s', () => {
+    const files = (repo: string) => { fs.writeFileSync(path.join(repo, 'util.h'), 'int util(void);\n'); fs.writeFileSync(path.join(repo, 'main.c'), '#include "util.h"\n\nint main(void) { return util(); }\n') }
+    const docs = (repo: string): Doc[] => [...fixtureIndex(repo), { path: 'main.c', language: 'c', typed: true, occurrences: [{ symbol: 'scip-clang cmake shop 1.0 main().', range: place(repo).at('main.c', 'int main', 'main'), enclosing: place(repo).line('main.c', 'int main'), def: true }], symbols: [{ symbol: 'scip-clang cmake shop 1.0 main().', kind: 17 }] }]
+    const { d } = named('scip-calls', docs, files)
+    const rows = q<{ adapter: string; resolution: string; origin: string; detail: string }>(d, "select a.adapter, a.resolution, a.origin, a.detail from assertion a join file f on f.id = a.source_id where a.type = 'imports' and f.path = 'main.c'")
+    expect(rows.map((r) => [r.adapter, r.resolution, r.origin, JSON.parse(r.detail).rule])).toEqual([['syntax', 'candidate', 'syntax', 'c_include_path']])
+  }, 240000)
+
   it('FR163 on a Java import the references stay and the import is added, resolved to the file of the type', () => {
     const use = (repo: string) => fs.writeFileSync(path.join(repo, 'java/Use.java'), 'package com.shop.app;\n\nimport com.shop.Shape;\n\npublic class Use {\n    Shape shape;\n}\n')
     const docs = (repo: string): Doc[] => {

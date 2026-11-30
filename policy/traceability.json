@@ -2393,6 +2393,9 @@
       "packages/proofmesh/test/graph-bench-scoring.test.ts",
       "bench/graph-bench/lib.mjs"
     ],
+    "FR3036": [
+      "packages/proofmesh/test/scip-calls.test.ts"
+    ],
     "FR1810": [
       "apps/observatory/test/changeModel.test.ts",
       "e2e/change-review.spec.ts"
