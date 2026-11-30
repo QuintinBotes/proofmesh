@@ -521,10 +521,10 @@ An agent indexes again after every edit. A body edit in one TypeScript file used
 - FR1124: MUST answer `unchanged` with the earlier snapshot's id when the tree returns to content already sealed.
 - FR1125: MUST refuse, as an adapter protocol error, two units with the same id; the core keys units by id, so they would share one key and replay one file's facts for another.
 - FR1126: MUST hash a declaration's body (FR130) without building a regular expression per name, with the same result as the expression `(?<![.\p{L}\p{N}_$])<name>(?![\p{L}\p{N}_$])` under the `u` flag.
-- FR3035: MUST derive the ids of files, symbols and assertions from the repository and the content they name, not from the snapshot (snapshot format 0.18), so a row an edit leaves alone is the same row in the snapshot before and after it.
-- FR3036: MUST keep only the newest published snapshot of a repository as a whole sealed file, and keep each older one as the rows that differ from a snapshot it was compacted onto (a delta), unless those rows outweigh a quarter of the file; a rebuild with one edit then grows the data directory by what the edit changed.
-- FR3037: MUST answer from a snapshot kept as a delta exactly as from the file it was sealed as: opening it rebuilds a private temporary file, checked against the digest of the whole file it starts from, and `debug dump --normalized` of it equals the dump taken when it was sealed, through any number of later edits and a revert.
-- FR3038: MUST NOT strand a snapshot when retention retires one it rebuilds from: `gc` composes the deltas that rebuild from a retired delta with its own, and keeps a whole file that a delta still rebuilds from.
+- FR3040: MUST derive the ids of files, symbols and assertions from the repository and the content they name, not from the snapshot (snapshot format 0.19), so a row an edit leaves alone is the same row in the snapshot before and after it.
+- FR3041: MUST keep only the newest published snapshot of a repository as a whole sealed file, and keep each older one as the rows that differ from a snapshot it was compacted onto (a delta), unless those rows outweigh a quarter of the file; a rebuild with one edit then grows the data directory by what the edit changed.
+- FR3042: MUST answer from a snapshot kept as a delta exactly as from the file it was sealed as: opening it rebuilds a private temporary file, checked against the digest of the whole file it starts from, and `debug dump --normalized` of it equals the dump taken when it was sealed, through any number of later edits and a revert.
+- FR3043: MUST NOT strand a snapshot when retention retires one it rebuilds from: `gc` composes the deltas that rebuild from a retired delta with its own, and keeps a whole file that a delta still rebuilds from.
 - FR1680: MUST check FR1126's "without building a regular expression per name" by CPU time (`process.cpuUsage`, so other processes on a busy machine cannot fail it): the scan over 20,000 sampled texts and names, run before the oracle so a per-name expression it built is compiled there and not found in V8's expression cache, costs under a tenth of the CPU time of FR1126's property, whose oracle compiles one Unicode expression per distinct name (#233). The property is bounded work (20,000 runs, at most 6,174 distinct names, about 2 to 5 s of CPU, nearly all of it the oracle; the scan about 30 ms), so its test gets the 300 s limit of the other tests in its file instead of vitest's 60 s default: at a load average of 86 to 109 on 18 cores the property's wall-clock time was 6 to 10 times its CPU time and went past 60 s. The expression per name, the implementation before #204, costs more CPU than the oracle and fails the check; before #233 nothing in the test caught it.
 
 ### A cold build in less memory (#32)
@@ -729,6 +729,8 @@ From #36. An escape hatch beside the typed tools for a question none of them ans
 - FR966: MUST ask the twelve questions of `bench/parity` through `query_graph` as well, one query each, run as many times as the other measures, and report each answer's score on the truth beside the typed tools' answer, whether their items are the same, its median time, and the p95 over all of them.
 - FR2400: MUST let each variable-length relationship of a query follow up to the query's `limits.max_depth` (default 6, at most 12), and refuse before it runs, as `INVALID_ARGUMENT` with detail `query_unbounded` naming the bound, a query whose variable-length upper bounds, summed over all its patterns (in `MATCH`, `WHERE` and `EXISTS`), pass that `max_depth`. A single-hop relationship counts nothing (owner decision on #36, 27 Nov 2026).
 - FR2401: MUST read only the relationships the snapshot resolved, with no dispatch through interface or base members and no candidate or unresolved site (owner decision on #36, 27 Nov 2026). So two `bench/parity` answers differ from their typed tool on purpose, and `bench/parity/README.md` says why: transitive callers (Q7), where `analyze_impact` also follows calls through the interface member an implementation implements, which a query writes as an explicit `implements` or `overrides` hop; and dead code (Q10), where `find_unused` keeps a function that an unresolved call by its name could reach as `possibly_used`, while a query sees no relationship to it.
+- FR3035: MUST count, in the shared transitive-callers truth of `bench/graph-bench` and `bench/parity` (Q7), a call through an interface or base member as reaching the member that implements or overrides it, rebuilt from heritage clauses, with the base member an answer item at its implementer's depth, as `analyze_impact` follows it and as Q3 counts calls through an interface. The truth had counted direct calls only, which scored ProofMesh's correct dispatch hops as 50% precision on the parity fixture (#25).
+- FR3036: MUST, where a SCIP import has no index occurrence inside its statement (every scip-clang `#include`), bind it through the build graph by the syntax tier's constrained import rules (FR177) instead of leaving it `unresolved`: a `candidate` or `ambiguous` row with origin `syntax`, recorded under the syntax tier and carrying the rule in `detail.rule`, never `resolved` and never marked as the index's. FR163's index route is tried first.
 
 ### Analyser findings: SARIF imported and attached to symbols
 
@@ -809,6 +811,18 @@ From #238. How often code changes, from the repository's local git history, weig
 - FR2006: MUST provide `proofmesh hotspots <repository> [--level file|symbol] [--json]`, printing the same rows.
 - FR2007: MUST trace each of FR2000 to FR2006 in `policy/traceability.json` and state it here (CONTRIBUTING.md).
 
+### Symbol history: the commits that changed a symbol
+
+From #240. The commits that shaped a symbol, followed through moves, from the repository's local git history. The tests are in `packages/proofmesh/test/history.test.ts`, on `fixtures/history`.
+
+- FR2040: MUST provide `get_history(subject_id | key | { name, path } | path, include, max_commits, limits)`, in the `extra` profile with capability `read`, answering the commits that changed the subject, newest first, from the snapshot's commit backwards along the first-parent line; with a file path as the subject, the commits that changed the file, renames followed; with a shallow clone it says `history_shallow` and names the oldest commit read, and without history it answers no rows and says `no_history`.
+- FR2041: MUST trace a symbol with line-range history (`git log -L` semantics) from its range in the snapshot, through the shared history reader and line projection of FR2001 and FR2003, listing a commit only when it changes a line inside the symbol; MUST follow a move out of the file when the removed and added bodies are equal, whitespace aside, in the same commit, listing earlier commits under the old path and the move as `moved`; a body added whole with no such source is `added`.
+- FR2042: MUST give each row the short hash, commit date, subject and the lines added and deleted inside the symbol's range, and MUST return an author, a body (at most 2 KB a commit) or a diff (the hunks inside the range) only when `include` asks for it, so no author name appears in any other answer; a subject is returned as text and never interpreted.
+- FR2043: MUST answer lean rows `<short hash> <YYYY-MM-DD> +<a> -<d> <subject>`, with `max_commits` (default 20) a page and a cursor to the rest.
+- FR2044: MUST run git read-only through the shared reader's allowlisted environment with a timeout, fetching nothing and running no hook.
+- FR2045: MUST provide `proofmesh history <repository> <path | path#name> [--json]`, printing the same rows.
+- FR2046: MUST trace each of FR2040 to FR2045 in `policy/traceability.json` and state it here (CONTRIBUTING.md).
+
 ### Change coupling: files that change together
 
 From #239. Files that change together though no relationship links them, from the repository's local git history; co-change is never a relationship (FR023). The tests are in `packages/proofmesh/test/cochanges.test.ts`, on `fixtures/history`.
@@ -854,6 +868,16 @@ From #246 (owner decision, option A): import only. Proofmesh downloads nothing a
 - FR2164: MUST give each `analyze_impact` dependent and `impact_completeness` row whose symbol calls an affected symbol an `advisories` count, the lean tag `advisories=<n>`, and leave answers for a repository with no import unchanged.
 - FR2165: MUST class each advisory as exactly one of `reachable`, `possibly_reachable`, `imported_not_called`, `package_used`, `package_unused`, `transitive_only`, `not_affected`, `ecosystem_not_read`, and never call one safe or unreachable.
 - FR2166: MUST give each of these requirements an entry in `policy/traceability.json` and a line here.
+
+### ORM load versus read
+
+From #98: a static property-read answer cannot say what a request loads from the database, so a wide entity loaded whole and read for its id alone looks like sixteen reads. This asks the narrower question for one function: which columns a TypeORM query loads, and which of them that function reads.
+
+- FR2170: MUST provide `get_orm_loads(entity, path_prefix, limits)`, in the `extra` profile with capability `read`, answering one row per TypeORM query call on a mapped entity (a repository or manager `find` family call, or a query builder ending in `getMany`, `getOne`, `getManyAndCount` or `getOneOrFail`) with its function, `symbol_key`, entity, call, line and the entity matched from a `Repository<Entity>` field, `getRepository(Entity)` or the entity passed first.
+- FR2171: MUST give each load the `loaded` columns, the properties of the entity and its base classes marked with a column decorator, narrowed to those a `select` object, array or query builder select names, and `select` null when the whole entity is loaded.
+- FR2172: MUST give each load the loaded columns its function reads (`read`), the columns it names only as keys in the query (`used_in_query`, not reads of a loaded row) and the loaded columns it does not read (`unread`), and set `over_fetch` when some are unread and the result is not returned whole.
+- FR2173: MUST mark a load whose result is returned directly, or through the variable it was assigned to, `returned` and never `over_fetch`, since its reads belong to the caller.
+- FR2174: MUST say in every answer that the load side is matched by pattern and the read side is the one function, so other ORMs, relations, raw queries and results passed on are not seen, and MUST give each of these requirements an entry in `policy/traceability.json` and a line here.
 
 ### Impact completeness
 
@@ -1331,6 +1355,8 @@ Each must produce a tested result or an explicit unsupported limitation, never s
 
 - FR3001: MUST produce reproducible Go compiler observations on pinned Cobra inputs using two offline, memory-bounded indexer runs. The facts retain source ranges and role bits, and an empty or divergent result fails the run.
 - FR3018: MUST measure incoming Go function and instance-method calls through MCP on separate syntax and SCIP snapshots of pinned Cobra. Report caller declaration and call-site precision and recall against source-reviewed compiler occurrences in tracked compiler documents, distinguish same-index fidelity, retain missed and extra answers, and report answer bytes and index costs.
+- FR3032: MUST derive Go and Java ground truth for callers, implementers, importers, dependents, callers to three hops, call path, type users, entry points and tests from the SCIP output of scip-go and scip-java on pinned Cobra and JavaPoet, recording tool, version, image digest and corpus commit. Two offline runs MUST give the same facts. Each language MUST carry a seeded sample of thirty truth rows for a spot check. A question class a corpus cannot ask is reported `n/a` with its reason.
+- FR3033: MUST import a scip-java index whose classes have overloaded constructors or type parameters. A definition the syntax tier does not declare keeps the overload mark the index gives it (`<init>(+1)`), and a type parameter is neither a symbol nor a reference.
 - FR3019: MUST infer a Go call on the enclosing method’s named receiver only to methods declared on its receiver type in the same package, preserving local shadowing, package-qualifier lookup and the original call site through incremental indexing.
 - FR3020: MUST infer calls on Go locals initialized with named composite literals from the original lexical declaration and defining package. Preserve shadowing, short redeclaration semantics, visibility, evidence sites and incremental changes to the initializer type.
 - FR3021: MUST index named Go package variables and cite their named composite-literal initializer types. Infer receiver calls using the declaration file’s import bindings across files and declaration order, respecting package and test visibility, lexical shadowing and incremental changes to the declaration.
@@ -1398,3 +1424,15 @@ Who reads each environment variable and where the repository sets it, found by t
 - FR2265: MUST make `analyze_impact` on an `env_var` list its readers and what reaches them, and `plan_rename` list each definer beside each read.
 - FR2266: MUST record a read whose name is not a literal as an unresolved `reads_env` with reason `dynamic_name`, counted in `workspace_status`, which lists the files whose set of variables read is therefore incomplete; in a precise tier, a call of a one-level wrapper (`env('X')` where `env` reads the variable its parameter names) is a `reads_env` at the call with `detail.via` naming the wrapper.
 - FR2267: MUST give each of FR2260 to FR2266 an entry in `policy/traceability.json` and a line in this specification.
+
+### Function size and complexity metrics (#259)
+
+- FR2300: MUST record on every function, method and constructor `lines`, `statements`, `cyclomatic`, `max_nesting` and `params`, counted on the Tree-sitter tree at seal time so the values do not depend on the tier that declared it (snapshot format 0.16).
+- FR2301: MUST answer a metric the language's node mapping cannot count, a declaration with no body and a function inside a parse error as `not_available`, never 0.
+- FR2302: MUST carry the metrics on `get_symbol` and on `find_symbols` JSON rows, and rank `find_hubs` by one metric (`by`), filtered by `min_fan_in`, with `fan_in` and `fan_out` beside it and generated files left out unless `include_generated` is true. The ranking is on `find_hubs` (profile `extra`), not `find_symbols`, so the core `tools/list` stays within FR420.
+- FR2303: MUST offer on `get_overview`, with `include_metrics`, a roll-up per file and directory: the summed lines of the outermost counted functions and the largest cyclomatic.
+- FR2304: MUST list in `compare_snapshots` the metrics that changed for a changed symbol, with both sides, and name in `impact_completeness`, given a `threshold`, the added or modified symbols no test reaches whose metric is at least it.
+- FR2305: MUST add no composite score or health rating: the metrics are raw counts, ranked only on request.
+- FR2306: MUST define each metric per language in `docs/proofmesh/languages.md`.
+- FR2307: MUST grow the parity fixture's snapshot by no more than 1% (bench/parity/README.md records the measurement).
+- FR2308: MUST map each metrics requirement to the specification and its tests.

@@ -48,6 +48,11 @@ describe('FR2000 FR2001 FR2002 FR2003 FR2004 find_hotspots: the files and symbol
     expect(rows(d).find((r) => r.path === 'src/config.ts')).toMatchObject({ commits: 1, last_changed: '2026-01-27T12:00:00.000Z' })
   })
 
+  it('#429 code_only leaves out files with no symbols', () => {
+    expect(rows(d).some((r) => r.path === 'README.md')).toBe(true)
+    expect(rows(d, { code_only: true }).some((r) => r.path === 'README.md')).toBe(false)
+  })
+
   it('lean rows are <name> <path>:<line> commits=<n> dependents=<n>', () => {
     expect(lean(d, {}).slice(0, 2)).toEqual(['db/schema.sql:1 commits=10 dependents=0', 'src/model.ts:1 commits=10 dependents=1'])
     expect(lean(d, { level: 'symbol' })[0]).toBe('modelRevision src/model.ts:2 commits=10 dependents=0')

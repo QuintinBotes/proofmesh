@@ -1,0 +1,143 @@
+"""Ground truth for the graph-benchmark question classes (issue #9), read from compiler (SCIP) facts.
+
+The facts are the rows go-truth.py writes: a "site" is an occurrence, a "symbol" a declaration, a "relationship"
+a declared implementation. Nothing here reads ProofMesh. A question class a corpus cannot ask is `n/a` in corpus.json.
+"""
+
+from collections import Counter, defaultdict
+import re
+
+CALLABLE = {9, 17, 26, 66, 80}  # SCIP kinds Constructor, Function, Method, AbstractMethod, StaticMethod
+PACKAGE = re.compile(r"`([^`]+)`/$")  # a scip-go package symbol, as an import path names it
+DEPTH = 3  # Q7 and the tests class follow callers this far
+
+
+def positions(span):
+    """Start and exclusive end positions in compact or typed SCIP ranges."""
+    if isinstance(span, list):
+        return (span[0], span[1]), (span[-2] if len(span) == 4 else span[0], span[-1])
+    data, = span.values()
+    line = data.get("line", 0)
+    return ((data.get("start_line", line), data.get("start_character", 0)),
+            (data.get("end_line", line), data.get("end_character", 0)))
+
+
+def is_test(path):
+    return path.endswith("_test.go") or "/src/test/" in "/" + path
+
+
+class Facts:
+    def __init__(self, rows, tracked, read_line):
+        self.tracked, self.read_line = tracked, read_line
+        # A SCIP "local N" symbol is unique within its document only.
+        rows = [r[:2] + [f"{r[1]}:{r[2]}" if r[2].startswith("local ") else r[2]] + r[3:] if r[0] == "symbol" else r for r in rows]
+        rows = [r[:3] + [f"{r[1]}:{r[3]}" if r[3].startswith("local ") else r[3]] + r[4:] if r[0] == "site" else r for r in rows]
+        self.sites = [r for r in rows if r[0] == "site" and r[1] in tracked]
+        self.kind = {r[2]: r[3] for r in rows if r[0] == "symbol"}
+        self.implements = [(r[2], r[3]["symbol"]) for r in rows if r[0] == "relationship" and r[3].get("is_implementation")]
+        self.defs = {}  # symbol -> (path, 1-based line) of its declaration
+        self.callables = defaultdict(list)  # path -> (first, last, decl line, symbol)
+        for _, path, _, symbol, roles, span, enclosing in self.sites:
+            if roles & 1:
+                line = positions(span)[0][0] + 1
+                self.defs.setdefault(symbol, (path, line))
+                if enclosing and self.kind.get(symbol) in CALLABLE:
+                    first, last = positions(enclosing)
+                    self.callables[path].append((first, last, line, symbol))
+        self.callers = defaultdict(list)  # callee symbol -> (caller symbol, site path, site line)
+        self.unattributed = 0  # references to a callable outside any callable, such as a field initialiser
+        for _, path, _, symbol, roles, span, _ in self.sites:
+            if roles & 1 or self.kind.get(symbol) not in CALLABLE:
+                continue
+            start, end = positions(span)
+            owner = [s for s in self.callables[path] if s[0] <= start and end <= s[1]]
+            if owner:
+                self.callers[symbol].append((min(owner, key=lambda s: (s[1][0] - s[0][0], s[1][1] - s[0][1]))[3], path, start[0] + 1))
+            else:
+                self.unattributed += 1
+        self.files = {p for p, _ in self.defs.values()}
+        self.by_package = defaultdict(set)  # Go import path -> files declaring in it
+        for symbol, (path, _) in self.defs.items():
+            m = re.search(r"`([^`]+)`/", symbol)
+            if m:
+                self.by_package[m.group(1)].add(path)
+        self.imports = self.import_graph()
+
+    def import_graph(self):
+        """file -> files it imports: a compiler-resolved name on an import line (Java) or an import path (Go)."""
+        graph = defaultdict(set)
+        for _, path, _, symbol, roles, span, _ in self.sites:
+            if roles & 1:
+                continue
+            (line, col), _ = positions(span)
+            text = self.read_line(path, line + 1)
+            package = PACKAGE.search(symbol)
+            if package and text[max(col - 1, 0):col] == '"':
+                graph[path] |= self.by_package.get(package.group(1), set()) - {path}
+            elif text.lstrip().startswith("import ") and symbol in self.defs:
+                graph[path].add(self.defs[symbol][0])
+        return {k: v - {k} for k, v in graph.items() if v - {k}}
+
+    def callers_of(self, target):
+        """Distinct call sites of target: (caller path, caller line, site path, site line)."""
+        return Counter((*self.defs[c], p, l) for c, p, l in self.callers[target])
+
+    def reaching(self, target, depth):
+        seen, frontier = {target}, {target}
+        for _ in range(depth):
+            frontier = {c for t in frontier for c, _, _ in self.callers[t]} - seen
+            seen |= frontier
+        return seen - {target}
+
+    def shortest(self, source, target):
+        """Hop count of the shortest call path from source to target."""
+        dist, frontier = {target: 0}, [target]
+        while frontier and source not in dist:
+            nxt = []
+            for t in frontier:
+                for c, _, _ in self.callers[t]:
+                    if c not in dist:
+                        dist[c] = dist[t] + 1
+                        nxt.append(c)
+            frontier = nxt
+        return dist.get(source)
+
+    def edges(self):
+        return sorted({(self.defs[c], self.defs[t]) for t, v in self.callers.items() for c, _, _ in v if t in self.defs})
+
+    def dependents(self, path):
+        reverse = defaultdict(set)
+        for importer, targets in self.imports.items():
+            for t in targets:
+                reverse[t].add(importer)
+        seen, frontier = set(), {path}
+        while frontier:
+            frontier = {i for t in frontier for i in reverse[t]} - seen - {path}
+            seen |= frontier
+        return seen
+
+
+def derive(facts, question):
+    """The expected answer of one question: a dict whose `items` are what a correct answer lists."""
+    cls = question["class"]
+    if cls == "callers":
+        sites = facts.callers_of(question["symbol"])
+        return {"sites": sites, "items": {s[:2] for s in sites}}
+    if cls in ("callers3", "tests"):
+        items = {facts.defs[s] for s in facts.reaching(question["symbol"], DEPTH) if s in facts.defs}
+        return {"items": {i for i in items if is_test(i[0]) or cls == "callers3"}}
+    if cls == "implementers":
+        return {"items": {facts.defs[s] for s, t in facts.implements if t == question["symbol"] and facts.kind.get(s) not in CALLABLE and s in facts.defs}}
+    if cls == "importers":
+        return {"items": {f for f, ts in facts.imports.items() if question["path"] in ts}}
+    if cls == "dependents":
+        return {"items": facts.dependents(question["path"])}
+    if cls == "type_users":
+        defined = facts.defs[question["symbol"]][0]
+        return {"items": {p for _, p, _, s, r, _, _ in facts.sites if s == question["symbol"] and not r & 1 and p != defined}}
+    if cls == "path":
+        return {"shortest": facts.shortest(question["from"], question["symbol"]), "edges": facts.edges()}
+    if cls == "roots":
+        imported = {t for ts in facts.imports.values() for t in ts}
+        return {"items": {f for f in facts.files if f.startswith(question["prefix"]) and f not in imported}}
+    raise ValueError(f"unknown question class {cls}")

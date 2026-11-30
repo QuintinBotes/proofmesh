@@ -2211,16 +2211,16 @@
     "FR1124": [
       "packages/proofmesh/test/fast-rebuild.test.ts"
     ],
-    "FR3035": [
+    "FR3040": [
       "packages/proofmesh/test/snapshot-delta.test.ts"
     ],
-    "FR3036": [
+    "FR3041": [
       "packages/proofmesh/test/snapshot-delta.test.ts"
     ],
-    "FR3037": [
+    "FR3042": [
       "packages/proofmesh/test/snapshot-delta.test.ts"
     ],
-    "FR3038": [
+    "FR3043": [
       "packages/proofmesh/test/snapshot-delta.test.ts"
     ],
     "FR1125": [
@@ -2400,6 +2400,13 @@
     ],
     "FR2401": [
       "packages/proofmesh/test/graph-query.test.ts"
+    ],
+    "FR3035": [
+      "packages/proofmesh/test/graph-bench-scoring.test.ts",
+      "bench/graph-bench/lib.mjs"
+    ],
+    "FR3036": [
+      "packages/proofmesh/test/scip-calls.test.ts"
     ],
     "FR1810": [
       "apps/observatory/test/changeModel.test.ts",
@@ -2672,6 +2679,27 @@
     "FR2007": [
       "packages/proofmesh/test/hotspots.test.ts"
     ],
+    "FR2040": [
+      "packages/proofmesh/test/history.test.ts"
+    ],
+    "FR2041": [
+      "packages/proofmesh/test/history.test.ts"
+    ],
+    "FR2042": [
+      "packages/proofmesh/test/history.test.ts"
+    ],
+    "FR2043": [
+      "packages/proofmesh/test/history.test.ts"
+    ],
+    "FR2044": [
+      "packages/proofmesh/test/history.test.ts"
+    ],
+    "FR2045": [
+      "packages/proofmesh/test/history.test.ts"
+    ],
+    "FR2046": [
+      "packages/proofmesh/test/history.test.ts"
+    ],
     "FR2020": [
       "packages/proofmesh/test/cochanges.test.ts"
     ],
@@ -2782,6 +2810,12 @@
     ],
     "FR3018": [
       "packages/proofmesh/test/go-benchmark.test.ts"
+    ],
+    "FR3032": [
+      "packages/proofmesh/test/go-benchmark.test.ts"
+    ],
+    "FR3033": [
+      "packages/proofmesh/test/scip-calls.test.ts"
     ],
     "FR3019": [
       "packages/proofmesh/test/constrained.test.ts"
@@ -2932,6 +2966,21 @@
     "FR2166": [
       "policy/check-traceability.mjs"
     ],
+    "FR2170": [
+      "packages/proofmesh/test/orm-loads.test.ts"
+    ],
+    "FR2171": [
+      "packages/proofmesh/test/orm-loads.test.ts"
+    ],
+    "FR2172": [
+      "packages/proofmesh/test/orm-loads.test.ts"
+    ],
+    "FR2173": [
+      "packages/proofmesh/test/orm-loads.test.ts"
+    ],
+    "FR2174": [
+      "policy/check-traceability.mjs"
+    ],
     "FR2340": [
       "packages/proofmesh/test/doc-comments.test.ts"
     ],
@@ -2961,6 +3010,30 @@
     ],
     "FR2349": [
       "packages/proofmesh/test/doc-comments.test.ts"
+    ],
+    "FR2300": [
+      "packages/proofmesh/test/metrics.test.ts"
+    ],
+    "FR2301": [
+      "packages/proofmesh/test/metrics.test.ts"
+    ],
+    "FR2302": [
+      "packages/proofmesh/test/metrics.test.ts"
+    ],
+    "FR2303": [
+      "packages/proofmesh/test/metrics.test.ts"
+    ],
+    "FR2304": [
+      "packages/proofmesh/test/metrics.test.ts"
+    ],
+    "FR2305": [
+      "packages/proofmesh/test/metrics.test.ts"
+    ],
+    "FR2306": [
+      "packages/proofmesh/test/metrics.test.ts"
+    ],
+    "FR2308": [
+      "packages/proofmesh/test/metrics.test.ts"
     ]
   },
   "manual": {
@@ -2972,6 +3045,7 @@
     "SC016.tag": "A maintainer tags the release commit of the public fresh-history repository; CI builds, signs (keyless) and attests the artifacts from that tag, including the C# adapter.",
     "FR1187": "A maintainer indexes the TypeORM parity fixture (bench/parity/run.sh builds it at commit 3d55188c) into a fresh data directory and runs node bench/observatory/evidence.mjs --data-dir <dir> --symbol src/data-source/DataSource:DataSource.initialize --runs 10 --check, which exits 0 when the warm and first-open p95 and the requests per open are within SC-001 and SC-002 of #45, and records the machine and its load beside the times.",
     "FR1409": "pnpm bench:observatory --fixture synthetic --nodes 250000 --check on a machine with a GPU: the pan and zoom p95 is within its 33 ms budget (bench/observatory/README.md records the run)",
-    "FR1455": "A maintainer runs pnpm bench:observatory --fixture synthetic --nodes 50000 --check and pnpm bench:observatory --fixture synthetic --nodes 250000 --check (bench/observatory/README.md); both exit 0 and both tables show Longest main-thread task, cold within its 100 ms budget. The results for #208 are in bench/observatory/README.md."
+    "FR1455": "A maintainer runs pnpm bench:observatory --fixture synthetic --nodes 50000 --check and pnpm bench:observatory --fixture synthetic --nodes 250000 --check (bench/observatory/README.md); both exit 0 and both tables show Longest main-thread task, cold within its 100 ms budget. The results for #208 are in bench/observatory/README.md.",
+    "FR2307": "A maintainer indexes the TypeORM parity fixture (bench/parity/fixture.sh builds it at commit 3d55188c), copies the sealed snapshot, drops the five metric columns from the copy, vacuums both and compares their sizes: the growth stays within 1% (bench/parity/README.md records the run)."
   }
 }

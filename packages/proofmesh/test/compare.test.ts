@@ -31,7 +31,9 @@ describe('FR019 FR063 compare_snapshots: two sealed files of one repository, rea
     const sym = (s: any) => [s.kind, s.qualified_name, s.path]
     expect(r.data.symbols.added.map(sym)).toEqual([['module', 'packages/format/src/extra', 'packages/format/src/extra.ts'], ['function', 'packages/format/src/extra:extra', 'packages/format/src/extra.ts']])
     expect(r.data.symbols.removed.map(sym)).toEqual(expectedFor('ts-invoicing').symbols.filter((s: any) => s.qualified_name.startsWith('packages/legacy/src/format')).map((s: any) => [s.kind, s.qualified_name, 'packages/legacy/src/format.ts']).sort((a: string[], b: string[]) => (a[1]! < b[1]! ? -1 : 1)))
-    expect(r.data.symbols.changed.map((s: any) => [s.qualified_name, s.what])).toEqual([['packages/format/src/currency:formatAmount', ['signature', 'body']]])
+    expect(r.data.symbols.changed.map((s: any) => [s.qualified_name, s.what])).toEqual([['packages/format/src/currency:formatAmount', ['signature', 'body', 'metrics']]])
+    // The added `locale` parameter is the one metric that changed (FR2304).
+    expect(r.data.symbols.changed[0].metrics).toEqual({ params: { base: 2, head: 3 } })
     expect(r.data.symbols.counts).toEqual({ added: 2, removed: r.data.symbols.removed.length, changed: 1, paired: 0, ambiguous: 0, too_small: 0 })
     expect(r.data.files).toEqual({ added: ['packages/format/src/extra.ts'], removed: ['packages/legacy/src/format.ts'], changed: ['packages/format/src/currency.ts'], disposition_changes: [] })
     // The deleted decoy's relationships leave; the new file's module has none, so nothing is added.

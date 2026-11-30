@@ -1,4 +1,4 @@
--- Proofmesh snapshot format 0.18 keeps the 0.17 tables; file, symbol and assertion ids derive from the repository and the content they name, not the snapshot, so a row unchanged between snapshots is the same bytes in both (#31).
+-- Proofmesh snapshot format 0.18 adds size and complexity metrics on every function, method and constructor (FR2300); null is not_available.
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 CREATE TABLE file (
   id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, content_hash TEXT, size INTEGER NOT NULL,
@@ -22,6 +22,7 @@ CREATE TABLE symbol (
   name TEXT NOT NULL, qualified_name TEXT NOT NULL,
   start_byte INTEGER NOT NULL, end_byte INTEGER NOT NULL, start_line INTEGER NOT NULL, end_line INTEGER NOT NULL,
   signature TEXT, stable_key TEXT NOT NULL, evidence_id TEXT NOT NULL REFERENCES evidence(id), body_hash TEXT, body_tokens INTEGER,
+  lines INTEGER, statements INTEGER, cyclomatic INTEGER, max_nesting INTEGER, params INTEGER,
   roles TEXT CHECK (roles IS NULL OR json_valid(roles)),
   detail TEXT CHECK (detail IS NULL OR json_valid(detail))
 ) STRICT;

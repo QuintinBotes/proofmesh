@@ -29,7 +29,7 @@ describe('AC20 FR015 limits', () => {
   })
 
   it('a call with the wrong property names is refused with the names the tool accepts', () => {
-    expect(() => tool(d, 'find_symbols', { query: 'x' } as any)).toThrow(/must have required property 'text'; find_symbols accepts repository_id, /)
+    expect(() => tool(d, 'find_symbols', { query: 'x' } as any)).toThrow(/must NOT have additional properties; find_symbols accepts repository_id, /)
   })
 
   it('FR1540 every envelope states the reference limitation of its snapshot', () => {

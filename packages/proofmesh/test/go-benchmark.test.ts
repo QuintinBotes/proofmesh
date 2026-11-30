@@ -42,15 +42,16 @@ describe('FR3018 Go caller scores retain scoped occurrences, attribution and tie
   it('matches compiler spans to the reviewed caller, excluding cache paths and reporting files outside the build', () => {
     const facts = [
       ['symbol', 'p.go', 'caller', 17, 'caller'],
+      ['symbol', 'p.go', 'target', 17, 'target'],
       ['site', 'p.go', 1, 'caller', 1, [2, 5, 11], { MultiLineEnclosingRange: { start_line: 2, end_line: 6, end_character: 1 } }],
       ['site', 'p.go', 1, 'target', 8, { SingleLineRange: { line: 4, start_character: 4, end_character: 10 } }, null],
       ['site', '../cache/gen', 1, 'target', 8, [0, 4, 10], null],
     ]
-    const command = "scope, docs, truth = module['truth'](data, {'p.go','win.go'}, {'Q1': {'symbol': 'target'}}, {'Q1': [{'path':'p.go','caller_line':3,'call_lines':[5]}]})\nprint(json.dumps([scope, sorted(docs), list(truth['Q1'].elements())]))"
+    const command = "scope, docs, truth, _ = module['truth'](data, {'p.go','win.go'}, {'Q1': {'class': 'callers', 'symbol': 'target'}}, {'Q1': [{'path':'p.go','caller_line':3,'call_lines':[5]}]})\nprint(json.dumps([scope, sorted(docs), list(truth['Q1']['sites'].elements())]))"
     const result = python(command, facts)
     expect(result.status, result.stderr).toBe(0)
-    expect(JSON.parse(result.stdout)).toEqual([{ compiler_documents: 2, tracked_documents: 1, outside_documents: ['../cache/gen'], outside_facts: 1, unindexed_go_files: ['win.go'] }, ['p.go'], [['p.go', 3, 'p.go', 5]]])
-    expect(python(command, [...facts, facts[2]]).stderr).toContain('compiler/review disagreement')
+    expect(JSON.parse(result.stdout)).toEqual([{ compiler_documents: 2, tracked_documents: 1, outside_documents: ['../cache/gen'], outside_facts: 1, unindexed_files: ['win.go'], references_outside_any_callable: 0 }, ['p.go'], [['p.go', 3, 'p.go', 5]]])
+    expect(python(command, [...facts, facts[3]]).stderr).toContain('compiler/review disagreement')
   })
 
   it('penalizes duplicate sites and incorrect callers, keeps empty precision undefined, and rejects mixed-tier rows', () => {
@@ -61,5 +62,47 @@ describe('FR3018 Go caller scores retain scoped occurrences, attribution and tie
     expect(JSON.parse(result.stdout)).toMatchObject({ callers: { hits: 1, reported: 2, expected: 1 }, sites: { hits: 1, reported: 3, expected: 2 }, cited_rows: 3, outside_rows: 1 })
     expect(JSON.parse(python(command, []).stdout).sites).toMatchObject({ precision: null, recall: 0 })
     expect(python(command, [{ ...row('a.go', 1, 3), basis: 'observed' }]).stderr).toContain('unexpected relationship origin or basis')
+  })
+})
+
+describe('FR3032 compiler truth for the graph question classes', () => {
+  const scorer = path.join(ROOT, 'bench/graph-bench/scip_truth.py')
+  const def = (file: string, name: string, line: number, end: number) => ['site', file, 0, name, 1, [line, 4, 9], [line, 0, end, 1]]
+  const use = (file: string, name: string, line: number) => ['site', file, 0, name, 0, [line, 8, 12], null]
+  const symbol = (file: string, name: string, kind: number) => ['symbol', file, name, kind, name]
+  const rows = [
+    symbol('a.java', 'A#', 7), symbol('b.java', 'B#', 7), symbol('a.java', 'A#f().', 26), symbol('b.java', 'B#g().', 26),
+    symbol('src/test/t.java', 'T#test().', 26), symbol('b.java', 'local 1', 26), symbol('c.java', 'local 1', 26),
+    ['relationship', 'b.java', 'B#', { symbol: 'A#', is_implementation: true }],
+    def('a.java', 'A#', 0, 9), def('a.java', 'A#f().', 2, 4), def('b.java', 'B#', 0, 9), def('b.java', 'B#g().', 3, 8),
+    def('src/test/t.java', 'T#test().', 1, 5), def('b.java', 'local 1', 5, 7), def('c.java', 'local 1', 5, 7),
+    use('b.java', 'A#', 1), use('src/test/t.java', 'B#', 0), use('b.java', 'A#f().', 4), use('b.java', 'A#f().', 6), use('c.java', 'A#f().', 6),
+    use('src/test/t.java', 'B#g().', 3),
+  ]
+  const imports: Record<string, string> = { 'b.java:2': 'import a.A;', 'src/test/t.java:1': 'import b.B;' }
+
+  it('derives every class from one index, keeping a document-local symbol apart from its namesake', () => {
+    const body = `from scip_truth import Facts, derive
+facts = Facts(json.load(sys.stdin), {'a.java', 'b.java', 'c.java', 'src/test/t.java'}, lambda path, line: ${JSON.stringify(imports)}.get(f'{path}:{line}', ''))
+ask = lambda **q: derive(facts, q)
+print(json.dumps({
+  'callers': sorted(map(list, ask(**{'class': 'callers', 'symbol': 'A#f().'})['sites'])),
+  'implementers': sorted(ask(**{'class': 'implementers', 'symbol': 'A#'})['items']),
+  'users': sorted(ask(**{'class': 'type_users', 'symbol': 'A#'})['items']),
+  'importers': sorted(ask(**{'class': 'importers', 'path': 'a.java'})['items']),
+  'dependents': sorted(ask(**{'class': 'dependents', 'path': 'a.java'})['items']),
+  'tests': sorted(ask(**{'class': 'tests', 'symbol': 'A#f().'})['items']),
+  'reach': sorted(ask(**{'class': 'callers3', 'symbol': 'A#f().'})['items']),
+  'path': ask(**{'class': 'path', 'from': 'T#test().', 'symbol': 'A#f().'})['shortest'],
+  'roots': sorted(ask(**{'class': 'roots', 'prefix': ''})['items']),
+}))`
+    const result = spawnSync('python3', ['-B', '-c', `import json, sys\nsys.path.insert(0, ${JSON.stringify(path.dirname(scorer))})\n${body}`], { input: JSON.stringify(rows), encoding: 'utf8' })
+    expect(result.status, result.stderr).toBe(0)
+    expect(JSON.parse(result.stdout)).toEqual({
+      callers: [['b.java', 4, 'b.java', 5], ['b.java', 6, 'b.java', 7], ['c.java', 6, 'c.java', 7]],
+      implementers: [['b.java', 1]], users: ['b.java'], importers: ['b.java'], dependents: ['b.java', 'src/test/t.java'],
+      tests: [['src/test/t.java', 2]], reach: [['b.java', 4], ['b.java', 6], ['c.java', 6], ['src/test/t.java', 2]], path: 2,
+      roots: ['c.java', 'src/test/t.java'],
+    })
   })
 })

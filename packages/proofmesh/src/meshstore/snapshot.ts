@@ -7,7 +7,7 @@ import { readSql } from '../core/schemas.js'
 import type { Catalog, SnapshotRow } from './catalog.js'
 import { deltaPath, finishCompaction, materialise, readDelta, startCompaction } from './delta.js'
 
-export const FORMAT_VERSION = '0.18'
+export const FORMAT_VERSION = '0.19'
 
 export const stagingDir = (dataDir: string, snapshotId: string) => path.join(dataDir, 'staging', snapshotId)
 export const sealedPath = (dataDir: string, snapshotId: string) => path.join(dataDir, 'snapshots', `${snapshotId}.db`)
@@ -51,7 +51,7 @@ export async function sealAndPublish(catalog: Catalog, db: Database.Database, st
   db.pragma('journal_mode = DELETE')
   db.close()
   const target = sealedPath(catalog.dataDir, snapshotId)
-  // Only the newest snapshot stays a whole file (FR3036): each other whole one of the repository is diffed against this one on another thread, while it is hashed and synced.
+  // Only the newest snapshot stays a whole file (FR3041): each other whole one of the repository is diffed against this one on another thread, while it is hashed and synced.
   const diffs = keepCurrent ? [] : catalog.publishedSnapshots(repositoryId).filter((s) => s.id !== snapshotId).map((s) => startCompaction(catalog.dataDir, s.id, snapshotId, [staging, target]))
   fsyncPath(staging)
   const digest = sha256File(staging)

@@ -3,7 +3,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { cli, fixtureRepo, tmpDir } from './helpers.js'
 
-// #31 FR3035 to FR3038: ids derive from content, so an edit changes few rows, and every snapshot but the newest is kept as the rows that differ.
+// #31 FR3040 to FR3043: ids derive from content, so an edit changes few rows, and every snapshot but the newest is kept as the rows that differ.
 const CURRENCY = 'packages/format/src/currency.ts'
 const setup = () => {
   const repo = tmpDir('pm-delta-')
@@ -27,7 +27,7 @@ const has = (d: string, id: string, ext: string) => fs.existsSync(path.join(d, '
 const BODY = '  return `${'
 
 describe('#31 a snapshot is the rows that differ from the newest', () => {
-  it('FR3035 a row unchanged between two snapshots has the same id in both', () => {
+  it('FR3040 a row unchanged between two snapshots has the same id in both', () => {
     const { repo, d } = setup()
     const first = index(d, repo), before = dump(d, first)
     edit(repo, BODY, '  const a = 1;\n' + BODY)
@@ -38,7 +38,7 @@ describe('#31 a snapshot is the rows that differ from the newest', () => {
     expect(unedited.every((id) => kept.has(id!))).toBe(true)
   }, 120000)
 
-  it('FR3036 FR3037 only the newest snapshot stays a whole file, and an older one answers as it did when sealed', () => {
+  it('FR3041 FR3042 only the newest snapshot stays a whole file, and an older one answers as it did when sealed', () => {
     const { repo, d } = setup()
     const first = index(d, repo), dumps = new Map([[first, dump(d, first)]])
     for (const n of [1, 2, 3]) {
@@ -62,7 +62,7 @@ describe('#31 a snapshot is the rows that differ from the newest', () => {
     for (const [id, text] of dumps) expect(dump(d, id), id).toBe(text)
   }, 300000)
 
-  it('FR3038 retiring a snapshot a pinned one rebuilds from leaves the pinned one answering as it did', () => {
+  it('FR3043 retiring a snapshot a pinned one rebuilds from leaves the pinned one answering as it did', () => {
     const { repo, d } = setup()
     const first = index(d, repo), want = dump(d, first)
     const ids = [first]
