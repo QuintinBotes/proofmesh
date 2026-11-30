@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+ORM load versus read for TypeORM (#98; FR2170 to FR2174). New tool `get_orm_loads` (profile `extra`) answers, for each repository or manager `find` and query builder call on a mapped entity, which columns it loads (the whole entity, or those a `select` names), which of them the same function reads, which it uses only as query keys, and which are never read, with `over_fetch` set when a function that does not return the result whole leaves some unread. The load side is matched from source by pattern and reads are that one function, so other ORMs, results passed on and raw queries are not covered. Core `tools/list` is unchanged.
+
 Reachability of vulnerable dependencies from an imported OSV advisory file (#246; FR2160 to FR2166). Owner decision: option A, import only. Proofmesh downloads nothing and holds no vulnerability database; it answers reachability with its own graph evidence:
 
 - `proofmesh advisories add <repository> <file> [--name N]` imports a list of OSV records or `osv-scanner --format json` output, with `advisories list` and `advisories remove`. It reads the npm versions from each `package-lock.json` (lockfileVersion 2 or 3) and records the hashes of the manifests and lockfiles, as `sarif add` does for the files a finding is in.

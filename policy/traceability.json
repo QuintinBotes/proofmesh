@@ -2831,6 +2831,21 @@
     ],
     "FR2166": [
       "policy/check-traceability.mjs"
+    ],
+    "FR2170": [
+      "packages/proofmesh/test/orm-loads.test.ts"
+    ],
+    "FR2171": [
+      "packages/proofmesh/test/orm-loads.test.ts"
+    ],
+    "FR2172": [
+      "packages/proofmesh/test/orm-loads.test.ts"
+    ],
+    "FR2173": [
+      "packages/proofmesh/test/orm-loads.test.ts"
+    ],
+    "FR2174": [
+      "policy/check-traceability.mjs"
     ]
   },
   "manual": {

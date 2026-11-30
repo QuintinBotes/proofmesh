@@ -78,7 +78,8 @@
         "find_clusters",
         "export_graph",
         "check_boundaries",
-        "get_advisories"
+        "get_advisories",
+        "get_orm_loads"
       ]
     },
     "snapshot": {
