@@ -750,6 +750,20 @@ From #252: a `.vue` or `.svelte` file is TypeScript in a container, so the TypeS
 - FR2286: MUST give the Rosetta suite the component cases that apply (import, call, render, test reach).
 - FR2287: MUST give each of FR2280 to FR2286 an entry in `policy/traceability.json` and a line in this specification.
 
+### Deploy files as symbols linked to the code they run
+
+From #250: Dockerfiles, Compose files, Kubernetes manifests and CI workflows say how code is built, started and shipped. The build adapter reads them as captured text and runs no Docker, kubectl, Helm or workflow. `find_entry_points` lists the modules they run with reason `deploy`, and `find_unused` leaves out the files they name (scenario 5). The tests are in `packages/proofmesh/test/deploy-files.test.ts`, on `fixtures/deploy-files`.
+
+- FR2240: MUST read Dockerfiles (`Dockerfile`, `Dockerfile.*`, `*.dockerfile`) as one `image` symbol per stage, with `FROM`, `COPY`, `ENTRYPOINT` and `CMD` read: `builds_from` rows to the base image or stage (`COPY --from` too), `references` rows to the files a `COPY` names, and `runs` rows from the final stage to the module its command names, following a literal `exec` in a script it runs one level.
+- FR2241: MUST read Compose files (`compose.y*ml`, `docker-compose*.y*ml`) as `service` symbols that `builds_from` their Dockerfile or reference their image, `depends_on` the services they list and `runs` the module their command names, with published ports and environment variable names in the signature.
+- FR2242: MUST read Kubernetes YAML whose `apiVersion` and `kind` name a Deployment, StatefulSet, DaemonSet, Job or CronJob as a `workload` symbol and a Service or Ingress as a `service` symbol: a container image a Compose service names is a `contract_match` reference to it, a Service `exposes` the workloads its selector matches and an Ingress the Services its backends name; a templated value (`{{ ... }}`) is not read and leaves the file partial, and a document of another kind is skipped and counted.
+- FR2243: MUST read GitHub Actions workflows (`.github/workflows/*.y*ml`) and GitLab CI (`.gitlab-ci.yml`) as `job` symbols with `runs` rows to the repository scripts, package scripts and Make targets their `run:` or `script:` lines name, and the actions and reusable workflows they use as external references, not followed.
+- FR2244: MUST map a command to a module, in order: a literal path that exists, a package script, a build output mapped back through a tsconfig's `outDir`, a Python `-m` module; any other command naming repository code is an unresolved `runs` row with the command's text.
+- FR2245: MUST mark every row from these files inferred, name its rule in `detail.rule`, and place its evidence at the line of the instruction; environment and secret values are never recorded, only their names.
+- FR2246: MUST list these files in the census under their Linguist language with tier `syntax` and the capabilities they record.
+- FR2247: MUST run nothing and fetch nothing to read these files, and read their YAML with the reader the build adapter uses for OpenAPI.
+- FR2248: MUST give each of FR2240 to FR2247 an entry in `policy/traceability.json` and a line in this specification.
+
 ### Coverage reports beside static test reach
 
 From #241. Static test reach says which tests could reach a symbol; a coverage report a test run wrote says what ran. Proofmesh imports the report and runs no test. The tests are in `packages/proofmesh/test/coverage-import.test.ts`, on `fixtures/coverage`.
