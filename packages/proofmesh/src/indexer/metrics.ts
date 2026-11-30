@@ -28,9 +28,9 @@ const spanKey = (s: Omit<Span, 'id'>) => `${s.start_byte}:${s.end_byte}:${s.star
  * Fills the metric columns of each measured symbol. A file whose content and spans are those of the `previous` snapshot keeps its
  * counts, so an index after a small edit parses only what changed. Returns the paths left unmeasured because the process failed.
  */
-export async function fillMetrics(db: Database.Database, store: EvidenceStore, previous?: Database.Database, entry = metricsEntry()): Promise<string[]> {
-  const files = db.prepare(`select f.id, f.path, f.language, f.content_hash from file f where f.content_hash is not null and f.language in (${marks(METRIC_LANGUAGES.length)})
-    and exists (select 1 from symbol s where s.file_id = f.id and s.kind in (${marks(MEASURED_KINDS.length)})) order by f.path`).all(...METRIC_LANGUAGES, ...MEASURED_KINDS) as Array<{ id: string; path: string; language: string; content_hash: string }>
+export async function fillMetrics(db: Database.Database, store: EvidenceStore, previous?: Database.Database, entry = metricsEntry(), only?: Set<string>): Promise<string[]> {
+  const files = (db.prepare(`select f.id, f.path, f.language, f.content_hash from file f where f.content_hash is not null and f.language in (${marks(METRIC_LANGUAGES.length)})
+    and exists (select 1 from symbol s where s.file_id = f.id and s.kind in (${marks(MEASURED_KINDS.length)})) order by f.path`).all(...METRIC_LANGUAGES, ...MEASURED_KINDS) as Array<{ id: string; path: string; language: string; content_hash: string }>).filter((f) => !only || only.has(f.id))
   const spans = db.prepare(`select id, start_byte, end_byte, start_line from symbol where file_id = ? and kind in (${marks(MEASURED_KINDS.length)}) order by start_byte, id`)
   const counted = (d: Database.Database) => { try { return hasMetrics(d) && JSON.parse((d.prepare("select value from meta where key = 'identity'").get() as { value: string }).value).metrics === METRICS_VERSION } catch { return false } }
   const before = previous && counted(previous) ? previous.prepare(`select s.start_byte, s.end_byte, s.start_line, ${METRICS.join(', ')} from symbol s join file f on f.id = s.file_id where f.path = ? and f.content_hash = ? and s.kind in (${marks(MEASURED_KINDS.length)})`) : undefined

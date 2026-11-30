@@ -168,8 +168,8 @@ export type DocRef = Raw & { source: string }
  * Records each documented symbol's comment as evidence and its summary in `detail.doc`, and its deprecation as the `deprecated` role with
  * the message in `detail.deprecated`; answers the names its comment links to, for the caller to match as mentions are matched.
  */
-export function fillDocComments(db: Database.Database, store: EvidenceStore, evidence: (path: string, range: { start_byte: number; end_byte: number; start_line: number; end_line: number }) => string): DocRef[] {
-  const files = db.prepare("select id, path, language, content_hash from file where disposition = 'indexed' and content_hash is not null order by path").all() as Array<{ id: string; path: string; language: string | null; content_hash: string }>
+export function fillDocComments(db: Database.Database, store: EvidenceStore, evidence: (path: string, range: { start_byte: number; end_byte: number; start_line: number; end_line: number }) => string, only?: Set<string>): DocRef[] {
+  const files = (db.prepare("select id, path, language, content_hash from file where disposition = 'indexed' and content_hash is not null order by path").all() as Array<{ id: string; path: string; language: string | null; content_hash: string }>).filter((f) => !only || only.has(f.id))
   const symbols = db.prepare('select id, kind, start_byte, end_byte, roles, detail from symbol where file_id = ? order by start_byte, id')
   const set = db.prepare('update symbol set roles = ?, detail = ? where id = ?')
   const refs: DocRef[] = []

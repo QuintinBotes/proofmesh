@@ -20,6 +20,15 @@ export function createStagingStore(file: string): Database.Database {
   return db
 }
 
+/** A staging file that starts as a copy of a sealed snapshot, to be patched (#31); a clone where the file system has them. */
+export function cloneStagingStore(from: string, file: string): Database.Database {
+  fs.rmSync(path.dirname(file), { recursive: true, force: true })
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.copyFileSync(from, file, fs.constants.COPYFILE_FICLONE)
+  fs.chmodSync(file, 0o644)
+  return openStagingStore(file)
+}
+
 /**
  * The secondary indexes are built once after the facts are written, not maintained row by row while 200,000 of them are: the sealed file holds
  * the same indexes either way. `symbol_by_file` stays, since the writer looks module symbols up by it as it goes.
