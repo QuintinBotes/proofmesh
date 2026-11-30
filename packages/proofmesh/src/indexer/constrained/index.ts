@@ -24,7 +24,7 @@ import { resolveRust } from './rust.js'
 export type { Sym } from './common.js'
 
 /** Bump when a rule changes what is bound: it is part of a snapshot's identity, so an older snapshot is never reused. A test keeps the hash of this directory's sources in resolution.lock.json beside it. */
-export const RESOLUTION_VERSION = 13
+export const RESOLUTION_VERSION = 14
 /** The conventional place of test sources in a Maven or Gradle module. */
 const RECENT_FILES = 64
 const LANGUAGES = /\.(go|java|rs|c|h|m|cc|cpp|cxx|hpp|hh|hxx|kt|php|rb|lua|zig|dart|ex|exs)$/
@@ -34,7 +34,7 @@ const ecoOf = (manifest: string): Project['eco'] => ECO.find(([re]) => re.test(p
 
 /** Binds what the rules can bind; every other item is returned as it came. */
 export function constrain<P extends { id: string }>(symbols: Sym[], items: Array<Item<P>>, read: (file: string) => Buffer | undefined): Array<Item<P>> {
-  const syntaxRels = items.filter((i) => i.producer.id === 'syntax' && (i.rel.origin === 'syntax')).map((i) => i.rel)
+  const syntaxRels = items.filter((i) => i.rel.origin === 'syntax' && (i.producer.id === 'syntax' || (i.producer.id === 'scip' && i.rel.type === 'imports' && i.rel.reason === 'import_unresolved'))).map((i) => i.rel)
   if (!syntaxRels.some((r) => LANGUAGES.test(r.site.path))) return items
   // The module graph: a project's files, and the projects it declares a dependency on.
   const projects = new Map(symbols.filter((s) => s.producer === 'build' && s.kind === 'project').map((s) => [s.local_id, { id: s.local_id, name: s.name, manifest: s.path, dir: path.posix.dirname(s.path) === '.' ? '' : path.posix.dirname(s.path), eco: ecoOf(s.path) } satisfies Project]))
@@ -87,5 +87,6 @@ export function constrain<P extends { id: string }>(symbols: Sym[], items: Array
   }
   const replaced = new Map<Rel, Rel>()
   for (const resolve of [resolveGo, resolveJava, resolveRust, resolveC, resolveKotlin, resolvePhp, resolveRuby, resolveLua, resolveZig, resolveDart, resolveElixir, resolveObjc]) for (const [from, to] of resolve(model, syntaxRels)) replaced.set(from, to)
-  return replaced.size ? items.map((i) => (replaced.has(i.rel) ? { ...i, rel: replaced.get(i.rel)! } : i)) : items
+  // An index import bound here is the syntax tier's row, not the index's, and its candidates are the syntax tier's module symbols.
+  return replaced.size ? items.map((i) => (replaced.has(i.rel) ? { ...i, rel: replaced.get(i.rel)!, producer: i.producer.id === 'scip' ? { ...i.producer, id: 'syntax' } : i.producer } : i)) : items
 }
