@@ -184,11 +184,11 @@
      "class": "callers"
     },
     "Q4": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 9,
+     "reported": 9,
      "expected": 9,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
      "class": "implementers"
     },
     "Q5": {

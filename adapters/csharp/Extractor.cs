@@ -91,6 +91,20 @@ public static class Extractor
         // One reference per user and target, cited at its first site, with every way the user touches the target and every further site (protocol 1.3).
         foreach (var ((owner, target), (site, uses, more)) in references)
             rels.Add(new FactRelationship("references", "semantic_resolver", FactRef.Sym(owner), site, "resolved", FactRef.Sym(target), Detail: new Dictionary<string, string> { ["use"] = string.Join(",", uses) }, Sites: more.Count > 0 ? more : null));
+        // C# has no per-type import: a `using` names a namespace, and a type in the same namespace needs none. A file that uses a type or
+        // member declared in another file imports that file, in the same namespace or not, cited at its first use.
+        var imported = new HashSet<string>();
+        foreach (var r in rels.ToList())
+            if (r.Resolution == "resolved" && r.Type is "calls" or "references" or "inherits" or "implements" or "overrides" && r.Target?.Symbol is { } t
+                && index.PathOfId(t) is { } to && to != path && imported.Add(to))
+                rels.Add(new FactRelationship("imports", "semantic_resolver", FactRef.OfFile(path), r.Site, "resolved", FactRef.OfFile(to)));
+        // A `using` names a namespace, and every file declaring a type in it (or in a namespace named earlier in the dotted name) is imported.
+        foreach (var directive in root.DescendantNodes().OfType<UsingDirectiveSyntax>().Where(u => u.Alias is null && u.StaticKeyword.IsKind(SyntaxKind.None) && u.Name is not null))
+            foreach (var part in directive.Name!.DescendantNodesAndSelf().OfType<NameSyntax>())
+                if (model.GetSymbolInfo(part).Symbol is INamespaceSymbol ns)
+                    foreach (var type in ns.GetTypeMembers())
+                        if (index.LocalIdOf(type) is { } id && index.PathOfId(id) is { } to && to != path && imported.Add(to))
+                            rels.Add(new FactRelationship("imports", "semantic_resolver", FactRef.OfFile(path), new FactSite(path, index.RangeOf(tree, directive.Span)), "resolved", FactRef.OfFile(to)));
         return new FileFacts(rels, unresolved);
     }
 

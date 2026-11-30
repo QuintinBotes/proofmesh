@@ -5,6 +5,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { syntaxSymbols, type Spans, type SyntaxFile } from './syntax-spans.js'
 import { DEFINITION, readDocument, type ScipOccurrence, type ScipRange, type ScipSymbol } from './decode.js'
+import { phpHeir } from './php-heritage.js'
 import { loadIndexes, type RoutedDocument } from './load.js'
 
 // 0.3.0: a Go composite literal is a call site (FR530), so facts an older version cached are not reused.
@@ -309,6 +310,12 @@ async function analyse(p: string, facts: Spans) {
     const source = sourceOf(site)
     const target = definitions.get(o.symbol)
     if (!source || target?.local_id === source) continue
+    // scip-php records no is_implementation relationship, so a type named after `implements` or `extends` in a class or interface header is read as one.
+    const heir = p.endsWith('.php') && o.symbol.endsWith('#') ? phpHeir(own.filter((d) => TYPE_KINDS.has(kindOfDefinition(d))).map((d) => ({ local_id: d.local_id, ...d.range })), site, text) : undefined
+    if (heir && heir !== target?.local_id) {
+      const resolved = resolution(o.symbol, parsed, target)
+      relationships.push({ type: (target ? kindOfDefinition(target) : KINDS[externalKinds.get(o.symbol) ?? 0]) === 'interface' ? 'implements' : 'inherits', origin: 'semantic_resolver', source: { symbol: heir }, site: { path: p, range: site }, ...resolved })
+    }
     relationships.push({ type: 'references', origin: 'semantic_resolver', source: { symbol: source }, site: { path: p, range: site }, ...resolution(o.symbol, parsed, target) })
   }
   // A file the syntax tier did not answer in time is partial, so a later run can read it again; one it never could read is unsupported.

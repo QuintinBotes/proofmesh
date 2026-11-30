@@ -470,7 +470,7 @@ A tier gives a row, or states under `not_at_tier` why it cannot; a row neither g
 | Language | Tier | find_symbols | implements | calls_shape_area | calls_circle_area | imports | impact | find_tests | trace_paths |
 |---|---|---|---|---|---|---|---|---|---|
 | `cpp` | syntax | 3/4+1 | 0/2 | 0/1 | 0/2 | 1/1+1 | 0/4 | 1/1 | 0/3 |
-| `csharp` | precise | 4/4 | 2/2 | 1/1 | 2/2 | 0/1 | 4/4 | 1/1 | 3/3 |
+| `csharp` | precise | 4/4 | 2/2 | 1/1 | 2/2 | 1/1 | 4/4 | 1/1 | 3/3 |
 | `dart` | syntax | 4/4 | 2/2 | 0/1 | 0/2 | 1/1 | 0/4 | 1/1 | 0/3 |
 | `elixir` | syntax | 4/4 | 2/2 | 1/1 | 1/2 | 1/1 | 1/4 | 1/1 | 3/3 |
 | `go` | syntax | 3/4 | 0/2 | 0/1 | 0/2 | 1/1 | 0/4 | 1/1 | 0/3 |

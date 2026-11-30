@@ -47,6 +47,7 @@ class Facts:
             rows = [r[:3] + [f"{r[1]}:{r[3]}"] + r[4:] if r[0] == "site" and r[3] in many and r[1] in where[r[3]] else
                     r[:2] + [f"{r[1]}:{r[2]}"] + r[3:] if r[0] == "symbol" and r[2] in many and r[1] in where[r[2]] else r for r in rows]
         self.sites = [r for r in rows if r[0] == "site" and r[1] in tracked]
+        self.documents = {r[1] for r in rows}
         self.kind = {r[2]: r[3] for r in rows if r[0] == "symbol"}
         self.implements = [(r[2], r[3]["symbol"]) for r in rows if r[0] == "relationship" and r[3].get("is_implementation")]
         self.defs = {}  # symbol -> (path, 1-based line) of its declaration
@@ -85,6 +86,39 @@ class Facts:
         self.imports = self.import_graph()
         if self.profile["imports"] == "php":
             self.php_source_imports()
+        if self.profile["imports"] == "csharp":
+            self.csharp_source_usings()
+
+    def namespaces_of(self, path):
+        """Every `namespace X` a C# file declares."""
+        found = []
+        for number in range(1, 2000):
+            try:
+                m = re.match(r"\s*namespace\s+([\w.]+)", self.read_line(path, number).lstrip("\ufeff"))
+            except IndexError:
+                break
+            if m:
+                found.append(m.group(1))
+        return found
+
+    def csharp_source_usings(self):
+        """scip-dotnet names a namespace by its last segment only (`Pipeline/` is both MediatR.Pipeline and MediatR.Tests.Pipeline) and
+        emits no occurrence for some using lines, so a top-level `using A.B;` in any tracked file imports every file declaring a namespace
+        that is A.B or a dotted prefix of it (the parts of the name that bind to a namespace)."""
+        declared = {f: self.namespaces_of(f) for f in self.files if f.endswith(".cs")}
+        for path in sorted(p for p in self.tracked & self.documents if p.endswith(".cs")):  # only files the compiler indexed
+            for number in range(1, 80):
+                try:
+                    text = self.read_line(path, number)
+                except IndexError:
+                    break
+                m = re.match(r"using\s+(?!static\b)([\w.]+)\s*;", text.lstrip("\ufeff"))
+                if not m:
+                    continue
+                used = m.group(1) + "."
+                for f, spaces in declared.items():
+                    if f != path and any(used.startswith(n + ".") for n in spaces):
+                        self.imports.setdefault(path, set()).add(f)
 
     def php_source_imports(self):
         """scip-php emits no occurrences for some files (RouteTest.php among them), so a top-level `use A\\B;` in any tracked
@@ -157,7 +191,10 @@ class Facts:
             text = self.read_line(path, line + 1)
             if kind == "csharp":
                 if text.lstrip().startswith("using ") and symbol.endswith("/"):
-                    graph[path] |= self.by_namespace.get(symbol, set()) - {path}
+                    pass  # using lines are read from the source: csharp_source_usings
+                # A type used from another file is an import, same namespace or not (the owner's csharp#3 decision).
+                elif symbol in self.defs and symbol.endswith("#"):
+                    graph[path].add(self.defs[symbol][0])
                 continue
             package = PACKAGE.search(symbol)
             if package and text[max(col - 1, 0):col] == '"':

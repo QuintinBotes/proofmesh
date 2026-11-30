@@ -63,7 +63,7 @@ export type IndexResult = {
 type Mode = 'no_execution' | 'trusted_build'
 type Captured = Discovered & { hash: string }
 type Rel = AnalyzeResponse['relationships'][number]
-type AdapterRun = { spec: AdapterSpec; sources: Discovered[]; configs: Discovered[]; process?: AdapterProcess; manifest?: InitializeResponse['adapter']; inputs?: string[]; mode: Mode; units?: InitializeResponse['units']; keys?: Map<string, string>; entrySha256?: string; budgetMb?: number; budgetSource?: 'setting' | 'machine'; config?: Record<string, unknown>; unstartable?: AdapterBudgetError; /** The failure an adapter died with: files it has no cached facts for are not asked of it again. */ dead?: AdapterProtocolError; cap?: number; streak?: number; /** Why a fallback adapter could not start or answer workspace: it is not asked again, and its files go to the syntax tier. */ initFailure?: AdapterProtocolError }
+type AdapterRun = { spec: AdapterSpec; sources: Discovered[]; configs: Discovered[]; process?: AdapterProcess; /** Set once the adapter has answered every batch and been asked to leave. */ closing?: Promise<void>; manifest?: InitializeResponse['adapter']; inputs?: string[]; mode: Mode; units?: InitializeResponse['units']; keys?: Map<string, string>; entrySha256?: string; budgetMb?: number; budgetSource?: 'setting' | 'machine'; config?: Record<string, unknown>; unstartable?: AdapterBudgetError; /** The failure an adapter died with: files it has no cached facts for are not asked of it again. */ dead?: AdapterProtocolError; cap?: number; streak?: number; /** Why a fallback adapter could not start or answer workspace: it is not asked again, and its files go to the syntax tier. */ initFailure?: AdapterProtocolError }
 type Producer = { id: string; version: string; mode: Mode }
 /** The versions of this build's analysis that a snapshot's identity names; an imported snapshot must name the same (FR1082). */
 export const analysisVersions = () => ({ format_version: FORMAT_VERSION, format_ddl: sha256(readSql(`snapshot-format/${FORMAT_VERSION}.sql`)), ownership: OWNERSHIP_VERSION, resolution: RESOLUTION_VERSION, seams: SEAMS_VERSION, schema_seams: SCHEMA_SEAMS_VERSION, ffi_seams: FFI_SEAMS_VERSION, doc_links: DOC_LINKS_VERSION, doc_comments: DOC_COMMENTS_VERSION, env_vars: ENV_VARS_VERSION, metrics: METRICS_VERSION, terms: TERMS_VERSION, site_key: 'span' })
@@ -72,6 +72,25 @@ export const analysisVersions = () => ({ format_version: FORMAT_VERSION, format_
 const IMPORT_KINDS = ['static', 're_export', 'type_only']
 
 const BATCH = () => Number(process.env.PROOFMESH_INDEX_BATCH) || 200
+/** The journal text of a batch, written a megabyte at a time: the bytes of `JSON.stringify(raw)` without one string and one buffer of the whole batch (#32). */
+export function writeJournal(file: string, raw: AnalyzeResponse): void {
+  const fd = fs.openSync(file, 'w')
+  try {
+    let text = '{'
+    const put = (more: string) => { text += more; if (text.length >= 1 << 20) { fs.writeSync(fd, text); text = '' } }
+    Object.entries(raw).forEach(([key, value], i) => {
+      put(`${i ? ',' : ''}${JSON.stringify(key)}:`)
+      if (!Array.isArray(value)) return put(JSON.stringify(value) ?? 'null')
+      put('[')
+      value.forEach((item, at) => put(`${at ? ',' : ''}${JSON.stringify(item) ?? 'null'}`))
+      put(']')
+    })
+    fs.writeSync(fd, `${text}}`)
+  } finally { fs.closeSync(fd) }
+}
+
+/** Files per `analyze` request: a batch is asked of the adapter in parts and written whole, so no reply or its journal text grows with the batch (#32). */
+const ANALYZE_CHUNK = () => Number(process.env.PROOFMESH_ANALYZE_CHUNK) || 20
 /** A test-only interval (the PROOFMESH_TEST_ prefix marks the seam), clamped so a stray value cannot stall or flood the host. */
 export const testMs = (name: string, min: number, max: number): number | undefined => (Number(process.env[name]) ? Math.min(max, Math.max(min, Number(process.env[name]))) : undefined)
 /** Files in a row that each pass the budget alone, after which the adapter's remaining files fail without another restart. */
@@ -490,7 +509,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
          */
         const withinBudget = async (paths: string[]): Promise<Map<string, FileFacts>> => {
           if (run.unstartable) return failedByBudget(paths)
-          const cap = run.cap ?? paths.length
+          const cap = run.cap ?? Math.min(paths.length, ANALYZE_CHUNK())
           if (paths.length > cap) {
             const parts: Array<Map<string, FileFacts>> = []
             for (let at = 0; at < paths.length; at += cap) parts.push(await withinBudget(paths.slice(at, at + cap)))
@@ -578,7 +597,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
               patched.results.push(...response.file_results.filter((f) => mine(f.path)))
               if (run.spec.id === PATCHED_ADAPTER) patched.producer = producer
             } else {
-              fs.writeFileSync(journal, JSON.stringify(raw))
+              writeJournal(journal, raw)
               db.transaction(() => { writer.symbols(response.symbols, producer); writer.positionFacts(response.file_results, producer); markDone.run(run.spec.id, number) })()
               faultPoint('after_batch')
             }
@@ -591,6 +610,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           if (lost.length) { const seen = partial.get(run.spec.id); partial.set(run.spec.id, { paths: [...(seen?.paths ?? []), ...lost], reason: seen?.reason ?? response.diagnostics[0]?.message ?? 'died' }) }
         }
         if (!partial.has(run.spec.id)) finished.push(run.spec.id)
+        // An adapter that has answered every batch holds its program and checker for nothing: it leaves now, not when the index ends (#32).
+        if (run.process) { await run.process.sampleRss(); run.closing = run.process.shutdown() }
       }
       analysed = true
       // A file edited after capture would make the snapshot a mix of two trees, so it is not published (FR013).
@@ -786,7 +807,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     throw e
   } finally {
     cache?.close()
-    for (const r of runs) await r.process?.shutdown()
+    for (const r of runs) await (r.closing ?? r.process?.shutdown())
     if (jobDir) fs.rmSync(jobDir, { recursive: true, force: true })
     // The outcome is recorded before the lock is free: a reader that finds the lock free and the job still running knows it was interrupted (#130).
     try { if (held && outcome) lock.onSettled?.(outcome) } finally {

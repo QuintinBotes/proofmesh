@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { ProofmeshError } from '../src/core/errors.js'
 import { runTool } from '../src/query/tools.js'
-import { indexedDataDir, ROOT, tmpDir } from './helpers.js'
+import { indexedDataDir, ROOT, tmpDir, withSnapshot } from './helpers.js'
 
 // Issue 20: one program in every language, the same eight calls, and the rows each tier gives or states it cannot.
 const ROSETTA = path.join(ROOT, 'fixtures', 'rosetta')
@@ -104,6 +104,17 @@ describe('FR211 FR212 one program per language, project-authored, with the expec
     for (const part of [/area/i, /circle/i, /square/i, /total/i, /circle_?area/i]) expect(text, `${lang} ${part}`).toMatch(part)
     expect(files.some((f) => /report/i.test(path.basename(f))), `${lang} has a report file`).toBe(true)
     expect(text, `${lang} has the test of two shapes`).toMatch(/total_?of_?two|totals two/i)
+  })
+})
+
+describe('#466 the Dart grammar parses Dart 3', () => {
+  it('a class modifier, a record, a pattern and an enum with members parse with no syntax error, so no Dart file reports syntax partial', () => {
+    withSnapshot(of('dart').dataDir, (db) => {
+      const rows = db.prepare(`select path, json_extract(capabilities, '$.syntax') as syntax from file where path like '%.dart' order by path`).all() as Array<{ path: string; syntax: string }>
+      expect(rows.map((r) => r.path)).toContain('lib/modern.dart')
+      expect(rows.filter((r) => r.syntax !== 'complete')).toEqual([])
+      expect(db.prepare(`select name from symbol where kind = 'enum' and name = 'Unit'`).all()).toEqual([{ name: 'Unit' }])
+    })
   })
 })
 

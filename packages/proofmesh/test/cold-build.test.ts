@@ -2,8 +2,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AnalyzeResponse } from '../src/core/generated.js'
 import { hostNodeArgs } from '../src/cli/host-heap.js'
 import { EvidenceStore } from '../src/evidence/store.js'
+import { writeJournal } from '../src/indexer/coordinator.js'
 import { AdapterProcess, PROTOCOL_VERSION, typescriptAdapterPath } from '../src/indexer/adapter-host.js'
 import { NODE_GC_FLAGS } from '../src/indexer/memory.js'
 import { createStagingStore, deferIndexes, restoreIndexes } from '../src/meshstore/snapshot.js'
@@ -135,4 +137,23 @@ describe('FR1245 a snapshot is written without its secondary indexes and sealed 
     expect(withSnapshot(dataDir, names)).toEqual(all)
     expect(withSnapshot(dataDir, (db) => db.pragma('quick_check', { simple: true }))).toBe('ok')
   }, 120000)
+})
+
+describe('FR1248 a batch is asked of the adapter in parts and written whole, its journal a part at a time', () => {
+  it('FR1248 scenario 1: a batch of 7 files is asked of the adapter 3, 3 and 1 files at a time, and every file is indexed', () => {
+    const repo = tmpDir('pm-repo-'), d = tmpDir(), home = tmpDir('pm-home-')
+    for (let i = 0; i < 7; i++) fs.writeFileSync(path.join(repo, `a${i}.ts`), `export const a${i} = ${i}\n`)
+    for (const args of [['init'], ['repo', 'add', repo]]) expect(cli(['--data-dir', d, ...args]).status).toBe(0)
+    const r = cli(['--data-dir', d, 'index', repo], { PROOFMESH_TS_ADAPTER: path.join(import.meta.dirname, 'fake-adapters', 'analyze-sizes.mjs'), PROOFMESH_ANALYZE_CHUNK: '3', HOME: home })
+    expect(r.status, r.stderr).toBe(0)
+    expect(fs.readFileSync(path.join(home, 'sizes.log'), 'utf8').trim().split('\n')).toEqual(['3', '3', '1'])
+    expect(withSnapshot(d, (db) => (db.prepare("select count(*) n from file where disposition = 'indexed'").get() as { n: number }).n)).toBe(7)
+  }, 120000)
+  it('FR1248 scenario 2: a journal is the bytes of the response as JSON, whatever the size of its parts', () => {
+    const big = Array.from({ length: 3000 }, (_, i) => ({ i, text: 'x'.repeat(500), nested: { a: [i, null], b: 'é' } }))
+    const raw = { symbols: big, relationships: [], file_results: [{ path: 'a.ts' }], diagnostics: [] } as unknown as AnalyzeResponse
+    const file = path.join(tmpDir(), 'batch.json')
+    writeJournal(file, raw)
+    expect(fs.readFileSync(file, 'utf8')).toBe(JSON.stringify(raw))
+  })
 })
