@@ -9,32 +9,32 @@
  "seed": 9,
  "rows": [
   {
-   "question": "Q7c",
-   "target": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Interfaces/CallableResolverInterface#resolve().",
+   "question": "Q7b",
+   "target": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Routing/RouteCollectorProxy#map().",
    "row": [
-    "Slim/Middleware/ErrorMiddleware.php",
-    83
+    "Slim/Routing/RouteCollectorProxy.php",
+    141
    ],
-   "source": "public function handleException(ServerRequestInterface $request, Throwable $exception): ResponseInterface",
+   "source": "public function delete(string $pattern, $callable): RouteInterface",
    "agree": null
   },
   {
-   "question": "Q7",
-   "target": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Factory/AppFactory#determineResponseFactory().",
-   "row": [
-    "tests/Factory/AppFactoryTest.php",
-    86
-   ],
-   "source": "public function testDetermineResponseFactoryReturnsDecoratedFactory()",
-   "agree": null
-  },
-  {
-   "question": "Q5",
+   "question": "Q6",
    "target": "Slim/Interfaces/RouteParserInterface.php",
    "row": [
-    "Slim/Routing/RouteContext.php"
+    "tests/Routing/DispatcherTest.php"
    ],
    "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q4",
+   "target": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Exception/HttpSpecializedException#",
+   "row": [
+    "Slim/Exception/HttpGoneException.php",
+    14
+   ],
+   "source": "class HttpGoneException extends HttpSpecializedException",
    "agree": null
   },
   {
@@ -71,18 +71,19 @@
    "question": "Q6",
    "target": "Slim/Interfaces/RouteParserInterface.php",
    "row": [
-    "tests/Routing/DispatcherTest.php"
+    "Slim/Middleware/RoutingMiddleware.php"
    ],
    "source": null,
    "agree": null
   },
   {
-   "question": "Q9",
-   "target": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Routing/RouteContext#",
+   "question": "Q7c",
+   "target": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Interfaces/CallableResolverInterface#resolve().",
    "row": [
-    "tests/Routing/RouteContextTest.php"
+    "Slim/Middleware/ErrorMiddleware.php",
+    102
    ],
-   "source": null,
+   "source": "public function getErrorHandler(string $type)",
    "agree": null
   },
   {
@@ -108,35 +109,16 @@
    "question": "Q6",
    "target": "Slim/Interfaces/RouteParserInterface.php",
    "row": [
-    "tests/Middleware/RoutingMiddlewareTest.php"
+    "Slim/Factory/AppFactory.php"
    ],
    "source": null,
    "agree": null
   },
   {
-   "question": "Q5",
-   "target": "Slim/Interfaces/RouteParserInterface.php",
+   "question": "Q12",
+   "target": "",
    "row": [
-    "Slim/Routing/RouteRunner.php"
-   ],
-   "source": null,
-   "agree": null
-  },
-  {
-   "question": "Q7c",
-   "target": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Interfaces/CallableResolverInterface#resolve().",
-   "row": [
-    "Slim/Middleware/ErrorMiddleware.php",
-    102
-   ],
-   "source": "public function getErrorHandler(string $type)",
-   "agree": null
-  },
-  {
-   "question": "Q6",
-   "target": "Slim/Interfaces/RouteParserInterface.php",
-   "row": [
-    "Slim/Routing/RouteCollector.php"
+    "Slim/Exception/HttpGoneException.php"
    ],
    "source": null,
    "agree": null
@@ -145,56 +127,54 @@
    "question": "Q6",
    "target": "Slim/Interfaces/RouteParserInterface.php",
    "row": [
-    "tests/Routing/RouteContextTest.php"
+    "tests/Routing/RouteCollectorTest.php"
    ],
    "source": null,
    "agree": null
   },
   {
-   "question": "Q1",
-   "target": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Factory/AppFactory#create().",
+   "question": "Q12",
+   "target": "",
    "row": [
-    "tests/Factory/AppFactoryTest.php",
-    150,
-    "tests/Factory/AppFactoryTest.php",
-    170
+    "tests/Routing/FastRouteDispatcherTest.php"
    ],
-   "source": "$app = AppFactory::create();",
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Routing/RouteCollectorProxy#map().",
+   "row": [
+    "Slim/Routing/RouteCollectorProxy.php",
+    117
+   ],
+   "source": "public function post(string $pattern, $callable): RouteInterface",
    "agree": null
   },
   {
    "question": "Q7",
    "target": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Factory/AppFactory#determineResponseFactory().",
    "row": [
-    "Slim/Factory/AppFactory.php",
-    77
+    "tests/Factory/AppFactoryTest.php",
+    137
    ],
-   "source": "public static function createFromContainer(ContainerInterface $container): App",
+   "source": "public function testResponseFactoryIsStillReturnedIfStreamFactoryIsNotAvailable()",
    "agree": null
   },
   {
    "question": "Q12",
    "target": "",
    "row": [
-    "tests/Routing/RouteResolverTest.php"
+    "tests/Providers/PSR7ObjectProviderInterface.php"
    ],
    "source": null,
    "agree": null
   },
   {
-   "question": "Q12",
-   "target": "",
+   "question": "Q9",
+   "target": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Routing/RouteContext#",
    "row": [
-    "tests/Exception/HttpExceptionTest.php"
-   ],
-   "source": null,
-   "agree": null
-  },
-  {
-   "question": "Q6",
-   "target": "Slim/Interfaces/RouteParserInterface.php",
-   "row": [
-    "tests/Routing/RouteParserTest.php"
+    "Slim/Middleware/RoutingMiddleware.php"
    ],
    "source": null,
    "agree": null
@@ -203,74 +183,21 @@
    "question": "Q3",
    "target": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Interfaces/CallableResolverInterface#resolve().",
    "row": [
-    "Slim/Handlers/ErrorHandler.php",
-    212,
-    "Slim/Handlers/ErrorHandler.php",
-    220
+    "Slim/Middleware/ErrorMiddleware.php",
+    102,
+    "Slim/Middleware/ErrorMiddleware.php",
+    109
    ],
-   "source": "return $this->callableResolver->resolve($renderer);",
-   "agree": null
-  },
-  {
-   "question": "Q7",
-   "target": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Factory/AppFactory#determineResponseFactory().",
-   "row": [
-    "Slim/Factory/AppFactory.php",
-    53
-   ],
-   "source": "public static function create(",
-   "agree": null
-  },
-  {
-   "question": "Q2",
-   "target": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Routing/RouteCollectorProxy#map().",
-   "row": [
-    "Slim/Routing/RouteCollectorProxy.php",
-    141,
-    "Slim/Routing/RouteCollectorProxy.php",
-    143
-   ],
-   "source": "return $this->map(['DELETE'], $pattern, $callable);",
-   "agree": null
-  },
-  {
-   "question": "Qt",
-   "target": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Factory/AppFactory#create().",
-   "row": [
-    "tests/Factory/AppFactoryTest.php",
-    69
-   ],
-   "source": "public function testCreateAppWithAllImplementations(string $psr17factory, string $expectedResponseFactoryClass)",
-   "agree": null
-  },
-  {
-   "question": "Q9",
-   "target": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Routing/RouteContext#",
-   "row": [
-    "Slim/Routing/RouteRunner.php"
-   ],
-   "source": null,
+   "source": "return $this->callableResolver->resolve($this->subClassHandlers[$type]);",
    "agree": null
   },
   {
    "question": "Q12",
    "target": "",
    "row": [
-    "tests/Middleware/BodyParsingMiddlewareTest.php"
+    "Slim/Exception/HttpSpecializedException.php"
    ],
    "source": null,
-   "agree": null
-  },
-  {
-   "question": "Q1",
-   "target": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Factory/AppFactory#create().",
-   "row": [
-    "tests/Factory/AppFactoryTest.php",
-    207,
-    "tests/Factory/AppFactoryTest.php",
-    220
-   ],
-   "source": "$app = AppFactory::create(",
    "agree": null
   },
   {
@@ -301,6 +228,70 @@
     347
    ],
    "source": "$callable = $this->callableResolver->resolve($this->callable);",
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Factory/AppFactory#determineResponseFactory().",
+   "row": [
+    "tests/Factory/AppFactoryTest.php",
+    257
+   ],
+   "source": "public function testResponseAndStreamFactoryIsBeingInjectedInDecoratedResponseFactory()",
+   "agree": null
+  },
+  {
+   "question": "Q9",
+   "target": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Routing/RouteContext#",
+   "row": [
+    "tests/Routing/RouteRunnerTest.php"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q5",
+   "target": "Slim/Interfaces/RouteParserInterface.php",
+   "row": [
+    "Slim/Middleware/RoutingMiddleware.php"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q12",
+   "target": "",
+   "row": [
+    "Slim/Exception/HttpBadRequestException.php"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q6",
+   "target": "Slim/Interfaces/RouteParserInterface.php",
+   "row": [
+    "tests/Routing/RouteParserTest.php"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q6",
+   "target": "Slim/Interfaces/RouteParserInterface.php",
+   "row": [
+    "Slim/Routing/RouteContext.php"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q12",
+   "target": "",
+   "row": [
+    "tests/Routing/RouteRunnerTest.php"
+   ],
+   "source": null,
    "agree": null
   }
  ]

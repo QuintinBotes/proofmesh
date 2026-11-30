@@ -312,7 +312,7 @@ Results (2026-11-30), precision / recall over all questions of a class, as for G
 
 - Neither indexer gives a symbol kind or an enclosing range: a callable is a symbol ending `).`, and its body comes from `extents.php` (PHP's own tokenizer, run in the container) or from `extents.py csharp` (a brace matcher, run on the host because the SDK image has no Python).
 - PHP's dependencies are installed once online from `php-composer.lock` (committed; it is the lockfile Slim's `composer install` produced), then the index runs offline. C#'s NuGet packages are fetched once online and the index runs offline with `NuGetAudit=false`.
-- Neither indexer records an implementation relationship for PHP (Q4 `unmeasured`); scip-dotnet records namespaces, not files, so C# has no import truth (Q5, Q6, Q12 `unmeasured`).
+- scip-php records no implementation relationship, so PHP's Q4 truth reads a type named after `implements` or `extends` in a class or interface header as one (`php_heritage` in `scip_truth.py`); a SCIP tier that reads the same index finds none of them (0%). scip-dotnet records namespaces, not files, so C#'s imports are a namespace named on a `using` line, resolved to the files declaring a type in it (`imports: csharp`); entry points are the files nothing imports.
 - A language with a semantic adapter never reads a SCIP index for its files, so C#'s second tier is the Roslyn adapter, and the syntax tier is that adapter switched off (`PROOFMESH_CS_ADAPTER` naming a file that is not there).
 
 Precision / recall over all questions of a class:
@@ -320,12 +320,12 @@ Precision / recall over all questions of a class:
 | Class, precision / recall | PHP syntax | PHP SCIP fidelity | C# syntax | C# Roslyn |
 |---|---|---|---|---|
 | callers (Q1 to Q3) | 100.0% / 68.2% | 100.0% / 100.0% | - / 0.0% | 100.0% / 78.6% |
-| implementers (Q4) | unmeasured | unmeasured | - / 0.0% | 70.8% / 100.0% |
-| importers (Q5) | - / 0.0% | 100.0% / 100.0% | unmeasured | unmeasured |
-| dependents (Q6) | - / 0.0% | 100.0% / 100.0% | unmeasured | unmeasured |
+| implementers (Q4) | 100.0% / 100.0% | - / 0.0% | - / 0.0% | 70.8% / 100.0% |
+| importers (Q5) | - / 0.0% | 100.0% / 100.0% | - / 0.0% | - / 0.0% |
+| dependents (Q6) | - / 0.0% | 100.0% / 100.0% | - / 0.0% | - / 0.0% |
 | callers to 3 hops (Q7) | 100.0% / 100.0% | 100.0% / 100.0% | - / 0.0% | 88.9% / 100.0% |
 | type users (Q9) | - / 0.0% | 85.7% / 100.0% | 0.0% / 0.0% | 96.0% / 92.3% |
-| entry points (Q12) | 34.1% / 100.0% | 100.0% / 100.0% | unmeasured | unmeasured |
+| entry points (Q12) | 34.1% / 100.0% | 100.0% / 100.0% | 8.1% / 100.0% | 8.1% / 100.0% |
 | call path (Q8) | no valid path (shortest 3) | valid (shortest 3) | no valid path (shortest 3) | valid (shortest 3) |
 | tests that reach (Qt) | 100.0% / 100.0% | 100.0% / 100.0% | - / 0.0% | 100.0% / 100.0% |
 
