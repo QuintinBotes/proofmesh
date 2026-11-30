@@ -2647,8 +2647,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
   // FR1180: a symbol's card in one request, so a reader sees its proof without four round trips. Read-only; every part is what
   // get_symbol, get_relationships and read_evidence answer, each object verified once per request.
   get_symbol_card(ctx, input) {
-    // The card shows the symbol as Observatory opens it; its metrics are get_symbol's.
-    const { metrics: _m, ...symbol } = IMPL.get_symbol(ctx, { symbol_id: input.symbol_id }).data.symbol as SymbolRow & Record<string, unknown>
+    // The card shows the symbol as Observatory opens it; its metrics and commits are get_symbol's.
+    const { metrics: _m, commits: _c, ...symbol } = IMPL.get_symbol(ctx, { symbol_id: input.symbol_id }).data.symbol as SymbolRow & Record<string, unknown>
     const verified = new Map<string, ReturnType<EvidenceStore['verify']>>()
     const verify = (hash: string) => { if (!verified.has(hash)) verified.set(hash, ctx.store.verify(hash)); return verified.get(hash)! }
     const evidenceRow = (id: string) => ctx.db.prepare('select e.*, f.path from evidence e join file f on f.id = e.file_id where e.id = ?').get(id) as Record<string, any>
