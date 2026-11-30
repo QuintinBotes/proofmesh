@@ -154,6 +154,11 @@ sealed snapshot (`snap_7be31f93fdcb4923d3b72b56`); Graphify 0.9.108.
   reach. 48 functions only tests use are `reachable_only_by=test`, not `unused`.
 - Q12: the two extras are `src/isolation/srt-chromium-preload.mjs` and its `.d.mts`, which nothing imports (node loads the
   preload by path). The truth's program (`src/**/*.ts`) does not hold either file, so it cannot count them.
+- Q7: since #25 the truth counts a call through an interface or base member as reaching the member that implements or
+  overrides it, the hop costing no depth (`makeTruth` in `lib.mjs`), as ProofMesh's `analyze_impact` does. The figures above
+  are from before that change. On a later Orbit checkout the target's truth grows from 106 to 109 items, the three
+  `src/adapters/types.ts` members `startTask`, `collectResult` and `cancelTask`; the table is not re-run here, as the pinned
+  Orbit copy is not public.
 - Q13: the truth's top ten holds `run-store.ts` `id` and `state` and `context.ts` `run`, properties ranked by their reads; the
   TypeScript adapter records no property read as a reference, so `find_hubs` ranks `OrbitConfig`, `Clock` and the test harness
   `Lab` in their place.

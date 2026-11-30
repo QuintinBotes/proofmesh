@@ -167,7 +167,7 @@ A newer version of a comparator is added as a second column, never by replacing 
 
 ## Latest results
 
-Run on 2026-11-27 (`sh bench/parity/run.sh`, medians of three runs), on an Apple M5 Max (18 cores, 64 GB), macOS (Darwin 25.6.0), Node 26.13.1, with this branch's change (#34) built on fc33d43 and not yet committed, which is why the header names fc33d43. Other jobs shared the machine (load average about 45), so the times are several times what they are on an idle machine. Quality, memory, disk and bytes do not depend on load.
+Run on 2026-11-30 (`sh bench/parity/run.sh`, medians of three runs, every comparator at its pinned version), on an Apple M5 Max (18 cores, 64 GB), macOS (Darwin 27.2.0), Node 26.13.1, ProofMesh built at 9f78e51 with the Q7 truth change of #25 (below) on top. Other jobs shared the machine, so the times are higher than on an idle machine. Quality, memory, disk and bytes do not depend on load. Every table of this section is from this one run.
 
 Fixture: typeorm @ 3d55188c0dd1256f520143379ecf97f45e71acba (src/, 504 files). ProofMesh 0.1.0 @ fc33d43. Truth: typescript-checker 6.0.3. Run 2026-11-27 on Darwin 25.6.0 arm64, Apple M5 Max x18, 64 GB, Node v26.13.1.
 
@@ -183,13 +183,13 @@ Versions: ProofMesh 0.1.0 @ fc33d43; Graphify 0.9.108; scip-typescript 0.3.15 (s
 | Q4 | implementations | 12 | 100 / 100 | 100 / 100 | 100 / 60 | 100 / 57 | 1k: in 0% out 61%; 4k: in 0% out 78% |
 | Q5 | importers | 72 | 100 / 100 | 100 / 100 | 100 / 100 | no tool | 1k: in 0% out -; 4k: in 0% out - |
 | Q6 | dependents | 316 | 100 / 100 | 98 / 100 | 100 / 100 (derived) | no tool | 1k: in 0% out -; 4k: in 0% out - |
-| Q7 | transitive_callers | 11 | 100 / 50 | 91 / 100 | 100 / 12 (derived) | 100 / 34 (derived) | 1k: in 0% out -; 4k: in 0% out - |
+| Q7 | transitive_callers | 22 | 100 / 100 | 45 / 100 | 50 / 12 (derived) | 95 / 66 (derived) | 1k: in 0% out -; 4k: in 0% out - |
 | Q8 | path | shortest 3 | valid 3 hops (shortest 3) | valid 3 hops (shortest 3) | valid 3 hops (shortest 3) (derived) | no tool | no tool |
 | Q9 | type_users | 85 | 100 / 100 | 100 / 100 | 100 / 100 | 100 / 100 | 1k: in 0% out -; 4k: in 0% out - |
-| Q10 | dead_code | 80 | 99 / 95 | 93 / 94 (data) | 93 / 100 (data) | no tool | no tool |
+| Q10 | dead_code | 80 | 99 / 100 | 93 / 94 (data) | 93 / 100 (data) | no tool | no tool |
 | Q11 | cycles | 300 | 100 / 100 | 94 / 100 (data) | 100 / 100 (data) | no tool | no tool |
 | Q12 | roots | 7 | 100 / 100 | 100 / 78 (data) | 100 / 100 (data) | no tool | no tool |
-| Q13 | hubs | 10 | 70 / 70 | 60 / 60 (data) | no tool | no tool | no tool |
+| Q13 | hubs | 10 | 100 / 100 | 70 / 70 (data) | no tool | no tool | no tool |
 
 (derived): computed by the harness from an index that has no query for it. (data): computed from stored data; no tool answers it. aider is scored as context: the share of the truth's files its map names, inbound and outbound, at 1k and 4k tokens.
 
@@ -207,30 +207,30 @@ Versions: ProofMesh 0.1.0 @ fc33d43; Graphify 0.9.108; scip-typescript 0.3.15 (s
 |---|---|---|---|---|---|
 | Q1 | `src/globals.ts` | in 72% out 100% | in 100% out 100% | in 2% out 44% | in 2% out 61% |
 | Q2 | `src/data-source/DataSource.ts` | in 62% out 57% | in 92% out 100% | in 8% out 22% | in 15% out 59% |
-| Q3 | `src/driver/Driver.ts` | in 50% out 83% | in 100% out 100% | in 0% out 61% | in 0% out 78% |
-| Q4 | `src/driver/Driver.ts` | in 100% out 83% | in 100% out 100% | in 0% out 61% | in 0% out 78% |
+| Q3 | `src/driver/Driver.ts` | in 38% out 89% | in 100% out 100% | in 0% out 61% | in 0% out 78% |
+| Q4 | `src/driver/Driver.ts` | in 100% out 89% | in 100% out 100% | in 0% out 61% | in 0% out 78% |
 | Q5 | `src/error/TypeORMError.ts` | in 53% out - | in 94% out - | in 0% out - | in 0% out - |
 | Q6 | `src/util/StringUtils.ts` | in 9% out - | in 27% out - | in 0% out - | in 0% out - |
-| Q7 | `src/util/StringUtils.ts` | in 100% out - | in 100% out - | in 0% out - | in 0% out - |
+| Q7 | `src/util/StringUtils.ts` | in 89% out - | in 89% out - | in 0% out - | in 0% out - |
 | Q9 | `src/common/ObjectLiteral.ts` | in 47% out - | in 100% out - | in 0% out - | in 0% out - |
-| mean | | in 62% out 81% | in 89% out 100% | in 1% out 47% | in 2% out 69% |
+| mean | | in 59% out 84% | in 88% out 100% | in 1% out 47% | in 2% out 69% |
 
 Each map is asked with the question's target file as its focus (aider: in the chat, its file and name mentioned). Inbound: the files of the truth's callers, importers, implementers, dependents or type users; outbound: the files the target file imports.
 
-Run on 2026-11-27 with this change (`sh bench/parity/run.sh`, ProofMesh at the branch of #33); the other tables above are from the earlier run. aider's cells in both tables are from two runs in a row on 2026-11-27 with the offline, repeatable aider step (#187, #191), at 247c6af. Every score row of the two runs is equal, their 16 raw aider maps are equal byte for byte, and each run's `parity.md` reads: "aider's 16 maps, made again in a second copy of the fixture at another path with a fresh tags cache: every one is the same." The 16,384-byte maps stop at 100 rows (`limits.max_rows`), 7 to 10 KB, and a cursor pages the rest.
+The 16,384-byte maps stop at 100 rows (`limits.max_rows`), 7 to 10 KB, and a cursor pages the rest. aider's maps are offline and repeatable (#187, #191): two runs in a row gave equal score rows and equal raw maps.
 
 ### Cost (medians of 3 runs)
 
 | | ProofMesh | Graphify | scip-typescript | Serena | aider |
 |---|---|---|---|---|---|
-| Full build | 41.4 s | 10.2 s | 20.6 s | live | 6.1 s |
-| Peak memory (largest process) | 459 MB | 187 MB | 402 MB | 169 MB (server and language server, whole session) | 283 MB |
-| Disk (own store) | 62 MB | 15 MB | 13 MB | 10 MB | 1 MB |
-| No-change re-index | 8.3 s | 770 ms | 15.6 s | live | 811 ms |
-| One edit (a statement in the constructor of src/error/TypeORMError.ts) | 23.5 s | 4.5 s | 9.7 s | live | 800 ms |
-| ms per question, Q1–Q9 | 67–261 | 210–1004 | n/a (decode 939 ms once) | 370–4743 | 58–616 |
-| bytes per answer, Q1–Q9 | 384–24176 | 80–25364 | n/a (decode 939 ms once) | 3449–191986 | 3450–4778 |
-| `tools/list` bytes (MCP) | 18338 (13 tools) | CLI | index file | 25188 (21 tools) | Python API |
+| Full build | 8.8 s | 3.4 s | 2.1 s | live | 3.2 s |
+| Peak memory (largest process) | 448 MB | 186 MB | 444 MB | 163 MB (server and language server, whole session) | 278 MB |
+| Disk (own store) | 138 MB | 14 MB | 14 MB | 11 MB | 1 MB |
+| No-change re-index | 1.5 s | 238 ms | 2.1 s | live | 448 ms |
+| One edit (a statement in the constructor of src/error/TypeORMError.ts) | 4.8 s | 1.2 s | 2.3 s | live | 458 ms |
+| ms per question, Q1–Q9 | 4–83 | 132–254 | n/a (decode 294 ms once) | 229–2403 | 56–350 |
+| bytes per answer, Q1–Q9 | 384–24534 | 80–25364 | n/a (decode 294 ms once) | 3449–191986 | 3450–5464 |
+| `tools/list` bytes (MCP) | 19932 (14 tools) | CLI | index file | 25188 (21 tools) | Python API |
 
 Fixture after the edit step: clean (tool caches graphify-out/, .serena/, .aider.tags.cache.v4/ are in .git/info/exclude).
 
@@ -248,34 +248,34 @@ truth, which credits a field's type to its file).
 
 ### ProofMesh through `query_graph` (#36)
 
-Run on 2026-11-28 at ProofMesh e745e03 (`PARITY_RUNS=3`), on the same machine with a load average between 60 and 80. Every comparator ran at its pinned version. Q10 to Q13's typed answers are from the structure tools (#34):
+Q10 to Q13's typed answers are from the structure tools (#34). `PARITY_RUNS=3`; the run is the one above.
 
 | Q | class | ProofMesh (typed tools) | ProofMesh query_graph | same items as typed | ms (median) |
 |---|---|---|---|---|---|
 | Q1 | callers | 100 / 100 | 100 / 100 | yes | 7 |
-| Q2 | callers | 100 / 100 | 100 / 100 | yes | 9 |
+| Q2 | callers | 100 / 100 | 100 / 100 | yes | 8 |
 | Q3 | callers | 100 / 100 | 100 / 100 | yes | 4 |
 | Q4 | implementations | 100 / 100 | 100 / 100 | yes | 4 |
 | Q5 | importers | 100 / 100 | 100 / 100 | yes | 6 |
-| Q6 | dependents | 100 / 100 | 100 / 100 | yes | 20 |
-| Q7 | transitive_callers | 100 / 50 | 100 / 100 | no (+0 −11) | 4 |
-| Q8 | path | valid 3 hops (shortest 3) | valid 3 hops (shortest 3) | yes | 13 |
-| Q9 | type_users | 100 / 100 | 100 / 100 | yes | 27 |
+| Q6 | dependents | 100 / 100 | 100 / 100 | yes | 18 |
+| Q7 | transitive_callers | 100 / 100 | 50 / 100 | no (+0 −11) | 4 |
+| Q8 | path | valid 3 hops (shortest 3) | valid 3 hops (shortest 3) | yes | 14 |
+| Q9 | type_users | 100 / 100 | 100 / 100 | yes | 23 |
 | Q10 | dead_code | 99 / 100 | 100 / 100 | no (+1 −0) | 8 |
-| Q11 | cycles | 100 / 100 | 100 / 100 | yes | 33 |
+| Q11 | cycles | 100 / 100 | 100 / 100 | yes | 35 |
 | Q12 | roots | 100 / 100 | 100 / 100 | yes | 25 |
-| Q13 | hubs | 90 / 90 | 10 / 10 (cut) | no (+9 −9) | 37 |
+| Q13 | hubs | 100 / 100 | 100 / 100 | yes | 150 |
 
-query_graph p95 over Q1–Q12, 3 runs each: 33 ms (target 500 ms).
+query_graph p95 over Q1–Q12, 3 runs each: 35 ms (target 500 ms).
 
 - Q6 and Q11 ask `*1..12` under `max_depth` 12, the depth the typed tools use for them (FR2400). The run before, at 6 hops, missed one dependent of `StringUtils.ts` on Q6 and five files on Q11 that are only in import cycles longer than 6.
-- Q7 differs on purpose (FR2401). `analyze_impact` follows calls through the interface method that `DefaultNamingStrategy.columnName` implements; `query_graph` follows only the calls the snapshot resolved. So it equals the truth, which counts direct calls only.
+- Q7 differs on purpose (FR2401). `analyze_impact` follows calls through the interface member an implementation implements; `query_graph` follows only the calls the snapshot resolved, so it finds the direct callers and misses the callers that reach `camelCase` through `NamingStrategyInterface` (+0 −11 against the truth, which counts dispatch since #25). A query that wants them writes the `implements` hop itself.
 - Q10 differs on purpose too (FR2401). It says "top-level" as `f.qualified_name ENDS WITH ':' + f.name`. A module path can hold a dot (`bson.typings`), so a test for a dot in the qualified name would drop real functions. Its one item beyond `find_unused` is `createConnection` (`src/globals.ts:92`). `find_unused` marks it `possibly_used sites=1`, because of an unresolved call by that name: `this.sqlite.createConnection(...)` in `src/driver/capacitor/CapacitorDriver.ts:73`, which calls the Capacitor SQLite plugin. `query_graph` sees no relationship to the function, and neither does the truth.
 - Q13 ranks every call and reference by its target. That is tens of thousands of rows, so `count` is cut at `max_rows` (1,000) before it ranks, and the answer says so (FR963). `find_hubs` answers this question.
 
 ### Against the study of 2026-11-20 (scenario 3 of #25)
 
-The study's question targets were not kept, so `questions.json` names its own targets in the same twelve classes.
+The study's question targets were not kept, so `questions.json` names its own targets in the same twelve classes. **Scenario 3 of #25 is not met and stays open:** 16 of the 21 comparator cells are within one point of the study's figure, and the five bold cells are not, each with a stated cause (below). Recovering the study's targets would close it. ProofMesh is at least its study column on every cell.
 On Q1 to Q9, against the study's figures (R / P):
 
 | Q | ProofMesh (study / here) | Graphify | scip-typescript | Serena |
@@ -295,7 +295,7 @@ Bold cells differ by more than one point; the scorer was not changed to close th
   too until #127). Graphify's 9% in the study was on another target.
 - Serena's Q1 and Q4 precision differ with the target: it lists every import line as a `File` reference, and
   `find_implementations` on `Driver` adds subclasses of implementers and `DriverUtils.buildColumnAlias`.
-- ProofMesh's Q7 precision (50%) and Serena's are lower because both follow calls through the interface method
+- Q7 is not in the study's table. ProofMesh's 50% precision was in the truth, not in the product: `camelCase` is called by `DefaultNamingStrategy.columnName` and three siblings, whose callers call them through `NamingStrategyInterface`, and the checker names only the declared interface member. Since #25 the truth rebuilds that dispatch from heritage (`C.m` implements `B.m` when `C` implements or extends `B`; the dispatch hop is an answer item and costs no depth), as Q3 already counts calls through an interface. The truth grows from 11 to 22 items and ProofMesh's 22 rows are exactly those (100 / 100). The answers that follow only direct calls drop: Graphify 45 / 100, scip-typescript 50 / 12 (derived), Serena 95 / 66 (derived). `bench/graph-bench`'s Q7 is unchanged (its target, `isAlive`, is a plain function).
   that `DefaultNamingStrategy.columnName` implements; the truth counts direct calls only.
 
 ## Gortex, GitNexus and Codebase-Memory

@@ -2389,6 +2389,10 @@
     "FR2401": [
       "packages/proofmesh/test/graph-query.test.ts"
     ],
+    "FR3035": [
+      "packages/proofmesh/test/graph-bench-scoring.test.ts",
+      "bench/graph-bench/lib.mjs"
+    ],
     "FR1810": [
       "apps/observatory/test/changeModel.test.ts",
       "e2e/change-review.spec.ts"

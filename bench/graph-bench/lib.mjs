@@ -46,6 +46,32 @@ export function makeTruth(T) {
   const tFind = (file, qname) => T.symbols.find((s) => s.file === file && s.qname === qname && s.kind !== 'module')?.id
   const callIn = group(T.calls, 'callee', 'caller')
   const callOut = group(T.calls, 'caller', 'callee')
+  // A call through an interface or base member reaches the member that implements or overrides it (#25), as Q3 already
+  // counts calls through an interface. The checker names only the declared member, so dispatch is rebuilt from heritage:
+  // `C.m` implements `B.m` when C implements or extends B. The base member is an answer item at its implementer's depth.
+  const byQname = new Map(T.symbols.map((x) => [`${x.file}|${x.qname}`, x.id]))
+  const bases = new Map()
+  for (const h of T.heritage ?? []) {
+    const from = sym.get(h.from), to = sym.get(h.to)
+    if (!from || !to) continue
+    for (const m of T.symbols) {
+      if (m.file !== from.file || !m.qname.startsWith(`${from.qname}.`) || m.qname.slice(from.qname.length + 1).includes('.')) continue
+      const b = byQname.get(`${to.file}|${to.qname}.${m.name}`)
+      if (b) bases.set(m.id, [...(bases.get(m.id) ?? []), b])
+    }
+  }
+  const transitiveCallers = (start, maxDepth) => {
+    const seen = new Map([[start, 0]]); let frontier = [start]
+    const dispatch = (x, d, next) => { for (const b of bases.get(x) ?? []) if (!seen.has(b)) { seen.set(b, d); next.push(b); dispatch(b, d, next) } }
+    const first = []; dispatch(start, 0, first); frontier = frontier.concat(first)
+    for (let d = 0; frontier.length && d < maxDepth; d++) {
+      const next = []
+      for (const x of frontier) for (const y of callIn.get(x) ?? []) if (!seen.has(y)) { seen.set(y, d + 1); next.push(y); dispatch(y, d + 1, next) }
+      frontier = next
+    }
+    seen.delete(start); for (const b of bases.get(start) ?? []) seen.delete(b)
+    return seen
+  }
   const impIn = group(T.imports, 'to', 'from')
   const srcFiles = T.files.filter((f) => f.startsWith('src/'))
   const callKeys = new Set(T.calls.map((c) => `${tKey(c.caller)}->${tKey(c.callee)}`))
@@ -57,7 +83,7 @@ export function makeTruth(T) {
       case 'implementations': return { items: new Set(T.heritage.filter((h) => h.to === s && h.kind === 'implements').map((h) => tKey(h.from))) }
       case 'importers': return { items: new Set(impIn.get(q.target.file) ?? []) }
       case 'dependents': return { items: new Set(bfs(q.target.file, impIn).keys()) }
-      case 'transitive_callers': return { items: new Set([...bfs(s, callIn, q.depth).keys()].map(tKey)) }
+      case 'transitive_callers': return { items: new Set([...transitiveCallers(s, q.depth).keys()].map(tKey)) }
       case 'path': { const d = bfs(tFind(q.source.file, q.source.qname), callOut).get(s); return { shortest: d ?? null } }
       case 'type_users': return { items: new Set(T.refs.filter((r) => r.to === s && r.file !== q.target.file).map((r) => r.file)) }
       case 'dead_code': {
