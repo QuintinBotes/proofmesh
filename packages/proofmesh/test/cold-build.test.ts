@@ -1,11 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import type Database from 'better-sqlite3'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { hostNodeArgs } from '../src/cli/host-heap.js'
 import { EvidenceStore } from '../src/evidence/store.js'
 import { AdapterProcess, PROTOCOL_VERSION, typescriptAdapterPath } from '../src/indexer/adapter-host.js'
 import { NODE_GC_FLAGS } from '../src/indexer/memory.js'
-import { createStagingStore } from '../src/meshstore/snapshot.js'
+import { createStagingStore, deferIndexes, restoreIndexes } from '../src/meshstore/snapshot.js'
 import { cli, indexedRepo, tmpDir, withSnapshot } from './helpers.js'
 
 // #32: a cold build in less memory and time, with the same facts. Each check counts flags, fsyncs, pages or facts, never a wall clock.
@@ -116,4 +117,22 @@ describe('FR1244 a staging snapshot keeps a page cache large enough for its inde
     const db = createStagingStore(path.join(tmpDir(), 'staging', 'snapshot.db'))
     try { expect(db.pragma('cache_size', { simple: true })).toBe(-65536) } finally { db.close() }
   })
+})
+
+describe('FR1245 a snapshot is written without its secondary indexes and sealed with all of them', () => {
+  it('FR1245 scenario 1: a new staging store is dropped of every index but symbol_by_file, and the sealed snapshot has the format\'s every index', async () => {
+    const names = (db: Database.Database) => (db.prepare("select name from sqlite_master where type = 'index' and sql is not null order by name").all() as Array<{ name: string }>).map((r) => r.name)
+    const staging = createStagingStore(path.join(tmpDir(), 'staging', 'snapshot.db'))
+    const all = names(staging)
+    deferIndexes(staging)
+    const kept = names(staging)
+    restoreIndexes(staging)
+    try { expect(names(staging)).toEqual(all) } finally { staging.close() }
+    expect(kept).toContain('symbol_by_file')
+    expect(kept).not.toContain('assertion_by_target_site')
+    expect(kept.length).toBeLessThan(all.length)
+    const { dataDir } = await indexedRepo({ 'a.ts': 'export function a() { return 1 }\n', 'b.ts': "import { a } from './a'\nexport const b = a()\n" })
+    expect(withSnapshot(dataDir, names)).toEqual(all)
+    expect(withSnapshot(dataDir, (db) => db.pragma('quick_check', { simple: true }))).toBe('ok')
+  }, 120000)
 })

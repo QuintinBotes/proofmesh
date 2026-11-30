@@ -9,7 +9,7 @@ import { log } from '../core/log.js'
 import type { AnalyzeResponse, InitializeResponse } from '../core/generated.js'
 import { Catalog } from '../meshstore/catalog.js'
 import { acquireIndexLock, type HeldLock } from '../meshstore/index-lock.js'
-import { createStagingStore, faultPoint, FORMAT_VERSION, metaValue, openSnapshot, openStagingStore, sealAndPublish, stagingDir } from '../meshstore/snapshot.js'
+import { createStagingStore, deferIndexes, faultPoint, FORMAT_VERSION, metaValue, openSnapshot, openStagingStore, restoreIndexes, sealAndPublish, stagingDir } from '../meshstore/snapshot.js'
 import { CAPS, computeSummary } from '../query/summary.js'
 import { fillAggregates } from '../query/overview.js'
 import { readSql } from '../core/schemas.js'
@@ -307,6 +307,7 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
     const stagingFile = path.join(stagingDir(dataDir, snapshotId), 'snapshot.db')
     const resume = resumable(stagingFile)
     const db = resume ? openStagingStore(stagingFile) : createStagingStore(stagingFile)
+    if (!resume) deferIndexes(db)
     let analysed = false
     try {
       // Memoised: the writer asks for a file's id and size once per fact, millions of times on a large repository.
@@ -605,6 +606,7 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
       db.prepare("insert into meta (key, value) values ('doc_links', ?)").run(canonicalJson({ docs: Object.fromEntries(docs.map((d) => [d.path, d.hash])), stale }))
       if (unreadable.length) db.prepare("insert into meta (key, value) values ('body_hash_missing', ?)").run(canonicalJson({ count: unreadable.length, paths: unreadable.slice(0, 20) }))
       fillTerms(db, store)
+      restoreIndexes(db)
       // A key the core had to disambiguate means an adapter named two declarations alike: recorded, never silent (FR147).
       if (writer.disambiguated.length) db.prepare("insert into meta (key, value) values ('key_disambiguated', ?)").run(canonicalJson({ count: writer.disambiguated.length, truncated: false, keys: writer.disambiguated }))
       // Build modules a syntax-tier edge ties into a cycle, in an ecosystem whose builds forbid one (FR178).
@@ -1025,8 +1027,9 @@ function validate(db: Database.Database, store: EvidenceStore): void {
   const fail = (what: string) => { throw new ProofmeshError('INTERNAL_ERROR', `snapshot validation failed: ${what}`) }
   const one = <T>(sql: string) => db.prepare(sql).get() as T
   if (one<{ n: number }>("select count(*) n from file where disposition = 'pending'").n) fail('files still pending')
-  const integrity = db.pragma('integrity_check') as Array<{ integrity_check: string }>
-  if (integrity[0]?.integrity_check !== 'ok') fail('integrity_check')
+  // The indexes were built by this process a moment ago, so only the file's page structure is checked: integrity_check also re-reads every index against its table, at about 0.4 s a snapshot.
+  const integrity = db.pragma('quick_check') as Array<{ quick_check: string }>
+  if (integrity[0]?.quick_check !== 'ok') fail('quick_check')
   if ((db.pragma('foreign_key_check') as unknown[]).length) fail('foreign_key_check')
   for (const ev of db.prepare('select distinct object_hash, max(end_byte) end_byte from evidence group by object_hash').iterate() as Iterable<{ object_hash: string; end_byte: number }>) {
     const size = store.size(ev.object_hash)

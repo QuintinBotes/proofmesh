@@ -2312,6 +2312,9 @@
     "FR1244": [
       "packages/proofmesh/test/cold-build.test.ts"
     ],
+    "FR1245": [
+      "packages/proofmesh/test/cold-build.test.ts"
+    ],
     "FR1400": [
       "apps/observatory/test/terrain.test.ts",
       "e2e/terrain.spec.ts",
