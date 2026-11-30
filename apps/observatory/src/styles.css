@@ -17,6 +17,8 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .crumbs b { color: var(--text); }
 .dim { color: var(--dim); }
 .left { grid-row: 2 / 4; padding: 14px; border-right: 1px solid var(--line); overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+/* A long area name must not widen the column: the counts at the right edge would be clipped (#543). */
+.left > section { min-width: 0; }
 .left label { font-size: 12px; color: var(--dim); }
 input:not([type=range]) { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--text); font: inherit; }
 input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -144,7 +146,7 @@ body[data-motion=reduced] * { transition: none !important; animation: none !impo
 .bundle-rows td, .bundle-rows th { padding: 2px 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 /* Fog (FR059): hatched haze where files were not analysed, a dashed amber ring where most calls are unresolved, and a labelled ghost for an area with no symbols. Never mistaken for empty space. */
 .galaxy-tip { position: absolute; max-width: 420px; padding: 8px 10px; border-radius: 8px; background: rgba(10, 14, 26, 0.92); border: 1px solid rgba(127, 212, 255, 0.35); color: #e6eeff; font-size: 12px; pointer-events: none; overflow-wrap: anywhere; z-index: 3; }
-.legend-areas { list-style: none; padding: 0; margin: 6px 0 12px; display: grid; gap: 2px; max-height: 260px; overflow: auto; }
+.legend-areas { list-style: none; padding: 0; margin: 6px 0 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; max-height: 260px; overflow: auto; }
 .legend-areas button { display: flex; gap: 8px; align-items: center; width: 100%; background: none; border: 0; color: inherit; cursor: pointer; text-align: left; padding: 3px 4px; border-radius: 4px; font: inherit; font-size: 12px; }
 .legend-areas button[aria-pressed="true"] { background: rgba(127, 212, 255, 0.14); }
 .legend-areas .count { margin-left: auto; opacity: 0.6; }
