@@ -2,6 +2,9 @@
   "description": "Hosts the leak scan accepts in the exported tree. Anything else is reported for a person to review.",
   "hosts": [
     "github.com",
+    "api.github.com",
+    "packagist.org",
+    "getcomposer.org",
     "raw.githubusercontent.com",
     "npmjs.com",
     "www.npmjs.com",

@@ -16,6 +16,13 @@ export const DRAWN_BUNDLES = 12
 export const CELL = ['rgba(150,164,196,0.16)', 'rgba(150,164,196,0.10)', 'rgba(150,164,196,0.08)']
 export const SYMBOL = '#aab4c8', MATCH = '#ffd36e'
 export const STROKE = { observed: '#7fd4ff', inferred: '#c79bff' } as const
+/** An area's colour as red, green and blue in 0 to 1 (k is its index, largest area first): golden-angle hues keep neighbours apart, and colour only tells areas apart, never carries a meaning (FR057). */
+export function areaRGB(k: number): [number, number, number] {
+  const h = ((k * 137.508) % 360) / 60, s = 0.62, l = 0.64, c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((h % 2) - 1)), m = l - c / 2
+  const [r, g, b] = h < 1 ? [c, x, 0] : h < 2 ? [x, c, 0] : h < 3 ? [0, c, x] : h < 4 ? [0, x, c] : h < 5 ? [x, 0, c] : [c, 0, x]
+  return [r + m, g + m, b + m]
+}
+export const areaCss = (k: number, alpha = 1) => `rgba(${areaRGB(k).map((v) => Math.round(v * 255)).join()},${alpha})`
 /** A symbol's point is this share of its cell's side. */
 export const POINT = 0.12
 /** Ghost areas hold files but no symbols, so they have no cell in the layout; they sit in a row below it (FR1405). */
