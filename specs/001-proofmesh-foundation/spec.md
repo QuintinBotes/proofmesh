@@ -750,6 +750,20 @@ From #252: a `.vue` or `.svelte` file is TypeScript in a container, so the TypeS
 - FR2286: MUST give the Rosetta suite the component cases that apply (import, call, render, test reach).
 - FR2287: MUST give each of FR2280 to FR2286 an entry in `policy/traceability.json` and a line in this specification.
 
+### Deploy files as symbols linked to the code they run
+
+From #250: Dockerfiles, Compose files, Kubernetes manifests and CI workflows say how code is built, started and shipped. The build adapter reads them as captured text and runs no Docker, kubectl, Helm or workflow. `find_entry_points` lists the modules they run with reason `deploy`, and `find_unused` leaves out the files they name (scenario 5). The tests are in `packages/proofmesh/test/deploy-files.test.ts`, on `fixtures/deploy-files`.
+
+- FR2240: MUST read Dockerfiles (`Dockerfile`, `Dockerfile.*`, `*.dockerfile`) as one `image` symbol per stage, with `FROM`, `COPY`, `ENTRYPOINT` and `CMD` read: `builds_from` rows to the base image or stage (`COPY --from` too), `references` rows to the files a `COPY` names, and `runs` rows from the final stage to the module its command names, following a literal `exec` in a script it runs one level.
+- FR2241: MUST read Compose files (`compose.y*ml`, `docker-compose*.y*ml`) as `service` symbols that `builds_from` their Dockerfile or reference their image, `depends_on` the services they list and `runs` the module their command names, with published ports and environment variable names in the signature.
+- FR2242: MUST read Kubernetes YAML whose `apiVersion` and `kind` name a Deployment, StatefulSet, DaemonSet, Job or CronJob as a `workload` symbol and a Service or Ingress as a `service` symbol: a container image a Compose service names is a `contract_match` reference to it, a Service `exposes` the workloads its selector matches and an Ingress the Services its backends name; a templated value (`{{ ... }}`) is not read and leaves the file partial, and a document of another kind is skipped and counted.
+- FR2243: MUST read GitHub Actions workflows (`.github/workflows/*.y*ml`) and GitLab CI (`.gitlab-ci.yml`) as `job` symbols with `runs` rows to the repository scripts, package scripts and Make targets their `run:` or `script:` lines name, and the actions and reusable workflows they use as external references, not followed.
+- FR2244: MUST map a command to a module, in order: a literal path that exists, a package script, a build output mapped back through a tsconfig's `outDir`, a Python `-m` module; any other command naming repository code is an unresolved `runs` row with the command's text.
+- FR2245: MUST mark every row from these files inferred, name its rule in `detail.rule`, and place its evidence at the line of the instruction; environment and secret values are never recorded, only their names.
+- FR2246: MUST list these files in the census under their Linguist language with tier `syntax` and the capabilities they record.
+- FR2247: MUST run nothing and fetch nothing to read these files, and read their YAML with the reader the build adapter uses for OpenAPI.
+- FR2248: MUST give each of FR2240 to FR2247 an entry in `policy/traceability.json` and a line in this specification.
+
 ### Coverage reports beside static test reach
 
 From #241. Static test reach says which tests could reach a symbol; a coverage report a test run wrote says what ran. Proofmesh imports the report and runs no test. The tests are in `packages/proofmesh/test/coverage-import.test.ts`, on `fixtures/coverage`.
@@ -777,6 +791,19 @@ From #241. Static test reach says which tests could reach a symbol; a coverage r
 - FR2184: MUST list duplicate declarations with the duplicates CLI and support JSON output.
 - FR2185: MUST trace the duplicate-query requirements to an automated fixture.
 
+
+### Hotspots: the files and symbols that change most
+
+From #238. How often code changes, from the repository's local git history, weighed by how much depends on it. The tests are in `packages/proofmesh/test/hotspots.test.ts`, on `fixtures/history`.
+
+- FR2000: MUST provide `find_hotspots(level: 'file' | 'symbol', path_prefix, window, max_files_per_commit, include_generated, limits)`, in the `extra` profile with capability `read`, answering lean rows `<name> <path>:<line> commits=<n> dependents=<n>` and structured rows with `commits`, `lines_added`, `lines_deleted`, `last_changed` (the commit date) and `dependents`, ordered by `commits`, then path; a commit touching more than `max_files_per_commit` files (default 100) is skipped and counted in the limitations; generated files are left out unless `include_generated`; with a shallow clone it answers the history it has and says `history_shallow`, and without history it answers no rows and says `no_history`.
+- FR2001: MUST read history with `git log` on the registered root, along the first-parent line from the snapshot's commit backwards, through the shared history reader (FR2024): discovery's environment allowlist, a timeout, nothing fetched; a merge counts once, by its diff against its first parent, and one with no changes of its own not at all.
+- FR2002: MUST take `window` as a number of commits or of days counted back from the snapshot commit's date, default 365 days, and state the window and the number of commits read; the window ends at the snapshot's commit, so one snapshot always gives byte-identical answers.
+- FR2003: MUST count, at symbol level, the commits whose diff changes a line inside the symbol's range, traced back from its range in the snapshot with line-range history (`git log -L` semantics), so a symbol that only shifted is not counted and lines the snapshot holds that were never committed count for nothing.
+- FR2004: MUST follow renames for files (`git log --follow` semantics): a renamed file counts the commits made under its old path and its row says `renamed_from`.
+- FR2005: MUST give `get_symbol` and `find_hubs` rows `commits` in the full envelope when the snapshot has history, leaving lean rows unchanged.
+- FR2006: MUST provide `proofmesh hotspots <repository> [--level file|symbol] [--json]`, printing the same rows.
+- FR2007: MUST trace each of FR2000 to FR2006 in `policy/traceability.json` and state it here (CONTRIBUTING.md).
 
 ### Change coupling: files that change together
 
@@ -811,6 +838,28 @@ From #239. Files that change together though no relationship links them, from th
 - FR2125: MUST evaluate rules at query time, identify their content hash and keep them outside snapshot identity.
 - FR2126: MUST write and compare baselines by rule, endpoint keys and relationship type, report fixed entries and fail on new violations.
 - FR2127: MUST trace the boundary requirements to their automated checks.
+
+### Dependency advisories: OSV imported and classed by reachability
+
+From #246 (owner decision, option A): import only. Proofmesh downloads nothing and holds no vulnerability database; it matches imported advisories to its module graph and answers reachability with its own evidence. Import and staleness follow the SARIF import (#30). The tests are in `packages/proofmesh/test/advisories.test.ts`, on `fixtures/advisories`.
+
+- FR2160: MUST provide `proofmesh advisories add <repository> <file> [--name N]`, which reads OSV-schema JSON (a list of records, or `osv-scanner` output), refusing a file of another shape with nothing imported, reads npm versions from each `package-lock.json` (lockfileVersion 2 or 3), records the hash of each manifest and lockfile, and marks the import stale while one has changed since; and `advisories list` and `advisories remove`. Importing reads the file and runs nothing.
+- FR2161: MUST match advisories to packages by ecosystem and name against the module graph, and versions against the lockfile where one was read (npm from `package-lock.json`, Go from `go.mod`), with SEMVER and ECOSYSTEM ranges and listed versions.
+- FR2162: MUST read affected symbols from the `imports[].symbols` of `ecosystem_specific` and `database_specific` where the advisory has them, else treat the advisory as naming none.
+- FR2163: MUST provide `get_advisories(status, package, limits)`, in the `extra` profile with capability `read`, answering each advisory's id, package, class and evidence rows with `file:line` and `basis`, and for a reachable one the shortest path from an entry point to a call of an affected symbol.
+- FR2164: MUST give each `analyze_impact` dependent and `impact_completeness` row whose symbol calls an affected symbol an `advisories` count, the lean tag `advisories=<n>`, and leave answers for a repository with no import unchanged.
+- FR2165: MUST class each advisory as exactly one of `reachable`, `possibly_reachable`, `imported_not_called`, `package_used`, `package_unused`, `transitive_only`, `not_affected`, `ecosystem_not_read`, and never call one safe or unreachable.
+- FR2166: MUST give each of these requirements an entry in `policy/traceability.json` and a line here.
+
+### ORM load versus read
+
+From #98: a static property-read answer cannot say what a request loads from the database, so a wide entity loaded whole and read for its id alone looks like sixteen reads. This asks the narrower question for one function: which columns a TypeORM query loads, and which of them that function reads.
+
+- FR2170: MUST provide `get_orm_loads(entity, path_prefix, limits)`, in the `extra` profile with capability `read`, answering one row per TypeORM query call on a mapped entity (a repository or manager `find` family call, or a query builder ending in `getMany`, `getOne`, `getManyAndCount` or `getOneOrFail`) with its function, `symbol_key`, entity, call, line and the entity matched from a `Repository<Entity>` field, `getRepository(Entity)` or the entity passed first.
+- FR2171: MUST give each load the `loaded` columns, the properties of the entity and its base classes marked with a column decorator, narrowed to those a `select` object, array or query builder select names, and `select` null when the whole entity is loaded.
+- FR2172: MUST give each load the loaded columns its function reads (`read`), the columns it names only as keys in the query (`used_in_query`, not reads of a loaded row) and the loaded columns it does not read (`unread`), and set `over_fetch` when some are unread and the result is not returned whole.
+- FR2173: MUST mark a load whose result is returned directly, or through the variable it was assigned to, `returned` and never `over_fetch`, since its reads belong to the caller.
+- FR2174: MUST say in every answer that the load side is matched by pattern and the read side is the one function, so other ORMs, relations, raw queries and results passed on are not seen, and MUST give each of these requirements an entry in `policy/traceability.json` and a line here.
 
 ### Impact completeness
 
@@ -991,6 +1040,9 @@ From #33 (part of the parity work, #24): one call that returns, within a byte bu
 
 - FR136: MUST classify every discovered file into exactly one language, or `unknown` with its extension (or its whole name when it has none), and one kind (`code`, `template`, `data` or `prose`; the rows of binary files and of unknown languages carry the kinds `binary` and `unknown`), with no configuration. Detection uses the file name, the longest known extension, the shebang of a file with no extension, and a content check for `.h` (C++ or Objective-C when the text says so, else C); an extension several languages share that no check settles is `unknown`, never a guess. The content check reads code, not comments or string literals, and an Objective-C header is its own language, not C. Only a short final suffix of letters and digits is an extension: extensionless files share one `(no extension)` row and implausible suffixes one `(other)` row. A language has one kind whichever of its files is looked at. Language names, kinds and detection data follow GitHub Linguist's `languages.yml`, vendored as a trimmed table with its MIT notice in `THIRD_PARTY_NOTICES.md`.
 - FR137: MUST record on each indexed source file the tier that produced its facts (`precise:<adapter>`, `scip:<index>` or `syntax`) as the additive `tier` key of the file's capabilities, which no snapshot-wide capability counts. A file only captured (configuration, ownership, a service registry) has no tier.
+- FR3032: The experimental Dart syntax tier MUST ship a pinned, licensed grammar and index declarations, package:test blocks, call sites, imports and supertypes. Imports MUST bind by relative URI or by `package:` URI in a package's `lib` directory. Bare names MUST bind only the top-level declarations of the file and its unprefixed, uncombined imports, a class's own member first, and calls on receivers MUST stay unbound. The tier MUST pass the eight Rosetta queries. Public-repository benchmark qualification is tracked under #9.
+- FR3033: The experimental Elixir syntax tier MUST ship a pinned, licensed grammar and index modules, functions, ExUnit tests, call sites, module directives and `@behaviour` without compiling Elixir. Definition heads and module attributes MUST NOT be calls. After alias expansion, remote calls MUST bind only public functions of the named module, and bare calls their own module's functions or public functions of imported modules. The tier MUST pass the eight Rosetta queries. Public-repository benchmark qualification is tracked under #9.
+- FR3034: The experimental Objective-C syntax tier MUST ship a pinned, licensed grammar and read `.m` and `.h` files whose content is Objective-C, leaving any other `.m` unknown. It MUST index classes, protocols, methods, C functions, imports, supertypes, C calls and message sends. Imports and C calls MUST follow the C rules, supertypes MUST bind by their global name, and message sends MUST stay unbound. The tier MUST pass the eight Rosetta queries. Public-repository benchmark qualification is tracked under #9.
 - FR3017: The experimental Zig syntax tier MUST index declarations, literal imports, named tests and call sites without evaluating build scripts. File imports MUST use the importing directory. Inferred calls across files MUST respect public visibility. The pinned grammar MUST ship with its license and the tier MUST pass the eight Rosetta queries.
 - FR3016: The experimental Lua syntax tier MUST ship a pinned, licensed grammar and index declarations, call sites and literal imports without executing Lua. It MUST keep module, function and method matches inferred, restrict them to visible declarations and static exports, preserve ambiguity, and pass the eight Rosetta queries. Public-repository benchmark qualification is tracked under #9.
 - FR2325: `workspace_status` MUST rank files marked `no_adapter:<ext>` by descending file count, then extension. It MUST count every such file even when its extension falls outside the general file summary.
@@ -1328,3 +1380,41 @@ Each must produce a tested result or an explicit unsupported limitation, never s
 - FR2084: The offline OTLP JSON converter aggregates named parent and child spans within a trace, reads code or HTTP route attributes, and reports unnameable spans.
 - FR2085: A change to an endpoint file hash in the queried snapshot marks the observation stale and excludes it from traversal.
 - FR2086: Each runtime call requirement maps to an executable test in the traceability manifest.
+
+### Documentation comments on symbols (#263)
+
+- FR2340: MUST record the documentation comment of a declaration, for every adapter and the syntax tier, as an evidence range, with its first sentence as a summary bounded to 200 characters; the comment's text stays in the file.
+- FR2341: `get_symbol` MUST answer the summary by default and, with `include: "doc"`, the whole comment within `max_bytes`.
+- FR2342: `get_context_map` and `find_symbols` MUST add the summary to a row on request, off by default in lean rows.
+- FR2343: MUST set the `deprecated` role from the language's marker, with the marker's message, which names the replacement where it does.
+- FR2344: MUST tag relationship, impact and path rows that end at a deprecated symbol `deprecated`.
+- FR2345: Concept search MUST rank documentation text, weighted apart from names and bodies.
+- FR2346: MUST record a name in backticks, `{@link}`, `<see cref>` or a doc link inside a documentation comment as an inferred `references` row with origin `documentation`, stale as a doc mention is when it stops resolving; such a row is no use of its target.
+- FR2347: Documentation comments MUST grow the snapshot of the parity fixture by less than 5%.
+- FR2348: MUST state the attachment rules (directly above, past decorators and attributes; a Python docstring inside; a blank line detaches; a licence header never attaches) in `languages.md`, pinned by fixtures for TypeScript, C#, Python, Java, Go and Rust.
+- FR2349: MUST trace each of FR2340 to FR2348 in `policy/traceability.json` and state it here.
+
+### Environment variables as symbols (#251)
+
+Who reads each environment variable and where the repository sets it, found by the core after the adapters over captured text and the symbols they declared, with no adapter protocol change. The read forms are listed in `docs/proofmesh/languages.md`. The tests are in `packages/proofmesh/test/env-vars.test.ts` over `fixtures/env-vars`.
+
+- FR2260: MUST declare one `env_var` symbol per variable name (case-sensitive) per snapshot, named by the variable, with its evidence at its first definition by path and position, else its first read (snapshot format 0.16).
+- FR2261: MUST record a `reads_env` row from the innermost enclosing symbol (the file when none encloses it) at the read's line, cited on the name's bytes, for the standard library's literal-name read forms in TypeScript and JavaScript (`process.env.X`, `process.env['X']`, `import.meta.env.X`, destructuring of either), Python (`os.environ['X']`, `os.environ.get('X')`, `os.getenv('X')`) and C# (`Environment.GetEnvironmentVariable("X")`), observed in their precise tiers, and in Go, Java, Ruby, PHP and Rust in the syntax tier; a read inside a comment is none.
+- FR2262: MUST record a `defines_env` row from the file to the symbol at the name's line, with `detail.form`, for each `NAME=` line of `.env`, `.env.example`, `.env.sample`, `.env.template` and any other committed `.env*` file, Compose `environment` entries, GitHub Actions `env:` keys, Kubernetes container `env` names, Dockerfile `ENV` and `ARG`, and the environment maps of the Terraform or Pulumi hosting resources A35 knows; a file git ignores is not read.
+- FR2263: MUST NOT store any variable's value in a snapshot, an answer, a bundle, the evidence store or a log: a definer file no adapter reads is captured as a copy with every byte but its names and newlines blanked, and is part of snapshot identity and strict freshness by that copy.
+- FR2264: MUST answer `get_relationships` on an `env_var` with its readers and definers by default, the totals `reads`, `readers` and `defined`, and the flags `undefined_in_repository` (read, defined nowhere) and `unread` (defined, never read by a literal name); `find_symbols` with `kinds` alone lists every variable with the same counts.
+- FR2265: MUST make `analyze_impact` on an `env_var` list its readers and what reaches them, and `plan_rename` list each definer beside each read.
+- FR2266: MUST record a read whose name is not a literal as an unresolved `reads_env` with reason `dynamic_name`, counted in `workspace_status`, which lists the files whose set of variables read is therefore incomplete; in a precise tier, a call of a one-level wrapper (`env('X')` where `env` reads the variable its parameter names) is a `reads_env` at the call with `detail.via` naming the wrapper.
+- FR2267: MUST give each of FR2260 to FR2266 an entry in `policy/traceability.json` and a line in this specification.
+
+### Function size and complexity metrics (#259)
+
+- FR2300: MUST record on every function, method and constructor `lines`, `statements`, `cyclomatic`, `max_nesting` and `params`, counted on the Tree-sitter tree at seal time so the values do not depend on the tier that declared it (snapshot format 0.16).
+- FR2301: MUST answer a metric the language's node mapping cannot count, a declaration with no body and a function inside a parse error as `not_available`, never 0.
+- FR2302: MUST carry the metrics on `get_symbol` and on `find_symbols` JSON rows, and rank `find_hubs` by one metric (`by`), filtered by `min_fan_in`, with `fan_in` and `fan_out` beside it and generated files left out unless `include_generated` is true. The ranking is on `find_hubs` (profile `extra`), not `find_symbols`, so the core `tools/list` stays within FR420.
+- FR2303: MUST offer on `get_overview`, with `include_metrics`, a roll-up per file and directory: the summed lines of the outermost counted functions and the largest cyclomatic.
+- FR2304: MUST list in `compare_snapshots` the metrics that changed for a changed symbol, with both sides, and name in `impact_completeness`, given a `threshold`, the added or modified symbols no test reaches whose metric is at least it.
+- FR2305: MUST add no composite score or health rating: the metrics are raw counts, ranked only on request.
+- FR2306: MUST define each metric per language in `docs/proofmesh/languages.md`.
+- FR2307: MUST grow the parity fixture's snapshot by no more than 1% (bench/parity/README.md records the measurement).
+- FR2308: MUST map each metrics requirement to the specification and its tests.

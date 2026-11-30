@@ -1,0 +1,190 @@
+{
+  "loads": [
+    {
+      "qualified_name": "src/products:ProductService.inStockIds",
+      "path": "src/products.ts",
+      "line": 9,
+      "entity": "src/product:Product",
+      "call": "find",
+      "select": null,
+      "loaded": [
+        "id",
+        "name",
+        "sku",
+        "description",
+        "price",
+        "stock",
+        "notes"
+      ],
+      "read": [
+        "id"
+      ],
+      "used_in_query": [
+        "stock"
+      ],
+      "unread": [
+        "name",
+        "sku",
+        "description",
+        "price",
+        "stock",
+        "notes"
+      ],
+      "returned": false,
+      "over_fetch": true
+    },
+    {
+      "qualified_name": "src/products:ProductService.names",
+      "path": "src/products.ts",
+      "line": 14,
+      "entity": "src/product:Product",
+      "call": "find",
+      "select": [
+        "name"
+      ],
+      "loaded": [
+        "name"
+      ],
+      "read": [
+        "name"
+      ],
+      "used_in_query": [],
+      "unread": [],
+      "returned": false,
+      "over_fetch": false
+    },
+    {
+      "qualified_name": "src/products:ProductService.titleOf",
+      "path": "src/products.ts",
+      "line": 19,
+      "entity": "src/product:Product",
+      "call": "findOneBy",
+      "select": null,
+      "loaded": [
+        "id",
+        "name",
+        "sku",
+        "description",
+        "price",
+        "stock",
+        "notes"
+      ],
+      "read": [
+        "name",
+        "sku"
+      ],
+      "used_in_query": [
+        "id"
+      ],
+      "unread": [
+        "id",
+        "description",
+        "price",
+        "stock",
+        "notes"
+      ],
+      "returned": false,
+      "over_fetch": true
+    },
+    {
+      "qualified_name": "src/products:ProductService.prices",
+      "path": "src/products.ts",
+      "line": 24,
+      "entity": "src/product:Product",
+      "call": "find",
+      "select": [
+        "price"
+      ],
+      "loaded": [
+        "price"
+      ],
+      "read": [
+        "price"
+      ],
+      "used_in_query": [],
+      "unread": [],
+      "returned": false,
+      "over_fetch": false
+    },
+    {
+      "qualified_name": "src/products:ProductService.skus",
+      "path": "src/products.ts",
+      "line": 29,
+      "entity": "src/product:Product",
+      "call": "createQueryBuilder",
+      "select": [
+        "sku"
+      ],
+      "loaded": [
+        "sku"
+      ],
+      "read": [
+        "sku"
+      ],
+      "used_in_query": [],
+      "unread": [],
+      "returned": false,
+      "over_fetch": false
+    },
+    {
+      "qualified_name": "src/products:ProductService.everything",
+      "path": "src/products.ts",
+      "line": 34,
+      "entity": "src/product:Product",
+      "call": "find",
+      "select": null,
+      "loaded": [
+        "id",
+        "name",
+        "sku",
+        "description",
+        "price",
+        "stock",
+        "notes"
+      ],
+      "read": [
+        "id",
+        "name",
+        "sku",
+        "description",
+        "price",
+        "stock",
+        "notes"
+      ],
+      "used_in_query": [],
+      "unread": [],
+      "returned": false,
+      "over_fetch": false
+    },
+    {
+      "qualified_name": "src/products:ProductService.findAll",
+      "path": "src/products.ts",
+      "line": 39,
+      "entity": "src/product:Product",
+      "call": "find",
+      "select": null,
+      "loaded": [
+        "id",
+        "name",
+        "sku",
+        "description",
+        "price",
+        "stock",
+        "notes"
+      ],
+      "read": [],
+      "used_in_query": [],
+      "unread": [
+        "id",
+        "name",
+        "sku",
+        "description",
+        "price",
+        "stock",
+        "notes"
+      ],
+      "returned": true,
+      "over_fetch": false
+    }
+  ]
+}

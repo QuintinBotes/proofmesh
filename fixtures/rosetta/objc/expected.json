@@ -1,0 +1,74 @@
+{
+  "language": "objc",
+  "census_language": "Objective-C",
+  "tiers": {
+    "syntax": {
+      "subjects": {
+        "$Shape": { "name": "Shape", "path": "Shapes.h" },
+        "$Shape.area": { "name": "Shape.area", "path": "Shapes.h" },
+        "$Circle.area": { "name": "Circle.area", "path": "Shapes.m" },
+        "$shapes-file": { "name": "Shapes.h", "path": "Shapes.h" },
+        "$total": { "name": "total", "path": "Shapes.m" },
+        "$totalOfTwo": { "name": "ShapesTests.testTotalOfTwo", "path": "Tests/ShapesTests.m" }
+      },
+      "calls": {
+        "find_symbols": {
+          "rows": [
+            { "role": "Circle.area", "row": "Circle.area Shapes.m:9 method" },
+            { "role": "Shape.area", "row": "Shape.area Shapes.h:4 method" },
+            { "role": "Square.area", "row": "Square.area Shapes.m:20 method" },
+            { "extra": "languages.md (names, FR146): a prototype in a header and its definition in another file stay two symbols", "row": "circleArea Shapes.h:18 function" },
+            { "role": "circleArea", "row": "circleArea Shapes.m:31 function" }
+          ]
+        },
+        "implements": {
+          "rows": [
+            { "role": "Circle", "row": "Circle Shapes.h:7 candidate inferred" },
+            { "role": "Square", "row": "Square Shapes.h:12 candidate inferred" }
+          ]
+        },
+        "calls_shape_area": {
+          "rows": [],
+          "not_at_tier": [
+            { "role": "total", "reason": "languages.md (Objective-C syntax): a message send binds nothing." }
+          ]
+        },
+        "calls_circle_area": {
+          "rows": [],
+          "not_at_tier": [
+            { "role": "circleArea", "reason": "languages.md (Objective-C syntax): a message send binds nothing." },
+            { "role": "total", "reason": "languages.md (Objective-C syntax): a message send binds nothing." }
+          ]
+        },
+        "imports": {
+          "rows": [
+            { "role": "report", "row": "Report.m:1 candidate inferred" },
+            { "extra": "languages.md (constrained name matching in Rust, C and C++, FR755): Shapes.m imports the header whose functions it defines, a candidate by its relative path (c_include_path)", "row": "Shapes.m:1 candidate inferred" }
+          ]
+        },
+        "impact": {
+          "rows": [],
+          "not_at_tier": [
+            { "role": "circleArea", "reason": "languages.md (Objective-C syntax): circleArea reaches Circle.area by a message send, which binds nothing." },
+            { "role": "total", "reason": "languages.md (Objective-C syntax): total reaches Circle.area by a message send, which binds nothing." },
+            { "role": "report", "reason": "languages.md (Objective-C syntax): report reaches Circle.area only through total." },
+            { "role": "totalOfTwo", "reason": "languages.md (Objective-C syntax): the test reaches Circle.area only through total." }
+          ]
+        },
+        "find_tests": {
+          "rows": [
+            { "role": "totalOfTwo", "row": "ShapesTests.testTotalOfTwo Tests/ShapesTests.m:10 depth=1 inferred" }
+          ]
+        },
+        "trace_paths": {
+          "rows": [],
+          "not_at_tier": [
+            { "role": "totalOfTwo", "reason": "languages.md (Objective-C syntax): the test reaches total, whose [shape area] is a message send and binds nothing." },
+            { "role": "total", "reason": "languages.md (Objective-C syntax): [shape area] is a message send and binds nothing." },
+            { "role": "Shape.area", "reason": "languages.md (Objective-C syntax): no edge reaches Shape.area." }
+          ]
+        }
+      }
+    }
+  }
+}

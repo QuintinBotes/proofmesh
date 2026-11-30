@@ -1,0 +1,20 @@
+name: ci
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+  release:
+    runs-on: ubuntu-latest
+    needs: test
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          node scripts/release.mjs
+          make images
+          ./scripts/missing.sh

@@ -14,7 +14,7 @@ export type Detected = {
 /** Linguist's names for the languages the built-in adapters analyse, by the language id the adapters are registered under. */
 export const ADAPTER_LANGUAGE_NAMES: Record<string, string> = {
   typescript: 'TypeScript', javascript: 'JavaScript', vue: 'Vue', svelte: 'Svelte', csharp: 'C#', python: 'Python', terraform: 'HCL', java: 'Java', go: 'Go', rust: 'Rust',
-  ruby: 'Ruby', lua: 'Lua', zig: 'Zig', php: 'PHP', c: 'C', cpp: 'C++', bash: 'Shell', scala: 'Scala', kotlin: 'Kotlin', swift: 'Swift', sql: 'SQL', prisma: 'Prisma',
+  ruby: 'Ruby', lua: 'Lua', zig: 'Zig', dart: 'Dart', elixir: 'Elixir', objc: 'Objective-C', php: 'PHP', c: 'C', cpp: 'C++', bash: 'Shell', scala: 'Scala', kotlin: 'Kotlin', swift: 'Swift', sql: 'SQL', prisma: 'Prisma',
 }
 const ADAPTER_IDS = new Map(Object.entries(ADAPTER_LANGUAGE_NAMES).map(([id, name]) => [name, id]))
 /** The adapter language id of a language name, when a built-in adapter analyses it. */
@@ -95,6 +95,8 @@ export function detectLanguage(rel: string, probe: (bytes?: number) => string | 
   for (let dot = lower.indexOf('.', 1); dot > 0; dot = lower.indexOf('.', dot + 1)) {
     const ext = lower.slice(dot)
     if (ext === '.h') return known(header(probe(HEADER_BYTES) ?? ''), true)
+    // MATLAB and other languages share .m: only Objective-C text settles it.
+    if (ext === '.m' && OBJC.test((probe(HEADER_BYTES) ?? '').replace(COMMENTS_AND_STRINGS, ' '))) return known('Objective-C', true)
     const hit = one(BY_EXTENSION.get(ext), PREFERRED_EXTENSION[ext])
     if (hit) return known(hit)
     if (BY_EXTENSION.has(ext)) return unknown(ext)
@@ -110,7 +112,7 @@ export function detectLanguage(rel: string, probe: (bytes?: number) => string | 
 /** Everything detection decides by, for the census version: change a rule or a table entry and the census is rebuilt. */
 export const DETECTION_RULES = {
   // Bump when detectLanguage's logic changes without changing any of the data below.
-  revision: '3',
+  revision: '4',
   adapterNames: ADAPTER_LANGUAGE_NAMES, renamed: RENAMED, templates: [...TEMPLATES], markupCode: [...MARKUP_CODE],
   preferredExtension: PREFERRED_EXTENSION, preferredInterpreter: PREFERRED_INTERPRETER,
   patterns: [COMMENTS_AND_STRINGS.source, CPP.source, OBJC.source, PLAUSIBLE_EXTENSION.source], headerBytes: HEADER_BYTES,

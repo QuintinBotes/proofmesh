@@ -77,7 +77,10 @@
         "find_duplicates",
         "find_clusters",
         "export_graph",
-        "check_boundaries"
+        "check_boundaries",
+        "get_advisories",
+        "get_orm_loads",
+        "find_hotspots"
       ]
     },
     "snapshot": {
@@ -425,7 +428,8 @@
                   "not_indexed",
                   "dependency_missing",
                   "configuration_error",
-                  "outside_capability"
+                  "outside_capability",
+                  "dynamic_name"
                 ]
               },
               "file": {
@@ -460,6 +464,7 @@
               "dependency_missing",
               "configuration_error",
               "outside_capability",
+              "dynamic_name",
               "no_match",
               "ambiguous"
             ]

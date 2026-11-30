@@ -1,0 +1,4 @@
+DATABASE_URL=planted-dotenv-database-41c9
+export CACHE_TTL="planted-dotenv-ttl-77ab"
+MULTI="planted-multi-first
+NOT_A_NAME=planted-multi-second"

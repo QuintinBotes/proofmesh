@@ -128,8 +128,11 @@ Each grammar's WebAssembly build ships in `dist/grammars/` with its license text
 | tree-sitter-c | 0.24.1 | MIT |
 | tree-sitter-c-sharp | 0.23.1 | MIT |
 | tree-sitter-cpp | 0.23.4 | MIT |
+| tree-sitter-dart | 1.0.0 | ISC |
+| tree-sitter-elixir | 0.3.5 | Apache-2.0 |
 | tree-sitter-go | 0.25.0 | MIT |
 | tree-sitter-java | 0.23.5 | MIT |
+| tree-sitter-objc | 3.0.2 | MIT |
 | tree-sitter-php | 0.24.2 | MIT |
 | tree-sitter-prisma | 1.6.0 | MIT |
 | tree-sitter-python | 0.25.0 | MIT |

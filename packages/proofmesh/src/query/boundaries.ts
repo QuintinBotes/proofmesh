@@ -55,7 +55,7 @@ export function checkBoundaries(db: Database.Database, policy: Policy | undefine
     f.path, e.id as evidence_id, e.start_line as line
     from ${assertions} a left join assertion_candidate c on a.target_id is null and c.assertion_id=a.id
     join assertion_evidence ae on ae.assertion_id=a.id join evidence e on e.id=ae.evidence_id join file f on f.id=e.file_id
-    where a.type in (${RELATIONS}) and (a.target_id is not null or c.symbol_id is not null or json_extract(a.detail,'$.package_specifier') is not null)
+    where a.type in (${RELATIONS}) and a.origin <> 'documentation' and (a.target_id is not null or c.symbol_id is not null or json_extract(a.detail,'$.package_specifier') is not null)
     order by f.path, e.start_line, e.start_byte, a.id, c.symbol_id, e.id`)
   type Fact = { id: string; source_id: string; target: string | null; type: string; inferred: number; kind: string | null; specifier: string | null; path: string; evidence_id: string; line: number }
   const offset = options.offset ?? 0, end = offset + (options.limit ?? Infinity)

@@ -30,6 +30,13 @@ export type ScipRun = { indexer: string; version: string; digest: string; grant_
 export type ScipIndexRecord = { name: string; path: string; sha256: string; tool: string; files: Record<string, { hash: string; language: string }>; added_by: string; added_at: string; run: ScipRun | null }
 /** A SARIF file a person imported (#30): its findings and the results left unattached, and the hash of each file a finding is in, as the tree stood then. */
 export type SarifImportRecord = { name: string; path: string; sha256: string; tools: string[]; findings: Finding[]; unattached: Unattached[]; files: Record<string, string>; added_by: string; added_at: string }
+/**
+ * An OSV advisory file a person imported (#246): each advisory's affected packages, ranges and symbols, the npm lockfiles read then (package
+ * name, its versions, whether a manifest names it, the direct dependencies that bring it, and its line), and the hash of each manifest and lockfile.
+ */
+export type AdvisoryImportRecord = { name: string; path: string; sha256: string; advisories: Advisory[]; lockfiles: Lockfile[]; files: Record<string, string>; added_by: string; added_at: string }
+export type Advisory = { id: string; summary: string; aliases: string[]; affected: Array<{ ecosystem: string; name: string; ranges: Array<{ type: string; events: Array<Record<string, string>> }>; versions: string[]; imports: Array<{ path: string; symbols: string[] }> }> }
+export type Lockfile = { path: string; packages: Array<{ name: string; versions: string[]; direct: boolean; via: string[]; line: number }> }
 /** A coverage report a person imported (#241): per matched snapshot path, the file's hash in the snapshot then, its executable lines and the lines each test hit ('' when the report names no test). */
 export type CoverageImportRecord = { source: string; format: string; path: string; sha256: string; window: { from: string; to: string }; files: Record<string, { hash: string; lines: number[]; tests: Record<string, number[]> }>; unmatched: Unmatched[]; imported_by: string; imported_at: string }
 export type LinkFileRecord = { id: string; workspace: string; digest: string; members: Array<{ repository_id: string; snapshot_id: string }>; sealed_at: string }
@@ -559,6 +566,24 @@ export class Catalog {
   sarifImports(repositoryId: string): SarifImportRecord[] {
     return (this.db.prepare('select * from sarif_import where repository_id = ? order by name').all(repositoryId) as Array<Record<string, string>>).map((r) => ({
       name: r.name!, path: r.path!, sha256: r.sha256!, tools: JSON.parse(r.tools!), findings: JSON.parse(r.findings!), unattached: JSON.parse(r.unattached!), files: JSON.parse(r.files!), added_by: r.added_by!, added_at: r.added_at!,
+    }))
+  }
+
+  /** Importing an OSV advisory file for a repository (#246); only the CLI calls this, for a person. Importing one of the same name again replaces it. */
+  addAdvisories(repositoryId: string, a: Omit<AdvisoryImportRecord, 'added_by' | 'added_at'>, addedBy: string): AdvisoryImportRecord {
+    this.db.prepare(`insert into advisory_import (repository_id, name, path, sha256, advisories, lockfiles, files, added_by, added_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      on conflict(repository_id, name) do update set path = excluded.path, sha256 = excluded.sha256, advisories = excluded.advisories, lockfiles = excluded.lockfiles, files = excluded.files, added_by = excluded.added_by, added_at = excluded.added_at`)
+      .run(repositoryId, a.name, a.path, a.sha256, JSON.stringify(a.advisories), JSON.stringify(a.lockfiles), JSON.stringify(a.files), addedBy, now())
+    return this.advisoryImports(repositoryId).find((x) => x.name === a.name)!
+  }
+
+  removeAdvisories(repositoryId: string, name: string): number {
+    return this.db.prepare('delete from advisory_import where repository_id = ? and name = ?').run(repositoryId, name).changes
+  }
+
+  advisoryImports(repositoryId: string): AdvisoryImportRecord[] {
+    return (this.db.prepare('select * from advisory_import where repository_id = ? order by name').all(repositoryId) as Array<Record<string, string>>).map((r) => ({
+      name: r.name!, path: r.path!, sha256: r.sha256!, advisories: JSON.parse(r.advisories!), lockfiles: JSON.parse(r.lockfiles!), files: JSON.parse(r.files!), added_by: r.added_by!, added_at: r.added_at!,
     }))
   }
 

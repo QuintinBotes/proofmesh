@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "get_symbol.input.schema.json",
   "title": "get_symbol input",
-  "description": "A symbol by its snapshot-scoped ID, or a file's module symbol by the file's path, with its declaration evidence.",
+  "description": "A symbol by ID, or a file's module symbol by path, with its declaration evidence and documentation.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -84,6 +84,12 @@
       "type": "string",
       "minLength": 1,
       "description": "A symbol by its stable_key (FR149): the key get_symbol and every other row names it with, unique in a snapshot and the same in every tier. An unknown key is NOT_FOUND. In place of the id."
+    },
+    "include": {
+      "enum": [
+        "doc"
+      ],
+      "description": "doc: also the lines of the symbol's documentation comment as doc.lines, cut from the end to fit max_bytes (FR2341). The summary is always answered."
     },
     "freshness": {
       "enum": [

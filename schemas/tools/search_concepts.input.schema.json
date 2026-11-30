@@ -80,6 +80,7 @@
           "job",
           "feature_flag",
           "config_key",
+          "env_var",
           "team",
           "service"
         ]

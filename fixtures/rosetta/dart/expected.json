@@ -1,0 +1,72 @@
+{
+  "language": "dart",
+  "census_language": "Dart",
+  "tiers": {
+    "syntax": {
+      "subjects": {
+        "$Shape": { "name": "Shape", "path": "lib/shapes.dart" },
+        "$Shape.area": { "name": "Shape.area", "path": "lib/shapes.dart" },
+        "$Circle.area": { "name": "Circle.area", "path": "lib/shapes.dart" },
+        "$shapes-file": { "name": "shapes", "path": "lib/shapes.dart" },
+        "$total": { "name": "total", "path": "lib/shapes.dart" },
+        "$totalOfTwo": { "name": "totals two shapes", "path": "test/shapes_test.dart" }
+      },
+      "calls": {
+        "find_symbols": {
+          "rows": [
+            { "role": "Circle.area", "row": "Circle.area lib/shapes.dart:12 method" },
+            { "role": "Shape.area", "row": "Shape.area lib/shapes.dart:4 method" },
+            { "role": "Square.area", "row": "Square.area lib/shapes.dart:20 method" },
+            { "role": "circleArea", "row": "circleArea lib/shapes.dart:31 function" }
+          ]
+        },
+        "implements": {
+          "rows": [
+            { "role": "Circle", "row": "Circle lib/shapes.dart:7 candidate inferred" },
+            { "role": "Square", "row": "Square lib/shapes.dart:15 candidate inferred" }
+          ]
+        },
+        "calls_shape_area": {
+          "rows": [],
+          "not_at_tier": [
+            { "role": "total", "reason": "languages.md (Dart syntax): a call on a receiver binds nothing; shape is a loop variable whose type the tier does not read." }
+          ]
+        },
+        "calls_circle_area": {
+          "rows": [],
+          "not_at_tier": [
+            { "role": "circleArea", "reason": "languages.md (Dart syntax): a call on a receiver binds nothing, also when the receiver is a constructor call." },
+            { "role": "total", "reason": "languages.md (Dart syntax): a call on a receiver binds nothing; the call reaches Circle.area only through dispatch." }
+          ]
+        },
+        "imports": {
+          "rows": [
+            { "role": "report", "row": "lib/report.dart:1 candidate inferred" }
+          ]
+        },
+        "impact": {
+          "rows": [],
+          "not_at_tier": [
+            { "role": "circleArea", "reason": "languages.md (Dart syntax): the call Circle(radius).area() is on a receiver, so nothing reaches Circle.area." },
+            { "role": "total", "reason": "languages.md (Dart syntax): the call shape.area() is on a receiver, so nothing reaches Circle.area." },
+            { "role": "report", "reason": "languages.md (Dart syntax): report reaches Circle.area only through total, which has no edge to it." },
+            { "role": "totalOfTwo", "reason": "languages.md (Dart syntax): the test reaches Circle.area only through total, which has no edge to it." }
+          ]
+        },
+        "find_tests": {
+          "rows": [
+            { "role": "totalOfTwo", "row": "\"totals two shapes\" test/shapes_test.dart:8 depth=1 inferred" }
+          ]
+        },
+        "trace_paths": {
+          "rows": [],
+          "not_at_tier": [
+            { "role": "totalOfTwo", "reason": "languages.md (Dart syntax): the test reaches total, whose call shape.area() is on a receiver and binds nothing." },
+            { "role": "total", "reason": "languages.md (Dart syntax): the call shape.area() is on a receiver and binds nothing." },
+            { "role": "Shape.area", "reason": "languages.md (Dart syntax): no edge reaches Shape.area." }
+          ]
+        }
+      }
+    }
+  }
+}

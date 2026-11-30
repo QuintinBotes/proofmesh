@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "advisories/osv.schema.json",
+  "title": "OSV advisory file",
+  "description": "What proofmesh advisories add reads (#246, FR2160): a list of OSV records, or osv-scanner --format json output. Only the fields Proofmesh uses are checked; others are ignored. The file is data: reading it runs nothing.",
+  "oneOf": [
+    { "type": "array", "items": { "$ref": "#/$defs/osv" } },
+    {
+      "type": "object",
+      "required": ["results"],
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "packages": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": { "vulnerabilities": { "type": "array", "items": { "$ref": "#/$defs/osv" } } }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "text": { "type": "string", "minLength": 1, "maxLength": 1024 },
+    "osv": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$" },
+        "summary": { "type": "string", "maxLength": 4096 },
+        "aliases": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+        "affected": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["package"],
+            "properties": {
+              "package": {
+                "type": "object",
+                "required": ["ecosystem", "name"],
+                "properties": { "ecosystem": { "$ref": "#/$defs/text" }, "name": { "$ref": "#/$defs/text" } }
+              },
+              "ranges": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["type", "events"],
+                  "properties": {
+                    "type": { "enum": ["SEMVER", "ECOSYSTEM", "GIT"] },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "minProperties": 1,
+                        "maxProperties": 1,
+                        "properties": {
+                          "introduced": { "$ref": "#/$defs/text" },
+                          "fixed": { "$ref": "#/$defs/text" },
+                          "last_affected": { "$ref": "#/$defs/text" },
+                          "limit": { "$ref": "#/$defs/text" }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  }
+                }
+              },
+              "versions": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+              "ecosystem_specific": { "$ref": "#/$defs/specific" },
+              "database_specific": { "$ref": "#/$defs/specific" }
+            }
+          }
+        }
+      }
+    },
+    "specific": {
+      "type": "object",
+      "properties": {
+        "imports": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path"],
+            "properties": { "path": { "$ref": "#/$defs/text" }, "symbols": { "type": "array", "items": { "$ref": "#/$defs/text" } } }
+          }
+        }
+      }
+    }
+  }
+}
