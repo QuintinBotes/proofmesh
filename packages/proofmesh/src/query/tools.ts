@@ -704,7 +704,8 @@ const impactRows = (ctx: Ctx, dependents: Array<Impact['dependents'][number] & {
   // A dependent in another repository already holds its line, relationship and site, read from its own snapshot.
   if (x.repository) return x as WorkspaceDependent
   const via = reached.get(x.id), site = via ? siteOf(ctx.db, via) : null
-  const line = site?.path === x.path ? site.start_line : (ctx.db.prepare('select start_line from symbol where id = ?').get(x.id) as { start_line: number }).start_line
+  // A file has no declaration line of its own: where its edge was recorded is its row, wherever that file is.
+  const line = site && (site.path === x.path || x.kind === 'file') ? site.start_line : (ctx.db.prepare('select start_line from symbol where id = ?').get(x.id) as { start_line: number } | undefined)?.start_line ?? 1
   const relationship = via ? (ctx.db.prepare('select type from assertion where id = ?').get(via) as { type: string }).type : 'dispatch'
   return { ...x, line, relationship, ...(site && site.path !== x.path ? { site: { path: site.path, start_line: site.start_line } } : {}), ...deprecatedTag(ctx.db, x.id) }
 })
@@ -1209,7 +1210,9 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     for (const id of subjects) if (!ctx.db.prepare(`select 1 from ${id.startsWith('ext_') ? 'external_symbol' : id.startsWith('file_') ? 'file' : 'symbol'} where id = ?`).get(id)) throw new ProofmeshError('NOT_FOUND', `symbol ${id} is not in snapshot ${ctx.snapshot.id}`)
     // An environment variable reaches the code that reads it (FR2265); other subjects keep the default types, and their answers their bytes.
     const env = subjects.some((id) => ctx.db.prepare("select 1 from symbol where id = ? and kind = 'env_var'").get(id))
-    const types = (input.types as string[] | undefined) ?? [...IMPACT_TYPES, ...(env ? ['reads_env'] : [])]
+    // A changed file reaches the files that import it, so a file subject follows imports unless the caller names the types.
+    const files = subjects.every((id) => id.startsWith('file_') || fileAlias(ctx.db, id) !== undefined)
+    const types = (input.types as string[] | undefined) ?? [...IMPACT_TYPES, ...(env ? ['reads_env'] : []), ...(files ? ['imports'] : [])]
     const follow = resolveFollow(ctx.db, input.include_inferred, subjects)
     const across = input.include_workspace === true
     const { reached_by, sites, ...r } = analyzeImpact(ctx.db, ctx.snapshot.id, subjects, types, ctx.limits.max_depth, across || input.include_observed === true ? Number.MAX_SAFE_INTEGER : ctx.limits.max_rows, undefined, follow.on)

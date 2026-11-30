@@ -293,7 +293,7 @@ current: boolean
 }
 
 /**
- * Potential impact of changing symbols or files: everything that reaches them along resolved relationships, breadth first and bounded by depth, with totals by depth, project, area, and owning team. Not a safety proof: unresolved calls could also reach them. With imports among the types, files are walked file to file, each reported once at its shortest depth with the site of the import that reached it.
+ * Potential impact of changing symbols or files: everything that reaches them along resolved relationships, breadth first and bounded by depth, with totals by depth, project, area, and owning team. Not a safety proof: unresolved calls could also reach them. A file subject follows imports by default: files are walked file to file, each once at its shortest depth with its import site.
  */
 export interface AnalyzeImpactInput {
 /**

@@ -36,7 +36,9 @@ for (const [id, files] of by(T.calls.map((c) => ({ to: c.callee, file: c.file })
 for (const s of T.symbols) {
   if (!topFn(s)) continue
   const t = truth.truthFor({ kind: 'transitive_callers', target: { file: s.file, qname: s.qname }, depth: 2 })
-  const files = new Set([...t.items].map(fileOf).filter((x) => x !== s.file)); const direct = new Set(T.calls.filter((c) => c.callee === s.id).map((c) => c.file))
+  // The truth also names base members reached by dispatch (an interface or abstract method); they hold no call, so they are not "a function that calls".
+  const callers = new Set(T.calls.map((c) => truth.tKey(c.caller)))
+  const files = new Set([...t.items].filter((k) => callers.has(k)).map(fileOf).filter((x) => x !== s.file)); const direct = new Set(T.calls.filter((c) => c.callee === s.id).map((c) => c.file))
   if (within(files, 4, 15) && [...files].some((x) => !direct.has(x))) cands.callers_2hop.push({ id: `callers_2hop:${s.file}:${s.qname}`, kind: 'callers_2hop', truth: [...files].sort(),
     prompt: `Which files other than ${s.file} contain a function that calls \`${s.qname}\` (from ${s.file}) directly, or calls a function that calls it? Follow calls two levels up and include both the direct and the indirect callers' files.` })
 }
@@ -54,7 +56,7 @@ for (const [file, from] of impIn) {
   if (!file.startsWith('src/')) continue
   const tests = new Set([...from].filter((x) => x.startsWith('test/')))
   if (within(tests, 3, 12)) cands.test_selection.push({ id: `test_selection:${file}`, kind: 'test_selection', truth: [...tests].sort(),
-    prompt: `${file} is about to change. Which test files under test/ import it directly and so must be run? List them.` })
+    prompt: `${file} is about to change. Which files under test/ import it directly (test files and the helper files they use alike), so that they must be re-checked or run? List them.` })
 }
 for (const [id, from] of by(T.heritage.filter((x) => x.kind === 'implements').map((x) => ({ to: x.to, file: sym.get(x.from)?.file })), 'to', 'file')) {
   const s = sym.get(id); if (!s || !s.file.startsWith('src/') || !within(from, 3, 12)) continue
