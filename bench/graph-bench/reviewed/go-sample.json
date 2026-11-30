@@ -16,7 +16,7 @@
     83
    ],
    "source": "func TestBashCompletions(t *testing.T) {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7c",
@@ -26,7 +26,7 @@
     2815
    ],
    "source": "func TestFixedCompletions(t *testing.T) {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7c",
@@ -36,7 +36,7 @@
     1048
    ],
    "source": "func (c *Command) ExecuteContextC(ctx context.Context) (*Command, error) {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7",
@@ -46,7 +46,7 @@
     447
    ],
    "source": "func writeCommands(buf io.StringWriter, cmd *Command) {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7",
@@ -56,7 +56,7 @@
     145
    ],
    "source": "func GenReSTTreeCustom(cmd *cobra.Command, dir string, filePrepender func(string) string, linkHandler func(string, string) string) error {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q1",
@@ -68,7 +68,7 @@
     448
    ],
    "source": "WriteStringAndCheck(buf, \"    commands=()\\n\")",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7c",
@@ -78,7 +78,7 @@
     2571
    ],
    "source": "func TestSetContextPersistentPreRun(t *testing.T) {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qtc",
@@ -88,7 +88,7 @@
     558
    ],
    "source": "func TestChildFlag(t *testing.T) {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q2",
@@ -100,7 +100,7 @@
     967
    ],
    "source": "parent.PersistentFlags().Bool(\"foo\", false, \"parent foo usage\")",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7c",
@@ -110,7 +110,7 @@
     2373
    ],
    "source": "func TestCalledAs(t *testing.T) {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qtc",
@@ -120,7 +120,7 @@
     2445
    ],
    "source": "func TestFParseErrWhitelistChildCommand(t *testing.T) {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q1",
@@ -132,7 +132,7 @@
     671
    ],
    "source": "WriteStringAndCheck(buf, \"    command_aliases=()\\n\")",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7c",
@@ -142,7 +142,7 @@
     3607
    ],
    "source": "func TestDisableDescriptions(t *testing.T) {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7",
@@ -152,7 +152,7 @@
     168
    ],
    "source": "func TestGenManTree(t *testing.T) {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qt",
@@ -162,7 +162,7 @@
     95
    ],
    "source": "func TestGenMdTree(t *testing.T) {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q9",
@@ -171,7 +171,7 @@
     "fish_completions_test.go"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7",
@@ -181,7 +181,7 @@
     196
    ],
    "source": "func (c *Command) initCompleteCmd(args []string) {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7",
@@ -191,7 +191,7 @@
     128
    ],
    "source": "func TestGenManSeeAlso(t *testing.T) {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7b",
@@ -201,7 +201,7 @@
     25
    ],
    "source": "func genFishComp(buf io.StringWriter, name string, includeDesc bool) {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q1",
@@ -213,7 +213,7 @@
     183
    ],
    "source": "cobra.WriteStringAndCheck(buf, fmt.Sprintf(format, flag.DefValue, flag.Usage))",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q2",
@@ -225,7 +225,7 @@
     33
    ],
    "source": "c.PersistentFlags().String(v, \"\", \"\")",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q6",
@@ -234,7 +234,7 @@
     "doc/rest_docs_test.go"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qtc",
@@ -244,7 +244,7 @@
     814
    ],
    "source": "func TestPersistentFlagsOnChild(t *testing.T) {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qtc",
@@ -254,7 +254,7 @@
     2842
    ],
    "source": "func TestCompletionForGroupedFlags(t *testing.T) {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q2",
@@ -266,7 +266,7 @@
     1665
    ],
    "source": "persistentFlags := c.PersistentFlags()",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7c",
@@ -276,7 +276,7 @@
     128
    ],
    "source": "func TestGenManSeeAlso(t *testing.T) {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q2",
@@ -288,7 +288,7 @@
     27
    ],
    "source": "rootCmd.PersistentFlags().StringP(\"rootflag\", \"r\", \"two\", \"\")",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7c",
@@ -298,7 +298,7 @@
     923
    ],
    "source": "func TestInitHelpFlagMergesFlags(t *testing.T) {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7b",
@@ -308,7 +308,7 @@
     459
    ],
    "source": "func writeFlagHandler(buf io.StringWriter, name string, annotations map[string][]string, cmd *Command) {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7b",
@@ -318,7 +318,7 @@
     690
    ],
    "source": "func (c *Command) InitDefaultCompletionCmd() {",
-   "agree": null
+   "agree": true
   }
  ]
 }
