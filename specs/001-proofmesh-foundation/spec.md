@@ -778,6 +778,19 @@ From #241. Static test reach says which tests could reach a symbol; a coverage r
 - FR2185: MUST trace the duplicate-query requirements to an automated fixture.
 
 
+### Hotspots: the files and symbols that change most
+
+From #238. How often code changes, from the repository's local git history, weighed by how much depends on it. The tests are in `packages/proofmesh/test/hotspots.test.ts`, on `fixtures/history`.
+
+- FR2000: MUST provide `find_hotspots(level: 'file' | 'symbol', path_prefix, window, max_files_per_commit, include_generated, limits)`, in the `extra` profile with capability `read`, answering lean rows `<name> <path>:<line> commits=<n> dependents=<n>` and structured rows with `commits`, `lines_added`, `lines_deleted`, `last_changed` (the commit date) and `dependents`, ordered by `commits`, then path; a commit touching more than `max_files_per_commit` files (default 100) is skipped and counted in the limitations; generated files are left out unless `include_generated`; with a shallow clone it answers the history it has and says `history_shallow`, and without history it answers no rows and says `no_history`.
+- FR2001: MUST read history with `git log` on the registered root, along the first-parent line from the snapshot's commit backwards, through the shared history reader (FR2024): discovery's environment allowlist, a timeout, nothing fetched; a merge counts once, by its diff against its first parent, and one with no changes of its own not at all.
+- FR2002: MUST take `window` as a number of commits or of days counted back from the snapshot commit's date, default 365 days, and state the window and the number of commits read; the window ends at the snapshot's commit, so one snapshot always gives byte-identical answers.
+- FR2003: MUST count, at symbol level, the commits whose diff changes a line inside the symbol's range, traced back from its range in the snapshot with line-range history (`git log -L` semantics), so a symbol that only shifted is not counted and lines the snapshot holds that were never committed count for nothing.
+- FR2004: MUST follow renames for files (`git log --follow` semantics): a renamed file counts the commits made under its old path and its row says `renamed_from`.
+- FR2005: MUST give `get_symbol` and `find_hubs` rows `commits` in the full envelope when the snapshot has history, leaving lean rows unchanged.
+- FR2006: MUST provide `proofmesh hotspots <repository> [--level file|symbol] [--json]`, printing the same rows.
+- FR2007: MUST trace each of FR2000 to FR2006 in `policy/traceability.json` and state it here (CONTRIBUTING.md).
+
 ### Change coupling: files that change together
 
 From #239. Files that change together though no relationship links them, from the repository's local git history; co-change is never a relationship (FR023). The tests are in `packages/proofmesh/test/cochanges.test.ts`, on `fixtures/history`.

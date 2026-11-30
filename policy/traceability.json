@@ -2572,6 +2572,30 @@
     "FR2147": [
       "policy/check-traceability.mjs"
     ],
+    "FR2000": [
+      "packages/proofmesh/test/hotspots.test.ts"
+    ],
+    "FR2001": [
+      "packages/proofmesh/test/hotspots.test.ts"
+    ],
+    "FR2002": [
+      "packages/proofmesh/test/hotspots.test.ts"
+    ],
+    "FR2003": [
+      "packages/proofmesh/test/hotspots.test.ts"
+    ],
+    "FR2004": [
+      "packages/proofmesh/test/hotspots.test.ts"
+    ],
+    "FR2005": [
+      "packages/proofmesh/test/hotspots.test.ts"
+    ],
+    "FR2006": [
+      "packages/proofmesh/test/hotspots.test.ts"
+    ],
+    "FR2007": [
+      "packages/proofmesh/test/hotspots.test.ts"
+    ],
     "FR2020": [
       "packages/proofmesh/test/cochanges.test.ts"
     ],
