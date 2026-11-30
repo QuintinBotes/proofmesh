@@ -388,10 +388,13 @@ function isFunctionLike(e: TS.Expression | undefined): boolean {
 
 const hasModifier = (n: TS.Node, kind: TS.SyntaxKind) => ts.canHaveModifiers(n) && !!ts.getModifiers(n)?.some((m) => m.kind === kind)
 
+/** The checker prints `import("<absolute path>")` for a type of another module; the workspace is a staging directory that differs per index, so the path is printed relative to it (#475). */
+const printSignature = (name: string, sig: TS.Signature) => `${name}${checker.signatureToString(sig)}`.replaceAll(`import("${workspace}${path.sep}`, 'import("')
+
 function signatureOf(name: string, node: TS.SignatureDeclaration | undefined): string | null {
   if (!node) return null
   const sig = checker.getSignatureFromDeclaration(node)
-  return sig ? `${name}${checker.signatureToString(sig)}` : null
+  return sig ? printSignature(name, sig) : null
 }
 
 function indexDeclarations(sf: TS.SourceFile): void {
@@ -441,7 +444,7 @@ function indexDeclarations(sf: TS.SourceFile): void {
       const callable = typed && m.name ? checker.getNonNullableType(checker.getTypeAtLocation(m.name)).getCallSignatures()[0] : undefined
       const signature = ts.isMethodDeclaration(m) || ts.isMethodSignature(m) || ts.isAccessor(m) ? () => signatureOf(name!, m)
         : (ts.isPropertyDeclaration(m) || ts.isPropertyAssignment(m)) && isFunctionLike(m.initializer) ? () => signatureOf(name!, m.initializer as TS.ArrowFunction)
-          : callable ? () => `${name}${checker.signatureToString(callable)}` : undefined
+          : callable ? () => printSignature(name!, callable) : undefined
       // A type literal may spell overloads differently, e.g. receive() and ["receive"]().
       const aliasMember = ts.isMethodSignature(m) && ts.isTypeLiteralNode(m.parent) ? checker.getSymbolAtLocation(m.name) : undefined
       const key = aliasMember ?? `${hasModifier(m, ts.SyntaxKind.StaticKeyword) ? 'static ' : ''}${name}`
