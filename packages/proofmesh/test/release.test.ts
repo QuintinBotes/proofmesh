@@ -191,7 +191,7 @@ describe('NFR013 compiled grammars carry their notices', () => {
     expect(manifest.zig).toMatchObject({ package: '@tree-sitter-grammars/tree-sitter-zig', version: '1.1.2', license: 'MIT' })
     expect(manifest.lua).toMatchObject({ package: '@tree-sitter-grammars/tree-sitter-lua', version: '0.4.1', license: 'MIT' })
     // tree-sitter-dart declares ISC in its package.json and ships the MIT text.
-    expect(manifest.dart).toMatchObject({ package: 'tree-sitter-dart', version: '1.0.0', license: 'ISC' })
+    expect(manifest.dart).toMatchObject({ package: 'tree-sitter-dart', version: '1.0.0-0038280', license: 'ISC' })
     expect(manifest.elixir).toMatchObject({ package: 'tree-sitter-elixir', version: '0.3.5', license: 'Apache-2.0' })
     expect(manifest.objc).toMatchObject({ package: 'tree-sitter-objc', version: '3.0.2', license: 'MIT' })
     for (const [language, g] of Object.entries(manifest)) {
