@@ -18,7 +18,8 @@ const index = (d: string, repo: string) => {
   const r = cli(['--data-dir', d, 'index', repo], DEBUG)
   expect(r.status, r.stderr).toBe(0)
   const [, reused, of] = /reused the facts of (\d+) of (\d+) files/.exec(r.stdout) ?? []
-  return { id: /snapshot (snap_\w+) published/.exec(r.stdout)![1]!, patched: r.stderr.includes('"msg":"patching snapshot"'), whole: r.stderr.includes('"msg":"snapshot not patched; building it whole"'), reused: Number(reused), of: Number(of) }
+  const wrote = r.stderr.split('\n').find((l) => l.includes('"msg":"patch writes the files whose facts changed"'))
+  return { id: /snapshot (snap_\w+) published/.exec(r.stdout)![1]!, patched: r.stderr.includes('"msg":"patching snapshot"'), whole: r.stderr.includes('"msg":"snapshot not patched; building it whole"'), reused: Number(reused), of: Number(of), wrote: wrote ? (JSON.parse(wrote) as { files: number }).files : undefined }
 }
 const dump = (d: string, id: string) => { const r = cli(['--data-dir', d, 'debug', 'dump', '--normalized', id]); expect(r.status, r.stderr).toBe(0); return r.stdout }
 /** The ids of a table in row order, which a query that names no order reads them in. */
@@ -97,6 +98,32 @@ describe('#31 an index of a few edited TypeScript files patches the newest snaps
     expect(Object.keys(kept.tables).length).toBeGreaterThan(0)
     expect(kept.tables).toEqual(whole.tables)
     expect(dump(d, first.id)).toBe(dump(clean, first.id))
+  }, 300000)
+
+  it('FR3048 an export no importer names re-analyses only its file, and one a file imports whole re-analyses that file too; a new symbol builds whole (FR3045)', () => {
+    const { repo, d } = setup()
+    edit(repo, (t) => `${t}\nexport function probe(value: unknown): string {\n  return formatAmount(Number(value), "EUR");\n}\n`)
+    const first = index(d, repo)
+    expect([first.patched, first.whole, first.reused]).toEqual([true, true, first.of - 1])
+    sameAsClean(repo, d, first.id)
+    // keyof typeof a namespace import enumerates every export, so the importer reads the appended one without naming it.
+    fs.writeFileSync(path.join(repo, 'packages/format/src/names.ts'), 'import * as currency from "./currency";\nexport type Names = keyof typeof currency;\nexport const names: Names[] = [];\n')
+    index(d, repo)
+    edit(repo, (t) => `${t}\nexport function probe2(): string {\n  return "";\n}\n`)
+    const second = index(d, repo)
+    expect([second.patched, second.whole, second.reused]).toEqual([true, true, second.of - 2])
+    sameAsClean(repo, d, second.id)
+  }, 300000)
+
+  it('FR3048 FR3049 a parameter added re-analyses the files naming it, and the patch writes only those whose facts changed', () => {
+    const { repo, d } = setup()
+    edit(repo, (t) => t.replace('currency: string)', 'currency: string, places = 2)'))
+    const r = index(d, repo)
+    // currency.ts, format/src/index.ts and billing/src/invoice.ts spell formatAmount; api/src/handler.ts calls invoiceTotal, whose written
+    // return type hides the call. Only currency.ts's facts change: the re-exporting and calling files keep their rows.
+    expect([r.patched, r.whole, r.of - r.reused, r.wrote]).toEqual([true, false, 3, 1])
+    const clean = sameAsClean(repo, d, r.id)
+    expect(answers(d, r.id)).toEqual(answers(clean, r.id))
   }, 300000)
 
   it('FR3045 a snapshot of another format or analysis version is never patched', () => {

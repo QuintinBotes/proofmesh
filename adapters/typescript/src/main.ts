@@ -52,7 +52,7 @@ const keyOf = (n: TS.Node) => `${n.getSourceFile().fileName}|${n.pos}|${n.end}|$
 const symbolsByFile = new Map<string, Array<Record<string, unknown>>>()
 /** Per file, where the nodes are whose facts or symbols a pass over every file reads (resources, routes, resolver maps, Prisma accesses). */
 const globalSites = new Map<string, number[]>()
-/** The digest of every program file's outline, which every file's facts may depend on; see outline(). */
+/** The digest of every program file's outline, which every file's facts may depend on; see cutsOf(). */
 let outlineDigest = ''
 /** Each analysed file's own unit key, when the files it imports are known; see buildProjects. */
 const unitKeys = new Map<string, string>()
@@ -254,12 +254,15 @@ function buildProjects(): void {
   indexResolvers()
   const digest = createHash('sha256').update(JSON.stringify(files.map((f) => f.path).sort()))
   const global = createHash('sha256').update(JSON.stringify(files.map((f) => f.path).sort()))
-  const outlines = new Map<TS.SourceFile, string>()
+  const outlines = new Map<TS.SourceFile, string>(), shapes = new Map<TS.SourceFile, Shape>()
+  const vocab = new Map<string, number>()
   let bounded = true
   projects.forEach((project, i) => {
     for (const sf of [...project.program.getSourceFiles()].filter((f) => inWorkspace(f.fileName)).sort((a, b) => (a.fileName < b.fileName ? -1 : 1))) {
-      const o = createHash('sha256').update(`\0${i}\0${rel(sf.fileName)}\0${outline(sf)}`).digest('hex')
+      const cuts = cutsOf(sf)
+      const o = createHash('sha256').update(`\0${i}\0${rel(sf.fileName)}\0${cuts ? textOf(sf.text, 0, sf.text.length, cuts) : sf.text}`).digest('hex')
       outlines.set(sf, o)
+      shapes.set(sf, shapeOf(sf, `${i}\0${rel(sf.fileName)}`, cuts, vocab))
       digest.update(o)
       const scope = globalScope(sf)
       if (scope === undefined) bounded = false
@@ -269,35 +272,126 @@ function buildProjects(): void {
   outlineDigest = digest.digest('hex')
   unitKeys.clear()
   if (!bounded) return
-  // Each file's unit is keyed by the outlines of the workspace files it imports, directly or through others, and of every file whose
-  // declarations any file can see without an import (FR1122): an outline change re-analyses the files that import the changed one, at most.
-  const globalDigest = global.digest('hex'), deps = new Map<TS.SourceFile, TS.SourceFile[]>()
+  // Each file's unit is keyed by what it can read of the workspace files it imports, directly or through others, and by the outlines of
+  // every file whose declarations any file can see without an import (FR1122). Of an imported file that is its outline less the top-level
+  // declarations no name the importer can reach spells: an appended export, or a parameter added to a function, re-analyses the files
+  // that name it, directly or through a declaration they name, and no other importer (#31). A file imported whole (`import * as`, `import()`,
+  // `require`) gives all of its declarations, and so does each file it re-exports with `export *`.
+  const globalDigest = global.digest('hex')
   const order = [...outlines.keys()], number = new Map(order.map((f, i) => [f, i]))
-  const depsOf = (project: Project, sf: TS.SourceFile): TS.SourceFile[] => {
-    let out = deps.get(sf)
+  const fileChunks: number[][] = [], chunkFile: number[] = [], chunkHash: string[] = [], chunkTokens: number[][] = [], chunksNamed = new Map<number, number[]>()
+  order.forEach((sf, i) => {
+    fileChunks.push(shapes.get(sf)!.chunks.map((c) => {
+      const id = chunkFile.push(i) - 1
+      chunkHash.push(c.hash)
+      chunkTokens.push(c.tokens)
+      for (const n of c.names) chunksNamed.set(n, [...(chunksNamed.get(n) ?? []), id])
+      return id
+    }))
+  })
+  const edges: Array<Array<[number, Edge]> | undefined> = []
+  const depsOf = (project: Project, sf: TS.SourceFile): Array<[number, Edge]> => {
+    const at = number.get(sf)!
+    let out = edges[at]
     if (!out) {
       const imports = (sf as unknown as { imports: readonly TS.StringLiteralLike[] }).imports
       const resolve = (project.program as unknown as { getResolvedModule(f: TS.SourceFile, name: string, mode: TS.ResolutionMode): { resolvedModule?: TS.ResolvedModuleFull } | undefined }).getResolvedModule
-      out = imports.flatMap((lit, i) => {
+      out = imports.flatMap((lit, i): Array<[number, Edge]> => {
         const to = resolve.call(project.program, sf, lit.text, project.program.getModeForResolutionAtIndex(sf, i))?.resolvedModule?.resolvedFileName
         const dep = to && project.program.getSourceFile(to)
-        return dep && outlines.has(dep) ? [dep] : []
+        return dep && number.has(dep) ? [[number.get(dep)!, edgeOf(lit)]] : []
       })
-      deps.set(sf, out)
+      edges[at] = out
     }
     return out
   }
   for (const [p, project] of projectOf) {
     const root = project.program.getSourceFile(path.join(workspace, p))
     if (!root || !number.has(root)) continue
-    // The closure's outlines in the order the files were numbered, so no closure is sorted.
     const seen = new Uint8Array(order.length), stack = [root]
     seen[number.get(root)!] = 1
-    while (stack.length) for (const d of depsOf(project, stack.pop()!)) { const i = number.get(d)!; if (!seen[i]) { seen[i] = 1; stack.push(d) } }
+    while (stack.length) for (const [d] of depsOf(project, stack.pop()!)) if (!seen[d]) { seen[d] = 1; stack.push(order[d]!) }
+    // The names the file spells, and by fixpoint those spelled by each declaration of the closure that one of them names.
+    const whole = new Uint8Array(order.length), included = new Uint8Array(chunkFile.length), demanded = new Uint8Array(vocab.size), queue: number[] = []
+    const demand = (tokens: number[]) => { for (const t of tokens) if (!demanded[t]) { demanded[t] = 1; queue.push(t) } }
+    const all = (i: number): void => {
+      if (whole[i] || !seen[i]) return
+      whole[i] = 1
+      for (const c of fileChunks[i]!) demand(chunkTokens[c]!)
+      for (const [d, e] of edges[i]!) if (e === 'star') all(d)
+    }
+    demand(tokenIds(root.text, vocab))
+    for (let i = 0; i < order.length; i++) if (seen[i]) { demand(shapes.get(order[i]!)!.restTokens); for (const [d, e] of edges[i]!) if (e === 'whole') all(d) }
+    while (queue.length) for (const c of chunksNamed.get(queue.pop()!) ?? []) if (seen[chunkFile[c]!] && !whole[chunkFile[c]!] && !included[c]) { included[c] = 1; demand(chunkTokens[c]!) }
+    // In the order the files were numbered, so no closure is sorted.
     let closure = ''
-    for (let i = 0; i < order.length; i++) if (seen[i]) closure += outlines.get(order[i]!)!
+    for (let i = 0; i < order.length; i++) {
+      if (!seen[i]) continue
+      closure += shapes.get(order[i]!)!.rest
+      for (const c of fileChunks[i]!) if ((whole[i] || included[c]) && chunkHash[c]) closure += chunkHash[c]
+    }
     unitKeys.set(p, createHash('sha256').update(globalDigest).update(JSON.stringify(symbolsByFile.get(p) ?? [])).update(closure).digest('hex'))
   }
+}
+
+/** How a file imports another: by the names it spells, re-exporting all of it (`export *`), or as one object whose every export it can read. */
+type Edge = 'named' | 'star' | 'whole'
+function edgeOf(lit: TS.StringLiteralLike): Edge {
+  const p = lit.parent as TS.Node | undefined
+  if (p && ts.isImportDeclaration(p)) return p.importClause?.namedBindings && ts.isNamespaceImport(p.importClause.namedBindings) ? 'whole' : 'named'
+  if (p && ts.isExportDeclaration(p)) return !p.exportClause ? 'star' : ts.isNamespaceExport(p.exportClause) ? 'whole' : 'named'
+  return 'whole'
+}
+
+/**
+ * A file's outline split for its importers: `rest`, the hash of the file's header and of every statement that declares no top-level
+ * name (imports, exports, default exports, any other statement), which every importer reads; and one chunk per top-level declaration,
+ * which an importer reads only when a name it can reach spells one of the chunk's names. A renaming import or export is a chunk with no
+ * hash, leading from the new name to the old. Names are interned in `vocab`. JavaScript and scripts are one `rest`, all of it read.
+ */
+type Shape = { rest: string; restTokens: number[]; chunks: Array<{ names: number[]; hash: string; tokens: number[] }> }
+function shapeOf(sf: TS.SourceFile, prefix: string, cuts: Array<[number, number]> | undefined, vocab: Map<string, number>): Shape {
+  const text = sf.text
+  if (!/\.(ts|tsx|mts|cts)$/.test(sf.fileName) || !ts.isExternalModule(sf) || !sf.statements.length) {
+    const whole = cuts ? textOf(text, 0, text.length, cuts) : text
+    return { rest: createHash('sha256').update(`${prefix}\0${whole}`).digest('hex'), restTokens: tokenIds(whole, vocab), chunks: [] }
+  }
+  const id = (name: string) => vocab.get(name) ?? vocab.set(name, vocab.size).get(name)!
+  const rest = createHash('sha256').update(`${prefix}\0${text.slice(0, sf.statements[0]!.getStart(sf))}`)
+  const restTokens: number[] = [], chunks: Shape['chunks'] = []
+  sf.statements.forEach((s, i) => {
+    const part = textOf(text, i ? s.pos : s.getStart(sf), s.end, cuts ?? [])
+    const names = hasModifier(s, ts.SyntaxKind.DefaultKeyword) ? [] : declaredNames(s)
+    if (names.length) { chunks.push({ names: names.map(id), hash: createHash('sha256').update(`${prefix}\0${part}`).digest('hex'), tokens: tokenIds(part, vocab) }); return }
+    rest.update(`\0${part}`)
+    // An import or export spells names its importers must spell too, except a renaming one, whose new name leads to the old.
+    if (!ts.isImportDeclaration(s) && !ts.isExportDeclaration(s)) { restTokens.push(...tokenIds(part, vocab)); return }
+    const named = ts.isImportDeclaration(s) ? s.importClause?.namedBindings : s.exportClause
+    if (named && (ts.isNamedImports(named) || ts.isNamedExports(named))) {
+      // A default import spells no name, so what a file exports as `default` every importer reads.
+      for (const e of named.elements) if (e.propertyName) e.name.text === 'default' ? restTokens.push(id(e.propertyName.text)) : chunks.push({ names: [id(e.name.text)], hash: '', tokens: [id(e.propertyName.text)] })
+    }
+  })
+  return { rest: rest.digest('hex'), restTokens, chunks }
+}
+
+/** The top-level names a statement declares. */
+function declaredNames(s: TS.Statement): string[] {
+  if (ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s) || ts.isInterfaceDeclaration(s) || ts.isTypeAliasDeclaration(s) || ts.isEnumDeclaration(s)) return s.name ? [s.name.text] : []
+  if (ts.isModuleDeclaration(s)) return ts.isIdentifier(s.name) ? [s.name.text] : []
+  if (!ts.isVariableStatement(s)) return []
+  const out: string[] = []
+  const bind = (n: TS.BindingName): void => { if (ts.isIdentifier(n)) out.push(n.text); else for (const e of n.elements) if (!ts.isOmittedExpression(e)) bind(e.name) }
+  for (const d of s.declarationList.declarations) bind(d.name)
+  return out
+}
+
+/** The ids of the words a text spells, an escaped identifier (`a`) as the word it denotes. */
+function tokenIds(text: string, vocab: Map<string, number>): number[] {
+  const plain = text.includes('\\u') ? text.replace(/\\u\{([0-9a-fA-F]+)\}|\\u([0-9a-fA-F]{4})/g, (m, a, b) => { try { return String.fromCodePoint(parseInt(a ?? b, 16)) } catch { return m } }) : text
+  const out: number[] = []
+  for (const [w] of plain.matchAll(/[\p{L}\p{N}_$]+/gu)) out.push(vocab.get(w) ?? vocab.set(w, vocab.size).get(w)!)
+  return out
 }
 
 /**
@@ -311,13 +405,14 @@ function globalScope(sf: TS.SourceFile): boolean | undefined {
 }
 
 /**
- * A file's text with each function body that no other file can observe left out (#31, A16): a constructor's, unless the class has a
- * property whose type the constructor could infer; a setter's; and any other's whose return type is written. A body that holds a node
- * a pass over every file reads or types (globalSites) or an `import()` stays. JavaScript, whose types bodies declare, stays whole. Another
- * file's facts read this file through its declarations and their types, and local ids name no position, so they depend on no more.
+ * The function bodies of a file that no other file can observe, left out of its outline (#31, A16): a constructor's, unless the class
+ * has a property whose type the constructor could infer; a setter's; and any other's whose return type is written. A body that holds a
+ * node a pass over every file reads or types (globalSites) or an `import()` stays. JavaScript, whose types bodies declare, stays whole
+ * (undefined). Another file's facts read this file through its declarations and their types, and local ids name no position, so they
+ * depend on no more.
  */
-function outline(sf: TS.SourceFile): string {
-  if (!/\.(ts|tsx|mts|cts)$/.test(sf.fileName) || sf.isDeclarationFile) return sf.text
+function cutsOf(sf: TS.SourceFile): Array<[number, number]> | undefined {
+  if (!/\.(ts|tsx|mts|cts)$/.test(sf.fileName) || sf.isDeclarationFile) return undefined
   const sites = globalSites.get(rel(sf.fileName)) ?? []
   const cut: Array<[number, number]> = []
   const visit = (n: TS.Node): void => {
@@ -329,9 +424,14 @@ function outline(sf: TS.SourceFile): string {
     ts.forEachChild(n, visit)
   }
   visit(sf)
-  let text = '', from = 0
-  for (const [start, end] of cut) { text += `${sf.text.slice(from, start)}{}`; from = end }
-  return text + sf.text.slice(from)
+  return cut
+}
+
+/** The text from `from` to `to` with each cut inside it replaced by `{}`; cuts are in order and do not overlap. */
+function textOf(text: string, from: number, to: number, cuts: Array<[number, number]>): string {
+  let out = '', at = from
+  for (const [start, end] of cuts) if (start >= from && end <= to) { out += `${text.slice(at, start)}{}`; at = end }
+  return out + text.slice(at, to)
 }
 
 const readJson = (file: string): Record<string, any> | undefined => { try { return JSON.parse(ts.sys.readFile(file) ?? '') } catch { return undefined } }

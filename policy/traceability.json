@@ -2235,6 +2235,13 @@
     "FR3047": [
       "packages/proofmesh/test/snapshot-patch.test.ts"
     ],
+    "FR3048": [
+      "packages/proofmesh/test/snapshot-patch.test.ts",
+      "packages/proofmesh/test/fast-rebuild.test.ts"
+    ],
+    "FR3049": [
+      "packages/proofmesh/test/snapshot-patch.test.ts"
+    ],
     "FR1125": [
       "packages/proofmesh/test/fast-rebuild.test.ts"
     ],
