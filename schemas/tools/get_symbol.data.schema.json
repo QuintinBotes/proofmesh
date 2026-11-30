@@ -223,6 +223,75 @@
             }
           },
           "description": "The documentation comment of the declaration (FR2340, FR2341): directly above it, past its attributes and decorators, or a Python docstring. Absent when it has none, and in a snapshot indexed before documentation comments were recorded."
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "lines",
+            "statements",
+            "cyclomatic",
+            "max_nesting",
+            "params"
+          ],
+          "properties": {
+            "lines": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "const": "not_available"
+                }
+              ]
+            },
+            "statements": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "const": "not_available"
+                }
+              ]
+            },
+            "cyclomatic": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "const": "not_available"
+                }
+              ]
+            },
+            "max_nesting": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "const": "not_available"
+                }
+              ]
+            },
+            "params": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "const": "not_available"
+                }
+              ]
+            }
+          },
+          "description": "On a function, method or constructor only (FR2300): raw counts on its syntax tree, defined per language in docs/proofmesh/languages.md, no score. lines spanned, statements, cyclomatic (1 + decisions), max_nesting (deepest control structure) and params. not_available, never 0, where none could be counted (FR2301)."
         }
       }
     },

@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tools/get_orm_loads.input.schema.json",
+  "title": "get_orm_loads input",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "repository_id": {
+      "type": "string",
+      "pattern": "^repo_[0-9a-z]+$"
+    },
+    "snapshot_id": {
+      "type": "string",
+      "pattern": "^snap_[0-9a-z]+$",
+      "description": "Default is the repository's current snapshot."
+    },
+    "entity": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Only loads of the entity with this qualified name, such as src/product:Product."
+    },
+    "path_prefix": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Only functions in files under this path."
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_rows": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_depth": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "envelope": {
+      "enum": [
+        "full",
+        "compact"
+      ],
+      "description": "compact leaves out the snapshot-wide parts of the envelope that an earlier answer from the same snapshot already gave."
+    }
+  },
+  "description": "For each TypeORM query call on a mapped entity (a repository or manager find, or a query builder ending in getMany or getOne): the columns it loads (all, or those a select names), the entity properties the same function reads, those it only uses as keys in the query, and the loaded columns never read; over_fetch is set when a function that does not return the result whole leaves some unread. The load side is matched from source by pattern and the read side is that one function, so a result passed on or returned is not followed."
+}

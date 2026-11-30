@@ -49,6 +49,7 @@ import { generatedLeftOut, generatedPaths, markGenerated, withGeneratedPaths } f
 import { Definitions } from './definition-at.js'
 import { innermost } from './symbol-at.js'
 import { findingDetails, attachFindings, findingCounts } from './findings.js'
+import { ormLoads } from './orm-loads.js'
 import { advisoryCounts, classifyAdvisories, CLASSES as ADVISORY_CLASSES, staleFiles, type AdvisoryRow } from './advisories.js'
 import { DEFAULT_THRESHOLDS, historyHeader, historyNotes, leanPartner, partners, type Partner, type Thresholds } from './cochanges.js'
 import { readHistory, type Window } from '../indexer/history.js'
@@ -61,6 +62,7 @@ import { generatedNavigation } from '../producer/generates.js'
 import { fileClusters } from './clusters.js'
 import { duplicateGroups, unchangedTwins } from './duplicates.js'
 import { compare, hasBodyHash, side, unreadableFiles } from './compare.js'
+import { hasMetrics, METRICS, metricsOf, type Metric, type Metrics } from '../indexer/metrics.js'
 import { importersOf, MAX_FILE_BYTES, MAX_SOURCE_BYTES, reachSet, searchStructure, type StructureMatch } from './structure-search.js'
 import { loadSchema } from '../core/schemas.js'
 import { changes, workingTree } from '../indexer/freshness.js'
@@ -72,7 +74,7 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
-export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_definitions_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters', 'export_graph', 'check_boundaries', 'get_advisories', 'find_hotspots', 'get_history'] as const
+export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_definitions_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters', 'export_graph', 'check_boundaries', 'get_advisories', 'get_orm_loads', 'find_hotspots', 'get_history'] as const
 export type ToolName = (typeof TOOLS)[number]
 /** The query tools whose results are code locations: they answer in the lean envelope on request, and by default over MCP (FR099). */
 export const LEAN = new Set<string>(['find_symbols', 'search_concepts', 'get_symbol', 'get_symbols_at', 'get_definitions_at', 'get_relationships', 'trace_paths', 'analyze_impact', 'find_tests', 'get_session_trail', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'search_structure', 'query_graph', 'get_cochanges', 'find_duplicates', 'find_clusters', 'check_boundaries', 'find_hotspots', 'get_history'])
@@ -90,7 +92,7 @@ export const CAPABILITY: Record<ToolName, ListQueriesData['tools'][number]['capa
   verify_claim: 'read', request_index: 'management', get_job: 'read', get_claims: 'read', save_memory: 'management', get_table_reach: 'read',
   get_property_reads: 'read', get_external_usage: 'read', find_query_source: 'read', compare_snapshots: 'read', list_queries: 'read',
   get_ecosystem: 'read', prepare_verification: 'management', get_verification: 'read', impact_completeness: 'management', get_symbols_at: 'read', get_definitions_at: 'read', get_session_trail: 'read', find_stale_mentions: 'read',
-  find_unused: 'read', find_cycles: 'read', find_entry_points: 'read', find_hubs: 'read', get_context_map: 'read', plan_rename: 'read', plan_move: 'read', search_structure: 'read', search_concepts: 'read', get_symbol_card: 'read', query_graph: 'read', get_findings: 'read', get_cochanges: 'read', find_duplicates: 'read', find_clusters: 'read', export_graph: 'read', check_boundaries: 'read', get_advisories: 'read', find_hotspots: 'read', get_history: 'read',
+  find_unused: 'read', find_cycles: 'read', find_entry_points: 'read', find_hubs: 'read', get_context_map: 'read', plan_rename: 'read', plan_move: 'read', search_structure: 'read', search_concepts: 'read', get_symbol_card: 'read', query_graph: 'read', get_findings: 'read', get_cochanges: 'read', find_duplicates: 'read', find_clusters: 'read', export_graph: 'read', check_boundaries: 'read', get_advisories: 'read', get_orm_loads: 'read', find_hotspots: 'read', get_history: 'read',
 }
 
 /**
@@ -119,7 +121,7 @@ export const PROFILE: Record<ToolName, ListQueriesData['tools'][number]['profile
   // Files that change together from git history (#239): asked before finishing a change, like impact_completeness.
   get_cochanges: 'extra', find_duplicates: 'extra', find_clusters: 'extra', export_graph: 'extra', check_boundaries: 'extra',
   // Imported OSV advisories (#246); analyze_impact rows in core already carry their count.
-  get_advisories: 'extra',
+  get_advisories: 'extra', get_orm_loads: 'extra',
   // Files and symbols that change most, from git history (#238), weighed by dependents like find_hubs.
   find_hotspots: 'extra',
   // The commits that changed a symbol or file, followed through moves (#240).
@@ -397,7 +399,7 @@ export function treeFreshness(db: Database.Database, dataDir: string, root: stri
   for (const [p, h] of Object.entries(docs ? (JSON.parse(docs.value) as { docs: Record<string, string> }).docs : {})) captured.set(p, h)
   // So are the files that define environment variables, by the copy of their names the snapshot kept (FR2263).
   const env = db.prepare("select value from meta where key = 'env_vars'").get() as { value: string } | undefined
-  for (const [p, h] of Object.entries(env ? (JSON.parse(env.value) as { files: Record<string, string> }).files : {})) captured.set(p, h)
+  for (const [p, h] of Object.entries(env ? (JSON.parse(env.value) as { files: Record<string, string> }).files : {})) { if (!captured.has(p)) captured.set(p, h) }
   return { current: false, changed: changes(captured, tree.hashes) }
 }
 
@@ -558,12 +560,21 @@ function notebookLocations(ctx: Ctx) {
   }
   return { locate, forSymbol }
 }
+/** Each file's counted functions: the lines of those no other counted one encloses, summed, and the largest cyclomatic (FR2303). */
+function fileMetrics(db: Database.Database): Map<string, { lines: number; max_cyclomatic: number }> {
+  if (!hasMetrics(db)) return new Map()
+  const rows = db.prepare(`select f.path, sum(case when exists (select 1 from symbol t where t.file_id = s.file_id and t.id <> s.id and t.lines is not null
+      and t.start_byte <= s.start_byte and t.end_byte >= s.end_byte and (t.start_byte < s.start_byte or t.end_byte > s.end_byte)) then 0 else s.lines end) as lines, max(s.cyclomatic) as max_cyclomatic
+    from symbol s join file f on f.id = s.file_id where s.lines is not null group by f.path`).all() as Array<{ path: string; lines: number; max_cyclomatic: number }>
+  return new Map(rows.map(({ path, ...m }) => [path, m]))
+}
 /** Most locations one get_symbols_at call answers (FR119). */
 const MAX_LOCATIONS = 100
 const SYMBOL_SQL = 'select s.id, s.kind, s.name, s.qualified_name, f.path, s.start_line, s.end_line, s.signature, s.evidence_id from symbol s join file f on f.id = s.file_id'
 const publicSymbol = ({ evidence_id: _e, ...s }: SymbolRow) => s
 const TEST_RECOGNISED = 'by file convention and project naming, and by the roles an adapter gave each symbol (a test entry point, or code in a test-only scope)'
 const TEST_FILTER_NOTE = `Test code was left out, recognised ${TEST_RECOGNISED}.`
+const METRICS_BEFORE = 'This snapshot was sealed before metrics existed (format 0.18), so every metric is not_available and nothing is ranked by one; index again to count them.'
 /** The roles an adapter gave each symbol, where the snapshot holds them; a symbol with none has no roles field. */
 function withRoles<T extends { id: string }>(db: Database.Database, symbols: T[]): Array<T & { roles?: string[] }> {
   if (!symbols.length || !hasRoles(db)) return symbols
@@ -1183,7 +1194,9 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const notebooks = notebookLocations(ctx)
     const docs = input.include === 'doc' ? summaries(ctx.db, rows.map((s) => s.id)) : new Map<string, string>()
     const env = rows.some((s) => s.kind === 'env_var') ? envFacts(ctx.db, rows.filter((s) => s.kind === 'env_var').map((s) => s.id)) : new Map<string, EnvFacts>()
-    const symbols = withRoles(ctx.db, rows.slice(0, ctx.limits.max_rows).map(s => ({ ...publicSymbol(s), ...notebooks.forSymbol(s), ...(docs.has(s.id) ? { summary: docs.get(s.id)! } : {}), ...env.get(s.id) })))
+    const page = rows.slice(0, ctx.limits.max_rows), measured = metricsOf(ctx.db, page.map((s) => s.id))
+    // A function, method or constructor row carries its metrics (FR2302).
+    const symbols = withRoles(ctx.db, page.map(s => ({ ...publicSymbol(s), ...notebooks.forSymbol(s), ...(docs.has(s.id) ? { summary: docs.get(s.id)! } : {}), ...env.get(s.id), ...(measured.has(s.id) ? { metrics: measured.get(s.id)! } : {}) })))
     // A path prefix that names no indexed file says so, so an empty answer is not read as "no such symbol" (FR015).
     const noPath = prefix !== undefined && !ctx.db.prepare("select 1 from file where disposition = 'indexed' and path like ? escape '\\' limit 1").get(`${escape(prefix)}%`)
     return { data: { symbols }, stop_reasons: rows.length > ctx.limits.max_rows ? ['max_rows'] : [], more: rows.length > ctx.limits.max_rows, shrink: 'symbols', lean: (data) => (data.symbols as typeof symbols).map((sym) => `${symbolRow(sym, input.include_ids === true)}${'summary' in sym ? ` doc=${quote(sym.summary as string)}` : ''}${env.has(sym.id) ? ` ${envTags(env.get(sym.id)!).join(' ')}` : ''}`), limitations: [...(input.include_tests === false ? [TEST_FILTER_NOTE] : []), ...(noPath ? [`No indexed file is under path_prefix ${prefix}; the search covered nothing.`] : [])] }
@@ -1349,8 +1362,13 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       }
       const duplicates = input.include_duplicates === true ? unchangedTwins(baseDb, ctx.store, new Set(touched.map((c) => c.sym.stable_key)), page) : undefined
       const co = input.include_cochanges === true ? cochangesOf(root, base, baseDb, diff) : null
+      // Changed symbols no test reaches whose metric is at least the threshold, most first (FR2304).
+      const threshold = input.threshold as { metric: Metric; min: number } | undefined
+      const untested = all.filter((c) => c.change !== 'deleted' && c.status === 'neither'), values = threshold ? metricsOf(headDb, untested.map((c) => c.id)) : new Map<string, Metrics>()
+      const over = threshold && { ...threshold, symbols: untested.flatMap((c) => { const value = values.get(c.id)?.[threshold.metric]; return typeof value === 'number' && value >= threshold.min ? [{ key: c.key, name: c.name, path: c.path, line: c.line, value }] : [] })
+        .sort((a, b) => b.value - a.value || cmp(a.path, b.path) || a.line - b.line || cmp(a.name, b.name)) }
       return {
-        data: { ...sides, pending: [], changed: page, totals, ...(duplicates ? { duplicates } : {}), ...(co ? { cochange: co.rows.slice(0, ctx.limits.max_rows) } : {}) },
+        data: { ...sides, pending: [], changed: page, totals, ...(duplicates ? { duplicates } : {}), ...(co ? { cochange: co.rows.slice(0, ctx.limits.max_rows) } : {}), ...(over ? { over_threshold: { ...over, symbols: over.symbols.slice(0, ctx.limits.max_rows) } } : {}) },
         stop_reasons: all.length > end ? ['max_rows'] : [], more: all.length > end, shrink: 'changed',
         prune: duplicates ? (data) => {
           const visible = new Set((data.changed as Changed[]).map((row) => row.key))
@@ -1370,8 +1388,9 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
             'Tested means a test executes it by a call, a chain of calls or dispatch, as find_tests finds it; test code is recognised by file convention, project naming and symbol roles.',
           ]),
           ...(co?.notes ?? []),
+          ...(over ? [hasMetrics(headDb) ? `over_threshold lists the ${over.symbols.length} added or modified symbol${over.symbols.length === 1 ? '' : 's'} no test reaches with ${over.metric} at least ${over.min}${over.symbols.length > ctx.limits.max_rows ? `, the first ${ctx.limits.max_rows} shown` : ''}; a symbol whose metric is not_available is never listed.` : METRICS_BEFORE] : []),
         ],
-        lean: (data) => [...completenessRows(data.changed as Changed[]), ...((data.duplicates as typeof duplicates) ?? []).flatMap((g) => g.symbols.map((s) => leanRow(s.name, s.path, s.line, ['unchanged_twin', `of=${quote(g.changed_key)}`]))), ...((data.cochange as CochangeRow[] | undefined) ?? []).map((c) => `cochange ${leanPartner(c)} ${c.status} (with ${quote(c.of)})`)],
+        lean: (data) => [...completenessRows(data.changed as Changed[]), ...((data.duplicates as typeof duplicates) ?? []).flatMap((g) => g.symbols.map((s) => leanRow(s.name, s.path, s.line, ['unchanged_twin', `of=${quote(g.changed_key)}`]))), ...((data.cochange as CochangeRow[] | undefined) ?? []).map((c) => `cochange ${leanPartner(c)} ${c.status} (with ${quote(c.of)})`), ...((data.over_threshold as typeof over)?.symbols ?? []).map((x) => leanRow(x.name, x.path, x.line, ['over_threshold', `${over!.metric}=${x.value}`]))],
       }
     } finally {
       for (const db of new Set([baseDb, headDb])) if (db !== ctx.db) db.close()
@@ -2157,11 +2176,11 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const search = input.target_id ? entryWitnesses(ctx, roots, String(input.target_id), input.alternative === true) : undefined
     const rows = search?.hits ?? roots
     const end = ctx.page.offset + ctx.limits.max_rows
-    const totals = { not_imported: 0, endpoint: 0, job: 0, main: 0, bin: 0, exports: 0 }
+    const totals = { not_imported: 0, endpoint: 0, job: 0, main: 0, bin: 0, exports: 0, deploy: 0 }
     for (const e of rows) totals[e.reason]++
     const limitations = [
       'A module is not_imported when no file under the prefix imports it through a resolved import (static, dynamic or re-export): an entry point, a script, or a file nothing uses. A file loaded by path at run time (a worker, a preload, a config) is listed too.',
-      'Framework entry points are the endpoints and jobs the snapshot records; package entries come from package.json main, module, types, exports and bin, mapped to the indexed file they name (a .js path to its .ts source), else shown at the manifest as not_indexed.',
+      'Framework entry points are the endpoints and jobs the snapshot records; package entries come from package.json main, module, types, exports and bin, mapped to the indexed file they name (a .js path to its .ts source), else shown at the manifest as not_indexed. A deploy entry is a module a Dockerfile, Compose service, Kubernetes workload or CI job runs, inferred from the command its deploy file writes.',
       ...generatedNote(ctx, 'entry points', input),
     ]
     if (search) limitations.push('Static reachability on this snapshot through resolved calls, registered handlers, jobs and possible dispatch. Unresolved sites and search limits can hide other roots. Each witness lists its call sites in order.')
@@ -2180,17 +2199,19 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
   },
 
   find_hubs(ctx, input) {
-    const by = (input.by as 'fan_in' | 'fan_out' | 'betweenness' | undefined) ?? 'fan_in'
-    const r = findHubs(ctx.db, { top: Math.min(Number(input.top ?? 10), ctx.limits.max_rows), by, kinds: input.kinds as string[] | undefined, pathPrefix: input.path_prefix as string | undefined, includeTests: input.include_tests !== false, includeGenerated: input.include_generated === true, deadline: ctx.started + ctx.limits.timeout_ms })
+    const by = (input.by as 'fan_in' | 'fan_out' | 'betweenness' | Metric | undefined) ?? 'fan_in', metric = (METRICS as readonly string[]).includes(by)
+    const r = findHubs(ctx.db, { top: Math.min(Number(input.top ?? 10), ctx.limits.max_rows), by, minFanIn: input.min_fan_in as number | undefined, kinds: input.kinds as string[] | undefined, pathPrefix: input.path_prefix as string | undefined, includeTests: input.include_tests !== false, includeGenerated: input.include_generated === true, deadline: ctx.started + ctx.limits.timeout_ms })
     const commits = commitsOf(ctx, r.hubs.map((h) => h.id))
     const limitations = [
       'fan_in counts the distinct symbols that use one through a resolved relationship (a call, reference, import, inheritance or injection); fan_out the distinct symbols it uses. Unresolved calls count for neither, nor do imports between files, so a module ranks by uses of its module symbol alone.',
       ...generatedNote(ctx, 'hubs', input),
+      // Raw measures, ranked on request; no score (FR2305).
+      ...(metric ? [hasMetrics(ctx.db) ? `${by} is a raw count on the syntax tree, defined per language in docs/proofmesh/languages.md; only functions, methods and constructors it was counted for are ranked${input.min_fan_in ? `, with fan_in at least ${input.min_fan_in}` : ''}.` : METRICS_BEFORE] : []),
       ...(r.sampled !== null ? [`betweenness was computed from ${r.sampled} evenly spaced source symbols, not every one, and scaled up${r.timedOut ? ', stopping at timeout_ms' : ''}: an estimate.`] : []),
     ]
     return {
       data: { hubs: commits ? r.hubs.map((h) => ({ ...h, commits: commits.get(h.id) })) : r.hubs, by, sampled_sources: r.sampled }, stop_reasons: [...(Number(input.top ?? 10) > ctx.limits.max_rows && r.hubs.length === ctx.limits.max_rows ? ['max_rows' as const] : []), ...(r.timedOut ? ['timeout' as const] : [])], limitations, shrink: 'hubs',
-      lean: (data) => (data.hubs as Hub[]).map((h) => leanRow(leanName(h), h.path, h.line, [h.kind, `fan_in=${h.fan_in}`, `fan_out=${h.fan_out}`, ...(h.betweenness !== undefined ? [`betweenness=${h.betweenness}`] : [])])),
+      lean: (data) => (data.hubs as Hub[]).map((h) => leanRow(leanName(h), h.path, h.line, [h.kind, `fan_in=${h.fan_in}`, `fan_out=${h.fan_out}`, ...(h.betweenness !== undefined ? [`betweenness=${h.betweenness}`] : []), ...(metric ? [`${by}=${h[by as Metric]}`] : [])])),
     }
   },
 
@@ -2307,6 +2328,15 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       stop_reasons: [...(rows.length > ctx.limits.max_rows || (statics?.reads.length ?? 0) > ctx.limits.max_rows ? ['max_rows' as const] : []), ...(statics?.stopped_by === 'max_depth' ? ['max_depth' as const] : [])], limitations, shrink: ['reads', 'static_reads', 'unread_mapped_properties', 'loaded_not_used'],
     }
   },
+  get_orm_loads(ctx, input) {
+    const r = ormLoads(ctx.db, ctx.store, { entity: input.entity as string | undefined, pathPrefix: input.path_prefix as string | undefined })
+    const limitations = [
+      'The load side is matched from source by pattern, not resolved: TypeORM repository and manager finds and query builders ending in getMany or getOne, on a repository field annotated Repository<Entity>, getRepository(Entity) or an entity passed as the first argument. Other ORMs, relations and raw queries are not seen.',
+      'Reads are the entity properties the same function reads. A result returned whole is marked returned and not judged; one passed to another function, serialized, or read in a callee is not followed, so over_fetch can name a column the caller reads.',
+      ...(r.entities ? [] : ['The snapshot maps no TypeORM entity, so there is nothing to match loads against.']),
+    ]
+    return { data: { loads: r.loads.slice(0, ctx.limits.max_rows), entities: r.entities }, stop_reasons: r.loads.length > ctx.limits.max_rows ? ['max_rows'] : [], limitations, shrink: 'loads', total: r.loads.length }
+  },
   get_external_usage(ctx, input) {
     const r = externalUsage(ctx.db, { module: input.module as string | undefined, prefix: input.name_prefix as string | undefined, groupBy: (input.group_by as UsageGroup | undefined) ?? 'member', fold: input.fold_generics !== false, includeTests: input.include_tests !== false, pathPrefix: input.path_prefix as string | undefined })
     const limitations = [
@@ -2346,7 +2376,17 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         Object.assign(child, { clusters: [...matches].flatMap(c => c ? [{ id: c.id, label: c.label }] : []).sort((a, b) => a.id < b.id ? -1 : 1) })
       }
     }
-    return { data: o, stop_reasons: o.omitted > 0 ? ['max_rows'] : [], shrink: 'children' }
+    // Roll-ups (FR2303): the lines of the outermost counted functions summed, and the largest cyclomatic, under each child.
+    if (input.include_metrics === true) {
+      const files = fileMetrics(ctx.db), symbols = metricsOf(ctx.db, o.children.filter((c) => c.kind === 'symbol').map((c) => c.key))
+      for (const child of o.children) {
+        const m = child.kind === 'symbol' ? symbols.get(child.key) : undefined
+        const under = child.kind === 'symbol' ? (m && m.lines !== 'not_available' ? [{ lines: m.lines, max_cyclomatic: m.cyclomatic as number }] : [])
+          : child.kind === 'file' ? [files.get(child.key)].filter((x) => !!x) : [...files].filter(([p]) => p.startsWith(`${child.key}/`)).map(([, x]) => x)
+        Object.assign(child, { metrics: under.length ? { lines: under.reduce((n, x) => n + x.lines, 0), max_cyclomatic: Math.max(...under.map((x) => x.max_cyclomatic)) } : { lines: 'not_available', max_cyclomatic: 'not_available' } })
+      }
+    }
+    return { data: o, stop_reasons: o.omitted > 0 ? ['max_rows'] : [], shrink: 'children', limitations: input.include_metrics !== true ? [] : !hasMetrics(ctx.db) ? [METRICS_BEFORE] : ['metrics.lines sums the lines of the counted functions, methods and constructors no other counted one encloses; metrics.max_cyclomatic is the largest cyclomatic among them. A child with none counted says not_available.'] }
   },
 
   get_symbol(ctx, input) {
@@ -2368,12 +2408,15 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     // Coverage in the full envelope only, and only when an imported report covers the file (FR2063).
     const cov = ctx.compact ? null : coverageOf(ctx.db, ctx.catalog.coverageImports(ctx.repo.id), [s.id])
     const cell = notebookLocations(ctx).forSymbol(s), commits = commitsOf(ctx, [s.id])
+    // A function, method or constructor carries its metrics, each not_available where none was counted (FR2301, FR2302).
+    const metrics = metricsOf(ctx.db, [s.id]).get(s.id)
+    const uncounted = metrics && METRICS.some((m) => metrics[m] === 'not_available') ? [hasMetrics(ctx.db) ? 'A metric is not_available where the language has no metric mapping (docs/proofmesh/languages.md), the declaration has no body, or the parser could not read it.' : METRICS_BEFORE] : []
     return {
-      data: { ...(navigation.length ? { generation: navigation } : {}), symbol: { ...withRoles(ctx.db, [s])[0]!, ...cell, ...identity, ...(Object.keys(rest).length ? { detail: rest } : {}), ...(deprecated ? { deprecated } : {}), ...(doc ? { doc } : {}), ...(commits ? { commits: commits.get(s.id) } : {}) }, ...(cov ? { coverage: coverageData(cov) } : {}) }, evidence_ids: [s.evidence_id, ...(doc ? [doc.evidence_id] : [])], ...(doc?.lines ? { shrink: 'symbol.doc.lines' } : {}),
-      limitations: !sealed ? ['This snapshot was sealed before body hashes existed, so body_hash is null; index again to compute it.']
+      data: { ...(navigation.length ? { generation: navigation } : {}), symbol: { ...withRoles(ctx.db, [s])[0]!, ...cell, ...identity, ...(Object.keys(rest).length ? { detail: rest } : {}), ...(deprecated ? { deprecated } : {}), ...(doc ? { doc } : {}), ...(commits ? { commits: commits.get(s.id) } : {}), ...(metrics ? { metrics } : {}) }, ...(cov ? { coverage: coverageData(cov) } : {}) }, evidence_ids: [s.evidence_id, ...(doc ? [doc.evidence_id] : [])], ...(doc?.lines ? { shrink: 'symbol.doc.lines' } : {}),
+      limitations: [...(!sealed ? ['This snapshot was sealed before body hashes existed, so body_hash is null; index again to compute it.']
         : identity.body_hash ? []
         : unreadableFiles(ctx.db).paths.includes(s.path) ? [`The content of ${s.path} was unavailable when the snapshot was sealed, so body_hash is null.`]
-        : ['body_hash is null: the declaration span is no more than the name, so there is no text to hash.'],
+        : ['body_hash is null: the declaration span is no more than the name, so there is no text to hash.']), ...uncounted],
       lean: (data) => [leanRow(leanName(s), s.path, s.start_line, [s.kind, ...cellLabel(cell.notebook_cell), `stable_key=${quote(identity.stable_key)}`, ...(identity.body_hash ? [`body_hash=${identity.body_hash}`] : []),
         ...(deprecatedIds(ctx.db).has(s.id) ? [deprecated ? `deprecated=${quote(deprecated)}` : 'deprecated'] : []), ...docTag((data.symbol as { doc?: typeof doc }).doc)]), ...navigation.map((r) => leanRow(r.endpoint.name, r.endpoint.path, r.endpoint.start_line, [r.direction, `key=${quote(r.endpoint.key)}`, `producer=${quote(r.producer)}`]))],
     }
@@ -2604,7 +2647,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
   // FR1180: a symbol's card in one request, so a reader sees its proof without four round trips. Read-only; every part is what
   // get_symbol, get_relationships and read_evidence answer, each object verified once per request.
   get_symbol_card(ctx, input) {
-    const symbol = IMPL.get_symbol(ctx, { symbol_id: input.symbol_id }).data.symbol as SymbolRow & Record<string, unknown>
+    // The card shows the symbol as Observatory opens it; its metrics are get_symbol's.
+    const { metrics: _m, ...symbol } = IMPL.get_symbol(ctx, { symbol_id: input.symbol_id }).data.symbol as SymbolRow & Record<string, unknown>
     const verified = new Map<string, ReturnType<EvidenceStore['verify']>>()
     const verify = (hash: string) => { if (!verified.has(hash)) verified.set(hash, ctx.store.verify(hash)); return verified.get(hash)! }
     const evidenceRow = (id: string) => ctx.db.prepare('select e.*, f.path from evidence e join file f on f.id = e.file_id where e.id = ?').get(id) as Record<string, any>

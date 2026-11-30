@@ -4,7 +4,7 @@
 export interface Envelope {
 schema_version: "0.1"
 query_id: string
-tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_definitions_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters" | "export_graph" | "check_boundaries" | "get_advisories" | "find_hotspots" | "get_history")
+tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_definitions_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters" | "export_graph" | "check_boundaries" | "get_advisories" | "get_orm_loads" | "find_hotspots" | "get_history")
 /**
  * The sealed snapshot or link file that answered; null for a catalog tool, which answers from the list of registered repositories.
  */
@@ -436,6 +436,8 @@ to?: string
 observed_only?: boolean
 }
 
+export type Metric = (number | "not_available")
+
 /**
  * What changed between two sealed snapshots of one repository, matched by qualified name and kind for symbols, then a removed and an added symbol of equal kind and body hash paired as moved or renamed, and by path for files.
  */
@@ -457,10 +459,35 @@ too_small: number
 added: Symbol[]
 removed: Symbol[]
 changed: (Symbol & {
-what: ("signature" | "range" | "path" | "body")[]
+what: ("signature" | "range" | "path" | "body" | "metrics")[]
 base_id?: string
 base_stable_key?: string
 base_body_hash?: (string | null)
+/**
+ * With what metrics: each metric that differs, on both sides, when both snapshots counted metrics (FR2304).
+ */
+metrics?: {
+lines?: {
+base: Metric
+head: Metric
+}
+statements?: {
+base: Metric
+head: Metric
+}
+cyclomatic?: {
+base: Metric
+head: Metric
+}
+max_nesting?: {
+base: Metric
+head: Metric
+}
+params?: {
+base: Metric
+head: Metric
+}
+}
 })[]
 /**
  * One removed and one added symbol of the same kind and body hash. The change is moved (the file differs), renamed (the name differs) or moved_renamed.
@@ -864,7 +891,7 @@ min_tokens?: number
 
 export interface FindEntryPointsData {
 entries: {
-reason: ("not_imported" | "endpoint" | "job" | "main" | "bin" | "exports")
+reason: ("not_imported" | "endpoint" | "job" | "main" | "bin" | "exports" | "deploy")
 path: string
 line: number
 name: (string | null)
@@ -872,11 +899,11 @@ kind: (string | null)
 id: (string | null)
 key?: string
 /**
- * The package.json that names the entry.
+ * The package.json or deploy file that names the entry.
  */
 manifest?: string
 /**
- * The path as the manifest writes it; path is the indexed file it names, or the manifest when none matches.
+ * The path as the manifest writes it, or the command a deploy file runs; path is the indexed file it names, or the manifest when none matches.
  */
 target?: string
 /**
@@ -901,6 +928,7 @@ job: number
 main: number
 bin: number
 exports: number
+deploy: number
 }
 }
 
@@ -1109,8 +1137,28 @@ betweenness?: number
  * Full envelope only, when the snapshot has git history: the commits of the 365 days back from the snapshot's commit that change a line inside the symbol, as find_hotspots counts them (FR2005).
  */
 commits?: number
+/**
+ * When by is this metric: its count.
+ */
+lines?: number
+/**
+ * When by is this metric: its count.
+ */
+statements?: number
+/**
+ * When by is this metric: its count.
+ */
+cyclomatic?: number
+/**
+ * When by is this metric: its count.
+ */
+max_nesting?: number
+/**
+ * When by is this metric: its count.
+ */
+params?: number
 }[]
-by: ("fan_in" | "fan_out" | "betweenness")
+by: ("fan_in" | "fan_out" | "betweenness" | "lines" | "statements" | "cyclomatic" | "max_nesting" | "params")
 /**
  * For betweenness: the sources it was computed from when not every node was one; null when exact.
  */
@@ -1118,7 +1166,7 @@ sampled_sources: (number | null)
 }
 
 /**
- * The symbols the most code depends on (FR943), ranked by fan_in (distinct symbols that call, reference, import, inherit or inject it through a resolved relationship), fan_out (distinct symbols it uses) or betweenness (shortest use paths that pass through it), with both counts. Lean over MCP: `<name> <path>:<line> <kind> fan_in=<n> fan_out=<n>`.
+ * The symbols the most code depends on (FR943), ranked by fan_in (distinct symbols that call, reference, import, inherit or inject it through a resolved relationship), fan_out (distinct symbols it uses) betweenness (shortest use paths that pass through it) or one function metric, with both counts. Lean over MCP: `<name> <path>:<line> <kind> fan_in=<n> fan_out=<n>`.
  */
 export interface FindHubsInput {
 /**
@@ -1152,9 +1200,9 @@ cursor?: string
  */
 top?: number
 /**
- * Default fan_in. betweenness is sampled from at most 1,000 evenly spaced sources on a larger graph, and says so.
+ * Default fan_in. betweenness is sampled from at most 1,000 evenly spaced sources on a larger graph, and says so. A metric (lines, statements, cyclomatic, max_nesting, params; docs/proofmesh/languages.md) ranks the functions, methods and constructors it was counted for, most first (FR2302).
  */
-by?: ("fan_in" | "fan_out" | "betweenness")
+by?: ("fan_in" | "fan_out" | "betweenness" | "lines" | "statements" | "cyclomatic" | "max_nesting" | "params")
 /**
  * Only symbols of these kinds. Default every kind.
  * 
@@ -1173,6 +1221,10 @@ include_generated?: boolean
  * Default true. False leaves test code out of the graph: neither ranked nor counted as a user.
  */
 include_tests?: boolean
+/**
+ * With a metric in by: only symbols with at least this fan_in.
+ */
+min_fan_in?: number
 }
 
 export interface FindQuerySourceData {
@@ -1389,6 +1441,16 @@ undefined_in_repository?: boolean
  * Defined in the repository and read by no literal-name read in code.
  */
 unread?: boolean
+/**
+ * On a function, method or constructor only (FR2300): raw counts on its syntax tree, defined per language in docs/proofmesh/languages.md, no score. lines spanned, statements, cyclomatic (1 + decisions), max_nesting (deepest control structure) and params. not_available, never 0, where none could be counted (FR2301).
+ */
+metrics?: {
+lines: (number | "not_available")
+statements: (number | "not_available")
+cyclomatic: (number | "not_available")
+max_nesting: (number | "not_available")
+params: (number | "not_available")
+}
 }[]
 }
 
@@ -2934,6 +2996,91 @@ freshness?: ("snapshot" | "strict")
 envelope?: ("full" | "compact")
 }
 
+export interface GetOrmLoadsData {
+loads: {
+/**
+ * The function or method that makes the call.
+ */
+symbol_id: string
+symbol_key?: string
+qualified_name: string
+path: string
+/**
+ * The line of the query call.
+ */
+line: number
+/**
+ * Qualified name of the entity class loaded.
+ */
+entity: string
+/**
+ * The method called: find, findOne, findBy, createQueryBuilder and the like.
+ */
+call: string
+/**
+ * The columns the call selects, or null when it loads the whole entity.
+ */
+select: (string[] | null)
+/**
+ * Column names loaded: those marked with a column decorator on the entity and the entity classes it extends.
+ */
+loaded: string[]
+/**
+ * Loaded columns the function reads.
+ */
+read: string[]
+/**
+ * Columns the function names only as keys, such as in a where clause; they are not reads of a loaded row.
+ */
+used_in_query: string[]
+/**
+ * Loaded columns the function does not read.
+ */
+unread: string[]
+/**
+ * The result is returned whole, so its reads are the caller's and are not followed.
+ */
+returned: boolean
+/**
+ * Some loaded columns are unread and the result is not returned whole.
+ */
+over_fetch: boolean
+}[]
+/**
+ * Mapped entity classes the load calls were matched against.
+ */
+entities: number
+}
+
+/**
+ * For each TypeORM query call on a mapped entity (a repository or manager find, or a query builder ending in getMany or getOne): the columns it loads (all, or those a select names), the entity properties the same function reads, those it only uses as keys in the query, and the loaded columns never read; over_fetch is set when a function that does not return the result whole leaves some unread. The load side is matched from source by pattern and the read side is that one function, so a result passed on or returned is not followed.
+ */
+export interface GetOrmLoadsInput {
+repository_id?: string
+/**
+ * Default is the repository's current snapshot.
+ */
+snapshot_id?: string
+/**
+ * Only loads of the entity with this qualified name, such as src/product:Product.
+ */
+entity?: string
+/**
+ * Only functions in files under this path.
+ */
+path_prefix?: string
+limits?: {
+timeout_ms?: number
+max_rows?: number
+max_bytes?: number
+max_depth?: number
+}
+/**
+ * compact leaves out the snapshot-wide parts of the envelope that an earlier answer from the same snapshot already gave.
+ */
+envelope?: ("full" | "compact")
+}
+
 export interface GetOverviewData {
 path: string
 scope: ("directory" | "file")
@@ -2952,6 +3099,13 @@ clusters?: {
 id: string
 label: string
 }[]
+/**
+ * With include_metrics: the roll-up of the counted functions, methods and constructors under the child; not_available when none is counted.
+ */
+metrics?: {
+lines: (number | "not_available")
+max_cyclomatic: (number | "not_available")
+}
 }[]
 links: {
 from: string
@@ -3011,6 +3165,10 @@ freshness?: ("snapshot" | "strict")
  */
 envelope?: ("full" | "compact")
 include_clusters?: boolean
+/**
+ * true adds metrics to each child: lines, the lines of the counted functions no other encloses, summed; max_cyclomatic, the largest cyclomatic (FR2303).
+ */
+include_metrics?: boolean
 }
 
 export interface GetPropertyReadsData {
@@ -3160,7 +3318,7 @@ envelope?: ("full" | "compact")
 export interface GetRelationshipsData {
 relationships: {
 assertion_id: string
-type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions")
+type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from")
 direction: ("in" | "out")
 resolution: ("resolved" | "resolved_external" | "candidate" | "ambiguous" | "unresolved")
 origin: ("syntax" | "semantic_resolver" | "configuration_adapter" | "framework_adapter" | "contract_match" | "runtime_observation" | "documentation" | "human_assertion" | "model_hypothesis")
@@ -3380,7 +3538,7 @@ direction?: ("in" | "out" | "both")
 /**
  * @minItems 1
  */
-types?: [("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions"), ...(("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions"))[]]
+types?: [("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from"), ...(("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from"))[]]
 /**
  * @minItems 1
  */
@@ -3616,6 +3774,16 @@ end_line: number
  */
 lines?: string[]
 }
+/**
+ * On a function, method or constructor only (FR2300): raw counts on its syntax tree, defined per language in docs/proofmesh/languages.md, no score. lines spanned, statements, cyclomatic (1 + decisions), max_nesting (deepest control structure) and params. not_available, never 0, where none could be counted (FR2301).
+ */
+metrics?: {
+lines: (number | "not_available")
+statements: (number | "not_available")
+cyclomatic: (number | "not_available")
+max_nesting: (number | "not_available")
+params: (number | "not_available")
+}
 }
 /**
  * Present only in the full envelope and only when an imported coverage report covers the subject's file (#241): what the newest import of that file that is not stale says of the lines whose innermost symbol is the subject, or the newest stale one when every import is stale.
@@ -3826,7 +3994,7 @@ generated?: boolean
 incoming: ({
 rows: {
 assertion_id: string
-type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions")
+type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from")
 direction: ("in" | "out")
 resolution: ("resolved" | "resolved_external" | "candidate" | "ambiguous" | "unresolved")
 origin: ("syntax" | "semantic_resolver" | "configuration_adapter" | "framework_adapter" | "contract_match" | "runtime_observation" | "documentation" | "human_assertion" | "model_hypothesis")
@@ -3933,7 +4101,7 @@ next_offset: (number | null)
 outgoing: ({
 rows: {
 assertion_id: string
-type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions")
+type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from")
 direction: ("in" | "out")
 resolution: ("resolved" | "resolved_external" | "candidate" | "ambiguous" | "unresolved")
 origin: ("syntax" | "semantic_resolver" | "configuration_adapter" | "framework_adapter" | "contract_match" | "runtime_observation" | "documentation" | "human_assertion" | "model_hypothesis")
@@ -4076,7 +4244,7 @@ key?: string
  * 
  * @minItems 1
  */
-types?: [("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions"), ...(("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions"))[]]
+types?: [("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from"), ...(("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from"))[]]
 /**
  * Only this side, to page it with offset; both sides when absent.
  */
@@ -4634,6 +4802,20 @@ kind: string
 generated?: boolean
 }[]
 }[]
+/**
+ * With threshold: the added or modified symbols no test reaches whose metric is at least min, largest first.
+ */
+over_threshold?: {
+metric: ("lines" | "statements" | "cyclomatic" | "max_nesting" | "params")
+min: number
+symbols: {
+key: string
+name: string
+path: string
+line: number
+value: number
+}[]
+}
 }
 
 /**
@@ -4686,6 +4868,13 @@ include_cochanges?: boolean
  * List unchanged twins of the changed symbols at the base revision. Defaults to false.
  */
 include_duplicates?: boolean
+/**
+ * Name in over_threshold the added or modified symbols no test reaches whose metric is at least min (FR2304).
+ */
+threshold?: {
+metric: ("lines" | "statements" | "cyclomatic" | "max_nesting" | "params")
+min: number
+}
 }
 
 export interface ListQueriesData {
@@ -6571,7 +6760,7 @@ export interface AnalyzeResponse {
 symbols: {
 local_id: string
 path: string
-kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "team" | "service" | "resource" | "output" | "module_call")
+kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "team" | "service" | "resource" | "output" | "module_call" | "image" | "workload")
 name: string
 qualified_name: string
 range: Range
@@ -6595,7 +6784,7 @@ overloads?: Range[]
 }
 }[]
 relationships: {
-type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context")
+type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "builds_from")
 origin: ("syntax" | "semantic_resolver" | "configuration_adapter" | "framework_adapter" | "contract_match" | "runtime_observation" | "documentation" | "human_assertion" | "model_hypothesis")
 source: {
 symbol?: string

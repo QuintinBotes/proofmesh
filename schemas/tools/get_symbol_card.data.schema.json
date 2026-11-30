@@ -362,7 +362,8 @@
                   "uses_hook",
                   "provides_context",
                   "uses_context",
-                  "mentions"
+                  "mentions",
+                  "builds_from"
                 ]
               },
               "direction": {
@@ -713,7 +714,8 @@
                   "uses_hook",
                   "provides_context",
                   "uses_context",
-                  "mentions"
+                  "mentions",
+                  "builds_from"
                 ]
               },
               "direction": {

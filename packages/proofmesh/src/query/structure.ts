@@ -5,6 +5,7 @@ import type Database from 'better-sqlite3'
 import type { EvidenceStore } from '../evidence/store.js'
 import { excludeGeneratedSql } from './generated-policy.js'
 import { isTestPath, rolesSql } from './tests.js'
+import { hasMetrics, METRICS, type Metric } from '../indexer/metrics.js'
 
 /** Relationship types by which one symbol uses another. `contains` and `overrides` are structure, not use. */
 export const USE_TYPES = ['calls', 'references', 'inherits', 'implements', 'imports', 'injects', 'renders', 'uses_hook', 'uses_context', 'provides_context'] as const
@@ -150,9 +151,9 @@ export function findCycles(db: Database.Database, o: { pathPrefix?: string; incl
 }
 
 // ---------- entry points ----------
-export type EntryPoint = { reason: 'not_imported' | 'endpoint' | 'job' | 'main' | 'bin' | 'exports'; path: string; line: number; name: string | null; kind: string | null; id: string | null; manifest?: string; target?: string }
+export type EntryPoint = { reason: 'not_imported' | 'endpoint' | 'job' | 'main' | 'bin' | 'exports' | 'deploy'; path: string; line: number; name: string | null; kind: string | null; id: string | null; manifest?: string; target?: string }
 
-/** Modules nothing in scope imports, then framework entry points (endpoints, jobs) and the entries package manifests name. */
+/** Modules nothing in scope imports, then framework entry points (endpoints, jobs), the entries package manifests name and the modules deploy files run. */
 export function findEntryPoints(db: Database.Database, store: EvidenceStore, o: { pathPrefix?: string; includeTests: boolean; includeGenerated: boolean; isTest: (p: string) => boolean }): EntryPoint[] {
   const inPrefix = (p: string) => !o.pathPrefix || p.startsWith(o.pathPrefix)
   const imported = new Set(importEdges(db).filter((e) => inPrefix(e.from)).map((e) => e.to))
@@ -163,7 +164,13 @@ export function findEntryPoints(db: Database.Database, store: EvidenceStore, o: 
     .map((s): EntryPoint => ({ reason: s.kind, path: s.path, line: s.line, name: s.qualified_name, kind: s.kind, id: s.id }))
   const manifests = manifestEntries(db, store).filter((m) => inPrefix(m.file ?? m.manifest))
     .map((m): EntryPoint => ({ reason: m.kind, path: m.file ?? m.manifest, line: m.file ? 1 : m.line, name: m.file ? null : m.target, kind: null, id: null, manifest: m.manifest, target: m.target }))
-  return [...modules, ...framework, ...manifests]
+  // A module a container, Compose service, workload or CI job runs, at the deploy file that runs it (FR2240 scenario 5).
+  const deploy = (db.prepare(`select distinct f.path, sf.path as manifest, coalesce(json_extract(a.detail, '$.command'), '') as target from assertion a join file f on f.id = a.target_id join symbol s on s.id = a.source_id join file sf on sf.id = s.file_id
+    where a.type = 'runs' and a.target_kind = 'file' and a.resolution = 'resolved' and s.kind in ('image', 'service', 'workload', 'job') and exists (select 1 from symbol m where m.file_id = f.id and m.kind = 'module') and ${UNDER}${notGenerated(o.includeGenerated)}
+    order by f.path, sf.path, target`).all(o.pathPrefix ?? '') as Array<{ path: string; manifest: string; target: string }>)
+    .filter((d) => o.includeTests || !o.isTest(d.path))
+    .map((d): EntryPoint => ({ reason: 'deploy', path: d.path, line: 1, name: null, kind: null, id: null, manifest: d.manifest, target: d.target }))
+  return [...modules, ...framework, ...manifests, ...deploy]
 }
 
 // ---------- unused ----------
@@ -249,6 +256,8 @@ function unusedModules(db: Database.Database, o: { pathPrefix?: string; includeT
   for (const e of edges) push(importers, e.to, e.from)
   const usedFrom = db.prepare(`select distinct f.path from symbol d join edge e on e.dst = d.id and e.resolution = 'resolved' and e.type in (${marks(USE_TYPES.length)})
     join symbol s on s.id = e.src join file f on f.id = s.file_id where d.file_id = ? and s.file_id <> d.file_id`)
+  // A file a deploy file names by path, a Dockerfile's COPY or a job's run: line, is used (FR2240 scenario 5).
+  const named = new Set((db.prepare("select distinct f.path from assertion a join file f on f.id = a.target_id where a.target_kind = 'file' and a.resolution = 'resolved' and a.type in ('runs', 'references')").all() as Array<{ path: string }>).map((r) => r.path))
   const out: UnusedRow[] = []
   let checked = 0
   for (const m of db.prepare(`select s.id, s.kind, s.name, s.qualified_name, f.path, s.start_line as line, f.id as file_id from symbol s join file f on f.id = s.file_id
@@ -256,6 +265,7 @@ function unusedModules(db: Database.Database, o: { pathPrefix?: string; includeT
     const { file_id, ...row } = m
     if (!o.includeTests && isTestPath(m.path)) continue
     checked++
+    if (named.has(m.path)) continue
     const from = [...(importers.get(m.path) ?? []), ...(usedFrom.all(file_id, ...USE_TYPES) as Array<{ path: string }>).map((r) => r.path)]
     if (from.some((p) => o.includeTests || !isTestPath(p))) continue
     out.push(from.length ? { ...row, group: 'reachable_only_by', by: 'test' } : pub.has(m.path) ? { ...row, group: 'reachable_only_by', by: 'public_export' } : { ...row, group: 'unused' })
@@ -274,13 +284,14 @@ function publicFiles(db: Database.Database, store: EvidenceStore): Set<string> {
 }
 
 // ---------- hubs ----------
-export type Hub = { id: string; kind: string; name: string; qualified_name: string; path: string; line: number; fan_in: number; fan_out: number; betweenness?: number }
+export type Hub = { id: string; kind: string; name: string; qualified_name: string; path: string; line: number; fan_in: number; fan_out: number; betweenness?: number } & Partial<Record<Metric, number>>
 
 /**
  * The most depended-on symbols: by fan_in (distinct symbols that use one through a resolved relationship), fan_out (distinct symbols one
- * uses) or betweenness (shortest use paths through one, Brandes; sampled from evenly spaced sources on a large graph).
+ * uses), betweenness (shortest use paths through one, Brandes; sampled from evenly spaced sources on a large graph), or one function metric
+ * (FR2302), most first, of the functions with at least `minFanIn` users.
  */
-export function findHubs(db: Database.Database, o: { top: number; by: 'fan_in' | 'fan_out' | 'betweenness'; kinds?: string[]; pathPrefix?: string; includeTests: boolean; includeGenerated: boolean; deadline: number }): { hubs: Hub[]; sampled: number | null; timedOut: boolean } {
+export function findHubs(db: Database.Database, o: { top: number; by: 'fan_in' | 'fan_out' | 'betweenness' | Metric; minFanIn?: number; kinds?: string[]; pathPrefix?: string; includeTests: boolean; includeGenerated: boolean; deadline: number }): { hubs: Hub[]; sampled: number | null; timedOut: boolean } {
   const testFilter = o.includeTests ? '' : ` and not pm_is_test(fs.path, ${rolesSql(db, 'ss')}) and not pm_is_test(fd.path, ${rolesSql(db, 'sd')})`
   const pairs = db.prepare(`select distinct e.src, e.dst from edge e join symbol ss on ss.id = e.src join file fs on fs.id = ss.file_id join symbol sd on sd.id = e.dst join file fd on fd.id = sd.file_id
     where e.resolution = 'resolved' and e.src <> e.dst and e.type in (${marks(USE_TYPES.length)})${testFilter}`).all(...USE_TYPES) as Array<{ src: string; dst: string }>
@@ -290,20 +301,22 @@ export function findHubs(db: Database.Database, o: { top: number; by: 'fan_in' |
     push(adj, p.src, p.dst)
   }
   let score: Map<string, number>, sampled: number | null = null, timedOut = false
+  const metric = (METRICS as readonly string[]).includes(o.by) ? o.by as Metric : null
   if (o.by === 'betweenness') ({ score, sampled, timedOut } = betweenness(adj, o.deadline))
+  else if (metric) score = new Map(hasMetrics(db) ? (db.prepare(`select s.id, s.${metric} as n from symbol s join file f on f.id = s.file_id where s.${metric} is not null${o.includeTests ? '' : ` and not pm_is_test(f.path, ${rolesSql(db)})`}`).all() as Array<{ id: string; n: number }>).map((r) => [r.id, r.n]) : [])
   else score = o.by === 'fan_in' ? fanIn : fanOut
   const kinds = o.kinds?.length ? new Set(o.kinds) : null
   const symbol = db.prepare(`select s.id, s.kind, s.name, s.qualified_name, f.path, s.start_line as line from symbol s join file f on f.id = s.file_id where s.id = ?${notGenerated(o.includeGenerated)}`)
-  const ranked = [...score].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+  const ranked = [...score].filter(([id, n]) => (metric ? (fanIn.get(id) ?? 0) >= (o.minFanIn ?? 0) : n > 0)).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
   const hubs: Hub[] = []
   for (const [id, n] of ranked) {
     if (hubs.length >= o.top) break
     const s = symbol.get(id) as Omit<Hub, 'fan_in' | 'fan_out'> | undefined
     if (!s || (kinds && !kinds.has(s.kind)) || (o.pathPrefix && !s.path.startsWith(o.pathPrefix))) continue
-    hubs.push({ ...s, fan_in: fanIn.get(id) ?? 0, fan_out: fanOut.get(id) ?? 0, ...(o.by === 'betweenness' ? { betweenness: Math.round(n * 100) / 100 } : {}) })
+    hubs.push({ ...s, fan_in: fanIn.get(id) ?? 0, fan_out: fanOut.get(id) ?? 0, ...(o.by === 'betweenness' ? { betweenness: Math.round(n * 100) / 100 } : metric ? { [metric]: n } : {}) })
   }
   // Equal scores are ordered by id inside the query; the answer orders them by name, so it reads the same across snapshots.
-  hubs.sort((a, b) => (o.by === 'fan_in' ? b.fan_in - a.fan_in : o.by === 'fan_out' ? b.fan_out - a.fan_out : b.betweenness! - a.betweenness!) || (a.qualified_name < b.qualified_name ? -1 : a.qualified_name > b.qualified_name ? 1 : a.path < b.path ? -1 : 1))
+  hubs.sort((a, b) => (o.by === 'fan_in' ? b.fan_in - a.fan_in : o.by === 'fan_out' ? b.fan_out - a.fan_out : metric ? b[metric]! - a[metric]! : b.betweenness! - a.betweenness!) || (a.qualified_name < b.qualified_name ? -1 : a.qualified_name > b.qualified_name ? 1 : a.path < b.path ? -1 : 1))
   return { hubs, sampled, timedOut }
 }
 

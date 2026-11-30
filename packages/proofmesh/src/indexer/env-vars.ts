@@ -312,3 +312,59 @@ export function envRows(db: Database.Database, sources: Source[], definers: Arra
   }
   return { rows, incomplete: [...incomplete].sort() }
 }
+
+/** The char ranges of the values a deploy file sets: a Dockerfile ENV or ARG line past its names, a Compose, workflow or Kubernetes value. */
+function valueSpans(p: string, text: string): Array<[number, number]> {
+  const b = base(p), out: Array<[number, number]> = []
+  if (DOCKERFILE.test(b)) {
+    const names = new Set(definitions(p, text).flatMap((d) => Array.from({ length: d.name.length }, (_, i) => d.at + i)))
+    let offset = 0, cont = false
+    for (const line of text.split('\n')) {
+      const m = /^(\s*(?:ENV|ARG)\s+)/i.exec(line), from: number = cont ? 0 : m ? m[1]!.length : -1
+      if (from >= 0) for (let i = from; i < line.length; i++) if (!names.has(offset + i)) out.push([offset + i, offset + i + 1])
+      cont = from >= 0 && /\\\s*$/.test(line)
+      offset += line.length + 1
+    }
+    return out
+  }
+  if (!/env/.test(text)) return out
+  const compose = COMPOSE.test(b), workflow = WORKFLOW.test(p)
+  const span = (n: unknown) => { const r = (n as { range?: [number, number, number] | null } | null | undefined)?.range; if (r) out.push([r[0], r[1]]) }
+  const walk = (n: unknown, f: (key: string, value: unknown) => void): void => {
+    if (isMap(n)) for (const it of n.items) { if (isScalar(it.key)) f(String(it.key.value), it.value); walk(it.value, f) }
+    else if (isSeq(n)) for (const it of n.items) walk(it, f)
+  }
+  for (const doc of parseAllDocuments(text)) {
+    if (doc.errors.length) continue
+    const root = doc.contents
+    if (compose) walk(root, (k, v) => {
+      if (k !== 'environment') return
+      if (isMap(v)) for (const it of v.items) span(it.value)
+      else if (isSeq(v)) for (const it of v.items) if (isScalar(it) && it.range) { const eq = String(it.value).indexOf('='), q = it.type === Scalar.QUOTE_DOUBLE || it.type === Scalar.QUOTE_SINGLE ? 1 : 0; if (eq >= 0) out.push([it.range[0] + q + eq, it.range[1]]) }
+    })
+    else if (workflow) walk(root, (k, v) => { if (k === 'env' && isMap(v)) for (const it of v.items) span(it.value) })
+    else if (isMap(root) && root.has('apiVersion') && root.has('kind')) walk(root, (k, v) => {
+      if (k === 'env' && isSeq(v)) for (const it of v.items) if (isMap(it)) span(it.get('value', true))
+    })
+  }
+  return out
+}
+
+/** A deploy file as it is captured: every value an environment variable is set to blanked, byte for byte, so no range moves (FR2263). */
+export function redactValues(p: string, bytes: Buffer): Buffer {
+  if (!envCandidate(p) || !isUtf8(bytes)) return bytes
+  const text = bytes.toString('utf8')
+  let spans: Array<[number, number]>
+  try { spans = valueSpans(p, text) } catch { return bytes }
+  if (!spans.length) return bytes
+  const hide = new Uint8Array(text.length + 1)
+  for (const [a, b] of spans) hide.fill(1, a, b)
+  let out = ''
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!, code = c.charCodeAt(0)
+    if (!hide[i] || c === '\n' || c === '\r') out += c
+    else if (code >= 0xd800 && code < 0xdc00) out += '    '
+    else if (code < 0xdc00 || code > 0xdfff) out += ' '.repeat(Buffer.byteLength(c))
+  }
+  return Buffer.from(out)
+}

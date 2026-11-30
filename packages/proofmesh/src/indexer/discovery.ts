@@ -220,7 +220,7 @@ function classifyCaptured(root: string, rel: string, name: string, head: string,
   // A source stays a source when another adapter also reads it as configuration, as the TypeScript adapter reads Prisma schemas (A36)
   // and package.json, which the build adapter analyses as a manifest (FR129).
   // A Gradle script in Kotlin is a build manifest before it is Kotlin source (FR160).
-  const language = registry.manifestLanguage(name) ?? sourceLanguageOf(registry, root, name, rel, head)
+  const language = registry.manifestLanguage(name, rel, head) ?? sourceLanguageOf(registry, root, name, rel, head)
   if (language) return { path: rel, size, status: 'capture', detail: null, language, role: 'source' }
   const owner = registry.configOwner(name)
   if (owner) return { path: rel, size, status: 'capture', detail: null, language: `${owner.id}-config`, role: 'config' }

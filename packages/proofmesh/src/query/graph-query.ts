@@ -13,9 +13,9 @@ import { isTestCode, isTestPath, parseRoles, rolesSql } from './tests.js'
 import { hasSites } from '../meshstore/order.js'
 
 /** Node labels: the symbol kinds of the snapshot format, plus file and external. A file whose module symbol exists is also a module. */
-export const LABELS = ['function', 'class', 'method', 'interface', 'type_alias', 'variable', 'module', 'struct', 'enum', 'property', 'field', 'constructor', 'namespace', 'project', 'package', 'endpoint', 'table', 'message', 'channel', 'job', 'feature_flag', 'config_key', 'team', 'service', 'resource', 'output', 'module_call', 'env_var', 'file', 'external']
+export const LABELS = ['function', 'class', 'method', 'interface', 'type_alias', 'variable', 'module', 'struct', 'enum', 'property', 'field', 'constructor', 'namespace', 'project', 'package', 'endpoint', 'table', 'message', 'channel', 'job', 'feature_flag', 'config_key', 'team', 'service', 'resource', 'output', 'module_call', 'env_var', 'image', 'workload', 'file', 'external']
 /** Relationship types: the assertion types of the snapshot format (a test holds both lists to it). */
-export const REL_TYPES = ['calls', 'imports', 'contains', 'inherits', 'implements', 'overrides', 'references', 'injects', 'registered_as', 'exposes', 'maps_to', 'runs', 'dispatches_to', 'handles', 'publishes', 'consumes', 'sends_to', 'listens_on', 'evaluates_flag', 'reads_config', 'depends_on', 'depends_on_package', 'owned_by', 'calls_service', 'renders', 'uses_hook', 'provides_context', 'uses_context', 'mentions', 'reads_env', 'defines_env']
+export const REL_TYPES = ['calls', 'imports', 'contains', 'inherits', 'implements', 'overrides', 'references', 'injects', 'registered_as', 'exposes', 'maps_to', 'runs', 'dispatches_to', 'handles', 'publishes', 'consumes', 'sends_to', 'listens_on', 'evaluates_flag', 'reads_config', 'depends_on', 'depends_on_package', 'owned_by', 'calls_service', 'renders', 'uses_hook', 'provides_context', 'uses_context', 'mentions', 'reads_env', 'defines_env', 'builds_from']
 /** Clauses that write, call procedures or read files: refused by name wherever they appear outside a string. */
 const REFUSED = ['CREATE', 'MERGE', 'SET', 'DELETE', 'DETACH', 'REMOVE', 'CALL', 'LOAD', 'FOREACH', 'DROP']
 const UNSUPPORTED = ['UNWIND', 'UNION', 'USE', 'CASE', 'SHORTESTPATH', 'ALLSHORTESTPATHS']

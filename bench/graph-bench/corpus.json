@@ -22,12 +22,163 @@
     },
     "questions": {
       "Q1": {
+        "class": "callers",
         "key": "cobra.go#cobra:WriteStringAndCheck#function",
         "symbol": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/WriteStringAndCheck()."
       },
       "Q2": {
+        "class": "callers",
         "key": "command.go#command:Command.PersistentFlags#method",
         "symbol": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#PersistentFlags()."
+      },
+      "Q3": {
+        "na": "cobra declares no interface of its own; the one implemented interface, sort.Interface, is the standard library's"
+      },
+      "Q4": {
+        "na": "cobra declares no interface of its own; the one implemented interface, sort.Interface, is the standard library's"
+      },
+      "Q5": {
+        "class": "importers",
+        "path": "completions.go"
+      },
+      "Q6": {
+        "class": "dependents",
+        "path": "completions.go"
+      },
+      "Q7": {
+        "class": "callers3",
+        "symbol": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#IsAvailableCommand()."
+      },
+      "Q8": {
+        "class": "path",
+        "from": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#GenBashCompletion().",
+        "symbol": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/WriteStringAndCheck()."
+      },
+      "Q9": {
+        "class": "type_users",
+        "symbol": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#"
+      },
+      "Q12": {
+        "class": "roots",
+        "prefix": ""
+      },
+      "Qt": {
+        "class": "tests",
+        "symbol": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#IsAvailableCommand()."
+      },
+      "Q7b": {
+        "class": "callers3",
+        "symbol": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/WriteStringAndCheck()."
+      },
+      "Q7c": {
+        "class": "callers3",
+        "symbol": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#AddCommand()."
+      },
+      "Qtb": {
+        "class": "tests",
+        "symbol": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/WriteStringAndCheck()."
+      },
+      "Qtc": {
+        "class": "tests",
+        "symbol": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#AddCommand()."
+      }
+    },
+    "suffix": ".go",
+    "env": {
+      "GOMAXPROCS": "2",
+      "GOTOOLCHAIN": "local",
+      "CGO_ENABLED": "0"
+    },
+    "offline_env": {
+      "GOPROXY": "off"
+    }
+  },
+  "java": {
+    "repository": "https://github.com/square/javapoet.git",
+    "commit": "714e05ca60179285746604452324262b126dcb2d",
+    "tag": "javapoet-1.13.0",
+    "license": "Apache-2.0",
+    "license_file": "LICENSE.txt",
+    "image": "sourcegraph/scip-java@sha256:2ad40207c69b0758fc0be783314fbb802232358acd648b5ecc2f870e372ee618",
+    "platform": "linux/amd64",
+    "suffix": ".java",
+    "env": {
+      "JVM_VERSION": "17"
+    },
+    "offline_env": {
+      "MAVEN_ARGS": "-o"
+    },
+    "tools": {
+      "scip-java": {
+        "version": "HEAD-20260402-1750"
+      },
+      "scip": {
+        "url": "https://github.com/scip-code/scip/releases/download/v0.10.0/scip-linux-amd64.tar.gz",
+        "sha256": "eeb28ebbff443c01609fb1691809958f3f0c7a8651af689a5bc8560061cd8ab0",
+        "binary_sha256": "7af5dbd13ba1d447457bb735d3f43372a067950a51b5234d2465f7a57a0d8eb2"
+      }
+    },
+    "questions": {
+      "Q1": {
+        "class": "callers",
+        "symbol": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/Util#checkArgument()."
+      },
+      "Q2": {
+        "class": "callers",
+        "symbol": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/NameAllocator#newName(+1)."
+      },
+      "Q3": {
+        "class": "callers",
+        "symbol": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/TypeName#emit()."
+      },
+      "Q4": {
+        "class": "implementers",
+        "symbol": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/TypeName#"
+      },
+      "Q5": {
+        "class": "importers",
+        "path": "src/main/java/com/squareup/javapoet/Util.java"
+      },
+      "Q6": {
+        "class": "dependents",
+        "path": "src/main/java/com/squareup/javapoet/Util.java"
+      },
+      "Q7": {
+        "class": "callers3",
+        "symbol": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/LineWrapper#append()."
+      },
+      "Q8": {
+        "class": "path",
+        "from": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/JavaFile#toString().",
+        "symbol": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/LineWrapper#wrappingSpace()."
+      },
+      "Q9": {
+        "class": "type_users",
+        "symbol": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/TypeName#"
+      },
+      "Q12": {
+        "class": "roots",
+        "prefix": "src/"
+      },
+      "Qt": {
+        "class": "tests",
+        "symbol": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/LineWrapper#append()."
+      },
+      "Q7b": {
+        "class": "callers3",
+        "symbol": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/MethodSpec#methodBuilder()."
+      },
+      "Q7c": {
+        "class": "callers3",
+        "symbol": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/NameAllocator#newName(+1)."
+      },
+      "Qtb": {
+        "class": "tests",
+        "symbol": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/MethodSpec#methodBuilder()."
+      },
+      "Qtc": {
+        "class": "tests",
+        "symbol": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/NameAllocator#newName(+1)."
       }
     }
   }
