@@ -1629,7 +1629,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       for (const a of symbols.ambiguous) { markGenerated(a.removed, was); markGenerated(a.added, now) }
       const inHead = (p: string) => !!ctx.db.prepare('select 1 from file where path = ?').get(p)
       for (const c of files.disposition_changes) if ((inHead(c.path) ? now : was).has(c.path)) c.generated = true
-      return { data: r.data, stop_reasons: r.truncated ? ['max_rows'] : [], limitations: [...partialLimitations(db, base.id), 'Symbols are matched by kind and qualified name; a removed and an added symbol that match by body hash are paired instead.', ...r.limitations] }
+      return { data: r.data, stop_reasons: r.truncated ? ['max_rows'] : [], shrink: ['symbols.changed', 'symbols.added', 'symbols.removed', 'symbols.paired', 'symbols.ambiguous', 'files.changed', 'files.added', 'files.removed', 'files.disposition_changes'], limitations: [...partialLimitations(db, base.id), 'Symbols are matched by kind and qualified name; a removed and an added symbol that match by body hash are paired instead.', ...r.limitations] }
     } finally {
       db.close()
     }
