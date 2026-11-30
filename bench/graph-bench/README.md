@@ -298,6 +298,52 @@ Results (2026-11-30), precision / recall over all questions of a class, as for G
 - Python's Pyright tier recalls 10.5% of the callers of Q1 to Q3 and 18.6% of Q7 at 78.5% precision; its Q8 path is not valid.
 - Importing a scip-ruby index failed on parameter symbols (`run().(lint)`): the importer made one symbol for the method and one for each parameter at the same span and the second collided with the first (`UNIQUE constraint failed: symbol.id`). A parameter is now treated as a type parameter is (FR3033).
 
-PHP has no SCIP indexer that is available here, so its truth would be the hand-reviewed sample alone; it is not benchmarked.
+### PHP and C# (#9)
+
+`sh bench/graph-bench/run-lang.sh php|csharp` runs the same pipeline (`go-truth.py prepare <cache> --lang php|csharp` is the online step).
+
+| | PHP | C# |
+|---|---|---|
+| Corpus | slimphp/Slim 4.14.0, `5943393b` | jbogard/MediatR 12.4.1, `fb309026` (the library and its tests) |
+| Truth | scip-php 0.0.1 | scip-dotnet 0.2.16 (Roslyn, MSBuild) |
+| Image | `davidrjenni/scip-php@sha256:7149d...` (linux/amd64, run under emulation) | `mcr.microsoft.com/dotnet/sdk@sha256:8c6ed...` (linux/arm64; the tool is installed from NuGet by version) |
+| Second tier | SCIP fidelity | Roslyn adapter (`precise`) |
+| Facts SHA-256, two runs | `a159cfdd...` | `aff9cda7...` |
+
+- Neither indexer gives a symbol kind or an enclosing range: a callable is a symbol ending `).`, and its body comes from `extents.php` (PHP's own tokenizer, run in the container) or from `extents.py csharp` (a brace matcher, run on the host because the SDK image has no Python).
+- PHP's dependencies are installed once online from `php-composer.lock` (committed; it is the lockfile Slim's `composer install` produced), then the index runs offline. C#'s NuGet packages are fetched once online and the index runs offline with `NuGetAudit=false`.
+- Neither indexer records an implementation relationship for PHP (Q4 `unmeasured`); scip-dotnet records namespaces, not files, so C# has no import truth (Q5, Q6, Q12 `unmeasured`).
+- A language with a semantic adapter never reads a SCIP index for its files, so C#'s second tier is the Roslyn adapter, and the syntax tier is that adapter switched off (`PROOFMESH_CS_ADAPTER` naming a file that is not there).
+
+Precision / recall over all questions of a class:
+
+| Class, precision / recall | PHP syntax | PHP SCIP fidelity | C# syntax | C# Roslyn |
+|---|---|---|---|---|
+| callers (Q1 to Q3) | 100.0% / 68.2% | 100.0% / 100.0% | - / 0.0% | 100.0% / 78.6% |
+| implementers (Q4) | unmeasured | unmeasured | - / 0.0% | 70.8% / 100.0% |
+| importers (Q5) | - / 0.0% | 100.0% / 100.0% | unmeasured | unmeasured |
+| dependents (Q6) | - / 0.0% | 100.0% / 100.0% | unmeasured | unmeasured |
+| callers to 3 hops (Q7) | 100.0% / 100.0% | 100.0% / 100.0% | - / 0.0% | 88.9% / 100.0% |
+| type users (Q9) | - / 0.0% | 85.7% / 100.0% | 0.0% / 0.0% | 96.0% / 92.3% |
+| entry points (Q12) | 34.1% / 100.0% | 100.0% / 100.0% | unmeasured | unmeasured |
+| call path (Q8) | no valid path (shortest 3) | valid (shortest 3) | no valid path (shortest 3) | valid (shortest 3) |
+| tests that reach (Qt) | 100.0% / 100.0% | 100.0% / 100.0% | - / 0.0% | 100.0% / 100.0% |
+
+### Syntax tier symbols and cross-module edges (#9)
+
+Each run now also scores the syntax tier's symbols and cross-module edges, the two figures the syntax bar needs. The truth is every callable the compiler declares in a tracked file; the syntax tier's side is its `function`, `method` and `constructor` symbols, matched by file and declaration line. A cross-module edge is a resolved or candidate call, reference, inheritance or implementation between files of different directories where the source file imports neither the target file nor a file of its directory (`syntax_structure` in `go_callers.py`; it reads the snapshot with `proofmesh export --format csv`).
+
+| Language | Symbols found / expected | Symbol recall | Symbol precision | Edges across modules |
+|---|---|---|---|---|
+| go | 566 / 566 | 100.0% | 100.0% (566 of 566) | 0 |
+| java | 776 / 924 | 84.0% | 95.6% (776 of 812) | 1269 |
+| python | 1185 / 1203 | 98.5% | 95.5% (1185 of 1241) | 0 |
+| ruby | 1540 / 1570 | 98.1% | 70.8% (1540 of 2176) | 79 |
+| c | 339 / 340 | 99.7% | 73.1% (339 of 464) | 486 |
+| rust | 726 / 760 | 95.5% | 95.9% (726 of 757) | 32 |
+| php | 705 / 705 | 100.0% | 99.6% (705 of 708) | 22 |
+| csharp | 308 / 436 | 70.6% | 66.1% (308 of 466) | 7 |
+
+The bar is recall 95% and precision 98% with no edge across modules. Only Go passes the symbol figures; PHP passes them at 100% and 99.6% and has 22 cross-module edges. No `syntax` tier qualifies, because Q5 (import recall 95%) also fails for each, and none is marked `supported`. Examples of the symbols each side lacks are in `symbols.missing` and `symbols.extra` (the first 20) of every committed result.
 
 Each language's 30-row spot-check sample is `reviewed/<language>-sample.json` (`agree` is `null` until the owner checks it). `pnpm check:languages` reads `results/<language>.json`, the committed copy of a run's `summary.json`, against the bars in `docs/proofmesh/languages.md`; no tier is `supported` yet.

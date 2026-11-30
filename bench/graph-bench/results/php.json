@@ -1,0 +1,270 @@
+{
+ "language": "php",
+ "repository": "https://github.com/slimphp/Slim.git",
+ "commit": "5943393b88716eb9e82c4161caa956af63423913",
+ "truth": {
+  "tool": "scip-php",
+  "version": "0.0.1",
+  "image": "davidrjenni/scip-php@sha256:7149df50c65af6256c30311a99b78902c188d261331dcd7edca92a4ddc2be454"
+ },
+ "facts_sha256": "a159cfdd683c57cc51e4d8805c0d999bca49b5e974fe662342a9e173ec922084",
+ "not_applicable": {},
+ "unmeasured": {
+  "Q4": "scip-php 0.0.1 records no implementation relationship, so a compiler truth for implementers does not exist"
+ },
+ "tiers": {
+  "syntax": {
+   "questions": {
+    "Q1": {
+     "hits": 8,
+     "reported": 8,
+     "expected": 8,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers"
+    },
+    "Q2": {
+     "hits": 7,
+     "reported": 7,
+     "expected": 7,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers"
+    },
+    "Q3": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 7,
+     "precision": null,
+     "recall": 0.0,
+     "class": "callers"
+    },
+    "Q5": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 9,
+     "precision": null,
+     "recall": 0.0,
+     "class": "importers"
+    },
+    "Q6": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 17,
+     "precision": null,
+     "recall": 0.0,
+     "class": "dependents"
+    },
+    "Q7": {
+     "hits": 13,
+     "reported": 13,
+     "expected": 13,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers3"
+    },
+    "Q8": {
+     "found": false,
+     "valid": false,
+     "hops": null,
+     "shortest": 3,
+     "class": "path"
+    },
+    "Q9": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 6,
+     "precision": null,
+     "recall": 0.0,
+     "class": "type_users"
+    },
+    "Q12": {
+     "hits": 42,
+     "reported": 123,
+     "expected": 42,
+     "precision": 0.34146341463414637,
+     "recall": 1.0,
+     "class": "roots"
+    },
+    "Qt": {
+     "hits": 8,
+     "reported": 8,
+     "expected": 8,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "tests"
+    },
+    "Q7b": {
+     "hits": 8,
+     "reported": 8,
+     "expected": 8,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers3"
+    },
+    "Q7c": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 11,
+     "precision": null,
+     "recall": 0.0,
+     "class": "callers3"
+    },
+    "Qtb": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 0,
+     "precision": null,
+     "recall": null,
+     "class": "tests"
+    },
+    "Qtc": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 0,
+     "precision": null,
+     "recall": null,
+     "class": "tests"
+    }
+   },
+   "symbols": {
+    "hits": 705,
+    "reported": 708,
+    "expected": 705,
+    "precision": 0.9957627118644068,
+    "recall": 1.0,
+    "missing": [],
+    "extra": [
+     [
+      "tests/AppTest.php",
+      1550
+     ],
+     [
+      "tests/CallableResolverTest.php",
+      30
+     ],
+     [
+      "tests/MiddlewareDispatcherTest.php",
+      32
+     ]
+    ]
+   },
+   "cross_module_edges": 22
+  },
+  "SCIP fidelity": {
+   "questions": {
+    "Q1": {
+     "hits": 8,
+     "reported": 8,
+     "expected": 8,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers"
+    },
+    "Q2": {
+     "hits": 7,
+     "reported": 7,
+     "expected": 7,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers"
+    },
+    "Q3": {
+     "hits": 7,
+     "reported": 7,
+     "expected": 7,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers"
+    },
+    "Q5": {
+     "hits": 9,
+     "reported": 9,
+     "expected": 9,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "importers"
+    },
+    "Q6": {
+     "hits": 17,
+     "reported": 17,
+     "expected": 17,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "dependents"
+    },
+    "Q7": {
+     "hits": 13,
+     "reported": 13,
+     "expected": 13,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers3"
+    },
+    "Q8": {
+     "found": true,
+     "valid": true,
+     "hops": 3,
+     "shortest": 3,
+     "class": "path"
+    },
+    "Q9": {
+     "hits": 6,
+     "reported": 7,
+     "expected": 6,
+     "precision": 0.8571428571428571,
+     "recall": 1.0,
+     "class": "type_users"
+    },
+    "Q12": {
+     "hits": 42,
+     "reported": 42,
+     "expected": 42,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "roots"
+    },
+    "Qt": {
+     "hits": 8,
+     "reported": 8,
+     "expected": 8,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "tests"
+    },
+    "Q7b": {
+     "hits": 8,
+     "reported": 8,
+     "expected": 8,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers3"
+    },
+    "Q7c": {
+     "hits": 11,
+     "reported": 11,
+     "expected": 11,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers3"
+    },
+    "Qtb": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 0,
+     "precision": null,
+     "recall": null,
+     "class": "tests"
+    },
+    "Qtc": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 0,
+     "precision": null,
+     "recall": null,
+     "class": "tests"
+    }
+   }
+  }
+ }
+}

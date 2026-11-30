@@ -119,7 +119,17 @@
      "recall": 0.9689922480620154,
      "class": "tests"
     }
-   }
+   },
+   "symbols": {
+    "hits": 566,
+    "reported": 566,
+    "expected": 566,
+    "precision": 1.0,
+    "recall": 1.0,
+    "missing": [],
+    "extra": []
+   },
+   "cross_module_edges": 0
   },
   "SCIP fidelity": {
    "questions": {

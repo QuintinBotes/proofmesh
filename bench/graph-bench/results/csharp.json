@@ -1,0 +1,389 @@
+{
+ "language": "csharp",
+ "repository": "https://github.com/jbogard/MediatR.git",
+ "commit": "fb309026775ef953a64fb5339d074426c1ad2c37",
+ "truth": {
+  "tool": "scip-dotnet",
+  "version": "0.1.0-SNAPSHOT",
+  "image": "mcr.microsoft.com/dotnet/sdk@sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d"
+ },
+ "facts_sha256": "aff9cda7e2fb093538c77807b4fa4a8c9c66e645fdd56532192027e6c1d14e06",
+ "not_applicable": {},
+ "unmeasured": {
+  "Q5": "scip-dotnet records namespaces, not files, so the compiler gives no file import edge",
+  "Q6": "scip-dotnet records namespaces, not files, so the compiler gives no file import edge",
+  "Q12": "entry points are the files nothing imports, and the compiler gives no file import edge"
+ },
+ "tiers": {
+  "syntax": {
+   "questions": {
+    "Q1": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 9,
+     "precision": null,
+     "recall": 0.0,
+     "class": "callers"
+    },
+    "Q2": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 18,
+     "precision": null,
+     "recall": 0.0,
+     "class": "callers"
+    },
+    "Q3": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 15,
+     "precision": null,
+     "recall": 0.0,
+     "class": "callers"
+    },
+    "Q4": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 17,
+     "precision": null,
+     "recall": 0.0,
+     "class": "implementers"
+    },
+    "Q7": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 16,
+     "precision": null,
+     "recall": 0.0,
+     "class": "callers3"
+    },
+    "Q8": {
+     "found": false,
+     "valid": false,
+     "hops": null,
+     "shortest": 3,
+     "class": "path"
+    },
+    "Q9": {
+     "hits": 0,
+     "reported": 1,
+     "expected": 26,
+     "precision": 0.0,
+     "recall": 0.0,
+     "class": "type_users"
+    },
+    "Qt": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 9,
+     "precision": null,
+     "recall": 0.0,
+     "class": "tests"
+    },
+    "Q7b": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 3,
+     "precision": null,
+     "recall": 0.0,
+     "class": "callers3"
+    },
+    "Q7c": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 9,
+     "precision": null,
+     "recall": 0.0,
+     "class": "callers3"
+    },
+    "Qtb": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 27,
+     "precision": null,
+     "recall": 0.0,
+     "class": "tests"
+    },
+    "Qtc": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 4,
+     "precision": null,
+     "recall": 0.0,
+     "class": "tests"
+    }
+   },
+   "symbols": {
+    "hits": 308,
+    "reported": 466,
+    "expected": 436,
+    "precision": 0.6609442060085837,
+    "recall": 0.7064220183486238,
+    "missing": [
+     [
+      "test/MediatR.Tests/CreateStreamTests.cs",
+      35
+     ],
+     [
+      "test/MediatR.Tests/CreateStreamTests.cs",
+      67
+     ],
+     [
+      "test/MediatR.Tests/CreateStreamTests.cs",
+      100
+     ],
+     [
+      "test/MediatR.Tests/CreateStreamTests.cs",
+      131
+     ],
+     [
+      "test/MediatR.Tests/CreateStreamTests.cs",
+      144
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      82
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      88
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      94
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      109
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      115
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      121
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      136
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      157
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      178
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      199
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      220
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      254
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      276
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      303
+     ],
+     [
+      "test/MediatR.Tests/GenericRequestHandlerTests.cs",
+      26
+     ]
+    ],
+    "extra": [
+     [
+      "src/MediatR/IRequestHandler.cs",
+      36
+     ],
+     [
+      "src/MediatR/Wrappers/RequestHandlerWrapper.cs",
+      23
+     ],
+     [
+      "src/MediatR/Wrappers/RequestHandlerWrapper.cs",
+      51
+     ],
+     [
+      "src/MediatR/Wrappers/RequestHandlerWrapper.cs",
+      55
+     ],
+     [
+      "test/MediatR.Tests/CreateStreamTests.cs",
+      34
+     ],
+     [
+      "test/MediatR.Tests/CreateStreamTests.cs",
+      66
+     ],
+     [
+      "test/MediatR.Tests/CreateStreamTests.cs",
+      99
+     ],
+     [
+      "test/MediatR.Tests/CreateStreamTests.cs",
+      130
+     ],
+     [
+      "test/MediatR.Tests/CreateStreamTests.cs",
+      143
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      81
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      87
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      93
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      108
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      114
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      120
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      135
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      156
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      177
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      198
+     ],
+     [
+      "test/MediatR.Tests/ExceptionTests.cs",
+      219
+     ]
+    ]
+   },
+   "cross_module_edges": 7
+  },
+  "precise": {
+   "questions": {
+    "Q1": {
+     "hits": 9,
+     "reported": 9,
+     "expected": 9,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers"
+    },
+    "Q2": {
+     "hits": 18,
+     "reported": 18,
+     "expected": 18,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers"
+    },
+    "Q3": {
+     "hits": 6,
+     "reported": 6,
+     "expected": 15,
+     "precision": 1.0,
+     "recall": 0.4,
+     "class": "callers"
+    },
+    "Q4": {
+     "hits": 17,
+     "reported": 24,
+     "expected": 17,
+     "precision": 0.7083333333333334,
+     "recall": 1.0,
+     "class": "implementers"
+    },
+    "Q7": {
+     "hits": 16,
+     "reported": 18,
+     "expected": 16,
+     "precision": 0.8888888888888888,
+     "recall": 1.0,
+     "class": "callers3"
+    },
+    "Q8": {
+     "found": true,
+     "valid": true,
+     "hops": 3,
+     "shortest": 3,
+     "class": "path"
+    },
+    "Q9": {
+     "hits": 24,
+     "reported": 25,
+     "expected": 26,
+     "precision": 0.96,
+     "recall": 0.9230769230769231,
+     "class": "type_users"
+    },
+    "Qt": {
+     "hits": 9,
+     "reported": 9,
+     "expected": 9,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "tests"
+    },
+    "Q7b": {
+     "hits": 3,
+     "reported": 3,
+     "expected": 3,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers3"
+    },
+    "Q7c": {
+     "hits": 9,
+     "reported": 9,
+     "expected": 9,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers3"
+    },
+    "Qtb": {
+     "hits": 22,
+     "reported": 31,
+     "expected": 27,
+     "precision": 0.7096774193548387,
+     "recall": 0.8148148148148148,
+     "class": "tests"
+    },
+    "Qtc": {
+     "hits": 4,
+     "reported": 6,
+     "expected": 4,
+     "precision": 0.6666666666666666,
+     "recall": 1.0,
+     "class": "tests"
+    }
+   }
+  }
+ }
+}

@@ -2,11 +2,13 @@
 implementers (Q4), importers (Q5), dependents (Q6), callers to 3 hops (Q7), call path (Q8), type users (Q9), entry
 points (Q12) and tests that reach a symbol (Qt)."""
 
-from collections import Counter
+from collections import Counter, defaultdict
+import csv
 import hashlib
 import json
 import os
 from pathlib import Path
+import posixpath
 import random
 import subprocess
 import sys
@@ -15,7 +17,7 @@ import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # runpy does not, and the scorer's tests load this file by path
-from scip_truth import Facts, derive  # noqa: E402
+from scip_truth import CALLABLE, Facts, derive  # noqa: E402
 SAMPLE = 30  # rows per language handed to the owner for a spot check
 SEED = 9
 
@@ -108,6 +110,37 @@ def index(repo, env):
     return {"seconds": time.monotonic() - start, "peak_rss_bytes": usage.ru_maxrss * (1 if sys.platform == "darwin" else 1024)}
 
 
+SYMBOL_KINDS = {"function", "method", "constructor"}  # what the syntax tier names that a compiler also declares as callable
+
+
+def syntax_structure(repo, env, facts, documents):
+    """The syntax tier's symbol recall and precision against the compiler's callables, and the edges that cross modules without a
+    declared dependency (a module is a directory; a dependency is the source file importing the target file or a file of its directory)."""
+    with TemporaryDirectory() as tmp:
+        subprocess.run([HERE / "pm", "export", repo, "--format", "csv", "--out", str(Path(tmp) / "x")], check=True, env=env, stdout=sys.stderr)
+        nodes = list(csv.DictReader(open(Path(tmp) / "x" / "nodes.csv", newline="")))
+        edges = list(csv.DictReader(open(Path(tmp) / "x" / "edges.csv", newline="")))
+    got = {(n["path"], int(n["line"])) for n in nodes if n["entity"] == "symbol" and n["kind"] in SYMBOL_KINDS and n["path"] in documents}
+    want = {facts.defs[s] for s, k in facts.kind.items() if k in CALLABLE and s in facts.defs and facts.defs[s][0] in documents}
+    hits = len(got & want)
+    target = lambda e: {k.split("#")[0] for k in json.loads(e["candidate_keys"] or "[]")} or ({e["target"].split(":", 1)[1].split("#")[0]} if e["target"].startswith(("symbol:", "file:")) else set())
+    imported = defaultdict(set)
+    for e in edges:
+        if e["type"] == "imports":
+            imported[e["path"]] |= target(e)
+    crossing = []
+    for e in edges:
+        if e["type"] not in ("calls", "references", "inherits", "implements"):
+            continue
+        for b in target(e):
+            a = e["path"]
+            if b != a and posixpath.dirname(b) != posixpath.dirname(a) and not any(posixpath.dirname(i) == posixpath.dirname(b) for i in imported[a]):
+                crossing.append([a, int(e["line"]), b])
+    return {"symbols": {"hits": hits, "reported": len(got), "expected": len(want), "precision": hits / len(got) if got else None, "recall": hits / len(want) if want else None,
+                        "missing": sorted(want - got)[:20], "extra": sorted(got - want)[:20]},
+            "cross_module_edges": len(crossing), "cross_module_examples": sorted(crossing)[:20]}
+
+
 def pct(x):
     return "n/a" if x is None else f"{x:.1%}"
 
@@ -155,7 +188,7 @@ def summary(report):
             cls = report["classes"][q]
             questions[q] = ({k: row[k] for k in ("found", "valid", "hops", "shortest")} if cls == "path"
                             else {k: (row["callers"] if cls == "callers" else row)[k] for k in keys}) | {"class": cls}
-        tiers[tier] = {"questions": questions}
+        tiers[tier] = {"questions": questions} | ({k: result[k] for k in ("symbols", "cross_module_edges") if k in result} if tier == "syntax" else {})
     return {"language": report["language"], "repository": report["repository"], "commit": report["commit"], "truth": report["truth"],
             "facts_sha256": report["facts_sha256"], "not_applicable": report["not_applicable"], "unmeasured": report["unmeasured"], "tiers": tiers}
 
@@ -220,6 +253,7 @@ def score(cfg, cache, output, produce, language):
             data = work / ("scip" if tier == "SCIP fidelity" else tier)
             env = {**os.environ, "PM_DATA_DIR": str(data), "PROOFMESH_HOST_MEMORY_MB": "512", "PROOFMESH_ADAPTER_MEMORY_MB": "256",
                    **cfg.get("index_env", {}), **(cfg.get("second_env", {}) if tier != "syntax" else {})}
+            env = {k: v.replace("{root}", str(HERE.parents[1])) for k, v in env.items()}  # an adapter path in the corpus is relative to the checkout
 
             def cli(*args):
                 subprocess.run([HERE / "pm", *args], check=True, env=env, stdout=sys.stderr)
@@ -230,7 +264,7 @@ def score(cfg, cache, output, produce, language):
             build = index(repo, env)
             (work / "asked.json").write_text(json.dumps(asked))
             answers = json.loads(subprocess.check_output(["node", HERE / "ask.mjs", data, repo, data.name, work / "asked.json"], env=env))
-            report["tiers"][tier] = {**build, "questions": {q: grade_class(asked[q]["class"], e, answers[q], compiled, documents, tier) for q, e in expected.items()}}
+            report["tiers"][tier] = {**build, **(syntax_structure(repo, env, compiled, documents) if tier == "syntax" else {}), "questions": {q: grade_class(asked[q]["class"], e, answers[q], compiled, documents, tier) for q, e in expected.items()}}
         report["by_class"] = {}
         for tier, result in report["tiers"].items():
             totals = report["by_class"][tier] = {}

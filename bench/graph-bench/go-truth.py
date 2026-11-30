@@ -1,5 +1,5 @@
 """Prepare pinned inputs online, then extract compiler facts (scip-go, scip-java, scip-python, scip-ruby, scip-clang,
-rust-analyzer) twice offline for issue #9."""
+scip-php, scip-dotnet, rust-analyzer) twice offline for issue #9."""
 
 import argparse
 import fcntl
@@ -69,6 +69,10 @@ def prepare(cache):
                 subprocess.run(docker(stage, [(stage / "modules", "/go/pkg/mod")], "go", *args, offline=False), check=True)
         elif LANG == "rust":
             warm_rust(stage)
+        elif LANG == "php":
+            warm_php(stage)
+        elif LANG == "csharp":
+            warm_csharp(stage)
         stage.rename(cache)
 
 
@@ -98,6 +102,35 @@ def warm_rust(stage):
     subprocess.run(docker(stage, mounts, "-c", script, offline=False, entrypoint="sh"), check=True)
 
 
+def csharp_index(cache, work, offline):
+    """scip-dotnet over the library and its tests in a copy of the checkout, restoring from the NuGet cache the online run filled."""
+    mounts = [(cache / "bin", "/tool:ro"), (cache / "nuget", "/root/.nuget/packages"), (work, "/out")]
+    projects = " ".join(GO["projects"])
+    restore = " && ".join(f"dotnet restore -v q {p} >&2" for p in GO["projects"])
+    script = (f"cp -a /src /work && cd /work && {restore} && /tool/scip-dotnet index {projects} --output /out/index.scip >&2")
+    subprocess.run(docker(cache, mounts, "-c", script, offline=offline, entrypoint="sh"), check=True, stdout=subprocess.DEVNULL)
+    # The extents come from the host's parser: the SDK image has no Python.
+    (work / "extents.json").write_text(subprocess.check_output(["python3", "-B", str(HERE / "extents.py"), "csharp", str(cache / "src")], text=True))
+
+
+def warm_csharp(stage):
+    """Install the pinned scip-dotnet and fetch every NuGet package once online, so the compiler runs need no network."""
+    (stage / "nuget").mkdir()
+    version = GO["tools"]["scip-dotnet"]["package_version"]  # the NuGet package; the index names the tool 0.1.0-SNAPSHOT
+    subprocess.run(docker(stage, [(stage / "bin", "/stage")], "-c", f"dotnet tool install --tool-path /stage scip-dotnet --version {version} >&2", offline=False, entrypoint="sh"), check=True)
+    with TemporaryDirectory(dir=stage) as work:
+        csharp_index(stage, Path(work), offline=False)
+
+
+def warm_php(stage):
+    """Install Slim's dependencies once online from the committed lockfile (php-composer.lock), so the indexer needs no network."""
+    (stage / "vendor").mkdir()
+    shutil.copy(HERE / "php-composer.lock", stage / "composer.lock")
+    script = "cp -a /src/. /work && cp /lock/composer.lock /work/ && cd /work && composer install --no-interaction --no-progress --ignore-platform-reqs && cp -a vendor/. /stage/vendor/"
+    subprocess.run(["docker", "run", "--rm", "-v", f"{stage / 'src'}:/src:ro", "-v", f"{stage / 'composer.lock'}:/lock/composer.lock:ro",
+                    "-v", f"{stage / 'vendor'}:/stage/vendor", "composer:2", "sh", "-c", script], check=True)
+
+
 def check_source(cache):
     def git(*args):
         return subprocess.check_output(["git", "-C", cache / "src", *args], text=True).strip()
@@ -109,7 +142,7 @@ def check_source(cache):
 
 # Producers with no SymbolInformation.kind nor enclosing ranges: a callable's symbol ends `).`, and its body extent
 # comes from the language's own parser (extents.py, extents.rb) run in the same container.
-INFER = ("python", "ruby", "c")
+INFER = ("python", "ruby", "c", "php", "csharp")
 
 
 CALLABLE_SYMBOL = re.compile(r"\)\.$")  # scip-python, scip-ruby and scip-clang name a function or method `name().`
@@ -119,6 +152,8 @@ def index_with_compiler(cache, work, mounts):
     """Run the language's SCIP producer offline; it leaves index.scip (and extents.json, where needed) in work."""
     if LANG == "java":
         return java_index(cache, work, offline=True)
+    if LANG == "csharp":
+        return csharp_index(cache, work, offline=True)
     if LANG == "go":
         return subprocess.run(docker(cache, [(cache / "modules", "/go/pkg/mod:ro"), *mounts], "/tool/scip-go", "--output", "/out/index.scip", offline=True), check=True)
     name, _, version = GO.get("package", "").partition("@")
@@ -135,6 +170,9 @@ def index_with_compiler(cache, work, mounts):
         extra, code = [(HERE / "extents.py", "/extents.py:ro")], (
             copy + "cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DENABLE_CJSON_TEST=ON >&2 && scip-clang --compdb-path build/compile_commands.json "
             "--index-output-path /out/index.scip --no-progress-report -j 2 >&2 && python3 /extents.py c /src > /out/extents.json")
+    elif LANG == "php":
+        extra, code = [(HERE / "extents.php", "/extents.php:ro"), (cache / "vendor", "/vendor:ro"), (cache / "composer.lock", "/lock/composer.lock:ro")], (
+            copy + "cp -a /vendor vendor && cp /lock/composer.lock . && scip-php >&2 && cp index.scip /out/index.scip && php /extents.php /src > /out/extents.json")
     else:
         extra, code = [(cache / "cargo", "/usr/local/cargo/registry"), (cache / "Cargo.lock", "/lock/Cargo.lock:ro")], (
             "export LD_LIBRARY_PATH=$(rustc --print sysroot)/lib && " + copy + "cp /lock/Cargo.lock . && /tool/rust-analyzer scip . --output /out/index.scip >&2")
