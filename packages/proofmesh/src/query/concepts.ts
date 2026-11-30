@@ -20,7 +20,7 @@ const PROXIMITY_TYPES = ['calls', 'inherits', 'implements', 'overrides', 'refere
 /** A light stemmer for every language: a term also matches the index terms it differs from by an ending of up to STEM letters, the shorter at least STEM_MIN long (`loader` matches `load`, `loads` and `loaded`). */
 const STEM = 3, STEM_MIN = 4
 
-export type ConceptSymbol = { id: string; kind: string; name: string; qualified_name: string; path: string; start_line: number; score: number; terms: string[]; via?: string }
+export type ConceptSymbol = { id: string; kind: string; name: string; qualified_name: string; path: string; start_line: number; score: number; terms: string[]; via?: string; ranked_by?: 'embedding' }
 export type ConceptFile = { path: string; line: number; score: number; terms: string[] }
 type Sym = { id: string; file_id: string; kind: string; name: string; qualified_name: string; start_line: number; end_line: number; body_tokens: number | null; roles: string | null; path: string; doc_start: number | null; doc_end: number | null }
 

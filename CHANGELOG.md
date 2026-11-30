@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+Optional local embedding search (#435; FR2400 to FR2404): `search_concepts` takes `mode: "semantic"` when the new `@proofmesh/embeddings` package is installed with `proofmesh extension add packages/proofmesh-embeddings/index.mjs --adapter embeddings`. The model (all-MiniLM-L6-v2, 8-bit ONNX, 23 MB, Apache-2.0) is downloaded by that command only; the core package gains no model and no dependency. Rows are marked `ranked_by: embedding` and create no relationship (FR023). On the #248 description-to-code class: recall at 1 / 5 / 10 of 14.1 / 40.8 / 47.9 against code-graph-rag's 14.1 / 35.2 / 38. The `search_concepts` tool description no longer says "with no model", to keep the core tools/list under 20,000 bytes; the default mode is unchanged.
+
 A rebuild after one edit grows the data directory by the edit, not by a copy of the snapshot (part of #31 and #32; FR3040 to FR3043). Owner decision: take the recommendation, content-derived row ids. On the parity fixture (TypeORM at 3d55188c) one edit used to add a whole sealed snapshot, 97 MB; it now adds under 1 MB.
 
 - Snapshot format 0.19: the ids of files, symbols and assertions derive from the repository and the content they name, not from the snapshot id, so a symbol that an edit leaves alone keeps its id from one snapshot to the next. Every symbol id in an existing data directory changes once, at the next index, which rebuilds because the format is part of snapshot identity. Clients that kept symbol ids from an earlier snapshot must ask again.

@@ -86,6 +86,26 @@ results.tools.proofmesh = { label: 'ProofMesh concept search', version: `ProofMe
   }) }
 snap.close(); await pmClient.close()
 
+// ProofMesh with the optional embeddings extension (#435), installed into this run's own data directory: its model is downloaded here, once,
+// as a person's `extension add` does; every question after that reads the model from disk. The first call embeds the repository (build_ms).
+async function embeddings() {
+  const label = 'ProofMesh concept search, mode semantic (embeddings extension)'
+  try { pm('extension', 'add', path.join(ROOT, 'packages/proofmesh-embeddings/index.mjs'), '--adapter', 'embeddings') } catch (e) { return notRun('semantic', label, `extension add failed: ${String(e.stderr ?? e.message).slice(-300)}`) }
+  const c = new McpClient(process.execPath, [cli, '--data-dir', data, 'mcp', '--tools', 'all'], { env: noKeys })
+  try {
+    await c.init()
+    const ask = (text, envelope) => c.call('search_concepts', { repository_id: repo, text, mode: 'semantic', envelope, limits: { max_rows: 10 } })
+    const t0 = performance.now(); await ask('warm up', 'lean'); const build_ms = Math.round(performance.now() - t0)
+    results.tools.semantic = { label, version: 'ProofMesh with @proofmesh/embeddings (all-MiniLM-L6-v2, 8-bit ONNX, 23 MB)', build_ms,
+      rows: await scoreTool('semantic', pmKey, async (text) => {
+        const full = await ask(text, 'full')
+        if (full.isError || !full.json) throw new Error(`search_concepts semantic: ${full.text.slice(0, 300)}`)
+        const lean = await ask(text, 'lean')
+        return { keys: full.json.data.symbols.map((s) => s.qualified_name), ms: lean.ms, bytes: lean.bytes }
+      }) }
+  } finally { await c.close() }
+}
+
 const notRun = (key, label, reason) => { results.tools[key] = { label, not_run: reason }; console.error(`description: ${label} not_run: ${reason}`) }
 
 // Codebase-Memory: search_graph with semantic_query, keywords one by one as its README says (a sentence is not looked up whole).
@@ -157,6 +177,7 @@ async function codeGraphRag() {
 }
 await codebaseMemory()
 await codeGraphRag()
+if (process.argv.includes('--embeddings')) await embeddings()
 
 // Scores and the report.
 const recall = (rows, k, only) => { const r = rows.filter((x, i) => !only || only(items[i])); return pct(r.filter((x) => x.rank && x.rank <= k).length, r.length) }
@@ -166,12 +187,14 @@ for (const t of ran) {
   t.recall_reachable = Object.fromEntries(KS.map((k) => [k, recall(t.rows, k, reachableByCgr)]))
   t.median_bytes = median(t.rows.map((r) => r.bytes)); t.median_ms = Math.round(median(t.rows.map((r) => r.ms)) * 10) / 10
 }
-const pmr = results.tools.proofmesh, alts = ran.filter((t) => t !== pmr)
+const pmr = results.tools.proofmesh, sem = results.tools.semantic, alts = ran.filter((t) => t !== pmr && t !== sem)
 const best = alts.reduce((b, t) => (!b || t.recall[10] > b.recall[10] ? t : b), null)
 const gap = best ? Math.round((best.recall[10] - pmr.recall[10]) * 10) / 10 : null
 results.verdict = best === null ? 'undecided: no alternative ran'
   : gap > BAR ? `${pmr.label} trails ${best.label} by ${gap} points of recall at 10: more than ${BAR}, so the extension of #248 option A is warranted`
   : `${pmr.label} ${gap > 0 ? `trails ${best.label} by ${gap} points` : `is ${-gap} points ahead of ${best.label}, the best of the others`} of recall at 10: not more than ${BAR}, so the extension of #248 option A is not warranted`
+const semGap = sem?.rows && best ? Math.round((best.recall[10] - sem.recall[10]) * 10) / 10 : null
+if (semGap !== null) results.verdict += `; with the embeddings extension (#435) recall at 10 is ${sem.recall[10]} against ${best.recall[10]} for ${best.label}, ${semGap > BAR ? `${semGap} points behind: the bar of ${BAR} is not met` : `${semGap > 0 ? `${semGap} points behind` : `${-semGap} points ahead`}: within the bar of ${BAR}, met`}`
 const cols = Object.values(results.tools)
 const f = (n) => (n === null || n === undefined ? '-' : Math.round(n).toLocaleString('en'))
 const md = [

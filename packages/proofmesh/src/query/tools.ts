@@ -39,6 +39,7 @@ import { searchSources } from './sources.js'
 import { planRename, publicEntry } from './rename.js'
 import { planMove } from './move.js'
 import { MAX_TERMS, searchConcepts } from './concepts.js'
+import { semanticConcepts } from './semantic.js'
 import { NOTE_KINDS, notesMatching, resolveRef, resolveRefs, staleness } from './notes.js'
 import { verify, type Proposition } from './claims.js'
 import { openCursor, queryHash, sealCursor } from './cursor.js'
@@ -2016,6 +2017,13 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     // A ranking, not a listing: 20 rows of each unless max_rows asks for more or fewer.
     const rows = (input.limits as Limits | undefined)?.max_rows ?? Math.min(20, ctx.limits.max_rows)
     const prefix = input.path_prefix as string | undefined
+    if (input.mode === 'semantic') {
+      const symbols = semanticConcepts(ctx, { text: String(input.text), kinds: input.kinds as string[] | undefined, pathPrefix: prefix, includeTests: input.include_tests === true, rows: Math.min(rows, ctx.limits.max_rows), generated: generatedPaths(ctx.db) })
+      return {
+        data: { symbols, files: [], terms: [] }, limitations: ['Ranked by a local embedding model of each symbol\'s name, signature and doc comment (the embeddings extension), not by words: a search, not evidence. No relationship is inferred from it.'], shrink: ['symbols'], keep: 1,
+        lean: (data) => (data.symbols as typeof symbols).map((s) => leanRow(leanName(s), s.path, s.start_line, [s.kind, `score=${s.score}`, 'ranked=embedding'])),
+      }
+    }
     const r = searchConcepts(ctx.db, { text: String(input.text), kinds: input.kinds as string[] | undefined, pathPrefix: prefix, includeTests: input.include_tests === true, rows: Math.min(rows, ctx.limits.max_rows), generated: generatedPaths(ctx.db) })
     const limitations = [
       ...(r.terms.length ? [] : ['no indexed term matched: no word of the text occurs in the indexed files of this snapshot, so nothing is ranked.']),

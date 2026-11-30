@@ -5684,6 +5684,10 @@ via?: string
  */
 generated?: boolean
 /**
+ * Present in mode semantic: the score is an embedding similarity, not a lexical match.
+ */
+ranked_by?: "embedding"
+/**
  * The stable_key of the symbol (FR280): the key every tool takes as `key`, unique in the snapshot and the same in every tier. Absent when the id is no symbol, such as a file.
  */
 key?: string
@@ -5720,7 +5724,7 @@ terms_dropped?: number
 }
 
 /**
- * Rank the symbols and files that match a description (an issue, a task in prose), with no model; each row has file:line, a score and the words that matched.
+ * Rank the symbols and files matching a description (an issue, a task in prose); each row has file:line, a score and the words that matched.
  */
 export interface SearchConceptsInput {
 /**
@@ -5753,6 +5757,10 @@ path_prefix?: string
  * true ranks test code by its score alone; by default it ranks below production code, recognised as find_symbols recognises it.
  */
 include_tests?: boolean
+/**
+ * Omit for the default, words with no model. semantic ranks symbols by a local embedding model of their name, signature and doc comment, and needs the optional embeddings extension (refused when it is not installed); its rows say ranked_by embedding and no files are ranked. A search only: no relationship comes from it.
+ */
+mode?: "semantic"
 /**
  * lean, the default over MCP: plain text. Each row is `<name> <path>:<line> <kind>` for a symbol, then `<path>:<line> file` for a file, tagged score=<n>, terms=<a,b> (up to five) and via=<name> when graph proximity raised it. compact or full: the JSON envelope, with ids.
  */

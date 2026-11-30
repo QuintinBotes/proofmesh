@@ -1440,6 +1440,16 @@ Who reads each environment variable and where the repository sets it, found by t
 - FR2307: MUST grow the parity fixture's snapshot by no more than 1% (bench/parity/README.md records the measurement).
 - FR2308: MUST map each metrics requirement to the specification and its tests.
 
+### Optional local embedding search as an extension (#435)
+
+From #248 option A, after #434 measured the gap. The extension is `packages/proofmesh-embeddings`, installed with `proofmesh extension add packages/proofmesh-embeddings/index.mjs --adapter embeddings`. The tests are in `packages/proofmesh/test/embeddings.test.ts`; the model's recall is scored by the parity benchmark's description-to-code class (`sh bench/parity/run.sh --class description-to-code`).
+
+- FR2400: MUST keep the model and every dependency that runs it out of the `proofmesh` package: they live in the separate `@proofmesh/embeddings` package, which the core runs as a child process only when a person installed it, and `search_concepts` with `mode` `semantic` is refused, naming the install command, when it is not.
+- FR2401: MUST download the model only in the install command (its size, licence and pinned revision stated, each file checked against a pinned sha256) and never at query time.
+- FR2402: MUST rank in `mode` `semantic` by a local embedding of each symbol's kind, qualified name, file, signature and doc comment summary, mark every row `ranked_by` `embedding` with a limitation saying so, rank no file, and create no relationship, assertion or finding from it (FR023).
+- FR2403: MUST refuse to run an installed extension whose file changed since a person installed it (the trust of D13 and A14), and say why when the extension fails.
+- FR2404: MUST give `mode` an entry in the `search_concepts` input schema and `ranked_by` one in its data schema, with the core `tools/list` still within 20,000 bytes (FR420).
+
 ### Description to code on the parity benchmark (#248)
 
 - FR2200: MUST give the parity benchmark a question class "description to code" with at least 40 items on the parity fixture, each a description written without the target's identifier words and stored with its truth set (bench/parity/description-items.mjs); the items are written by the benchmark's author, and a fixed-seed sample of ten is printed (`--sample`) for the owner's spot check, so they are not claimed to be reviewed by hand.

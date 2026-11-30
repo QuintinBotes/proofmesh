@@ -41,6 +41,14 @@ The client indexes the invoicing fixture, pins its snapshot, finds `handleInvoic
 
 `search_concepts` takes a description, such as an issue or a task in prose, and ranks the symbols and files that match it, with no model and no network. It is in the `core` profile: finding where to start is the first step of most tasks, and without it an agent falls back to many `search_sources` calls.
 
+
+The core package hosts no model. An optional extension, `packages/proofmesh-embeddings`, adds `mode: "semantic"` (#435): the symbols ranked by a local embedding of their kind, name, file, signature and doc comment, each row marked `ranked_by: embedding` (`ranked=embedding` in lean text), no file ranked, and no relationship made from it (FR023). Install it once, in a clone that ran `pnpm install`:
+
+```
+proofmesh extension add packages/proofmesh-embeddings/index.mjs --adapter embeddings
+```
+
+That command downloads the model, `Xenova/all-MiniLM-L6-v2` at a pinned revision (8-bit ONNX, 22 M parameters, 23 MB, Apache-2.0; each file is checked against a pinned sha256), into `<data dir>/embeddings/model`, and registers the extension with the file's sha256: a changed file is refused until added again. A query never uses the network. The first semantic query of a repository embeds its symbols (about 15 seconds for 8,700 TypeORM symbols on an M5 Max) and caches the vectors by text in `<data dir>/embeddings/vectors.db`, so a later edit embeds only the symbols whose text changed. Without the extension, `mode: "semantic"` is refused with the command above. On the 71 description-to-code items of the parity benchmark it reaches recall 14.1 / 40.8 / 47.9 at 1 / 5 / 10, against 0 / 7 / 7 for the default words search (bench/parity/README.md).
 ```
 # search_concepts · 6 rows · snap_3dc3206b273ef32924950c3d current
 RelationLoader.load src/query-builder/RelationLoader.ts:26 method score=24.048 terms=loader,relation,relationloader via=RelationLoader.enableLazyLoad

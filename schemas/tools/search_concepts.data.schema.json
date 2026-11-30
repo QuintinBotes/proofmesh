@@ -93,6 +93,10 @@
             "type": "boolean",
             "description": "Present and true when the file is generated (FR292); absent otherwise."
           },
+          "ranked_by": {
+            "const": "embedding",
+            "description": "Present in mode semantic: the score is an embedding similarity, not a lexical match."
+          },
           "key": {
             "type": "string",
             "description": "The stable_key of the symbol (FR280): the key every tool takes as `key`, unique in the snapshot and the same in every tier. Absent when the id is no symbol, such as a file."
