@@ -6,10 +6,10 @@ import readline from 'node:readline'
 
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 /** A declaration the syntax tier parsed: its name, qualified name, kind and whole span. */
-export type SyntaxSymbol = { path: string; kind: string; name: string; qualified_name: string; range: Range }
+export type SyntaxSymbol = { local_id?: string; path: string; kind: string; name: string; qualified_name: string; range: Range }
 export type SyntaxFile = { path: string; content_hash: string; language: string }
 /** A relationship the syntax tier read: a call site, an import statement. Its detail names the callee or module as written. */
-export type SyntaxRelationship = { type: string; site: { path: string; range: Range }; detail?: Record<string, string> }
+export type SyntaxRelationship = { type: string; source?: { symbol?: string }; site: { path: string; range: Range }; detail?: Record<string, string> }
 export type Spans = { symbols: Map<string, SyntaxSymbol[]>; relationships: Map<string, SyntaxRelationship[]>; capabilities: Map<string, Record<string, string>>; unsupported: string[]; /** Files the syntax tier was asked about and did not answer (only when `problem` is set). */ unanswered: string[]; problem?: 'unavailable' | 'failed' | 'timeout' }
 
 /** Well under the host's 60 s of adapter silence; it is the time of each batch, not of the whole request. */

@@ -263,6 +263,19 @@ describe('FR166 FR167 FR168 FR170 edge cases of the join between call sites and 
     expect(q(d, "select qualified_name as n from symbol where qualified_name like 'com.shop.Pair%' order by n").map((r) => r.n)).toEqual(['com.shop.Pair', 'com.shop.Pair.<init>', 'com.shop.Pair.<init>(+1)'])
   }, 240000)
 
+  it('#437 a C call in a body whose definition has no enclosing range (scip-clang) has the function as its caller, not the file', () => {
+    const CL = 'cxx . . $ ', LEAF = `${CL}leaf(0000000000000001).`, OUTER = `${CL}outer(0000000000000002).`, F = 'c/call.c'
+    const write = (repo: string) => { fs.mkdirSync(path.join(repo, 'c')); fs.writeFileSync(path.join(repo, F), '#define PUBLIC(t) t\n\nPUBLIC(void) leaf(void)\n{\n}\n\nPUBLIC(void) outer(int *item)\n{\n    leaf();\n}\n') }
+    const docs = (repo: string): Doc[] => {
+      const { at } = place(repo)
+      return [{ path: F, language: 'c', typed: true, occurrences: [
+        { symbol: LEAF, range: at(F, 'PUBLIC(void) leaf', 'leaf'), def: true }, { symbol: OUTER, range: at(F, 'PUBLIC(void) outer', 'outer'), def: true }, { symbol: LEAF, range: at(F, '    leaf();', 'leaf') },
+      ], symbols: [{ symbol: LEAF, kind: 17 }, { symbol: OUTER, kind: 17 }] }]
+    }
+    const { d } = named('scip-calls', docs, write)
+    expect(edges(d, 'calls').filter((r) => String(r[0]).includes('call')).map((r) => [r[0], r[2], r[4]])).toEqual([['c/call:outer', 'c/call:leaf', 9]])
+  }, 240000)
+
   it('FR530 a Go composite literal T{} and a Java new T() are calls: to the constructor symbol where the index has one, else to the type', () => {
     const CTOR = `${JAVA}com/shop/Circle#\`<init>\`().`, F = 'java/Factory.java'
     const factory = (repo: string) => fs.writeFileSync(path.join(repo, F), 'package com.shop;\n\npublic class Factory {\n    public Shape make() {\n        return new Circle(2.0);\n    }\n\n    public Report report() {\n        return new Report();\n    }\n}\n')
