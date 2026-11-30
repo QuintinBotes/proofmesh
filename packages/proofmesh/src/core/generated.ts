@@ -3994,7 +3994,7 @@ message: string
 }
 
 /**
- * The innermost symbol whose declaration span holds each of 1 to 100 locations path:line (or path:line:column, the column ignored), in every tier: the symbol with its id, stable_key, kind, lines and the tier that declared it, or the file's module when no inner symbol holds the line. A location the call cannot answer has its own error or reason; the others are still answered. Lean rows: the location, then the symbol as name path:line kind, or - and the reason.
+ * The innermost symbol whose declaration span holds each of 1 to 100 locations path:line (or path:line:column, the column ignored), in every tier: the symbol with its id, stable_key, kind, lines and the tier that declared it, or the file's module when no inner symbol holds the line. Lean rows: the location, then the symbol as name path:line kind, or - and the reason.
  */
 export interface GetSymbolsAtInput {
 /**
