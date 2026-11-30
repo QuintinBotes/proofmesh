@@ -110,9 +110,9 @@ function runOne(task, a, rep) {
       const u = res?.usage ?? {}
       // A tool that failed to start leaves the run to fail or answer without it: it counts as failed or passed on its answer, never dropped.
       const initServers = lines.find((o) => o.type === 'system' && o.subtype === 'init')?.mcp_servers ?? []
-      const row = { task: task.id, arm: a, rep, ...(task.edit ? (res && !res.is_error ? checkEdit(task, c.cwd) : { pass: false, recall: 0, precision: 0 }) : check(task, res && !res.is_error ? answerOf(res.result) : null)),
-        input_tokens: u.input_tokens ?? 0, output_tokens: u.output_tokens ?? 0, cache_read_tokens: u.cache_read_input_tokens ?? 0, cache_write_tokens: u.cache_creation_input_tokens ?? 0,
-        tool_calls: calls.length, tools: calls.reduce((m, x) => { m[x.name] = (m[x.name] ?? 0) + 1; return m }, {}), turns: res?.num_turns ?? null, wall_ms: Date.now() - t0, cost_usd: res?.total_cost_usd ?? 0,
+  const row = { task: task.id, arm: a, rep, ...(task.edit ? (res && !res.is_error ? checkEdit(task, c.cwd) : { pass: false, recall: 0, precision: 0 }) : check(task, res && !res.is_error ? answerOf(res.result) : null)),
+    input_tokens: u.input_tokens ?? 0, output_tokens: u.output_tokens ?? 0, cache_read_tokens: u.cache_read_input_tokens ?? 0, cache_write_tokens: u.cache_write_input_tokens ?? 0,
+    tool_calls: calls.length, tools: calls.reduce((m, x) => { m[x.name] = (m[x.name] ?? 0) + 1; return m }, {}), turns: res?.num_turns ?? null, wall_ms: Date.now() - t0, cost_usd: res?.total_cost_usd ?? 0,
         models: Object.keys(res?.modelUsage ?? {}), mcp: initServers.map((s) => `${s.name}:${s.status}`), error: timedOut ? 'timeout' : res?.is_error ? (res.subtype ?? 'error') : res ? null : `exit ${code}` }
       // Transcript: tool names, inputs (paths, symbols, patterns) and the final answer; tool results, which hold code, are dropped.
       fs.writeFileSync(path.join(OUT, 'transcripts', `${a}-${task.id.replace(/[^\w.-]/g, '_')}-${rep}.json`), JSON.stringify({ ...row, calls, answer: res?.result ?? null }, null, 1))
