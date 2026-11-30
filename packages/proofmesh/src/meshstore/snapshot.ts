@@ -20,6 +20,18 @@ export function createStagingStore(file: string): Database.Database {
   return db
 }
 
+/**
+ * The secondary indexes are built once after the facts are written, not maintained row by row while 200,000 of them are: the sealed file holds
+ * the same indexes either way. `symbol_by_file` stays, since the writer looks module symbols up by it as it goes.
+ */
+const deferred = (): string[] => readSql(`snapshot-format/${FORMAT_VERSION}.sql`).match(/^CREATE INDEX (?!symbol_by_file )[^;]*;/gm) ?? []
+export function deferIndexes(db: Database.Database): void {
+  for (const sql of deferred()) db.exec(`drop index if exists ${/^CREATE INDEX (\w+)/.exec(sql)![1]}`)
+}
+export function restoreIndexes(db: Database.Database): void {
+  for (const sql of deferred()) db.exec(sql.replace('CREATE INDEX', 'CREATE INDEX IF NOT EXISTS'))
+}
+
 /** A staging file survives a crash of the indexing process with every committed batch intact, so an interrupted run can resume it. */
 export function openStagingStore(file: string): Database.Database {
   const db = new Database(file)

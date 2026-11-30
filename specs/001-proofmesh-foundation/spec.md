@@ -536,6 +536,7 @@ The first index is the first impression. On the parity fixture each of the index
 - FR1242: MUST keep, in the TypeScript adapter, a per-position UTF-8 offset map only for a file whose text holds a character outside ASCII; an ASCII file's offsets are its positions plus its byte order mark.
 - FR1243: MUST make, in the TypeScript adapter, each file's facts JSON text once the file is read, and write a reply as one line a megabyte at a time, after the whole result is made.
 - FR1244: MUST give a staging snapshot a page cache of up to 64 MB (`cache_size = -65536`), which changes no byte of the sealed file.
+- FR1245: MUST create a staging snapshot's secondary indexes (every `CREATE INDEX` of the format but `symbol_by_file`) after its facts are written, not row by row, and seal the snapshot with every index of the format; the check before sealing is `quick_check`, the indexes being the ones this process built a moment before (#31).
 
 ### Dead code, import cycles, entry points and hubs (#34)
 
