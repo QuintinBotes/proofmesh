@@ -199,9 +199,10 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
   // An implementation or override is used when the member it implements is: calls through an interface or base land on it (dispatch).
   const dispatched = db.prepare(`select t.dst from edge t where t.src = ? and t.type in ('implements', 'overrides') and t.resolution = 'resolved'`)
   const candidateSites = db.prepare("select count(distinct a.id) as n from assertion_candidate c join assertion a on a.id = c.assertion_id where c.symbol_id = ? and a.resolution in ('candidate', 'ambiguous') and a.origin <> 'documentation'")
-  // Unresolved calls name their callee; any but one whose receiver is known to be a missing package could reach a symbol of that name.
+  // Unresolved calls name their callee; any but one whose receiver is known to be a missing package could reach a symbol of that name. A bare name from a missing import (an uninstalled
+  // workspace package) has no receiver to rule it out.
   const byName = new Map<string, number>()
-  for (const r of db.prepare("select json_extract(detail, '$.callee') as callee, count(*) as n from assertion where type = 'calls' and resolution = 'unresolved' and reason <> 'dependency_missing' and json_extract(detail, '$.callee') is not null group by callee").all() as Array<{ callee: string; n: number }>) {
+  for (const r of db.prepare("select json_extract(detail, '$.callee') as callee, count(*) as n from assertion where type = 'calls' and resolution = 'unresolved' and (reason <> 'dependency_missing' or json_extract(detail, '$.callee') not glob '*[.:\\]*') and json_extract(detail, '$.callee') is not null group by callee").all() as Array<{ callee: string; n: number }>) {
     const name = String(r.callee).split(/[.:\\]/).pop()!
     byName.set(name, (byName.get(name) ?? 0) + r.n)
   }
