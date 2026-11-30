@@ -229,9 +229,16 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
     return lists.get(hash)!
   }
   const usersOf = (id: string) => users.all(id) as Array<{ src: string; test: number }>
+  // An extension or helper call names no static class, so a C# static class is used when anything outside it uses one of its members.
+  const memberIds = db.prepare("select t.id from symbol t join symbol s on s.file_id = t.file_id where s.id = ? and t.id <> s.id and t.start_byte >= s.start_byte and t.end_byte <= s.end_byte")
+  const memberUsers = (id: string) => {
+    const inside = new Set([id, ...(memberIds.all(id) as Array<{ id: string }>).map((m) => m.id)])
+    return [...inside].flatMap(usersOf).filter((u) => !inside.has(u.src))
+  }
   const rows: UnusedRow[] = []
   for (const { start_byte: _b, evidence_id, ...c } of candidates) {
     let found = usersOf(c.id)
+    if (!found.length && c.kind === 'class' && c.path.endsWith('.cs') && /\bstatic\b/.test(modifiers({ name: c.name, evidence_id }))) found = memberUsers(c.id)
     if (!found.some((u) => !u.test || o.includeTests)) found = [...found, ...(dispatched.all(c.id) as Array<{ dst: string }>).flatMap((d) => callers.all(d.dst) as Array<{ src: string; test: number }>)]
     if (found.some((u) => !u.test || o.includeTests)) continue
     if (found.length) rows.push({ ...c, group: 'reachable_only_by', by: 'test' })

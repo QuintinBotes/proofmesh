@@ -88,6 +88,16 @@ describe('FR2040 FR2041 FR2042 FR2043 FR2044 FR2045 FR2046 get_history: the comm
     expect(env.limitations.join('\n')).toMatch(/history_shallow: .* history runs out at [0-9a-f]{12}, the oldest commit read/)
   }, 240000)
 
+  it('#488 a NUL inside another file of the same commit does not hide a symbol the commit added', async () => {
+    const root = tmpDir('pm-symhist-nul-')
+    // b.dat is text to git (its first 8000 bytes hold no NUL) but its patch holds one, ahead of z.ts in the same root commit.
+    fs.writeFileSync(path.join(root, 'b.dat'), `${'x'.repeat(9000)}\0tail\n`)
+    fs.writeFileSync(path.join(root, 'z.ts'), 'export function zed(): number {\n  return 1\n}\n')
+    git(root, 'init', '-q'); git(root, 'add', '-A'); git(root, 'commit', '-q', '-m', 'root')
+    const nd = (await indexedDataDir(root)).dataDir
+    expect(brief(commits(nd, { subject_id: { name: 'zed', path: 'z.ts' } }))).toEqual([['root', 'z.ts', 3, 0, 'added', undefined]])
+  }, 240000)
+
   it('FR2043 and SC-002: lean rows are <short hash> <date> +<a> -<d> <subject>; twenty fit in 2 KB; max_commits pages with a cursor', () => {
     const rows = lean(d, { subject_id: { name: 'price', path: 'src/pricing.ts' } })
     expect(rows[0]).toMatch(/^[0-9a-f]{8} 2026-01-28 \+1 -1 commit 28$/)

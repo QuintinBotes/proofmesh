@@ -12,7 +12,7 @@ From the root of this clone:
 ```sh
 pnpm install --frozen-lockfile && pnpm build
 pnpm exec playwright install chromium     # once: Playwright's pinned Chromium build
-pnpm bench:observatory --fixture typeorm --check
+pnpm bench:observatory --check     # the same, TypeORM is the default
 pnpm bench:observatory --fixture synthetic --nodes 50000 --check
 ```
 
@@ -23,7 +23,7 @@ Frame, palette, evidence and stability percentiles use nearest rank. For 20 orde
 
 | Option | Default | |
 |---|---|---|
-| `--fixture typeorm` | | TypeORM at commit `3d55188c0dd1256f520143379ecf97f45e71acba` (MIT), built by [`bench/parity/fixture.sh`](../parity/fixture.sh): `src/` and `LICENSE` only, in a new git repository at `$TMPDIR/parity-typeorm` (`PARITY_FIXTURE` moves it), with a `PROVENANCE` note and the parity benchmark's `tsconfig.json`. Fetched once (network); never committed here. |
+| `--fixture typeorm` | the default unless `--data-dir` is given | TypeORM at commit `3d55188c0dd1256f520143379ecf97f45e71acba` (MIT), built by [`bench/parity/fixture.sh`](../parity/fixture.sh): `src/` and `LICENSE` only, in a new git repository at `$TMPDIR/parity-typeorm` (`PARITY_FIXTURE` moves it), with a `PROVENANCE` note and the parity benchmark's `tsconfig.json`. Fetched once (network); never committed here. |
 | `--fixture synthetic --nodes N --seed S` | 50,000, 1 | The TypeORM sample is indexed, then [`gen-galaxy.mjs`](gen-galaxy.mjs) writes a galaxy of N symbols and about 2.94 N links into the server's galaxy cache, so the real `proofmesh view` serves it. The same seed and size give byte-identical files (`fixture.galaxy_sha256`). Each point maps to one of the sample's real symbol ids in turn, so opening a point shows real evidence. |
 | `--runs N` | 3 | Measured cold runs. One more, the machine's first, runs before them and is reported apart. |
 | `--budgets <file>` | `budgets.json` | |

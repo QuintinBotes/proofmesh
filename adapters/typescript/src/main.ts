@@ -173,7 +173,10 @@ const declarationFiles = new Map<string, TS.SourceFile>()
 
 function createProject(rootNames: string[], options: TS.CompilerOptions): Project {
   delete options.plugins
+  // Options that make the compiler print to stdout would corrupt the adapter's JSON protocol (#481).
+  for (const k of ['traceResolution', 'extendedDiagnostics', 'diagnostics', 'listFiles', 'listFilesOnly', 'listEmittedFiles', 'explainFiles', 'generateTrace', 'generateCpuProfile', 'pretty']) delete (options as Record<string, unknown>)[k]
   const host = ts.createCompilerHost(options)
+  host.trace = undefined
   Object.assign(host, compilerReads(), { realpath })
   const getSourceFile = host.getSourceFile.bind(host)
   host.getSourceFile = (fileName, languageVersion, onError, shouldCreate) => {
@@ -238,7 +241,9 @@ function buildProjects(): void {
       options = { ...parsed.options, allowJs: true, noEmit: true, skipLibCheck: true }
       rootNames = [...new Set([...parsed.fileNames, ...rootNames])]
     }
-    const project = createProject(rootNames, options)
+    let project: Project
+    // One configuration the compiler cannot read degrades its own sources to the default options, not every project (#481).
+    try { project = createProject(rootNames, options) } catch { project = createProject(mine.map((p) => path.join(workspace, p)), { ...DEFAULT_OPTIONS }) }
     projects.push(project)
     for (const p of mine) projectOf.set(p, project)
   }
@@ -980,7 +985,9 @@ function referenceOf(id: TS.Identifier): { target: string; use: string; access?:
   if (target) return { target, use }
   // A function component's JSX tag is a `renders`, not a reference.
   if ((use !== 'value' && use !== 'typeof') || ((ts.isJsxOpeningLikeElement(at) || ts.isJsxClosingElement(at)) && at.tagName === n)) return undefined
-  for (const d of sym?.declarations ?? []) {
+  // `const gw = require('./gw')` is an alias of the module, which has no variable declaration: the alias variable is what is used.
+  const required = (checker.getSymbolAtLocation(id)?.declarations ?? []).filter((d) => ts.isVariableDeclaration(d) && d.initializer && ts.isCallExpression(d.initializer) && ts.isIdentifier(d.initializer.expression) && d.initializer.expression.text === 'require')
+  for (const d of [...(sym?.declarations ?? []), ...required]) {
     const local = declLocal.get(keyOf(d))
     const kind = local && /^(variable|function|method|property)#/.exec(local.slice(rel(d.getSourceFile().fileName).length + 1))?.[1]
     // A property is used through `x.name`; a parameter property's bare name in its constructor is the parameter.

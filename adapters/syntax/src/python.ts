@@ -671,12 +671,16 @@ async function tables(): Promise<{ symbols: Sym[]; relationships: unknown[] }> {
 
 // ---- Entry points (A9, A7): FastAPI, Flask and Django routes and Celery tasks, in the shapes the ASP.NET Core and hosted-service rules give ----
 /** What routes or tasks hang off: an application, a router, a blueprint, a URLconf module, or a Celery app; `own` is its own prefix, null when not a literal. */
-type Container = { kind: 'fastapi' | 'router' | 'flask' | 'blueprint' | 'urls' | 'celery'; own: string | null; file: string }
+type Container = { kind: 'fastapi' | 'router' | 'flask' | 'blueprint' | 'urls' | 'celery' | 'registry'; own: string | null; file: string }
 /** What each framework constructor makes, by the dotted path its file's imports give the callee, and the argument that holds its prefix. */
 const CONSTRUCTORS = new Map<string, { kind: Container['kind']; prefix?: string }>([
   ['fastapi.FastAPI', { kind: 'fastapi' }], ['fastapi.APIRouter', { kind: 'router', prefix: 'prefix' }], ['fastapi.routing.APIRouter', { kind: 'router', prefix: 'prefix' }],
   ['flask.Flask', { kind: 'flask' }], ['flask.Blueprint', { kind: 'blueprint', prefix: 'url_prefix' }], ['celery.Celery', { kind: 'celery' }],
 ])
+/** A decorator such as `@mcp.tool()` or `@app.command()` on an object a package made registers the function with that framework, which calls it: an entry point.
+ *  shortcut: a fixed list of registering names, and a wrapping decorator of the same name on such an object counts too; extend the list for another framework. */
+const REGISTER_NAMES = 'tool|resource|prompt|command|group|on|on_event|event|listener|subscribe|handler|callback|middleware|errorhandler|exception_handler'
+const REGISTERS = new RegExp(`^(${REGISTER_NAMES})$`), REGISTERING_DECORATOR = new RegExp(`^@\\s*[\\w.]+\\.(${REGISTER_NAMES})\\b`)
 const HTTP_VERBS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options'])
 /** An endpoint as the ASP.NET Core rules name it: `<int:id>`, `<id>` and a path converter become `{id:int}`, `{id}` and the catch-all `{*rest}`, slashes single and trimmed. */
 function endpointOf(verb: string, route: string): string {
@@ -701,15 +705,17 @@ type Mounted = { path: string; inferred?: string } | { why: string }
  * verbs, which Django dispatches each verb to. A Celery task is a job that runs its function.
  */
 async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[] }> {
-  if (!(await importsPackage(/^(fastapi|flask|django|celery)(\.|$)/))) return { symbols: [], relationships: [] }
   const files = [...pythonFiles].sort()
+  if (!(await importsPackage(/^(fastapi|flask|django|celery)(\.|$)/)) && !(await Promise.all(files.map(readFacts))).some((f) => f.tree.rootNode.descendantsOfType('decorator').some((d) => REGISTERING_DECORATOR.test(d.text)))) return { symbols: [], relationships: [] }
   // Each framework object by where its name is assigned, as Pyright reports a definition: `file:line:column`.
   const containers = new Map<string, Container>(), urlconfs = new Map<string, Container>(), roots = new Set<string>()
   for (const file of files) {
     const f = await readFacts(file)
     for (const a of f.tree.rootNode.descendantsOfType('assignment')) {
       const left = a.childForFieldName('left')!, right = a.childForFieldName('right')
-      const made = right?.type === 'call' ? CONSTRUCTORS.get(dotted(f, right.childForFieldName('function')!) ?? '') : undefined
+      const callee = right?.type === 'call' ? dotted(f, right.childForFieldName('function')!) : undefined
+      // An object a package outside the repository makes (`FastMCP("x")`) may register functions by decorator.
+      const made = callee === undefined ? undefined : CONSTRUCTORS.get(callee) ?? (moduleFile(callee.split('.').slice(0, -1).join('.')) ? undefined : { kind: 'registry' as const, prefix: undefined })
       const own = made?.prefix ? prefixOf(keyword(right!, made.prefix)) : undefined
       if (left.type === 'identifier' && made) containers.set(`${file}:${left.startPosition.row}:${left.startPosition.column}`, { kind: made.kind, own: own === undefined ? '' : own, file })
     }
@@ -749,10 +755,12 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
         const call = expr.type === 'call' ? expr : null, callee = call ? call.childForFieldName('function')! : expr
         if (dotted(f, callee) === 'celery.shared_task') { jobs.push({ file, site: expr, rule: 'shared_task', fn: fn(def) }); continue }
         const method = callee.type === 'attribute' ? callee.childForFieldName('attribute')!.text : ''
-        if (method !== 'task' && method !== 'route' && method !== 'api_route' && !HTTP_VERBS.has(method)) continue
+        const routeish = method === 'task' || method === 'route' || method === 'api_route' || HTTP_VERBS.has(method)
+        if (!routeish && !REGISTERS.test(method)) continue
         const container = await containerAt(file, callee.childForFieldName('object')!)
         if (container?.kind === 'celery' && method === 'task') { jobs.push({ file, site: expr, rule: 'celery_task', fn: fn(def) }); continue }
-        if (!call || method === 'task' || !container || container.kind === 'celery') continue
+        if (container?.kind === 'registry') { if (REGISTERS.test(method)) jobs.push({ file, site: expr, rule: 'registration_decorator', fn: fn(def) }); continue }
+        if (!routeish || !call || method === 'task' || !container || container.kind === 'celery') continue
         const route = stringLiteral(positional(call)[0]), methods = keyword(call, 'methods')
         const listed = methods ? (['list', 'tuple', 'set'].includes(methods.type) ? methods.namedChildren.filter((c) => c.type !== 'comment').map(stringLiteral) : [null]) : []
         const verbs = HTTP_VERBS.has(method) ? [method] : listed.length ? listed : ['GET']
@@ -900,18 +908,26 @@ async function analyseWithPyright(file: string) {
       return ids.length === 1 ? ids[0] : undefined
     })))
   }
-  const used = new Map<string, { site: Range; more: Range[]; how: Set<string> }>()
+  const used = new Map<string, { site: Range; more: Range[]; how: Set<string>; returned?: Range; depends?: Range }>()
   for (const [k, n] of uses.entries()) {
     const target = usedAs[k], owner = within(n)
     if (!target || target === owner) continue
     let how = 'value'
     for (let p = n.parent; p; p = p.parent) if (p.type === 'type') { how = 'type'; break }
     const u = used.get(`${owner}\n${target}`)
-    if (u) { u.more.push(rangeOf(f, n)); u.how.add(how) } else used.set(`${owner}\n${target}`, { site: rangeOf(f, n), more: [], how: new Set([how]) })
+    const dep = n.parent?.type === 'argument_list' && n.parent.parent?.type === 'call' ? n.parent.parent.childForFieldName('function') : null
+    const depends = dep && /^(?:\w+\.)?(?:Depends|Security)$/.test(dep.text) && n.parent!.namedChild(0)?.equals(n) ? rangeOf(f, n) : undefined
+    const returned = n.parent?.type === 'return_statement' ? rangeOf(f, n) : undefined
+    if (u) { u.more.push(rangeOf(f, n)); u.how.add(how); u.returned ??= returned; u.depends ??= depends } else used.set(`${owner}\n${target}`, { site: rangeOf(f, n), more: [], how: new Set([how]), returned, depends })
   }
   for (const [key, u] of used) {
     const [owner, target] = key.split('\n')
     relationships.push({ type: 'references', origin: 'semantic_resolver', source: { symbol: owner }, site: { path: file, range: u.site }, ...(u.more.length ? { sites: u.more } : {}), resolution: 'resolved', target: { symbol: target }, detail: { use: [...u.how].sort().join(',') } })
+    // FastAPI runs a `Depends(fn)` dependency when it serves the route, so the route reaches it.
+    if (u.depends) relationships.push({ type: 'calls', origin: 'semantic_resolver', source: { symbol: owner }, site: { path: file, range: u.depends }, resolution: 'resolved', target: { symbol: target }, detail: { rule: 'fastapi_depends' } })
+    // A decorator factory returns the function it defines: whoever calls the factory and applies the result runs that function, so the factory reaches it.
+    const own = f.symbols.find((x) => x.local_id === owner), inner = f.symbols.find((x) => x.local_id === target)
+    if (u.returned && own && inner?.kind === 'function' && own.range.start_byte < inner.range.start_byte && inner.range.end_byte <= own.range.end_byte) relationships.push({ type: 'calls', origin: 'semantic_resolver', source: { symbol: owner }, site: { path: file, range: u.returned }, resolution: 'resolved', target: { symbol: target }, detail: { callee: inner.name, returned: 'true' } })
   }
   const refs = importRefs(file, f)
   for (const r of refs) for (const to of targets(r)) relationships.push({ type: 'imports', origin: 'semantic_resolver', source: { file }, site: { path: file, range: rangeOf(f, r.node) }, resolution: 'resolved', target: { file: to } })

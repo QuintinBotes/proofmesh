@@ -923,7 +923,7 @@ function tracePaths(ctx: Ctx, input: Record<string, unknown>, ws: Workspace | nu
     if (!ctx.db.prepare('select 1 from symbol where id = ?').get(id) && !sideOf(String(id))) throw new ProofmeshError('NOT_FOUND', `symbol ${String(id)} is not in snapshot ${ctx.snapshot.id}${ws ? ' nor in a linked workspace member' : ''}`)
     return String(id)
   }
-  const types = (input.types as string[]) ?? ['calls', ...DISPATCH_TYPES]
+  const types = (input.types as string[]) ?? ['calls', 'dispatches_to', ...DISPATCH_TYPES]
   const resolutions = (input.resolutions as string[]) ?? ['resolved']
   // A file and its module symbol are one node (FR090): imports run between files, calls from the module, so a path is
   // traced over both and shows the module symbol.
@@ -1629,7 +1629,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       for (const a of symbols.ambiguous) { markGenerated(a.removed, was); markGenerated(a.added, now) }
       const inHead = (p: string) => !!ctx.db.prepare('select 1 from file where path = ?').get(p)
       for (const c of files.disposition_changes) if ((inHead(c.path) ? now : was).has(c.path)) c.generated = true
-      return { data: r.data, stop_reasons: r.truncated ? ['max_rows'] : [], limitations: [...partialLimitations(db, base.id), 'Symbols are matched by kind and qualified name; a removed and an added symbol that match by body hash are paired instead.', ...r.limitations] }
+      return { data: r.data, stop_reasons: r.truncated ? ['max_rows'] : [], shrink: ['symbols.changed', 'symbols.added', 'symbols.removed', 'symbols.paired', 'symbols.ambiguous', 'files.changed', 'files.added', 'files.removed', 'files.disposition_changes'], limitations: [...partialLimitations(db, base.id), 'Symbols are matched by kind and qualified name; a removed and an added symbol that match by body hash are paired instead.', ...r.limitations] }
     } finally {
       db.close()
     }
