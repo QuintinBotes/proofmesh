@@ -54,6 +54,8 @@ const symbolsByFile = new Map<string, Array<Record<string, unknown>>>()
 const globalSites = new Map<string, number[]>()
 /** The digest of every program file's outline, which every file's facts may depend on; see outline(). */
 let outlineDigest = ''
+/** Each analysed file's own unit key, when the files it imports are known; see buildProjects. */
+const unitKeys = new Map<string, string>()
 /**
  * A local id names no position, so an edit inside a body that moves later declarations leaves other files' facts as they were (#31).
  * Two ids named alike are told apart by the order they are made in, which only an outline change moves.
@@ -251,10 +253,61 @@ function buildProjects(): void {
   indexRoutes()
   indexResolvers()
   const digest = createHash('sha256').update(JSON.stringify(files.map((f) => f.path).sort()))
+  const global = createHash('sha256').update(JSON.stringify(files.map((f) => f.path).sort()))
+  const outlines = new Map<TS.SourceFile, string>()
+  let bounded = true
   projects.forEach((project, i) => {
-    for (const sf of [...project.program.getSourceFiles()].filter((f) => inWorkspace(f.fileName)).sort((a, b) => (a.fileName < b.fileName ? -1 : 1))) digest.update(`\0${i}\0${rel(sf.fileName)}\0${outline(sf)}`)
+    for (const sf of [...project.program.getSourceFiles()].filter((f) => inWorkspace(f.fileName)).sort((a, b) => (a.fileName < b.fileName ? -1 : 1))) {
+      const o = createHash('sha256').update(`\0${i}\0${rel(sf.fileName)}\0${outline(sf)}`).digest('hex')
+      outlines.set(sf, o)
+      digest.update(o)
+      const scope = globalScope(sf)
+      if (scope === undefined) bounded = false
+      else if (scope) global.update(o)
+    }
   })
   outlineDigest = digest.digest('hex')
+  unitKeys.clear()
+  if (!bounded) return
+  // Each file's unit is keyed by the outlines of the workspace files it imports, directly or through others, and of every file whose
+  // declarations any file can see without an import (FR1122): an outline change re-analyses the files that import the changed one, at most.
+  const globalDigest = global.digest('hex'), deps = new Map<TS.SourceFile, TS.SourceFile[]>()
+  const order = [...outlines.keys()], number = new Map(order.map((f, i) => [f, i]))
+  const depsOf = (project: Project, sf: TS.SourceFile): TS.SourceFile[] => {
+    let out = deps.get(sf)
+    if (!out) {
+      const imports = (sf as unknown as { imports: readonly TS.StringLiteralLike[] }).imports
+      const resolve = (project.program as unknown as { getResolvedModule(f: TS.SourceFile, name: string, mode: TS.ResolutionMode): { resolvedModule?: TS.ResolvedModuleFull } | undefined }).getResolvedModule
+      out = imports.flatMap((lit, i) => {
+        const to = resolve.call(project.program, sf, lit.text, project.program.getModeForResolutionAtIndex(sf, i))?.resolvedModule?.resolvedFileName
+        const dep = to && project.program.getSourceFile(to)
+        return dep && outlines.has(dep) ? [dep] : []
+      })
+      deps.set(sf, out)
+    }
+    return out
+  }
+  for (const [p, project] of projectOf) {
+    const root = project.program.getSourceFile(path.join(workspace, p))
+    if (!root || !number.has(root)) continue
+    // The closure's outlines in the order the files were numbered, so no closure is sorted.
+    const seen = new Uint8Array(order.length), stack = [root]
+    seen[number.get(root)!] = 1
+    while (stack.length) for (const d of depsOf(project, stack.pop()!)) { const i = number.get(d)!; if (!seen[i]) { seen[i] = 1; stack.push(d) } }
+    let closure = ''
+    for (let i = 0; i < order.length; i++) if (seen[i]) closure += outlines.get(order[i]!)!
+    unitKeys.set(p, createHash('sha256').update(globalDigest).update(JSON.stringify(symbolsByFile.get(p) ?? [])).update(closure).digest('hex'))
+  }
+}
+
+/**
+ * Whether a file declares what other files see without importing it: a script, an ambient module or an augmentation, or a node a pass
+ * over every file reads (globalSites). Undefined when this TypeScript does not say which modules a file imports, so no unit is bounded.
+ */
+function globalScope(sf: TS.SourceFile): boolean | undefined {
+  const internal = sf as unknown as { imports?: unknown; moduleAugmentations?: readonly unknown[]; ambientModuleNames?: readonly string[] }
+  if (!Array.isArray(internal.imports) || !internal.moduleAugmentations || !internal.ambientModuleNames || typeof (projects[0]?.program as { getResolvedModule?: unknown } | undefined)?.getResolvedModule !== 'function') return undefined
+  return !ts.isExternalModule(sf) || internal.moduleAugmentations.length > 0 || internal.ambientModuleNames.length > 0 || (globalSites.get(rel(sf.fileName))?.length ?? 0) > 0
 }
 
 /**
@@ -1807,8 +1860,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
         adapter: { id: 'typescript', version: VERSION, protocol_version: '1.6', languages: ['typescript', 'javascript'], toolchain: { typescript: ts.version } },
         capabilities: { syntax: true, symbols: true, imports: true, resolved_calls: true, references: true, framework: false },
         external_inputs: externalInputs,
-        // One unit per file, keyed by every file's outline: an edit inside a body reanalyses that file alone (#31).
-        units: [...projectOf.keys()].sort().map((p) => ({ id: `${p} outline:${outlineDigest}`, files: [p] })),
+        // One unit per file, keyed by the outlines it can read: an edit inside a body reanalyses that file alone, an outline change the files importing it (#31).
+        units: [...projectOf.keys()].sort().map((p) => ({ id: unitKeys.has(p) ? `${p} closure:${unitKeys.get(p)}` : `${p} outline:${outlineDigest}`, files: [p] })),
       } })
     } else if (req.method === 'workspace') {
       // Every fact this adapter produces belongs to one analysed file.
