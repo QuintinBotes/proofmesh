@@ -84,11 +84,17 @@ export function parseOverview(buf: ArrayBuffer): GalaxyData {
   }
 }
 
+/** Undoes the server's front-coding (#425): each name is the first `shared` units of the one before, then its own text. */
+export function unfront(shared: Uint8Array, tails: string[]): string[] {
+  let prev = ''
+  return tails.map((t, i) => (prev = prev.slice(0, shared[i]) + t))
+}
+
 /** One area's payload: its symbols, the cells inside it (their parents local, -1 for the area's own cell) and its files. */
 export type AreaChunk = { area: number; degree: Uint32Array; kind: Uint8Array; positions: Uint16Array; names: string[]; lowered: LoweredNames | null; files: string[]; cells: GalaxyData['cells'] }
 export function parseArea(buf: ArrayBuffer, lower = true): AreaChunk {
   const { h, base } = header(buf)
-  const names = h.nodes ? new TextDecoder().decode(new Uint8Array(buf, base + h.offsets.names, h.bytes.names)).split('\n') : []
+  const names = h.nodes ? unfront(new Uint8Array(buf, base + h.offsets.shared, h.nodes), new TextDecoder().decode(new Uint8Array(buf, base + h.offsets.names, h.bytes.names)).split('\n')) : []
   return {
     area: h.area, names, lowered: lower && names.length ? lowerNames(names) : null, files: h.files,
     degree: new Uint32Array(buf, base + h.offsets.degree, h.nodes), kind: new Uint8Array(buf, base + h.offsets.kind, h.nodes), positions: new Uint16Array(buf, base + h.offsets.positions, h.nodes * 2),

@@ -41,6 +41,24 @@ function areaCells(areas: GalaxyHeader['areas'], parent: Int32Array, names: stri
   })
 }
 
+/**
+ * Front-codes names (#425): each name's count of leading UTF-16 units it shares with the one before (up to 255, never splitting a surrogate pair),
+ * and its remaining text, one per line. Names near each other in name order share long path prefixes.
+ */
+export function frontCode(list: string[]): { shared: Buffer; text: Buffer } {
+  const shared = Buffer.alloc(list.length)
+  let prev = ''
+  const tails = list.map((n, i) => {
+    let k = 0
+    for (const max = Math.min(255, prev.length, n.length); k < max && prev.charCodeAt(k) === n.charCodeAt(k);) k++
+    if (k && (prev.charCodeAt(k - 1) & 0xfc00) === 0xd800) k--
+    shared[i] = k
+    prev = n
+    return n.slice(k)
+  })
+  return { shared, text: Buffer.from(tails.join('\n')) }
+}
+
 function split(full: Buffer): Parts {
   const raw = gunzipSync(full)
   const length = raw.readUInt32LE(0)
@@ -50,11 +68,7 @@ function split(full: Buffer): Parts {
   const parent = new Int32Array(raw.buffer.slice(raw.byteOffset + base + o.cell_parent, raw.byteOffset + base + o.cell_parent + m * 4))
   const cellNames = bytes('cell_names', header.cell_names_bytes).toString('utf8').split('\n')
   const rects = bytes('cell_rects', m * 8), counts = bytes('cell_count', m * 4), degree = bytes('degree', n * 4), kind = bytes('kind', n), positions = bytes('positions', n * 4)
-  const names = bytes('names', header.names_bytes)
-  // Where each name starts in the joined names; one past the end for the end.
-  const nameAt = new Uint32Array(n + 1)
-  for (let i = 0, k = n ? 1 : 0; i < names.length && k < n; i++) if (names[i] === 10) nameAt[k++] = i + 1
-  nameAt[n] = names.length + 1
+  const names = bytes('names', header.names_bytes).toString('utf8').split('\n')
   const areaCell = areaCells(header.areas, parent, cellNames)
   // A cell's subtree is the run after it, so an area's inner cells are one run.
   const size = new Uint32Array(m).fill(1)
@@ -80,10 +94,11 @@ function split(full: Buffer): Parts {
     const from = start, to = start + a.count, c = areaCell[k]!
     start = to
     const inner = c < 0 ? [] : Array.from({ length: size[c]! - 1 }, (_, j) => c + 1 + j)
+    const coded = frontCode(names.slice(from, to))
     return pack(
       { area: k, nodes: a.count, cells: inner.length, files: filesOf.get(a.name) ?? [] },
       [['degree', degree.subarray(from * 4, to * 4)], ['kind', kind.subarray(from, to)], ['positions', positions.subarray(from * 4, to * 4)],
-        ['names', a.count ? names.subarray(nameAt[from]!, nameAt[to]! - 1) : Buffer.alloc(0)], ...cellSections(inner, (i) => (parent[i] === c ? -1 : parent[i]! - c - 1), (i) => cellNames[i]!)],
+        ['shared', coded.shared], ['names', coded.text], ...cellSections(inner, (i) => (parent[i] === c ? -1 : parent[i]! - c - 1), (i) => cellNames[i]!)],
     )
   })
   return [overview, ...areas]

@@ -3,8 +3,8 @@ import zlib from 'node:zlib'
 import fc from 'fast-check'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { buildIndex, LIMIT, searchIndex } from '../src/paletteIndex'
-import { areaFog, areaLabel, ghostAreas, legendAreas, matchIndices, mergeArea, parseArea, parseGalaxy, parseGalaxySliced, parseOverview, rankMatches, shortName, type GalaxyData } from '../src/galaxyData'
-import { terrainAreaPayload, terrainPayload } from '../../../packages/proofmesh/src/query/terrain-payload.js'
+import { areaFog, areaLabel, ghostAreas, legendAreas, matchIndices, mergeArea, parseArea, parseGalaxy, parseGalaxySliced, parseOverview, unfront, rankMatches, shortName, type GalaxyData } from '../src/galaxyData'
+import { frontCode, terrainAreaPayload, terrainPayload } from '../../../packages/proofmesh/src/query/terrain-payload.js'
 import { terrainOf } from '../src/terrainModel'
 import { galaxyFor } from '../../../packages/proofmesh/src/query/galaxy.js'
 import { indexedDataDir } from '../../../packages/proofmesh/test/helpers.js'
@@ -32,6 +32,12 @@ describe('A11 the Galaxy payload: every symbol of the snapshot in one compact bi
     // Search reads the names lowered area by area as it does lowered whole.
     merged.more = { has: () => true } as never
     expect(matchIndices(merged, 'format')).toEqual(matchIndices(full, 'format'))
+  })
+  it('#425 front-coded names come back as they went, including astral characters at the prefix boundary', () => {
+    const coded = (list: string[]) => { const { shared, text } = frontCode(list); return unfront(shared, new TextDecoder().decode(text).split('\n')) }
+    expect(coded(['src/a.ts:f', 'src/a.ts:g', 'src/b.ts:h', ''].slice(0, 3))).toEqual(['src/a.ts:f', 'src/a.ts:g', 'src/b.ts:h'])
+    expect(coded(['x\u{1F600}a', 'x\u{1F600}b', 'x\u{1F601}b'])).toEqual(['x\u{1F600}a', 'x\u{1F600}b', 'x\u{1F601}b'])
+    fc.assert(fc.property(fc.array(fc.string({ unit: 'grapheme' }).filter((s) => !s.includes('\n')), { minLength: 1, maxLength: 20 }), (list) => { expect(coded(list)).toEqual(list) }))
   })
   it('holds every non-module symbol with its area, and the distinct resolved links between them', () => {
     const g = load()
@@ -88,9 +94,9 @@ describe('A11 the Galaxy payload: every symbol of the snapshot in one compact bi
 })
 
 describe('FR1220 FR1221 the payload carries every symbol\'s position, computed with the snapshot', () => {
-  it('B13 positions are 16 bits per axis in the map\'s frame, one place for each symbol, in format 8 (FR2621 FR3010)', () => {
+  it('B13 positions are 16 bits per axis in the map\'s frame, one place for each symbol, in format 9 (FR2621 FR3010)', () => {
     const raw = zlib.gunzipSync(galaxyFor(d).gz)
-    expect(JSON.parse(raw.subarray(4, 4 + raw.readUInt32LE(0)).toString('utf8')).format).toBe(8)
+    expect(JSON.parse(raw.subarray(4, 4 + raw.readUInt32LE(0)).toString('utf8')).format).toBe(9)
     const g = load()
     expect(g.positions).toHaveLength(g.n * 2)
     expect(new Set(Array.from({ length: g.n }, (_, i) => `${g.positions[i * 2]},${g.positions[i * 2 + 1]}`)).size).toBe(g.n)
