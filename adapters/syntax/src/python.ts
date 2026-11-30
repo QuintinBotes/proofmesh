@@ -900,18 +900,22 @@ async function analyseWithPyright(file: string) {
       return ids.length === 1 ? ids[0] : undefined
     })))
   }
-  const used = new Map<string, { site: Range; more: Range[]; how: Set<string> }>()
+  const used = new Map<string, { site: Range; more: Range[]; how: Set<string>; returned?: Range }>()
   for (const [k, n] of uses.entries()) {
     const target = usedAs[k], owner = within(n)
     if (!target || target === owner) continue
     let how = 'value'
     for (let p = n.parent; p; p = p.parent) if (p.type === 'type') { how = 'type'; break }
     const u = used.get(`${owner}\n${target}`)
-    if (u) { u.more.push(rangeOf(f, n)); u.how.add(how) } else used.set(`${owner}\n${target}`, { site: rangeOf(f, n), more: [], how: new Set([how]) })
+    const returned = n.parent?.type === 'return_statement' ? rangeOf(f, n) : undefined
+    if (u) { u.more.push(rangeOf(f, n)); u.how.add(how); u.returned ??= returned } else used.set(`${owner}\n${target}`, { site: rangeOf(f, n), more: [], how: new Set([how]), returned })
   }
   for (const [key, u] of used) {
     const [owner, target] = key.split('\n')
     relationships.push({ type: 'references', origin: 'semantic_resolver', source: { symbol: owner }, site: { path: file, range: u.site }, ...(u.more.length ? { sites: u.more } : {}), resolution: 'resolved', target: { symbol: target }, detail: { use: [...u.how].sort().join(',') } })
+    // A decorator factory returns the function it defines: whoever calls the factory and applies the result runs that function, so the factory reaches it.
+    const own = f.symbols.find((x) => x.local_id === owner), inner = f.symbols.find((x) => x.local_id === target)
+    if (u.returned && own && inner?.kind === 'function' && own.range.start_byte < inner.range.start_byte && inner.range.end_byte <= own.range.end_byte) relationships.push({ type: 'calls', origin: 'semantic_resolver', source: { symbol: owner }, site: { path: file, range: u.returned }, resolution: 'resolved', target: { symbol: target }, detail: { callee: inner.name, returned: 'true' } })
   }
   const refs = importRefs(file, f)
   for (const r of refs) for (const to of targets(r)) relationships.push({ type: 'imports', origin: 'semantic_resolver', source: { file }, site: { path: file, range: rangeOf(f, r.node) }, resolution: 'resolved', target: { file: to } })
