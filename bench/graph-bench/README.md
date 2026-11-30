@@ -283,18 +283,18 @@ Results (2026-11-30), precision / recall over all questions of a class, as for G
 
 | Class, precision / recall | Python syntax | Python Pyright | Ruby syntax | Ruby SCIP fidelity | C syntax | C SCIP fidelity | Rust syntax | Rust SCIP fidelity |
 |---|---|---|---|---|---|---|---|---|
-| callers (Q1 to Q3) | - / 0% | 96.2% / 10.5% | 100% / 18.6% | 100% / 37.2% | 98.8% / 100% | 0% / 0% | 100% / 62.9% | 100% / 74.3% |
+| callers (Q1 to Q3) | - / 0% | 96.2% / 10.5% | 100% / 18.6% | 100% / 37.2% | 98.8% / 100% | 98.8% / 98.8% | 100% / 62.9% | 100% / 74.3% |
 | implementers (Q4) | - / 0% | 81.8% / 75% | n/a | n/a | n/a | n/a | n/a | n/a |
 | importers (Q5) | 100% / 72.7% | 100% / 72.7% | n/a | n/a | - / 0% | 100% / 100% | - / 0% | 100% / 56.2% |
 | dependents (Q6) | 100% / 23.5% | 100% / 23.5% | n/a | n/a | - / 0% | 100% / 100% | - / 0% | 100% / 83.3% |
 | callers to 3 hops (Q7) | - / 0% | 78.5% / 18.6% | 100% / 63.6% | 100% / 90.9% | 0% / 0% | 0% / 0% | 97.9% / 41.1% | 100% / 99.1% |
-| call path (Q8) | no valid path (shortest 7) | no valid path (shortest 7) | no valid path (shortest 4) | no valid path (shortest 4) | valid (shortest 3) | no valid path (shortest 3) | no valid path (shortest 7) | valid (shortest 7) |
+| call path (Q8) | no valid path (shortest 7) | no valid path (shortest 7) | no valid path (shortest 4) | no valid path (shortest 4) | valid (shortest 3) | valid (shortest 3) | no valid path (shortest 7) | valid (shortest 7) |
 | type users (Q9) | 50% / 4.3% | 50% / 4.3% | - / 0% | 96% / 100% | - / 0% | 95% / 100% | 66.7% / 40% | 83.3% / 100% |
 | entry points (Q12) | 0% / 0% | 0% / 0% | n/a | n/a | 100% / 100% | 100% / 100% | 0% / - | - / - |
-| tests that reach (Qt) | - / 0% | - / 0% | - / 0% | 100% / 66.7% | 100% / 68.9% | 0% / 0% | - / 0% | 50% / 1.3% |
+| tests that reach (Qt) | - / 0% | - / 0% | - / 0% | 100% / 66.7% | 100% / 68.9% | 77.8% / 14.9% | - / 0% | 50% / 1.3% |
 
 - A SCIP call is a call site the syntax tier found, resolved through the index, so the SCIP tier's caller recall is capped by the syntax tier's: Ruby 37% against 19%.
-- C's SCIP tier reports its call sites at line 1 of the file (the module) instead of the calling function, so no caller matches the truth (0 of 85). scip-clang gives no enclosing range, and the importer then takes a function's span from the syntax tier's declaration. This is a defect in the SCIP importer for C, not in the truth.
+- C's SCIP tier first reported its call sites at line 1 of the file (the module), so no caller matched (0 of 85; #437). scip-clang gives no enclosing range and the syntax tier spans a C function at its declarator, so a call in the body fell outside every definition. The importer now takes the caller from the function the syntax tier found the call in, and Q1 is 98.8% / 98.8%.
 - Python's Pyright tier recalls 10.5% of the callers of Q1 to Q3 and 18.6% of Q7 at 78.5% precision; its Q8 path is not valid.
 - Importing a scip-ruby index failed on parameter symbols (`run().(lint)`): the importer made one symbol for the method and one for each parameter at the same span and the second collided with the first (`UNIQUE constraint failed: symbol.id`). A parameter is now treated as a type parameter is (FR3033).
 
