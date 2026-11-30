@@ -316,6 +316,13 @@ node bench/parity/description.mjs --sample          # the ten items for the owne
 - **Leak check** (`description-leak.mjs`, FR2203): runs first and stops the run (exit 1) when a description shares a stemmed word of four letters
   or more with the qualified name of any of its targets (camelCase split; one ending removed: ing, ion, er, ed, es, s, ly, e). It also stops
   the run when a truth member is not a symbol of the ProofMesh snapshot of the fixture.
+- **ProofMesh with the embeddings extension (#435):** `run.sh --class description-to-code` also installs `packages/proofmesh-embeddings` into the run's own data
+  directory (`extension add ... --adapter embeddings`, the one step that uses the network: it downloads the 23 MB all-MiniLM-L6-v2 model) and asks
+  `search_concepts` with `mode: "semantic"`. The first call embeds the repository and is the column's index build. The verdict line states the
+  gap to the best other tool and whether the 10-point bar is met. Run on 2026-11-30 (Apple M5 Max, Node 26.13.1, fixture above): recall at 1 / 5 / 10 of
+  14.1 / 40.8 / 47.9 against code-graph-rag's 14.1 / 35.2 / 38 and the default words search's 0 / 7 / 7: 9.9 points ahead at 10, so the bar is met. Other models
+  tried on the same items and documents, 8-bit ONNX: jina-embeddings-v2-base-code (162 MB, Apache-2.0) 36.6 / 59.2 / 62, bge-small-en-v1.5 12.7 / 28.2 / 39.4,
+  snowflake-arctic-embed-s 8.5 / 25.4 / 32.4. MiniLM was kept for its size and its 15 s index; the jina code model is the swap if recall matters more.
 - **ProofMesh:** `search_concepts` over MCP (`--tools all`) with the description as `text`, ten rows; scored on the `full` envelope's symbols,
   bytes and time of the `lean` text an agent reads.
 - **Codebase-Memory 0.12.1** (MIT; its release binary, sha256 checked; Nomic `nomic-embed-code` compiled in): `search_graph` with `semantic_query`,

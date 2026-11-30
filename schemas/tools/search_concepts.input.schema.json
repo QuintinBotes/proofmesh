@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "search_concepts.input.schema.json",
   "title": "search_concepts input",
-  "description": "Rank the symbols and files that match a description (an issue, a task in prose), with no model; each row has file:line, a score and the words that matched.",
+  "description": "Rank the symbols and files matching a description (an issue, a task in prose); each row has file:line, a score and the words that matched.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -97,6 +97,12 @@
       "type": "boolean",
       "default": false,
       "description": "true ranks test code by its score alone; by default it ranks below production code, recognised as find_symbols recognises it."
+    },
+    "mode": {
+      "enum": [
+        "semantic"
+      ],
+      "description": "Omit for the default, words with no model. semantic ranks symbols by a local embedding model of their name, signature and doc comment, and needs the optional embeddings extension (refused when it is not installed); its rows say ranked_by embedding and no files are ranked. A search only: no relationship comes from it."
     },
     "envelope": {
       "enum": [

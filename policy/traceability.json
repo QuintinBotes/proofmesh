@@ -3035,6 +3035,21 @@
     "FR2308": [
       "packages/proofmesh/test/metrics.test.ts"
     ],
+    "FR2400": [
+      "packages/proofmesh/test/embeddings.test.ts"
+    ],
+    "FR2401": [
+      "packages/proofmesh/test/embeddings.test.ts"
+    ],
+    "FR2402": [
+      "packages/proofmesh/test/embeddings.test.ts"
+    ],
+    "FR2403": [
+      "packages/proofmesh/test/embeddings.test.ts"
+    ],
+    "FR2404": [
+      "packages/proofmesh/test/embeddings.test.ts"
+    ],
     "FR2200": [
       "packages/proofmesh/test/description-bench.test.ts"
     ],

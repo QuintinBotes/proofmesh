@@ -21,5 +21,5 @@ FIXTURE="$(sh "$HERE/fixture.sh")"
 # --fixture-only builds the fixture and stops, for bench/structure.
 [ "${1:-}" = "--fixture-only" ] && exit 0
 # --class description-to-code runs only that class (#248): ProofMesh concept search and the local embedding searches.
-if [ "${1:-}" = "--class" ] && [ "${2:-}" = "description-to-code" ]; then exec node "$HERE/description.mjs" --fixture "$FIXTURE"; fi
+if [ "${1:-}" = "--class" ] && [ "${2:-}" = "description-to-code" ]; then exec node "$HERE/description.mjs" --fixture "$FIXTURE" --embeddings; fi
 node "$HERE/run.mjs" --fixture "$FIXTURE"
