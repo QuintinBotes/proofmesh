@@ -120,3 +120,12 @@ describe('A8 A25 Pulumi rules: a resource graph from Python, named as the TypeSc
     expect(withSnapshot(d, (db) => db.prepare(`select path, json_extract(capabilities, '$.references') as refs from file where language = 'python' order by path`).all())).toEqual(EXPECTED.references_capability)
   }, 240000)
 })
+
+describe('#482 a decorator factory reaches the function it returns', () => {
+  it('impact of the registering method lists the factory and its shortcut', async () => {
+    const { dataDir } = await indexedDataDir(fixtureRepo('py-decorators'))
+    const id = withSnapshot(dataDir, (db) => (db.prepare("select id from symbol where qualified_name like '%Router.add_route%'").get() as { id: string }).id)
+    const names = ((tool(dataDir, 'analyze_impact', { subject_ids: [id] }).data as { dependents: Array<{ qualified_name: string }> }).dependents).map((d) => d.qualified_name.replace(/\(.*/, ''))
+    expect(names).toEqual(expect.arrayContaining([expect.stringContaining('Router.route.decorator'), expect.stringContaining('Router.route'), expect.stringContaining('Router.get')]))
+  }, 240000)
+})
