@@ -16,7 +16,7 @@
     996
    ],
    "source": "def call!(env) # :nodoc:",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7c",
@@ -26,7 +26,7 @@
     74
    ],
    "source": "def []=(key, value)",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q3",
@@ -38,7 +38,7 @@
     22
    ],
    "source": "headers['referrer-policy'] ||= options[:referrer_policy]",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q3",
@@ -50,7 +50,7 @@
     58
    ],
    "source": "directives << \"#{d.to_s.sub(/_/, '-')} #{options[d]}\"",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q3",
@@ -62,7 +62,7 @@
     120
    ],
    "source": "options[:allow_if]&.call(env)",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q3",
@@ -74,7 +74,7 @@
     69
    ],
    "source": "return unless options[:logging]",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q9",
@@ -83,7 +83,7 @@
     "test/templates_test.rb"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7c",
@@ -93,7 +93,7 @@
     41
    ],
    "source": "def test_assignment",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q1",
@@ -105,7 +105,7 @@
     57
    ],
    "source": "super(convert_key(key))",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q3",
@@ -117,7 +117,7 @@
     56
    ],
    "source": "return true if options[:allow_if]&.call(env)",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7",
@@ -127,7 +127,7 @@
     584
    ],
    "source": "it 'returns nil when given nil' do",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qtc",
@@ -137,7 +137,7 @@
     194
    ],
    "source": "def test_merge_with_multiple_argument",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7c",
@@ -147,7 +147,7 @@
     70
    ],
    "source": "def [](key)",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q2",
@@ -159,7 +159,7 @@
     46
    ],
    "source": "stream.each {|_|}",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q3",
@@ -171,7 +171,7 @@
     38
    ],
    "source": "@all_permitted_hosts = Array(options[:permitted_hosts])",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7b",
@@ -181,7 +181,7 @@
     992
    ],
    "source": "def call(env)",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qtc",
@@ -191,7 +191,7 @@
     41
    ],
    "source": "def test_assignment",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q9",
@@ -200,7 +200,7 @@
     "sinatra-contrib/lib/sinatra/extension.rb"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q1",
@@ -212,7 +212,7 @@
     99
    ],
    "source": "super(convert_key(key))",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q9",
@@ -221,7 +221,7 @@
     "sinatra-contrib/spec/reloader_spec.rb"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q3",
@@ -233,7 +233,7 @@
     23
    ],
    "source": "key     = options[:tracking_key]",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q3",
@@ -245,7 +245,7 @@
     62
    ],
    "source": "return unless options[:logging]",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q9",
@@ -254,7 +254,7 @@
     "sinatra-contrib/lib/sinatra/json.rb"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7",
@@ -264,7 +264,7 @@
     428
    ],
    "source": "def send_file(path, opts = {})",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q9",
@@ -273,7 +273,7 @@
     "sinatra-contrib/lib/sinatra/test_helpers.rb"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q3",
@@ -285,7 +285,7 @@
     22
    ],
    "source": "headers['x-content-type-options'] ||= 'nosniff'                       if options[:nosniff]",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q3",
@@ -297,7 +297,7 @@
     57
    ],
    "source": "result = send(options[:reaction], env)",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q9",
@@ -306,7 +306,7 @@
     "test/filter_test.rb"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q3",
@@ -318,7 +318,7 @@
     114
    ],
    "source": "return if !options[:allow_empty_referrer] && ref.empty?",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q1",
@@ -330,7 +330,7 @@
     104
    ],
    "source": "super(convert_key(key), *other_keys)",
-   "agree": null
+   "agree": true
   }
  ]
 }

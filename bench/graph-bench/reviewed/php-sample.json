@@ -16,7 +16,7 @@
     141
    ],
    "source": "public function delete(string $pattern, $callable): RouteInterface",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q6",
@@ -25,7 +25,7 @@
     "tests/Routing/DispatcherTest.php"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q4",
@@ -35,7 +35,7 @@
     14
    ],
    "source": "class HttpGoneException extends HttpSpecializedException",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q12",
@@ -44,7 +44,7 @@
     "tests/Middleware/RoutingMiddlewareTest.php"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q12",
@@ -53,7 +53,7 @@
     "tests/Routing/RouteParserTest.php"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q1",
@@ -65,7 +65,7 @@
     91
    ],
    "source": "$app = AppFactory::create();",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q6",
@@ -74,7 +74,7 @@
     "Slim/Middleware/RoutingMiddleware.php"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7c",
@@ -84,7 +84,7 @@
     102
    ],
    "source": "public function getErrorHandler(string $type)",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qt",
@@ -94,7 +94,7 @@
     257
    ],
    "source": "public function testResponseAndStreamFactoryIsBeingInjectedInDecoratedResponseFactory()",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q12",
@@ -103,7 +103,7 @@
     "tests/Error/AbstractErrorRendererTest.php"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q6",
@@ -112,7 +112,7 @@
     "Slim/Factory/AppFactory.php"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q12",
@@ -121,7 +121,7 @@
     "Slim/Exception/HttpGoneException.php"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q6",
@@ -130,7 +130,7 @@
     "tests/Routing/RouteCollectorTest.php"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q12",
@@ -139,7 +139,7 @@
     "tests/Routing/FastRouteDispatcherTest.php"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7b",
@@ -149,7 +149,7 @@
     117
    ],
    "source": "public function post(string $pattern, $callable): RouteInterface",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7",
@@ -159,7 +159,7 @@
     137
    ],
    "source": "public function testResponseFactoryIsStillReturnedIfStreamFactoryIsNotAvailable()",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q12",
@@ -168,7 +168,7 @@
     "tests/Providers/PSR7ObjectProviderInterface.php"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q9",
@@ -177,7 +177,7 @@
     "Slim/Middleware/RoutingMiddleware.php"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q3",
@@ -189,7 +189,7 @@
     109
    ],
    "source": "return $this->callableResolver->resolve($this->subClassHandlers[$type]);",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q12",
@@ -198,7 +198,7 @@
     "Slim/Exception/HttpSpecializedException.php"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q12",
@@ -207,7 +207,7 @@
     "Slim/Exception/HttpTooManyRequestsException.php"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q12",
@@ -216,7 +216,7 @@
     "Slim/Routing/Route.php"
    ],
    "source": null,
-   "agree": null
+   "agree": false
   },
   {
    "question": "Q3",
@@ -228,7 +228,7 @@
     347
    ],
    "source": "$callable = $this->callableResolver->resolve($this->callable);",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7",
@@ -238,7 +238,7 @@
     257
    ],
    "source": "public function testResponseAndStreamFactoryIsBeingInjectedInDecoratedResponseFactory()",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q9",
@@ -247,7 +247,7 @@
     "tests/Routing/RouteRunnerTest.php"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q5",
@@ -256,7 +256,7 @@
     "Slim/Middleware/RoutingMiddleware.php"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q12",
@@ -265,7 +265,7 @@
     "Slim/Exception/HttpBadRequestException.php"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q6",
@@ -274,7 +274,7 @@
     "tests/Routing/RouteParserTest.php"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q6",
@@ -283,7 +283,7 @@
     "Slim/Routing/RouteContext.php"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q12",
@@ -292,7 +292,7 @@
     "tests/Routing/RouteRunnerTest.php"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   }
  ]
 }

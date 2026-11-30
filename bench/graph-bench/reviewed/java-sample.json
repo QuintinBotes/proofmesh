@@ -16,7 +16,7 @@
     220
    ],
    "source": "@Test public void overrideFinalClassMethod() {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q9",
@@ -25,7 +25,7 @@
     "src/main/java/com/squareup/javapoet/MethodSpec.java"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7",
@@ -35,7 +35,7 @@
     36
    ],
    "source": "@Test public void noWrap() throws Exception {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q5",
@@ -44,7 +44,7 @@
     "src/main/java/com/squareup/javapoet/JavaFile.java"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q12",
@@ -53,7 +53,7 @@
     "src/main/java/com/squareup/javapoet/JavaFile.java"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q12",
@@ -62,7 +62,7 @@
     "src/test/java/com/squareup/javapoet/TestFiler.java"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qtb",
@@ -72,7 +72,7 @@
     170
    ],
    "source": "@Test public void filerClassesWithTabIndent() throws IOException {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q1",
@@ -84,7 +84,7 @@
     165
    ],
    "source": "checkArgument(!void.class.equals(clazz), \"'void' type cannot be represented as a ClassName\");",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7",
@@ -94,7 +94,7 @@
     226
    ],
    "source": "public CodeWriter emit(CodeBlock codeBlock) throws IOException {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7b",
@@ -104,7 +104,7 @@
     112
    ],
    "source": "@Test public void anonymousInnerClass() throws Exception {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q9",
@@ -113,7 +113,7 @@
     "src/main/java/com/squareup/javapoet/ClassName.java"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q1",
@@ -125,7 +125,7 @@
     492
    ],
    "source": "checkArgument(!superclass.isPrimitive(), \"superclass may not be a primitive\");",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7",
@@ -135,7 +135,7 @@
     193
    ],
    "source": "public void emitTypeVariables(List<TypeVariableName> typeVariables) throws IOException {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7b",
@@ -145,7 +145,7 @@
     1596
    ],
    "source": "@Test public void anonymousClassToString() throws Exception {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q9",
@@ -154,7 +154,7 @@
     "src/main/java/com/squareup/javapoet/ParameterizedTypeName.java"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qtb",
@@ -164,7 +164,7 @@
     913
    ],
    "source": "public void avoidClashes_parentChild_superclass_typeMirror() {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q1",
@@ -176,7 +176,7 @@
     135
    ],
    "source": "checkArgument(annotationSpecs != null, \"annotationSpecs == null\");",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qtb",
@@ -186,7 +186,7 @@
     232
    ],
    "source": "@Test public void overrideInvalidModifiers() {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7",
@@ -196,7 +196,7 @@
     66
    ],
    "source": "@Test public void multipleWrite() throws Exception {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q12",
@@ -205,7 +205,7 @@
     "src/test/java/com/squareup/javapoet/CodeWriterTest.java"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qtb",
@@ -215,7 +215,7 @@
     956
    ],
    "source": "public void avoidClashes_parentChild_superinterface_typeMirror() {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7b",
@@ -225,7 +225,7 @@
     93
    ],
    "source": "@Test public void nullExceptionsAddition() {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qtb",
@@ -235,7 +235,7 @@
     220
    ],
    "source": "@Test public void overrideFinalClassMethod() {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7b",
@@ -245,7 +245,7 @@
     175
    ],
    "source": "@Test public void importStaticNone() {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q12",
@@ -254,7 +254,7 @@
     "src/test/java/ClassNameNoPackageTest.java"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q3",
@@ -266,7 +266,7 @@
     266
    ],
    "source": "typeName.emit(this);",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q1",
@@ -278,7 +278,7 @@
     60
    ],
    "source": "checkArgument(code.isEmpty() || !builder.modifiers.contains(Modifier.ABSTRACT),",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q1",
@@ -290,7 +290,7 @@
     785
    ],
    "source": "checkArgument(SourceVersion.isName(name), \"not a valid enum constant: %s\", name);",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q12",
@@ -299,7 +299,7 @@
     "src/main/java/com/squareup/javapoet/CodeBlock.java"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7b",
@@ -309,7 +309,7 @@
     350
    ],
    "source": "@Test public void enumWithSubclassing() throws Exception {",
-   "agree": null
+   "agree": true
   }
  ]
 }
