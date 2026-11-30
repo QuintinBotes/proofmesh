@@ -15,7 +15,7 @@ function lazyView<P extends object>(load: () => Promise<ComponentType<P>>): Comp
   }
   return Object.assign(View, { preload })
 }
-export const Terrain = lazyView(() => import('./Terrain').then((m) => { m.warmRenderer(); return m.Terrain }))
+export const Terrain = lazyView(() => import('./Terrain').then((m) => m.Terrain))
 /** Keep an opened snapshot map at its camera position while its Diff table occupies the same space. */
 export function SnapshotTerrain({ active, ...props }: ComponentProps<typeof Terrain> & { active: boolean }) {
   const [visited, setVisited] = useState(active)

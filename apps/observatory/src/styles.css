@@ -101,6 +101,7 @@ body[data-motion=reduced] * { transition: none !important; animation: none !impo
 
 .terrain { position: absolute; inset: 0; background: #04060d; overflow: hidden; }
 .terrain-canvas { position: absolute; inset: 0; }
+.terrain-lite { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* Coverage over an area's cell (FR1405): hatching for unresolved calls, a dashed ghost for files not analysed, and ghost cells for areas with no symbols. */
 .terrain-fog { position: absolute; pointer-events: none; box-sizing: border-box; }
 .terrain-fog.hatched { background: repeating-linear-gradient(-45deg, rgba(242, 184, 75, 0.2) 0 1px, transparent 1px 10px); }
