@@ -76,15 +76,17 @@ test('SC012 FR065 hostile names and paths show as visible text in the Terrain, E
   await expect(neighbours).toContainText(FILLER)
   await injected('Explore')
 
-  // Terrain: the directory named with markup is an area, labelled as text; the file names label their cells once the src area is in view (FR1404).
+  // Terrain: the directory named with markup is an area, labelled as text; a file the palette opens is named by its text, bidirectional and invisible characters made visible (FR1404).
   await page.getByLabel('Search').fill('')
   await page.getByRole('tab', { name: 'Terrain' }).click()
   await page.getByRole('button', { name: 'Graph', exact: true }).click()
   await expect(page.locator('.terrain-label.area', { hasText: '<img src=x onerror=alert(1)> 1' })).toHaveCount(1)
-  await page.getByRole('region', { name: 'Areas' }).getByRole('button', { name: /^src\s*\d+$/ }).click()
-  const files = page.locator('.terrain-label.file')
-  await expect(files.filter({ hasText: 'bidi⟨U+202E⟩gnp.ts' })).toHaveCount(1)
-  await expect(files.filter({ hasText: 'zero⟨U+200B⟩width.ts' })).toHaveCount(1)
+  for (const [typed, shown] of [['gnp.ts', 'bidi⟨U+202E⟩gnp.ts'], ['width.ts', 'zero⟨U+200B⟩width.ts']] as const) {
+    await page.keyboard.press('Control+K')
+    await page.keyboard.type(typed)
+    await page.getByRole('option').filter({ hasText: `${shown} file` }).first().click()
+    await expect(page.locator('.terrain-label.file').filter({ hasText: shown })).toHaveCount(1)
+  }
   await injected('Terrain')
 
   // Trace, in the lens (FR1300): the palette, the Path to picker and the traced table.

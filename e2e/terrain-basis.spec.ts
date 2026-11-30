@@ -29,5 +29,5 @@ test('#46 story 2 FR1402 FR1403 FR1406 a bundle of observed and inferred relatio
   await expect(inferred.getByRole('heading')).toHaveText('Inferred (rules, syntax tier, models), dashed: 1')
   await expect(inferred.locator('tbody td:nth-child(-n+5)')).toHaveText(['app/shop/models:Order', 'shop_order', 'maps_to', 'app/shop/models.py:6', 'inferred'])
   // The legend says which stroke is which in words.
-  await expect(page.getByRole('region', { name: 'Legend' })).toContainText('solid is observed (compiler or runtime), dashed is inferred (rules, syntax tier, models)')
+  await expect(page.getByRole('region', { name: 'Legend' })).toContainText('solid is observed, dashed is inferred')
 })
