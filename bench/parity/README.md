@@ -414,3 +414,7 @@ pnpm build
 python3 bench/parity/components/callers.py --vitepress "$benchdir/vitepress" \
   --node-modules "$benchdir/tools/node_modules"
 ```
+
+### Function metrics (#259)
+
+Snapshot format 0.16 stores five integer metrics on each function, method and constructor (FR2307: no more than 1% growth on the parity fixture). On the fixture at commit `3d55188c`, 2,716 of 3,530 functions, methods and constructors were counted; the other 814 have no body (interface members, `declare` typings and overload signatures) and say `not_available`. A copy of the sealed snapshot with the five columns dropped, both vacuumed, measured 90,734,592 bytes against 90,791,936 with them: 57,344 bytes, +0.063%. The metrics process parsed the 335 TypeScript files holding those functions in 4.2 s on an Apple Silicon laptop, about 1 s beyond parsing alone; an index after an edit reuses the counts of every file whose content and spans are unchanged.

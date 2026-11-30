@@ -436,6 +436,8 @@ to?: string
 observed_only?: boolean
 }
 
+export type Metric = (number | "not_available")
+
 /**
  * What changed between two sealed snapshots of one repository, matched by qualified name and kind for symbols, then a removed and an added symbol of equal kind and body hash paired as moved or renamed, and by path for files.
  */
@@ -457,10 +459,35 @@ too_small: number
 added: Symbol[]
 removed: Symbol[]
 changed: (Symbol & {
-what: ("signature" | "range" | "path" | "body")[]
+what: ("signature" | "range" | "path" | "body" | "metrics")[]
 base_id?: string
 base_stable_key?: string
 base_body_hash?: (string | null)
+/**
+ * With what metrics: each metric that differs, on both sides, when both snapshots counted metrics (FR2304).
+ */
+metrics?: {
+lines?: {
+base: Metric
+head: Metric
+}
+statements?: {
+base: Metric
+head: Metric
+}
+cyclomatic?: {
+base: Metric
+head: Metric
+}
+max_nesting?: {
+base: Metric
+head: Metric
+}
+params?: {
+base: Metric
+head: Metric
+}
+}
 })[]
 /**
  * One removed and one added symbol of the same kind and body hash. The change is moved (the file differs), renamed (the name differs) or moved_renamed.
@@ -1110,8 +1137,28 @@ betweenness?: number
  * Full envelope only, when the snapshot has git history: the commits of the 365 days back from the snapshot's commit that change a line inside the symbol, as find_hotspots counts them (FR2005).
  */
 commits?: number
+/**
+ * When by is this metric: its count.
+ */
+lines?: number
+/**
+ * When by is this metric: its count.
+ */
+statements?: number
+/**
+ * When by is this metric: its count.
+ */
+cyclomatic?: number
+/**
+ * When by is this metric: its count.
+ */
+max_nesting?: number
+/**
+ * When by is this metric: its count.
+ */
+params?: number
 }[]
-by: ("fan_in" | "fan_out" | "betweenness")
+by: ("fan_in" | "fan_out" | "betweenness" | "lines" | "statements" | "cyclomatic" | "max_nesting" | "params")
 /**
  * For betweenness: the sources it was computed from when not every node was one; null when exact.
  */
@@ -1119,7 +1166,7 @@ sampled_sources: (number | null)
 }
 
 /**
- * The symbols the most code depends on (FR943), ranked by fan_in (distinct symbols that call, reference, import, inherit or inject it through a resolved relationship), fan_out (distinct symbols it uses) or betweenness (shortest use paths that pass through it), with both counts. Lean over MCP: `<name> <path>:<line> <kind> fan_in=<n> fan_out=<n>`.
+ * The symbols the most code depends on (FR943), ranked by fan_in (distinct symbols that call, reference, import, inherit or inject it through a resolved relationship), fan_out (distinct symbols it uses) betweenness (shortest use paths that pass through it) or one function metric, with both counts. Lean over MCP: `<name> <path>:<line> <kind> fan_in=<n> fan_out=<n>`.
  */
 export interface FindHubsInput {
 /**
@@ -1153,9 +1200,9 @@ cursor?: string
  */
 top?: number
 /**
- * Default fan_in. betweenness is sampled from at most 1,000 evenly spaced sources on a larger graph, and says so.
+ * Default fan_in. betweenness is sampled from at most 1,000 evenly spaced sources on a larger graph, and says so. A metric (lines, statements, cyclomatic, max_nesting, params; docs/proofmesh/languages.md) ranks the functions, methods and constructors it was counted for, most first (FR2302).
  */
-by?: ("fan_in" | "fan_out" | "betweenness")
+by?: ("fan_in" | "fan_out" | "betweenness" | "lines" | "statements" | "cyclomatic" | "max_nesting" | "params")
 /**
  * Only symbols of these kinds. Default every kind.
  * 
@@ -1174,6 +1221,10 @@ include_generated?: boolean
  * Default true. False leaves test code out of the graph: neither ranked nor counted as a user.
  */
 include_tests?: boolean
+/**
+ * With a metric in by: only symbols with at least this fan_in.
+ */
+min_fan_in?: number
 }
 
 export interface FindQuerySourceData {
@@ -1390,6 +1441,16 @@ undefined_in_repository?: boolean
  * Defined in the repository and read by no literal-name read in code.
  */
 unread?: boolean
+/**
+ * On a function, method or constructor only (FR2300): raw counts on its syntax tree, defined per language in docs/proofmesh/languages.md, no score. lines spanned, statements, cyclomatic (1 + decisions), max_nesting (deepest control structure) and params. not_available, never 0, where none could be counted (FR2301).
+ */
+metrics?: {
+lines: (number | "not_available")
+statements: (number | "not_available")
+cyclomatic: (number | "not_available")
+max_nesting: (number | "not_available")
+params: (number | "not_available")
+}
 }[]
 }
 
@@ -2822,6 +2883,13 @@ clusters?: {
 id: string
 label: string
 }[]
+/**
+ * With include_metrics: the roll-up of the counted functions, methods and constructors under the child; not_available when none is counted.
+ */
+metrics?: {
+lines: (number | "not_available")
+max_cyclomatic: (number | "not_available")
+}
 }[]
 links: {
 from: string
@@ -2881,6 +2949,10 @@ freshness?: ("snapshot" | "strict")
  */
 envelope?: ("full" | "compact")
 include_clusters?: boolean
+/**
+ * true adds metrics to each child: lines, the lines of the counted functions no other encloses, summed; max_cyclomatic, the largest cyclomatic (FR2303).
+ */
+include_metrics?: boolean
 }
 
 export interface GetPropertyReadsData {
@@ -3485,6 +3557,16 @@ end_line: number
  * With include doc: the comment as written, line by line, cut from the end to fit max_bytes.
  */
 lines?: string[]
+}
+/**
+ * On a function, method or constructor only (FR2300): raw counts on its syntax tree, defined per language in docs/proofmesh/languages.md, no score. lines spanned, statements, cyclomatic (1 + decisions), max_nesting (deepest control structure) and params. not_available, never 0, where none could be counted (FR2301).
+ */
+metrics?: {
+lines: (number | "not_available")
+statements: (number | "not_available")
+cyclomatic: (number | "not_available")
+max_nesting: (number | "not_available")
+params: (number | "not_available")
 }
 }
 /**
@@ -4504,6 +4586,20 @@ kind: string
 generated?: boolean
 }[]
 }[]
+/**
+ * With threshold: the added or modified symbols no test reaches whose metric is at least min, largest first.
+ */
+over_threshold?: {
+metric: ("lines" | "statements" | "cyclomatic" | "max_nesting" | "params")
+min: number
+symbols: {
+key: string
+name: string
+path: string
+line: number
+value: number
+}[]
+}
 }
 
 /**
@@ -4556,6 +4652,13 @@ include_cochanges?: boolean
  * List unchanged twins of the changed symbols at the base revision. Defaults to false.
  */
 include_duplicates?: boolean
+/**
+ * Name in over_threshold the added or modified symbols no test reaches whose metric is at least min (FR2304).
+ */
+threshold?: {
+metric: ("lines" | "statements" | "cyclomatic" | "max_nesting" | "params")
+min: number
+}
 }
 
 export interface ListQueriesData {

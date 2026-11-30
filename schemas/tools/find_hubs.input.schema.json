@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "find_hubs.input.schema.json",
   "title": "find_hubs input",
-  "description": "The symbols the most code depends on (FR943), ranked by fan_in (distinct symbols that call, reference, import, inherit or inject it through a resolved relationship), fan_out (distinct symbols it uses) or betweenness (shortest use paths that pass through it), with both counts. Lean over MCP: `<name> <path>:<line> <kind> fan_in=<n> fan_out=<n>`.",
+  "description": "The symbols the most code depends on (FR943), ranked by fan_in (distinct symbols that call, reference, import, inherit or inject it through a resolved relationship), fan_out (distinct symbols it uses) betweenness (shortest use paths that pass through it) or one function metric, with both counts. Lean over MCP: `<name> <path>:<line> <kind> fan_in=<n> fan_out=<n>`.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -76,9 +76,14 @@
       "enum": [
         "fan_in",
         "fan_out",
-        "betweenness"
+        "betweenness",
+        "lines",
+        "statements",
+        "cyclomatic",
+        "max_nesting",
+        "params"
       ],
-      "description": "Default fan_in. betweenness is sampled from at most 1,000 evenly spaced sources on a larger graph, and says so."
+      "description": "Default fan_in. betweenness is sampled from at most 1,000 evenly spaced sources on a larger graph, and says so. A metric (lines, statements, cyclomatic, max_nesting, params; docs/proofmesh/languages.md) ranks the functions, methods and constructors it was counted for, most first (FR2302)."
     },
     "kinds": {
       "type": "array",
@@ -117,6 +122,11 @@
     "include_tests": {
       "type": "boolean",
       "description": "Default true. False leaves test code out of the graph: neither ranked nor counted as a user."
+    },
+    "min_fan_in": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "With a metric in by: only symbols with at least this fan_in."
     }
   }
 }

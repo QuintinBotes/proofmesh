@@ -25,6 +25,8 @@ Environment variables are symbols (#251): `env_var`, with `reads_env` from each 
 
 Dockerfiles, Compose files, Kubernetes manifests and GitHub Actions and GitLab CI workflows are indexed as `image`, `service`, `workload` and `job` symbols, read as text and never run. They link to the modules, scripts, package scripts and Make targets they run, the images and stages they build from, and the services they depend on or expose; every link is inferred. `find_entry_points` lists the modules they run with reason `deploy`, and `find_unused` no longer lists a file only a deploy file names. Snapshot format 0.17; reindex to read deploy files.
 
+Every function, method and constructor carries raw size and complexity metrics: `lines`, `statements`, `cyclomatic`, `max_nesting` and `params`, counted on the syntax tree so every tier gives the same numbers, with no composite score. `find_hubs` ranks by one (`by: "cyclomatic"`, with `min_fan_in`), `get_overview` rolls them up with `include_metrics`, `compare_snapshots` lists changed metrics and `impact_completeness` names untested changes over a `threshold` (#259). Snapshot format 0.18; reindex to count them.
+
 TypeScript definition lookup covers destructured property keys, local exports, unresolved import aliases, enum members, index signatures, overload declarations and contextual keys unique to one union member. Reindex to capture their declaration and use evidence.
 
 TypeScript go-to-definition opens the overload selected for each call. Use the shared symbol to traverse callers and the declaration evidence to inspect the selected signature. Reindex to capture overloads.
