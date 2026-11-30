@@ -150,6 +150,8 @@ const CONTINUED = 'Results were truncated; pass completion.next_cursor as cursor
 type DiagramContext = { traceEnds?: string[]; impact: Map<string, DiagramHop & { to: string }>; completeness: Map<string, DiagramHop> }
 type Ctx = { boundaryPolicy?: Policy; diagram?: DiagramContext; edit?: Envelope['edit']; dataDir: string; db: Database.Database; catalog: Catalog; snapshot: SnapshotRow; limits: AppliedLimits; started: number; store: EvidenceStore; repo: { id: string; name: string; root: string }; page: { offset: number; query: string }; compact: boolean; lean: boolean }
 /** Lean leaves out the standing notes, so a lean answer that asks for references says what the snapshot records of them. */
+/** An interface or a type alias: code uses it by naming it as a type, which is a reference and never a call. */
+const isTypeSubject = (db: Database.Database, id: string): boolean => !!db.prepare("select 1 from symbol where id = ? and kind in ('interface', 'type_alias')").get(id)
 const leanReferencesNote = (ctx: Ctx, types: readonly string[]): string[] => {
   const note = ctx.lean && types.includes('references') ? referencesNote(snapshotSummary(ctx.db, ctx.snapshot.id).capabilities.references) : null
   return note ? [note] : []
@@ -1214,7 +1216,9 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const env = subjects.some((id) => ctx.db.prepare("select 1 from symbol where id = ? and kind = 'env_var'").get(id))
     // A changed file reaches the files that import it, so a file subject follows imports unless the caller names the types.
     const files = subjects.every((id) => id.startsWith('file_') || fileAlias(ctx.db, id) !== undefined)
-    const types = (input.types as string[] | undefined) ?? [...IMPACT_TYPES, ...(env ? ['reads_env'] : []), ...(files ? ['imports'] : [])]
+    // An interface or a type alias is used as a type, which only a reference edge records: its subjects follow references by default.
+    const typeOnly = subjects.every((id) => isTypeSubject(ctx.db, id))
+    const types = (input.types as string[] | undefined) ?? [...IMPACT_TYPES, ...(env ? ['reads_env'] : []), ...(files ? ['imports'] : []), ...(typeOnly ? ['references'] : [])]
     const follow = resolveFollow(ctx.db, input.include_inferred, subjects)
     const across = input.include_workspace === true
     const { reached_by, sites, ...r } = analyzeImpact(ctx.db, ctx.snapshot.id, subjects, types, ctx.limits.max_depth, across || input.include_observed === true ? Number.MAX_SAFE_INTEGER : ctx.limits.max_rows, undefined, follow.on)
@@ -2497,7 +2501,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     // An environment variable answers who reads it and where it is set (FR2264).
     const envVar = !isFile && !isExternal ? (ctx.db.prepare("select name from symbol where id = ? and kind = 'env_var'").get(subject) as { name: string } | undefined) : undefined
     const env = envVar ? envFacts(ctx.db, [subject]).get(subject)! : undefined
-    const types = (input.types as string[]) ?? (env ? ['reads_env', 'defines_env'] : [isFile ? 'imports' : 'calls'])
+    const types = (input.types as string[]) ?? (env ? ['reads_env', 'defines_env'] : [isFile ? 'imports' : 'calls', ...(isTypeSubject(ctx.db, subject) ? ['references'] : [])])
     // Outbound rows default to code in the repository: calls into frameworks and libraries are most of a method's calls and rarely the question.
     // Only calls into frameworks and libraries are left out by default; a type whose targets are external by nature, such as a package
     // dependency, keeps them.
