@@ -129,3 +129,12 @@ describe('#482 a decorator factory reaches the function it returns', () => {
     expect(names).toEqual(expect.arrayContaining([expect.stringContaining('Router.route.decorator'), expect.stringContaining('Router.route'), expect.stringContaining('Router.get')]))
   }, 240000)
 })
+
+describe('#483 a Depends(fn) dependency is reached by its route', () => {
+  it('impact of the dependency lists the route by default', async () => {
+    const { dataDir } = await indexedDataDir(fixtureRepo('py-deps'))
+    const id = withSnapshot(dataDir, (db) => (db.prepare("select id from symbol where qualified_name like '%common_parameters%'").get() as { id: string }).id)
+    const names = ((tool(dataDir, 'analyze_impact', { subject_ids: [id] }).data as { dependents: Array<{ qualified_name: string }> }).dependents).map((d) => d.qualified_name)
+    expect(names.some((n) => n.includes('read_items'))).toBe(true)
+  }, 240000)
+})

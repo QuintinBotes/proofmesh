@@ -900,19 +900,23 @@ async function analyseWithPyright(file: string) {
       return ids.length === 1 ? ids[0] : undefined
     })))
   }
-  const used = new Map<string, { site: Range; more: Range[]; how: Set<string>; returned?: Range }>()
+  const used = new Map<string, { site: Range; more: Range[]; how: Set<string>; returned?: Range; depends?: Range }>()
   for (const [k, n] of uses.entries()) {
     const target = usedAs[k], owner = within(n)
     if (!target || target === owner) continue
     let how = 'value'
     for (let p = n.parent; p; p = p.parent) if (p.type === 'type') { how = 'type'; break }
     const u = used.get(`${owner}\n${target}`)
+    const dep = n.parent?.type === 'argument_list' && n.parent.parent?.type === 'call' ? n.parent.parent.childForFieldName('function') : null
+    const depends = dep && /^(?:\w+\.)?(?:Depends|Security)$/.test(dep.text) && n.parent!.namedChild(0)?.equals(n) ? rangeOf(f, n) : undefined
     const returned = n.parent?.type === 'return_statement' ? rangeOf(f, n) : undefined
-    if (u) { u.more.push(rangeOf(f, n)); u.how.add(how); u.returned ??= returned } else used.set(`${owner}\n${target}`, { site: rangeOf(f, n), more: [], how: new Set([how]), returned })
+    if (u) { u.more.push(rangeOf(f, n)); u.how.add(how); u.returned ??= returned; u.depends ??= depends } else used.set(`${owner}\n${target}`, { site: rangeOf(f, n), more: [], how: new Set([how]), returned, depends })
   }
   for (const [key, u] of used) {
     const [owner, target] = key.split('\n')
     relationships.push({ type: 'references', origin: 'semantic_resolver', source: { symbol: owner }, site: { path: file, range: u.site }, ...(u.more.length ? { sites: u.more } : {}), resolution: 'resolved', target: { symbol: target }, detail: { use: [...u.how].sort().join(',') } })
+    // FastAPI runs a `Depends(fn)` dependency when it serves the route, so the route reaches it.
+    if (u.depends) relationships.push({ type: 'calls', origin: 'semantic_resolver', source: { symbol: owner }, site: { path: file, range: u.depends }, resolution: 'resolved', target: { symbol: target }, detail: { rule: 'fastapi_depends' } })
     // A decorator factory returns the function it defines: whoever calls the factory and applies the result runs that function, so the factory reaches it.
     const own = f.symbols.find((x) => x.local_id === owner), inner = f.symbols.find((x) => x.local_id === target)
     if (u.returned && own && inner?.kind === 'function' && own.range.start_byte < inner.range.start_byte && inner.range.end_byte <= own.range.end_byte) relationships.push({ type: 'calls', origin: 'semantic_resolver', source: { symbol: owner }, site: { path: file, range: u.returned }, resolution: 'resolved', target: { symbol: target }, detail: { callee: inner.name, returned: 'true' } })
