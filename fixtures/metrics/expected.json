@@ -1,0 +1,23 @@
+{
+  "description": "Every function, method and constructor row of fixtures/metrics/repo with its metrics, counted by hand by the definitions in docs/proofmesh/languages.md: [lines, statements, cyclomatic, max_nesting, params], or not_available.",
+  "functions": [
+    { "path": "cs/Rates.cs", "kind": "constructor", "name": "Rates", "line": 5, "metrics": [1, 1, 1, 0, 1] },
+    { "path": "cs/Rates.cs", "kind": "method", "name": "Convert", "line": 9, "metrics": [21, 9, 8, 2, 3] },
+    { "path": "go/codes_gen.go", "kind": "function", "name": "Code", "line": 5, "metrics": [19, 9, 8, 1, 1] },
+    { "path": "go/stock.go", "kind": "method", "name": "Take", "line": 5, "metrics": [19, 11, 7, 2, 4] },
+    { "path": "go/stock.go", "kind": "function", "name": "Empty", "line": 25, "metrics": [1, 0, 1, 0, 0] },
+    { "path": "java/Invoice.java", "kind": "method", "name": "due", "line": 10, "metrics": [14, 9, 6, 1, 2] },
+    { "path": "java/Invoice.java", "kind": "method", "name": "price", "line": 27, "metrics": "not_available" },
+    { "path": "py/broken.py", "kind": "function", "name": "whole", "line": 1, "metrics": [2, 1, 1, 0, 1] },
+    { "path": "py/broken.py", "kind": "function", "name": "broken", "line": 5, "metrics": "not_available" },
+    { "path": "py/shipping.py", "kind": "function", "name": "rate", "line": 1, "metrics": [17, 12, 9, 2, 5] },
+    { "path": "py/shipping.py", "kind": "method", "name": "__init__", "line": 21, "metrics": [2, 1, 1, 0, 2] },
+    { "path": "py/shipping.py", "kind": "method", "name": "deliver", "line": 24, "metrics": [6, 4, 2, 2, 3] },
+    { "path": "rb/legacy.rb", "kind": "method", "name": "settle", "line": 2, "metrics": "not_available" },
+    { "path": "rs/meter.rs", "kind": "method", "name": "advance", "line": 6, "metrics": [17, 8, 7, 2, 3] },
+    { "path": "src/billing.ts", "kind": "function", "name": "total", "line": 1, "metrics": [12, 8, 6, 2, 2] },
+    { "path": "src/billing.ts", "kind": "constructor", "name": "constructor", "line": 15, "metrics": [1, 0, 1, 0, 1] },
+    { "path": "src/billing.ts", "kind": "method", "name": "label", "line": 17, "metrics": [14, 6, 4, 2, 1] },
+    { "path": "src/use.ts", "kind": "function", "name": "report", "line": 3, "metrics": [3, 1, 1, 0, 0] }
+  ]
+}

@@ -1,0 +1,324 @@
+{
+ "commit": "e94f6d0dd9a5e5738dca6bce03c4b1207ffbc0ec",
+ "truth": {
+  "tool": "scip-go",
+  "version": "0.2.9",
+  "image": "golang@sha256:1a6d4452c65dea36aac2e2d606b01b4a029ec90cc1ae53890540ce6173ea77ac"
+ },
+ "facts_sha256": "9f43976797cf4b0b052d4bcfcf34d40557fc14560428840ca9cf892a96275a06",
+ "seed": 9,
+ "rows": [
+  {
+   "question": "Qtb",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/WriteStringAndCheck().",
+   "row": [
+    "bash_completions_test.go",
+    83
+   ],
+   "source": "func TestBashCompletions(t *testing.T) {",
+   "agree": null
+  },
+  {
+   "question": "Q7c",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#AddCommand().",
+   "row": [
+    "completions_test.go",
+    2815
+   ],
+   "source": "func TestFixedCompletions(t *testing.T) {",
+   "agree": null
+  },
+  {
+   "question": "Q7c",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#AddCommand().",
+   "row": [
+    "command.go",
+    1048
+   ],
+   "source": "func (c *Command) ExecuteContextC(ctx context.Context) (*Command, error) {",
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#IsAvailableCommand().",
+   "row": [
+    "bash_completions.go",
+    447
+   ],
+   "source": "func writeCommands(buf io.StringWriter, cmd *Command) {",
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#IsAvailableCommand().",
+   "row": [
+    "doc/rest_docs.go",
+    145
+   ],
+   "source": "func GenReSTTreeCustom(cmd *cobra.Command, dir string, filePrepender func(string) string, linkHandler func(string, string) string) error {",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/WriteStringAndCheck().",
+   "row": [
+    "bash_completions.go",
+    447,
+    "bash_completions.go",
+    448
+   ],
+   "source": "WriteStringAndCheck(buf, \"    commands=()\\n\")",
+   "agree": null
+  },
+  {
+   "question": "Q7c",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#AddCommand().",
+   "row": [
+    "command_test.go",
+    2571
+   ],
+   "source": "func TestSetContextPersistentPreRun(t *testing.T) {",
+   "agree": null
+  },
+  {
+   "question": "Qtc",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#AddCommand().",
+   "row": [
+    "command_test.go",
+    558
+   ],
+   "source": "func TestChildFlag(t *testing.T) {",
+   "agree": null
+  },
+  {
+   "question": "Q2",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#PersistentFlags().",
+   "row": [
+    "command_test.go",
+    962,
+    "command_test.go",
+    967
+   ],
+   "source": "parent.PersistentFlags().Bool(\"foo\", false, \"parent foo usage\")",
+   "agree": null
+  },
+  {
+   "question": "Q7c",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#AddCommand().",
+   "row": [
+    "command_test.go",
+    2373
+   ],
+   "source": "func TestCalledAs(t *testing.T) {",
+   "agree": null
+  },
+  {
+   "question": "Qtc",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#AddCommand().",
+   "row": [
+    "command_test.go",
+    2445
+   ],
+   "source": "func TestFParseErrWhitelistChildCommand(t *testing.T) {",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/WriteStringAndCheck().",
+   "row": [
+    "bash_completions.go",
+    652,
+    "bash_completions.go",
+    671
+   ],
+   "source": "WriteStringAndCheck(buf, \"    command_aliases=()\\n\")",
+   "agree": null
+  },
+  {
+   "question": "Q7c",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#AddCommand().",
+   "row": [
+    "completions_test.go",
+    3607
+   ],
+   "source": "func TestDisableDescriptions(t *testing.T) {",
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#IsAvailableCommand().",
+   "row": [
+    "doc/man_docs_test.go",
+    168
+   ],
+   "source": "func TestGenManTree(t *testing.T) {",
+   "agree": null
+  },
+  {
+   "question": "Qt",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#IsAvailableCommand().",
+   "row": [
+    "doc/md_docs_test.go",
+    95
+   ],
+   "source": "func TestGenMdTree(t *testing.T) {",
+   "agree": null
+  },
+  {
+   "question": "Q9",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#",
+   "row": [
+    "fish_completions_test.go"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#IsAvailableCommand().",
+   "row": [
+    "completions.go",
+    196
+   ],
+   "source": "func (c *Command) initCompleteCmd(args []string) {",
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#IsAvailableCommand().",
+   "row": [
+    "doc/man_docs_test.go",
+    128
+   ],
+   "source": "func TestGenManSeeAlso(t *testing.T) {",
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/WriteStringAndCheck().",
+   "row": [
+    "fish_completions.go",
+    25
+   ],
+   "source": "func genFishComp(buf io.StringWriter, name string, includeDesc bool) {",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/WriteStringAndCheck().",
+   "row": [
+    "doc/man_docs.go",
+    159,
+    "doc/man_docs.go",
+    183
+   ],
+   "source": "cobra.WriteStringAndCheck(buf, fmt.Sprintf(format, flag.DefValue, flag.Usage))",
+   "agree": null
+  },
+  {
+   "question": "Q2",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#PersistentFlags().",
+   "row": [
+    "flag_groups_test.go",
+    22,
+    "flag_groups_test.go",
+    33
+   ],
+   "source": "c.PersistentFlags().String(v, \"\", \"\")",
+   "agree": null
+  },
+  {
+   "question": "Q6",
+   "target": "completions.go",
+   "row": [
+    "doc/rest_docs_test.go"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Qtc",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#AddCommand().",
+   "row": [
+    "command_test.go",
+    814
+   ],
+   "source": "func TestPersistentFlagsOnChild(t *testing.T) {",
+   "agree": null
+  },
+  {
+   "question": "Qtc",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#AddCommand().",
+   "row": [
+    "completions_test.go",
+    2842
+   ],
+   "source": "func TestCompletionForGroupedFlags(t *testing.T) {",
+   "agree": null
+  },
+  {
+   "question": "Q2",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#PersistentFlags().",
+   "row": [
+    "command.go",
+    1664,
+    "command.go",
+    1665
+   ],
+   "source": "persistentFlags := c.PersistentFlags()",
+   "agree": null
+  },
+  {
+   "question": "Q7c",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#AddCommand().",
+   "row": [
+    "doc/man_docs_test.go",
+    128
+   ],
+   "source": "func TestGenManSeeAlso(t *testing.T) {",
+   "agree": null
+  },
+  {
+   "question": "Q2",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#PersistentFlags().",
+   "row": [
+    "doc/cmd_test.go",
+    26,
+    "doc/cmd_test.go",
+    27
+   ],
+   "source": "rootCmd.PersistentFlags().StringP(\"rootflag\", \"r\", \"two\", \"\")",
+   "agree": null
+  },
+  {
+   "question": "Q7c",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/Command#AddCommand().",
+   "row": [
+    "command_test.go",
+    923
+   ],
+   "source": "func TestInitHelpFlagMergesFlags(t *testing.T) {",
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/WriteStringAndCheck().",
+   "row": [
+    "bash_completions.go",
+    459
+   ],
+   "source": "func writeFlagHandler(buf io.StringWriter, name string, annotations map[string][]string, cmd *Command) {",
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "scip-go gomod github.com/spf13/cobra v1.8.1 `github.com/spf13/cobra`/WriteStringAndCheck().",
+   "row": [
+    "completions.go",
+    690
+   ],
+   "source": "func (c *Command) InitDefaultCompletionCmd() {",
+   "agree": null
+  }
+ ]
+}

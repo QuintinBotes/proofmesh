@@ -33,6 +33,7 @@ sh bench/graph-bench/run-all.sh [<orbit-clone-or-url> [<copy-dir>]]
 | `incremental.sh` | Rebuild cost: no change, a one-function edit to a widely imported file and a leaf file, and each revert |
 | `mcp-client.mjs` | A minimal MCP stdio client that times each call |
 | `pm` | The ProofMesh CLI from this clone, pointed at the benchmark's data directory |
+| `run-lang.sh`, `go-truth.py`, `scip_truth.py`, `go_callers.py`, `ask.mjs` | The per-language run (Go and Java): compiler facts, truth per question class, MCP answers and scores. See the last section |
 
 ## Results (2026-11-15)
 
@@ -202,3 +203,58 @@ Q1 asks for callers of the function `WriteStringAndCheck`. Q2 asks for callers o
 There were zero extra callers or sites. The first Q2 syntax run returned zero callers. Following a method’s own receiver recovered 10 callers and 10 sites. Local composite literals raised those totals to 34 callers and 44 sites. Package variables raised those totals to 38 callers and 53 sites. An explicitly typed callback parameter and a chained method result recover the last two sites in `Command.updateParentsPflags`. Both tiers now have 100% precision and recall for callers and sites on Q1 and Q2. The JSON includes the missing and extra locations, basis counts, text payload bytes per relationship answer, query latency, index wall time and peak process RSS as reported by the host. The SCIP column measures fidelity because the adapter and the truth use the same compiler index.
 
 The source review in `reviewed/go.json` identifies every direct invocation of these two targets and its enclosing function in Cobra's pinned source. Compiler references and enclosing declaration ranges agreed on all 116 sites. A discrepancy fails the run so a function used as a value cannot silently enter the call counts. The comparison covers 35 tracked compiler documents. It excludes 625 facts from two generated build-cache documents. The Linux compiler omitted the Windows-only `command_win.go`. These two queries do not qualify either tier for the full language benchmark.
+
+
+## Go and Java truth for every question class (#9)
+
+`sh bench/graph-bench/run-lang.sh go|java` (optionally followed by a prepared cache directory and a results directory) produces the compiler facts twice offline, derives the truth, indexes the pinned corpus into a syntax and a SCIP snapshot, asks every question through MCP only and writes `out/<lang>/results.md`, `results.json` and `sample.json`. Preparation (`go-truth.py prepare <cache> --lang java`) is the one online step; it needs Docker, Git, curl and Python 3.
+
+| | Go | Java |
+|---|---|---|
+| Corpus | spf13/cobra v1.8.1, `e94f6d0d` | square/javapoet 1.13.0, `714e05ca` |
+| Truth | scip-go 0.2.9, scip 0.10.0 | scip-java HEAD-20260402-1750 (JDK 17, Maven offline), scip 0.10.0 |
+| Image | `golang@sha256:1a6d4452...` (linux/arm64) | `sourcegraph/scip-java@sha256:2ad40207...` (linux/amd64) |
+| Facts SHA-256, two runs | `9f439767...` | `3156875b...` |
+
+The Java run drops one line from a copy of javapoet's pom (`<compilerId>javac-with-errorprone`) because Error Prone's javac wrapper cannot run on the JDK 17 that the SemanticDB plugin needs, and it skips Checkstyle and the tests. Sources are untouched. Two runs in separate containers gave the same facts (39 documents, 24,370 facts).
+
+Truth is read from the compiler facts alone (`scip_truth.py`), never from ProofMesh:
+
+| Class | Q | Truth |
+|---|---|---|
+| callers | Q1 function, Q2 instance method, Q3 dispatch | reference occurrences of the target inside the innermost enclosing callable, one row per call site |
+| implementers | Q4 | symbols with an `is_implementation` relationship to the target type |
+| importers, dependents | Q5, Q6 | a name resolved on a Java `import` line, or a Go import path, to a file of the repository; dependents are the transitive closure |
+| callers to 3 hops | Q7 | callers of callers, three levels |
+| call path | Q8 | the shortest call path's length, and every compiler call edge to check each hop |
+| type users | Q9 | files other than the defining one that reference the type |
+| entry points | Q12 | files no file imports |
+| tests | Qt | test callables within 3 call hops of the target |
+
+Q7 and Qt ask three targets each (`Q7`, `Q7b`, `Q7c`; `Qt`, `Qtb`, `Qtc`), because one syntax-tier answer depends heavily on how the target is called. A class a corpus cannot ask is `n/a` in `corpus.json` with its reason: Cobra declares no interface of its own (Q3, Q4), and neither corpus has a `main`, so Q12 is the files nothing imports.
+
+Spot check: `reviewed/go-sample.json` and `reviewed/java-sample.json` hold 30 truth rows each, drawn with `random.Random(9)` from every truth row of every question, each with its target and the source line. `agree` is `null` until checked. Q1 and Q2 on Cobra keep their full source review (`reviewed/go.json`).
+
+### Results (2026-11-30)
+
+Per class, over all its questions (callers count distinct callers): hit / returned / expected, then precision and recall. `fidelity` is the SCIP column: the adapter and the truth read the same index.
+
+| Class | Go syntax | Go SCIP fidelity | Java syntax | Java SCIP fidelity |
+|---|---|---|---|---|
+| callers (Q1 to Q3) | 60/60/60, 100% / 100% | 100% / 100% | 33/39/53, 84.6% / 62.3% | 100% / 100% |
+| implementers (Q4) | n/a | n/a | 5/5/5, 100% / 100% | 100% / 100% |
+| importers (Q5) | 0/0/11, - / 0% | - / 0% | 0/0/15, - / 0% | 100% / 100% |
+| dependents (Q6) | 0/0/11, - / 0% | - / 0% | 0/0/16, - / 0% | 100% / 100% |
+| callers to 3 hops (Q7, 3 targets) | 201/201/268, 100% / 75.0% | 100% / 99.6% | 91/91/146, 100% / 62.3% | 99.3% / 100% |
+| call path (Q8) | valid, 2 hops (shortest 2) | valid, 2 hops | no path (shortest 6) | valid, 6 hops |
+| type users (Q9) | 1/2/33, 50% / 3.0% | 95.7% / 66.7% | 0/0/19, - / 0% | 95.0% / 100% |
+| entry points (Q12) | 1/35/1, 2.9% / 100% | 3.0% / 100% | 36/39/36, 92.3% / 100% | 100% / 100% |
+| tests that reach (Qt, 3 targets) | 140/140/177, 100% / 79.1% | 100% / 99.4% | 86/86/114, 100% / 75.4% | 100% / 100% |
+
+Every syntax row says `inferred` and every SCIP row `observed`. Per target the syntax tier ranges widely: Go Q7 recalls 1.5%, 100% and 99.3%; Java Q7 0%, 100% and 9.1%; Java callers Q2 10% and Q3 20%.
+
+- Go has no import edges in either tier for a package imported by file (Q5, Q6 at 0%), so Q12 lists 33 to 35 files for a truth of one. Java's SCIP tier has them (100%).
+- Go's SCIP tier misses 11 of 33 files using `Command` (Q9). The Java syntax tier records no type references.
+- Java's SCIP tier returns one extra row in Q7 and Q9 and two extra call sites in Q3: the extra Q7 and Q3 rows are at overriding methods (`ArrayTypeName.emit`, `ParameterizedTypeName.emit`) that the SCIP tier appears to count as calls of the base method, and Q9 includes the defining file's own uses (the Orbit truth excludes it, as here).
+- The call sites the truth and the syntax answer both hold are all kept by the SCIP answer (Go 116 of 116, Java 53 of 53).
+- Before this change a scip-java index could not be imported: type parameters (`Box#[T]`) and overloaded constructors (`<init>(+1)`) collided on one symbol id (FR3033).

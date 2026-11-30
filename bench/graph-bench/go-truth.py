@@ -1,4 +1,4 @@
-"""Prepare pinned inputs online, then extract Go compiler facts twice offline for issue #9."""
+"""Prepare pinned inputs online, then extract compiler facts (scip-go, scip-java) twice offline for issue #9."""
 
 import argparse
 import fcntl
@@ -11,19 +11,23 @@ import tarfile
 from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
-GO = json.loads((HERE / "corpus.json").read_text())["go"]
+CORPUS = json.loads((HERE / "corpus.json").read_text())
+GO = CORPUS["go"]  # the language being run; main() points it at --lang
 
 
 def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def docker(cache, mounts, *command, offline):
+def docker(cache, mounts, *command, offline, entrypoint=None):
     args = ["docker", "run", "--rm", "--pull=never", "--memory", "2g", "--memory-swap", "2g",
-            "--platform", GO["platform"], "-e", "GOMAXPROCS=2", "-e", "GOTOOLCHAIN=local",
-            "-e", "CGO_ENABLED=0", "-v", f"{cache / 'src'}:/src:ro", "-w", "/src"]
+            "--platform", GO["platform"], "-v", f"{cache / 'src'}:/src:ro", "-w", "/src"]
+    for name, value in {**GO["env"], **(GO["offline_env"] if offline else {})}.items():
+        args.extend(["-e", f"{name}={value}"])
     if offline:
-        args.extend(["--network", "none", "-e", "GOPROXY=off"])
+        args.extend(["--network", "none"])
+    if entrypoint:
+        args.extend(["--entrypoint", entrypoint])
     for host, dest in mounts:
         args.extend(["-v", f"{host}:{dest}"])
     return [*args, GO["image"], *command]
@@ -41,6 +45,8 @@ def prepare(cache):
         check_source(stage)
         (stage / "bin").mkdir()
         for name, asset in GO["tools"].items():
+            if "url" not in asset:
+                continue
             archive = Path(tmp) / (name + ".tar.gz")
             subprocess.run(["curl", "-fsSL", "--retry", "2", asset["url"], "-o", archive], check=True)
             if sha256(archive) != asset["sha256"]:
@@ -50,11 +56,31 @@ def prepare(cache):
                 exe = stage / "bin" / name
                 exe.write_bytes(tar.extractfile(member).read())
                 exe.chmod(0o755)
-        (stage / "modules").mkdir()
         subprocess.run(["docker", "pull", "--platform", GO["platform"], GO["image"]], check=True)
-        for args in [["mod", "download"], ["mod", "verify"]]:
-            subprocess.run(docker(stage, [(stage / "modules", "/go/pkg/mod")], "go", *args, offline=False), check=True)
+        if GO is CORPUS["java"]:
+            warm_java(stage)
+        else:
+            (stage / "modules").mkdir()
+            for args in [["mod", "download"], ["mod", "verify"]]:
+                subprocess.run(docker(stage, [(stage / "modules", "/go/pkg/mod")], "go", *args, offline=False), check=True)
         stage.rename(cache)
+
+
+def java_index(cache, work, offline):
+    """scip-java over Maven in a copy of the checkout. javapoet's pom names Error Prone's javac, which cannot run on the
+    JDK 17 the SemanticDB plugin needs, so that one line is dropped from the copy; sources are untouched."""
+    mounts = [(cache / "m2", "/root/.m2"), (cache / "coursier", "/root/.cache/coursier"), (work, "/work")]
+    script = ("cp -r /src /work/repo && cd /work/repo && sed -i '/<compilerId>javac-with-errorprone/d' pom.xml && "
+              "scip-java index --build-tool maven --output /work/index.scip -- --batch-mode clean verify -DskipTests -Dcheckstyle.skip=true")
+    subprocess.run(docker(cache, mounts, "-c", script, offline=offline, entrypoint="sh"), check=True, stdout=subprocess.DEVNULL)
+
+
+def warm_java(stage):
+    """Fetch every Maven and JDK download once online, so the compiler runs need no network."""
+    (stage / "m2").mkdir()
+    (stage / "coursier").mkdir()
+    with TemporaryDirectory(dir=stage) as work:
+        java_index(stage, Path(work), offline=False)
 
 
 def check_source(cache):
@@ -94,10 +120,12 @@ def fact_lines(index):
 def run(cache, output, index_output=None):
     check_source(cache)
     for name, asset in GO["tools"].items():
-        if sha256(cache / "bin" / name) != asset["binary_sha256"]:
+        if "binary_sha256" in asset and sha256(cache / "bin" / name) != asset["binary_sha256"]:
             raise SystemExit(f"The prepared {name} differs from the configured release.")
-    subprocess.run(docker(cache, [(cache / "modules", "/go/pkg/mod:ro")],
-                          "go", "mod", "verify", offline=True), check=True)
+    java = GO is CORPUS["java"]
+    if not java:
+        subprocess.run(docker(cache, [(cache / "modules", "/go/pkg/mod:ro")],
+                              "go", "mod", "verify", offline=True), check=True)
     if output == cache or cache in output.parents:
         raise SystemExit("Choose an output outside the prepared compiler inputs.")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -107,12 +135,17 @@ def run(cache, output, index_output=None):
         for number in range(2):
             work = root / str(number)
             work.mkdir()
-            mounts = [(cache / "modules", "/go/pkg/mod:ro"), (cache / "bin", "/tool:ro"), (work, "/out")]
-            subprocess.run(docker(cache, mounts, "/tool/scip-go", "--output", "/out/index.scip", offline=True), check=True)
-            index = json.loads(subprocess.check_output(docker(cache, mounts, "/tool/scip", "print", "--json",
-                                                             "/out/index.scip", offline=True)))
+            if java:
+                java_index(cache, work, offline=True)
+                mounts = [(cache / "bin", "/tool:ro"), (work, "/out")]
+            else:
+                mounts = [(cache / "modules", "/go/pkg/mod:ro"), (cache / "bin", "/tool:ro"), (work, "/out")]
+                subprocess.run(docker(cache, mounts, "/tool/scip-go", "--output", "/out/index.scip", offline=True), check=True)
+            index = json.loads(subprocess.check_output(docker(cache, mounts, *(["print"] if java else ["/tool/scip", "print"]), "--json",
+                                                             "/out/index.scip", offline=True, entrypoint="/tool/scip" if java else None)))
             tool = index["metadata"]["tool_info"]
-            if tool["name"] != "scip-go" or tool["version"] != GO["tools"]["scip-go"]["version"]:
+            producer = "scip-java" if java else "scip-go"
+            if tool["name"] != producer or tool["version"] != GO["tools"][producer]["version"]:
                 raise ValueError(f"Unexpected compiler producer: {tool}")
             facts = fact_lines(index)
             candidate = work / "facts.jsonl"
@@ -132,12 +165,14 @@ if __name__ == "__main__":
     parser.add_argument("command", choices=["prepare", "run", "score"])
     parser.add_argument("cache", type=Path)
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--lang", choices=["go", "java"], default="go")
     args = parser.parse_args()
+    GO = CORPUS[args.lang]
     if (args.command != "prepare") != bool(args.out):
         parser.error("run requires --out FILE, score requires --out DIR, and prepare takes only the cache directory")
     allowed = json.loads((HERE.parents[1] / "policy/licenses.json").read_text())["allowed"]
     if GO["license"] not in allowed:
-        raise SystemExit(f"Go corpus license {GO['license']} is outside the allowlist.")
+        raise SystemExit(f"{args.lang} corpus license {GO['license']} is outside the allowlist.")
     lock = Path.home() / ".cache/agent-locks/proofmesh-bench"
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("a") as handle:
@@ -151,6 +186,6 @@ if __name__ == "__main__":
                 parser.error("Choose a results directory outside the compiler inputs.")
             if not cache.exists():
                 prepare(cache)
-            score(GO, cache, output, run)
+            score(GO, cache, output, run, args.lang)
         else:
             run(args.cache.resolve(), args.out.resolve())

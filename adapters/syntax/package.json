@@ -46,6 +46,7 @@
     "./terraform": "./dist/terraform.mjs",
     "./python": "./dist/python.mjs",
     "./build": "./dist/build.mjs",
-    "./pattern": "./dist/pattern.mjs"
+    "./pattern": "./dist/pattern.mjs",
+    "./metrics": "./dist/metrics.mjs"
   }
 }

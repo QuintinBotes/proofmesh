@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "get_orm_loads.data.schema.json",
+  "title": "get_orm_loads data",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "loads",
+    "entities"
+  ],
+  "properties": {
+    "loads": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "symbol_id",
+          "qualified_name",
+          "path",
+          "line",
+          "entity",
+          "call",
+          "select",
+          "loaded",
+          "read",
+          "used_in_query",
+          "unread",
+          "returned",
+          "over_fetch"
+        ],
+        "properties": {
+          "symbol_id": {
+            "type": "string",
+            "description": "The function or method that makes the call."
+          },
+          "symbol_key": {
+            "type": "string"
+          },
+          "qualified_name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer",
+            "description": "The line of the query call."
+          },
+          "entity": {
+            "type": "string",
+            "description": "Qualified name of the entity class loaded."
+          },
+          "call": {
+            "type": "string",
+            "description": "The method called: find, findOne, findBy, createQueryBuilder and the like."
+          },
+          "select": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The columns the call selects, or null when it loads the whole entity."
+          },
+          "loaded": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Column names loaded: those marked with a column decorator on the entity and the entity classes it extends."
+          },
+          "read": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Loaded columns the function reads."
+          },
+          "used_in_query": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Columns the function names only as keys, such as in a where clause; they are not reads of a loaded row."
+          },
+          "unread": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Loaded columns the function does not read."
+          },
+          "returned": {
+            "type": "boolean",
+            "description": "The result is returned whole, so its reads are the caller's and are not followed."
+          },
+          "over_fetch": {
+            "type": "boolean",
+            "description": "Some loaded columns are unread and the result is not returned whole."
+          }
+        }
+      }
+    },
+    "entities": {
+      "type": "integer",
+      "description": "Mapped entity classes the load calls were matched against."
+    }
+  }
+}

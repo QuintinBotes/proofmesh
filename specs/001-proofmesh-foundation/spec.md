@@ -806,6 +806,18 @@ From #238. How often code changes, from the repository's local git history, weig
 - FR2006: MUST provide `proofmesh hotspots <repository> [--level file|symbol] [--json]`, printing the same rows.
 - FR2007: MUST trace each of FR2000 to FR2006 in `policy/traceability.json` and state it here (CONTRIBUTING.md).
 
+### Symbol history: the commits that changed a symbol
+
+From #240. The commits that shaped a symbol, followed through moves, from the repository's local git history. The tests are in `packages/proofmesh/test/history.test.ts`, on `fixtures/history`.
+
+- FR2040: MUST provide `get_history(subject_id | key | { name, path } | path, include, max_commits, limits)`, in the `extra` profile with capability `read`, answering the commits that changed the subject, newest first, from the snapshot's commit backwards along the first-parent line; with a file path as the subject, the commits that changed the file, renames followed; with a shallow clone it says `history_shallow` and names the oldest commit read, and without history it answers no rows and says `no_history`.
+- FR2041: MUST trace a symbol with line-range history (`git log -L` semantics) from its range in the snapshot, through the shared history reader and line projection of FR2001 and FR2003, listing a commit only when it changes a line inside the symbol; MUST follow a move out of the file when the removed and added bodies are equal, whitespace aside, in the same commit, listing earlier commits under the old path and the move as `moved`; a body added whole with no such source is `added`.
+- FR2042: MUST give each row the short hash, commit date, subject and the lines added and deleted inside the symbol's range, and MUST return an author, a body (at most 2 KB a commit) or a diff (the hunks inside the range) only when `include` asks for it, so no author name appears in any other answer; a subject is returned as text and never interpreted.
+- FR2043: MUST answer lean rows `<short hash> <YYYY-MM-DD> +<a> -<d> <subject>`, with `max_commits` (default 20) a page and a cursor to the rest.
+- FR2044: MUST run git read-only through the shared reader's allowlisted environment with a timeout, fetching nothing and running no hook.
+- FR2045: MUST provide `proofmesh history <repository> <path | path#name> [--json]`, printing the same rows.
+- FR2046: MUST trace each of FR2040 to FR2045 in `policy/traceability.json` and state it here (CONTRIBUTING.md).
+
 ### Change coupling: files that change together
 
 From #239. Files that change together though no relationship links them, from the repository's local git history; co-change is never a relationship (FR023). The tests are in `packages/proofmesh/test/cochanges.test.ts`, on `fixtures/history`.
@@ -851,6 +863,16 @@ From #246 (owner decision, option A): import only. Proofmesh downloads nothing a
 - FR2164: MUST give each `analyze_impact` dependent and `impact_completeness` row whose symbol calls an affected symbol an `advisories` count, the lean tag `advisories=<n>`, and leave answers for a repository with no import unchanged.
 - FR2165: MUST class each advisory as exactly one of `reachable`, `possibly_reachable`, `imported_not_called`, `package_used`, `package_unused`, `transitive_only`, `not_affected`, `ecosystem_not_read`, and never call one safe or unreachable.
 - FR2166: MUST give each of these requirements an entry in `policy/traceability.json` and a line here.
+
+### ORM load versus read
+
+From #98: a static property-read answer cannot say what a request loads from the database, so a wide entity loaded whole and read for its id alone looks like sixteen reads. This asks the narrower question for one function: which columns a TypeORM query loads, and which of them that function reads.
+
+- FR2170: MUST provide `get_orm_loads(entity, path_prefix, limits)`, in the `extra` profile with capability `read`, answering one row per TypeORM query call on a mapped entity (a repository or manager `find` family call, or a query builder ending in `getMany`, `getOne`, `getManyAndCount` or `getOneOrFail`) with its function, `symbol_key`, entity, call, line and the entity matched from a `Repository<Entity>` field, `getRepository(Entity)` or the entity passed first.
+- FR2171: MUST give each load the `loaded` columns, the properties of the entity and its base classes marked with a column decorator, narrowed to those a `select` object, array or query builder select names, and `select` null when the whole entity is loaded.
+- FR2172: MUST give each load the loaded columns its function reads (`read`), the columns it names only as keys in the query (`used_in_query`, not reads of a loaded row) and the loaded columns it does not read (`unread`), and set `over_fetch` when some are unread and the result is not returned whole.
+- FR2173: MUST mark a load whose result is returned directly, or through the variable it was assigned to, `returned` and never `over_fetch`, since its reads belong to the caller.
+- FR2174: MUST say in every answer that the load side is matched by pattern and the read side is the one function, so other ORMs, relations, raw queries and results passed on are not seen, and MUST give each of these requirements an entry in `policy/traceability.json` and a line here.
 
 ### Impact completeness
 
@@ -1328,6 +1350,8 @@ Each must produce a tested result or an explicit unsupported limitation, never s
 
 - FR3001: MUST produce reproducible Go compiler observations on pinned Cobra inputs using two offline, memory-bounded indexer runs. The facts retain source ranges and role bits, and an empty or divergent result fails the run.
 - FR3018: MUST measure incoming Go function and instance-method calls through MCP on separate syntax and SCIP snapshots of pinned Cobra. Report caller declaration and call-site precision and recall against source-reviewed compiler occurrences in tracked compiler documents, distinguish same-index fidelity, retain missed and extra answers, and report answer bytes and index costs.
+- FR3032: MUST derive Go and Java ground truth for callers, implementers, importers, dependents, callers to three hops, call path, type users, entry points and tests from the SCIP output of scip-go and scip-java on pinned Cobra and JavaPoet, recording tool, version, image digest and corpus commit. Two offline runs MUST give the same facts. Each language MUST carry a seeded sample of thirty truth rows for a spot check. A question class a corpus cannot ask is reported `n/a` with its reason.
+- FR3033: MUST import a scip-java index whose classes have overloaded constructors or type parameters. A definition the syntax tier does not declare keeps the overload mark the index gives it (`<init>(+1)`), and a type parameter is neither a symbol nor a reference.
 - FR3019: MUST infer a Go call on the enclosing method’s named receiver only to methods declared on its receiver type in the same package, preserving local shadowing, package-qualifier lookup and the original call site through incremental indexing.
 - FR3020: MUST infer calls on Go locals initialized with named composite literals from the original lexical declaration and defining package. Preserve shadowing, short redeclaration semantics, visibility, evidence sites and incremental changes to the initializer type.
 - FR3021: MUST index named Go package variables and cite their named composite-literal initializer types. Infer receiver calls using the declaration file’s import bindings across files and declaration order, respecting package and test visibility, lexical shadowing and incremental changes to the declaration.
@@ -1395,3 +1419,15 @@ Who reads each environment variable and where the repository sets it, found by t
 - FR2265: MUST make `analyze_impact` on an `env_var` list its readers and what reaches them, and `plan_rename` list each definer beside each read.
 - FR2266: MUST record a read whose name is not a literal as an unresolved `reads_env` with reason `dynamic_name`, counted in `workspace_status`, which lists the files whose set of variables read is therefore incomplete; in a precise tier, a call of a one-level wrapper (`env('X')` where `env` reads the variable its parameter names) is a `reads_env` at the call with `detail.via` naming the wrapper.
 - FR2267: MUST give each of FR2260 to FR2266 an entry in `policy/traceability.json` and a line in this specification.
+
+### Function size and complexity metrics (#259)
+
+- FR2300: MUST record on every function, method and constructor `lines`, `statements`, `cyclomatic`, `max_nesting` and `params`, counted on the Tree-sitter tree at seal time so the values do not depend on the tier that declared it (snapshot format 0.16).
+- FR2301: MUST answer a metric the language's node mapping cannot count, a declaration with no body and a function inside a parse error as `not_available`, never 0.
+- FR2302: MUST carry the metrics on `get_symbol` and on `find_symbols` JSON rows, and rank `find_hubs` by one metric (`by`), filtered by `min_fan_in`, with `fan_in` and `fan_out` beside it and generated files left out unless `include_generated` is true. The ranking is on `find_hubs` (profile `extra`), not `find_symbols`, so the core `tools/list` stays within FR420.
+- FR2303: MUST offer on `get_overview`, with `include_metrics`, a roll-up per file and directory: the summed lines of the outermost counted functions and the largest cyclomatic.
+- FR2304: MUST list in `compare_snapshots` the metrics that changed for a changed symbol, with both sides, and name in `impact_completeness`, given a `threshold`, the added or modified symbols no test reaches whose metric is at least it.
+- FR2305: MUST add no composite score or health rating: the metrics are raw counts, ranked only on request.
+- FR2306: MUST define each metric per language in `docs/proofmesh/languages.md`.
+- FR2307: MUST grow the parity fixture's snapshot by no more than 1% (bench/parity/README.md records the measurement).
+- FR2308: MUST map each metrics requirement to the specification and its tests.

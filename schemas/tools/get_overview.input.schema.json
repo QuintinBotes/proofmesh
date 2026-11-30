@@ -70,6 +70,10 @@
     },
     "include_clusters": {
       "type": "boolean"
+    },
+    "include_metrics": {
+      "type": "boolean",
+      "description": "true adds metrics to each child: lines, the lines of the counted functions no other encloses, summed; max_cyclomatic, the largest cyclomatic (FR2303)."
     }
   }
 }
