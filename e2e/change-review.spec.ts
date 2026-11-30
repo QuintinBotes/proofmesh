@@ -140,7 +140,7 @@ test.describe('Change review on fixtures/change-reach, base..head', () => {
     const html = fs.readFileSync(file, 'utf8')
     expect(html).toContain(`scope: change ${r.base.slice(0, 12)}..${r.head.slice(0, 12)} at depth 2: 2 changed symbols; 5 dependents: 1 changed, 1 tested, 3 neither; gate failing: 3 dependents neither changed nor tested`)
     expect(html).toContain('limit: Symbols are matched by kind and qualified name')
-    expect(html).toContain('Position shows containment')
+    expect(html).toContain('Position shows clustering')
   })
 
   test('edge FR1812: with only a base, the head is the working tree, and the view says so; open names a row by its stable key and opens it', async () => {

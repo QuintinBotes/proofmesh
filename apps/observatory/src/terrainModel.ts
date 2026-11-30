@@ -1,30 +1,29 @@
 // The Terrain's model (FR1400 to FR1407): which cell each area is, the bundles between areas, and what a given zoom draws and
-// labels. Pure, no DOM, so it is testable; Terrain.tsx draws what it returns.
+// labels. Pure, no DOM, so it is testable; Terrain.tsx draws what it returns. The layout is a force layout clustered by area (#451):
+// an area's cell is the box of its symbols, and its hull is the soft outline Terrain.tsx draws round them.
 import { areaFog, areaLabel, shortName, type GalaxyArea, type GalaxyData } from './galaxyData'
 import { MIN_SITES } from './share'
 import { plural } from './plural'
 
 /** The frame's side in layout units: cells and positions are 0 to 65536 on each axis. */
 export const FRAME = 65536
-/** A cell this many pixels or more on both sides shows its label (FR1404). */
-export const LABEL_PX = 40
+/** An area this many pixels or more on both sides shows its label (FR1404). */
+export const LABEL_PX = 26
 /** An area with more than this share of its calls unresolved is hatched (FR1405). */
 export const HATCH_SHARE = 0.04
 /** At most this many bundles are drawn between areas at rest, plus every inferred one (FR1402). */
 export const DRAWN_BUNDLES = 12
-// Neutral cells, darker the deeper (FR1406): colour is kept for basis, change and coverage.
-export const CELL = ['rgba(150,164,196,0.16)', 'rgba(150,164,196,0.10)', 'rgba(150,164,196,0.08)']
 export const SYMBOL = '#aab4c8', MATCH = '#ffd36e'
 export const STROKE = { observed: '#7fd4ff', inferred: '#c79bff' } as const
 /** An area's colour as red, green and blue in 0 to 1 (k is its index, largest area first): golden-angle hues keep neighbours apart, and colour only tells areas apart, never carries a meaning (FR057). */
 export function areaRGB(k: number): [number, number, number] {
-  const h = ((k * 137.508) % 360) / 60, s = 0.62, l = 0.64, c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((h % 2) - 1)), m = l - c / 2
+  const h = ((205 + k * 137.508) % 360) / 60, s = 0.7, l = 0.64, c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((h % 2) - 1)), m = l - c / 2
   const [r, g, b] = h < 1 ? [c, x, 0] : h < 2 ? [x, c, 0] : h < 3 ? [0, c, x] : h < 4 ? [0, x, c] : h < 5 ? [x, 0, c] : [c, 0, x]
   return [r + m, g + m, b + m]
 }
 export const areaCss = (k: number, alpha = 1) => `rgba(${areaRGB(k).map((v) => Math.round(v * 255)).join()},${alpha})`
-/** A symbol's point is this share of its cell's side. */
-export const POINT = 0.12
+/** A hub's point is up to this many times a quiet symbol's. */
+export const HUB = 2.4
 /** Ghost areas hold files but no symbols, so they have no cell in the layout; they sit in a row below it (FR1405). */
 export const GHOSTS = 10, GHOST_Y = FRAME * 1.04, GHOST_SIDE = FRAME * 0.06
 
@@ -128,60 +127,171 @@ export const toScreen = (v: View, x: number, y: number, w: number, h: number): R
   return { left: Math.min(x0, x1), top: Math.min(y0, y1), width: Math.abs(x1 - x0), height: Math.abs(y1 - y0) }
 }
 export const cellRect = (d: GalaxyData, v: View, c: number) => { const r = d.cells.rects; return toScreen(v, r[c * 4]!, r[c * 4 + 1]!, r[c * 4 + 2]!, r[c * 4 + 3]!) }
+/** Where the ghost row starts: a little below the symbols' own box (the root cell's), at most GHOST_Y. */
+export const ghostTop = (d: GalaxyData) => Math.min(GHOST_Y, (d.cells.count.length && d.cells.rects[2] ? d.cells.rects[1]! + d.cells.rects[3]! : FRAME) + FRAME * 0.04)
 /** The i-th ghost area's box on screen, in the row below the layout. */
-export const ghostRect = (v: View, i: number) => toScreen(v, FRAME * 0.01 + i * GHOST_SIDE * 1.25, GHOST_Y, GHOST_SIDE, GHOST_SIDE)
+export const ghostRect = (d: GalaxyData, v: View, i: number) => toScreen(v, ghostLeft(d) + i * GHOST_SIDE * 1.25, ghostTop(d), GHOST_SIDE, GHOST_SIDE)
+/** The ghost row starts under the symbols' left edge. */
+export const ghostLeft = (d: GalaxyData) => (d.cells.count.length && d.cells.rects[2] ? d.cells.rects[0]! : FRAME * 0.01)
 
-export type Label = { key: string; kind: 'area' | 'dir' | 'file' | 'symbol'; text: string; title: string; left: number; top: number; width: number; height: number; index: number }
+/** The hull of an area in layout units: x, y per vertex; empty when it has fewer than three symbols. */
+export const hullOf = (d: GalaxyData, k: number): Uint16Array => d.hulls?.[k] ?? new Uint16Array(0)
+/** The hull on screen, as x, y pairs. */
+export function hullScreen(d: GalaxyData, v: View, k: number): number[] {
+  const h = hullOf(d, k), out: number[] = []
+  for (let i = 0; i < h.length; i += 2) out.push(h[i]! * v.kx + v.bx, h[i + 1]! * v.ky + v.by)
+  return out
+}
+/** An area's centre in layout units: its hull's centre of area, else the middle of its cell. */
+export function areaCentre(d: GalaxyData, t: Terrain, k: number): [number, number] {
+  const h = hullOf(d, k)
+  if (h.length >= 6) {
+    let a = 0, cx = 0, cy = 0
+    for (let i = 0; i < h.length; i += 2) {
+      const j = (i + 2) % h.length, w = h[i]! * h[j + 1]! - h[j]! * h[i + 1]!
+      a += w; cx += (h[i]! + h[j]!) * w; cy += (h[i + 1]! + h[j + 1]!) * w
+    }
+    if (a) return [cx / (3 * a), cy / (3 * a)]
+  }
+  const c = t.areaCell[k]!, r = d.cells.rects
+  return c < 0 ? [0, 0] : [r[c * 4]! + r[c * 4 + 2]! / 2, r[c * 4 + 1]! + r[c * 4 + 3]! / 2]
+}
+
+const spacings = new WeakMap<GalaxyData, number>()
+/**
+ * The distance between neighbouring symbols in layout units, about: the hulls hold the symbols about as densely as the layout packs
+ * them, so it is the square root of the area they cover per symbol, less a little.
+ */
+export function spacingOf(d: GalaxyData): number {
+  let s = spacings.get(d)
+  if (s !== undefined) return s
+  let covered = 0
+  for (const h of d.hulls ?? []) for (let i = 0; i < h.length; i += 2) { const j = (i + 2) % h.length; covered += h[i]! * h[j + 1]! - h[j]! * h[i + 1]! }
+  s = d.n && covered ? Math.sqrt(Math.abs(covered) / 2 / d.n) * 0.9 : FRAME / Math.sqrt(Math.max(1, d.n))
+  spacings.set(d, s)
+  return s
+}
+/** The distance between neighbouring symbols on screen, about. */
+export const symbolSide = (d: GalaxyData, v: View) => spacingOf(d) * Math.abs(v.kx)
+/** A quiet symbol's drawn diameter in pixels: about half the spacing, never lost at the overview or a blot close up. */
+export const dotPx = (side: number) => Math.min(8, Math.max(1.8, side * 0.45))
+/** How many times a quiet symbol's diameter a symbol is drawn: hubs are bigger, by their degree against the largest, on a log scale. */
+export const sizeOf = (degree: number, top: number) => 1 + (HUB - 1) * (top > 0 ? Math.log(1 + degree) / Math.log(1 + top) : 0)
+/** Symbols are named once they are this many pixels apart (FR1404). */
+export const SYMBOL_LABEL_PX = 14
+
+export type Label = { key: string; kind: 'area' | 'file' | 'symbol'; text: string; title: string; left: number; top: number; width: number; height: number; index: number; /** A symbol's label: where its point is on screen. */ at?: [number, number]; /** The box is centred on its left plus half its width, and drawn so. */ centred: boolean }
 const CHAR_PX = 7, LINE_PX = 16
-/** The symbols' cell side on screen, about: the frame shared by every symbol, less the margins between groups. */
-export const symbolSide = (d: GalaxyData, v: View) => (d.n ? (Math.abs(v.kx) * FRAME * 0.85) / Math.sqrt(d.n) : 0)
+export type LabelOptions = { max?: number; /** The filter chip is up, at the top middle. */ chip?: boolean; /** Cells to name by their own text, such as the file the palette opened. */ cells?: number[]; /** The symbols to name first, such as the one the pointer rests on and its neighbours. */ pinned?: number[]; /** The drawn symbols, busiest first; asked for only when symbols are far enough apart to be named. */ hubs?: Uint32Array | (() => Uint32Array) }
 
 /**
- * The labels a view shows (FR1404): every area, then every other directory and file, whose cell is LABEL_PX or more on both sides,
- * at its top left; then, once a symbol's cell is that large, the visible symbols' names under their points. A label that would overlap
- * one already placed, or an area too small, is left to the tooltip and the table. Areas come first, largest first.
+ * The labels a view shows (FR1404): every area whose box is LABEL_PX or more on both sides, at the middle of its hull, kept in view while
+ * any of it is; then, once the symbols are SYMBOL_LABEL_PX apart, the visible symbols' names beside their points, the hubs first and
+ * more of them as the zoom grows. A label that would overlap one already placed, or an area too small, is left to the tooltip and the table.
+ * Areas come first, largest first.
  */
-export function labels(d: GalaxyData, t: Terrain, v: View, max = 400): Label[] {
-  const placed: Label[] = []
-  const free = (l: Label) => !placed.some((q) => l.left < q.left + q.width && q.left < l.left + l.width && l.top < q.top + q.height && q.top < l.top + l.height)
+export function labels(d: GalaxyData, t: Terrain, v: View, o: LabelOptions = {}): Label[] {
+  const max = o.max ?? 400, placed: Label[] = []
+  // The controls over the map keep their ground: the Graph and Table switch, the zoom buttons and the filter chip.
+  const blocked = [{ left: 8, top: 8, width: 150, height: 48 }, { left: v.width - 60, top: 8, width: 56, height: 140 }, ...(o.chip ? [{ left: v.width / 2 - 190, top: 8, width: 380, height: 48 }] : [])]
+  const clash = (l: Rect, q: Rect) => l.left < q.left + q.width && q.left < l.left + l.width && l.top < q.top + q.height && q.top < l.top + l.height
+  const free = (l: Label) => !placed.some((q) => clash(l, q)) && !blocked.some((q) => clash(l, q))
   const onScreen = (r: Rect) => r.left < v.width && r.top < v.height && r.left + r.width > 0 && r.top + r.height > 0
-  const tryCell = (c: number, kind: Label['kind'], text: string, title: string, index: number) => {
+  d.areas.forEach((a, k) => {
+    const c = t.areaCell[k]!
+    if (c < 0) return
     const r = cellRect(d, v, c)
     if (r.width < LABEL_PX || r.height < LABEL_PX || !onScreen(r)) return
-    // A label may run past a narrow cell, but never over another label. An area's name and count take a line each when one line is wider than its cell.
-    const lines = kind === 'area' && text.length * CHAR_PX + 8 > r.width - 8 ? text.split(' ') : [text]
-    const l = { key: `c${c}`, kind, text, title, left: r.left + 4, top: r.top + 3, width: Math.max(...lines.map((x) => x.length)) * CHAR_PX + 8, height: lines.length * LINE_PX, index }
-    // Where the top left is taken, such as by the area a first file starts in, the bottom left of a cell tall enough is tried.
-    const low = { ...l, top: r.top + r.height - l.height - 3 }
-    const at = free(l) ? l : low.top > l.top + l.height && free(low) ? low : null
-    if (at) placed.push(at)
-  }
-  // An area's label is its name and count; its name never holds a space, which would split it, as a path segment may.
-  d.areas.forEach((a, k) => { const c = t.areaCell[k]!; if (c >= 0) tryCell(c, 'area', `${areaLabel(a.name).replace(/ /g, '\u00a0')} ${a.count.toLocaleString('en')}`, a.name, k) })
-  const inner: number[] = []
-  for (let c = 0; c < t.cellArea.length; c++) if (t.cellDepth[c]! > 0 && d.cells.names[c]) inner.push(c)
-  // Larger cells first, so a directory is named before the files in it.
-  const area = (c: number) => d.cells.rects[c * 4 + 2]! * d.cells.rects[c * 4 + 3]!
-  inner.sort((a, b) => area(b) - area(a) || a - b)
-  for (const c of inner) {
-    if (placed.length >= max) return placed
-    tryCell(c, t.isFile[c] ? 'file' : 'dir', d.cells.names[c]!, t.paths[c]!, c)
+    const text = `${areaLabel(a.name).replace(/ /g, ' ')} ${a.count.toLocaleString('en')}`, width = text.length * CHAR_PX + 8
+    const [lx, ly] = areaCentre(d, t, k)
+    // The middle of the hull, pulled into view while some of the hull is in view, so a name stays beside the code being read.
+    const inL = Math.max(r.left, 0), inR = Math.min(r.left + r.width, v.width), inT = Math.max(r.top, 0), inB = Math.min(r.top + r.height, v.height)
+    const x0 = inL + width / 2 + 6, x1 = inR - width / 2 - 6, y0 = inT + LINE_PX, y1 = inB - LINE_PX
+    const cx = x0 <= x1 ? Math.min(x1, Math.max(x0, lx * v.kx + v.bx)) : (inL + inR) / 2
+    const cy = y0 <= y1 ? Math.min(y1, Math.max(y0, ly * v.ky + v.by)) : (inT + inB) / 2
+    const at: Label = { key: `a${k}`, kind: 'area', text, title: a.name, left: cx - width / 2, top: cy - LINE_PX / 2, width, height: LINE_PX, index: k, centred: true }
+    // At the middle of the hull, else under it, else over it, so an area crowded by its neighbours is still named.
+    const fit = [at, { ...at, top: r.top + r.height + 3 }, { ...at, top: r.top - LINE_PX - 3 }].find((l) => l.top >= 0 && l.top + l.height <= v.height && free(l))
+    if (fit) placed.push(fit)
+  })
+  for (const c of o.cells ?? []) {
+    const r = cellRect(d, v, c), text = d.cells.names[c] || t.paths[c]!
+    if (!onScreen(r)) continue
+    const l: Label = { key: `c${c}`, kind: 'file', text, title: t.paths[c]!, left: r.left, top: Math.max(r.top - LINE_PX - 2, 2), width: text.length * CHAR_PX + 8, height: LINE_PX, index: c, centred: false }
+    if (free(l)) placed.push(l)
   }
   const side = symbolSide(d, v)
-  if (side < LABEL_PX) return placed
-  for (let i = 0; i < d.n && placed.length < max; i++) {
+  const hubs = typeof o.hubs === 'function' ? o.hubs() : o.hubs
+  const top = hubs?.length ? d.degree[hubs[0]!]! : 0
+  const named = new Set<number>()
+  const tryPoint = (i: number) => {
+    if (!d.names[i] || named.has(i)) return
     const x = d.positions[i * 2]! * v.kx + v.bx, y = d.positions[i * 2 + 1]! * v.ky + v.by
-    if (x < 0 || y < 0 || x > v.width || y > v.height) continue
-    // A symbol whose area has not arrived has no name yet (#424).
-    if (!d.names[i]) continue
-    const text = shortName(d.names[i]!)
-    // Under the symbol's point, whose radius is an eighth of its cell.
-    const w = text.length * CHAR_PX + 8
-    const l = { key: `s${i}`, kind: 'symbol' as const, text, title: d.names[i]!, left: x - w / 2, top: y + side * 0.125 + 3, width: w, height: LINE_PX, index: i }
-    if (free(l)) placed.push(l)
+    if (x < 0 || y < 0 || x > v.width || y > v.height) return
+    const text = shortName(d.names[i]!), w = text.length * CHAR_PX + 8, r = (sizeOf(d.degree[i]!, top) * dotPx(side)) / 2
+    const base = { key: `s${i}`, kind: 'symbol' as const, text, title: d.names[i]!, width: w, height: LINE_PX, index: i, at: [x, y] as [number, number] }
+    // Beside the point first, then under it, then on its other side.
+    for (const l of [{ ...base, left: x + r + 3, top: y - LINE_PX / 2, centred: false }, { ...base, left: x - w / 2, top: y + r + 1, centred: true }, { ...base, left: x - r - 3 - w, top: y - LINE_PX / 2, centred: false }]) {
+      if (free(l)) { placed.push(l); named.add(i); return }
+    }
+  }
+  for (const i of o.pinned ?? []) if (placed.length < max) tryPoint(i)
+  if (side < SYMBOL_LABEL_PX) return placed
+  if (!hubs) return placed
+  // The share of the visible symbols named grows with the spacing: a few at SYMBOL_LABEL_PX, all by four times that.
+  const share = Math.min(1, ((side - SYMBOL_LABEL_PX) / (3 * SYMBOL_LABEL_PX)) ** 2 + 0.02)
+  const inView = (i: number) => { const x = d.positions[i * 2]! * v.kx + v.bx, y = d.positions[i * 2 + 1]! * v.ky + v.by; return x >= 0 && y >= 0 && x <= v.width && y <= v.height }
+  let visible = 0
+  for (let j = 0; j < hubs.length; j++) if (inView(hubs[j]!)) visible++
+  const budget = Math.ceil(visible * share)
+  for (let j = 0, seen = 0; j < hubs.length && placed.length < max && seen < budget; j++) {
+    if (!inView(hubs[j]!)) continue
+    seen++
+    tryPoint(hubs[j]!)
   }
   return placed
 }
+
+/** Which symbols each symbol is linked to, either way round: starts[i] to starts[i + 1] in list. Rebuilt when more links have arrived (#424). */
+export type Adjacency = { starts: Uint32Array; list: Uint32Array }
+const adjacencies = new WeakMap<GalaxyData, Adjacency & { links: number }>()
+export function adjacency(d: GalaxyData): Adjacency {
+  const held = adjacencies.get(d)
+  if (held && held.links === d.links.length) return held
+  const starts = new Uint32Array(d.n + 1), m = d.links.length / 2
+  for (let j = 0; j < m * 2; j++) starts[d.links[j]! + 1]!++
+  for (let i = 0; i < d.n; i++) starts[i + 1]! += starts[i]!
+  const at = starts.slice(0, d.n), list = new Uint32Array(m * 2)
+  for (let j = 0; j < m; j++) { const a = d.links[j * 2]!, b = d.links[j * 2 + 1]!; list[at[a]!++] = b; list[at[b]!++] = a }
+  const built = { starts, list, links: d.links.length }
+  adjacencies.set(d, built)
+  return built
+}
+
+/** The area whose hull holds a layout position, or -1; an area too small for a hull is a disc of RADIUS_PX around its centre. */
+export function areaAt(d: GalaxyData, t: Terrain, v: View, x: number, y: number): number {
+  const lx = (x - v.bx) / v.kx, ly = (y - v.by) / v.ky
+  let best = -1, bestSize = Infinity
+  d.areas.forEach((a, k) => {
+    if (!a.count || t.areaCell[k]! < 0) return
+    const h = hullOf(d, k), c = t.areaCell[k]!, r = d.cells.rects
+    let inside = false
+    if (h.length >= 6) {
+      for (let i = 0, j = h.length - 2; i < h.length; j = i, i += 2) {
+        const xi = h[i]!, yi = h[i + 1]!, xj = h[j]!, yj = h[j + 1]!
+        if ((yi > ly) !== (yj > ly) && lx < ((xj - xi) * (ly - yi)) / (yj - yi) + xi) inside = !inside
+      }
+    } else {
+      const [cx, cy] = areaCentre(d, t, k)
+      inside = Math.hypot((lx - cx) * v.kx, (ly - cy) * v.ky) <= RADIUS_PX
+    }
+    const size = r[c * 4 + 2]! * r[c * 4 + 3]!
+    if (inside && size < bestSize) { best = k; bestSize = size }
+  })
+  return best
+}
+/** The radius of the disc an area too small for a hull is drawn as, in pixels. */
+export const RADIUS_PX = 14
 
 /** The Terrain's one-line summary: the areas, how many bundles are drawn of how many in all (FR1402), and areas holding only files the graph cannot see, never counted as empty (FR059). */
 export function terrainSummary(g: GalaxyData, pairs: Pair[], drawn: number): string {

@@ -102,7 +102,8 @@ test('FR1405 FR1560 one symbol and two labelled ghost areas fit after first pain
         i === j || [other!, otherLabel!].every((b) => label!.right <= b.left || label!.left >= b.right || label!.bottom <= b.top || label!.top >= b.bottom)))
     })
     await expect.poll(fits).toBe(true)
-    await page.getByRole('button', { name: 'Zoom in' }).click()
+    // Zoomed in three times, the ghost row no longer fits: the check is not vacuous.
+    for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Zoom in' }).click()
     await expect.poll(fits).toBe(false)
     await page.getByRole('button', { name: 'Fit everything' }).click()
     await expect.poll(fits).toBe(true)

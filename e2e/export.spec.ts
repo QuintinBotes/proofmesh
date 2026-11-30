@@ -108,6 +108,6 @@ test('FR1580 the Terrain image is the map at its snapshot positions, and two fre
   // The caveats and the accessible title stay.
   const caveats = pngText(new Uint8Array(a.png))['proofmesh:caveats']!
   expect(caveats).toContain('scope: the whole snapshot')
-  expect(caveats).toContain('Position shows containment: directory, then file, then name.')
+  expect(caveats).toContain('Position shows clustering: symbols sit with their area')
   expect(a.html).toMatch(/role="img" aria-label="Terrain: 5 areas"/)
 })

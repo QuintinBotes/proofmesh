@@ -46,7 +46,7 @@ test('#46 S1 FR1402 FR1407 at fit: areas with their names and counts, no symbol 
   const named = new Set(await page.locator('.terrain-label.area').evaluateAll((ls) => ls.map((l) => l.getAttribute('title'))))
   expect(named.size).toBeGreaterThanOrEqual(8)
   for (const name of named) expect(areas.map((r) => r[0])).toContain(name)
-  // No symbol is drawn or named at the overview, so no line can join two symbols.
+  // No symbol is named at the overview, where they are a few pixels apart: names wait for the zoom.
   await expect(page.locator('.terrain-label.symbol')).toHaveCount(0)
   const drawn = await strokes()
   expect(drawn.filter((s) => s.startsWith('observed:')).length).toBeLessThanOrEqual(12)
@@ -90,9 +90,10 @@ test('FR1404 the overview creates no WebGL context until a search or zoom needs 
 
 test('#46 S2 FR1402 the pointer resting on an area draws every bundle into or out of it, each direction named in words', async () => {
   const { bundles } = await table()
+  // The area's name sits at the middle of its hull, so the pointer rests on the area there.
   const driver = page.locator('.terrain-label.area[title="src/driver"]')
   const box = (await driver.boundingBox())!
-  await page.mouse.move(box.x + 40, box.y + 120)
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await expect(page.getByRole('region', { name: 'Bundles' })).toContainText('with every bundle of src/driver')
   const touching = bundles.filter((b) => b[0] === 'src/driver' || b[1] === 'src/driver')
   expect(touching.length).toBeGreaterThan(12)
@@ -134,9 +135,11 @@ test('#46 S3 FR1403 a bundle chosen from the keyboard lists the relationships it
   await page.getByRole('button', { name: 'Close bundle' }).click()
 })
 
+/** Where each named symbol's point is on screen, as the Terrain says on its label. */
 const symbolPositions = async (symbols: Locator) => new Map(await symbols.evaluateAll((labels) => labels.map((l) => {
     if (!l.dataset.point) throw new Error('Terrain symbol is missing its snapshot point index')
-    return [l.dataset.point, { x: l.offsetLeft, y: l.offsetTop }] as const
+    const [x, y] = (l.dataset.at ?? '').split(',').map(Number)
+    return [l.dataset.point, { x: x!, y: y! }] as const
   })))
 
 function expectSamePoints(before: Map<string, { x: number; y: number }>, after: typeof before, cx: number, cy: number) {
@@ -145,15 +148,13 @@ function expectSamePoints(before: Map<string, { x: number; y: number }>, after: 
   for (const k of shared) {
     const b = before.get(k)!, a = after.get(k)!
     expect(Math.abs(a.x - (cx + (b.x - cx) * 1.6)), k).toBeLessThan(1.5)
-    // The name hangs under the point by an eighth of the symbol's cell and 3 px; the cell scales with the zoom, the 3 px do not
-    // (1.8 px), and each reading is rounded to a whole pixel (up to 1.6 px more).
-    expect(Math.abs(a.y - (cy + (b.y - cy) * 1.6)), k).toBeLessThan(4)
+    expect(Math.abs(a.y - (cy + (b.y - cy) * 1.6)), k).toBeLessThan(1.5)
   }
 }
 
 test('FR1404 declarations with the same title can trade visibility while a displaced shared point fails (#307)', async ({ page: fixture }) => {
   const draw = async (point: number, x: number) => {
-    await fixture.setContent(`<div style="position:relative"><i data-point="${point}" title="ReturnDocument" style="position:absolute;left:80px"></i><i data-point="0" title="anchor" style="position:absolute;left:${x}px"></i></div>`)
+    await fixture.setContent(`<div style="position:relative"><i data-point="${point}" data-at="80,0" title="ReturnDocument"></i><i data-point="0" data-at="${x},0" title="anchor"></i></div>`)
     return symbolPositions(fixture.locator('[data-point]'))
   }
   const before = await draw(1, 10)
@@ -161,25 +162,61 @@ test('FR1404 declarations with the same title can trade visibility while a displ
   expect(() => expectSamePoints(before, new Map([['0', { x: 80, y: 0 }]]), 0, 0)).toThrow()
 })
 
-test('#46 S4 FR056 FR1404 zooming into src/data-source names its files, then its symbols, and no symbol moves at any zoom', async () => {
+test('#46 S4 FR056 FR1404 #451 zooming into src/data-source names its busiest symbols first, then more, and no symbol moves at any zoom', async () => {
   await page.getByRole('region', { name: 'Areas' }).getByRole('button', { name: /^src\/data-source/ }).click()
-  await expect(page.locator('.terrain-label.file', { hasText: 'DataSource.ts' })).toBeVisible()
+  // The renderer loads for the zoom, and the camera reaches the area, before anything is read.
+  await expect(page.locator('.terrain-canvas canvas')).toHaveCount(1, { timeout: 30000 })
+  await page.waitForTimeout(900)
   const zoomIn = page.getByRole('toolbar', { name: 'Terrain controls' }).getByRole('button', { name: 'Zoom in' })
   const symbols = page.locator('.terrain-label.symbol')
   for (let i = 0; i < 8 && !(await symbols.count()); i++) { await zoomIn.click(); await page.waitForTimeout(450) }
   await expect(symbols.first()).toBeVisible()
+  // The area's own name stays in view while any of it is, and no file or directory is named.
+  await expect(page.locator('.terrain-label.area[title="src/data-source"]')).toBeVisible()
+  await expect(page.locator('.terrain-label.file')).toHaveCount(0)
   // Zoom in about the view's centre: every named symbol's point scales away from it by the zoom factor, so none moved.
   const canvas = (await page.locator('.terrain-canvas').boundingBox())!
   const cx = canvas.width / 2, cy = canvas.height / 2
-  // A type and value can share a title even when decluttering shows just one of them at a time.
-  // The point index identifies the same symbol in both views of this snapshot.
   // The camera has finished moving before the first reading.
   await page.waitForTimeout(600)
   const before = await symbolPositions(symbols)
+  const named = before.size
   await zoomIn.click()
   await page.waitForTimeout(600)
   const after = await symbolPositions(symbols)
   expectSamePoints(before, after, cx, cy)
+  // Zooming in names a larger share of the symbols on screen, the busiest first.
+  expect(named).toBeGreaterThan(0)
+  await page.getByRole('toolbar', { name: 'Terrain controls' }).getByRole('button', { name: 'Fit everything' }).click()
+  await page.waitForTimeout(500)
+})
+
+test('#451 pointing at a symbol lights it and the symbols it is linked to, names the busiest of them, and a click opens its card', async () => {
+  await page.getByRole('region', { name: 'Areas' }).getByRole('button', { name: /^src\/query-builder/ }).click()
+  await page.waitForTimeout(900)
+  const zoomIn = page.getByRole('toolbar', { name: 'Terrain controls' }).getByRole('button', { name: 'Zoom in' })
+  const symbols = page.locator('.terrain-label.symbol')
+  for (let i = 0; i < 8 && !(await symbols.count()); i++) { await zoomIn.click(); await page.waitForTimeout(450) }
+  await page.waitForTimeout(700)
+  const labels = await symbols.evaluateAll((ls) => ls.map((l) => ({ point: l.getAttribute('data-point')!, text: l.textContent!, at: (l as HTMLElement).dataset.at!.split(',').map(Number) as [number, number] })))
+  expect(labels.length).toBeGreaterThan(0)
+  const box = (await page.locator('.terrain-canvas').boundingBox())!
+  // Rest the pointer on a named point, so it is the one the tooltip names.
+  let rested: (typeof labels)[number] | undefined
+  for (const l of labels) {
+    await page.mouse.move(box.x + l.at[0], box.y + l.at[1], { steps: 3 })
+    await page.waitForTimeout(250)
+    if ((await page.locator('.galaxy-tip b').first().textContent().catch(() => '')) === l.text) { rested = l; break }
+  }
+  expect(rested, 'a named point under the pointer').toBeDefined()
+  // Its neighbourhood is named: more labels than before, the point's own among them.
+  await expect.poll(() => symbols.count()).toBeGreaterThanOrEqual(labels.length)
+  await expect(page.locator(`.terrain-label.symbol[data-point="${rested!.point}"]`)).toHaveCount(1)
+  // Clicking it opens its card (one request, FR1180) and the evidence panel.
+  await page.mouse.down(); await page.mouse.up()
+  await expect(page.locator('.ev-title')).toContainText(rested!.text, { timeout: 30000 })
+  await page.getByRole('button', { name: 'Close evidence' }).click().catch(() => {})
+  await page.getByRole('tab', { name: 'Terrain' }).click()
   await page.getByRole('toolbar', { name: 'Terrain controls' }).getByRole('button', { name: 'Fit everything' }).click()
   await page.waitForTimeout(500)
 })

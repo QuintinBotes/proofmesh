@@ -5,7 +5,8 @@ import { ProofmeshError } from '../core/errors.js'
 import { Catalog, noSnapshot } from '../meshstore/catalog.js'
 import { openSnapshot } from '../meshstore/snapshot.js'
 import { inferredSql } from './basis.js'
-import { type LayoutCell, layoutPositions, packCells } from './layout.js'
+import { areaHulls, forceLayout } from './force-layout.js'
+import { fitCells, type LayoutCell, layoutPositions, packCells } from './layout.js'
 
 /**
  * The whole snapshot as one compact binary for the Terrain: every symbol except file modules, its area (the first two
@@ -29,11 +30,12 @@ export type GalaxyHeader = {
   bundles: Array<[number, number, number, number, number]>; relationship_types: string[]
   /** The layout's cells (FR1401), parents first: each one's box, parent (-1 for the root), symbols and path segment. */
   cells: number
-  offsets: { links: number; degree: number; area: number; kind: number; positions: number; names: number; cell_rects: number; cell_parent: number; cell_count: number; cell_names: number }; names_bytes: number; cell_names_bytes: number
+  hull_values: number
+  offsets: { links: number; degree: number; area: number; kind: number; positions: number; names: number; cell_rects: number; cell_parent: number; cell_count: number; cell_names: number; hulls: number }; names_bytes: number; cell_names_bytes: number
 }
 
-/** Format 4 added each symbol's position (FR1221); format 5 areas of two directories, the cells and the bundles (FR1401, FR1402); format 6 the strips that hold a file's place when its directory gains a file (FR2621); format 7 keeps symbol strips stable inside a resizing file (FR3010); format 8 lists the symbols area by area, so an area's symbols are one run (#424); format 9 lists each area's symbols by name, so the names the Terrain reads share prefixes (#425). Bump it when a section or the layout changes, so cached payloads are rebuilt. */
-export const GALAXY_FORMAT = 9
+/** Format 4 added each symbol's position (FR1221); format 5 areas of two directories, the cells and the bundles (FR1401, FR1402); format 6 the strips that hold a file's place when its directory gains a file (FR2621); format 7 keeps symbol strips stable inside a resizing file (FR3010); format 8 lists the symbols area by area, so an area's symbols are one run (#424); format 9 lists each area's symbols by name, so the names the Terrain reads share prefixes (#425); format 10 places the symbols by a force layout clustered by area, sets each cell to the box of its symbols and adds each area's hull (#451). Bump it when a section or the layout changes, so cached payloads are rebuilt. */
+export const GALAXY_FORMAT = 10
 const memo = new Map<string, { gz: Buffer; ids: string[] }>()
 
 export function areaOf(path: string, depth = 3): string {
@@ -178,19 +180,23 @@ export function galaxyFor(dataDir: string, opts: Scope = {}): { gz: Buffer; ids:
       }
       const bundles = [...counts].map(([k, n]) => [...k.split(',').map(Number), n] as [number, number, number, number, number]).sort((x, y) => x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || x[3] - y[3])
       const names = Buffer.from(rows.map((r) => r.qualified_name.replace(/\n/g, ' ')).join('\n'), 'utf8')
-      // Positions come from the path tree and names alone, so every machine draws the same map (FR1220).
+      // Positions come from the links, the areas and the names alone, with a fixed seed and a fixed number of ticks, so every machine draws the same map (FR1220).
       const cells: LayoutCell[] = []
-      const positions = layoutPositions(rows.map((r) => ({ path: r.path, name: r.qualified_name, line: r.start_line, byte: r.start_byte })), cells)
+      const items = rows.map((r) => ({ path: r.path, name: r.qualified_name, line: r.start_line, byte: r.start_byte }))
+      layoutPositions(items, cells)
+      const positions = forceLayout({ area, names: rows.map((r) => r.qualified_name), areas: areas.length, areaNames: areas.map((a) => a.name), files: rows.map((r) => r.path), links: pairs, bundles })
+      fitCells(cells, items, positions)
+      const hulls = areaHulls(area, areas.length, positions)
       const { rects, parent, count, cellNames } = packCells(cells)
-      const sections = [Buffer.from(new Uint32Array(pairs).buffer), Buffer.from(degree.buffer), Buffer.from(area.buffer), Buffer.from(kind.buffer), Buffer.from(positions.buffer), names, Buffer.from(rects.buffer), Buffer.from(parent.buffer), Buffer.from(count.buffer), Buffer.from(cellNames)]
+      const sections = [Buffer.from(new Uint32Array(pairs).buffer), Buffer.from(degree.buffer), Buffer.from(area.buffer), Buffer.from(kind.buffer), Buffer.from(positions.buffer), names, Buffer.from(rects.buffer), Buffer.from(parent.buffer), Buffer.from(count.buffer), Buffer.from(cellNames), Buffer.from(hulls.buffer)]
       const offsets: number[] = []
       let at = 0
       for (const s of sections) { offsets.push(at); at += s.length; at += (4 - (at % 4)) % 4 }
       const header: GalaxyHeader = {
         format: GALAXY_FORMAT, snapshot_id: snapshot.id, nodes: n, links: pairs.length / 2, areas, kinds, names_bytes: names.length,
         files: db.prepare("select path from file where disposition = 'indexed' order by path").pluck().all() as string[],
-        bundles, relationship_types: types, cells: cells.length, cell_names_bytes: cellNames.length,
-        offsets: { links: offsets[0]!, degree: offsets[1]!, area: offsets[2]!, kind: offsets[3]!, positions: offsets[4]!, names: offsets[5]!, cell_rects: offsets[6]!, cell_parent: offsets[7]!, cell_count: offsets[8]!, cell_names: offsets[9]! },
+        bundles, relationship_types: types, cells: cells.length, cell_names_bytes: cellNames.length, hull_values: hulls.length,
+        offsets: { links: offsets[0]!, degree: offsets[1]!, area: offsets[2]!, kind: offsets[3]!, positions: offsets[4]!, names: offsets[5]!, cell_rects: offsets[6]!, cell_parent: offsets[7]!, cell_count: offsets[8]!, cell_names: offsets[9]!, hulls: offsets[10]! },
       }
       const headerBytes = Buffer.from(JSON.stringify(header), 'utf8')
       const parts: Buffer[] = [Buffer.from(new Uint32Array([headerBytes.length]).buffer), headerBytes, Buffer.alloc((4 - ((4 + headerBytes.length) % 4)) % 4)]

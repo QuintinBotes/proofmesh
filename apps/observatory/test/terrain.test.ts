@@ -2,7 +2,7 @@ import zlib from 'node:zlib'
 import fc from 'fast-check'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { parseGalaxy, type GalaxyArea, type GalaxyData } from '../src/galaxyData'
-import { cellRect, coverageOf, DRAWN_BUNDLES, drawnStrokes, FRAME, LABEL_PX, labels, terrainOf, type View } from '../src/terrainModel'
+import { adjacency, areaAt, areaCentre, cellRect, coverageOf, DRAWN_BUNDLES, drawnStrokes, FRAME, LABEL_PX, labels, terrainOf, type View } from '../src/terrainModel'
 import { galaxyFor } from '../../../packages/proofmesh/src/query/galaxy.js'
 import { layoutPositions, packCells, type LayoutCell } from '../../../packages/proofmesh/src/query/layout.js'
 import { indexedDataDir } from '../../../packages/proofmesh/test/helpers.js'
@@ -27,7 +27,7 @@ function synthetic(areas: number, files: number, inferredEvery = 0): GalaxyData 
   return {
     snapshotId: 's', n: items.length, links: new Uint32Array(), degree: new Uint32Array(items.length), area: Uint16Array.from(area), kind: new Uint8Array(items.length), positions,
     kinds: ['method'], areas: ar, names: items.map((x) => x.name), files: [],
-    cells: { rects: packed.rects, parent: packed.parent, count: packed.count, names: new TextDecoder().decode(packed.cellNames).split('\n') }, bundles, relTypes: ['calls', 'injects'],
+    cells: { rects: packed.rects, parent: packed.parent, count: packed.count, names: new TextDecoder().decode(packed.cellNames).split('\n') }, bundles, relTypes: ['calls', 'injects'], hulls: [],
   }
 }
 
@@ -87,31 +87,72 @@ describe('FR1402 bundles: at rest the twelve strongest, plus every inferred one;
 })
 
 describe('FR1404 semantic zoom: labels by on-screen size, never overlapping', () => {
-  it('at fit, every area large enough is named with its count; files are named once zoomed in, and symbols after them', () => {
+  const everyone = (g: GalaxyData) => Uint32Array.from({ length: g.n }, (_, i) => i)
+  it('at fit, every area large enough is named with its count; symbols are named once they are far enough apart, and not before', () => {
     const g = load(), t = terrainOf(g)
     expect(labels(g, t, fit(800)).filter((l) => l.kind === 'area').map((l) => l.text).sort()).toEqual(['api 5', 'billing 3', 'format 1', 'legacy 1'])
     // An area too small to label has no label at all: its name is in the tooltip and the table.
     expect(labels(g, t, fit(60)).filter((l) => l.kind === 'area')).toEqual([])
-    // Thirty areas of 72 symbols: areas at fit, then files, then symbols, as the cells grow on screen.
+    // Thirty areas of 72 symbols: areas at fit, then symbols as they spread out on screen.
     const s = synthetic(30, 9), ts = terrainOf(s)
-    const kinds = (px: number) => new Set(labels(s, ts, { ...fit(px), width: 1400, height: 900 }).map((l) => l.kind))
+    const kinds = (px: number) => new Set(labels(s, ts, { ...fit(px), width: 1400, height: 900 }, { hubs: everyone(s) }).map((l) => l.kind))
     expect(kinds(300)).toEqual(new Set(['area']))
-    expect([...kinds(800)].filter((k) => k === 'file' || k === 'symbol')).toEqual([])
-    expect(kinds(2000)).toEqual(new Set(['area', 'dir', 'file']))
-    expect(new Set(labels(s, ts, { kx: 40000 / FRAME, bx: -20000, ky: 40000 / FRAME, by: -20000, width: 1400, height: 900 }).map((l) => l.kind)).has('symbol')).toBe(true)
+    expect(kinds(2000).has('symbol')).toBe(true)
+    expect(new Set(labels(s, ts, { kx: 40000 / FRAME, bx: -20000, ky: 40000 / FRAME, by: -20000, width: 1400, height: 900 }, { hubs: everyone(s) }).map((l) => l.kind)).has('symbol')).toBe(true)
   })
 
-  it('no two labels overlap and every labelled cell is at least 40 px on both sides, at any zoom and pan', () => {
-    const g = synthetic(30, 9), t = terrainOf(g)
+  it('the busiest symbols are named first, and more as the zoom grows; a pinned symbol is named at any zoom', () => {
+    const s = synthetic(4, 9), ts = terrainOf(s)
+    s.degree.forEach((_, i) => { s.degree[i] = i % 7 === 0 ? 50 : 1 })
+    const hubs = Uint32Array.from(everyone(s)).sort((a, b) => s.degree[b]! - s.degree[a]! || a - b)
+    // The same point of the map stays in the middle while the zoom grows; the share of the symbols on screen that are named grows with it.
+    const at = (px: number): View => ({ kx: px / FRAME, bx: 700 - (px * 0.5), ky: px / FRAME, by: 450 - px * 0.5, width: 1400, height: 900 })
+    const share = (px: number) => {
+      const v = at(px), named = labels(s, ts, v, { hubs }).filter((l) => l.kind === 'symbol')
+      const seen = Array.from({ length: s.n }, (_, i) => i).filter((i) => { const x = s.positions[i * 2]! * v.kx + v.bx, y = s.positions[i * 2 + 1]! * v.ky + v.by; return x >= 0 && y >= 0 && x <= v.width && y <= v.height }).length
+      const order = named.map((l) => s.degree[l.index]!)
+      expect(order).toEqual([...order].sort((x, y) => y - x))
+      return { named: named.length, seen, fraction: named.length / Math.max(1, seen) }
+    }
+    const [low, high] = [share(420), share(800)]
+    expect(low.named).toBeGreaterThan(0)
+    expect(high.fraction).toBeGreaterThan(low.fraction)
+    // Too far out to name symbols by their spacing, the pinned ones are still named.
+    const named = labels(s, ts, { ...fit(150), width: 1400, height: 900, bx: 600, by: 300 }, { pinned: Array.from({ length: 40 }, (_, j) => j * 7) }).filter((l) => l.kind === 'symbol')
+    expect(named.length).toBeGreaterThan(0)
+  })
+
+  it('no two labels overlap and every labelled area is at least LABEL_PX on both sides, at any zoom and pan', () => {
+    const g = synthetic(30, 9), t = terrainOf(g), hubs = everyone(g)
     fc.assert(fc.property(fc.double({ min: 200, max: 400000, noNaN: true }), fc.double({ min: -1, max: 0, noNaN: true }), fc.double({ min: -1, max: 0, noNaN: true }), (px, ox, oy) => {
       const v = { kx: px / FRAME, bx: ox * px, ky: px / FRAME, by: oy * px, width: 1400, height: 900 }
-      const ls = labels(g, t, v)
+      const ls = labels(g, t, v, { hubs, pinned: [0, 5, 77, 400] })
+      // A symbol pinned and busy is named once.
+      expect(new Set(ls.map((l) => l.key)).size).toBe(ls.length)
       for (let i = 0; i < ls.length; i++) for (let j = i + 1; j < ls.length; j++) {
         const a = ls[i]!, b = ls[j]!
         expect(a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + 16 && b.top < a.top + 16, `${a.text} / ${b.text}`).toBe(false)
       }
-      for (const l of ls) if (l.kind !== 'symbol') { const r = cellRect(g, v, Number(l.key.slice(1))); expect(Math.min(r.width, r.height)).toBeGreaterThanOrEqual(LABEL_PX) }
+      for (const l of ls) if (l.kind === 'area') { const r = cellRect(g, v, t.areaCell[l.index]!); expect(Math.min(r.width, r.height)).toBeGreaterThanOrEqual(LABEL_PX) }
     }), { numRuns: 200 })
+  })
+
+  it('an area is the one whose hull holds the pointer, and none when the pointer is over empty ground', () => {
+    const g = load(), t = terrainOf(g), v = fit(800)
+    const k = g.area[0]!, [cx, cy] = areaCentre(g, t, k)
+    expect(areaAt(g, t, v, cx * v.kx + v.bx, cy * v.ky + v.by)).toBe(k)
+    expect(areaAt(g, t, v, 1, 1)).toBe(-1)
+  })
+
+  it('a symbol\'s neighbours are the symbols it is linked to, either way round', () => {
+    const g = load(), a = adjacency(g)
+    expect(a.starts).toHaveLength(g.n + 1)
+    expect(a.list).toHaveLength(g.links.length)
+    for (let j = 0; j < g.links.length; j += 2) {
+      const x = g.links[j]!, y = g.links[j + 1]!
+      expect(a.list.subarray(a.starts[x], a.starts[x + 1])).toContain(y)
+      expect(a.list.subarray(a.starts[y], a.starts[y + 1])).toContain(x)
+    }
   })
 })
 
