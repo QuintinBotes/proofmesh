@@ -79,6 +79,7 @@
         "export_graph",
         "check_boundaries",
         "get_advisories",
+        "get_orm_loads",
         "find_hotspots"
       ]
     },

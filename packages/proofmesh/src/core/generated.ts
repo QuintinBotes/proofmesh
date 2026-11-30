@@ -4,7 +4,7 @@
 export interface Envelope {
 schema_version: "0.1"
 query_id: string
-tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_definitions_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters" | "export_graph" | "check_boundaries" | "get_advisories" | "find_hotspots")
+tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_definitions_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters" | "export_graph" | "check_boundaries" | "get_advisories" | "get_orm_loads" | "find_hotspots")
 /**
  * The sealed snapshot or link file that answered; null for a catalog tool, which answers from the list of registered repositories.
  */
@@ -2861,6 +2861,91 @@ query?: string
 freshness?: ("snapshot" | "strict")
 /**
  * compact leaves out the snapshot-wide parts of the envelope (unresolved reasons, standing limitations) that an earlier answer from the same snapshot already gave; query-specific limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ */
+envelope?: ("full" | "compact")
+}
+
+export interface GetOrmLoadsData {
+loads: {
+/**
+ * The function or method that makes the call.
+ */
+symbol_id: string
+symbol_key?: string
+qualified_name: string
+path: string
+/**
+ * The line of the query call.
+ */
+line: number
+/**
+ * Qualified name of the entity class loaded.
+ */
+entity: string
+/**
+ * The method called: find, findOne, findBy, createQueryBuilder and the like.
+ */
+call: string
+/**
+ * The columns the call selects, or null when it loads the whole entity.
+ */
+select: (string[] | null)
+/**
+ * Column names loaded: those marked with a column decorator on the entity and the entity classes it extends.
+ */
+loaded: string[]
+/**
+ * Loaded columns the function reads.
+ */
+read: string[]
+/**
+ * Columns the function names only as keys, such as in a where clause; they are not reads of a loaded row.
+ */
+used_in_query: string[]
+/**
+ * Loaded columns the function does not read.
+ */
+unread: string[]
+/**
+ * The result is returned whole, so its reads are the caller's and are not followed.
+ */
+returned: boolean
+/**
+ * Some loaded columns are unread and the result is not returned whole.
+ */
+over_fetch: boolean
+}[]
+/**
+ * Mapped entity classes the load calls were matched against.
+ */
+entities: number
+}
+
+/**
+ * For each TypeORM query call on a mapped entity (a repository or manager find, or a query builder ending in getMany or getOne): the columns it loads (all, or those a select names), the entity properties the same function reads, those it only uses as keys in the query, and the loaded columns never read; over_fetch is set when a function that does not return the result whole leaves some unread. The load side is matched from source by pattern and the read side is that one function, so a result passed on or returned is not followed.
+ */
+export interface GetOrmLoadsInput {
+repository_id?: string
+/**
+ * Default is the repository's current snapshot.
+ */
+snapshot_id?: string
+/**
+ * Only loads of the entity with this qualified name, such as src/product:Product.
+ */
+entity?: string
+/**
+ * Only functions in files under this path.
+ */
+path_prefix?: string
+limits?: {
+timeout_ms?: number
+max_rows?: number
+max_bytes?: number
+max_depth?: number
+}
+/**
+ * compact leaves out the snapshot-wide parts of the envelope that an earlier answer from the same snapshot already gave.
  */
 envelope?: ("full" | "compact")
 }

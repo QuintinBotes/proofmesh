@@ -851,6 +851,16 @@ From #246 (owner decision, option A): import only. Proofmesh downloads nothing a
 - FR2165: MUST class each advisory as exactly one of `reachable`, `possibly_reachable`, `imported_not_called`, `package_used`, `package_unused`, `transitive_only`, `not_affected`, `ecosystem_not_read`, and never call one safe or unreachable.
 - FR2166: MUST give each of these requirements an entry in `policy/traceability.json` and a line here.
 
+### ORM load versus read
+
+From #98: a static property-read answer cannot say what a request loads from the database, so a wide entity loaded whole and read for its id alone looks like sixteen reads. This asks the narrower question for one function: which columns a TypeORM query loads, and which of them that function reads.
+
+- FR2170: MUST provide `get_orm_loads(entity, path_prefix, limits)`, in the `extra` profile with capability `read`, answering one row per TypeORM query call on a mapped entity (a repository or manager `find` family call, or a query builder ending in `getMany`, `getOne`, `getManyAndCount` or `getOneOrFail`) with its function, `symbol_key`, entity, call, line and the entity matched from a `Repository<Entity>` field, `getRepository(Entity)` or the entity passed first.
+- FR2171: MUST give each load the `loaded` columns, the properties of the entity and its base classes marked with a column decorator, narrowed to those a `select` object, array or query builder select names, and `select` null when the whole entity is loaded.
+- FR2172: MUST give each load the loaded columns its function reads (`read`), the columns it names only as keys in the query (`used_in_query`, not reads of a loaded row) and the loaded columns it does not read (`unread`), and set `over_fetch` when some are unread and the result is not returned whole.
+- FR2173: MUST mark a load whose result is returned directly, or through the variable it was assigned to, `returned` and never `over_fetch`, since its reads belong to the caller.
+- FR2174: MUST say in every answer that the load side is matched by pattern and the read side is the one function, so other ORMs, relations, raw queries and results passed on are not seen, and MUST give each of these requirements an entry in `policy/traceability.json` and a line here.
+
 ### Impact completeness
 
 - FR108: MUST provide `impact_completeness` with `base`, a commit-ish, optional `head` (omitted, the working tree), `depth` (default 1, at most 5), `include_tests` and the usual limits, and the CLI `proofmesh completeness <repository> <base>[..<head>] [--depth N] [--json]`.

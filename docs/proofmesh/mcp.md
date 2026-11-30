@@ -12,7 +12,7 @@ A client that does not defer tool loading puts every listed tool's name, descrip
 | `evidence` | `find_symbols`, `get_symbol`, `get_relationships`, `read_evidence` on published snapshots |
 | `data` | `get_table_reach`, `get_property_reads`, `find_query_source`, `get_external_usage`, `get_session_trail`, `get_context_map` |
 | `claims` | `verify_claim`, `get_claims`, `prepare_verification`, `get_verification` |
-| `extra` | `get_definitions_at`, `list_snapshots`, `list_workspaces`, `get_ecosystem`, `compare_snapshots`, `impact_completeness`, `request_index`, `get_job`, `get_memory`, `save_memory`, `find_stale_mentions`, `find_unused`, `find_cycles`, `find_entry_points`, `find_hubs`, `plan_rename`, `plan_move`, `search_structure`, `get_symbol_card`, `query_graph`, `get_findings`, `get_cochanges`, `find_duplicates`, `find_clusters`, `export_graph`, `get_advisories`, `find_hotspots` |
+| `extra` | `get_definitions_at`, `list_snapshots`, `list_workspaces`, `get_ecosystem`, `compare_snapshots`, `impact_completeness`, `request_index`, `get_job`, `get_memory`, `save_memory`, `find_stale_mentions`, `find_unused`, `find_cycles`, `find_entry_points`, `find_hubs`, `plan_rename`, `plan_move`, `search_structure`, `get_symbol_card`, `query_graph`, `get_findings`, `get_cochanges`, `find_duplicates`, `find_clusters`, `export_graph`, `get_advisories`, `get_orm_loads`, `find_hotspots` |
 
 - `proofmesh mcp --tools core,data` (or any comma-separated list) lists those profiles; `--tools all` lists every tool exactly as its schema file declares it. Both transports take it. In a client configuration, put the option after `mcp` in the arguments, for example `"args": ["mcp", "--tools", "all"]` in `.mcp.json`. A client restarts the server to change profile.
 - Outside `all`, a listed tool keeps its description and every field of its input schema, with types, enums, patterns, defaults and required fields, but not the per-field descriptions; `envelope` keeps its first sentence. The full schemas are `schemas/tools/<tool>.input.schema.json`, and the server validates every call against them whatever the profile.
@@ -277,6 +277,13 @@ A dependency scanner says a package has a vulnerability; the useful question is 
 - Only `reachable` is evidence. No class says the vulnerable code cannot run: reflection, dynamic imports and calls Proofmesh did not resolve are not seen, and every answer says so. A package whose version could not be compared is noted `version_not_compared` and classed by its use.
 - When a manifest or lockfile changed since the import (a manifest by its content in the asked snapshot, a lockfile as the tree stands), the import's `changed` lists it and every row is `stale: "advisories_stale:<name>"` until the file is imported again.
 - `analyze_impact` dependents and `impact_completeness` rows whose symbol calls an affected symbol carry `advisories`, the number of such advisories; the lean tag is `advisories=<n>`. A repository with no import answers as before.
+
+## ORM load versus read: `get_orm_loads` (FR2170 to FR2174)
+
+`get_property_reads` lists reads along every path from an endpoint, which says little about what one query loads (#98). `get_orm_loads({entity?, path_prefix?})` (profile `extra`) answers it for TypeORM, one function at a time: a row per query call on a mapped entity with `loaded` (the column-decorated properties of the entity and its base classes, or only those a `select` names), `read` (loaded columns the function reads), `used_in_query` (columns named only as keys in the query, such as a `where`; these are not reads of a loaded row) and `unread`. `over_fetch` is true when some loaded columns are unread and the result is not `returned` whole.
+
+- A wide entity loaded whole with only its `id` read gives `select: null`, `read: ["id"]` and every other column in `unread`.
+- The load is matched from captured source by pattern: `find`-family calls on a `Repository<Entity>` field, `getRepository(Entity)` or `manager.find(Entity, …)`, and query builders ending in `getMany` or `getOne`. Reads are the resolved property references inside that function only, so a result passed to another function, serialized or read by a caller is not followed; a result returned whole is marked and not judged. Prisma, Entity Framework, SQLAlchemy, relations and raw SQL are not covered.
 
 ## Hotspots: `find_hotspots` (FR2000 to FR2006)
 
