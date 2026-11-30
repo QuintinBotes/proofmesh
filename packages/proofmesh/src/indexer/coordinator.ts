@@ -209,7 +209,7 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
     progress({ phase: 'prepare', done: 0, total: 0 })
     const hashOf = new Map([...captured, ...docs, ...envFiles].map((c) => [c.path, c.hash]))
     // A build manifest is a source of the build adapter, and still configuration as evidence (FR129).
-    const configPaths = new Set(captured.filter((c) => c.role === 'config' || (c.role === 'source' && registry!.manifestLanguage(path.posix.basename(c.path)) && !CONTRACT_NAME.test(c.path))).map((c) => c.path))
+    const configPaths = new Set(captured.filter((c) => c.role === 'config' || (c.role === 'source' && (c.language === 'deploy' || registry!.manifestLanguage(path.posix.basename(c.path))) && !CONTRACT_NAME.test(c.path))).map((c) => c.path))
     const manifest = manifestHash(discovered, (p) => hashOf.get(p))
 
     const workspace = path.join(jobDir, 'workspace')
@@ -553,7 +553,8 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
       const tierOf = (c: Captured): { tier: string } | {} => {
         if (c.role !== 'source') return {}
         if (c.adapter === 'scip') return { tier: `scip:${c.scip}` }
-        if (c.adapter === 'syntax') return { tier: 'syntax' }
+        // A deploy file is read by pattern, never by its toolchain: the syntax tier, whichever adapter reads it (FR2246).
+        if (c.adapter === 'syntax' || c.language === 'deploy') return { tier: 'syntax' }
         const id = owner(c.language!)?.id
         return id ? { tier: id === 'syntax' ? 'syntax' : `precise:${id}` } : {}
       }

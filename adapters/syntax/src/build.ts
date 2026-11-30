@@ -11,9 +11,10 @@ import { parseStarlark, type SNode, type StarlarkFile } from './starlark.js'
 import { parseToml, type JNode } from './toml.js'
 import { MAX_DEPTH, openApiEndpoints, parseYaml } from './openapi.js'
 import { graphqlDocument, protoContracts } from './contracts.js'
+import { deployFacts } from './deploy.js'
 import { ParseError, catalogLookup, parseXml, readBuildScript, readCatalog, readPom, readSettings, type Catalog, type GradleDep, type Pom, type XNode } from './jvm.js'
 
-const VERSION = '0.1.0'
+const VERSION = '0.2.0'
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 type Fact = Record<string, unknown>
 type Manifest = { path: string; dir: string; text: string; at: Uint32Array; lines: number[] }
@@ -179,6 +180,8 @@ function readGemspec(text: string): { name?: { value: string; start: number; end
 
 let workspace = '', repositoryRoot = ''
 let manifests: string[] = []
+/** Dockerfiles, Compose files, Kubernetes manifests and CI workflows (FR2240 to FR2243), read by deploy.ts. */
+let deploys: string[] = []
 const results = new Map<string, { status: 'ok' | 'failed'; detail?: string; partial?: boolean }>()
 let computed: { symbols: Fact[]; relationships: Fact[] } | undefined
 /** Why a file reports partial, in the workspace response. */
@@ -759,6 +762,28 @@ function compute(): { symbols: Fact[]; relationships: Fact[] } {
     const p = manifestSet.has(rel) ? undefined : projectAt(dirOf(rel))
     if (p) relationships.push({ type: 'contains', origin: 'configuration_adapter', source: { symbol: p.id }, site: { path: p.manifest.path, range: p.range }, resolution: 'resolved', target: { file: rel } })
   }
+
+  for (const f of deploys) results.set(f, { status: 'ok' })
+  const deployed = deployFacts(deploys, {
+    files: fileSet,
+    read: (p) => { try { return fs.readFileSync(path.join(workspace, p), 'utf8') } catch { return undefined } },
+    scripts: (p) => { const e = npm.get(dirOf(p)); if (e?.m.path !== p) return undefined; const s = member(e.root, 'scripts')?.value; return new Set(s?.kind === 'object' ? s.members!.map((x) => x.key) : []) },
+    // A build output (dist/server.js) is the source a tsconfig's outDir compiles it from, under its rootDir (FR2244).
+    fromOutput: (p) => {
+      for (const { m, root } of tsconfigs) {
+        const options = member(root, 'compilerOptions')?.value, out = strOf(member(options, 'outDir')?.value), outDir = out === undefined ? undefined : resolveFrom(m.dir, out)
+        if (!outDir || !p.startsWith(`${outDir}/`)) continue
+        const stem = path.posix.join(resolveFrom(m.dir, strOf(member(options, 'rootDir')?.value) ?? '.') || '.', p.slice(outDir.length + 1)).replace(/\.[cm]?jsx?$/, '')
+        const hit = ['.ts', '.tsx', '.mts', '.cts'].map((x) => stem + x).find((f) => fileSet.has(f))
+        if (hit) return hit
+      }
+      return undefined
+    },
+    partial,
+    fail: (f, e) => fail(f, e, load(f), 'invalid_yaml'),
+  })
+  symbols.push(...deployed.symbols)
+  relationships.push(...deployed.relationships)
   return { symbols, relationships }
 }
 
@@ -777,10 +802,11 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       workspace = req.params.workspace
       repositoryRoot = req.params.repository_root ?? ''
       manifests = req.params.files.filter((f: { language: string }) => f.language === 'build').map((f: { path: string }) => f.path)
-      reply({ adapter: { id: 'build', version: VERSION, protocol_version: '1.0', languages: ['build'], toolchain: {} }, capabilities: { syntax: true, symbols: true, resolved_calls: false }, external_inputs: [] })
+      deploys = req.params.files.filter((f: { language: string }) => f.language === 'deploy').map((f: { path: string }) => f.path)
+      reply({ adapter: { id: 'build', version: VERSION, protocol_version: '1.0', languages: ['build', 'deploy'], toolchain: {} }, capabilities: { syntax: true, symbols: true, resolved_calls: false }, external_inputs: [] })
     } else if (req.method === 'workspace') {
       computed ??= compute()
-      reply({ ...computed, file_results: manifests.map(fileResult), diagnostics })
+      reply({ ...computed, file_results: [...manifests, ...deploys].map(fileResult), diagnostics })
     } else if (req.method === 'analyze') {
       computed ??= compute()
       reply({ symbols: [], relationships: [], file_results: (req.params.paths as string[]).map(fileResult), diagnostics: [] })

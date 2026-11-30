@@ -1,0 +1,23 @@
+services:
+  api:
+    build: ./api
+    image: shop/api
+    ports:
+      - "8080:3000"
+    environment:
+      DATABASE_URL: postgres://db/shop
+      LOG_LEVEL: info
+    depends_on:
+      - cache
+  worker:
+    build:
+      context: ./worker
+    image: shop/worker
+    command: python -m jobs.main
+    environment:
+      - QUEUE_URL=redis://cache:6379
+    depends_on:
+      cache:
+        condition: service_started
+  cache:
+    image: redis:7
