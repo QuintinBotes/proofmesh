@@ -19,6 +19,8 @@ public sealed class DeclarationIndex
     private readonly HashSet<SyntaxTree> indexed = [];
 
     public IReadOnlyDictionary<string, List<FactSymbol>> SymbolsByPath => symbolsByPath;
+    private readonly Dictionary<string, string> pathById = [];
+    public string? PathOfId(string id) => pathById.GetValueOrDefault(id);
     public string? ModuleOf(string path) => moduleByPath.GetValueOrDefault(path);
     public bool Has(SyntaxTree tree) => files.ContainsKey(tree);
 
@@ -90,6 +92,7 @@ public sealed class DeclarationIndex
             var moduleId = $"{path}#module#{moduleQn}#0";
             if (r.EndByte > r.StartByte)
             {
+                pathById[moduleId] = path;
                 list.Add(new FactSymbol(moduleId, path, "module", Path.GetFileName(path), moduleQn, r, null));
                 byNode[root] = moduleId;
                 moduleByPath[path] = moduleId;
@@ -156,6 +159,7 @@ public sealed class DeclarationIndex
         var range = RangeOf(tree, rangeNode.Span);
         var id = $"{path}#{kind}#{qualified}#{range.StartByte}";
         string? signature = symbol is IMethodSymbol or IPropertySymbol ? SignatureOf(symbol, declNode) : null;
+        pathById[id] = path;
         list.Add(new FactSymbol(id, path, kind, name, qualified, range, signature));
         byNode[declNode] = id;
         if (rangeNode != declNode) byNode.TryAdd(rangeNode, id);

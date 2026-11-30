@@ -158,6 +158,9 @@ class Facts:
             if kind == "csharp":
                 if text.lstrip().startswith("using ") and symbol.endswith("/"):
                     graph[path] |= self.by_namespace.get(symbol, set()) - {path}
+                # A type used from another file is an import, same namespace or not (the owner's csharp#3 decision).
+                elif symbol in self.defs and symbol.endswith("#") and "#" not in symbol.rpartition("/")[2][:-1]:
+                    graph[path].add(self.defs[symbol][0])
                 continue
             package = PACKAGE.search(symbol)
             if package and text[max(col - 1, 0):col] == '"':
