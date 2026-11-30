@@ -6,6 +6,7 @@ import path from 'node:path'
 import { asProofmeshError, ProofmeshError, storedMessage } from '../core/errors.js'
 import { resolveDataDir } from '../core/paths.js'
 import { Catalog, initDataDir, lastIndexFailure, LEASE_OWNER, noSnapshot, type IndexJob } from '../meshstore/catalog.js'
+import { snapshotFile } from '../meshstore/snapshot.js'
 import { activeViewPort, announceViewPort } from './view-port.js'
 import { runVerificationCommand } from './verification.js'
 import { indexCoverage } from '../scip/coverage.js'
@@ -866,3 +867,9 @@ export function rootWarnings(root: string, name: string): string[] {
   ]
 }
 
+
+/** The whole file of a published snapshot, rebuilt from its deltas when it is kept as one; for tools that read a snapshot directly. */
+export function openSnapshotFile(dataDir: string, snapshotId: string): string {
+  const catalog = Catalog.open(dataDir)
+  try { return snapshotFile(catalog, catalog.snapshot(snapshotId)!) } finally { catalog.close() }
+}
