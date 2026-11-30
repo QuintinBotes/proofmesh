@@ -234,7 +234,7 @@ describe('FR166 FR167 FR168 FR170 edge cases of the join between call sites and 
     expect(edges(d, 'calls').map((r) => [r[0], r[1], r[2]])).toEqual([['com.shop.build', 'resolved', 'com.shop.Circle.<init>'], ['com.shop.build', 'resolved', 'com.shop.Square']])
   }, 240000)
 
-  it('FR3033 overloaded constructors keep the overload mark the index gives them, and a type parameter is no declaration', () => {
+  it('FR3033 FR3037 overloaded constructors keep the overload mark the index gives them, and a type parameter and a parameter are no declaration', () => {
     const P = 'java/Pair.java', M = 'java/Maker.java', CTOR = `${JAVA}com/shop/Pair#\`<init>\`(+1).`
     const write = (repo: string) => {
       fs.writeFileSync(path.join(repo, P), 'package com.shop;\n\npublic class Pair<T> {\n    public Pair(T a) {\n    }\n\n    public Pair(T a, T b) {\n    }\n}\n')
@@ -253,6 +253,7 @@ describe('FR166 FR167 FR168 FR170 edge cases of the join between call sites and 
         { path: M, language: 'java', typed: true, occurrences: [
           { symbol: `${JAVA}com/shop/Maker#`, range: at(M, 'class Maker', 'Maker'), enclosing: block(M, 'class Maker'), def: true },
           { symbol: `${JAVA}com/shop/Maker#make().`, range: at(M, 'Pair<String> make', 'make'), enclosing: block(M, 'Pair<String> make', '    }'), def: true },
+          { symbol: `${JAVA}com/shop/Maker#make().(count)`, range: at(M, 'Pair<String> make', 'make'), enclosing: block(M, 'Pair<String> make', '    }'), def: true },
           { symbol: CTOR, range: at(M, 'new Pair', 'Pair') },
         ], symbols: [{ symbol: `${JAVA}com/shop/Maker#`, kind: 7 }, { symbol: `${JAVA}com/shop/Maker#make().`, kind: 26 }] },
       ]

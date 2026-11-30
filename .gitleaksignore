@@ -1,2 +1,13 @@
 bench/graph-bench/corpus.json:sourcegraph-access-token:98
 bench/graph-bench/reviewed/java-sample.json:sourcegraph-access-token:2
+bench/graph-bench/corpus.json:sourcegraph-access-token:187
+bench/graph-bench/corpus.json:sourcegraph-access-token:286
+bench/graph-bench/corpus.json:sourcegraph-access-token:374
+bench/graph-bench/corpus.json:sourcegraph-access-token:465
+bench/graph-bench/results/c.json:sourcegraph-access-token:4
+bench/graph-bench/results/java.json:sourcegraph-access-token:4
+bench/graph-bench/results/python.json:sourcegraph-access-token:4
+bench/graph-bench/results/ruby.json:sourcegraph-access-token:4
+bench/graph-bench/reviewed/c-sample.json:sourcegraph-access-token:2
+bench/graph-bench/reviewed/python-sample.json:sourcegraph-access-token:2
+bench/graph-bench/reviewed/ruby-sample.json:sourcegraph-access-token:2

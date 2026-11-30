@@ -33,7 +33,7 @@ sh bench/graph-bench/run-all.sh [<orbit-clone-or-url> [<copy-dir>]]
 | `incremental.sh` | Rebuild cost: no change, a one-function edit to a widely imported file and a leaf file, and each revert |
 | `mcp-client.mjs` | A minimal MCP stdio client that times each call |
 | `pm` | The ProofMesh CLI from this clone, pointed at the benchmark's data directory |
-| `run-lang.sh`, `go-truth.py`, `scip_truth.py`, `go_callers.py`, `ask.mjs` | The per-language run (Go and Java): compiler facts, truth per question class, MCP answers and scores. See the last section |
+| `run-lang.sh`, `go-truth.py`, `scip_truth.py`, `go_callers.py`, `ask.mjs` | The per-language run (Go, Java, Python, Ruby, C and Rust): compiler facts, truth per question class, MCP answers and scores. See the last section |
 
 ## Results (2026-11-15)
 
@@ -207,7 +207,7 @@ The source review in `reviewed/go.json` identifies every direct invocation of th
 
 ## Go and Java truth for every question class (#9)
 
-`sh bench/graph-bench/run-lang.sh go|java` (optionally followed by a prepared cache directory and a results directory) produces the compiler facts twice offline, derives the truth, indexes the pinned corpus into a syntax and a SCIP snapshot, asks every question through MCP only and writes `out/<lang>/results.md`, `results.json` and `sample.json`. Preparation (`go-truth.py prepare <cache> --lang java`) is the one online step; it needs Docker, Git, curl and Python 3.
+`sh bench/graph-bench/run-lang.sh go|java` (optionally followed by a prepared cache directory and a results directory) produces the compiler facts twice offline, derives the truth, indexes the pinned corpus into a syntax and a SCIP snapshot, asks every question through MCP only and writes `out/<lang>/results.md`, `results.json` and `sample.json`. `summary.json` is the part `pnpm check:languages` reads; the committed copy is `results/<lang>.json`. Preparation (`go-truth.py prepare <cache> --lang java`) is the one online step; it needs Docker, Git, curl and Python 3.
 
 | | Go | Java |
 |---|---|---|
@@ -258,3 +258,46 @@ Every syntax row says `inferred` and every SCIP row `observed`. Per target the s
 - Java's SCIP tier returns one extra row in Q7 and Q9 and two extra call sites in Q3: the extra Q7 and Q3 rows are at overriding methods (`ArrayTypeName.emit`, `ParameterizedTypeName.emit`) that the SCIP tier appears to count as calls of the base method, and Q9 includes the defining file's own uses (the Orbit truth excludes it, as here).
 - The call sites the truth and the syntax answer both hold are all kept by the SCIP answer (Go 116 of 116, Java 53 of 53).
 - Before this change a scip-java index could not be imported: type parameters (`Box#[T]`) and overloaded constructors (`<init>(+1)`) collided on one symbol id (FR3033).
+
+### Python, Ruby, C and Rust (#9)
+
+`sh bench/graph-bench/run-lang.sh python|ruby|c|rust` runs the same pipeline. Preparation (`go-truth.py prepare <cache> --lang <language>`) is again the only online step.
+
+| | Python | Ruby | C | Rust |
+|---|---|---|---|---|
+| Corpus | pallets/click 8.1.7, `874ca2bc` | sinatra/sinatra 4.1.1, `7b50a1bb` | DaveGamble/cJSON 1.7.18, `acc76239` | indexmap-rs/indexmap 2.2.6, `3f0fffb8` |
+| Truth | scip-python 0.6.8 | scip-ruby 0.5.1 | scip-clang 0.4.3 (CMake compilation database) | rust-analyzer 1.100.0 `scip` |
+| Image | `sourcegraph/scip-python@sha256:60862...` | `sourcegraph/scip-ruby@sha256:d5563...` | `sourcegraph/scip-clang@sha256:c1ebe...` | `rust@sha256:75d26...` (rust-analyzer from its `rustup` component, pinned by binary hash) |
+| Second tier | Pyright (`precise`) | SCIP fidelity | SCIP fidelity | SCIP fidelity |
+| Facts SHA-256, two runs | `ac337705...` | `d5ab3b0f...` | `81f75b01...` | `fc66b10d...` |
+
+All four run on linux/amd64 offline, in containers capped at 2 GiB. The corpus file also pins licences (BSD-3-Clause, MIT, MIT, MIT from indexmap's `Apache-2.0 OR MIT`). What differs from Go and Java:
+
+- scip-python, scip-ruby and scip-clang give no symbol kind and no enclosing range. A callable is a symbol ending `).`; its body comes from the language's own parser run in the same container (`extents.py`: Python's `ast`, and a brace matcher for C that ignores comments, strings and preprocessor lines; `extents.rb`: Ruby's Prism). rust-analyzer gives both.
+- scip-python needs `src` on the search path for click's tests to resolve `import click`, so the run adds `pyrightconfig.json` with `extraPaths` to a copy of the checkout. Python has a semantic adapter, which ProofMesh never replaces with a SCIP index, so its second tier is Pyright (scored as accuracy, against scip-python's truth) and `PROOFMESH_PYRIGHT=off` gives the syntax tier.
+- Some producers are not repeatable on their own: scip-clang names a system header's type after the translation unit that met it first and reports macros in some runs only, and scip-ruby reports an instance variable in some runs only. The corpus drops those symbols (`drop_symbols`, and for C references to symbols the index does not define), after which two runs agree.
+- Imports come from the index where it has them: a name resolved on a `use`, `mod`, `import` or `from` statement (statements that span lines included) and an `#include`. scip-ruby records nothing for `require`, so Q5, Q6 and Q12 are `unmeasured` for Ruby, and Q4 is `unmeasured` for Ruby and Rust, where the producer emits no implementation relationship. C has no methods, interfaces or dispatch: Q2 to Q4 are `n/a`.
+- Tests are `tests/` (Python, C and Rust; Rust's `tests.rs` unit-test modules too) and `test/` (Ruby).
+
+Results (2026-11-30), precision / recall over all questions of a class, as for Go and Java:
+
+| Class, precision / recall | Python syntax | Python Pyright | Ruby syntax | Ruby SCIP fidelity | C syntax | C SCIP fidelity | Rust syntax | Rust SCIP fidelity |
+|---|---|---|---|---|---|---|---|---|
+| callers (Q1 to Q3) | - / 0% | 96.2% / 10.5% | 100% / 18.6% | 100% / 37.2% | 98.8% / 100% | 0% / 0% | 100% / 62.9% | 100% / 74.3% |
+| implementers (Q4) | - / 0% | 81.8% / 75% | n/a | n/a | n/a | n/a | n/a | n/a |
+| importers (Q5) | 100% / 72.7% | 100% / 72.7% | n/a | n/a | - / 0% | 100% / 100% | - / 0% | 100% / 56.2% |
+| dependents (Q6) | 100% / 23.5% | 100% / 23.5% | n/a | n/a | - / 0% | 100% / 100% | - / 0% | 100% / 83.3% |
+| callers to 3 hops (Q7) | - / 0% | 78.5% / 18.6% | 100% / 63.6% | 100% / 90.9% | 0% / 0% | 0% / 0% | 97.9% / 41.1% | 100% / 99.1% |
+| call path (Q8) | no valid path (shortest 7) | no valid path (shortest 7) | no valid path (shortest 4) | no valid path (shortest 4) | valid (shortest 3) | no valid path (shortest 3) | no valid path (shortest 7) | valid (shortest 7) |
+| type users (Q9) | 50% / 4.3% | 50% / 4.3% | - / 0% | 96% / 100% | - / 0% | 95% / 100% | 66.7% / 40% | 83.3% / 100% |
+| entry points (Q12) | 0% / 0% | 0% / 0% | n/a | n/a | 100% / 100% | 100% / 100% | 0% / - | - / - |
+| tests that reach (Qt) | - / 0% | - / 0% | - / 0% | 100% / 66.7% | 100% / 68.9% | 0% / 0% | - / 0% | 50% / 1.3% |
+
+- A SCIP call is a call site the syntax tier found, resolved through the index, so the SCIP tier's caller recall is capped by the syntax tier's: Ruby 37% against 19%.
+- C's SCIP tier reports its call sites at line 1 of the file (the module) instead of the calling function, so no caller matches the truth (0 of 85). scip-clang gives no enclosing range, and the importer then takes a function's span from the syntax tier's declaration. This is a defect in the SCIP importer for C, not in the truth.
+- Python's Pyright tier recalls 10.5% of the callers of Q1 to Q3 and 18.6% of Q7 at 78.5% precision; its Q8 path is not valid.
+- Importing a scip-ruby index failed on parameter symbols (`run().(lint)`): the importer made one symbol for the method and one for each parameter at the same span and the second collided with the first (`UNIQUE constraint failed: symbol.id`). A parameter is now treated as a type parameter is (FR3033).
+
+PHP has no SCIP indexer that is available here, so its truth would be the hand-reviewed sample alone; it is not benchmarked.
+
+Each language's 30-row spot-check sample is `reviewed/<language>-sample.json` (`agree` is `null` until the owner checks it). `pnpm check:languages` reads `results/<language>.json`, the committed copy of a run's `summary.json`, against the bars in `docs/proofmesh/languages.md`; no tier is `supported` yet.

@@ -32,7 +32,8 @@ const packageFiles = new Map<string, string>()
 const narrow = new Map<string, string>()
 
 /** A symbol only its own document can name: a local, or a type parameter such as `Box#[T]`, which no declaration of this graph stands for. */
-const isLocal = (symbol: string) => symbol.startsWith('local ') || symbol.endsWith(']')
+// A type parameter (`Box#[T]`) and a parameter (`run().(lint)`, which scip-ruby defines as a global symbol) belong to their owner, not to the file's declarations.
+const isLocal = (symbol: string) => symbol.startsWith('local ') || symbol.endsWith(']') || symbol.endsWith(')')
 /** One descriptor of a SCIP symbol: a name and its suffix, such as `Cart` and `#` for a type. */
 type Descriptor = { name: string; suffix: string; overload?: string }
 /** The descriptors of a global SCIP symbol, after its scheme, manager, package name and version; spaces in those are doubled. */

@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
+import fs from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { ROOT } from './helpers.js'
+import { ROOT, tmpDir } from './helpers.js'
 
 const script = path.join(ROOT, 'bench/graph-bench/go-truth.py')
 function normalize(documents: unknown[]) {
@@ -104,5 +105,48 @@ print(json.dumps({
       tests: [['src/test/t.java', 2]], reach: [['b.java', 4], ['b.java', 6], ['c.java', 6], ['src/test/t.java', 2]], path: 2,
       roots: ['c.java', 'src/test/t.java'],
     })
+  })
+})
+
+describe('FR3037 compiler truth for Python, Ruby, C and Rust from producers that omit kinds and enclosing ranges', () => {
+  const dir = path.join(ROOT, 'bench/graph-bench')
+  const py = (body: string, input: unknown = {}) => spawnSync('python3', ['-B', '-c', `import json, runpy, sys\nsys.path.insert(0, ${JSON.stringify(dir)})\n${body}`], { input: JSON.stringify(input), encoding: 'utf8' })
+
+  it('prints the last line of each Python function and each C function body, ignoring braces in strings, comments and preprocessor lines', () => {
+    const root = tmpDir('pm-extents-')
+    fs.writeFileSync(path.join(root, 'a.py'), 'def f():\n    return 1\n\nclass A:\n    async def g(self):\n        x = 1\n        return x\n')
+    fs.writeFileSync(path.join(root, 'a.c'), '#define OPEN {\nstatic const char *s = "}";\nint add(int a,\n        int b)\n{\n  /* } */\n  if (a) { return b; }\n  return a + b;\n}\nstruct p { int x; };\nint two(void) { return 2; }\n')
+    const rows = (lang: string) => JSON.parse(spawnSync('python3', ['-I', path.join(dir, 'extents.py'), lang, root], { encoding: 'utf8' }).stdout)
+    expect(rows('python')).toEqual([['a.py', 1, 2], ['a.py', 5, 7]])
+    expect(rows('c')).toEqual([['a.c', 3, 9], ['a.c', 11, 11]])
+  })
+
+  it('infers a callable from a symbol ending `).`, takes its body from the extents, and keeps only internal references when asked', () => {
+    const doc = {
+      relative_path: 'a.c',
+      occurrences: [
+        { symbol: 'cxx . . $ f(1).', symbol_roles: 1, range: [2, 4, 5] }, { symbol: 'cxx . . $ g(2).', range: [3, 2, 3] },
+        { symbol: 'cxx . . $ size_t#', range: [1, 0, 6] }, { symbol: 'cxx . . $ `<file>/b.h`/', range: [0, 0, 5] },
+      ],
+      symbols: [{ symbol: 'cxx . . $ f(1).' }],
+    }
+    const out = py(`fact_lines = runpy.run_path(${JSON.stringify(path.join(dir, 'go-truth.py'))})['fact_lines']\nprint(json.dumps(fact_lines(json.load(sys.stdin), [['a.c', 3, 6]], True, True)))\n`, { documents: [doc] })
+    expect(out.status, out.stderr).toBe(0)
+    const facts = (JSON.parse(out.stdout) as string[]).map((l) => JSON.parse(l))
+    expect(facts).toContainEqual(['symbol', 'a.c', 'cxx . . $ f(1).', 17, ''])
+    expect(facts).toContainEqual(['site', 'a.c', 0, 'cxx . . $ f(1).', 1, [2, 4, 5], [2, 0, 6, 0]])
+    expect(facts.filter((f) => f[0] === 'site').map((f) => f[3]).sort()).toEqual(['cxx . . $ `<file>/b.h`/', 'cxx . . $ f(1).'])
+  })
+
+  it('resolves imports to files for Python and Rust statements that span lines, and an #include for C, as the profile says', () => {
+    const def = (file: string, name: string) => ['site', file, 0, name, 1, [0, 0, 1], null]
+    const use = (file: string, name: string, line: number) => ['site', file, 0, name, 0, [line, 0, 1], null]
+    const lines: Record<string, string> = { 'a.py:1': 'from .b import (', 'a.py:2': '    thing,', 'a.py:3': ')', 'a.py:4': 'thing()', 'a.rs:1': 'use crate::b::{', 'a.rs:2': '    Thing,', 'a.rs:3': '};', 'a.rs:4': 'Thing::new();', 'a.c:1': '#include "b.h"' }
+    const imports = (rows: unknown[], profile: unknown, tracked: string[]) => JSON.parse(py(`from scip_truth import Facts\nlines = ${JSON.stringify(lines)}\nf = Facts(json.load(sys.stdin), set(${JSON.stringify(tracked)}), lambda p, n: lines.get(f'{p}:{n}', ''), ${JSON.stringify(profile)})\nprint(json.dumps({k: sorted(v) for k, v in f.imports.items()}))\n`, rows).stdout)
+    expect(imports([def('b.py', 'P/thing().'), use('a.py', 'P/thing().', 0), use('a.py', 'P/thing().', 1), use('a.py', 'P/thing().', 3)], { imports: 'python' }, ['a.py', 'b.py'])).toEqual({ 'a.py': ['b.py'] })
+    expect(imports([def('b.rs', 'C/Thing#'), use('a.rs', 'C/Thing#', 1), use('a.rs', 'C/Thing#', 3)], { imports: 'rust' }, ['a.rs', 'b.rs'])).toEqual({ 'a.rs': ['b.rs'] })
+    expect(imports([def('b.rs', 'C/Thing#'), use('a.rs', 'C/Thing#', 3)], { imports: 'rust' }, ['a.rs', 'b.rs'])).toEqual({})
+    expect(imports([def('b.h', 'x'), use('a.c', 'cxx . . $ `<file>/b.h`/', 0)], { imports: 'c' }, ['a.c', 'b.h'])).toEqual({ 'a.c': ['b.h'] })
+    expect(imports([use('a.c', 'cxx . . $ `<file>/b.h`/', 0)], { imports: 'none' }, ['a.c', 'b.h'])).toEqual({})
   })
 })

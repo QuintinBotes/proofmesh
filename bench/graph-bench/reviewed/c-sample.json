@@ -1,0 +1,324 @@
+{
+ "commit": "acc76239bee01d8e9c858ae2cab296704e52d916",
+ "truth": {
+  "tool": "scip-clang",
+  "version": "0.4.3",
+  "image": "sourcegraph/scip-clang@sha256:c1ebebf0e721c0eb773da504ac1d8d0914c55fa91a1e2fb2c6ae69e99234baaa"
+ },
+ "facts_sha256": "81f75b0166aed0d36ef28049e4c2dee4f093ef559fcc748a55f0206640cf2fd7",
+ "seed": 9,
+ "rows": [
+  {
+   "question": "Q7b",
+   "target": "cxx . . $ parse_value(41890d87593c52c2).",
+   "row": [
+    "tests/parse_array.c",
+    104
+   ],
+   "source": "static void parse_array_should_parse_arrays_with_multiple_elements(void)",
+   "agree": null
+  },
+  {
+   "question": "Q7c",
+   "target": "cxx . . $ add_item_to_array(3730b4ed6f418dff).",
+   "row": [
+    "tests/cjson_add.c",
+    305
+   ],
+   "source": "static void cjson_add_string_should_fail_on_allocation_failure(void)",
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "cxx . . $ cJSON_strdup(f88928ced4f3f5dc).",
+   "row": [
+    "tests/cjson_add.c",
+    177
+   ],
+   "source": "static void cjson_add_false_should_fail_with_null_pointers(void)",
+   "agree": null
+  },
+  {
+   "question": "Q5",
+   "target": "cJSON.h",
+   "row": [
+    "fuzzing/cjson_read_fuzzer.c"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "cxx . . $ cJSON_Delete(6efceb6909523ce2).",
+   "row": [
+    "tests/misc_tests.c",
+    128,
+    "tests/misc_tests.c",
+    137
+   ],
+   "source": "cJSON_Delete(array);",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "cxx . . $ cJSON_Delete(6efceb6909523ce2).",
+   "row": [
+    "tests/misc_tests.c",
+    677,
+    "tests/misc_tests.c",
+    732
+   ],
+   "source": "cJSON_Delete(sobj);",
+   "agree": null
+  },
+  {
+   "question": "Qtb",
+   "target": "cxx . . $ cJSON_strdup(f88928ced4f3f5dc).",
+   "row": [
+    "tests/misc_tests.c",
+    735
+   ],
+   "source": "static void deallocated_pointers_should_be_set_to_null(void)",
+   "agree": null
+  },
+  {
+   "question": "Q9",
+   "target": "cxx . . $ cJSON#",
+   "row": [
+    "tests/parse_number.c"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "cxx . . $ cJSON_Delete(6efceb6909523ce2).",
+   "row": [
+    "cJSON.c",
+    1614,
+    "cJSON.c",
+    1725
+   ],
+   "source": "cJSON_Delete(head);",
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "cxx . . $ cJSON_strdup(f88928ced4f3f5dc).",
+   "row": [
+    "cJSON.c",
+    2193
+   ],
+   "source": "CJSON_PUBLIC(cJSON*) cJSON_AddArrayToObject(cJSON * const object, const char * const name)",
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "cxx . . $ parse_value(41890d87593c52c2).",
+   "row": [
+    "tests/parse_with_opts.c",
+    39
+   ],
+   "source": "static void parse_with_opts_should_handle_empty_strings(void)",
+   "agree": null
+  },
+  {
+   "question": "Qtc",
+   "target": "cxx . . $ add_item_to_object(83ebfa2e37f9bcaa).",
+   "row": [
+    "tests/cjson_add.c",
+    219
+   ],
+   "source": "static void cjson_add_bool_should_fail_with_null_pointers(void)",
+   "agree": null
+  },
+  {
+   "question": "Q7c",
+   "target": "cxx . . $ add_item_to_array(3730b4ed6f418dff).",
+   "row": [
+    "tests/cjson_add.c",
+    258
+   ],
+   "source": "static void cjson_add_number_should_fail_with_null_pointers(void)",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "cxx . . $ cJSON_Delete(6efceb6909523ce2).",
+   "row": [
+    "tests/cjson_add.c",
+    107,
+    "tests/cjson_add.c",
+    117
+   ],
+   "source": "cJSON_Delete(root);",
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "cxx . . $ cJSON_strdup(f88928ced4f3f5dc).",
+   "row": [
+    "cJSON.c",
+    2169
+   ],
+   "source": "CJSON_PUBLIC(cJSON*) cJSON_AddRawToObject(cJSON * const object, const char * const name, const char * const raw)",
+   "agree": null
+  },
+  {
+   "question": "Q7c",
+   "target": "cxx . . $ add_item_to_array(3730b4ed6f418dff).",
+   "row": [
+    "cJSON.c",
+    2087
+   ],
+   "source": "CJSON_PUBLIC(cJSON_bool) cJSON_AddItemReferenceToObject(cJSON *object, const char *string, cJSON *item)",
+   "agree": null
+  },
+  {
+   "question": "Qtc",
+   "target": "cxx . . $ add_item_to_object(83ebfa2e37f9bcaa).",
+   "row": [
+    "tests/misc_tests.c",
+    573
+   ],
+   "source": "static void cjson_add_item_to_object_or_array_should_not_add_itself(void)",
+   "agree": null
+  },
+  {
+   "question": "Q7c",
+   "target": "cxx . . $ add_item_to_array(3730b4ed6f418dff).",
+   "row": [
+    "tests/cjson_add.c",
+    332
+   ],
+   "source": "static void cjson_add_raw_should_fail_with_null_pointers(void)",
+   "agree": null
+  },
+  {
+   "question": "Qt",
+   "target": "cxx . . $ parse_value(41890d87593c52c2).",
+   "row": [
+    "tests/parse_array.c",
+    45
+   ],
+   "source": "static void assert_not_array(const char *json)",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "cxx . . $ cJSON_Delete(6efceb6909523ce2).",
+   "row": [
+    "cJSON.c",
+    2608,
+    "cJSON.c",
+    2627
+   ],
+   "source": "cJSON_Delete(a);",
+   "agree": null
+  },
+  {
+   "question": "Qt",
+   "target": "cxx . . $ parse_value(41890d87593c52c2).",
+   "row": [
+    "tests/parse_object.c",
+    154
+   ],
+   "source": "static void parse_object_should_not_parse_non_objects(void)",
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "cxx . . $ cJSON_strdup(f88928ced4f3f5dc).",
+   "row": [
+    "tests/cjson_add.c",
+    219
+   ],
+   "source": "static void cjson_add_bool_should_fail_with_null_pointers(void)",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "cxx . . $ cJSON_Delete(6efceb6909523ce2).",
+   "row": [
+    "tests/misc_tests.c",
+    573,
+    "tests/misc_tests.c",
+    585
+   ],
+   "source": "cJSON_Delete(object);",
+   "agree": null
+  },
+  {
+   "question": "Qt",
+   "target": "cxx . . $ parse_value(41890d87593c52c2).",
+   "row": [
+    "tests/parse_array.c",
+    67
+   ],
+   "source": "static void parse_array_should_parse_empty_arrays(void)",
+   "agree": null
+  },
+  {
+   "question": "Qtc",
+   "target": "cxx . . $ add_item_to_object(83ebfa2e37f9bcaa).",
+   "row": [
+    "tests/readme_examples.c",
+    45
+   ],
+   "source": "static char* create_monitor(void)",
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "cxx . . $ parse_value(41890d87593c52c2).",
+   "row": [
+    "test.c",
+    259
+   ],
+   "source": "int CJSON_CDECL main(void)",
+   "agree": null
+  },
+  {
+   "question": "Qtc",
+   "target": "cxx . . $ add_item_to_object(83ebfa2e37f9bcaa).",
+   "row": [
+    "tests/readme_examples.c",
+    226
+   ],
+   "source": "static void create_monitor_with_helpers_should_create_a_monitor(void)",
+   "agree": null
+  },
+  {
+   "question": "Qt",
+   "target": "cxx . . $ parse_value(41890d87593c52c2).",
+   "row": [
+    "tests/parse_object.c",
+    107
+   ],
+   "source": "static void parse_object_should_parse_objects_with_multiple_elements(void)",
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "cxx . . $ cJSON_strdup(f88928ced4f3f5dc).",
+   "row": [
+    "tests/misc_tests.c",
+    573
+   ],
+   "source": "static void cjson_add_item_to_object_or_array_should_not_add_itself(void)",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "cxx . . $ cJSON_Delete(6efceb6909523ce2).",
+   "row": [
+    "tests/misc_tests.c",
+    512,
+    "tests/misc_tests.c",
+    522
+   ],
+   "source": "cJSON_Delete(string);",
+   "agree": null
+  }
+ ]
+}

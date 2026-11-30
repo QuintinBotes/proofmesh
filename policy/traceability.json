@@ -2817,6 +2817,13 @@
     "FR3033": [
       "packages/proofmesh/test/scip-calls.test.ts"
     ],
+    "FR3036": [
+      "packages/proofmesh/test/rosetta.test.ts"
+    ],
+    "FR3037": [
+      "packages/proofmesh/test/go-benchmark.test.ts",
+      "packages/proofmesh/test/scip-calls.test.ts"
+    ],
     "FR3019": [
       "packages/proofmesh/test/constrained.test.ts"
     ],
