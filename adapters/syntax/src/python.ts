@@ -68,7 +68,7 @@ function startPyright() {
 }
 
 // ---- Declarations ----
-type FileFacts = { text: string; at: Uint32Array; tree: { rootNode: Node }; symbols: Sym[]; byName: Map<string, string>; classes: Map<string, Node>; constants: Map<string, string> }
+type FileFacts = { text: string; at: Uint32Array; tree: { rootNode: Node }; symbols: Sym[]; byName: Map<string, string>; classes: Map<string, Node>; constants: Map<string, string>; ids: Map<number, string> }
 const facts = new Map<string, Promise<FileFacts>>()
 const moduleOf = (file: string) => file.replace(/\.pyi?$/, '')
 
@@ -123,18 +123,22 @@ function readFacts(file: string): Promise<FileFacts> {
       const byName = new Map<string, string>()
       const classes = new Map<string, Node>()
       const declared: Array<{ id: string; node: Node; top: boolean; owner?: string }> = []
+      // A declaration's local id names no byte position, so an edit that moves it leaves the facts of the files that name it valid; a redefinition takes an ordinal.
+      const ids = new Map<number, string>(), taken = new Map<string, number>()
       const walk = (n: Node, chain: string[], inClass: boolean, ownerId?: string) => {
         for (const c of n.namedChildren) {
           const d = c.type === 'decorated_definition' ? c.childForFieldName('definition') ?? c : c
           if (d.type === 'class_definition' || d.type === 'function_definition') {
-            const name = d.childForFieldName('name')!.text, id = `${file}#${d.startIndex}`
+            const name = d.childForFieldName('name')!.text
             // A property is its getter; its setter and deleter share the name, so they take their parameters as a suffix (FR146).
             const decorators = c.type === 'decorated_definition' ? c.namedChildren.filter((x) => x.type === 'decorator').map((x) => x.text.replace(/^@\s*/, '')) : []
             const accessor = inClass && d.type === 'function_definition' && decorators.some((t) => /^\w+\.(setter|deleter)\b/.test(t))
             const property = accessor || (inClass && d.type === 'function_definition' && (decorators.some((t) => /^(?:[\w.]+\.)?(?:property|cached_property)$/.test(t)) || decoratedAs({ tree }, c, /^(?:[\w.]+\.)?(?:property|cached_property)$/)))
             const kind = d.type === 'class_definition' ? 'class' : property ? 'property' : inClass ? 'method' : 'function'
             const params = accessor ? `(${(d.childForFieldName('parameters')?.namedChildren ?? []).slice(1).map((p) => (p.childForFieldName('name') ?? p.namedChildren[0] ?? p).text).join(',')})` : ''
-            symbols.push({ local_id: id, path: file, kind, name, qualified_name: `${module}:${[...chain, name].join('.')}${params}`, range: rangeOf({ at }, d), signature: header(d) })
+            const qualified = `${module}:${[...chain, name].join('.')}${params}`, again = taken.get(qualified) ?? 0, id = `${file}#${qualified}${again ? `~${again}` : ''}`
+            taken.set(qualified, again + 1); ids.set(d.startIndex, id)
+            symbols.push({ local_id: id, path: file, kind, name, qualified_name: qualified, range: rangeOf({ at }, d), signature: header(d) })
             const nameNode = d.childForFieldName('name')!
             byName.set(`${nameNode.startPosition.row}:${nameNode.startPosition.column}`, id)
             if (d.type === 'class_definition') classes.set(id, d)
@@ -153,7 +157,7 @@ function readFacts(file: string): Promise<FileFacts> {
         const l = a?.type === 'assignment' ? a.childForFieldName('left') : null, r = a?.type === 'assignment' ? a.childForFieldName('right') : null
         if (l?.type === 'identifier' && r?.type === 'string') constants.set(l.text, stringValue(r))
       }
-      return { text, at, tree, symbols, byName, classes, constants }
+      return { text, at, tree, symbols, byName, classes, constants, ids }
     })()
     facts.set(file, f)
   }
@@ -253,11 +257,35 @@ function dependencies(file: string, f: FileFacts): string[] {
   return [...out].sort()
 }
 
-/** Units (A16): the import graph's strongly connected groups. Each id carries a hash of every Python path, because adding or removing
- *  a module can change what any import resolves to; an edit to a file's text reanalyses only the files that import it, directly or not. */
+const ASSIGNS_ATTRIBUTE = /\b(?:self|cls)\.\w+[^\n(]*=(?!=)/
+/**
+ * A file as an importer can observe it: its text without comments and without the body of a function that has a written return type
+ * and assigns no attribute of self or cls, since neither can change what an importer resolves or infers.
+ * shortcut: a body that is not left out (no return annotation, or an attribute assigned in it) counts whole, so an edit in one
+ * re-analyses every importer; Pyright infers an unannotated return type, and an attribute's type, from such bodies.
+ */
+function outline(f: FileFacts): string {
+  const skip: Array<[number, number]> = []
+  for (const n of f.tree.rootNode.descendantsOfType(['comment', 'function_definition'])) {
+    if (n.type === 'comment') { skip.push([n.startIndex, n.endIndex]); continue }
+    const body = n.childForFieldName('body')
+    if (body && n.childForFieldName('return_type') && !ASSIGNS_ATTRIBUTE.test(body.text)) skip.push([body.startIndex, body.endIndex])
+  }
+  skip.sort((a, b) => a[0] - b[0])
+  let out = '', at = 0
+  for (const [a, b] of skip) { if (a < at) continue; out += f.text.slice(at, a); at = b }
+  return out + f.text.slice(at)
+}
+
+/** Units (A16): one per file, keyed by its own text and a digest of the outlines of every file it imports, directly or not (the import
+ *  graph's strongly connected groups, each digested over its dependencies' digests). The id also carries a hash of every Python path,
+ *  because adding or removing a module can change what any import resolves to. An edit that leaves a file's outline alone re-analyses
+ *  that file only; one that changes it re-analyses the files that import it, directly or not. */
 async function units(): Promise<Array<{ id: string; files: string[]; depends_on: string[] }>> {
   const files = [...pythonFiles].sort()
-  const deps = new Map(await Promise.all(files.map(async (p) => [p, dependencies(p, await readFacts(p))] as const)))
+  const all = await Promise.all(files.map(readFacts))
+  const deps = new Map(files.map((p, i) => [p, dependencies(p, all[i]!)] as const))
+  const outlines = new Map(files.map((p, i) => [p, createHash('sha256').update(outline(all[i]!)).digest('hex')] as const))
   const paths = createHash('sha256').update(files.join('\n')).digest('hex').slice(0, 16)
   const index = new Map<string, number>(), low = new Map<string, number>(), stack: string[] = [], onStack = new Set<string>(), groups: string[][] = []
   // Tarjan's algorithm. shortcut: recursive, so an import chain thousands of modules deep could exhaust the stack; make it iterative then.
@@ -274,9 +302,14 @@ async function units(): Promise<Array<{ id: string; files: string[]; depends_on:
     }
   }
   for (const p of files) if (!index.has(p)) visit(p)
-  const unitOf = new Map(groups.flatMap((g) => g.map((p) => [p, `${paths}:${g[0]}`] as const)))
-  return groups.map((g) => ({ id: unitOf.get(g[0]!)!, files: g, depends_on: [...new Set(g.flatMap((p) => deps.get(p)!.map((d) => unitOf.get(d)!)))].filter((u) => u !== unitOf.get(g[0]!)).sort() }))
-    .sort((a, b) => (a.id < b.id ? -1 : 1))
+  // A group is listed after every group it imports, so each digest finds its dependencies' digests made.
+  const digestOf = new Map<string, string>()
+  for (const g of groups) {
+    const imported = [...new Set(g.flatMap((p) => deps.get(p)!.filter((d) => !g.includes(d)).map((d) => digestOf.get(d)!)))].sort()
+    const digest = createHash('sha256').update(JSON.stringify([g.map((p) => [p, outlines.get(p)]), imported])).digest('hex').slice(0, 16)
+    for (const p of g) digestOf.set(p, digest)
+  }
+  return files.map((p) => ({ id: `${paths}:${p}:${digestOf.get(p)}`, files: [p], depends_on: [] }))
 }
 
 // ---- Calls ----
@@ -457,7 +490,7 @@ async function inheritedTestRoles(file: string, f: FileFacts): Promise<void> {
     bySymbol.get(id)!.roles = ['test_support']
     for (const c of node.childForFieldName('body')?.namedChildren ?? []) {
       const d = c.type === 'decorated_definition' ? c.childForFieldName('definition') ?? c : c
-      const s = d.type === 'function_definition' ? bySymbol.get(`${file}#${d.startIndex}`) : undefined
+      const s = d.type === 'function_definition' ? bySymbol.get(f.ids.get(d.startIndex)!) : undefined
       if (s) s.roles = /^test/.test(d.childForFieldName('name')!.text) ? ['test'] : ['test_support']
     }
   }
@@ -469,7 +502,7 @@ async function methodsOf(id: string): Promise<Map<string, { id: string; name: No
   const owner = cls.childForFieldName('name')!.text.replace(/^_+/, '')
   for (const c of cls.childForFieldName('body')?.namedChildren ?? []) {
     const d = c.type === 'decorated_definition' ? c.childForFieldName('definition') ?? c : c
-    const mid = `${fileOf(id)}#${d.startIndex}`
+    const mid = f.ids.get(d.startIndex)!
     if (d.type !== 'function_definition' || kinds.get(mid) !== 'method' || decoratedAs(f, c, /^(?:[\w.]+\.)?staticmethod$/)) continue
     const name = d.childForFieldName('name')!
     // A private name (`__x`, not `__x__`) is mangled with its class, so it is never the same name in two classes.
@@ -740,7 +773,7 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
   const routes: Route[] = [], mounts: Mount[] = [], includes: Array<{ parent: Container; file: string; prefix: string | null }> = [], jobs: Array<{ file: string; site: Node; rule: string; fn: Sym }> = []
   for (const file of files) {
     const f = await readFacts(file)
-    const fn = (def: Node) => f.symbols.find((s) => s.local_id === `${file}#${def.startIndex}`)!
+    const fn = (def: Node) => f.symbols.find((s) => s.local_id === f.ids.get(def.startIndex))!
     const decorators = f.tree.rootNode.descendantsOfType('decorated_definition').filter((d) => d.childForFieldName('definition')!.type === 'function_definition')
       .flatMap((d) => d.namedChildren.filter((c) => c.type === 'decorator').map((c) => ({ def: d.childForFieldName('definition')!, expr: c.namedChildren[0]! })))
     const registrations = f.tree.rootNode.descendantsOfType('call').filter((c) => c.childForFieldName('function')!.type === 'attribute' && ['include_router', 'register_blueprint'].includes(calleeName(c).text) && positional(c).length)
