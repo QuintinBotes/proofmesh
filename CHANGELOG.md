@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+A rebuild after one edit grows the data directory by the edit, not by a copy of the snapshot (part of #31 and #32; FR3035 to FR3038). Owner decision: take the recommendation, content-derived row ids. On the parity fixture (TypeORM at 3d55188c) one edit used to add a whole sealed snapshot, 97 MB; it now adds under 1 MB.
+
+- Snapshot format 0.18: the ids of files, symbols and assertions derive from the repository and the content they name, not from the snapshot id, so a symbol that an edit leaves alone keeps its id from one snapshot to the next. Every symbol id in an existing data directory changes once, at the next index, which rebuilds because the format is part of snapshot identity. Clients that kept symbol ids from an earlier snapshot must ask again.
+- Only the newest snapshot of a repository stays a whole file in `snapshots/`. Each older one becomes `<id>.delta`, the rows that differ from the snapshot it was compacted onto, and is rebuilt into a private temporary file under `cache/materialised/<pid>/` when something opens it (a few hundred milliseconds, once per process). Retention (`proofmesh gc`) keeps a delta rebuildable when it retires one in the middle of a chain.
+- Upgrade note: snapshots sealed before format 0.18 stay readable and stay whole files, because none of their ids match a 0.18 row; `proofmesh gc` retires them as before. An imported snapshot likewise differs too much from a local one to be worth a delta.
+
 Reachability of vulnerable dependencies from an imported OSV advisory file (#246; FR2160 to FR2166). Owner decision: option A, import only. Proofmesh downloads nothing and holds no vulnerability database; it answers reachability with its own graph evidence:
 
 - `proofmesh advisories add <repository> <file> [--name N]` imports a list of OSV records or `osv-scanner --format json` output, with `advisories list` and `advisories remove`. It reads the npm versions from each `package-lock.json` (lockfileVersion 2 or 3) and records the hashes of the manifests and lockfiles, as `sarif add` does for the files a finding is in.

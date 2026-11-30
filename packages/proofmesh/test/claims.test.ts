@@ -82,7 +82,7 @@ describe('SC007 missing, stale or out-of-scope evidence cannot receive a current
     expect([again.data.verdict, outcomes(again).semantic, outcomes(again).integrity]).toEqual(['inconclusive', 'pass', 'unavailable'])
   })
 
-  it('SC007 stale evidence: once the call is edited away and the repository re-indexed, the claim is not supported by old symbol IDs or by name', async () => {
+  it('SC007 stale evidence: once the call is edited away and the repository re-indexed, the claim is refuted by symbol ID, which an edit no longer changes, and by name', async () => {
     const { dataDir, snapshotId: before, repoId, repo } = other
     const byId = { ...calls, source: symbolId(dataDir, 'packages/api/src/handler:handleInvoice'), target: symbolId(dataDir, 'packages/billing/src/invoice:invoiceTotal') }
     const [idClaim, nameClaim] = [check(byId, dataDir), check(calls, dataDir)] as any[]
@@ -92,7 +92,7 @@ describe('SC007 missing, stale or out-of-scope evidence cannot receive a current
     const after = (await indexRepository(dataDir, repoId)).snapshotId
     expect(after).not.toBe(before)
     const id = tool(dataDir, 'verify_claim', { claim_id: idClaim.data.claim_id }) as any
-    expect([id.snapshot.id, id.data.verdict, outcomes(id).scope]).toEqual([after, 'inconclusive', 'fail'])
+    expect([id.snapshot.id, id.data.verdict, outcomes(id).scope]).toEqual([after, 'refuted', 'pass'])
     const name = tool(dataDir, 'verify_claim', { claim_id: nameClaim.data.claim_id }) as any
     expect([name.snapshot.id, name.data.verdict, outcomes(name).scope, outcomes(name).semantic]).toEqual([after, 'refuted', 'pass', 'fail'])
     // Pinned to the superseded snapshot, the verdict is that snapshot's, and it says it is not about the code as it is now.

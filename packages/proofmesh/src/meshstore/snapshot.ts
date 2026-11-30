@@ -5,8 +5,9 @@ import { sha256File } from '../core/hash.js'
 import { ProofmeshError } from '../core/errors.js'
 import { readSql } from '../core/schemas.js'
 import type { Catalog, SnapshotRow } from './catalog.js'
+import { compact, deltaPath, materialise, readDelta } from './delta.js'
 
-export const FORMAT_VERSION = '0.17'
+export const FORMAT_VERSION = '0.18'
 
 export const stagingDir = (dataDir: string, snapshotId: string) => path.join(dataDir, 'staging', snapshotId)
 export const sealedPath = (dataDir: string, snapshotId: string) => path.join(dataDir, 'snapshots', `${snapshotId}.db`)
@@ -58,28 +59,47 @@ export function sealAndPublish(catalog: Catalog, db: Database.Database, staging:
   fs.renameSync(staging, target)
   fsyncPath(path.dirname(target))
   faultPoint('after_rename')
+  // An earlier life of this id, kept as a delta, is not the file just sealed.
+  fs.rmSync(deltaPath(catalog.dataDir, snapshotId), { force: true })
   catalog.publish(snapshotId, repositoryId, digest, keepCurrent)
+  // Only the newest snapshot stays a whole file (FR2700). A snapshot that cannot be compacted stays whole, which costs space and nothing else.
+  if (!keepCurrent) for (const s of catalog.publishedSnapshots(repositoryId)) if (s.id !== snapshotId) try { compact(catalog.dataDir, s.id, snapshotId) } catch { /* kept whole */ }
   return digest
 }
 
 const verified = new Set<string>()
+
+function verifyDigest(catalog: Catalog, id: string, digest: string | null | undefined): void {
+  if (verified.has(id)) return
+  if (sha256File(sealedPath(catalog.dataDir, id)) !== digest) throw new ProofmeshError('SNAPSHOT_UNAVAILABLE', `snapshot ${id} does not match its recorded digest`, { detail: 'digest_mismatch' })
+  verified.add(id)
+}
+
+/** The file to read a published snapshot from: its sealed file, or one rebuilt from its delta (checked against the digest of the sealed file it starts from). */
+export function snapshotFile(catalog: Catalog, snapshot: SnapshotRow): string {
+  const file = sealedPath(catalog.dataDir, snapshot.id)
+  if (fs.existsSync(file)) { verifyDigest(catalog, snapshot.id, snapshot.store_digest); return file }
+  const built = materialise(catalog.dataDir, snapshot.id, (base) => verifyDigest(catalog, base, catalog.snapshot(base)?.store_digest))
+  if (!built) throw new ProofmeshError('SNAPSHOT_UNAVAILABLE', `snapshot ${snapshot.id} is missing from the data directory`, { detail: 'missing' })
+  return built
+}
 
 /** Open a published snapshot read only; the digest is verified the first time this process opens it. */
 export function openSnapshot(catalog: Catalog, snapshot: SnapshotRow): Database.Database {
   if (snapshot.state !== 'published' || !snapshot.store_digest) {
     throw new ProofmeshError('SNAPSHOT_UNAVAILABLE', `snapshot ${snapshot.id} is not published`, { detail: 'not_published' })
   }
-  const file = sealedPath(catalog.dataDir, snapshot.id)
-  if (!fs.existsSync(file)) throw new ProofmeshError('SNAPSHOT_UNAVAILABLE', `snapshot ${snapshot.id} is missing from the data directory`, { detail: 'missing' })
-  if (!verified.has(snapshot.id)) {
-    if (sha256File(file) !== snapshot.store_digest) {
-      throw new ProofmeshError('SNAPSHOT_UNAVAILABLE', `snapshot ${snapshot.id} does not match its recorded digest`, { detail: 'digest_mismatch' })
-    }
-    verified.add(snapshot.id)
-  }
-  const db = new Database(file, { readonly: true, fileMustExist: true })
+  const db = new Database(snapshotFile(catalog, snapshot), { readonly: true, fileMustExist: true })
   db.pragma('query_only = ON')
   return db
+}
+
+/** One `meta` value of a published snapshot, without rebuilding one kept as a delta. */
+export function metaValue(catalog: Catalog, snapshot: SnapshotRow, key: string): string | undefined {
+  const delta = readDelta(catalog.dataDir, snapshot.id)
+  if (delta && !fs.existsSync(sealedPath(catalog.dataDir, snapshot.id))) return delta.meta.find(([k]) => k === key)?.[1]
+  const db = openSnapshot(catalog, snapshot)
+  try { return (db.prepare('select value from meta where key = ?').get(key) as { value: string } | undefined)?.value } finally { db.close() }
 }
 
 /** Every regular table as JSON lines, tables by name and rows by primary key, without `meta`. */
