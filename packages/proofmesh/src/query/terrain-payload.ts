@@ -69,6 +69,10 @@ function split(full: Buffer): Parts {
   const cellNames = bytes('cell_names', header.cell_names_bytes).toString('utf8').split('\n')
   const rects = bytes('cell_rects', m * 8), counts = bytes('cell_count', m * 4), degree = bytes('degree', n * 4), kind = bytes('kind', n), positions = bytes('positions', n * 4)
   const names = bytes('names', header.names_bytes).toString('utf8').split('\n')
+  const linkPairs = new Uint32Array(raw.buffer.slice(raw.byteOffset + base + o.links, raw.byteOffset + base + o.links + header.links * 8)), areaOfNode = new Uint16Array(raw.buffer.slice(raw.byteOffset + base + o.area, raw.byteOffset + base + o.area + n * 2))
+  // A link goes with the area of its source, so it is read once, with the first of its two ends' areas to be asked for.
+  const linksOf: number[][] = header.areas.map(() => [])
+  for (let j = 0; j < header.links; j++) linksOf[areaOfNode[linkPairs[j * 2]!]!]!.push(linkPairs[j * 2]!, linkPairs[j * 2 + 1]!)
   const areaCell = areaCells(header.areas, parent, cellNames)
   // A cell's subtree is the run after it, so an area's inner cells are one run.
   const size = new Uint32Array(m).fill(1)
@@ -85,7 +89,7 @@ function split(full: Buffer): Parts {
   ]
   const overview = pack(
     { format: header.format, snapshot_id: header.snapshot_id, nodes: n, areas: header.areas, kinds: header.kinds, bundles: header.bundles, relationship_types: header.relationship_types, cells: keep.length, area_cells: Array.from(areaCell, (c) => (c < 0 ? -1 : newOf[c]!)) },
-    cellSections(keep, (i) => (parent[i]! < 0 ? -1 : newOf[parent[i]!]!), (i) => cellNames[i]!),
+    [...cellSections(keep, (i) => (parent[i]! < 0 ? -1 : newOf[parent[i]!]!), (i) => cellNames[i]!), ['hulls', bytes('hulls', header.hull_values * 2)]],
   )
   const filesOf = new Map<string, string[]>()
   for (const f of header.files) { const a = terrainArea(f); (filesOf.get(a) ?? filesOf.set(a, []).get(a)!).push(f) }
@@ -98,13 +102,13 @@ function split(full: Buffer): Parts {
     return pack(
       { area: k, nodes: a.count, cells: inner.length, files: filesOf.get(a.name) ?? [] },
       [['degree', degree.subarray(from * 4, to * 4)], ['kind', kind.subarray(from, to)], ['positions', positions.subarray(from * 4, to * 4)],
-        ['shared', coded.shared], ['names', coded.text], ...cellSections(inner, (i) => (parent[i] === c ? -1 : parent[i]! - c - 1), (i) => cellNames[i]!)],
+        ['shared', coded.shared], ['names', coded.text], ['links', Buffer.from(Uint32Array.from(linksOf[k]!).buffer)], ...cellSections(inner, (i) => (parent[i] === c ? -1 : parent[i]! - c - 1), (i) => cellNames[i]!)],
     )
   })
   return [overview, ...areas]
 }
 
-const file = (dataDir: string, full: Buffer) => path.join(dataDir, 'cache', `terrain-v2-${sha256(full)}.bin`)
+const file = (dataDir: string, full: Buffer) => path.join(dataDir, 'cache', `terrain-v3-${sha256(full)}.bin`)
 const encode = (parts: Parts) => Buffer.concat([Buffer.from(Uint32Array.from([parts.length, ...parts.map((p) => p.length)]).buffer), ...parts])
 function decode(all: Buffer): Parts {
   const count = all.readUInt32LE(0)

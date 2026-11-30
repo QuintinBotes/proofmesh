@@ -27,7 +27,7 @@ describe('FR064 FR052 FR065 exports carry their caveats, load nothing, and inclu
     expect(html).toContain('<td>unresolved</td><td>api:handleInvoice → ?</td><td>dynamic_element_access · line 7</td>')
   })
 
-  it('FR1224 a Terrain export says position shows containment, as its legend does; every other view says position carries no meaning', () => {
+  it('FR1224 a Terrain export says position shows clustering, as its legend does; every other view says position carries no meaning', () => {
     expect(caveatLines({ ...caveats, view: 'Terrain' }, null)).toContain(CONTAINMENT)
     expect(caveatLines({ ...caveats, view: 'Terrain' }, null)).not.toContain(NO_MEANING)
     expect(caveatLines(caveats, null)).toContain(NO_MEANING)
@@ -67,6 +67,7 @@ const tiny: GalaxyData = {
     { name: 'docs', count: 0, files: { ...none, unsupported: 9 }, calls: { sites: 0, unresolved: 0 }, gaps: [['no_adapter:.md', 9]] },
   ],
   cells: { rects: Uint16Array.from([0, 0, 65535, 65535, 0, 0, 32768, 65535, 32768, 0, 32767, 65535]), parent: Int32Array.from([-1, 0, 0]), count: Uint32Array.from([3, 2, 1]), names: ['', 'src', 'lib'] },
+  hulls: [Uint16Array.from([0, 0, 65535, 0, 32768, 65535]), Uint16Array.from([32768, 0, 65535, 0, 49152, 65535]), new Uint16Array(0)],
   bundles: [[0, 1, 0, 0, 5]], relTypes: ['calls'],
 }
 const terrainCaveats = { ...caveats, view: 'Terrain' }
@@ -74,7 +75,7 @@ const terrainCaveats = { ...caveats, view: 'Terrain' }
 describe('FR059 SC011 a Terrain export shows incomplete coverage, never an empty or small area', () => {
   it('a hatched area and an area with files not analysed say so, and an area with no symbols is a ghost cell with no point', () => {
     const t = terrainOf(tiny), svg = terrainSvg(tiny, t, drawnStrokes(t.pairs, null), null, terrainCaveats, null)
-    expect(svg).toMatch(/<title>src: 50% of 100 calls unresolved<\/title><rect [^>]+ fill="url\(#hatch\)"\/>/)
+    expect(svg).toMatch(/<title>src: 50% of 100 calls unresolved<\/title><ellipse [^>]+ fill="url\(#hatch\)"\/>/)
     expect(svg).toMatch(/<title>lib: 2 files not analysed \(no_adapter:\.vb 2\)<\/title><rect [^>]+ fill="url\(#ghost\)"/)
     expect(svg).toMatch(/<title>docs: 9 files not analysed \(no_adapter:\.md 9\)<\/title><rect [^>]+ fill="url\(#ghost\)"[^>]*\/><text [^>]+>docs<\/text>/)
     expect(svg.match(/<circle /g)).toHaveLength(3)

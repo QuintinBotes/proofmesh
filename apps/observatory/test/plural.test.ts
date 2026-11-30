@@ -40,11 +40,11 @@ describe('FR1210 a count of one is said with the singular noun', () => {
     const g: GalaxyData = {
       snapshotId: 's', n: 1, links: new Uint32Array(), degree: new Uint32Array(1), area: Uint16Array.from([0]), kind: new Uint8Array(1), positions: Uint16Array.from([100, 100]), kinds: ['function'], names: ['src/a:x'], files: [],
       areas: [{ name: 'src', count: 1, files: { ...none, indexed: 1 }, calls: { sites: 0, unresolved: 0 }, gaps: [] }],
-      cells: { rects: Uint16Array.from([0, 0, 65535, 65535, 0, 0, 65535, 65535]), parent: Int32Array.from([-1, 0]), count: Uint32Array.from([1, 1]), names: ['', 'src'] }, bundles: [], relTypes: [],
+      cells: { rects: Uint16Array.from([0, 0, 65535, 65535, 0, 0, 65535, 65535]), parent: Int32Array.from([-1, 0]), count: Uint32Array.from([1, 1]), names: ['', 'src'] }, bundles: [], relTypes: [], hulls: [new Uint16Array(0)],
     }
     const caveats = { view: 'Terrain', repository: 'r', snapshotId: 's', analysisMode: 'no_execution', scope: 'all', limits: [], coverage: [] }
     expect(terrainSvg(g, terrainOf(g), [], null, caveats, null)).toContain('aria-label="Terrain: 1 area"')
-    expect(terrainSvg(g, terrainOf(g), [], null, caveats, null)).toContain(">1 symbol in 1 area, placed by the snapshot&#39;s path tree</text>")
-    expect(terrainSvg(g, terrainOf(g), [], [0], caveats, null)).toContain(">1 matching symbol of 1 symbol in 1 area, placed by the snapshot&#39;s path tree</text>")
+    expect(terrainSvg(g, terrainOf(g), [], null, caveats, null)).toContain(">1 symbol in 1 area, laid out by the snapshot&#39;s force layout</text>")
+    expect(terrainSvg(g, terrainOf(g), [], [0], caveats, null)).toContain(">1 matching symbol of 1 symbol in 1 area, laid out by the snapshot&#39;s force layout</text>")
   })
 })

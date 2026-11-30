@@ -94,14 +94,14 @@ describe('A11 the Galaxy payload: every symbol of the snapshot in one compact bi
 })
 
 describe('FR1220 FR1221 the payload carries every symbol\'s position, computed with the snapshot', () => {
-  it('B13 positions are 16 bits per axis in the map\'s frame, one place for each symbol, in format 9 (FR2621 FR3010)', () => {
+  it('B13 positions are 16 bits per axis in the map\'s frame, one place for each symbol, in format 10 (FR1220 FR1221 FR2621 FR3010 #451)', () => {
     const raw = zlib.gunzipSync(galaxyFor(d).gz)
-    expect(JSON.parse(raw.subarray(4, 4 + raw.readUInt32LE(0)).toString('utf8')).format).toBe(9)
+    expect(JSON.parse(raw.subarray(4, 4 + raw.readUInt32LE(0)).toString('utf8')).format).toBe(10)
     const g = load()
     expect(g.positions).toHaveLength(g.n * 2)
     expect(new Set(Array.from({ length: g.n }, (_, i) => `${g.positions[i * 2]},${g.positions[i * 2 + 1]}`)).size).toBe(g.n)
     const p = g.positions
-    // Containment: a symbol sits nearer another of its file than any symbol of another package.
+    // Clustering: a symbol sits nearer another of its area than any symbol of another package.
     const at = (name: string) => g.names.indexOf(name)
     const gap = (a: number, b: number) => Math.hypot(p[a * 2]! - p[b * 2]!, p[a * 2 + 1]! - p[b * 2 + 1]!)
     const line = at('packages/billing/src/invoice:Line'), total = at('packages/billing/src/invoice:invoiceTotal')

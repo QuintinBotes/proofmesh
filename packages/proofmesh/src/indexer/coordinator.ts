@@ -24,6 +24,7 @@ import { adapterBudget, AdapterBudgetError, AdapterProcess, AdapterProtocolError
 import { assemble, FactCache, fileKeys, replayFacts, splitByFile, type FileFacts, type ReplayFact } from './fact-cache.js'
 import { analysisConfig, checkoutCommit, discoverAsync, gitInfo, type Discovered } from './discovery.js'
 import { CONTRACT_NAME, registryFor, type AdapterSpec, type Registry } from './languages.js'
+import { dependencyFingerprint } from './dependency-fingerprint.js'
 import { buildCensus } from './census.js'
 import { dropUncited, mergeDisambiguated, NotPatchable, PATCHED_ADAPTER, planPatch, readSide, writeSide, type PatchSide } from './patch.js'
 import { GENERATED_POLICY } from './generated-vendored.js'
@@ -229,6 +230,19 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     const configPaths = new Set(captured.filter((c) => c.role === 'config' || (c.role === 'source' && (c.language === 'deploy' || registry!.manifestLanguage(path.posix.basename(c.path))) && !CONTRACT_NAME.test(c.path))).map((c) => c.path))
     const manifest = manifestHash(discovered, (p) => hashOf.get(p))
 
+    // FR-004 (#31): the packages the adapters would read are fingerprinted without them (lockfile plus each direct dependency's installed version),
+    // so an index whose every input equals the current snapshot's answers `unchanged` before any adapter starts. A changed fingerprint is a full build.
+    const dependencies = dependencyFingerprint(root, repo.root)
+    const earlyKey = sha256(canonicalJson({ repository: repo.id, manifest, dependencies, node: process.version, mode: requestedMode, versions: analysisVersions(), config: { ...analysisConfig(), generated_policy: GENERATED_POLICY },
+      adapters: runs.map((r) => ({ id: r.spec.id, entry: r.spec.sha256 ?? (() => { try { return sha256File(r.spec.entry()!) } catch { return 'not_started' } })(), config: { ...r.config, ...r.spec.config?.() }, budget: r.budgetMb, files: [...r.sources, ...r.configs].map((c) => [c.path, hashOf.get(c.path)]) })) }))
+    const head = catalog.currentSnapshot(repo.id)
+    const headMeta = head?.state === 'published' && !catalog.imported(head.id) ? (k: string) => metaValue(catalog, head, k) : undefined
+    const headFallbacks = headMeta ? (JSON.parse(headMeta('fallbacks') ?? '{"handoffs":[]}') as { handoffs: Array<{ adapter: string; files: number; reason: string; kind: string }> }).handoffs : []
+    if (head && headMeta && headMeta('early_key') === earlyKey && headMeta('partial') === undefined && !headFallbacks.some((h) => h.kind === 'failed')) {
+      log('debug', 'unchanged before any adapter started', { snapshot: head.id })
+      return settle({ snapshotId: head.id, status: 'unchanged', analysisMode: headMeta('analysis_mode') as Mode, counts: countDispositions(discovered.map((d) => (d.status === 'capture' ? 'indexed' : DISPOSITION[d.status]))), commit: checkout?.git.commit, adapterPeakRssKb: {}, adapterBudgets: Object.fromEntries(runs.map((r) => [r.spec.id, { mb: r.budgetMb!, source: r.budgetSource! }])), ...(headFallbacks.length ? { fallbacks: headFallbacks.map(said) } : {}) })
+    }
+
     const workspace = path.join(jobDir, 'workspace')
     for (const c of captured) {
       if (notUtf8.has(c.path)) continue
@@ -325,7 +339,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     // A few re-analysed TypeScript files patch a copy of the repository's newest snapshot instead of writing every fact again (#31).
     // The copy is the repository's one whole sealed snapshot, which is the current one unless a revert made an older one current again.
     let patch: { base: SnapshotRow; files: Set<string>; meta: Map<string, string>; side: PatchSide } | undefined
-    const base = resume || lock.whole || retry ? undefined : [...(previous ? [previous] : []), ...catalog.publishedSnapshots(repo.id)].find((s) => fs.existsSync(sealedPath(dataDir, s.id)))
+    const base = resume || lock.whole || retry || (headMeta && headMeta('dependencies') !== dependencies) ? undefined : [...(previous ? [previous] : []), ...catalog.publishedSnapshots(repo.id)].find((s) => fs.existsSync(sealedPath(dataDir, s.id)))
     if (base && !catalog.imported(base.id)) {
       const side = readSide(dataDir, base.id)
       const prev = side ? openSnapshot(catalog, base) : undefined
@@ -355,7 +369,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         db.exec(patch ? RESUME_DDL.replace(/create table/g, 'create temp table') + 'delete from meta; delete from file;' : RESUME_DDL)
         db.prepare("insert into resume_meta (key, value) values ('writer', ?)").run(writerBuild())
         const insertMeta = db.prepare('insert into meta (key, value) values (?, ?)')
-        for (const [k, v] of Object.entries({ format_version: FORMAT_VERSION, snapshot_id: snapshotId, repository_id: repo.id, identity: identityJson, analysis_mode: analysisMode, adapters: canonicalJson(adapters), git: canonicalJson(checkout?.git ?? gitInfo(repo.root)), analysis_config: canonicalJson(analysisConfig()), generated_policy: canonicalJson(GENERATED_POLICY) })) insertMeta.run(k, v)
+        for (const [k, v] of Object.entries({ format_version: FORMAT_VERSION, snapshot_id: snapshotId, repository_id: repo.id, identity: identityJson, analysis_mode: analysisMode, adapters: canonicalJson(adapters), git: canonicalJson(checkout?.git ?? gitInfo(repo.root)), analysis_config: canonicalJson(analysisConfig()), generated_policy: canonicalJson(GENERATED_POLICY), early_key: earlyKey, dependencies })) insertMeta.run(k, v)
         const insertFile = db.prepare('insert into file (id, path, content_hash, size, language, disposition, disposition_detail, capabilities) values (?, ?, ?, ?, ?, ?, ?, ?)')
         db.transaction(() => {
           for (const d of discovered) insertFile.run(fileId(d.path), d.path, null, d.size, d.language, DISPOSITION[d.status], d.detail, NOT_RUN)

@@ -16,7 +16,7 @@
     131
    ],
    "source": "fn shift_insert() {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q9",
@@ -25,7 +25,7 @@
     "src/map/core/raw_entry_v1.rs"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7b",
@@ -35,7 +35,7 @@
     414
    ],
    "source": "pub(crate) fn shift_remove_index(&mut self, index: usize) -> Option<(K, V)> {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q6",
@@ -44,7 +44,7 @@
     "test-nostd/src/lib.rs"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7",
@@ -54,7 +54,7 @@
     1166
    ],
    "source": "fn index(&self, key: &Q) -> &V {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q1",
@@ -66,7 +66,7 @@
     252
    ],
    "source": ".try_reserve(additional, get_hash(&self.entries))",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7c",
@@ -76,7 +76,7 @@
     59
    ],
    "source": "fn get_full_mut2<Q>(&mut self, key: &Q) -> Option<(usize, &mut K, &mut V)>",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qtc",
@@ -86,7 +86,7 @@
     198
    ],
    "source": "fn shrink_to_fit() {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qtc",
@@ -96,7 +96,7 @@
     568
    ],
    "source": "fn equality(ops1: Vec<Op<i8, i8>>, removes: Vec<usize>) -> bool {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q5",
@@ -105,7 +105,7 @@
     "src/map/mutable.rs"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7c",
@@ -115,7 +115,7 @@
     1401
    ],
    "source": "fn eq(&self, other: &IndexMap<K, V2, S2>) -> bool {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q3",
@@ -127,7 +127,7 @@
     240
    ],
    "source": "Iter::new(self.as_entries())",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q9",
@@ -136,7 +136,7 @@
     "src/map/serde_seq.rs"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7",
@@ -146,7 +146,7 @@
     618
    ],
    "source": "pub fn get_full_mut<Q>(&mut self, key: &Q) -> Option<(usize, &K, &mut V)>",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qt",
@@ -156,7 +156,7 @@
     521
    ],
    "source": "fn ops() {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qt",
@@ -166,7 +166,7 @@
     368
    ],
    "source": "fn occupied_entry_key() {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7",
@@ -176,7 +176,7 @@
     537
    ],
    "source": "pub fn contains_key<Q>(&self, key: &Q) -> bool",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qtc",
@@ -186,7 +186,7 @@
     334
    ],
    "source": "fn entry_and_modify() {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7",
@@ -196,7 +196,7 @@
     225
    ],
    "source": "fn replace_dup() {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q3",
@@ -208,7 +208,7 @@
     596
    ],
    "source": "match self.as_entries() {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q6",
@@ -217,7 +217,7 @@
     "src/map/core/entry.rs"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q6",
@@ -226,7 +226,7 @@
     "src/set/mutable.rs"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7b",
@@ -236,7 +236,7 @@
     1120
    ],
    "source": "pub fn move_index(&mut self, from: usize, to: usize) {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qt",
@@ -246,7 +246,7 @@
     245
    ],
    "source": "fn replace_order() {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qtb",
@@ -256,7 +256,7 @@
     112
    ],
    "source": "fn insert_order() {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7b",
@@ -266,7 +266,7 @@
     407
    ],
    "source": "pub fn swap_remove_entry(self) -> (K, V) {",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q2",
@@ -278,7 +278,7 @@
     106
    ],
    "source": "self.entries.first().map(Bucket::refs)",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q9",
@@ -287,7 +287,7 @@
     "src/set.rs"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7c",
@@ -297,7 +297,7 @@
     532
    ],
    "source": "pub fn get_full<Q>(&self, value: &Q) -> Option<(usize, &T)>",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7",
@@ -307,7 +307,7 @@
     1401
    ],
    "source": "fn eq(&self, other: &IndexMap<K, V2, S2>) -> bool {",
-   "agree": null
+   "agree": true
   }
  ]
 }

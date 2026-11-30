@@ -60,14 +60,18 @@ test.describe('the command palette on the TypeORM sample', () => {
 
   test('FR1140 FR1404 a file is listed by its name, and Enter brings it into view in the Terrain, named', async () => {
     const label = page.locator('.terrain-label.file', { hasText: 'service.ts' })
-    const before = (await label.boundingBox())!
+    // No file is named until one is opened.
+    await expect(label).toHaveCount(0)
     await page.keyboard.press('Control+K')
     await page.keyboard.type('service.ts')
     await expect(options(page).first()).toHaveText('service.ts file · src/service.ts')
     await page.keyboard.press('Enter')
     await expect(page.getByRole('tab', { name: 'Terrain' })).toHaveAttribute('aria-selected', 'true')
-    // The file's cell now fills most of the view, its name at its top left.
-    await expect.poll(async () => (await label.boundingBox())?.y ?? before.y).toBeLessThan(before.y - 100)
+    // The file's symbols now fill most of the view, its name over them.
+    await expect(label).toBeVisible()
+    const box = (await label.boundingBox())!, canvas = (await page.locator('.terrain').boundingBox())!
+    expect(box.y).toBeGreaterThanOrEqual(canvas.y)
+    expect(box.y + box.height).toBeLessThanOrEqual(canvas.y + canvas.height)
     await page.getByRole('toolbar', { name: 'Terrain controls' }).getByRole('button', { name: 'Fit everything' }).click()
     await blur(page)
   })

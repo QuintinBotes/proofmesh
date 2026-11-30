@@ -134,8 +134,10 @@ test('FR1454 a table of over 50,000 symbols scrolls end to end with every row re
   await page.getByRole('button', { name: 'Table', exact: true }).click()
   const table = page.getByRole('table', { name: /symbols matching “er”/i })
   // The count stays visible (FR058), and nothing says the list was cut.
-  const count = Number((await table.locator('caption').textContent())!.replace(/[^\d]/g, ''))
-  expect(count).toBeGreaterThanOrEqual(50000)
+  // The search waits for every area's names, links with them, so the count is read once they are in.
+  const counted = async () => Number(((await table.locator('caption').textContent()) ?? '').replace(/[^\d]/g, ''))
+  await expect.poll(counted, { timeout: 60000 }).toBeGreaterThanOrEqual(50000)
+  const count = await counted()
   await expect(page.getByText(/first 200/)).toHaveCount(0)
   const nodes = () => page.evaluate(() => document.querySelectorAll('*').length)
   expect(await nodes()).toBeLessThanOrEqual(3000)

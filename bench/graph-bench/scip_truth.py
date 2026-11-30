@@ -37,6 +37,15 @@ class Facts:
         # A SCIP "local N" symbol is unique within its document only.
         rows = [r[:2] + [f"{r[1]}:{r[2]}" if r[2].startswith("local ") else r[2]] + r[3:] if r[0] == "symbol" else r for r in rows]
         rows = [r[:3] + [f"{r[1]}:{r[3]}" if r[3].startswith("local ") else r[3]] + r[4:] if r[0] == "site" else r for r in rows]
+        if self.profile.get("scope_redefined"):
+            # A C `main` has one external-linkage symbol across translation units: scope a symbol defined in several files to each.
+            where = defaultdict(set)
+            for r in rows:
+                if r[0] == "site" and r[4] & 1:
+                    where[r[3]].add(r[1])
+            many = {s for s, paths in where.items() if len(paths) > 1}
+            rows = [r[:3] + [f"{r[1]}:{r[3]}"] + r[4:] if r[0] == "site" and r[3] in many and r[1] in where[r[3]] else
+                    r[:2] + [f"{r[1]}:{r[2]}"] + r[3:] if r[0] == "symbol" and r[2] in many and r[1] in where[r[2]] else r for r in rows]
         self.sites = [r for r in rows if r[0] == "site" and r[1] in tracked]
         self.kind = {r[2]: r[3] for r in rows if r[0] == "symbol"}
         self.implements = [(r[2], r[3]["symbol"]) for r in rows if r[0] == "relationship" and r[3].get("is_implementation")]
@@ -74,6 +83,26 @@ class Facts:
             if self.profile["imports"] == "csharp" and rest.endswith("#") and "#" not in rest[:-1]:
                 self.by_namespace[head + "/"].add(path)
         self.imports = self.import_graph()
+        if self.profile["imports"] == "php":
+            self.php_source_imports()
+
+    def php_source_imports(self):
+        """scip-php emits no occurrences for some files (RouteTest.php among them), so a top-level `use A\\B;` in any tracked
+        file, test files included, is also an import of the file declaring the type `A/B`."""
+        declared = {}  # `A/B#` -> declaring file
+        for symbol, (path, _) in self.defs.items():
+            if symbol.endswith("#"):
+                declared[symbol.rsplit(" ", 1)[-1]] = path
+        for path in sorted(p for p in self.tracked if p.endswith(".php")):
+            for number in range(1, 400):
+                try:
+                    text = self.read_line(path, number)
+                except IndexError:
+                    break
+                m = re.match(r"use\s+\\?([\w\\]+)(\s+as\s+\w+)?\s*;", text)
+                target = m and declared.get(m.group(1).replace("\\", "/") + "#")
+                if target and target != path:
+                    self.imports.setdefault(path, set()).add(target)
 
     def php_heritage(self):
         """scip-php records no implementation relationship: a type named after `implements` or `extends` in a class or interface

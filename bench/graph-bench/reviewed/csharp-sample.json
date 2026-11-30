@@ -16,7 +16,7 @@
     92
    ],
    "source": "private static void ConnectImplementationsToTypesClosing(Type openRequestInterface,",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q9",
@@ -25,7 +25,7 @@
     "test/MediatR.Tests/PipelineTests.cs"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q6",
@@ -34,7 +34,7 @@
     "test/MediatR.Tests/MicrosoftExtensionsDI/PipeLineMultiCallToConstructorTest.cs"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q5",
@@ -43,7 +43,7 @@
     "src/MediatR/Mediator.cs"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q3",
@@ -55,7 +55,7 @@
     99
    ],
    "source": "await _mediator.Publish(new Pinged());",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q3",
@@ -67,7 +67,7 @@
     159
    ],
    "source": "await mediator.Publish(new Ping { Message = \"Ping\" });",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qtb",
@@ -77,7 +77,7 @@
     155
    ],
    "source": "public void ShouldThrowExceptionWhenTimeoutOccurs()",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q1",
@@ -89,7 +89,7 @@
     437
    ],
    "source": "cfg.AddOpenBehavior(typeof(OuterBehavior<,>));",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q6",
@@ -98,7 +98,7 @@
     "src/MediatR/Pipeline/RequestExceptionProcessorBehavior.cs"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7c",
@@ -108,7 +108,7 @@
     573
    ],
    "source": "public async Task Should_handle_constrained_generics()",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qtc",
@@ -118,7 +118,7 @@
     786
    ],
    "source": "public void Should_handle_inferred_post_processor_registration()",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q9",
@@ -127,7 +127,7 @@
     "test/MediatR.Tests/Pipeline/RequestPreProcessorTests.cs"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q2",
@@ -139,7 +139,7 @@
     147
    ],
    "source": "cfg.RegisterServicesFromAssembly(assembly);",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q6",
@@ -148,7 +148,7 @@
     "src/MediatR/Pipeline/RequestExceptionActionProcessorBehavior.cs"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q9",
@@ -157,7 +157,7 @@
     "test/MediatR.Tests/MicrosoftExtensionsDI/CustomMediatorTests.cs"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q9",
@@ -166,7 +166,7 @@
     "test/MediatR.Tests/PublishTests.cs"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qtb",
@@ -176,7 +176,7 @@
     30
    ],
    "source": "public void ShouldResolveDefaultPublisher()",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q1",
@@ -188,7 +188,7 @@
     820
    ],
    "source": "cfg.AddOpenBehavior(typeof(MultiOpenBehavior<,>), ServiceLifetime.Singleton);",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q6",
@@ -197,7 +197,7 @@
     "test/MediatR.Tests/MicrosoftExtensionsDI/StreamPipelineTests.cs"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q3",
@@ -209,7 +209,7 @@
     48
    ],
    "source": "await mediator.Publish(new Notification());",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qtb",
@@ -219,7 +219,7 @@
     50
    ],
    "source": "public async Task ShouldSubstitutePublisherInstance()",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7",
@@ -229,7 +229,7 @@
     42
    ],
    "source": "public static IServiceCollection AddMediatR(this IServiceCollection services,",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7",
@@ -239,7 +239,7 @@
     165
    ],
    "source": "public MediatRServiceConfiguration AddBehavior(Type implementationType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q3",
@@ -251,7 +251,7 @@
     66
    ],
    "source": "await mediator.Publish(new Pinged());",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Qtb",
@@ -261,7 +261,7 @@
     72
    ],
    "source": "public async Task ShouldSubstitutePublisherServiceType()",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q4",
@@ -271,7 +271,7 @@
     366
    ],
    "source": "public class ThrowingBehavior : IPipelineBehavior<Ping, Pong>",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q12",
@@ -280,7 +280,7 @@
     "test/MediatR.Tests/NotificationPublisherTests.cs"
    ],
    "source": null,
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q2",
@@ -292,7 +292,7 @@
     506
    ],
    "source": "services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(Ping).Assembly));",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q2",
@@ -304,7 +304,7 @@
     66
    ],
    "source": "services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(Ping).Assembly));",
-   "agree": null
+   "agree": true
   },
   {
    "question": "Q7c",
@@ -314,7 +314,7 @@
     641
    ],
    "source": "public void Should_throw_when_adding_non_open_behavior()",
-   "agree": null
+   "agree": true
   }
  ]
 }

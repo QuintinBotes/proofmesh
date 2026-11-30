@@ -44,7 +44,7 @@
     "Q7": {
      "hits": 0,
      "reported": 5,
-     "expected": 65,
+     "expected": 66,
      "precision": 0.0,
      "recall": 0.0,
      "class": "callers3"
@@ -75,15 +75,15 @@
     "Qt": {
      "hits": 10,
      "reported": 10,
-     "expected": 47,
+     "expected": 48,
      "precision": 1.0,
-     "recall": 0.2127659574468085,
+     "recall": 0.20833333333333334,
      "class": "tests"
     },
     "Q7b": {
      "hits": 0,
      "reported": 5,
-     "expected": 53,
+     "expected": 54,
      "precision": 0.0,
      "recall": 0.0,
      "class": "callers3"
@@ -91,7 +91,7 @@
     "Q7c": {
      "hits": 0,
      "reported": 5,
-     "expected": 59,
+     "expected": 60,
      "precision": 0.0,
      "recall": 0.0,
      "class": "callers3"
@@ -99,30 +99,102 @@
     "Qtb": {
      "hits": 42,
      "reported": 42,
-     "expected": 44,
+     "expected": 45,
      "precision": 1.0,
-     "recall": 0.9545454545454546,
+     "recall": 0.9333333333333333,
      "class": "tests"
     },
     "Qtc": {
      "hits": 39,
      "reported": 39,
-     "expected": 41,
+     "expected": 43,
      "precision": 1.0,
-     "recall": 0.9512195121951219,
+     "recall": 0.9069767441860465,
      "class": "tests"
     }
    },
    "symbols": {
     "hits": 339,
     "reported": 464,
-    "expected": 340,
+    "expected": 358,
     "precision": 0.7306034482758621,
-    "recall": 0.9970588235294118,
+    "recall": 0.946927374301676,
     "missing": [
      [
       "test.c",
       259
+     ],
+     [
+      "tests/cjson_add.c",
+      425
+     ],
+     [
+      "tests/compare_tests.c",
+      192
+     ],
+     [
+      "tests/minify_tests.c",
+      161
+     ],
+     [
+      "tests/misc_tests.c",
+      752
+     ],
+     [
+      "tests/parse_array.c",
+      156
+     ],
+     [
+      "tests/parse_examples.c",
+      280
+     ],
+     [
+      "tests/parse_hex4.c",
+      67
+     ],
+     [
+      "tests/parse_number.c",
+      99
+     ],
+     [
+      "tests/parse_object.c",
+      165
+     ],
+     [
+      "tests/parse_string.c",
+      122
+     ],
+     [
+      "tests/parse_value.c",
+      99
+     ],
+     [
+      "tests/parse_with_opts.c",
+      100
+     ],
+     [
+      "tests/print_array.c",
+      90
+     ],
+     [
+      "tests/print_number.c",
+      112
+     ],
+     [
+      "tests/print_object.c",
+      91
+     ],
+     [
+      "tests/print_string.c",
+      68
+     ],
+     [
+      "tests/print_value.c",
+      93
+     ],
+     [
+      "tests/readme_examples.c",
+      249
      ]
     ],
     "extra": [
@@ -239,7 +311,7 @@
     "Q7": {
      "hits": 0,
      "reported": 5,
-     "expected": 65,
+     "expected": 66,
      "precision": 0.0,
      "recall": 0.0,
      "class": "callers3"
@@ -270,15 +342,15 @@
     "Qt": {
      "hits": 7,
      "reported": 9,
-     "expected": 47,
+     "expected": 48,
      "precision": 0.7777777777777778,
-     "recall": 0.14893617021276595,
+     "recall": 0.14583333333333334,
      "class": "tests"
     },
     "Q7b": {
      "hits": 0,
      "reported": 4,
-     "expected": 53,
+     "expected": 54,
      "precision": 0.0,
      "recall": 0.0,
      "class": "callers3"
@@ -286,7 +358,7 @@
     "Q7c": {
      "hits": 0,
      "reported": 5,
-     "expected": 59,
+     "expected": 60,
      "precision": 0.0,
      "recall": 0.0,
      "class": "callers3"
@@ -294,17 +366,17 @@
     "Qtb": {
      "hits": 23,
      "reported": 23,
-     "expected": 44,
+     "expected": 45,
      "precision": 1.0,
-     "recall": 0.5227272727272727,
+     "recall": 0.5111111111111111,
      "class": "tests"
     },
     "Qtc": {
      "hits": 21,
      "reported": 21,
-     "expected": 41,
+     "expected": 43,
      "precision": 1.0,
-     "recall": 0.5121951219512195,
+     "recall": 0.4883720930232558,
      "class": "tests"
     }
    }
