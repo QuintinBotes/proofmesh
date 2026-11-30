@@ -542,6 +542,7 @@ The first index is the first impression. On the parity fixture each of the index
 - FR1244: MUST give a staging snapshot a page cache of up to 64 MB (`cache_size = -65536`), which changes no byte of the sealed file.
 - FR1245: MUST create a staging snapshot's secondary indexes (every `CREATE INDEX` of the format but `symbol_by_file`) after its facts are written, not row by row, and seal the snapshot with every index of the format; the check before sealing is `quick_check`, the indexes being the ones this process built a moment before (#31).
 - FR1248: MUST ask an adapter for a batch of files in requests of at most 20 files (`PROOFMESH_ANALYZE_CHUNK`), write the batch whole, in the order of its files, and write its journal a part at a time, so the snapshot holds the same rows whatever the request size; and MUST ask every adapter to leave as soon as it has answered every batch, after its peak memory is sampled, not when the index ends (#32).
+- FR1249: MUST print a TypeScript signature without the absolute path of the workspace the adapter ran in: a type imported from another module of the repository prints as `import("src/core/exec")`, so two indexes of one commit hold the same signature (#475).
 
 ### Dead code, import cycles, entry points and hubs (#34)
 
