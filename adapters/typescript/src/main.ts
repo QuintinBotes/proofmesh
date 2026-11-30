@@ -1305,6 +1305,8 @@ function isRouteSite(n: TS.Node): n is TS.CallExpression | TS.ClassDeclaration {
   if (ts.isClassDeclaration(n)) return !!ts.getDecorators(n)?.length
   if (!ts.isCallExpression(n) || !ts.isPropertyAccessExpression(n.expression)) return false
   // `app.get('env')` reads a setting: a route has a path and at least one handler.
+  // Hono mounts a sub-app with `app.route(prefix, sub)`.
+  if (n.expression.name.text === 'route') return n.arguments.length === 2
   return n.expression.name.text === 'use' ? n.arguments.length > 0 : EXPRESS_VERBS.has(n.expression.name.text) && n.arguments.length > 1
 }
 
@@ -1322,6 +1324,11 @@ function expressReceiver(e: TS.Expression): { key: string; kind: 'app' | 'router
   if (!ts.isIdentifier(e)) return undefined
   const sym = aliased(checker.getSymbolAtLocation(e)), decl = sym?.valueDeclaration ?? sym?.declarations?.[0]
   if (decl && ts.isExportAssignment(decl)) return expressReceiver(decl.expression)
+  // `new Hono()` from hono is an application whose routes read as Express's do.
+  if (decl && ts.isVariableDeclaration(decl) && decl.initializer && ts.isNewExpression(decl.initializer)) {
+    const hono = importedCallee(decl.initializer.expression)
+    return hono?.module === 'hono' && hono.name === 'Hono' ? { key: keyOf(decl), kind: 'app' } : undefined
+  }
   if (!decl || !ts.isVariableDeclaration(decl) || !decl.initializer || !ts.isCallExpression(decl.initializer)) return undefined
   const callee = importedCallee(decl.initializer.expression)
   const kind = callee?.module !== 'express' ? undefined : callee.name === 'default' ? 'app' : callee.name === 'Router' ? 'router' : undefined
@@ -1384,6 +1391,11 @@ function indexRoutes(): void {
     if (!recv) continue
     globalSites.get(file)!.push(node.pos)
     receivers.set(recv.key, recv.kind)
+    if (access.name.text === 'route') {
+      const child = expressReceiver(args[1]!)
+      if (child) { receivers.set(child.key, child.kind); mounts.push({ parent: recv.key, child: child.key, prefixes: literalPaths(args[0]!) }) }
+      continue
+    }
     if (access.name.text !== 'use') {
       routes.push({ file, site: node, verb: EXPRESS_VERBS.get(access.name.text)!, paths: literalPaths(args[0]!), receiver: recv.key, handler: expressHandler(node, file), rule: 'express_route' })
       continue
