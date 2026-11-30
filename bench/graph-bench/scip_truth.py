@@ -24,8 +24,8 @@ def positions(span):
 
 FILE_SYMBOL = re.compile(r"`<file>/([^`]+)`/$")  # a scip-clang file symbol, as an #include names it
 # Where an import statement starts; one that opens a bracket (Python `(`, Rust `{`) on its first line ends at `)` or `;`.
-IMPORT_START = {"python": re.compile(r"^\s*(import|from)\s"), "rust": re.compile(r"^\s*(pub(\([^)]*\))?\s+)?(use|mod)\s")}
-IMPORT_END = {"python": ")", "rust": ";"}
+IMPORT_START = {"python": re.compile(r"^\s*(import|from)\s"), "rust": re.compile(r"^\s*(pub(\([^)]*\))?\s+)?(use|mod)\s"), "php": re.compile(r"^\s*use\s")}
+IMPORT_END = {"python": ")", "rust": ";", "php": ";"}
 DEFAULT = {"test": r"_test\.go$|(^|/)src/test/", "imports": "auto"}
 
 

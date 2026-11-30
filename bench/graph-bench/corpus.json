@@ -551,5 +551,201 @@
         "symbol": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V, S>`]with_capacity_and_hasher()."
       }
     }
+  },
+  "php": {
+    "repository": "https://github.com/slimphp/Slim.git",
+    "commit": "5943393b88716eb9e82c4161caa956af63423913",
+    "tag": "4.14.0",
+    "license": "MIT",
+    "license_file": "LICENSE.md",
+    "image": "davidrjenni/scip-php@sha256:7149df50c65af6256c30311a99b78902c188d261331dcd7edca92a4ddc2be454",
+    "platform": "linux/amd64",
+    "producer": "scip-php",
+    "suffix": ".php",
+    "package": "slim@4.14.0",
+    "env": {},
+    "offline_env": {},
+    "tools": {
+      "scip-php": {
+        "version": "0.0.1"
+      },
+      "scip": {
+        "url": "https://github.com/scip-code/scip/releases/download/v0.10.0/scip-linux-amd64.tar.gz",
+        "sha256": "eeb28ebbff443c01609fb1691809958f3f0c7a8651af689a5bc8560061cd8ab0",
+        "binary_sha256": "7af5dbd13ba1d447457bb735d3f43372a067950a51b5234d2465f7a57a0d8eb2"
+      }
+    },
+    "truth": {
+      "test": "^tests/",
+      "imports": "php"
+    },
+    "questions": {
+      "Q1": {
+        "class": "callers",
+        "symbol": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Factory/AppFactory#create()."
+      },
+      "Q2": {
+        "class": "callers",
+        "symbol": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Routing/RouteCollectorProxy#map()."
+      },
+      "Q3": {
+        "class": "callers",
+        "symbol": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Interfaces/CallableResolverInterface#resolve()."
+      },
+      "Q4": {
+        "unmeasured": "scip-php 0.0.1 records no implementation relationship, so a compiler truth for implementers does not exist"
+      },
+      "Q5": {
+        "class": "importers",
+        "path": "Slim/Interfaces/RouteParserInterface.php"
+      },
+      "Q6": {
+        "class": "dependents",
+        "path": "Slim/Interfaces/RouteParserInterface.php"
+      },
+      "Q7": {
+        "class": "callers3",
+        "symbol": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Factory/AppFactory#determineResponseFactory()."
+      },
+      "Q8": {
+        "class": "path",
+        "from": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Middleware/ErrorMiddleware#process().",
+        "symbol": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Interfaces/CallableResolverInterface#resolve()."
+      },
+      "Q9": {
+        "class": "type_users",
+        "symbol": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Routing/RouteContext#"
+      },
+      "Q12": {
+        "class": "roots",
+        "prefix": ""
+      },
+      "Qt": {
+        "class": "tests",
+        "symbol": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Factory/AppFactory#create()."
+      },
+      "Q7b": {
+        "class": "callers3",
+        "symbol": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Routing/RouteCollectorProxy#map()."
+      },
+      "Q7c": {
+        "class": "callers3",
+        "symbol": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Interfaces/CallableResolverInterface#resolve()."
+      },
+      "Qtb": {
+        "class": "tests",
+        "symbol": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Routing/RouteCollectorProxy#map()."
+      },
+      "Qtc": {
+        "class": "tests",
+        "symbol": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Interfaces/CallableResolverInterface#resolve()."
+      }
+    }
+  },
+  "csharp": {
+    "repository": "https://github.com/jbogard/MediatR.git",
+    "commit": "fb309026775ef953a64fb5339d074426c1ad2c37",
+    "tag": "v12.4.1",
+    "license": "Apache-2.0",
+    "license_file": "LICENSE",
+    "image": "mcr.microsoft.com/dotnet/sdk@sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
+    "platform": "linux/arm64",
+    "producer": "scip-dotnet",
+    "suffix": ".cs",
+    "projects": [
+      "src/MediatR/MediatR.csproj",
+      "test/MediatR.Tests/MediatR.Tests.csproj"
+    ],
+    "env": {
+      "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+      "DOTNET_NOLOGO": "1",
+      "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1"
+    },
+    "offline_env": {
+      "NuGetAudit": "false"
+    },
+    "tools": {
+      "scip-dotnet": {
+        "version": "0.1.0-SNAPSHOT",
+        "package_version": "0.2.16"
+      },
+      "scip": {
+        "url": "https://github.com/scip-code/scip/releases/download/v0.10.0/scip-linux-arm64.tar.gz",
+        "sha256": "6ab677dc2c4bf2955975d0530766152e45daaa988f9404068d8adecacd0bb24c",
+        "binary_sha256": "2e808bcfc73711f1ab598412ac6ec6f7c68c2c3c07e02f63b05221a2250a357e"
+      }
+    },
+    "truth": {
+      "test": "^test/",
+      "imports": "none"
+    },
+    "questions": {
+      "Q1": {
+        "class": "callers",
+        "symbol": "scip-dotnet nuget . . DependencyInjection/MediatRServiceConfiguration#AddOpenBehavior()."
+      },
+      "Q2": {
+        "class": "callers",
+        "symbol": "scip-dotnet nuget . . DependencyInjection/MediatRServiceConfiguration#RegisterServicesFromAssembly()."
+      },
+      "Q3": {
+        "class": "callers",
+        "symbol": "scip-dotnet nuget . . MediatR/IPublisher#Publish()."
+      },
+      "Q4": {
+        "class": "implementers",
+        "symbol": "scip-dotnet nuget . . MediatR/IPipelineBehavior#"
+      },
+      "Q5": {
+        "unmeasured": "scip-dotnet records namespaces, not files, so the compiler gives no file import edge"
+      },
+      "Q6": {
+        "unmeasured": "scip-dotnet records namespaces, not files, so the compiler gives no file import edge"
+      },
+      "Q7": {
+        "class": "callers3",
+        "symbol": "scip-dotnet nuget . . Registration/ServiceRegistrar#FindInterfacesThatClose()."
+      },
+      "Q8": {
+        "class": "path",
+        "from": "scip-dotnet nuget . . DependencyInjection/ServiceCollectionExtensions#AddMediatR(+1).",
+        "symbol": "scip-dotnet nuget . . Registration/ServiceRegistrar#FindInterfacesThatClose()."
+      },
+      "Q9": {
+        "class": "type_users",
+        "symbol": "scip-dotnet nuget . . MediatR/IMediator#"
+      },
+      "Q12": {
+        "unmeasured": "entry points are the files nothing imports, and the compiler gives no file import edge"
+      },
+      "Qt": {
+        "class": "tests",
+        "symbol": "scip-dotnet nuget . . DependencyInjection/MediatRServiceConfiguration#AddOpenBehavior()."
+      },
+      "Q7b": {
+        "class": "callers3",
+        "symbol": "scip-dotnet nuget . . Registration/ServiceRegistrar#ConnectImplementationsToTypesClosing()."
+      },
+      "Q7c": {
+        "class": "callers3",
+        "symbol": "scip-dotnet nuget . . DependencyInjection/MediatRServiceConfiguration#AddOpenBehavior()."
+      },
+      "Qtb": {
+        "class": "tests",
+        "symbol": "scip-dotnet nuget . . DependencyInjection/MediatRServiceConfiguration#RegisterServicesFromAssembly()."
+      },
+      "Qtc": {
+        "class": "tests",
+        "symbol": "scip-dotnet nuget . . Registration/ServiceRegistrar#FindInterfacesThatClose()."
+      }
+    },
+    "index_env": {
+      "PROOFMESH_CS_ADAPTER": "/nonexistent/proofmesh-cs-adapter"
+    },
+    "second_tier": "precise",
+    "second_env": {
+      "PROOFMESH_CS_ADAPTER": "{root}/adapters/csharp/bin/Release/net10.0/Proofmesh.Adapter.CSharp.dll",
+      "PROOFMESH_ADAPTER_MEMORY_MB": "1024"
+    }
   }
 }

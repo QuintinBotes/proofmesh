@@ -150,3 +150,23 @@ describe('FR3037 compiler truth for Python, Ruby, C and Rust from producers that
     expect(imports([use('a.c', 'cxx . . $ `<file>/b.h`/', 0)], { imports: 'none' }, ['a.c', 'b.h'])).toEqual({})
   })
 })
+
+describe('FR3038 C# truth extents and the syntax tier structure figures of every committed result', () => {
+  const dir = path.join(ROOT, 'bench/graph-bench')
+  it('prints the last line of a C# method body and of an expression-bodied member, ignoring braces in strings and comments', () => {
+    const root = tmpDir('pm-extents-cs-')
+    fs.writeFileSync(path.join(root, 'A.cs'), 'class A\n{\n    string s = "}";\n    void F(int x)\n    {\n        // }\n        if (x > 0) { x++; }\n    }\n    int G(int x) => x +\n        1;\n}\n')
+    const rows = JSON.parse(spawnSync('python3', ['-I', path.join(dir, 'extents.py'), 'csharp', root], { encoding: 'utf8' }).stdout)
+    expect(rows).toContainEqual(['A.cs', 4, 8])
+    expect(rows).toContainEqual(['A.cs', 9, 10])
+  })
+
+  it('every committed result scores the syntax tier symbols and cross-module edges, and every language has a 30-row sample', () => {
+    for (const l of ['go', 'java', 'python', 'ruby', 'c', 'rust', 'php', 'csharp']) {
+      const r = JSON.parse(fs.readFileSync(path.join(dir, 'results', `${l}.json`), 'utf8'))
+      expect(r.tiers.syntax.symbols, l).toMatchObject({ expected: expect.any(Number), hits: expect.any(Number) })
+      expect(r.tiers.syntax.cross_module_edges, l).toEqual(expect.any(Number))
+      expect(JSON.parse(fs.readFileSync(path.join(dir, 'reviewed', `${l}-sample.json`), 'utf8')).rows, l).toHaveLength(30)
+    }
+  })
+})
