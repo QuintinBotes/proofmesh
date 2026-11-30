@@ -11,6 +11,9 @@ const require = createRequire(path.join(here, 'package.json'))
 const GRAMMARS = {
   python: ['tree-sitter-python', 'tree-sitter-python.wasm'],
   zig: ['@tree-sitter-grammars/tree-sitter-zig', 'tree-sitter-zig.wasm', 'queries/zig.scm'],
+  // The package's query reads definition heads and module attributes as calls.
+  elixir: ['tree-sitter-elixir', 'tree-sitter-elixir.wasm', 'queries/elixir.scm'],
+  objc: ['tree-sitter-objc', 'tree-sitter-objc.wasm', 'queries/objc.scm'],
   lua: ['@tree-sitter-grammars/tree-sitter-lua', 'tree-sitter-lua.wasm', 'queries/lua.scm'],
   java: ['tree-sitter-java', 'tree-sitter-java.wasm'],
   go: ['tree-sitter-go', 'tree-sitter-go.wasm'],
@@ -32,6 +35,8 @@ const GRAMMARS = {
   // These packages ship no WebAssembly: grammars/rebuild.mjs builds it from their source, and it is checked here against built.json.
   swift: ['tree-sitter-swift', null, 'queries/swift.scm'],
   sql: ['@derekstride/tree-sitter-sql', null, 'queries/sql.scm'],
+  // The package's WebAssembly predates the loader web-tree-sitter 0.27 has.
+  dart: ['tree-sitter-dart', null, 'queries/dart.scm'],
   // The syntax tier walks a Prisma schema's tree itself, so its grammar needs no tags query.
   prisma: ['tree-sitter-prisma', null, null],
 }
@@ -61,6 +66,6 @@ for (const [language, [pkg, wasm, ownTags]] of Object.entries(GRAMMARS)) {
   manifest[language] = { package: pkg, version: meta.version, license: meta.license, sha256, tags: ownTags === null ? null : ownTags ? 'proofmesh' : extra ? `${pkg}+proofmesh` : pkg }
 }
 fs.writeFileSync(path.join(dist, 'grammars', 'grammars.json'), JSON.stringify(manifest, null, 2) + '\n')
-for (const entry of ['main', 'terraform', 'python', 'build', 'pattern']) {
+for (const entry of ['main', 'terraform', 'python', 'build', 'pattern', 'metrics']) {
   await build({ entryPoints: [path.join(here, 'src', `${entry}.ts`)], bundle: true, platform: 'node', format: 'esm', target: 'node22', outfile: path.join(dist, `${entry}.mjs`), external: ['jsonc-parser', 'web-tree-sitter'], logLevel: 'warning' })
 }

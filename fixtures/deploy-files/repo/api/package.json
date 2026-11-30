@@ -1,0 +1,6 @@
+{
+  "name": "@shop/api",
+  "scripts": {
+    "build": "tsc"
+  }
+}

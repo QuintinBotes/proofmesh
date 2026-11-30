@@ -10,7 +10,8 @@ export const DOC_LINKS_VERSION = '1'
 /** A Markdown file no adapter reads: its text is captured for its mentions, and it stays `unsupported` as before. */
 export const isDoc = (d: { status: string; detail: string | null }): boolean => d.status === 'unsupported' && /^no_adapter:\.(md|markdown)$/i.test(d.detail ?? '')
 
-export type Raw = { path: string; text: string; form: 'code' | 'link'; line: number; start_byte: number; end_byte: number }
+/** form ref: an explicit code link in a documentation comment, which may name a function bare; source: that comment's symbol (FR2346). */
+export type Raw = { path: string; text: string; form: 'code' | 'link' | 'ref'; line: number; start_byte: number; end_byte: number; source?: string }
 export type Mention = Raw & { target?: { kind: 'symbol' | 'file'; id: string }; candidates?: string[]; more?: number }
 export type Stale = { path: string; line: number; mention: string; change: 'renamed' | 'moved' | 'moved_renamed' | 'deleted'; to: { name: string; path: string } | null }
 
@@ -82,7 +83,7 @@ export function resolveMentions(db: Database.Database, raws: Raw[]): { recorded:
     if (r.form === 'link' || !IDENT.test(name)) { unmatched.push(r); continue }
     const segs = name.split(SEP)
     const hits = (byName.get(segs.at(-1)!) ?? []).filter((s) => s.segs.length >= segs.length && segs.every((x, i) => s.segs[s.segs.length - segs.length + i] === x)
-      && (call ? CALLABLE.has(s.kind) : segs.length > 1 || BARE.has(s.kind)))
+      && (call ? CALLABLE.has(s.kind) : segs.length > 1 || BARE.has(s.kind) || r.form === 'ref'))
     if (hits.length === 1) recorded.push({ ...r, target: { kind: 'symbol', id: hits[0]!.id } })
     else if (hits.length) recorded.push({ ...r, candidates: hits.slice(0, MAX_CANDIDATES).map((h) => h.id), ...(hits.length > MAX_CANDIDATES ? { more: hits.length - MAX_CANDIDATES } : {}) })
     else unmatched.push(r)
@@ -99,8 +100,9 @@ export function staleMentions(prev: Database.Database | undefined, head: Databas
   if (!prev || !unmatched.length) return []
   const key = (doc: string, text: string) => `${doc}\u0000${text}`
   type Was = { target_kind: string; target_id: string }
-  const was = new Map((prev.prepare(`select f.path as doc, json_extract(a.detail, '$.text') as text, a.target_kind, a.target_id from assertion a join file f on f.id = a.source_id
-    where a.type = 'mentions' and a.resolution = 'resolved'`).all() as Array<Was & { doc: string; text: string }>).map((r) => [key(r.doc, r.text), r]))
+  // A documentation comment's reference is keyed by its file, as a doc's mention is (FR2346).
+  const was = new Map((prev.prepare(`select f.path as doc, json_extract(a.detail, '$.text') as text, a.target_kind, a.target_id from assertion a left join symbol s on a.source_kind = 'symbol' and s.id = a.source_id
+    join file f on f.id = coalesce(s.file_id, a.source_id) where a.origin = 'documentation' and a.type in ('mentions', 'references') and a.resolution = 'resolved'`).all() as Array<Was & { doc: string; text: string }>).map((r) => [key(r.doc, r.text), r]))
   const meta = prev.prepare("select value from meta where key = 'doc_links'").get() as { value: string } | undefined
   const kept = meta ? (JSON.parse(meta.value) as { docs: Record<string, string>; stale: Stale[] }) : { docs: {} as Record<string, string>, stale: [] }
   const carried = new Map(kept.stale.map((s) => [key(s.path, s.mention), s]))

@@ -87,6 +87,39 @@
                 }
               }
             }
+          },
+          "metrics": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "lines",
+              "max_cyclomatic"
+            ],
+            "properties": {
+              "lines": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "not_available"
+                  }
+                ]
+              },
+              "max_cyclomatic": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "not_available"
+                  }
+                ]
+              }
+            },
+            "description": "With include_metrics: the roll-up of the counted functions, methods and constructors under the child; not_available when none is counted."
           }
         }
       }

@@ -77,6 +77,12 @@
       "maximum": 4,
       "description": "Hops from the focus (default 2)."
     },
+    "include": {
+      "enum": [
+        "doc"
+      ],
+      "description": "doc: each row also carries its documentation summary, in lean rows as doc=<summary> (FR2342). Off by default."
+    },
     "limits": {
       "type": "object",
       "additionalProperties": false,

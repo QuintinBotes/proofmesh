@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tools/find_hotspots.data.schema.json",
+  "title": "find_hotspots data",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "level",
+    "hotspots",
+    "history",
+    "max_files_per_commit"
+  ],
+  "properties": {
+    "level": {
+      "enum": [
+        "file",
+        "symbol"
+      ]
+    },
+    "hotspots": {
+      "type": "array",
+      "description": "File rows, or with level symbol symbol rows, which also have id, kind, name and qualified_name.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "line",
+          "commits",
+          "lines_added",
+          "lines_deleted",
+          "last_changed",
+          "dependents"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "qualified_name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "1 for a file; the declaration line for a symbol."
+          },
+          "commits": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Commits of the window that change the file, or a line inside the symbol."
+          },
+          "lines_added": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Lines those commits added to it; null when one changed it as a binary file."
+          },
+          "lines_deleted": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Lines those commits deleted from it; null when one changed it as a binary file."
+          },
+          "last_changed": {
+            "type": "string",
+            "description": "The commit date of the newest of those commits, ISO 8601."
+          },
+          "dependents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "For a file, the other files holding a symbol that uses one of its symbols through a resolved relationship; for a symbol, the distinct symbols that use it (find_hubs' fan_in)."
+          },
+          "renamed_from": {
+            "type": "string",
+            "description": "A file renamed in the window: its path before its newest rename. Its commits include those made under the old path."
+          },
+          "generated": {
+            "type": "boolean",
+            "description": "Present and true when the file is generated (FR292); absent otherwise."
+          }
+        }
+      }
+    },
+    "history": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "available",
+        "commit",
+        "window",
+        "commits_read",
+        "bulk_commits",
+        "shallow",
+        "capped"
+      ],
+      "properties": {
+        "available": {
+          "type": "boolean",
+          "description": "false when the root is not a git working tree or lacks the snapshot's commit (no_history in limitations)."
+        },
+        "commit": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The snapshot's commit, where the window ends."
+        },
+        "window": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "days"
+              ],
+              "properties": {
+                "days": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 36500
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "commits"
+              ],
+              "properties": {
+                "commits": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10000
+                }
+              }
+            }
+          ]
+        },
+        "commits_read": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Commits of the window read along the first-parent line."
+        },
+        "bulk_commits": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Commits touching more than max_files_per_commit files, which were skipped."
+        },
+        "shallow": {
+          "type": "boolean",
+          "description": "The repository is a shallow clone (history_shallow in limitations)."
+        },
+        "capped": {
+          "type": "boolean",
+          "description": "The window held more than the 10,000 commits read; the oldest were left out."
+        }
+      }
+    },
+    "max_files_per_commit": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "description": "The files or symbols that change most, from git history, with their dependents (FR2000 to FR2004)."
+}

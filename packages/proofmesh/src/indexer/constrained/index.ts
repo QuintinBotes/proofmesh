@@ -1,5 +1,5 @@
 // Constrained name matching (FR171 to FR180): the syntax tier names a call, a supertype or an import and never binds it; this pass binds
-// the ones the language's own rules allow, for Go, Java, Rust, C, C++, Kotlin, PHP and Ruby, from facts the other adapters already recorded: the module graph (the
+// the ones the language's own rules allow, for Go, Java, Rust, C, C++, Objective-C, Kotlin, PHP, Ruby, Lua, Zig, Dart and Elixir, from facts the other adapters already recorded: the module graph (the
 // build adapter's `contains` and `depends_on`), each file's imports and package, and visibility. It runs once over every index, on
 // the per-file facts the syntax adapter answered (cached or not), so an incremental index equals a clean one (FR014).
 //
@@ -9,9 +9,12 @@
 import path from 'node:path'
 import type { Item, Model, Project, Rel, Sym } from './common.js'
 import { resolveC } from './c.js'
+import { resolveDart } from './dart.js'
+import { resolveElixir } from './elixir.js'
 import { resolveGo } from './go.js'
 import { resolveJava } from './java.js'
 import { resolveKotlin } from './kotlin.js'
+import { resolveObjc } from './objc.js'
 import { resolveZig } from './zig.js'
 import { resolveLua } from './lua.js'
 import { resolvePhp } from './php.js'
@@ -21,10 +24,10 @@ import { resolveRust } from './rust.js'
 export type { Sym } from './common.js'
 
 /** Bump when a rule changes what is bound: it is part of a snapshot's identity, so an older snapshot is never reused. A test keeps the hash of this directory's sources in resolution.lock.json beside it. */
-export const RESOLUTION_VERSION = 12
+export const RESOLUTION_VERSION = 13
 /** The conventional place of test sources in a Maven or Gradle module. */
 const RECENT_FILES = 64
-const LANGUAGES = /\.(go|java|rs|c|h|cc|cpp|cxx|hpp|hh|hxx|kt|php|rb|lua|zig)$/
+const LANGUAGES = /\.(go|java|rs|c|h|m|cc|cpp|cxx|hpp|hh|hxx|kt|php|rb|lua|zig|dart|ex|exs)$/
 const TEST_SOURCES = /(^|\/)src\/[^/]*[tT]est[^/]*\//
 const ECO: Array<[RegExp, Project['eco']]> = [[/^go\.mod$/, 'go'], [/^pom\.xml$/, 'maven'], [/^(settings|build)\.gradle(\.kts)?$/, 'gradle'], [/^Cargo\.toml$/, 'cargo'], [/^composer\.json$/, 'composer'], [/\.gemspec$/, 'gem']]
 const ecoOf = (manifest: string): Project['eco'] => ECO.find(([re]) => re.test(path.posix.basename(manifest)))?.[1] ?? 'npm'
@@ -83,6 +86,6 @@ export function constrain<P extends { id: string }>(symbols: Sym[], items: Array
     autoload,
   }
   const replaced = new Map<Rel, Rel>()
-  for (const resolve of [resolveGo, resolveJava, resolveRust, resolveC, resolveKotlin, resolvePhp, resolveRuby, resolveLua, resolveZig]) for (const [from, to] of resolve(model, syntaxRels)) replaced.set(from, to)
+  for (const resolve of [resolveGo, resolveJava, resolveRust, resolveC, resolveKotlin, resolvePhp, resolveRuby, resolveLua, resolveZig, resolveDart, resolveElixir, resolveObjc]) for (const [from, to] of resolve(model, syntaxRels)) replaced.set(from, to)
   return replaced.size ? items.map((i) => (replaced.has(i.rel) ? { ...i, rel: replaced.get(i.rel)! } : i)) : items
 }

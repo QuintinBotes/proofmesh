@@ -9,7 +9,7 @@ import { indexedDataDir, ROOT, tmpDir } from './helpers.js'
 
 // Issue 20: one program in every language, the same eight calls, and the rows each tier gives or states it cannot.
 const ROSETTA = path.join(ROOT, 'fixtures', 'rosetta')
-const LANGUAGES = ['cpp', 'csharp', 'go', 'java', 'kotlin', 'lua', 'php', 'python', 'ruby', 'rust', 'svelte', 'typescript', 'vue', 'zig']
+const LANGUAGES = ['cpp', 'csharp', 'dart', 'elixir', 'go', 'java', 'kotlin', 'lua', 'objc', 'php', 'python', 'ruby', 'rust', 'svelte', 'typescript', 'vue', 'zig']
 // Vue and Svelte components are read by the TypeScript adapter (FR2286).
 const PRECISE = ['csharp', 'python', 'svelte', 'typescript', 'vue']
 const SYNTAX = LANGUAGES.filter((l) => !PRECISE.includes(l))
@@ -108,7 +108,7 @@ describe('FR211 FR212 one program per language, project-authored, with the expec
 })
 
 describe('FR213 each language answers the eight calls with the rows its expected file holds for the tier that analysed it', () => {
-  // FR3016 and FR3017 include experimental Lua and Zig in each of the eight normal tool calls.
+  // FR3016, FR3017, FR3032, FR3033 and FR3034 include experimental Lua, Zig, Dart, Elixir and Objective-C in each of the eight normal tool calls.
   it.each(LANGUAGES)('FR213 scenario 1: %s', (lang) => {
     const { tier, expected, section, answers } = of(lang)
     expect(section, `${lang} was analysed at tier ${tier}; expected.json has sections for ${Object.keys(expected.tiers).join(', ')}`).toBeDefined()
@@ -170,7 +170,9 @@ describe('FR215 the syntax tier answers inferred, states each row it cannot give
     const { answers } = of(lang)
     for (const c of CALLS) {
       expect(answers[c]!.basis.filter((b) => b !== 'inferred'), `${lang} ${c}`).toEqual([])
-      if (c !== 'find_symbols') expect(answers[c]!.rows.filter((r) => !/\binferred$/.test(r)), `${lang} ${c}`).toEqual([])
+      // A path's last row is its target, which no hop leaves (Elixir's is the first syntax-tier path to reach it).
+      const rows = c === 'trace_paths' ? answers[c]!.rows.slice(0, -1) : answers[c]!.rows
+      if (c !== 'find_symbols') expect(rows.filter((r) => !/\binferred$/.test(r)), `${lang} ${c}`).toEqual([])
     }
   })
 

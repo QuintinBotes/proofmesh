@@ -80,7 +80,7 @@ export function runtimeDependents(ctx: Context, ws: Workspace | null, roots: str
       if (n) {
         const project = projectOf(db, n.file_id)
         const aware =
-          tests && hasRoles(db) && db.prepare('select 1 from symbol where file_id=? and roles is not null limit 1').get(n.file_id)
+          tests && hasRoles(db) && db.prepare("select 1 from symbol where file_id=? and roles like '%test%' limit 1").get(n.file_id)
         if (!tests || (aware ? isTestEntry(parseRoles(n.roles)) : isTestCode(n.path, project, parseRoles(n.roles)))) {
           const chain = []
           for (let p: State | undefined = s; p; p = p.previous) {

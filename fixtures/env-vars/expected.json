@@ -1,0 +1,46 @@
+{
+  "reads": [
+    { "path": "cmd/server/main.go", "line": 6, "from": "cmd/server/main:databaseURL", "name": "DATABASE_URL" },
+    { "path": "src/Api/Settings.cs", "line": 5, "from": "Api.Settings.DatabaseUrl", "name": "DATABASE_URL" },
+    { "path": "src/config.ts", "line": 3, "from": "src/config:databaseUrl", "name": "DATABASE_URL" },
+    { "path": "src/config.ts", "line": 7, "from": "src/config:apiKey", "name": "API_KEY" },
+    { "path": "src/config.ts", "line": 15, "from": "src/config:cacheTtl", "name": "CACHE_TTL", "via": "src/config:env" },
+    { "path": "src/config.ts", "line": 19, "from": "src/config:logging", "name": "DATABASE_URL" },
+    { "path": "src/config.ts", "line": 19, "from": "src/config:logging", "name": "LOG_LEVEL" },
+    { "path": "src/config.ts", "line": 24, "from": "src/config:viteMode", "name": "VITE_MODE" },
+    { "path": "src/settings.py", "line": 5, "from": "src/settings:database_url", "name": "DATABASE_URL" },
+    { "path": "src/settings.py", "line": 9, "from": "src/settings:api_key", "name": "API_KEY" },
+    { "path": "src/settings.py", "line": 13, "from": "src/settings:region", "name": "ONLY_IN_PYTHON" }
+  ],
+  "dynamic": [
+    { "path": "src/config.ts", "line": 11, "from": "src/config:env", "expression": "key" }
+  ],
+  "definitions": [
+    { "path": ".env", "line": 1, "name": "DATABASE_URL", "form": "dotenv" },
+    { "path": ".env", "line": 2, "name": "CACHE_TTL", "form": "dotenv" },
+    { "path": ".env", "line": 3, "name": "MULTI", "form": "dotenv" },
+    { "path": ".env.example", "line": 2, "name": "DATABASE_URL", "form": "dotenv" },
+    { "path": ".env.example", "line": 3, "name": "API_KEY", "form": "dotenv" },
+    { "path": ".env.example", "line": 4, "name": "UNUSED_FLAG", "form": "dotenv" },
+    { "path": ".github/workflows/ci.yml", "line": 4, "name": "DATABASE_URL", "form": "workflow" },
+    { "path": ".github/workflows/ci.yml", "line": 9, "name": "VITE_MODE", "form": "workflow" },
+    { "path": ".github/workflows/ci.yml", "line": 13, "name": "API_KEY", "form": "workflow" },
+    { "path": "Dockerfile", "line": 2, "name": "BUILD_SHA", "form": "dockerfile" },
+    { "path": "Dockerfile", "line": 3, "name": "DATABASE_URL", "form": "dockerfile" },
+    { "path": "Dockerfile", "line": 3, "name": "LOG_LEVEL", "form": "dockerfile" },
+    { "path": "docker-compose.yml", "line": 6, "name": "DATABASE_URL", "form": "compose" },
+    { "path": "docker-compose.yml", "line": 7, "name": "LOG_LEVEL", "form": "compose" },
+    { "path": "docker-compose.yml", "line": 11, "name": "LOG_LEVEL", "form": "compose" },
+    { "path": "docker-compose.yml", "line": 12, "name": "CACHE_TTL", "form": "compose" },
+    { "path": "infra/main.tf", "line": 5, "name": "DATABASE_URL", "form": "terraform" },
+    { "path": "infra/main.tf", "line": 6, "name": "QUEUE_NAME", "form": "terraform" },
+    { "path": "k8s/deployment.yaml", "line": 12, "name": "DATABASE_URL", "form": "kubernetes" }
+  ],
+  "undefined_in_repository": ["ONLY_IN_PYTHON"],
+  "unread": ["BUILD_SHA", "MULTI", "QUEUE_NAME", "UNUSED_FLAG"],
+  "planted": [
+    "planted-dotenv-database-41c9", "planted-dotenv-ttl-77ab", "planted-multi-first", "planted-multi-second",
+    "planted-compose-database-5d2e", "planted-compose-level-a1f0", "planted-workflow-database-0b18", "planted-workflow-key-c3d4",
+    "planted-k8s-database-e5f6", "planted-docker-database-93fa", "planted docker", "planted-ignored-local-9e21"
+  ]
+}
