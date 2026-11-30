@@ -1,6 +1,6 @@
 ---
 name: proofmesh
-description: When the proofmesh CLI is installed, use the Proofmesh code graph before searching source by hand. Triggers on questions about who calls what, where a symbol is defined, what a change affects, which tests reach code, and any claim that something does not exist.
+description: Only when the proofmesh CLI is installed: use the Proofmesh code graph before searching source by hand. Triggers on questions about who calls what, where a symbol is defined, what a change affects, which tests reach code, and any claim that something does not exist.
 ---
 
 # Proofmesh
