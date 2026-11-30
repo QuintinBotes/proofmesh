@@ -28,7 +28,21 @@ const INSTRUCTIONS = [
 ].join(' ')
 
 const EVIDENCE = new Set<ToolName>(['find_symbols', 'get_symbol', 'get_relationships', 'read_evidence'])
-const NAMES = [...new Set(Object.values(PROFILE)), 'all', 'evidence']
+const NAMES = [...new Set(Object.values(PROFILE)), 'all', 'evidence', 'agent']
+
+/** The agent profile (#35): five core tools with one-line descriptions and only the fields a coding agent needs, so a session pays for little schema per turn. Calls still validate against the full schema. */
+const subject = { oneOf: [{ type: 'string' }, { type: 'object', properties: { name: { type: 'string' }, path: { type: 'string' } }, required: ['name', 'path'] }] }
+const strings = { type: 'array', items: { type: 'string' } }
+const AGENT: Record<string, { description: string; properties: Record<string, unknown> }> = {
+  find_symbols: { description: 'Find symbols whose name contains text; use it to learn where a name is declared.', properties: { text: { type: 'string' }, kinds: strings, path_prefix: { type: 'string' }, include_tests: { type: 'boolean' } } },
+  get_relationships: { description: 'Callers, callees and other relations of a symbol ({ name, path } of its declaring file) or of a file (path). Returns calls only unless types is set, e.g. imports, references, implements, inherits.',
+    properties: { subject_id: subject, path: { type: 'string' }, direction: { enum: ['in', 'out', 'both'] }, types: strings, include_tests: { type: 'boolean' } } },
+  analyze_impact: { description: 'What a change to symbols or files could break: dependents along resolved relationships, several levels up in one call, by depth.',
+    properties: { subject_ids: { type: 'array', items: subject }, paths: strings, limits: { type: 'object', properties: { max_depth: { type: 'integer' }, max_rows: { type: 'integer' } } } } },
+  find_tests: { description: 'Tests that statically reach the given symbols or files.', properties: { subject_ids: { type: 'array', items: subject }, paths: strings } },
+  search_sources: { description: 'Lexical search over indexed source text; hits are file:line with the enclosing symbol.', properties: { text: { type: 'string' }, path_prefix: { type: 'string' } } },
+}
+const AGENT_INSTRUCTIONS = 'Proofmesh answers structural questions from a sealed snapshot. For who calls a symbol, what a change affects or which tests reach it, call get_relationships, analyze_impact or find_tests at once with { name, path } of the declaring file, instead of searching text. Rows are lean text; `# ` lines list limits.'
 /** The tool profiles `--tools` names, comma-separated (FR421); core when it names none. */
 export function toolProfiles(option = 'core'): string[] {
   const names = option.split(','), unknown = names.filter((n) => !NAMES.includes(n))
@@ -59,8 +73,9 @@ function createServer(dataDir: string, version: string, profiles: string[], sess
   const full = profiles.includes('all')
   const evidenceOnly = profiles.every((profile) => profile === 'evidence')
   const restricted = (name: ToolName) => profiles.includes('evidence') && EVIDENCE.has(name) && !full && !profiles.includes(PROFILE[name])
-  const loaded = (name: ToolName) => full || profiles.includes(PROFILE[name]) || restricted(name)
-  const instructions = evidenceOnly
+  const slim = !full && profiles.includes('agent')
+  const loaded = (name: ToolName) => full || profiles.includes(PROFILE[name]) || restricted(name) || (slim && name in AGENT)
+  const instructions = slim && profiles.length === 1 ? AGENT_INSTRUCTIONS : evidenceOnly
     ? 'Read a published snapshot. Start with find_symbols, follow get_relationships, and use read_evidence for cited source. For JSON with ids, request envelope full. Pass repository_id when several repositories are registered.'
     : INSTRUCTIONS
   const server = new Server({ name: 'proofmesh', version }, { capabilities: { tools: {} }, instructions: instructions + (editor ? ' Use apply_edit to query unsaved TypeScript on this connection. Discard it with discard_edit.' : '') })
@@ -69,7 +84,7 @@ function createServer(dataDir: string, version: string, profiles: string[], sess
   const session = { fullSent: new Set<string>(), id: sessionId }
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [...TOOLS.filter(loaded).map((name) => {
-      const tool = listing(name, full)
+      const tool = slim && name in AGENT && !profiles.includes(PROFILE[name]) ? { name, description: AGENT[name]!.description, inputSchema: { type: 'object' as const, properties: AGENT[name]!.properties } } : listing(name, full)
       if (!restricted(name)) return tool
       const properties = (tool.inputSchema as { type: 'object'; properties?: Record<string, unknown> }).properties
       return { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...properties, freshness: { enum: ['snapshot'] } } },

@@ -63,6 +63,18 @@ describe('FR421 named profiles are chosen with --tools', () => {
     } finally { await both.close(); await claims.close() }
   })
 
+  it('FR421 --tools agent lists five core tools in under 3,000 bytes and still answers a { name, path } call', async () => {
+    const agent = await mcpClient(d, '--tools', 'agent')
+    try {
+      const { tools } = await agent.listTools()
+      expect(tools.map((t) => t.name).sort()).toEqual(['analyze_impact', 'find_symbols', 'find_tests', 'get_relationships', 'search_sources'])
+      expect(Buffer.byteLength(JSON.stringify(tools))).toBeLessThan(3000)
+      const r = await agent.callTool({ name: 'find_symbols', arguments: { text: 'a' } })
+      expect(r.isError).toBeFalsy()
+      expect(((await agent.callTool({ name: 'get_symbol', arguments: {} })).content as { text: string }[])[0]!.text).toMatch(/tool_not_loaded/)
+    } finally { await agent.close() }
+  })
+
   it('FR421 an unknown profile is refused at start, naming the profiles', () => {
     const r = cli(['--data-dir', d, 'mcp', '--tools', 'core,nope'])
     expect(r.status).toBe(1)

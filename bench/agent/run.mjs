@@ -49,7 +49,7 @@ if (arm.proofmesh) {
     const r = spawnSync('node', [bin, '--data-dir', data, ...a], { encoding: 'utf8' })
     if (r.status !== 0) throw new Error(`proofmesh ${a[0]} failed: ${r.stderr}`)
   }
-  arm.proofmesh.mcp = { proofmesh: { command: process.execPath, args: [bin, '--data-dir', data, 'mcp'] } }
+  arm.proofmesh.mcp = { proofmesh: { command: process.execPath, args: [bin, '--data-dir', data, 'mcp', '--tools', 'agent'] } }
   arm.proofmesh.tools += ',mcp__proofmesh'
 }
 if (arm.serena) {
