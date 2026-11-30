@@ -364,6 +364,29 @@ A symbol carries optional `roles` (adapter protocol 1.1, snapshot format 0.9): `
 
 `find_tests` says when the subject's language has no resolved calls: `Calls in Go are not resolved yet`, and no test is listed as executing it, with `include_inferred` false; by default it follows Go and Java candidate calls (FR205), lists the tests it reaches that way as inferred, and says so instead, for a subject that has candidate call sites of its own. The markers are read from syntax alone, so no test framework needs to be installed.
 
+## Function metrics (FR2300 to FR2306)
+
+Every function, method and constructor carries five raw counts, made at seal time on its Tree-sitter tree whatever tier declared it, so a precise adapter and the syntax tier give the same numbers and a tier upgrade never moves one. They are measures with their definitions, ranked only when the caller asks (`find_hubs` with `by` set to a metric); there is no composite score or health rating. `get_symbol`, `find_symbols` (JSON rows), `find_hubs`, `get_overview` (`include_metrics`), `compare_snapshots` and `impact_completeness` (`threshold`) report them.
+
+- `lines`: the lines the function's syntax node spans, from its first line to its last.
+- `statements`: the statement nodes inside it. A loop's or `if`'s header (`for (let i = 0; ...)`, Go's `if x := f(); x`) is part of its statement, and a block is no statement.
+- `cyclomatic`: 1 plus one for each `if` and `else if`, each loop with a condition, each `case` label that is not the default, each `catch`, each conditional expression and each `&&` or `||` (and `??` where the language has it).
+- `max_nesting`: the deepest nesting of conditionals, loops, `switch` or `match`, and `try`, counting from 0 in the body; `else if` continues its chain at the same depth.
+- `params`: the parameters as written; the receiver of a Go method is none.
+
+A nested function or lambda is measured in its own row when it is one and adds nothing to its parent's `statements`, `cyclomatic` or `max_nesting`. A metric is `not_available`, never 0, for a function in a language with no mapping below, a declaration with no body (an interface, abstract or overload signature), and a function inside or holding a parse error.
+
+Per language, the statements, the decisions that add to `cyclomatic`, and the structures that add to `max_nesting`:
+
+- TypeScript and JavaScript. Statements: expression, `let`/`const`/`var`, `return`, `if`, the loops, `switch`, `try`, `throw`, `break`, `continue`, `debugger`. Decisions: `if`, `for`, `for...in`/`of`, `while`, `do`, `case`, `catch`, `?:`, `&&`, `||`, `??`. Nesting: `if`, loops, `switch`, `try`.
+- Python. Statements: every simple and compound statement, a docstring included. Decisions: `if`, `elif`, `for`, `while`, `except`, `x if c else y`, `and`, `or`, each `case` but `case _`. Nesting: `if`, loops, `try`, `with`, `match`.
+- Go. Statements: every statement, `var`, `const` and `type` included. Decisions: `if`, `for`, each `case` of a `switch` or `select` (one per clause, however many values it lists), `&&`, `||`. Nesting: `if`, `for`, `switch`, `select`.
+- Java. Statements: every statement, `this(...)` and `super(...)` included; a `switch` only where it stands as a statement; the expression of an arrow `case`. Decisions: `if`, the loops, `case` labels, `catch`, `?:`, `&&`, `||`. Nesting: `if`, loops, `switch`, `try`.
+- C#. Statements: every statement. Decisions: `if`, the loops, each `case` label, each switch-expression arm but `_`, `catch`, `?:`, `&&`, `||`, `??`. Nesting: `if`, loops, `switch`, `try`.
+- Rust. Statements: `let`, each expression statement, and a block's final expression. Decisions: `if` and `if let`, `for`, `while`, each `match` arm but `_`, `&&`, `||`. Nesting: `if`, `for`, `while`, `loop`, `match`.
+
+Comprehensions, `?` in Rust and default parameter values add nothing. TypeScript's `this: T` types the receiver and is no parameter; Python's `self` and `cls` are written, so they count. Other languages, Vue, Svelte and Astro components and notebooks have no mapping yet. A snapshot sealed before format 0.16 has no metrics, and says so.
+
 ## Zig syntax (experimental)
 
 The Zig grammar reads named functions, container types and their methods, named test declarations, call sites and literal `@import` expressions. Source paths are relative to the importing file. Calls through file-level constant aliases and direct imports can name public declarations in the imported module. A candidate must be public through each enclosing type. Named test blocks carry the `test` role. The `_test.zig` suffix also identifies test files in file-level queries. The syntax tier records named unions as containers and opaque types as named types.

@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+Every function, method and constructor carries raw size and complexity metrics: `lines`, `statements`, `cyclomatic`, `max_nesting` and `params`, counted on the syntax tree so every tier gives the same numbers, with no composite score. `find_hubs` ranks by one (`by: "cyclomatic"`, with `min_fan_in`), `get_overview` rolls them up with `include_metrics`, `compare_snapshots` lists changed metrics and `impact_completeness` names untested changes over a `threshold` (#259). Snapshot format 0.16; reindex to count them.
+
 TypeScript definition lookup covers destructured property keys, local exports, unresolved import aliases, enum members, index signatures, overload declarations and contextual keys unique to one union member. Reindex to capture their declaration and use evidence.
 
 TypeScript go-to-definition opens the overload selected for each call. Use the shared symbol to traverse callers and the declaration evidence to inspect the selected signature. Reindex to capture overloads.

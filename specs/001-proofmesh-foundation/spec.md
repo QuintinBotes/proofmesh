@@ -1326,3 +1326,15 @@ Each must produce a tested result or an explicit unsupported limitation, never s
 - FR2084: The offline OTLP JSON converter aggregates named parent and child spans within a trace, reads code or HTTP route attributes, and reports unnameable spans.
 - FR2085: A change to an endpoint file hash in the queried snapshot marks the observation stale and excludes it from traversal.
 - FR2086: Each runtime call requirement maps to an executable test in the traceability manifest.
+
+### Function size and complexity metrics (#259)
+
+- FR2300: MUST record on every function, method and constructor `lines`, `statements`, `cyclomatic`, `max_nesting` and `params`, counted on the Tree-sitter tree at seal time so the values do not depend on the tier that declared it (snapshot format 0.16).
+- FR2301: MUST answer a metric the language's node mapping cannot count, a declaration with no body and a function inside a parse error as `not_available`, never 0.
+- FR2302: MUST carry the metrics on `get_symbol` and on `find_symbols` JSON rows, and rank `find_hubs` by one metric (`by`), filtered by `min_fan_in`, with `fan_in` and `fan_out` beside it and generated files left out unless `include_generated` is true. The ranking is on `find_hubs` (profile `extra`), not `find_symbols`, so the core `tools/list` stays within FR420.
+- FR2303: MUST offer on `get_overview`, with `include_metrics`, a roll-up per file and directory: the summed lines of the outermost counted functions and the largest cyclomatic.
+- FR2304: MUST list in `compare_snapshots` the metrics that changed for a changed symbol, with both sides, and name in `impact_completeness`, given a `threshold`, the added or modified symbols no test reaches whose metric is at least it.
+- FR2305: MUST add no composite score or health rating: the metrics are raw counts, ranked only on request.
+- FR2306: MUST define each metric per language in `docs/proofmesh/languages.md`.
+- FR2307: MUST grow the parity fixture's snapshot by no more than 1% (bench/parity/README.md records the measurement).
+- FR2308: MUST map each metrics requirement to the specification and its tests.
