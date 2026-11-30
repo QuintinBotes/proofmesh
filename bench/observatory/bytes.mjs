@@ -1,7 +1,7 @@
 import zlib from 'node:zlib'
 
-/** A snapshot's Galaxy address (FR1453) with its snapshot id left out, so the tables name the route once. */
-export const route = (pathname) => pathname.replace(/^(\/api\/v1\/galaxy\/v\d+\/)[\w-]+$/, '$1:snapshot')
+/** A snapshot's Galaxy address (FR1453) with its snapshot id and area left out, so the tables name each route once. */
+export const route = (pathname) => pathname.replace(/^(\/api\/v1\/galaxy\/v\d+\/)[\w-]+(\/\d+)?$/, (_, base, area) => `${base}:snapshot${area ? '/:area' : ''}`)
 
 async function responseBytes(page, res, type) {
   const sizes = await res.request().sizes().catch(() => null)

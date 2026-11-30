@@ -32,8 +32,8 @@ export type GalaxyHeader = {
   offsets: { links: number; degree: number; area: number; kind: number; positions: number; names: number; cell_rects: number; cell_parent: number; cell_count: number; cell_names: number }; names_bytes: number; cell_names_bytes: number
 }
 
-/** Format 4 added each symbol's position (FR1221); format 5 areas of two directories, the cells and the bundles (FR1401, FR1402); format 6 the strips that hold a file's place when its directory gains a file (FR2621); format 7 keeps symbol strips stable inside a resizing file (FR3010). Bump it when a section or the layout changes, so cached payloads are rebuilt. */
-export const GALAXY_FORMAT = 7
+/** Format 4 added each symbol's position (FR1221); format 5 areas of two directories, the cells and the bundles (FR1401, FR1402); format 6 the strips that hold a file's place when its directory gains a file (FR2621); format 7 keeps symbol strips stable inside a resizing file (FR3010); format 8 lists the symbols area by area, so an area's symbols are one run (#424). Bump it when a section or the layout changes, so cached payloads are rebuilt. */
+export const GALAXY_FORMAT = 8
 const memo = new Map<string, { gz: Buffer; ids: string[] }>()
 
 export function areaOf(path: string, depth = 3): string {
@@ -123,7 +123,6 @@ export function galaxyFor(dataDir: string, opts: Scope = {}): { gz: Buffer; ids:
     try {
       const rows = db.prepare("select s.id, s.kind, s.qualified_name, s.start_line, s.start_byte, f.path from symbol s join file f on f.id = s.file_id where s.kind <> 'module' order by s.id").all() as Array<{ id: string; kind: string; qualified_name: string; start_line: number; start_byte: number; path: string }>
       const n = rows.length
-      const index = new Map(rows.map((r, i) => [r.id, i]))
       const byArea = new Map<string, GalaxyArea & { gapCounts: Map<string, number> }>()
       const areaAt = (p: string) => {
         const name = terrainArea(p)
@@ -148,10 +147,14 @@ export function galaxyFor(dataDir: string, opts: Scope = {}): { gz: Buffer; ids:
         .sort((a, b) => (b.count > 0 ? 1 : 0) - (a.count > 0 ? 1 : 0) || b.count - a.count || total(b) - total(a) || (a.name < b.name ? -1 : 1))
         .map(({ gapCounts, ...a }) => ({ ...a, gaps: [...gapCounts].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)).slice(0, 3) }))
       const areaIndex = new Map(areas.map((a, i) => [a.name, i]))
+      // Area by area, each in id order, so the points of an area are one run and the Terrain can ask for them alone (#424).
+      const inArea = (r: { path: string }) => areaIndex.get(terrainArea(r.path))!
+      rows.sort((a, b) => inArea(a) - inArea(b) || (a.id < b.id ? -1 : 1))
+      const index = new Map(rows.map((r, i) => [r.id, i]))
       const kinds = [...new Set(rows.map((r) => r.kind))].sort()
       const kindIndex = new Map(kinds.map((k, i) => [k, i]))
       const area = new Uint16Array(n), kind = new Uint8Array(n), degree = new Uint32Array(n)
-      rows.forEach((r, i) => { area[i] = areaIndex.get(terrainArea(r.path))!; kind[i] = kindIndex.get(r.kind)! })
+      rows.forEach((r, i) => { area[i] = inArea(r); kind[i] = kindIndex.get(r.kind)! })
       const seen = new Set<number>()
       const pairs: number[] = []
       for (const e of db.prepare("select src, dst from edge where resolution = 'resolved' and type <> 'contains'").iterate() as Iterable<{ src: string; dst: string }>) {

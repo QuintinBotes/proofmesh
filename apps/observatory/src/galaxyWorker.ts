@@ -1,12 +1,11 @@
-// The Galaxy payload is parsed and its names lowered for search here, off the main thread; the typed arrays go back by
+// The Galaxy's payloads are parsed here, off the main thread, and each area's names lowered for search; the typed arrays go back by
 // transfer, so the page copies none of them (FR1452).
-import { lowerNames, parseGalaxy } from './galaxyData'
+import { parseArea, parseOverview } from './galaxyData'
 
-const scope = self as unknown as { onmessage: (e: MessageEvent<ArrayBuffer>) => void; postMessage: (m: unknown, transfer: Transferable[]) => void }
-scope.onmessage = ({ data }) => {
-  const galaxy = parseGalaxy(data)
-  // The page draws from the payload while its names are lowered for search, which follow in a second message.
-  scope.postMessage({ galaxy }, [data])
-  const names = lowerNames(galaxy.names)
-  scope.postMessage({ names }, [names.starts.buffer])
+const scope = self as unknown as { onmessage: (e: MessageEvent<{ id: number; kind: 'overview' | 'area'; buf: ArrayBuffer }>) => void; postMessage: (m: unknown, transfer: Transferable[]) => void }
+scope.onmessage = ({ data: { id, kind, buf } }) => {
+  try {
+    const result = kind === 'overview' ? parseOverview(buf) : parseArea(buf)
+    scope.postMessage({ id, result }, [buf, ...(kind === 'area' && (result as ReturnType<typeof parseArea>).lowered ? [(result as ReturnType<typeof parseArea>).lowered!.starts.buffer] : [])])
+  } catch (e) { scope.postMessage({ id, error: e instanceof Error ? e.message : String(e) }, []) }
 }

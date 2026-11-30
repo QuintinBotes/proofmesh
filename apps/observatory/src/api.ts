@@ -1,4 +1,4 @@
-import { parseGalaxySliced, rememberNames, type GalaxyData, type LoweredNames } from './galaxyData'
+import { mergeArea, parseArea, parseOverview, type AreaChunk, type AreaSource, type GalaxyData } from './galaxyData'
 
 export class ToolError extends Error {
   constructor(readonly code: string, message: string, readonly status: number) { super(message) }
@@ -34,35 +34,75 @@ export async function establishSession(): Promise<void> {
 }
 
 /** The Galaxy payload format this page reads (packages/proofmesh/src/query/galaxy.ts); it is part of the payload's address. */
-const GALAXY_FORMAT = 7
+const GALAXY_FORMAT = 8
 const galaxyAt = (snapshotId: string) => fetch(`/api/v1/galaxy/v${GALAXY_FORMAT}/${encodeURIComponent(snapshotId)}`, { credentials: 'same-origin', headers: { Accept: 'application/vnd.proofmesh.terrain' } })
 
+const bytesOf = async (r: Response): Promise<ArrayBuffer> => {
+  if (!r.ok) { const body = await r.json().catch(() => ({})); throw new ToolError(body?.error?.code ?? 'INTERNAL_ERROR', body?.error?.message ?? `HTTP ${r.status}`, r.status) }
+  return r.arrayBuffer()
+}
+
 /**
- * A snapshot's binary Galaxy payload, from the address that changes only with the snapshot and the format, so a reload is
- * served from the HTTP cache; the browser undoes the gzip transfer encoding (FR1453).
+ * A snapshot's Galaxy at the area level (#424), from the address that changes only with the snapshot and the format, so a reload is
+ * served from the HTTP cache; the browser undoes the gzip transfer encoding (FR1453). Each area's symbols come from its own address.
  */
 export async function fetchGalaxy(snapshotId: string): Promise<ArrayBuffer> {
   let r = await galaxyAt(snapshotId)
   // gc retired the snapshot since the page learnt it was current: ask again for the current one. A replayed one is simply gone.
   if (r.status === 404 && !replay) r = await galaxyAt((await callTool('workspace_status', { limits: { max_rows: 1 } })).snapshot.id)
-  if (!r.ok) { const body = await r.json().catch(() => ({})); throw new ToolError(body?.error?.code ?? 'INTERNAL_ERROR', body?.error?.message ?? `HTTP ${r.status}`, r.status) }
-  return r.arrayBuffer()
+  return bytesOf(r)
 }
 
-/** The payload parsed, with its names lowered for search, in a worker (FR1452); a page without workers parses it in slices. */
-export function loadGalaxy(buf: ArrayBuffer): Promise<GalaxyData> {
-  if (typeof Worker === 'undefined') return parseGalaxySliced(buf)
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./galaxyWorker.ts', import.meta.url), { type: 'module' })
-    let galaxy: GalaxyData | undefined
-    // The payload comes first and is drawn; its lowered names follow, and a search before them lowers the names here.
-    worker.onmessage = ({ data }: MessageEvent<{ galaxy: GalaxyData } | { names: LoweredNames }>) => {
-      if ('galaxy' in data) resolve(galaxy = data.galaxy)
-      else { worker.terminate(); rememberNames(galaxy!, data.names) }
-    }
-    worker.onerror = (e) => { worker.terminate(); reject(new Error(`the Galaxy could not be read: ${e.message}`)) }
-    worker.postMessage(buf, [buf])
-  })
+let worker: Worker | undefined
+const waiting = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>()
+let asked = 0
+/** Parses a payload in the page's one worker (FR1452); a page without workers parses it here, where an area's payload is small enough for one slice. */
+function parse<T>(kind: 'overview' | 'area', buf: ArrayBuffer): Promise<T> {
+  if (typeof Worker === 'undefined') return Promise.resolve((kind === 'overview' ? parseOverview(buf) : parseArea(buf, false)) as T)
+  if (!worker) {
+    worker = new Worker(new URL('./galaxyWorker.ts', import.meta.url), { type: 'module' })
+    worker.onmessage = ({ data }) => { const w = waiting.get(data.id)!; waiting.delete(data.id); if (data.error) w.reject(new Error(data.error)); else w.resolve(data.result) }
+    worker.onerror = (e) => { worker?.terminate(); worker = undefined; waiting.forEach((w) => w.reject(new Error(`the Galaxy could not be read: ${e.message}`))); waiting.clear() }
+  }
+  return new Promise((resolve, reject) => { waiting.set(++asked, { resolve, reject }); worker!.postMessage({ id: asked, kind, buf }, [buf]) })
+}
+
+/** Reads the areas of a galaxy as they are asked for, each once, into the galaxy's own arrays; listeners hear of a run of them together. */
+function areaSource(d: GalaxyData): AreaSource {
+  const held = new Set<number>(), asking = new Map<number, Promise<void>>(), listeners = new Set<() => void>()
+  let queued: ReturnType<typeof setTimeout> | undefined, all: Promise<void> | undefined
+  const flush = () => { clearTimeout(queued); queued = undefined; listeners.forEach((f) => f()) }
+  const load = async (k: number) => {
+    const chunk = await parse<AreaChunk>('area', await bytesOf(await fetch(`/api/v1/galaxy/v${GALAXY_FORMAT}/${encodeURIComponent(d.snapshotId)}/${k}`, { credentials: 'same-origin' })))
+    mergeArea(d, chunk)
+    held.add(k)
+    queued ??= setTimeout(flush, 30)
+  }
+  const one = (k: number) => {
+    let p = asking.get(k)
+    if (!p) asking.set(k, (p = load(k).catch((e) => { asking.delete(k); throw e })))
+    return p
+  }
+  return {
+    has: (k) => held.has(k),
+    ensure: async (areas) => { await Promise.all(areas.map(one)) },
+    ensureAll: () => (all ??= Promise.all(d.areas.map((_, k) => one(k))).then(() => { d.files.sort(); flush() }).catch((e) => { all = undefined; throw e })),
+    onLoad: (fn) => { listeners.add(fn); return () => { listeners.delete(fn) } },
+  }
+}
+
+/** The payload parsed in a worker (FR1452): the area level, with the way to read the rest. */
+export async function loadGalaxy(buf: ArrayBuffer): Promise<GalaxyData> {
+  const d = await parse<GalaxyData>('overview', buf)
+  d.more = areaSource(d)
+  return d
+}
+
+/** The whole galaxy, every area's symbols in, for what compares or lists them all. */
+export async function loadWholeGalaxy(buf: ArrayBuffer): Promise<GalaxyData> {
+  const d = await loadGalaxy(buf)
+  await d.more!.ensureAll()
+  return d
 }
 
 export async function galaxySymbolId(index: number): Promise<string> {

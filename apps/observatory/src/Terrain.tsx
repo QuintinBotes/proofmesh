@@ -24,6 +24,8 @@ type Props = {
 
 /** Symbols are drawn once their cell is this many pixels across (FR1404); before that the areas, directories and files stand for them. */
 const POINTS_PX = 4
+/** An area's cells and symbols are asked for once its cell is this many pixels across on both sides (#424): small enough that its directories and files can be named, as large as the overview needs. */
+const AREA_PX = 120
 /** Cells added to the graph per task: each batch, and sigma's processing of all the cells added so far, stays inside the main thread's 100 ms budget (#208). */
 const CELL_BATCH = 16000
 const rgbBytes = (hex: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number]
@@ -60,6 +62,9 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
   const sigma = useRef<Sigma | null>(null)
   const handlers = useRef({ onOpen, onHover, onHoverArea, onBundle, onWebGlFailure })
   handlers.current = { onOpen, onHover, onHoverArea, onBundle, onWebGlFailure }
+  // The model grows as areas arrive (#424); the renderer is built once per galaxy and reads the current one.
+  const model = useRef(t)
+  model.current = t
   const pointOverlay = useRef(overlay)
   const mouse = useRef({ x: 0, y: 0 })
   const notes = useRef(new Map<number, string>())
@@ -73,16 +78,24 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
     const canvasBox = box.current
     if (!canvasBox) return
     const graph = new Graph({ type: 'directed', multi: true })
+    const t = model.current
     const r = d.cells.rects
     // Cells: every area and what it holds, nested by depth; directories above the areas are not drawn. They join the graph once the
-    // renderer exists, a batch per task, as sigma processes every node of a refresh in one go (#208).
+    // renderer exists, a batch per task, as sigma processes every node of a refresh in one go (#208). The cells of an area that
+    // arrives later are collected as the model grows (#424).
     const cells: Array<[string, Record<string, unknown>]> = []
-    for (let c = 0; c < t.cellArea.length; c++) {
-      const depth = t.cellDepth[c]!
-      if (depth < 0 || (depth > 0 && !d.cells.names[c])) continue
-      const w = Math.max(1, r[c * 4 + 2]!), h = Math.max(1, r[c * 4 + 3]!)
-      cells.push([`c${c}`, { x: r[c * 4]! + w / 2, y: FRAME - (r[c * 4 + 1]! + h / 2), size: Math.max(w, h) / 2, aspectRatio: w / h, shape: 'rectangle', color: CELL[Math.min(depth, 2)], zIndex: depth, depth: 'cells' }])
+    let scanned = 0
+    const collect = (m: Model) => {
+      const q = d.cells.rects
+      for (let c = scanned; c < m.cellArea.length; c++) {
+        const depth = m.cellDepth[c]!
+        if (depth < 0 || (depth > 0 && !d.cells.names[c])) continue
+        const w = Math.max(1, q[c * 4 + 2]!), h = Math.max(1, q[c * 4 + 3]!)
+        cells.push([`c${c}`, { x: q[c * 4]! + w / 2, y: FRAME - (q[c * 4 + 1]! + h / 2), size: Math.max(w, h) / 2, aspectRatio: w / h, shape: 'rectangle', color: CELL[Math.min(depth, 2)], zIndex: depth, depth: 'cells' }])
+      }
+      scanned = m.cellArea.length
     }
+    collect(t)
     // Bundles join area centres; each pair has a solid stroke for its observed relationships and a dashed one for its inferred (FR1402).
     // A bundle ends at an unseen anchor in the middle of each area, not at the area's edge, where neighbouring cells would leave no room to draw it.
     t.areaCell.forEach((c, k) => {
@@ -117,9 +130,9 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
       const mark = pointOverlay.current?.[i]
       return mark ? OVERLAY_RGB[mark]!.map((v) => Math.round(v * 255)) as [number, number, number] : symbolRGB
     }
-    let layer: ReturnType<typeof points> | undefined, find: ReturnType<typeof grid> | undefined
-    let pointTask: number | undefined
-    const loaded = new Set<number>()
+    let layer: ReturnType<typeof points> | undefined, find: ReturnType<typeof grid> | undefined, pos: Float32Array | undefined
+    let pointTask: number | undefined, dead = false
+    const loaded = new Set<number>(), placed = new Set<number>(), asking = new Set<number>()
     let matches: Set<number> | null = null
     let frame = 0, perPx = 0
     const viewOf = (): View => {
@@ -131,19 +144,36 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
       const f0 = s.graphToFramedGraph({ x: 0, y: 0 }), f1 = s.graphToFramedGraph({ x: FRAME, y: FRAME }), ratio = window.devicePixelRatio || 1
       layer.frame([(f1.x - f0.x) / FRAME, (f1.y - f0.y) / FRAME, f0.x, f0.y], 2 * side * POINT * Math.abs(v.kx) * ratio, 6 * ratio)
     }
+    /** Puts the points of every area held into the buffers and the picking grid, once each. */
+    const place = () => {
+      if (!pos || !find || !layer) return
+      let from = 0, any = false
+      d.areas.forEach((a, k) => {
+        const to = from + a.count
+        if (a.count && !placed.has(k) && (!d.more || d.more.has(k))) {
+          for (let i = from; i < to; i++) { pos![i * 2] = d.positions[i * 2]!; pos![i * 2 + 1] = FRAME - d.positions[i * 2 + 1]! }
+          find!.add(from, to)
+          placed.add(k); any = true
+        }
+        from = to
+      })
+      if (any) layer.moved()
+    }
     const paint = () => {
       if (layer) {
-        layer.paint((i) => loaded.has(d.area[i]!) || !!matches?.has(i), (i) => (matches?.has(i) ? matchRGB : colour(i)), (i) => !!matches?.has(i))
+        place()
+        // A point whose area has not arrived has no name yet, and is not drawn.
+        layer.paint((i) => (!!d.names[i] && loaded.has(d.area[i]!)) || !!matches?.has(i), (i) => (matches?.has(i) ? matchRGB : colour(i)), (i) => !!matches?.has(i))
         s.scheduleRender()
       } else if (pointTask === undefined && (loaded.size || matches?.size)) {
         // An overview of areas needs neither symbol buffers nor a picking grid. Build them on first use, outside the renderer's task.
         pointTask = window.setTimeout(() => {
           pointTask = undefined
           if (!loaded.size && !matches?.size) return
-          const pos = new Float32Array(d.n * 2)
-          for (let i = 0; i < d.n; i++) { pos[i * 2] = d.positions[i * 2]!; pos[i * 2 + 1] = FRAME - d.positions[i * 2 + 1]! }
+          pos = new Float32Array(d.n * 2)
           layer = points(pos, d.n)
-          find = grid(pos, d.n, side)
+          find = grid(pos, side)
+          place()
           framePoints(viewOf())
           s.addCustomLayerProgram('points', 'nodes' as never, layer.program as never)
           paint()
@@ -165,28 +195,33 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
         // Sizes are in layout units so cells scale with the zoom; a bundle keeps its width in pixels, so it is resized as the zoom changes.
         const units = 1 / Math.abs(v.kx)
         if (Math.abs(units - perPx) > perPx * 0.04) { perPx = units; graph.updateEachEdgeAttributes((_, a) => ({ ...a, size: (a.px as number) * units })) }
-        if (symbolSide(d, v) < POINTS_PX) return
-        const before = loaded.size
+        const before = loaded.size, drawPoints = symbolSide(d, v) >= POINTS_PX
         d.areas.forEach((area, k) => {
           const c = t.areaCell[k]!
           if (!area.count || c < 0 || loaded.has(k)) return
           const q = cellRect(d, v, c)
           if (q.left > v.width || q.top > v.height || q.left + q.width < 0 || q.top + q.height < 0) return
-          loaded.add(k)
+          // The areas on screen are asked for as the zoom reaches them (#424): a cell big enough to name its files, or points big enough to draw.
+          if (!drawPoints && !(q.width >= AREA_PX && q.height >= AREA_PX)) return
+          if (d.more && !d.more.has(k)) {
+            if (!asking.has(k)) { asking.add(k); d.more.ensure([k]).then(() => { if (!dead) update() }, () => { /* the area stays unread; search and the tables say what they can */ }) }
+            return
+          }
+          if (drawPoints) loaded.add(k)
         })
         if (loaded.size > before) paint()
       })
     }
     s.on('afterRender' as never, update as never)
-    const areaOfNode = (node: string) => (node[0] === 'a' ? Number(node.slice(1)) : t.cellArea[Number(node.slice(1))]!)
+    const areaOfNode = (node: string) => (node[0] === 'a' ? Number(node.slice(1)) : model.current.cellArea[Number(node.slice(1))]!)
     const cellOfNode = (node: string) => (node[0] === 'a' ? t.areaCell[Number(node.slice(1))]! : Number(node.slice(1)))
     s.on('enterNode' as never, (({ node }: { node: string }) => {
       const k = areaOfNode(node)
       handlers.current.onHoverArea(k >= 0 ? k : null)
       if (hovered.current >= 0) return
       const c = cellOfNode(node), a = d.areas[k]!, cov = coverageOf(a)
-      const title = t.cellDepth[c] === 0 ? a.name : t.paths[c]!
-      setTip({ ...mouse.current, title, lines: [plural(d.cells.count[c]!, 'symbol'), ...(cov.text && t.cellDepth[c] === 0 ? [cov.text] : [])] })
+      const m = model.current, title = m.cellDepth[c] === 0 ? a.name : m.paths[c]!
+      setTip({ ...mouse.current, title, lines: [plural(d.cells.count[c]!, 'symbol'), ...(cov.text && m.cellDepth[c] === 0 ? [cov.text] : [])] })
     }) as never)
     s.on('leaveNode' as never, (() => { if (hovered.current < 0) setTip(null) }) as never)
     // A point under the pointer wins over the cell it sits in.
@@ -207,21 +242,29 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
     }) as never)
     s.on('clickStage' as never, (({ event }: { event: { x: number; y: number } }) => { const i = pointAt(event.x, event.y); if (i >= 0) handlers.current.onOpen(i) }) as never)
     s.on('leaveStage' as never, (() => { handlers.current.onHoverArea(null); setTip(null) }) as never)
-    graphRef.current = { graph, search: (picked) => { matches = picked && new Set(picked); paint() } }
-    let batch = 0
-    const addCells = (from: number) => {
-      for (let k = from; k < Math.min(cells.length, from + CELL_BATCH); k++) graph.addNode(cells[k]![0], cells[k]![1])
+    let batch = 0, added = 0, scheduled = true
+    const addCells = () => {
+      scheduled = false
+      const from = added
+      added = Math.min(cells.length, from + CELL_BATCH)
+      for (let k = from; k < added; k++) graph.addNode(cells[k]![0], cells[k]![1])
       // The first frame with area geometry is observable separately from the frame with every cell.
       if (from === 0) s.once('afterRender' as never, (() => { canvasBox.dataset.drawn = 'true' }) as never)
       if (!cells.length) s.scheduleRender()
-      if (from + CELL_BATCH < cells.length) batch = window.setTimeout(() => addCells(from + CELL_BATCH), 0)
+      if (added < cells.length) { scheduled = true; batch = window.setTimeout(addCells, 0) }
       // Ready once sigma has drawn the last cells, so a pointer finds them from then on.
       else s.once('afterRender' as never, (() => { setReady(true); update() }) as never)
     }
-    batch = window.setTimeout(() => addCells(0), 0)
-    return () => { clearTimeout(batch); clearTimeout(pointTask); cancelAnimationFrame(frame); s.kill(); delete canvasBox.dataset.drawn; sigma.current = null; graphRef.current = null; hoverPoint.current = () => {}; setReady(false) }
-  }, [d, t])
-  const graphRef = useRef<{ graph: Graph; search: (picked: number[] | null) => void } | null>(null)
+    graphRef.current = {
+      graph, search: (picked) => { matches = picked && new Set(picked); paint() },
+      grow: (m) => { collect(m); if (!scheduled && added < cells.length) { scheduled = true; batch = window.setTimeout(addCells, 0) } },
+    }
+    batch = window.setTimeout(addCells, 0)
+    return () => { dead = true; clearTimeout(batch); clearTimeout(pointTask); cancelAnimationFrame(frame); s.kill(); delete canvasBox.dataset.drawn; sigma.current = null; graphRef.current = null; hoverPoint.current = () => {}; setReady(false) }
+  }, [d])
+  const graphRef = useRef<{ graph: Graph; search: (picked: number[] | null) => void; grow: (m: Model) => void } | null>(null)
+  // The cells of the areas that have arrived join the drawing.
+  useEffect(() => { graphRef.current?.grow(t) }, [t])
   const hoverPoint = useRef<(x: number, y: number) => void>(() => {})
   const hovered = useRef(-1)
 
@@ -247,7 +290,7 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
     return () => { cancelAnimationFrame(soon); clearTimeout(later) }
   }, [query, overlay, d, ready])
 
-  useEffect(() => { const s = sigma.current; if (s && ready && focusArea !== null && t.areaCell[focusArea]! >= 0) zoomToCell(s, d, t.areaCell[focusArea]!) }, [focusArea, ready, d, t])
+  useEffect(() => { const s = sigma.current; if (s && ready && focusArea !== null && t.areaCell[focusArea]! >= 0) zoomToCell(s, d, t.areaCell[focusArea]!) }, [focusArea, ready, d])
   useEffect(() => { const s = sigma.current; if (s && ready && show) zoomToCell(s, d, show.cell) }, [show?.key, ready])
 
   const placed: Label[] = view ? labelsOf(d, t, view) : []

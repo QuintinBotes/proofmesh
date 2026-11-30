@@ -32,6 +32,24 @@ test.describe('FR1452 the Galaxy payload is parsed off the page', () => {
     expect(workers.filter((u) => /\/assets\/galaxyWorker-[\w-]+\.js$/.test(u))).toHaveLength(1)
   })
 
+  test('#424 the first view fetches the area level, and each area\'s symbols only when something needs them', async ({ page }) => {
+    const again = await serveView(small.dataDir), urls: string[] = []
+    page.on('response', (r) => { const u = new URL(r.url()).pathname; if (/^\/api\/v1\/galaxy\/v\d+\/snap_\w+(\/\d+)?$/.test(u)) urls.push(u) })
+    await page.goto(again.launchUrl)
+    await expect(page.getByTestId('conclusion')).toContainText('10 symbols in 4 areas', { timeout: 60000 })
+    await page.locator('.terrain[data-ready]').waitFor({ timeout: 60000 })
+    // The area level comes first, and is far under 50 KB; the areas big enough on screen to name their files follow, never the ghost area that holds none.
+    expect(urls[0]).toMatch(/snap_\w+$/)
+    expect(urls).toHaveLength(5)
+    expect((await (await page.request.get(new URL(urls[0]!, again.origin).href, { headers: { Accept: 'application/vnd.proofmesh.terrain' } })).body()).length).toBeLessThan(50 * 1024)
+    // A search needs every name, so the areas not yet read are asked for, once each.
+    await page.getByLabel('Search').fill('invoice')
+    await expect(page.getByTestId('conclusion')).toContainText('matching symbol', { timeout: 30000 })
+    await expect.poll(() => urls.length).toBe(6)
+    expect(new Set(urls).size).toBe(urls.length)
+    again.stop()
+  })
+
   test('FR1451 the first screen fetches the Terrain view\'s code and not the graph renderer of the other views', async ({ page }) => {
     const again = await serveView(small.dataDir)
     try {

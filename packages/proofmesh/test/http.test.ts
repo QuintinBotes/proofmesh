@@ -207,6 +207,13 @@ describe('FR1453 a snapshot\'s Galaxy has an address of its own that a browser m
     expect(r.headers.vary).toBe('Accept')
     expect(terrain.headers['content-type']).toBe('application/vnd.proofmesh.terrain')
     expect(terrain.raw.equals(r.raw)).toBe(false)
+    // An area's symbols have an address of their own, as immutable as the Galaxy's, and an area the Galaxy lacks is not there (#424).
+    const area = await request('GET', `${at}/0`, { headers: { cookie } })
+    expect(area.status).toBe(200)
+    expect(area.headers['cache-control']).toBe('private, max-age=31536000, immutable')
+    expect(area.headers['content-encoding']).toBe('gzip')
+    expect((await request('GET', `${at}/0`)).status).toBe(401)
+    expect((await request('GET', `${at}/999`, { headers: { cookie } })).status).toBe(404)
     // A snapshot gc removed, or a payload of another format, is not there: the view asks again for the current snapshot.
     for (const gone of [`/api/v1/galaxy/v${GALAXY_FORMAT - 1}/${snapshotId}`, `/api/v1/galaxy/v${GALAXY_FORMAT}/snap_000000000000`]) {
       const g = await request('GET', gone, { headers: { cookie } })
