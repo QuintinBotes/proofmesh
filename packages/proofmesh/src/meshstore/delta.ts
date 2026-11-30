@@ -1,0 +1,212 @@
+// Snapshot deltas (FR2700 to FR2704, #31): ids derive from content, so two snapshots of one repository share almost every row. Only the newest
+// snapshot of a repository stays a whole sealed file; each older one is kept as the rows that differ from the snapshot it was compacted onto
+// (a reverse delta), and is rebuilt into a private temporary file when something opens it. The data directory grows by what an edit changed.
+import fs from 'node:fs'
+import path from 'node:path'
+import zlib from 'node:zlib'
+import { fileURLToPath } from 'node:url'
+import { Worker } from 'node:worker_threads'
+import Database from 'better-sqlite3'
+
+export const deltaPath = (dataDir: string, snapshotId: string) => path.join(dataDir, 'snapshots', `${snapshotId}.delta`)
+const sealed = (dataDir: string, snapshotId: string) => path.join(dataDir, 'snapshots', `${snapshotId}.db`)
+
+type Row = unknown[]
+/** `del` holds the primary keys the base has and this snapshot lacks; `put` the whole rows of this snapshot that the base lacks or has differently. */
+export type TableDelta = { del: Row[]; put: Row[] }
+/** `pk` names where each table's primary key columns sit in a `put` row, so a delta can be composed with another without its schema. */
+export type Delta = { v: 1; id: string; base: string; meta: Array<[string, string]>; pk: Record<string, number[]>; tables: Record<string, TableDelta> }
+
+type TableInfo = { name: string; cols: string[]; pk: string[] }
+const quote = (s: string) => `"${s}"`
+
+/** Every regular table the delta carries: all but `meta` (carried whole) and the full-text index (rebuilt from `symbol`). */
+function tablesOf(db: Database.Database, schema: string): TableInfo[] {
+  const names = (db.prepare(`select name from ${schema}.sqlite_master where type = 'table' and name not like 'sqlite_%' and name not like 'symbol_fts%' and name <> 'meta' order by name`).all() as Array<{ name: string }>).map((t) => t.name)
+  return names.map((name) => {
+    const cols = db.prepare(`pragma ${schema}.table_info(${quote(name)})`).all() as Array<{ name: string; pk: number }>
+    return { name, cols: cols.map((c) => c.name), pk: cols.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name) }
+  })
+}
+
+export function readDelta(dataDir: string, snapshotId: string): Delta | undefined {
+  const file = deltaPath(dataDir, snapshotId)
+  return fs.existsSync(file) ? (JSON.parse(zlib.gunzipSync(fs.readFileSync(file)).toString('utf8')) as Delta) : undefined
+}
+
+function writeDelta(dataDir: string, delta: Delta): void {
+  const file = deltaPath(dataDir, delta.id), tmp = `${file}.tmp${process.pid}`
+  fs.writeFileSync(tmp, zlib.gzipSync(JSON.stringify(delta), { level: 6 }), { mode: 0o444 })
+  fs.renameSync(tmp, file)
+}
+
+/**
+ * The rows that rebuild `baseFile` from `headFile`, or undefined when that is not worth it: the tables differ, a table has no primary key,
+ * or the rows that differ outweigh a quarter of the file (a snapshot of another repository, or one built under a different format).
+ */
+export function diffFiles(baseId: string, headId: string, baseFile: string, headFile: string): Delta | undefined {
+  const db = new Database(headFile, { readonly: true, fileMustExist: true })
+  db.pragma('mmap_size = 536870912')
+  try {
+    db.exec(`attach database '${baseFile.replace(/'/g, "''")}' as p`)
+    const mine = tablesOf(db, 'main'), theirs = tablesOf(db, 'p')
+    if (JSON.stringify(mine) !== JSON.stringify(theirs) || mine.some((t) => !t.pk.length)) return undefined
+    const budget = fs.statSync(baseFile).size / 4
+    let bytes = 0
+    const tables: Delta['tables'] = {}, pks: Delta['pk'] = {}
+    for (const t of mine) {
+      pks[t.name] = t.pk.map((c) => t.cols.indexOf(c))
+      const pk = t.pk.map(quote).join(', ')
+      const del = db.prepare(`select ${pk} from main.${quote(t.name)} except select ${pk} from p.${quote(t.name)}`).raw().all() as Row[]
+      const put = db.prepare(`select * from p.${quote(t.name)} except select * from main.${quote(t.name)}`).raw().all() as Row[]
+      bytes += JSON.stringify(del).length + JSON.stringify(put).length
+      if (bytes > budget) return undefined
+      if (del.length || put.length) tables[t.name] = { del, put }
+    }
+    const meta = db.prepare('select key, value from p.meta order by key').raw().all() as Array<[string, string]>
+    return { v: 1, id: baseId, base: headId, meta, pk: pks, tables }
+  } finally {
+    db.close()
+  }
+}
+
+/** The diff of `baseId` against the head file, which is at the first of `headFiles` that exists (staging before the seal renames it, the sealed path after). */
+function diffAny(baseId: string, headId: string, baseFile: string, headFiles: string[]): Delta | undefined {
+  for (const head of headFiles) {
+    try { if (fs.existsSync(head)) return diffFiles(baseId, headId, baseFile, head) } catch { /* renamed under us: the next path */ }
+  }
+  return undefined
+}
+
+const WORKER = fileURLToPath(new URL('./delta-worker.mjs', import.meta.url))
+
+/**
+ * Starts the diff of `baseId`'s sealed file against the head, on another thread when the bundle has the worker, so it runs while the seal
+ * hashes and syncs the head (the diff costs a quarter of a second, and an edit's whole rebuild is about five). Resolves to undefined when no delta is worth keeping.
+ */
+export function startCompaction(dataDir: string, baseId: string, headId: string, headFiles: string[]): Promise<Delta | undefined> {
+  const baseFile = sealed(dataDir, baseId)
+  if (baseId === headId || !fs.existsSync(baseFile)) return Promise.resolve(undefined)
+  if (!fs.existsSync(WORKER)) return new Promise((resolve) => setImmediate(() => { try { resolve(diffAny(baseId, headId, baseFile, headFiles)) } catch { resolve(undefined) } }))
+  return new Promise((resolve) => {
+    const w = new Worker(WORKER, { workerData: { baseId, headId, baseFile, headFiles } })
+    w.once('message', (d: Delta | null) => resolve(d ?? undefined))
+    w.once('error', () => resolve(undefined))
+    w.once('exit', () => resolve(undefined))
+  })
+}
+
+/** Replaces the sealed file of `baseId` by its delta, once the head it was diffed against is sealed. Whether the delta rebuilds it is checked by the tests, not here. */
+export function finishCompaction(dataDir: string, delta: Delta | undefined): boolean {
+  if (!delta || !fs.existsSync(sealed(dataDir, delta.base))) return false
+  writeDelta(dataDir, delta)
+  fs.rmSync(sealed(dataDir, delta.id), { force: true })
+  return true
+}
+
+/** `inner` rebuilds a snapshot from `outer.id`, and `outer` rebuilds that one from its base: the delta that rebuilds the snapshot from the base directly. */
+export function compose(inner: Delta, outer: Delta): Delta {
+  const tables: Delta['tables'] = {}
+  // A row `inner` leaves alone is the same in `outer.id` and in the snapshot `inner` describes, so `outer`'s change to it stands; every other row is `inner`'s.
+  for (const name of new Set([...Object.keys(inner.tables), ...Object.keys(outer.tables)])) {
+    const pk = outer.pk[name] ?? inner.pk[name]!
+    const key = (r: Row) => JSON.stringify(pk.map((i) => r[i]))
+    const mine = inner.tables[name] ?? { del: [], put: [] }, theirs = outer.tables[name] ?? { del: [], put: [] }
+    const touched = new Set([...mine.del.map((k) => JSON.stringify(k)), ...mine.put.map(key)])
+    tables[name] = { del: [...mine.del, ...theirs.del.filter((k) => !touched.has(JSON.stringify(k)))], put: [...mine.put, ...theirs.put.filter((r) => !touched.has(key(r)))] }
+  }
+  return { v: 1, id: inner.id, base: outer.base, meta: inner.meta, pk: { ...outer.pk, ...inner.pk }, tables }
+}
+
+const dependents = (dataDir: string, snapshotId: string): Delta[] =>
+  fs.readdirSync(path.join(dataDir, 'snapshots')).flatMap((f) => {
+    const id = /^(.+)\.delta$/.exec(f)?.[1], d = id && id !== snapshotId ? readDelta(dataDir, id) : undefined
+    return d?.base === snapshotId ? [d] : []
+  })
+
+/** Whether another delta rebuilds from this snapshot, so removing its whole file would strand it. */
+export const hasDependents = (dataDir: string, snapshotId: string): boolean => dependents(dataDir, snapshotId).length > 0
+
+/** Retires a snapshot kept as a delta: each delta that rebuilds from it is composed with its own, so it rebuilds from the retired one's base. */
+export function retireDelta(dataDir: string, snapshotId: string): void {
+  const delta = readDelta(dataDir, snapshotId)
+  if (!delta) return
+  for (const d of dependents(dataDir, snapshotId)) writeDelta(dataDir, compose(d, delta))
+  fs.rmSync(deltaPath(dataDir, snapshotId), { force: true })
+}
+
+const sweepStale = (root: string) => {
+  if (!fs.existsSync(root)) return
+  for (const d of fs.readdirSync(root)) {
+    const pid = Number(d)
+    let alive = pid === process.pid
+    if (!alive) try { process.kill(pid, 0); alive = true } catch { alive = false }
+    if (!alive) fs.rmSync(path.join(root, d), { recursive: true, force: true })
+  }
+}
+
+const made = new Map<string, string>()
+let exitHook = false
+
+/**
+ * A whole file for a snapshot kept as a delta: the sealed file at the end of its chain, copied and patched with each delta in turn. The copy
+ * lives in `cache/materialised/<pid>/` until this process ends (or a later process finds the pid gone), so reading a snapshot twice builds it once.
+ */
+export function materialise(dataDir: string, snapshotId: string, verifyBase: (id: string) => void): string | undefined {
+  const known = made.get(`${dataDir}\n${snapshotId}`)
+  if (known && fs.existsSync(known)) return known
+  const chain: Delta[] = []
+  let at = snapshotId
+  for (let d = readDelta(dataDir, at); d; d = readDelta(dataDir, at)) {
+    chain.push(d)
+    at = d.base
+    if (chain.length > 10_000) throw new Error(`snapshot deltas of ${snapshotId} loop`)
+  }
+  if (!chain.length || !fs.existsSync(sealed(dataDir, at))) return undefined
+  verifyBase(at)
+  const root = path.join(dataDir, 'cache', 'materialised')
+  sweepStale(root)
+  const dir = path.join(root, String(process.pid))
+  fs.mkdirSync(dir, { recursive: true })
+  if (!exitHook) { exitHook = true; process.on('exit', () => { try { fs.rmSync(path.join(root, String(process.pid)), { recursive: true, force: true }) } catch { /* the next process sweeps it */ } }) }
+  const file = path.join(dir, `${snapshotId}.db`), tmp = `${file}.tmp`
+  fs.copyFileSync(sealed(dataDir, at), tmp, fs.constants.COPYFILE_FICLONE)
+  fs.chmodSync(tmp, 0o600)
+  const db = new Database(tmp)
+  try {
+    db.pragma('foreign_keys = OFF')
+    db.pragma('journal_mode = OFF')
+    for (const d of chain.reverse()) db.transaction(() => apply(db, d))()
+  } finally {
+    db.close()
+  }
+  fs.chmodSync(tmp, 0o444)
+  fs.renameSync(tmp, file)
+  made.set(`${dataDir}\n${snapshotId}`, file)
+  return file
+}
+
+function apply(db: Database.Database, d: Delta): void {
+  const live = tablesOf(db, 'main')
+  for (const t of live) {
+    const change = d.tables[t.name]
+    if (!change) continue
+    const where = t.pk.map((c) => `${quote(c)} = ?`).join(' and ')
+    const remove = db.prepare(`delete from ${quote(t.name)} where ${where}`)
+    for (const key of change.del) remove.run(...key)
+    const put = db.prepare(`insert or replace into ${quote(t.name)} (${t.cols.map(quote).join(', ')}) values (${t.cols.map(() => '?').join(', ')})`)
+    for (const row of change.put) put.run(...row)
+  }
+  // The full-text index holds one row per symbol, so it follows the symbol rows: drop every symbol the delta removes or replaces, add each it puts.
+  const symbol = d.tables.symbol
+  if (symbol) {
+    const cols = live.find((t) => t.name === 'symbol')!.cols, at = (c: string) => cols.indexOf(c)
+    const gone = [...symbol.del.map((k) => k[0]), ...symbol.put.map((r) => r[at('id')])]
+    db.prepare('delete from symbol_fts where symbol_id in (select value from json_each(?))').run(JSON.stringify(gone))
+    const add = db.prepare('insert into symbol_fts (symbol_id, name, qualified_name) values (?, ?, ?)')
+    for (const r of symbol.put) add.run(r[at('id')], r[at('name')], r[at('qualified_name')])
+  }
+  db.exec('delete from meta')
+  const meta = db.prepare('insert into meta (key, value) values (?, ?)')
+  for (const [k, v] of d.meta) meta.run(k, v)
+}

@@ -2211,6 +2211,18 @@
     "FR1124": [
       "packages/proofmesh/test/fast-rebuild.test.ts"
     ],
+    "FR3040": [
+      "packages/proofmesh/test/snapshot-delta.test.ts"
+    ],
+    "FR3041": [
+      "packages/proofmesh/test/snapshot-delta.test.ts"
+    ],
+    "FR3042": [
+      "packages/proofmesh/test/snapshot-delta.test.ts"
+    ],
+    "FR3043": [
+      "packages/proofmesh/test/snapshot-delta.test.ts"
+    ],
     "FR1125": [
       "packages/proofmesh/test/fast-rebuild.test.ts"
     ],

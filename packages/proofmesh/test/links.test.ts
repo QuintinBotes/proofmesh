@@ -2,6 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import Database from 'better-sqlite3'
 import { describe, expect, it } from 'vitest'
+import { Catalog } from '../src/meshstore/catalog.js'
+import { snapshotFile } from '../src/meshstore/snapshot.js'
 import { routeScore, serviceMatches } from '../src/links/index.js'
 import { cli, expectedFor, ROOT, tmpDir } from './helpers.js'
 
@@ -18,6 +20,7 @@ function workspace([[repoA, nameA], [repoB, nameB]] = [['cs-links/repo-a', 'stor
   return { d, a, b }
 }
 const link = (d: string, name = 'retail') => { const r = cli(['--data-dir', d, 'workspace', 'link', name]); expect(r.status, r.stderr).toBe(0); return { id: /^link file (link_\w+) (sealed|unchanged)/.exec(r.stdout)![1]!, state: /^link file link_\w+ (\w+)/.exec(r.stdout)![1]!, out: r.stdout } }
+const snap = (d: string, id: string) => { const c = Catalog.open(d); try { return snapshotFile(c, c.snapshot(id)!) } finally { c.close() } }
 const ro = (file: string) => new Database(file, { readonly: true, fileMustExist: true })
 
 /** Every link as the oracle states it: repository names and qualified names instead of ids. */
@@ -27,7 +30,7 @@ function links(d: string, id: string) {
   const name = (repo: string | null, sym: string | null) => {
     if (!repo || !sym) return null
     const m = members.find((x) => x.repository_id === repo)!
-    const s = ro(path.join(d, 'snapshots', `${m.snapshot_id}.db`))
+    const s = ro(snap(d, m.snapshot_id))
     try { return (s.prepare('select qualified_name from symbol where id = ?').get(sym) as { qualified_name: string }).qualified_name } finally { s.close() }
   }
   const rows = (db.prepare('select * from link order by type, source_symbol_id').all() as Row[]).map((r) => ({

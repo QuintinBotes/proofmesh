@@ -339,13 +339,15 @@ if (last.keep) {
   git(fix, 'add', '-A')
   git(fix, 'commit', '-q', '-m', 'observatory benchmark: snapshot B')
   const files = git(fix, 'show', '--name-only', '--format=', 'HEAD').trim().split('\n')
+  // A's point keys are read now: once B is sealed, A is kept as a delta, not a file to open (FR3041).
+  const layoutA = identifyLayout(dataDir, last.layout)
   log('stability: indexing snapshot B')
   pm(dataDir, 'index', fix)
   const page = last.keep.page
   await page.goto(last.galaxyUrl)
   await page.waitForFunction(() => window.__obs?.marks.settled, null, { timeout: 900000, polling: 100 })
   const b = await shownLayout(page, last.layout.key)
-  stability.a_to_b = { ...displacement(identifyLayout(dataDir, last.layout), identifyLayout(dataDir, b)), files, added: SNAPSHOT_B.added, removed: SNAPSHOT_B.removed, changed: SNAPSHOT_B.changed }
+  stability.a_to_b = { ...displacement(layoutA, identifyLayout(dataDir, b)), files, added: SNAPSHOT_B.added, removed: SNAPSHOT_B.removed, changed: SNAPSHOT_B.changed }
   // Time (#48 SC-002): from B, step to A and back once, so both are loaded and compared; then time ] from A to B drawn with its marks.
   const step = (key, id) => page.evaluate(({ key, id }) => new Promise((resolve) => {
     const t0 = performance.now()

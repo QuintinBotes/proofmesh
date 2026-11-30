@@ -9,7 +9,7 @@ import { log } from '../core/log.js'
 import type { AnalyzeResponse, InitializeResponse } from '../core/generated.js'
 import { Catalog } from '../meshstore/catalog.js'
 import { acquireIndexLock, type HeldLock } from '../meshstore/index-lock.js'
-import { createStagingStore, faultPoint, FORMAT_VERSION, openSnapshot, openStagingStore, sealAndPublish, stagingDir } from '../meshstore/snapshot.js'
+import { createStagingStore, faultPoint, FORMAT_VERSION, metaValue, openSnapshot, openStagingStore, sealAndPublish, stagingDir } from '../meshstore/snapshot.js'
 import { CAPS, computeSummary } from '../query/summary.js'
 import { fillAggregates } from '../query/overview.js'
 import { readSql } from '../core/schemas.js'
@@ -259,14 +259,12 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
     const recorded = (id: string): Array<{ adapter: string; files: number; reason: string; kind: string }> => {
       const row = catalog.snapshot(id)
       if (row?.state !== 'published') return []
-      const db = openSnapshot(catalog, row)
-      try { return (JSON.parse((db.prepare("select value from meta where key = 'fallbacks'").get() as { value: string } | undefined)?.value ?? '{"handoffs":[]}') as { handoffs: Array<{ adapter: string; files: number; reason: string; kind: string }> }).handoffs } finally { db.close() }
+      return (JSON.parse(metaValue(catalog, row, 'fallbacks') ?? '{"handoffs":[]}') as { handoffs: Array<{ adapter: string; files: number; reason: string; kind: string }> }).handoffs
     }
     const wasPartial = (id: string): boolean => {
       const row = catalog.snapshot(id)
       if (row?.state !== 'published') return false
-      const db = openSnapshot(catalog, row)
-      try { return !!db.prepare("select 1 from meta where key = 'partial'").get() } finally { db.close() }
+      return metaValue(catalog, row, 'partial') !== undefined
     }
     let retry = 0, identityJson = canonicalJson(identity)
     // A partial snapshot is not a function of the inputs either: the next index asks the adapter again, and the cache replays what finished.
@@ -313,7 +311,7 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
     try {
       // Memoised: the writer asks for a file's id and size once per fact, millions of times on a large repository.
       const fileIds = new Map<string, string>()
-      const fileId = (p: string) => fileIds.get(p) ?? fileIds.set(p, derivedId('file', 24, snapshotId, p)).get(p)!
+      const fileId = (p: string) => fileIds.get(p) ?? fileIds.set(p, derivedId('file', 24, repo.id, p)).get(p)!
       if (!resume) {
         db.exec(RESUME_DDL)
         db.prepare("insert into resume_meta (key, value) values ('writer', ?)").run(writerBuild())
@@ -326,7 +324,7 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
       }
 
       const fileResults = new Map<string, { status: string; detail?: string; capabilities: Record<string, string> }>()
-      const writer = new FactWriter(db, store, snapshotId, fileId, hashOf, configPaths)
+      const writer = new FactWriter(db, store, repo.id, fileId, hashOf, configPaths)
       const pending: Array<{ rel: Rel; producer: Producer }> = []
       // Every symbol the adapters declared, for the pass that binds names (FR171).
       const declared: Sym[] = []
@@ -636,7 +634,7 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
       const portable = runs.filter(r => r !== late && !r.unstartable && !r.initFailure && !r.dead).flatMap(r => cache!.snapshotRows(r.spec.id, r.keys!, hashOf))
       db.prepare("insert into meta (key, value) values ('replay_facts', ?)").run(canonicalJson(portable))
       await Promise.all([durable, cache.flush()])
-      sealAndPublish(catalog, db, stagingFile, snapshotId, repo.id, keepCurrent)
+      await sealAndPublish(catalog, db, stagingFile, snapshotId, repo.id, keepCurrent)
       fs.rmSync(stagingDir(dataDir, snapshotId), { recursive: true, force: true })
       for (const run of runs) cache.prune(repo.id, run.spec.id, run.keys!.values())
       return settle({ snapshotId, status: 'published', analysisMode, counts, reuse, commit: checkout?.git.commit, adapterPeakRssKb: await peaks(), adapterBudgets, ...(memoryRestarts.length ? { memoryRestarts } : {}), ...(fallbacks.length ? { fallbacks } : {}), ...(batches.done ? { resumed: batches } : {}), ...(partialResult ? { partial: partialResult } : {}) })
@@ -689,7 +687,7 @@ class FactWriter {
   constructor(
     private readonly db: Database.Database,
     private readonly store: EvidenceStore,
-    private readonly snapshotId: string,
+    private readonly scope: string,
     private readonly fileId: (p: string) => string,
     private readonly hashOf: Map<string, string>,
     private readonly configPaths: Set<string>,
@@ -783,7 +781,7 @@ class FactWriter {
   }
 
   private symbolId(s: AnalyzeResponse['symbols'][number]): string {
-    return derivedId('sym', 24, this.snapshotId, s.path, s.kind, s.qualified_name, s.range.start_byte)
+    return derivedId('sym', 24, this.scope, s.path, s.kind, s.qualified_name, s.range.start_byte)
   }
 
   /** Restore the in-memory symbol IDs and temporary navigation candidates of a checkpointed batch. */
@@ -874,7 +872,7 @@ class FactWriter {
     const team = (owner: string, rule: OwnerRule) => {
       const known = teams.get(owner)
       if (known) return known
-      const id = derivedId('sym', 24, this.snapshotId, file, 'team', owner, rule.startByte)
+      const id = derivedId('sym', 24, this.scope, file, 'team', owner, rule.startByte)
       const range = lineOf(rule)
       this.keys.add(`${file}#${owner}#team`)
       this.stmt.symbol!.run(id, this.fileId(file), 'team', owner, owner, range.start_byte, range.end_byte, range.start_line, range.end_line, null, `${file}#${owner}#team`, this.evidence(file, range, 'configuration', p), null, null)
@@ -888,7 +886,7 @@ class FactWriter {
       const ev = this.evidence(file, lineOf(rule), 'configuration', p)
       for (const owner of rule.owners) {
         const target = team(owner, rule)
-        const id = derivedId('as', 24, this.snapshotId, 'owned_by', s.id, file, rule.startByte, target)
+        const id = derivedId('as', 24, this.scope, 'owned_by', s.id, file, rule.startByte, target)
         this.stmt.assertion!.run(id, 'owned_by', 'configuration_adapter', 'resolved', 'symbol', s.id, 'symbol', target, null, canonicalJson({ pattern: rule.pattern }), p.id, p.version, p.mode)
         this.stmt.edge!.run(s.id, 'owned_by', target, 'resolved', id)
         this.stmt.assertionEvidence!.run(id, ev)
@@ -909,7 +907,7 @@ class FactWriter {
     for (const m of rows) {
       const ev = this.evidence(m.path, { start_byte: m.start_byte, end_byte: m.end_byte, start_line: m.line, end_line: m.line }, 'reference_site', p), source = m.source ?? this.fileId(m.path), target = m.target
       const type = m.source ? 'references' : 'mentions'
-      const id = derivedId('as', 24, this.snapshotId, type, source, m.path, m.start_byte, m.end_byte, target?.id ?? '')
+      const id = derivedId('as', 24, this.scope, type, source, m.path, m.start_byte, m.end_byte, target?.id ?? '')
       if (this.seenAssertion.has(id)) continue
       this.seenAssertion.add(id)
       this.stmt.assertion!.run(id, type, 'documentation', target ? 'resolved' : 'ambiguous', m.source ? 'symbol' : 'file', source, target?.kind ?? null, target?.id ?? null, target ? null : 'ambiguous', canonicalJson({ text: m.text, ...(m.more ? { more: m.more } : {}) }), p.id, p.version, p.mode)
@@ -927,7 +925,7 @@ class FactWriter {
     for (const r of [...rows].sort((a, b) => (a.type === b.type ? (a.site.path === b.site.path ? a.site.start_byte - b.site.start_byte : a.site.path < b.site.path ? -1 : 1) : a.type === 'defines_env' ? -1 : 1))) if (r.name && !first.has(r.name)) first.set(r.name, r)
     const ids = new Map<string, string>()
     for (const [name, r] of first) {
-      const id = derivedId('sym', 24, this.snapshotId, r.site.path, 'env_var', name, r.site.start_byte), key = `${r.site.path}#${name}#env_var`
+      const id = derivedId('sym', 24, this.scope, r.site.path, 'env_var', name, r.site.start_byte), key = `${r.site.path}#${name}#env_var`
       this.keys.add(key)
       this.stmt.symbol!.run(id, this.fileId(r.site.path), 'env_var', name, name, r.site.start_byte, r.site.end_byte, r.site.line, r.site.line, null, key, this.evidence(r.site.path, rangeOf(r), kindOf(r), p), null, null)
       this.stmt.fts!.run(id, name, name)
@@ -935,7 +933,7 @@ class FactWriter {
     }
     for (const r of rows) {
       const target = r.name ? ids.get(r.name)! : null, range = rangeOf(r)
-      const id = derivedId('as', 24, this.snapshotId, r.type, r.source.id, r.site.path, range.start_byte, range.end_byte, target ?? '')
+      const id = derivedId('as', 24, this.scope, r.type, r.source.id, r.site.path, range.start_byte, range.end_byte, target ?? '')
       if (this.seenAssertion.has(id)) continue
       this.seenAssertion.add(id)
       this.stmt.assertion!.run(id, r.type, r.origin, target ? 'resolved' : 'unresolved', r.source.kind, r.source.id, target ? 'symbol' : null, target, target ? null : 'dynamic_name', r.detail ? canonicalJson(r.detail) : null, p.id, p.version, p.mode)
@@ -979,7 +977,7 @@ class FactWriter {
         continue
       }
       // Keyed by the site's whole span: every call of a chain (a.map().collect()) starts at the receiver, so a start byte alone merged them (FR650).
-      const id = derivedId('as', 24, this.snapshotId, r.type, source.id, r.site.path, r.site.range.start_byte, r.site.range.end_byte, target.id ?? '')
+      const id = derivedId('as', 24, this.scope, r.type, source.id, r.site.path, r.site.range.start_byte, r.site.range.end_byte, target.id ?? '')
       if (!this.seenAssertion.has(id)) {
         const reason = resolved ? null : (r.reason ?? r.resolution)
         let detail = r.detail
@@ -1005,7 +1003,7 @@ class FactWriter {
     }
     this.qualified = false
     for (const imp of imports.values()) {
-      const id = derivedId('as', 24, this.snapshotId, 'imports', imp.source, imp.group, imp.target ?? `unresolved:${imp.evidence[0]}`)
+      const id = derivedId('as', 24, this.scope, 'imports', imp.source, imp.group, imp.target ?? `unresolved:${imp.evidence[0]}`)
       const reason = imp.target ? null : (imp.reason ?? 'import_unresolved')
       const detail = { ...imp.detail, ...(imp.kind ? { kind: imp.kind } : {}) }
       this.stmt.assertion!.run(id, 'imports', imp.origin, imp.target ? imp.resolution : 'unresolved', 'file', imp.source, imp.targetKind, imp.target, reason, Object.keys(detail).length ? canonicalJson(detail) : null, imp.p.id, imp.p.version, imp.p.mode)

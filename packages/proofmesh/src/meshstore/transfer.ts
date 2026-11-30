@@ -11,7 +11,7 @@ import { ProofmeshError } from '../core/errors.js'
 import { check, readSql, SNAPSHOT_EXPORT_VERSION } from '../core/schemas.js'
 import { Catalog, noSnapshot, type ImportedSnapshot } from './catalog.js'
 import { acquireIndexLock } from './index-lock.js'
-import { FORMAT_VERSION, fsyncPath, openSnapshot, sealedPath } from './snapshot.js'
+import { FORMAT_VERSION, fsyncPath, openSnapshot, sealedPath, snapshotFile } from './snapshot.js'
 import { EvidenceStore } from '../evidence/store.js'
 import { changes, workingTree } from '../indexer/freshness.js'
 import { gitInfo } from '../indexer/discovery.js'
@@ -82,7 +82,9 @@ export function exportSnapshot(dataDir: string, repositoryIdOrPath: string, snap
     try { meta = metaOf(db); files = capturedFiles(db); replay = replayFacts(db) } finally { db.close() }
     const commit = (JSON.parse(meta.get('git') ?? '{}') as { commit?: string }).commit
     if (!commit) throw new ProofmeshError('INVALID_ARGUMENT', `snapshot ${snapshot.id} records no git commit, so no clone could be checked against it; index a git working tree`, { detail: 'no_commit' })
-    const store = sealedPath(dataDir, snapshot.id)
+    const store = snapshotFile(catalog, snapshot)
+    // A snapshot kept as a delta is rebuilt, and the rebuilt file is a different file from the one sealed: it carries its own digest.
+    const storeDigest = store === sealedPath(dataDir, snapshot.id) ? snapshot.store_digest! : sha256File(store)
     const evidence = new EvidenceStore(dataDir)
     const hashes = new Set(replay.map(row => row.object))
     if (includeSource) for (const hash of files.values()) hashes.add(hash)
@@ -96,7 +98,7 @@ export function exportSnapshot(dataDir: string, repositoryIdOrPath: string, snap
       snapshot: { id: snapshot.id, format_version: meta.get('format_version')!, analysis_mode: snapshot.analysis_mode, identity_hash: snapshot.identity_hash },
       commit, adapters: adaptersOf(JSON.parse(meta.get('identity')!)), files: Object.fromEntries(files),
       origin: { repository_id: repo.id, repository_name: repo.name, writer, exported_at: new Date().toISOString() },
-      store: { sha256: snapshot.store_digest!, bytes: fs.statSync(store).size },
+      store: { sha256: storeDigest, bytes: fs.statSync(store).size },
     }
     const manifest: Manifest = { ...body, manifest_sha256: sha256(canonicalJson(body)) }
     const problem = check(SCHEMA, manifest)

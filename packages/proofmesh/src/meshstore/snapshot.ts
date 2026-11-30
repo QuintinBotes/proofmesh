@@ -5,8 +5,9 @@ import { sha256File } from '../core/hash.js'
 import { ProofmeshError } from '../core/errors.js'
 import { readSql } from '../core/schemas.js'
 import type { Catalog, SnapshotRow } from './catalog.js'
+import { deltaPath, finishCompaction, materialise, readDelta, startCompaction } from './delta.js'
 
-export const FORMAT_VERSION = '0.18'
+export const FORMAT_VERSION = '0.19'
 
 export const stagingDir = (dataDir: string, snapshotId: string) => path.join(dataDir, 'staging', snapshotId)
 export const sealedPath = (dataDir: string, snapshotId: string) => path.join(dataDir, 'snapshots', `${snapshotId}.db`)
@@ -46,40 +47,61 @@ export function faultPoint(name: string): void {
 }
 
 /** Seal a validated staging file and publish it. A crash before the catalog commit leaves the previous pointer in place. */
-export function sealAndPublish(catalog: Catalog, db: Database.Database, staging: string, snapshotId: string, repositoryId: string, keepCurrent = false): string {
+export async function sealAndPublish(catalog: Catalog, db: Database.Database, staging: string, snapshotId: string, repositoryId: string, keepCurrent = false): Promise<string> {
   db.pragma('journal_mode = DELETE')
   db.close()
+  const target = sealedPath(catalog.dataDir, snapshotId)
+  // Only the newest snapshot stays a whole file (FR3041): each other whole one of the repository is diffed against this one on another thread, while it is hashed and synced.
+  const diffs = keepCurrent ? [] : catalog.publishedSnapshots(repositoryId).filter((s) => s.id !== snapshotId).map((s) => startCompaction(catalog.dataDir, s.id, snapshotId, [staging, target]))
   fsyncPath(staging)
   const digest = sha256File(staging)
   fs.chmodSync(staging, 0o444)
   faultPoint('before_rename')
-  const target = sealedPath(catalog.dataDir, snapshotId)
   fs.mkdirSync(path.dirname(target), { recursive: true })
   fs.renameSync(staging, target)
   fsyncPath(path.dirname(target))
   faultPoint('after_rename')
+  // An earlier life of this id, kept as a delta, is not the file just sealed.
+  fs.rmSync(deltaPath(catalog.dataDir, snapshotId), { force: true })
   catalog.publish(snapshotId, repositoryId, digest, keepCurrent)
+  // A snapshot that cannot be compacted stays whole, which costs space and nothing else.
+  for (const d of await Promise.all(diffs)) try { finishCompaction(catalog.dataDir, d) } catch { /* kept whole */ }
   return digest
 }
 
 const verified = new Set<string>()
+
+function verifyDigest(catalog: Catalog, id: string, digest: string | null | undefined): void {
+  if (verified.has(id)) return
+  if (sha256File(sealedPath(catalog.dataDir, id)) !== digest) throw new ProofmeshError('SNAPSHOT_UNAVAILABLE', `snapshot ${id} does not match its recorded digest`, { detail: 'digest_mismatch' })
+  verified.add(id)
+}
+
+/** The file to read a published snapshot from: its sealed file, or one rebuilt from its delta (checked against the digest of the sealed file it starts from). */
+export function snapshotFile(catalog: Catalog, snapshot: SnapshotRow): string {
+  const file = sealedPath(catalog.dataDir, snapshot.id)
+  if (fs.existsSync(file)) { verifyDigest(catalog, snapshot.id, snapshot.store_digest); return file }
+  const built = materialise(catalog.dataDir, snapshot.id, (base) => verifyDigest(catalog, base, catalog.snapshot(base)?.store_digest))
+  if (!built) throw new ProofmeshError('SNAPSHOT_UNAVAILABLE', `snapshot ${snapshot.id} is missing from the data directory`, { detail: 'missing' })
+  return built
+}
 
 /** Open a published snapshot read only; the digest is verified the first time this process opens it. */
 export function openSnapshot(catalog: Catalog, snapshot: SnapshotRow): Database.Database {
   if (snapshot.state !== 'published' || !snapshot.store_digest) {
     throw new ProofmeshError('SNAPSHOT_UNAVAILABLE', `snapshot ${snapshot.id} is not published`, { detail: 'not_published' })
   }
-  const file = sealedPath(catalog.dataDir, snapshot.id)
-  if (!fs.existsSync(file)) throw new ProofmeshError('SNAPSHOT_UNAVAILABLE', `snapshot ${snapshot.id} is missing from the data directory`, { detail: 'missing' })
-  if (!verified.has(snapshot.id)) {
-    if (sha256File(file) !== snapshot.store_digest) {
-      throw new ProofmeshError('SNAPSHOT_UNAVAILABLE', `snapshot ${snapshot.id} does not match its recorded digest`, { detail: 'digest_mismatch' })
-    }
-    verified.add(snapshot.id)
-  }
-  const db = new Database(file, { readonly: true, fileMustExist: true })
+  const db = new Database(snapshotFile(catalog, snapshot), { readonly: true, fileMustExist: true })
   db.pragma('query_only = ON')
   return db
+}
+
+/** One `meta` value of a published snapshot, without rebuilding one kept as a delta. */
+export function metaValue(catalog: Catalog, snapshot: SnapshotRow, key: string): string | undefined {
+  const delta = readDelta(catalog.dataDir, snapshot.id)
+  if (delta && !fs.existsSync(sealedPath(catalog.dataDir, snapshot.id))) return delta.meta.find(([k]) => k === key)?.[1]
+  const db = openSnapshot(catalog, snapshot)
+  try { return (db.prepare('select value from meta where key = ?').get(key) as { value: string } | undefined)?.value } finally { db.close() }
 }
 
 /** Every regular table as JSON lines, tables by name and rows by primary key, without `meta`. */

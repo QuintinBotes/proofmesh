@@ -16,6 +16,8 @@ await build({
 await build({ entryPoints: [path.join(here, 'src/scip/adapter.ts')], outfile: path.join(dist, 'scip-adapter.mjs'), bundle: true, platform: 'node', format: 'esm', target: 'node22', logLevel: 'warning' })
 // The Galaxy layout on its own, so the Observatory benchmark lays out a synthetic galaxy exactly as the server does (#44).
 await build({ entryPoints: [path.join(here, 'src/query/layout.ts')], outfile: path.join(dist, 'layout.mjs'), bundle: true, platform: 'node', format: 'esm', target: 'node22', logLevel: 'warning' })
+// The snapshot delta diff, run on a thread beside the seal (FR3036).
+await build({ entryPoints: [path.join(here, 'src/meshstore/delta-worker.ts')], outfile: path.join(dist, 'delta-worker.mjs'), bundle: true, platform: 'node', format: 'esm', target: 'node22', external: ['better-sqlite3'], logLevel: 'warning' })
 fs.cpSync(path.resolve(here, '../../schemas'), path.join(dist, 'schemas'), { recursive: true })
 const observatory = path.resolve(here, '../../apps/observatory/dist')
 if (fs.existsSync(path.join(observatory, 'index.html'))) fs.cpSync(observatory, path.join(dist, 'observatory'), { recursive: true })

@@ -7,7 +7,8 @@ import Database from 'better-sqlite3'
 import { ProofmeshError } from '../core/errors.js'
 import { Catalog } from '../meshstore/catalog.js'
 import { takeGcLock } from '../meshstore/index-lock.js'
-import { sealedPath } from '../meshstore/snapshot.js'
+import { sealedPath, snapshotFile } from '../meshstore/snapshot.js'
+import { deltaPath, hasDependents, retireDelta } from '../meshstore/delta.js'
 import { replayFacts } from '../indexer/fact-cache.js'
 import { EvidenceStore } from '../evidence/store.js'
 
@@ -27,9 +28,8 @@ export function plan(catalog: Catalog, keep: number): GcPlan {
   for (const repo of catalog.repositories()) {
     for (const s of catalog.publishedSnapshots(repo.id)) {
       if (retiring.has(s.id)) continue
-      const file = sealedPath(catalog.dataDir, s.id)
-      if (!fs.existsSync(file)) continue
-      const db = new Database(file, { readonly: true })
+      if (!fs.existsSync(sealedPath(catalog.dataDir, s.id)) && !fs.existsSync(deltaPath(catalog.dataDir, s.id))) continue
+      const db = new Database(snapshotFile(catalog, s), { readonly: true })
       try {
         for (const r of db.prepare('select distinct object_hash h from evidence union select distinct content_hash h from file where content_hash is not null').all() as Array<{ h: string }>) referenced.add(r.h)
         for (const entry of replayFacts(db)) referenced.add(entry.object)
@@ -50,8 +50,11 @@ export function plan(catalog: Catalog, keep: number): GcPlan {
 export function apply(catalog: Catalog, p: GcPlan): void {
   const store = new EvidenceStore(catalog.dataDir)
   for (const s of p.retire) {
+    // A whole file that a delta rebuilds from stays: the snapshot is retired from the catalog only once nothing needs the file.
+    if (fs.existsSync(sealedPath(catalog.dataDir, s.id)) && hasDependents(catalog.dataDir, s.id)) continue
     catalog.retire(s.id)
     fs.rmSync(sealedPath(catalog.dataDir, s.id), { force: true })
+    retireDelta(catalog.dataDir, s.id)
   }
   for (const h of p.objects) fs.rmSync(store.objectPath(h), { force: true })
 }
