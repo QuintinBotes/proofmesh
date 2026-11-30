@@ -70,9 +70,7 @@
    "kind": "callers_2hop",
    "truth": [
     "src/cache/DbQueryResultCache.ts",
-    "src/driver/Driver.ts",
     "src/driver/better-sqlite3/BetterSqlite3Driver.ts",
-    "src/driver/sqlite-abstract/AbstractSqliteDriver.ts",
     "src/driver/sqlite/SqliteDriver.ts",
     "src/metadata/EntityMetadata.ts",
     "src/migration/MigrationExecutor.ts",
@@ -91,10 +89,8 @@
    "kind": "callers_2hop",
    "truth": [
     "src/data-source/DataSource.ts",
-    "src/driver/Driver.ts",
     "src/driver/DriverUtils.ts",
     "src/driver/better-sqlite3/BetterSqlite3Driver.ts",
-    "src/driver/sqlite-abstract/AbstractSqliteDriver.ts",
     "src/driver/sqlite/SqliteDriver.ts",
     "src/find-options/FindOptionsUtils.ts",
     "src/query-builder/JoinAttribute.ts",
@@ -130,9 +126,7 @@
    "id": "callers_2hop:src/util/PathUtils.ts:toPortablePath",
    "kind": "callers_2hop",
    "truth": [
-    "src/driver/Driver.ts",
     "src/driver/better-sqlite3/BetterSqlite3Driver.ts",
-    "src/driver/sqlite-abstract/AbstractSqliteDriver.ts",
     "src/driver/sqlite/SqliteDriver.ts",
     "test/functional/multi-database/multi-database-basic-functionality/multi-database-basic-functionality.ts",
     "test/unit/path-utils.ts"
@@ -179,7 +173,6 @@
     "src/metadata-builder/JunctionEntityMetadataBuilder.ts",
     "src/metadata/EntityMetadata.ts",
     "src/naming-strategy/DefaultNamingStrategy.ts",
-    "src/naming-strategy/NamingStrategyInterface.ts",
     "test/functional/util/StringUtils.ts"
    ],
    "prompt": "Which files other than src/util/StringUtils.ts contain a function that calls `snakeCase` (from src/util/StringUtils.ts) directly, or calls a function that calls it? Follow calls two levels up and include both the direct and the indirect callers' files."
@@ -354,7 +347,7 @@
     "test/functional/decorators/relation-count/relation-count-one-to-many/entity/Post.ts",
     "test/functional/entity-metadata-validator/basic/entity/Post.ts"
    ],
-   "prompt": "src/decorator/relations/RelationCount.ts is about to change. Which test files under test/ import it directly and so must be run? List them."
+   "prompt": "src/decorator/relations/RelationCount.ts is about to change. Which files under test/ import it directly (test files and the helper files they use alike), so that they must be re-checked or run? List them."
   },
   {
    "id": "test_selection:src/decorator/relations/RelationId.ts",
@@ -370,7 +363,7 @@
     "test/github-issues/815/entity/Category.ts",
     "test/github-issues/815/entity/Post.ts"
    ],
-   "prompt": "src/decorator/relations/RelationId.ts is about to change. Which test files under test/ import it directly and so must be run? List them."
+   "prompt": "src/decorator/relations/RelationId.ts is about to change. Which files under test/ import it directly (test files and the helper files they use alike), so that they must be re-checked or run? List them."
   },
   {
    "id": "test_selection:src/migration/Migration.ts",
@@ -380,7 +373,7 @@
     "test/github-issues/2875/issue-2875.ts",
     "test/github-issues/7087/issue-7087.ts"
    ],
-   "prompt": "src/migration/Migration.ts is about to change. Which test files under test/ import it directly and so must be run? List them."
+   "prompt": "src/migration/Migration.ts is about to change. Which files under test/ import it directly (test files and the helper files they use alike), so that they must be re-checked or run? List them."
   },
   {
    "id": "test_selection:src/platform/PlatformTools.ts",
@@ -392,7 +385,7 @@
     "test/github-issues/4410/issue-4410.ts",
     "test/github-issues/6552/issue-6552.ts"
    ],
-   "prompt": "src/platform/PlatformTools.ts is about to change. Which test files under test/ import it directly and so must be run? List them."
+   "prompt": "src/platform/PlatformTools.ts is about to change. Which files under test/ import it directly (test files and the helper files they use alike), so that they must be re-checked or run? List them."
   },
   {
    "id": "test_selection:src/repository/Repository.ts",
@@ -404,7 +397,7 @@
     "test/integration/sample3-many-to-one.ts",
     "test/integration/sample4-many-to-many.ts"
    ],
-   "prompt": "src/repository/Repository.ts is about to change. Which test files under test/ import it directly and so must be run? List them."
+   "prompt": "src/repository/Repository.ts is about to change. Which files under test/ import it directly (test files and the helper files they use alike), so that they must be re-checked or run? List them."
   },
   {
    "id": "implementations:src/cache/QueryResultCache.ts:QueryResultCache",

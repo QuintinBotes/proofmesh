@@ -397,7 +397,8 @@
     },
     "truth": {
       "test": "^(tests/|test\\.c$)",
-      "imports": "c"
+      "imports": "c",
+      "scope_redefined": true
     },
     "questions": {
       "Q1": {

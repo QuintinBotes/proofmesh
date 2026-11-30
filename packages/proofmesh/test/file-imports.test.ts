@@ -70,12 +70,10 @@ describe('FR091 analyze_impact over imports walks file to file, breadth first, e
     expect(env.completion.stop_reasons).toEqual(['max_depth'])
   })
 
-  it('a module symbol subject without imports among the types gets the same hint as its file', () => {
-    expect(tool(d, 'analyze_impact', { subject_ids: [moduleOf(d, 'src/b.ts')[0]!.id] }).limitations).toContain('A file is reached only through imports; add imports to types for the files that depend on it.')
-  })
-
-  it('a file subject without imports among the types says that files are reached through imports', () => {
-    const env = tool(d, 'analyze_impact', { paths: ['src/b.ts'] })
+  it('a file or module symbol subject follows imports by default; naming other types brings back the hint', () => {
+    expect(dependents(tool(d, 'analyze_impact', { paths: ['src/b.ts'] }))).toEqual(B_DEPENDENTS)
+    expect(dependents(tool(d, 'analyze_impact', { subject_ids: [moduleOf(d, 'src/b.ts')[0]!.id] }))).toEqual(B_DEPENDENTS)
+    const env = tool(d, 'analyze_impact', { paths: ['src/b.ts'], types: ['calls'] })
     expect((env.data as any).dependents).toEqual([])
     expect(env.limitations.join(' ')).toMatch(/through imports/)
   })
