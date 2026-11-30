@@ -4,6 +4,13 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+Reachability of vulnerable dependencies from an imported OSV advisory file (#246; FR2160 to FR2166). Owner decision: option A, import only. Proofmesh downloads nothing and holds no vulnerability database; it answers reachability with its own graph evidence:
+
+- `proofmesh advisories add <repository> <file> [--name N]` imports a list of OSV records or `osv-scanner --format json` output, with `advisories list` and `advisories remove`. It reads the npm versions from each `package-lock.json` (lockfileVersion 2 or 3) and records the hashes of the manifests and lockfiles, as `sarif add` does for the files a finding is in.
+- New tool `get_advisories` (profile `extra`) classes each advisory and affected package as `reachable` (with the call sites and the shortest path from an entry point), `possibly_reachable` (`inferred`), `imported_not_called`, `package_used` or `package_unused` (`no_symbols_in_advisory`), `transitive_only` (with the direct dependency that brings it), `not_affected` (listed apart) or `ecosystem_not_read`. npm and Go are read; Go versions come from `go.mod`. Only `reachable` is evidence. A manifest or lockfile changed since the import makes it stale (`advisories_stale:<name>`).
+- `analyze_impact` and `impact_completeness` rows that call an affected symbol carry `advisories` (lean `advisories=<n>`). Answers for a repository with no import are unchanged; core `tools/list` is unchanged.
+- Upgrade note: catalog migration 0029 (`advisory_import`). Back up the data directory before upgrading.
+
 TypeScript definition lookup covers destructured property keys, local exports, unresolved import aliases, enum members, index signatures, overload declarations and contextual keys unique to one union member. Reindex to capture their declaration and use evidence.
 
 TypeScript go-to-definition opens the overload selected for each call. Use the shared symbol to traverse callers and the declaration evidence to inspect the selected signature. Reindex to capture overloads.

@@ -11,6 +11,7 @@ import { runVerificationCommand } from './verification.js'
 import { indexCoverage } from '../scip/coverage.js'
 import { runScip } from '../scip/run.js'
 import { readSarif } from '../sarif/read.js'
+import { runAdvisories } from './advisories.js'
 import { gitOptions, sameRepository } from '../indexer/discovery.js'
 import { runWorkspaceLink } from './workspace-link.js'
 import { sha256File } from '../core/hash.js'
@@ -74,6 +75,8 @@ Usage: proofmesh [--data-dir DIR] <command>
   scip list <repository> | scip remove <repository> <name>
   sarif add <repository> <file.sarif> [--name N]   import the findings a data-flow analyser (CodeQL, Opengrep, ...) wrote as SARIF 2.1.0; Proofmesh runs no analyser
   sarif list <repository> | sarif remove <repository> <name>
+  advisories add <repository> <file> [--name N]   import OSV advisories (a list, or osv-scanner --format json output) and class each by what the code reaches; Proofmesh downloads nothing
+  advisories list <repository> | advisories remove <repository> <name>
   workspace add <name> <repository>... [--registry <repository>:<path>]   group repositories into an ecosystem; links and the overview are per workspace; --registry names the file a member lists its service callers in
   workspace list | workspace remove <name> [<repository>...]
   workspace link <name>   seal the cross-repository link file of the workspace's current snapshots (A7, A28)
@@ -398,6 +401,7 @@ export async function main(argv: string[]): Promise<number> {
         } finally { catalog.close() }
         return 0
       }
+      case 'advisories': return runAdvisories(dataDir, rest, take)
       case 'discover': return runDiscover(dataDir, rest, take, has)
       case 'tests': return runTests(dataDir, rest, take, has)
       case 'completeness': return runCompleteness(dataDir, rest, take, has)

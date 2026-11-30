@@ -4,7 +4,7 @@
 export interface Envelope {
 schema_version: "0.1"
 query_id: string
-tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_definitions_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters" | "export_graph" | "check_boundaries")
+tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_definitions_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters" | "export_graph" | "check_boundaries" | "get_advisories")
 /**
  * The sealed snapshot or link file that answered; null for a catalog tool, which answers from the list of registered repositories.
  */
@@ -208,6 +208,10 @@ basis?: ("observed" | "inferred")
  * How many imported SARIF findings (get_findings) are on this symbol; absent when none are (#30).
  */
 findings?: number
+/**
+ * How many imported OSV advisories (get_advisories) have an affected symbol this symbol calls; absent when none do (#246).
+ */
+advisories?: number
 project: (string | null)
 /**
  * Where the relationship that first reached the dependent is recorded, when that is not in path: a registration in another file, say (FR860). For a file reached through imports (kind file): the import statement that reached it.
@@ -1601,6 +1605,152 @@ include_generated?: boolean
  * Default false: symbols in test code are not checked, and a symbol only test code uses is listed under reachable_only_by test. True checks test code too and counts its uses.
  */
 include_tests?: boolean
+}
+
+export interface GetAdvisoriesData {
+/**
+ * One row per advisory and affected package, reachable first; not_affected rows are listed apart.
+ */
+advisories: Advisory[]
+/**
+ * Advisories whose package is not a dependency, or whose installed versions are all outside the affected ranges.
+ */
+not_affected: Advisory[]
+imports: {
+name: string
+path: string
+advisories: number
+/**
+ * The npm lockfiles whose versions were read at import.
+ */
+lockfiles: string[]
+/**
+ * The manifests and lockfiles changed since the import; any makes the import stale.
+ */
+changed: string[]
+added_by: string
+added_at: string
+}[]
+/**
+ * Rows of each class, before row limits.
+ */
+totals: {
+reachable: number
+possibly_reachable: number
+imported_not_called: number
+package_used: number
+package_unused: number
+transitive_only: number
+not_affected: number
+ecosystem_not_read: number
+}
+}
+export interface Advisory {
+/**
+ * The advisory's OSV id.
+ */
+id: string
+summary: string
+aliases: string[]
+/**
+ * The name the advisory file was imported under.
+ */
+import: string
+package: {
+/**
+ * As the advisory names it: npm, Go, PyPI, ...
+ */
+ecosystem: string
+name: string
+/**
+ * The versions installed: from package-lock.json for npm, go.mod for Go; empty when none was read.
+ */
+versions: string[]
+}
+class: ("reachable" | "possibly_reachable" | "imported_not_called" | "package_used" | "package_unused" | "transitive_only" | "not_affected" | "ecosystem_not_read")
+notes: ("no_symbols_in_advisory" | "version_outside_range" | "not_a_dependency" | "version_not_compared" | "calls_inside_dependencies_not_seen" | "no_path_from_entry_point")[]
+/**
+ * The affected symbols the advisory names (ecosystem_specific or database_specific imports[].symbols).
+ */
+symbols: string[]
+/**
+ * For transitive_only, the direct dependencies that bring the package.
+ */
+via: string[]
+evidence: {
+kind: ("call" | "import" | "manifest" | "lockfile")
+path: string
+line: number
+/**
+ * call: the module and name called; import: the module imported; manifest and lockfile: the package and its version.
+ */
+name: string
+/**
+ * For a call, the qualified name of the symbol making it.
+ */
+symbol?: string
+basis: ("observed" | "inferred")
+}[]
+/**
+ * For reachable, the shortest resolved path from an entry point to a call of an affected symbol; null otherwise, or when no entry point reaches one.
+ */
+path: (null | {
+entry: {
+/**
+ * Why it is an entry point, as find_entry_points says.
+ */
+reason: string
+name: string
+path: string
+line: number
+}
+/**
+ * Each call from the entry point, the last one into the package.
+ */
+hops: {
+from: string
+to: string
+type: string
+path: string
+line: number
+basis: ("observed" | "inferred")
+}[]
+})
+/**
+ * advisories_stale:<name> when a manifest or lockfile changed since the file was imported.
+ */
+stale: (string | null)
+}
+
+/**
+ * OSV advisories a person imported with proofmesh advisories add (from osv-scanner or a database export), each classed against the module graph and the code: reachable (a resolved call of an affected symbol, with the shortest path from an entry point), possibly_reachable (a call matched by name, inferred), imported_not_called, package_used or package_unused (the advisory names no symbols), transitive_only (with the direct dependencies that bring it), not_affected (listed apart) or ecosystem_not_read. Only reachable is evidence; no class says the code cannot run. Proofmesh downloads nothing. analyze_impact and impact_completeness rows carry advisories=<n>.
+ */
+export interface GetAdvisoriesInput {
+repository_id?: string
+/**
+ * Default is the repository's current snapshot.
+ */
+snapshot_id?: string
+/**
+ * Only advisories of these classes.
+ * 
+ * @minItems 1
+ */
+status?: [("reachable" | "possibly_reachable" | "imported_not_called" | "package_used" | "package_unused" | "transitive_only" | "not_affected" | "ecosystem_not_read"), ...(("reachable" | "possibly_reachable" | "imported_not_called" | "package_used" | "package_unused" | "transitive_only" | "not_affected" | "ecosystem_not_read"))[]]
+/**
+ * Only advisories for the package of this name.
+ */
+package?: string
+limits?: {
+timeout_ms?: number
+max_rows?: number
+max_bytes?: number
+max_depth?: number
+}
+/**
+ * compact leaves out the snapshot-wide parts of the envelope that an earlier answer from the same snapshot already gave.
+ */
+envelope?: ("full" | "compact")
 }
 
 export interface GetClaimsData {
@@ -4001,6 +4151,10 @@ key?: string
  */
 assertion_id?: string
 }[]
+/**
+ * How many imported OSV advisories (get_advisories) have an affected symbol this symbol calls; absent when none do (#246).
+ */
+advisories?: number
 }[]
 /**
  * The stable_key of the changed symbol (FR280): the key every tool takes as `key`, unique in the snapshot and the same in every tier. Absent when the id is no symbol, such as a file.
@@ -4010,6 +4164,10 @@ key?: string
  * Present and true when the file is generated (FR292); absent otherwise.
  */
 generated?: boolean
+/**
+ * How many imported OSV advisories (get_advisories) have an affected symbol this symbol calls; absent when none do (#246).
+ */
+advisories?: number
 }[]
 /**
  * Over every changed symbol, on this page or not; changed, tested, covered and neither count the dependents.

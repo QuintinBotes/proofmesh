@@ -1,0 +1,363 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tools/get_advisories.data.schema.json",
+  "title": "get_advisories data",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "advisories",
+    "not_affected",
+    "imports",
+    "totals"
+  ],
+  "properties": {
+    "advisories": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/advisory"
+      },
+      "description": "One row per advisory and affected package, reachable first; not_affected rows are listed apart."
+    },
+    "not_affected": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/advisory"
+      },
+      "description": "Advisories whose package is not a dependency, or whose installed versions are all outside the affected ranges."
+    },
+    "imports": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "path",
+          "advisories",
+          "lockfiles",
+          "changed",
+          "added_by",
+          "added_at"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "advisories": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lockfiles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The npm lockfiles whose versions were read at import."
+          },
+          "changed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The manifests and lockfiles changed since the import; any makes the import stale."
+          },
+          "added_by": {
+            "type": "string"
+          },
+          "added_at": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reachable",
+        "possibly_reachable",
+        "imported_not_called",
+        "package_used",
+        "package_unused",
+        "transitive_only",
+        "not_affected",
+        "ecosystem_not_read"
+      ],
+      "properties": {
+        "reachable": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "possibly_reachable": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "imported_not_called": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "package_used": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "package_unused": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "transitive_only": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "not_affected": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ecosystem_not_read": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "description": "Rows of each class, before row limits."
+    }
+  },
+  "$defs": {
+    "advisory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "summary",
+        "aliases",
+        "import",
+        "package",
+        "class",
+        "notes",
+        "symbols",
+        "via",
+        "evidence",
+        "path",
+        "stale"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The advisory's OSV id."
+        },
+        "summary": {
+          "type": "string"
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "import": {
+          "type": "string",
+          "description": "The name the advisory file was imported under."
+        },
+        "package": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ecosystem",
+            "name",
+            "versions"
+          ],
+          "properties": {
+            "ecosystem": {
+              "type": "string",
+              "description": "As the advisory names it: npm, Go, PyPI, ..."
+            },
+            "name": {
+              "type": "string"
+            },
+            "versions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The versions installed: from package-lock.json for npm, go.mod for Go; empty when none was read."
+            }
+          }
+        },
+        "class": {
+          "enum": [
+            "reachable",
+            "possibly_reachable",
+            "imported_not_called",
+            "package_used",
+            "package_unused",
+            "transitive_only",
+            "not_affected",
+            "ecosystem_not_read"
+          ]
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "no_symbols_in_advisory",
+              "version_outside_range",
+              "not_a_dependency",
+              "version_not_compared",
+              "calls_inside_dependencies_not_seen",
+              "no_path_from_entry_point"
+            ]
+          }
+        },
+        "symbols": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The affected symbols the advisory names (ecosystem_specific or database_specific imports[].symbols)."
+        },
+        "via": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "For transitive_only, the direct dependencies that bring the package."
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "path",
+              "line",
+              "name",
+              "basis"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "call",
+                  "import",
+                  "manifest",
+                  "lockfile"
+                ]
+              },
+              "path": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "name": {
+                "type": "string",
+                "description": "call: the module and name called; import: the module imported; manifest and lockfile: the package and its version."
+              },
+              "symbol": {
+                "type": "string",
+                "description": "For a call, the qualified name of the symbol making it."
+              },
+              "basis": {
+                "enum": [
+                  "observed",
+                  "inferred"
+                ]
+              }
+            }
+          }
+        },
+        "path": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "entry",
+                "hops"
+              ],
+              "properties": {
+                "entry": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "reason",
+                    "name",
+                    "path",
+                    "line"
+                  ],
+                  "properties": {
+                    "reason": {
+                      "type": "string",
+                      "description": "Why it is an entry point, as find_entry_points says."
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "hops": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "from",
+                      "to",
+                      "type",
+                      "path",
+                      "line",
+                      "basis"
+                    ],
+                    "properties": {
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "line": {
+                        "type": "integer"
+                      },
+                      "basis": {
+                        "enum": [
+                          "observed",
+                          "inferred"
+                        ]
+                      }
+                    }
+                  },
+                  "description": "Each call from the entry point, the last one into the package."
+                }
+              }
+            }
+          ],
+          "description": "For reachable, the shortest resolved path from an entry point to a call of an affected symbol; null otherwise, or when no entry point reaches one."
+        },
+        "stale": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "advisories_stale:<name> when a manifest or lockfile changed since the file was imported."
+        }
+      }
+    }
+  }
+}

@@ -49,6 +49,7 @@ import { generatedLeftOut, generatedPaths, markGenerated, withGeneratedPaths } f
 import { Definitions } from './definition-at.js'
 import { innermost } from './symbol-at.js'
 import { findingDetails, attachFindings, findingCounts } from './findings.js'
+import { advisoryCounts, classifyAdvisories, CLASSES as ADVISORY_CLASSES, staleFiles, type AdvisoryRow } from './advisories.js'
 import { DEFAULT_THRESHOLDS, historyHeader, historyNotes, leanPartner, partners, type Partner, type Thresholds } from './cochanges.js'
 import { readHistory, type Window } from '../indexer/history.js'
 import { findCycles, findEntryPoints, findHubs, findUnused, type CycleEdge, type EntryPoint, type Hub, type UnusedRow } from './structure.js'
@@ -69,7 +70,7 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
-export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_definitions_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters', 'export_graph', 'check_boundaries'] as const
+export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_definitions_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters', 'export_graph', 'check_boundaries', 'get_advisories'] as const
 export type ToolName = (typeof TOOLS)[number]
 /** The query tools whose results are code locations: they answer in the lean envelope on request, and by default over MCP (FR099). */
 export const LEAN = new Set<string>(['find_symbols', 'search_concepts', 'get_symbol', 'get_symbols_at', 'get_definitions_at', 'get_relationships', 'trace_paths', 'analyze_impact', 'find_tests', 'get_session_trail', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'search_structure', 'query_graph', 'get_cochanges', 'find_duplicates', 'find_clusters', 'check_boundaries'])
@@ -87,7 +88,7 @@ export const CAPABILITY: Record<ToolName, ListQueriesData['tools'][number]['capa
   verify_claim: 'read', request_index: 'management', get_job: 'read', get_claims: 'read', save_memory: 'management', get_table_reach: 'read',
   get_property_reads: 'read', get_external_usage: 'read', find_query_source: 'read', compare_snapshots: 'read', list_queries: 'read',
   get_ecosystem: 'read', prepare_verification: 'management', get_verification: 'read', impact_completeness: 'management', get_symbols_at: 'read', get_definitions_at: 'read', get_session_trail: 'read', find_stale_mentions: 'read',
-  find_unused: 'read', find_cycles: 'read', find_entry_points: 'read', find_hubs: 'read', get_context_map: 'read', plan_rename: 'read', plan_move: 'read', search_structure: 'read', search_concepts: 'read', get_symbol_card: 'read', query_graph: 'read', get_findings: 'read', get_cochanges: 'read', find_duplicates: 'read', find_clusters: 'read', export_graph: 'read', check_boundaries: 'read',
+  find_unused: 'read', find_cycles: 'read', find_entry_points: 'read', find_hubs: 'read', get_context_map: 'read', plan_rename: 'read', plan_move: 'read', search_structure: 'read', search_concepts: 'read', get_symbol_card: 'read', query_graph: 'read', get_findings: 'read', get_cochanges: 'read', find_duplicates: 'read', find_clusters: 'read', export_graph: 'read', check_boundaries: 'read', get_advisories: 'read',
 }
 
 /**
@@ -115,6 +116,8 @@ export const PROFILE: Record<ToolName, ListQueriesData['tools'][number]['profile
   get_findings: 'extra',
   // Files that change together from git history (#239): asked before finishing a change, like impact_completeness.
   get_cochanges: 'extra', find_duplicates: 'extra', find_clusters: 'extra', export_graph: 'extra', check_boundaries: 'extra',
+  // Imported OSV advisories (#246); analyze_impact rows in core already carry their count.
+  get_advisories: 'extra',
 }
 /** How a client loads the tools of another profile, said by list_queries, which lists them all (FR422). */
 const PROFILES_NOTE = 'Over MCP, proofmesh mcp lists the core profile; start it with --tools <profile[,profile]> (core, data, claims, extra) or --tools all to list the others. A tool outside the profiles it was started with answers INVALID_ARGUMENT naming its profile.'
@@ -1169,9 +1172,9 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(ws ? [...ws.limitations, ...mismatchNotes(ws.notes), ...(ws.dependents.length ? ['Dependents in other repositories carry their repository; by_project, by_area and by_team count this repository\'s dependents only.'] : [])] : []),
     ]
     const stop: Array<'max_depth' | 'max_rows' | 'timeout'> = [...(r.stopped_by === 'max_depth' ? ['max_depth' as const] : []), ...(r.stopped_by === 'node_budget' || r.totals.dependents > ctx.limits.max_rows ? ['max_rows' as const] : [])]
-    const counts = findingCounts(ctx.db, ctx.catalog.sarifImports(ctx.repo.id))
-    // A dependent in another repository is from its own snapshot, whose findings are not asked here.
-    const rows = impactRows(ctx, r.dependents, reached_by).map((x) => !('repository' in x && x.repository) && counts.get(x.id) ? { ...x, findings: counts.get(x.id)! } : x)
+    const counts = findingCounts(ctx.db, ctx.catalog.sarifImports(ctx.repo.id)), advised = advisoryCounts(ctx.db, ctx.catalog.advisoryImports(ctx.repo.id))
+    // A dependent in another repository is from its own snapshot, whose findings and advisories are not asked here.
+    const rows = impactRows(ctx, r.dependents, reached_by).map((x) => 'repository' in x && x.repository ? x : { ...x, ...(counts.get(x.id) ? { findings: counts.get(x.id)! } : {}), ...(advised.get(x.id) ? { advisories: advised.get(x.id)! } : {}) })
     const run = (w: Workspace | null) => runtimeDependents(ctx, w, subjects, types, false)
     const runtime = input.include_observed === true && types.includes('calls') ? (across ? withWorkspace(ctx.catalog, ctx.repo, ctx.snapshot, ctx.db, run) : run(null)) : null
     const staticIds = new Set(rows.map(x => x.id))
@@ -1201,7 +1204,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     if (extra.length && r.totals.dependents > ctx.limits.max_rows && !stop.includes('max_rows')) stop.push('max_rows')
     return {
       data: { subjects, types, ...r, dependents: extra.length ? [...rows, ...extra].sort((a, b) => a.depth - b.depth || cmp(a.qualified_name, b.qualified_name)).slice(0, ctx.limits.max_rows) : rows.slice(0, ctx.limits.max_rows), ...(ws ? { workspace: ws.header } : {}) }, stop_reasons: stop, limitations, shrink: 'dependents', total: r.totals.dependents,
-      lean: (data) => (data.dependents as Array<typeof rows[number] | typeof extra[number]>).map((x) => 'runtime' in x ? leanRow(leanName(x), x.path, x.line, ['runtime', `depth=${x.depth}`]) : leanRow(leanName(x), x.site?.path ?? x.path, x.site?.start_line ?? x.line, [`depth=${x.depth}`, ...(x.relationship === 'dispatch' ? ['dispatch'] : types.length > 1 ? [x.relationship] : []), ...('repository' in x && x.repository ? [repoTag(x.repository)] : []), ...(x.basis === 'inferred' ? ['inferred'] : []), ...('findings' in x && x.findings ? [`findings=${x.findings}`] : [])])),
+      lean: (data) => (data.dependents as Array<typeof rows[number] | typeof extra[number]>).map((x) => 'runtime' in x ? leanRow(leanName(x), x.path, x.line, ['runtime', `depth=${x.depth}`]) : leanRow(leanName(x), x.site?.path ?? x.path, x.site?.start_line ?? x.line, [`depth=${x.depth}`, ...(x.relationship === 'dispatch' ? ['dispatch'] : types.length > 1 ? [x.relationship] : []), ...('repository' in x && x.repository ? [repoTag(x.repository)] : []), ...(x.basis === 'inferred' ? ['inferred'] : []), ...('findings' in x && x.findings ? [`findings=${x.findings}`] : []), ...('advisories' in x && x.advisories ? [`advisories=${x.advisories}`] : [])])),
     }
   },
 
@@ -1258,7 +1261,10 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       // Files the diff touches that a side's snapshot does not analyse are named, never dropped.
       const unanalysed = [...new Set([...[...diff.head.keys()].filter((p) => !indexed(headDb, p)), ...[...diff.base.keys()].filter((p) => !indexed(baseDb, p) && !diff.head.has(p))])].sort()
       const end = ctx.page.offset + ctx.limits.max_rows
-      const page = all.slice(ctx.page.offset, end)
+      // A row whose symbol calls an affected symbol of an imported advisory carries their count (FR2164); none are read with no import.
+      const advised = advisoryCounts(headDb, ctx.catalog.advisoryImports(ctx.repo.id))
+      const tag = <T extends { id: string }>(x: T): T => advised.get(x.id) ? { ...x, advisories: advised.get(x.id)! } : x
+      const page = all.slice(ctx.page.offset, end).map((c) => advised.size ? { ...tag(c), dependents: c.dependents.map(tag) } : c)
       if (ctx.diagram) {
         const lookup = (db: Database.Database) => db.prepare(
           'select a.type, a.resolution, a.origin, a.detail, s.stable_key as target_key from assertion a left join symbol s on s.id = a.target_id where a.id = ?')
@@ -1590,6 +1596,57 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
           return `${i.unattached.length} result${i.unattached.length === 1 ? '' : 's'} of SARIF file ${i.name} ${i.unattached.length === 1 ? 'was' : 'were'} not attached: ${[...by].map(([r, n]) => `${n} ${r}`).join(', ')}; proofmesh sarif add printed each.`
         }),
       ],
+    }
+  },
+
+  get_advisories(ctx, input) {
+    const imports = ctx.catalog.advisoryImports(ctx.repo.id), status = input.status as string[] | undefined, pkg = input.package as string | undefined
+    const stale = new Map(imports.map((i) => [i.name, staleFiles(ctx.db, ctx.repo.root, i)]))
+    const all = classifyAdvisories(ctx.db, imports).filter((r) => (!status || status.includes(r.class)) && (pkg === undefined || r.package.name === pkg))
+    const listed = all.filter((r) => r.class !== 'not_affected'), apart = all.filter((r) => r.class === 'not_affected'), max = ctx.limits.max_rows
+    // The shortest path from an entry point to a resolved call of an affected symbol, as find_entry_points traces one (FR2163).
+    const roots = listed.slice(0, max).some((r) => r.class === 'reachable') ? findEntryPoints(ctx.db, ctx.store, { includeTests: false, includeGenerated: false, isTest: isTestPath }) : []
+    const qn = (id: string) => (ctx.db.prepare('select qualified_name from symbol where id = ?').get(id) as { qualified_name: string } | undefined)?.qualified_name ?? id
+    const traced = new Map<string, ReturnType<typeof entryWitnesses>['hits']>(), stops = new Set<'max_depth' | 'max_rows' | 'timeout'>()
+    const pathOf = (calls: AdvisoryRow['calls']) => {
+      let best: { entry: Record<string, unknown>; hops: Array<Record<string, unknown>> } | null = null
+      for (const { caller, site } of calls.filter((c) => c.site.basis === 'observed')) {
+        if (!traced.has(caller)) {
+          const w = entryWitnesses(ctx, roots, caller, false)
+          for (const s of w.stops) stops.add(s)
+          traced.set(caller, w.hits)
+        }
+        for (const hit of traced.get(caller)!) {
+          const w = hit.witnesses[0]!
+          if (best && best.hops.length <= w.length + 1) continue
+          best = {
+            entry: { reason: hit.reason, name: hit.name ?? hit.path, path: hit.path, line: hit.line },
+            hops: [...w.map((h) => ({ from: qn(h.from), to: qn(h.to), type: h.type, path: h.path, line: h.line, basis: h.basis })), { from: qn(caller), to: site.name, type: 'calls', path: site.path, line: site.line, basis: 'observed' }],
+          }
+        }
+      }
+      return best
+    }
+    const row = ({ calls, ...r }: AdvisoryRow) => {
+      const path = r.class === 'reachable' ? pathOf(calls) : null
+      return { ...r, notes: r.class === 'reachable' && !path ? [...r.notes, 'no_path_from_entry_point'] : r.notes, path, stale: stale.get(r.import)!.length ? `advisories_stale:${r.import}` : null }
+    }
+    const count = (c: string) => all.filter((r) => r.class === c).length, answered = listed.slice(0, max).map(row)
+    return {
+      data: {
+        advisories: answered, not_affected: apart.slice(0, max).map(row),
+        imports: imports.map((i) => ({ name: i.name, path: i.path, advisories: i.advisories.length, lockfiles: i.lockfiles.map((l) => l.path), changed: stale.get(i.name)!, added_by: i.added_by, added_at: i.added_at })),
+        totals: Object.fromEntries(ADVISORY_CLASSES.map((c) => [c, count(c)])),
+      },
+      stop_reasons: [...stops, ...(listed.length > max || apart.length > max ? ['max_rows' as const] : [])], shrink: ['not_affected', 'advisories'],
+      limitations: imports.length ? [
+        'The advisories are what the imported files say: Proofmesh downloads nothing, holds no vulnerability database, and adds no severity or fix advice.',
+        'Only reachable is evidence: a call of an affected symbol that resolved, with the shortest resolved path from an entry point to it. No other class says the vulnerable code cannot run; reflection, dynamic imports and calls Proofmesh did not resolve are not seen, and possibly_reachable matches a call by the name it calls (inferred).',
+        ...(count('transitive_only') ? ['Proofmesh does not see calls inside dependencies, so a transitive_only package may be called by the dependencies that bring it (via).'] : []),
+        ...(all.some((r) => r.notes.includes('version_not_compared')) ? ['A row noted version_not_compared names a package whose installed version was not compared with the advisory\'s ranges: npm versions are read from package-lock.json (lockfileVersion 2 or 3) at import, Go versions from go.mod, and only SEMVER and ECOSYSTEM ranges and listed versions are compared.'] : []),
+        ...(count('ecosystem_not_read') ? ['Advisories for ecosystems other than npm and Go are ecosystem_not_read: Proofmesh reads no manifest versions for them.'] : []),
+        ...imports.filter((i) => stale.get(i.name)!.length).map((i) => `Advisory file ${i.name} is stale (advisories_stale:${i.name}): ${stale.get(i.name)!.join(', ')} changed since it was imported, so versions and dependencies may differ; import it again to refresh it.`),
+      ] : ['No advisory file is imported for this repository; proofmesh advisories add <repository> <file> imports one.'],
     }
   },
 
