@@ -86,6 +86,14 @@ const cases: Case[] = [
   { name: 'FR1122 a constructor body of a class with a property it infers, in a file no file imports', only: true, before: (r) => fs.writeFileSync(path.join(r, 'packages/format/src/money.ts'), 'export class Money {\n  cents;\n  constructor(cents: number) {\n    this.cents = cents;\n  }\n}\n'), change: (r) => write(r, 'packages/format/src/money.ts', (t) => t.replace('this.cents = cents;', 'this.cents = String(cents);')) },
   // JavaScript bodies declare types (`this.x = ...` in a constructor), so a JavaScript file's whole text counts.
   { name: 'FR1122 a body edit in a JavaScript file no file imports', only: true, before: (r) => fs.writeFileSync(path.join(r, 'packages/format/src/legacy.js'), 'export function pad(text) {\n  return text;\n}\n'), change: (r) => write(r, 'packages/format/src/legacy.js', (t) => t.replace('return text;', 'return ` ${text}`;')) },
+  // FR3051 (#479): a call that looks like a route (`db.get(sql, args)`, `bus.use(x)`) on something that is no Express value is read by no
+  // other file, so editing the file that holds one, even by an appended export, re-analyses that file alone.
+  {
+    name: 'FR3051 a leaf edit in a file that calls db.get(sql, id) and bus.use(handler), which are no routes',
+    only: true,
+    before: (r) => fs.writeFileSync(path.join(r, 'packages/format/src/store.ts'), 'declare const db: { get(sql: string, id: number): number }\ndeclare const bus: { use(handler: () => void): void }\nexport const row = db.get("select 1", 1)\nbus.use(() => {})\n'),
+    change: (r) => write(r, 'packages/format/src/store.ts', (t) => `${t}export function second(): number {\n  return db.get("select 2", 2)\n}\n`),
+  },
   // A script's declarations are seen by every file without an import, so its outline is in every file's key.
   { name: 'FR1122 a declaration changed in a script, which no file imports', before: (r) => fs.writeFileSync(path.join(r, 'packages/format/src/globals.d.ts'), 'declare const RATE: number;\n'), change: (r) => write(r, 'packages/format/src/globals.d.ts', (t) => t.replace('number', 'string')) },
   { name: 'FR1122 a body that adds a dynamic import', reused: 4, before: withLaterFunction, change: (r) => write(r, CURRENCY, (t) => t.replace('  return `${', '  void import("./index");\n  return `${')) },
