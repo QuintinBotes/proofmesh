@@ -627,7 +627,7 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
       const portable = runs.filter(r => r !== late && !r.unstartable && !r.initFailure && !r.dead).flatMap(r => cache!.snapshotRows(r.spec.id, r.keys!, hashOf))
       db.prepare("insert into meta (key, value) values ('replay_facts', ?)").run(canonicalJson(portable))
       await Promise.all([durable, cache.flush()])
-      sealAndPublish(catalog, db, stagingFile, snapshotId, repo.id, keepCurrent)
+      await sealAndPublish(catalog, db, stagingFile, snapshotId, repo.id, keepCurrent)
       fs.rmSync(stagingDir(dataDir, snapshotId), { recursive: true, force: true })
       for (const run of runs) cache.prune(repo.id, run.spec.id, run.keys!.values())
       return settle({ snapshotId, status: 'published', analysisMode, counts, reuse, commit: checkout?.git.commit, adapterPeakRssKb: await peaks(), adapterBudgets, ...(memoryRestarts.length ? { memoryRestarts } : {}), ...(fallbacks.length ? { fallbacks } : {}), ...(batches.done ? { resumed: batches } : {}), ...(partialResult ? { partial: partialResult } : {}) })

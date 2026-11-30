@@ -4,6 +4,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
+import { fileURLToPath } from 'node:url'
+import { Worker } from 'node:worker_threads'
 import Database from 'better-sqlite3'
 
 export const deltaPath = (dataDir: string, snapshotId: string) => path.join(dataDir, 'snapshots', `${snapshotId}.delta`)
@@ -68,13 +70,37 @@ export function diffFiles(baseId: string, headId: string, baseFile: string, head
   }
 }
 
-/** Replaces the sealed file of `baseId` by its delta against the sealed file of `headId`. Whether the delta rebuilds it is checked by the tests, not here. */
-export function compact(dataDir: string, baseId: string, headId: string): boolean {
-  if (baseId === headId || !fs.existsSync(sealed(dataDir, baseId)) || !fs.existsSync(sealed(dataDir, headId))) return false
-  const delta = diffFiles(baseId, headId, sealed(dataDir, baseId), sealed(dataDir, headId))
-  if (!delta) return false
+/** The diff of `baseId` against the head file, which is at the first of `headFiles` that exists (staging before the seal renames it, the sealed path after). */
+function diffAny(baseId: string, headId: string, baseFile: string, headFiles: string[]): Delta | undefined {
+  for (const head of headFiles) {
+    try { if (fs.existsSync(head)) return diffFiles(baseId, headId, baseFile, head) } catch { /* renamed under us: the next path */ }
+  }
+  return undefined
+}
+
+const WORKER = fileURLToPath(new URL('./delta-worker.mjs', import.meta.url))
+
+/**
+ * Starts the diff of `baseId`'s sealed file against the head, on another thread when the bundle has the worker, so it runs while the seal
+ * hashes and syncs the head (the diff costs a quarter of a second, and an edit's whole rebuild is about five). Resolves to undefined when no delta is worth keeping.
+ */
+export function startCompaction(dataDir: string, baseId: string, headId: string, headFiles: string[]): Promise<Delta | undefined> {
+  const baseFile = sealed(dataDir, baseId)
+  if (baseId === headId || !fs.existsSync(baseFile)) return Promise.resolve(undefined)
+  if (!fs.existsSync(WORKER)) return new Promise((resolve) => setImmediate(() => { try { resolve(diffAny(baseId, headId, baseFile, headFiles)) } catch { resolve(undefined) } }))
+  return new Promise((resolve) => {
+    const w = new Worker(WORKER, { workerData: { baseId, headId, baseFile, headFiles } })
+    w.once('message', (d: Delta | null) => resolve(d ?? undefined))
+    w.once('error', () => resolve(undefined))
+    w.once('exit', () => resolve(undefined))
+  })
+}
+
+/** Replaces the sealed file of `baseId` by its delta, once the head it was diffed against is sealed. Whether the delta rebuilds it is checked by the tests, not here. */
+export function finishCompaction(dataDir: string, delta: Delta | undefined): boolean {
+  if (!delta || !fs.existsSync(sealed(dataDir, delta.base))) return false
   writeDelta(dataDir, delta)
-  fs.rmSync(sealed(dataDir, baseId), { force: true })
+  fs.rmSync(sealed(dataDir, delta.id), { force: true })
   return true
 }
 

@@ -5,7 +5,7 @@ import { sha256File } from '../core/hash.js'
 import { ProofmeshError } from '../core/errors.js'
 import { readSql } from '../core/schemas.js'
 import type { Catalog, SnapshotRow } from './catalog.js'
-import { compact, deltaPath, materialise, readDelta } from './delta.js'
+import { deltaPath, finishCompaction, materialise, readDelta, startCompaction } from './delta.js'
 
 export const FORMAT_VERSION = '0.18'
 
@@ -47,14 +47,16 @@ export function faultPoint(name: string): void {
 }
 
 /** Seal a validated staging file and publish it. A crash before the catalog commit leaves the previous pointer in place. */
-export function sealAndPublish(catalog: Catalog, db: Database.Database, staging: string, snapshotId: string, repositoryId: string, keepCurrent = false): string {
+export async function sealAndPublish(catalog: Catalog, db: Database.Database, staging: string, snapshotId: string, repositoryId: string, keepCurrent = false): Promise<string> {
   db.pragma('journal_mode = DELETE')
   db.close()
+  const target = sealedPath(catalog.dataDir, snapshotId)
+  // Only the newest snapshot stays a whole file (FR3036): each other whole one of the repository is diffed against this one on another thread, while it is hashed and synced.
+  const diffs = keepCurrent ? [] : catalog.publishedSnapshots(repositoryId).filter((s) => s.id !== snapshotId).map((s) => startCompaction(catalog.dataDir, s.id, snapshotId, [staging, target]))
   fsyncPath(staging)
   const digest = sha256File(staging)
   fs.chmodSync(staging, 0o444)
   faultPoint('before_rename')
-  const target = sealedPath(catalog.dataDir, snapshotId)
   fs.mkdirSync(path.dirname(target), { recursive: true })
   fs.renameSync(staging, target)
   fsyncPath(path.dirname(target))
@@ -62,8 +64,8 @@ export function sealAndPublish(catalog: Catalog, db: Database.Database, staging:
   // An earlier life of this id, kept as a delta, is not the file just sealed.
   fs.rmSync(deltaPath(catalog.dataDir, snapshotId), { force: true })
   catalog.publish(snapshotId, repositoryId, digest, keepCurrent)
-  // Only the newest snapshot stays a whole file (FR2700). A snapshot that cannot be compacted stays whole, which costs space and nothing else.
-  if (!keepCurrent) for (const s of catalog.publishedSnapshots(repositoryId)) if (s.id !== snapshotId) try { compact(catalog.dataDir, s.id, snapshotId) } catch { /* kept whole */ }
+  // A snapshot that cannot be compacted stays whole, which costs space and nothing else.
+  for (const d of await Promise.all(diffs)) try { finishCompaction(catalog.dataDir, d) } catch { /* kept whole */ }
   return digest
 }
 
