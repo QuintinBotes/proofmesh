@@ -923,7 +923,7 @@ function tracePaths(ctx: Ctx, input: Record<string, unknown>, ws: Workspace | nu
     if (!ctx.db.prepare('select 1 from symbol where id = ?').get(id) && !sideOf(String(id))) throw new ProofmeshError('NOT_FOUND', `symbol ${String(id)} is not in snapshot ${ctx.snapshot.id}${ws ? ' nor in a linked workspace member' : ''}`)
     return String(id)
   }
-  const types = (input.types as string[]) ?? ['calls', ...DISPATCH_TYPES]
+  const types = (input.types as string[]) ?? ['calls', 'dispatches_to', ...DISPATCH_TYPES]
   const resolutions = (input.resolutions as string[]) ?? ['resolved']
   // A file and its module symbol are one node (FR090): imports run between files, calls from the module, so a path is
   // traced over both and shows the module symbol.
