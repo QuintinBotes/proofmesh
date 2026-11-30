@@ -70,8 +70,8 @@ function declarationText(content: Buffer, start: number, end: number): string {
  * Fills `symbol.body_hash` and `body_tokens` from the captured content of each indexed file, at seal time, whatever adapter declared
  * the symbol. Returns the paths of files with symbols whose content was missing: their symbols stay null, and the snapshot says so.
  */
-export function fillBodyHashes(db: Database.Database, store: EvidenceStore): string[] {
-  const files = db.prepare('select id, path, content_hash from file where content_hash is not null order by id').all() as Array<{ id: string; path: string; content_hash: string }>
+export function fillBodyHashes(db: Database.Database, store: EvidenceStore, only?: Set<string>): string[] {
+  const files = (db.prepare('select id, path, content_hash from file where content_hash is not null order by id').all() as Array<{ id: string; path: string; content_hash: string }>).filter((f) => !only || only.has(f.id))
   const symbols = db.prepare('select id, kind, name, start_byte, end_byte from symbol where file_id = ?')
   const set = db.prepare('update symbol set body_hash = ?, body_tokens = ? where id = ?')
   const missing: string[] = []

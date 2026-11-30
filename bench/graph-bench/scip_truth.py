@@ -61,12 +61,41 @@ class Facts:
             else:
                 self.unattributed += 1
         self.files = {p for p, _ in self.defs.values()}
+        if self.profile.get("implements") == "php":
+            self.php_heritage()
         self.by_package = defaultdict(set)  # Go import path -> files declaring in it
         for symbol, (path, _) in self.defs.items():
             m = re.search(r"`([^`]+)`/", symbol)
             if m:
                 self.by_package[m.group(1)].add(path)
+        self.by_namespace = defaultdict(set)  # scip-dotnet namespace symbol -> files declaring a type in it
+        for symbol, (path, _) in self.defs.items():
+            head, _, rest = symbol.rpartition("/")
+            if self.profile["imports"] == "csharp" and rest.endswith("#") and "#" not in rest[:-1]:
+                self.by_namespace[head + "/"].add(path)
         self.imports = self.import_graph()
+
+    def php_heritage(self):
+        """scip-php records no implementation relationship: a type named after `implements` or `extends` in a class or interface
+        header is read as one, the implementer being the last type declared at or before that line."""
+        types = defaultdict(list)  # path -> (line, symbol) of each type declaration
+        for symbol, (path, line) in self.defs.items():
+            if symbol.endswith("#"):
+                types[path].append((line, symbol))
+        for _, path, _, symbol, roles, span, _ in self.sites:
+            if roles & 1 or not symbol.endswith("#"):
+                continue
+            (line, col), _ = positions(span)
+            head = self.read_line(path, line + 1)[:col]
+            for back in range(1, 6):
+                if re.search(r"\b(class|interface|trait|enum)\s", head):
+                    break
+                head = self.read_line(path, line + 1 - back) + " " + head
+            if not re.search(r"\b(class|interface)\s+\w+[^{;]*\b(implements|extends)\b[^{;]*$", head):
+                continue
+            owner = [t for t in sorted(types[path]) if t[0] <= line + 1]
+            if owner and owner[-1][1] != symbol:
+                self.implements.append((owner[-1][1], symbol))
 
     def in_import(self, kind, path, line):
         """Whether a 1-based line is inside a Python or Rust import statement, which may span lines."""
@@ -97,6 +126,10 @@ class Facts:
                     graph[path].add(self.defs[symbol][0])
                 continue
             text = self.read_line(path, line + 1)
+            if kind == "csharp":
+                if text.lstrip().startswith("using ") and symbol.endswith("/"):
+                    graph[path] |= self.by_namespace.get(symbol, set()) - {path}
+                continue
             package = PACKAGE.search(symbol)
             if package and text[max(col - 1, 0):col] == '"':
                 graph[path] |= self.by_package.get(package.group(1), set()) - {path}

@@ -124,10 +124,12 @@ async function loadMetrics(page, cdp, pid) {
   await page.waitForFunction(() => { const t = window.__obs.longTasks.at(-1); return performance.now() - Math.max(window.__obs.marks.first_draw, t ? t.start + t.duration : 0) > 1000 }, null, { timeout: 120000, polling: 200 })
   const o = await page.evaluate(() => ({ ...window.__obs, fcp: performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? null }))
   const heap = (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'JSHeapUsedSize').value
+  // The baseline is measured in the same run, right after the load, so both see the same machine state.
+  const rss = treeRss(pid), baseline = await blankBaseline()
   return {
     fcp_ms: o.fcp, first_draw_ms: o.marks.first_draw, settled_ms: o.marks.settled,
     ...mainThread({ longTasks: o.longTasks, fcp: o.fcp ?? 0, firstDraw: o.marks.first_draw }),
-    js_heap_mb: Math.round(heap / 1048576), browser_rss_mb: treeRss(pid),
+    js_heap_mb: Math.round(heap / 1048576), browser_rss_mb: rss, browser_baseline_rss_mb: baseline, app_rss_mb: rss - baseline,
   }
 }
 
@@ -188,6 +190,17 @@ function evidencePoints(g) {
   const callable = (i) => (['method', 'function'].includes(g.kinds[g.kind[i]]) ? 1 : 0)
   const all = g.names.join('\n').toLowerCase()
   return Array.from(g.names.keys()).sort((a, b) => callable(b) - callable(a) || g.degree[b] - g.degree[a] || a - b).slice(0, 500).filter((i) => alone(g.names, i, all)).slice(0, 2)
+}
+
+/** What the browser holds with a blank page and the same flags, in MB: the part of the total that is not the app (SC-005). */
+async function blankBaseline() {
+  const server = await chromium.launchServer({ headless, args: GPU_ARGS, ...(exe ? { executablePath: exe } : {}) })
+  try {
+    const browser = await chromium.connect(server.wsEndpoint())
+    await (await (await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 })).newPage()).goto('about:blank')
+    await new Promise((r) => setTimeout(r, 1000))
+    return treeRss(server.process().pid)
+  } finally { await server.close() }
 }
 
 async function coldRun(i, { keepFor } = {}) {

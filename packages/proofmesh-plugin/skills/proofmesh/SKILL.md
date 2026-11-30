@@ -1,9 +1,11 @@
 ---
 name: proofmesh
-description: Use the Proofmesh code graph before searching source by hand. Triggers on questions about who calls what, where a symbol is defined, what a change affects, which tests reach code, and any claim that something does not exist.
+description: Only when the proofmesh CLI is installed: use the Proofmesh code graph before searching source by hand. Triggers on questions about who calls what, where a symbol is defined, what a change affects, which tests reach code, and any claim that something does not exist.
 ---
 
 # Proofmesh
+
+Only when the `proofmesh` CLI is installed: if the session start said "proofmesh: not installed", or the Proofmesh MCP tools are not listed, ignore this skill and search the source normally.
 
 The repository is indexed in Proofmesh, and its tools answer from a sealed snapshot with evidence for every fact. Reach for them before `grep` or reading files at random.
 

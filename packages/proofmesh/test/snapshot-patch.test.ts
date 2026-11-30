@@ -1,0 +1,115 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import Database from 'better-sqlite3'
+import { describe, expect, it } from 'vitest'
+import { planPatch } from '../src/indexer/patch.js'
+import { diffFiles, readDelta } from '../src/meshstore/delta.js'
+import { cli, fixtureRepo, tmpDir, tool } from './helpers.js'
+
+// #31 FR3044 FR3045: an index that re-analyses a few TypeScript files patches a copy of the newest snapshot, and seals what a clean index does.
+const CURRENCY = 'packages/format/src/currency.ts'
+const DEBUG = { PROOFMESH_LOG_LEVEL: 'debug' }
+const fresh = (repo: string) => {
+  const d = tmpDir()
+  for (const args of [['init'], ['repo', 'add', repo]]) expect(cli(['--data-dir', d, ...args]).status).toBe(0)
+  return d
+}
+const index = (d: string, repo: string) => {
+  const r = cli(['--data-dir', d, 'index', repo], DEBUG)
+  expect(r.status, r.stderr).toBe(0)
+  const [, reused, of] = /reused the facts of (\d+) of (\d+) files/.exec(r.stdout) ?? []
+  return { id: /snapshot (snap_\w+) published/.exec(r.stdout)![1]!, patched: r.stderr.includes('"msg":"patching snapshot"'), whole: r.stderr.includes('"msg":"snapshot not patched; building it whole"'), reused: Number(reused), of: Number(of) }
+}
+const dump = (d: string, id: string) => { const r = cli(['--data-dir', d, 'debug', 'dump', '--normalized', id]); expect(r.status, r.stderr).toBe(0); return r.stdout }
+/** The ids of a table in row order, which a query that names no order reads them in. */
+const order = (d: string, id: string, table: string) => { const db = new Database(path.join(d, 'snapshots', `${id}.db`), { readonly: true }); try { return db.prepare(`select ${table === 'symbol_fts' ? 'symbol_id' : 'id'} from ${table} order by rowid`).pluck().all() } finally { db.close() } }
+/**
+ * What the tools answer of a snapshot, with every symbol asked about: rows a patch rewrote take new places in their tables, so an answer
+ * that read rows in their stored order without sorting them would differ from a clean index's.
+ */
+const answers = (d: string, id: string) => {
+  const db = new Database(path.join(d, 'snapshots', `${id}.db`), { readonly: true })
+  const symbols = (() => { try { return db.prepare('select id from symbol order by id').pluck().all() as string[] } finally { db.close() } })()
+  const ask = (name: string, input: Record<string, unknown> = {}) => JSON.stringify([name, input, tool(d, name, { ...input, limits: { max_rows: 5000 } }).data])
+  return [
+    ...['find_unused', 'find_cycles', 'find_hubs', 'find_entry_points', 'find_duplicates', 'find_clusters', 'get_overview', 'get_external_usage', 'check_boundaries'].map((t) => ask(t)),
+    ask('get_context_map', { focus: { paths: [CURRENCY] } }), ask('find_symbols', { text: 'format' }), ask('search_concepts', { text: 'format amount' }),
+    ...symbols.flatMap((s) => [ask('get_relationships', { subject_id: s, direction: 'in' }), ask('get_relationships', { subject_id: s, direction: 'out' }), ask('analyze_impact', { subject_ids: [s] }), ask('get_symbol_card', { symbol_id: s }), ask('find_tests', { subject_ids: [s] })]),
+  ]
+}
+const edit = (repo: string, change: (text: string) => string) => { const f = path.join(repo, CURRENCY), before = fs.readFileSync(f, 'utf8'); expect(change(before)).not.toBe(before); fs.writeFileSync(f, change(before)) }
+const setup = () => {
+  const repo = tmpDir('pm-patch-')
+  fs.cpSync(fixtureRepo('ts-invoicing'), repo, { recursive: true })
+  // A function after the one edited, so an edit inside formatAmount moves a declaration and changes its id.
+  edit(repo, (t) => `${t}\nexport function formatCents(cents: number): string {\n  return formatAmount(cents, "EUR");\n}\n`)
+  const d = fresh(repo)
+  index(d, repo)
+  return { repo, d }
+}
+const sameAsClean = (repo: string, d: string, id: string) => {
+  const clean = fresh(repo), again = index(clean, repo)
+  expect(again.id).toBe(id)
+  expect(dump(d, id)).toBe(dump(clean, id))
+  return clean
+}
+
+describe('#31 an index of a few edited TypeScript files patches the newest snapshot', () => {
+  it('FR3044 a body edit that moves a later declaration patches the snapshot, which equals a clean index row for row', () => {
+    const { repo, d } = setup()
+    edit(repo, (t) => t.replace('  return `${', '  // a longer body moves formatCents\n  const unused = 1;\n  return `${'))
+    const first = index(d, repo)
+    expect([first.patched, first.whole, first.reused]).toEqual([true, false, first.of - 1])
+    const clean = sameAsClean(repo, d, first.id)
+    for (const table of ['file', 'symbol', 'symbol_fts']) expect(order(d, first.id, table), table).toEqual(order(clean, first.id, table))
+    expect(answers(d, first.id)).toEqual(answers(clean, first.id))
+    // The next edit patches the snapshot just patched; a revert answers from the first, and the edit after it patches the newest whole file.
+    edit(repo, (t) => t.replace('const unused = 1;', 'const unused = 2;'))
+    const second = index(d, repo)
+    expect(second.patched).toBe(true)
+    sameAsClean(repo, d, second.id)
+    edit(repo, (t) => t.replace('const unused = 2;', 'const unused = 1;'))
+    expect(cli(['--data-dir', d, 'index', repo]).stdout).toContain(`snapshot ${first.id} unchanged`)
+    edit(repo, (t) => t.replace('const unused = 1;', 'const unused = 3;'))
+    const third = index(d, repo)
+    expect(third.patched).toBe(true)
+    sameAsClean(repo, d, third.id)
+  }, 300000)
+
+  it('FR3045 an edit that declares a symbol builds whole and reports the files the patch analysed', () => {
+    const { repo, d } = setup()
+    edit(repo, (t) => t.replace('  return `${', '  function local(): number { return 1; }\n  local();\n  return `${'))
+    const r = index(d, repo)
+    expect([r.patched, r.whole, r.reused]).toEqual([true, true, r.of - 1])
+    sameAsClean(repo, d, r.id)
+  }, 300000)
+
+  it('FR3046 the snapshot a patch copied becomes the delta a whole diff makes, from the rows the patch wrote', () => {
+    const { repo, d } = setup()
+    edit(repo, (t) => t.replace('  return `${', '  const unused = 1;\n  return `${'))
+    const first = index(d, repo)
+    const clean = sameAsClean(repo, d, first.id)
+    edit(repo, (t) => t.replace('const unused = 1;', 'const unused = 2;'))
+    const second = index(d, repo)
+    expect(second.patched).toBe(true)
+    // The clean index's sealed file of the first snapshot holds its rows, so diffing it against the patched head is the whole diff.
+    const kept = readDelta(d, first.id)!, whole = diffFiles(first.id, second.id, path.join(clean, 'snapshots', `${first.id}.db`), path.join(d, 'snapshots', `${second.id}.db`))!
+    expect(Object.keys(kept.tables).length).toBeGreaterThan(0)
+    expect(kept.tables).toEqual(whole.tables)
+    expect(dump(d, first.id)).toBe(dump(clean, first.id))
+  }, 300000)
+
+  it('FR3045 a snapshot of another format or analysis version is never patched', () => {
+    const db = new Database(':memory:')
+    db.exec("create table meta (key text primary key, value text not null); create table file (id text, path text, content_hash text)")
+    const identity = { format_version: '0.19', metrics: 1, manifest_hash: 'a' }
+    const ask = (stored: Record<string, unknown>) => {
+      db.exec('delete from meta')
+      db.prepare("insert into meta values ('identity', ?)").run(JSON.stringify(stored))
+      return planPatch(db, { identity, paths: [], hashes: new Map(), docs: {}, envFiles: {}, runs: [], cached: () => true })
+    }
+    expect(ask({ ...identity, format_version: '0.18' })).toBe('its identity differs beyond the manifest')
+    expect(ask({ ...identity, metrics: 0 })).toBe('its identity differs beyond the manifest')
+    expect(ask({ ...identity, manifest_hash: 'b' })).toBe('no file is analysed again')
+  })
+})

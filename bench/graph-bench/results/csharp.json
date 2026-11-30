@@ -9,11 +9,7 @@
  },
  "facts_sha256": "aff9cda7e2fb093538c77807b4fa4a8c9c66e645fdd56532192027e6c1d14e06",
  "not_applicable": {},
- "unmeasured": {
-  "Q5": "scip-dotnet records namespaces, not files, so the compiler gives no file import edge",
-  "Q6": "scip-dotnet records namespaces, not files, so the compiler gives no file import edge",
-  "Q12": "entry points are the files nothing imports, and the compiler gives no file import edge"
- },
+ "unmeasured": {},
  "tiers": {
   "syntax": {
    "questions": {
@@ -49,6 +45,22 @@
      "recall": 0.0,
      "class": "implementers"
     },
+    "Q5": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 14,
+     "precision": null,
+     "recall": 0.0,
+     "class": "importers"
+    },
+    "Q6": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 25,
+     "precision": null,
+     "recall": 0.0,
+     "class": "dependents"
+    },
     "Q7": {
      "hits": 0,
      "reported": 0,
@@ -71,6 +83,14 @@
      "precision": 0.0,
      "recall": 0.0,
      "class": "type_users"
+    },
+    "Q12": {
+     "hits": 5,
+     "reported": 62,
+     "expected": 5,
+     "precision": 0.08064516129032258,
+     "recall": 1.0,
+     "class": "roots"
     },
     "Qt": {
      "hits": 0,
@@ -320,6 +340,22 @@
      "recall": 1.0,
      "class": "implementers"
     },
+    "Q5": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 14,
+     "precision": null,
+     "recall": 0.0,
+     "class": "importers"
+    },
+    "Q6": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 25,
+     "precision": null,
+     "recall": 0.0,
+     "class": "dependents"
+    },
     "Q7": {
      "hits": 16,
      "reported": 18,
@@ -342,6 +378,14 @@
      "precision": 0.96,
      "recall": 0.9230769230769231,
      "class": "type_users"
+    },
+    "Q12": {
+     "hits": 5,
+     "reported": 62,
+     "expected": 5,
+     "precision": 0.08064516129032258,
+     "recall": 1.0,
+     "class": "roots"
     },
     "Qt": {
      "hits": 9,

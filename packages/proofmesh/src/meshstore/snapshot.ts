@@ -5,7 +5,7 @@ import { sha256File } from '../core/hash.js'
 import { ProofmeshError } from '../core/errors.js'
 import { readSql } from '../core/schemas.js'
 import type { Catalog, SnapshotRow } from './catalog.js'
-import { deltaPath, finishCompaction, materialise, readDelta, startCompaction } from './delta.js'
+import { deltaPath, finishCompaction, materialise, readDelta, startCompaction, type ChangedKeys } from './delta.js'
 
 export const FORMAT_VERSION = '0.19'
 
@@ -18,6 +18,15 @@ export function createStagingStore(file: string): Database.Database {
   const db = openStagingStore(file)
   db.exec(readSql(`snapshot-format/${FORMAT_VERSION}.sql`))
   return db
+}
+
+/** A staging file that starts as a copy of a sealed snapshot, to be patched (#31); a clone where the file system has them. */
+export function cloneStagingStore(from: string, file: string): Database.Database {
+  fs.rmSync(path.dirname(file), { recursive: true, force: true })
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.copyFileSync(from, file, fs.constants.COPYFILE_FICLONE)
+  fs.chmodSync(file, 0o644)
+  return openStagingStore(file)
 }
 
 /**
@@ -58,13 +67,16 @@ export function faultPoint(name: string): void {
   }
 }
 
-/** Seal a validated staging file and publish it. A crash before the catalog commit leaves the previous pointer in place. */
-export async function sealAndPublish(catalog: Catalog, db: Database.Database, staging: string, snapshotId: string, repositoryId: string, keepCurrent = false): Promise<string> {
+/**
+ * Seal a validated staging file and publish it. A crash before the catalog commit leaves the previous pointer in place. `patched` names the
+ * snapshot a patched file was copied from and the keys written since (`trackChanges`), so that snapshot's delta reads only those rows.
+ */
+export async function sealAndPublish(catalog: Catalog, db: Database.Database, staging: string, snapshotId: string, repositoryId: string, keepCurrent = false, patched?: { base: string; keys: ChangedKeys }): Promise<string> {
   db.pragma('journal_mode = DELETE')
   db.close()
   const target = sealedPath(catalog.dataDir, snapshotId)
   // Only the newest snapshot stays a whole file (FR3041): each other whole one of the repository is diffed against this one on another thread, while it is hashed and synced.
-  const diffs = keepCurrent ? [] : catalog.publishedSnapshots(repositoryId).filter((s) => s.id !== snapshotId).map((s) => startCompaction(catalog.dataDir, s.id, snapshotId, [staging, target]))
+  const diffs = keepCurrent ? [] : catalog.publishedSnapshots(repositoryId).filter((s) => s.id !== snapshotId).map((s) => startCompaction(catalog.dataDir, s.id, snapshotId, [staging, target], s.id === patched?.base ? patched.keys : undefined))
   fsyncPath(staging)
   const digest = sha256File(staging)
   fs.chmodSync(staging, 0o444)

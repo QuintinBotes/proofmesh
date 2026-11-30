@@ -9,9 +9,7 @@
  },
  "facts_sha256": "a159cfdd683c57cc51e4d8805c0d999bca49b5e974fe662342a9e173ec922084",
  "not_applicable": {},
- "unmeasured": {
-  "Q4": "scip-php 0.0.1 records no implementation relationship, so a compiler truth for implementers does not exist"
- },
+ "unmeasured": {},
  "tiers": {
   "syntax": {
    "questions": {
@@ -38,6 +36,14 @@
      "precision": null,
      "recall": 0.0,
      "class": "callers"
+    },
+    "Q4": {
+     "hits": 9,
+     "reported": 9,
+     "expected": 9,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "implementers"
     },
     "Q5": {
      "hits": 0,
@@ -176,6 +182,14 @@
      "precision": 1.0,
      "recall": 1.0,
      "class": "callers"
+    },
+    "Q4": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 9,
+     "precision": null,
+     "recall": 0.0,
+     "class": "implementers"
     },
     "Q5": {
      "hits": 9,
