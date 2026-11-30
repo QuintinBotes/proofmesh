@@ -1,0 +1,336 @@
+{
+ "commit": "7b50a1bbb5324838908dfaa00ec53ad322673a29",
+ "truth": {
+  "tool": "scip-ruby",
+  "version": "0.5.1",
+  "image": "sourcegraph/scip-ruby@sha256:d5563adef7c2792a71ab959c50a7a8547afa6f289e085b2a8ded46b06ada0344"
+ },
+ "facts_sha256": "d5ab3b0f0ac6e9f41f97bbc7a9916ba941d926153aafd3b2e808f463cfc62482",
+ "seed": 9,
+ "rows": [
+  {
+   "question": "Q7",
+   "target": "scip-ruby gem sinatra 4.1.1 Sinatra#Helpers#mime_type().",
+   "row": [
+    "lib/sinatra/base.rb",
+    996
+   ],
+   "source": "def call!(env) # :nodoc:",
+   "agree": null
+  },
+  {
+   "question": "Q7c",
+   "target": "scip-ruby gem sinatra 4.1.1 Sinatra#IndifferentHash#convert_key().",
+   "row": [
+    "lib/sinatra/indifferent_hash.rb",
+    74
+   ],
+   "source": "def []=(key, value)",
+   "agree": null
+  },
+  {
+   "question": "Q3",
+   "target": "scip-ruby gem sinatra 4.1.1 Rack#Protection#Base#options().",
+   "row": [
+    "rack-protection/lib/rack/protection/referrer_policy.rb",
+    20,
+    "rack-protection/lib/rack/protection/referrer_policy.rb",
+    22
+   ],
+   "source": "headers['referrer-policy'] ||= options[:referrer_policy]",
+   "agree": null
+  },
+  {
+   "question": "Q3",
+   "target": "scip-ruby gem sinatra 4.1.1 Rack#Protection#Base#options().",
+   "row": [
+    "rack-protection/lib/rack/protection/content_security_policy.rb",
+    53,
+    "rack-protection/lib/rack/protection/content_security_policy.rb",
+    58
+   ],
+   "source": "directives << \"#{d.to_s.sub(/_/, '-')} #{options[d]}\"",
+   "agree": null
+  },
+  {
+   "question": "Q3",
+   "target": "scip-ruby gem sinatra 4.1.1 Rack#Protection#Base#options().",
+   "row": [
+    "rack-protection/lib/rack/protection/authenticity_token.rb",
+    113,
+    "rack-protection/lib/rack/protection/authenticity_token.rb",
+    120
+   ],
+   "source": "options[:allow_if]&.call(env)",
+   "agree": null
+  },
+  {
+   "question": "Q3",
+   "target": "scip-ruby gem sinatra 4.1.1 Rack#Protection#Base#options().",
+   "row": [
+    "rack-protection/lib/rack/protection/base.rb",
+    68,
+    "rack-protection/lib/rack/protection/base.rb",
+    69
+   ],
+   "source": "return unless options[:logging]",
+   "agree": null
+  },
+  {
+   "question": "Q9",
+   "target": "scip-ruby gem sinatra 4.1.1 Sinatra#Base#",
+   "row": [
+    "test/templates_test.rb"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q7c",
+   "target": "scip-ruby gem sinatra 4.1.1 Sinatra#IndifferentHash#convert_key().",
+   "row": [
+    "test/indifferent_hash_test.rb",
+    41
+   ],
+   "source": "def test_assignment",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "scip-ruby gem sinatra 4.1.1 Sinatra#IndifferentHash#convert_key().",
+   "row": [
+    "lib/sinatra/indifferent_hash.rb",
+    56,
+    "lib/sinatra/indifferent_hash.rb",
+    57
+   ],
+   "source": "super(convert_key(key))",
+   "agree": null
+  },
+  {
+   "question": "Q3",
+   "target": "scip-ruby gem sinatra 4.1.1 Rack#Protection#Base#options().",
+   "row": [
+    "rack-protection/lib/rack/protection/host_authorization.rb",
+    55,
+    "rack-protection/lib/rack/protection/host_authorization.rb",
+    56
+   ],
+   "source": "return true if options[:allow_if]&.call(env)",
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "scip-ruby gem sinatra 4.1.1 Sinatra#Helpers#mime_type().",
+   "row": [
+    "test/helpers_test.rb",
+    584
+   ],
+   "source": "it 'returns nil when given nil' do",
+   "agree": null
+  },
+  {
+   "question": "Qtc",
+   "target": "scip-ruby gem sinatra 4.1.1 Sinatra#IndifferentHash#convert_key().",
+   "row": [
+    "test/indifferent_hash_test.rb",
+    194
+   ],
+   "source": "def test_merge_with_multiple_argument",
+   "agree": null
+  },
+  {
+   "question": "Q7c",
+   "target": "scip-ruby gem sinatra 4.1.1 Sinatra#IndifferentHash#convert_key().",
+   "row": [
+    "lib/sinatra/indifferent_hash.rb",
+    70
+   ],
+   "source": "def [](key)",
+   "agree": null
+  },
+  {
+   "question": "Q2",
+   "target": "scip-ruby gem sinatra 4.1.1 Sinatra#Helpers#Stream#each().",
+   "row": [
+    "test/streaming_test.rb",
+    41,
+    "test/streaming_test.rb",
+    46
+   ],
+   "source": "stream.each {|_|}",
+   "agree": null
+  },
+  {
+   "question": "Q3",
+   "target": "scip-ruby gem sinatra 4.1.1 Rack#Protection#Base#options().",
+   "row": [
+    "rack-protection/lib/rack/protection/host_authorization.rb",
+    33,
+    "rack-protection/lib/rack/protection/host_authorization.rb",
+    38
+   ],
+   "source": "@all_permitted_hosts = Array(options[:permitted_hosts])",
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "scip-ruby gem sinatra 4.1.1 Sinatra#Helpers#content_type().",
+   "row": [
+    "lib/sinatra/base.rb",
+    992
+   ],
+   "source": "def call(env)",
+   "agree": null
+  },
+  {
+   "question": "Qtc",
+   "target": "scip-ruby gem sinatra 4.1.1 Sinatra#IndifferentHash#convert_key().",
+   "row": [
+    "test/indifferent_hash_test.rb",
+    41
+   ],
+   "source": "def test_assignment",
+   "agree": null
+  },
+  {
+   "question": "Q9",
+   "target": "scip-ruby gem sinatra 4.1.1 Sinatra#Base#",
+   "row": [
+    "sinatra-contrib/lib/sinatra/extension.rb"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "scip-ruby gem sinatra 4.1.1 Sinatra#IndifferentHash#convert_key().",
+   "row": [
+    "lib/sinatra/indifferent_hash.rb",
+    98,
+    "lib/sinatra/indifferent_hash.rb",
+    99
+   ],
+   "source": "super(convert_key(key))",
+   "agree": null
+  },
+  {
+   "question": "Q9",
+   "target": "scip-ruby gem sinatra 4.1.1 Sinatra#Base#",
+   "row": [
+    "sinatra-contrib/spec/reloader_spec.rb"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q3",
+   "target": "scip-ruby gem sinatra 4.1.1 Rack#Protection#Base#options().",
+   "row": [
+    "rack-protection/lib/rack/protection/session_hijacking.rb",
+    21,
+    "rack-protection/lib/rack/protection/session_hijacking.rb",
+    23
+   ],
+   "source": "key     = options[:tracking_key]",
+   "agree": null
+  },
+  {
+   "question": "Q3",
+   "target": "scip-ruby gem sinatra 4.1.1 Rack#Protection#Base#options().",
+   "row": [
+    "rack-protection/lib/rack/protection/base.rb",
+    61,
+    "rack-protection/lib/rack/protection/base.rb",
+    62
+   ],
+   "source": "return unless options[:logging]",
+   "agree": null
+  },
+  {
+   "question": "Q9",
+   "target": "scip-ruby gem sinatra 4.1.1 Sinatra#Base#",
+   "row": [
+    "sinatra-contrib/lib/sinatra/json.rb"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "scip-ruby gem sinatra 4.1.1 Sinatra#Helpers#mime_type().",
+   "row": [
+    "lib/sinatra/base.rb",
+    428
+   ],
+   "source": "def send_file(path, opts = {})",
+   "agree": null
+  },
+  {
+   "question": "Q9",
+   "target": "scip-ruby gem sinatra 4.1.1 Sinatra#Base#",
+   "row": [
+    "sinatra-contrib/lib/sinatra/test_helpers.rb"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q3",
+   "target": "scip-ruby gem sinatra 4.1.1 Rack#Protection#Base#options().",
+   "row": [
+    "rack-protection/lib/rack/protection/xss_header.rb",
+    19,
+    "rack-protection/lib/rack/protection/xss_header.rb",
+    22
+   ],
+   "source": "headers['x-content-type-options'] ||= 'nosniff'                       if options[:nosniff]",
+   "agree": null
+  },
+  {
+   "question": "Q3",
+   "target": "scip-ruby gem sinatra 4.1.1 Rack#Protection#Base#options().",
+   "row": [
+    "rack-protection/lib/rack/protection/base.rb",
+    56,
+    "rack-protection/lib/rack/protection/base.rb",
+    57
+   ],
+   "source": "result = send(options[:reaction], env)",
+   "agree": null
+  },
+  {
+   "question": "Q9",
+   "target": "scip-ruby gem sinatra 4.1.1 Sinatra#Base#",
+   "row": [
+    "test/filter_test.rb"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q3",
+   "target": "scip-ruby gem sinatra 4.1.1 Rack#Protection#Base#options().",
+   "row": [
+    "rack-protection/lib/rack/protection/base.rb",
+    112,
+    "rack-protection/lib/rack/protection/base.rb",
+    114
+   ],
+   "source": "return if !options[:allow_empty_referrer] && ref.empty?",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "scip-ruby gem sinatra 4.1.1 Sinatra#IndifferentHash#convert_key().",
+   "row": [
+    "lib/sinatra/indifferent_hash.rb",
+    103,
+    "lib/sinatra/indifferent_hash.rb",
+    104
+   ],
+   "source": "super(convert_key(key), *other_keys)",
+   "agree": null
+  }
+ ]
+}

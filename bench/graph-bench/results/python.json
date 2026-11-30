@@ -1,0 +1,261 @@
+{
+ "language": "python",
+ "repository": "https://github.com/pallets/click.git",
+ "commit": "874ca2bc1c30d93a4ac6e36a15ed685eafe89097",
+ "truth": {
+  "tool": "scip-python",
+  "version": "0.6.8",
+  "image": "sourcegraph/scip-python@sha256:608620eecf5b68d85a2606d80c18a4ccc89d2d35b6e1fbe8e7d9a5ea40c9f046"
+ },
+ "facts_sha256": "ac3377058bf6af9bb1d37556a038915b47ff3e5b5d9c901c04349f921092f7b2",
+ "not_applicable": {},
+ "unmeasured": {},
+ "tiers": {
+  "syntax": {
+   "questions": {
+    "Q1": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 214,
+     "precision": null,
+     "recall": 0.0,
+     "class": "callers"
+    },
+    "Q2": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 15,
+     "precision": null,
+     "recall": 0.0,
+     "class": "callers"
+    },
+    "Q3": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 9,
+     "precision": null,
+     "recall": 0.0,
+     "class": "callers"
+    },
+    "Q4": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 12,
+     "precision": null,
+     "recall": 0.0,
+     "class": "implementers"
+    },
+    "Q5": {
+     "hits": 8,
+     "reported": 8,
+     "expected": 11,
+     "precision": 1.0,
+     "recall": 0.7272727272727273,
+     "class": "importers"
+    },
+    "Q6": {
+     "hits": 12,
+     "reported": 12,
+     "expected": 51,
+     "precision": 1.0,
+     "recall": 0.23529411764705882,
+     "class": "dependents"
+    },
+    "Q7": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 26,
+     "precision": null,
+     "recall": 0.0,
+     "class": "callers3"
+    },
+    "Q8": {
+     "found": false,
+     "valid": false,
+     "hops": null,
+     "shortest": 7,
+     "class": "path"
+    },
+    "Q9": {
+     "hits": 1,
+     "reported": 2,
+     "expected": 23,
+     "precision": 0.5,
+     "recall": 0.043478260869565216,
+     "class": "type_users"
+    },
+    "Q12": {
+     "hits": 0,
+     "reported": 2,
+     "expected": 1,
+     "precision": 0.0,
+     "recall": 0.0,
+     "class": "roots"
+    },
+    "Qt": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 12,
+     "precision": null,
+     "recall": 0.0,
+     "class": "tests"
+    },
+    "Q7b": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 352,
+     "precision": null,
+     "recall": 0.0,
+     "class": "callers3"
+    },
+    "Q7c": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 14,
+     "precision": null,
+     "recall": 0.0,
+     "class": "callers3"
+    },
+    "Qtb": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 13,
+     "precision": null,
+     "recall": 0.0,
+     "class": "tests"
+    },
+    "Qtc": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 9,
+     "precision": null,
+     "recall": 0.0,
+     "class": "tests"
+    }
+   }
+  },
+  "precise": {
+   "questions": {
+    "Q1": {
+     "hits": 17,
+     "reported": 18,
+     "expected": 214,
+     "precision": 0.9444444444444444,
+     "recall": 0.0794392523364486,
+     "class": "callers"
+    },
+    "Q2": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 15,
+     "precision": null,
+     "recall": 0.0,
+     "class": "callers"
+    },
+    "Q3": {
+     "hits": 8,
+     "reported": 8,
+     "expected": 9,
+     "precision": 1.0,
+     "recall": 0.8888888888888888,
+     "class": "callers"
+    },
+    "Q4": {
+     "hits": 9,
+     "reported": 11,
+     "expected": 12,
+     "precision": 0.8181818181818182,
+     "recall": 0.75,
+     "class": "implementers"
+    },
+    "Q5": {
+     "hits": 8,
+     "reported": 8,
+     "expected": 11,
+     "precision": 1.0,
+     "recall": 0.7272727272727273,
+     "class": "importers"
+    },
+    "Q6": {
+     "hits": 12,
+     "reported": 12,
+     "expected": 51,
+     "precision": 1.0,
+     "recall": 0.23529411764705882,
+     "class": "dependents"
+    },
+    "Q7": {
+     "hits": 21,
+     "reported": 32,
+     "expected": 26,
+     "precision": 0.65625,
+     "recall": 0.8076923076923077,
+     "class": "callers3"
+    },
+    "Q8": {
+     "found": false,
+     "valid": false,
+     "hops": null,
+     "shortest": 7,
+     "class": "path"
+    },
+    "Q9": {
+     "hits": 1,
+     "reported": 2,
+     "expected": 23,
+     "precision": 0.5,
+     "recall": 0.043478260869565216,
+     "class": "type_users"
+    },
+    "Q12": {
+     "hits": 0,
+     "reported": 2,
+     "expected": 1,
+     "precision": 0.0,
+     "recall": 0.0,
+     "class": "roots"
+    },
+    "Qt": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 12,
+     "precision": null,
+     "recall": 0.0,
+     "class": "tests"
+    },
+    "Q7b": {
+     "hits": 42,
+     "reported": 49,
+     "expected": 352,
+     "precision": 0.8571428571428571,
+     "recall": 0.11931818181818182,
+     "class": "callers3"
+    },
+    "Q7c": {
+     "hits": 10,
+     "reported": 12,
+     "expected": 14,
+     "precision": 0.8333333333333334,
+     "recall": 0.7142857142857143,
+     "class": "callers3"
+    },
+    "Qtb": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 13,
+     "precision": null,
+     "recall": 0.0,
+     "class": "tests"
+    },
+    "Qtc": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 9,
+     "precision": null,
+     "recall": 0.0,
+     "class": "tests"
+    }
+   }
+  }
+ }
+}

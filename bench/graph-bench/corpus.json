@@ -181,5 +181,375 @@
         "symbol": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/NameAllocator#newName(+1)."
       }
     }
+  },
+  "python": {
+    "repository": "https://github.com/pallets/click.git",
+    "commit": "874ca2bc1c30d93a4ac6e36a15ed685eafe89097",
+    "tag": "8.1.7",
+    "license": "BSD-3-Clause",
+    "license_file": "LICENSE.rst",
+    "image": "sourcegraph/scip-python@sha256:608620eecf5b68d85a2606d80c18a4ccc89d2d35b6e1fbe8e7d9a5ea40c9f046",
+    "platform": "linux/amd64",
+    "producer": "scip-python",
+    "suffix": ".py",
+    "package": "click@8.1.7",
+    "env": {},
+    "offline_env": {},
+    "tools": {
+      "scip-python": {
+        "version": "0.6.8"
+      },
+      "scip": {
+        "url": "https://github.com/scip-code/scip/releases/download/v0.10.0/scip-linux-amd64.tar.gz",
+        "sha256": "eeb28ebbff443c01609fb1691809958f3f0c7a8651af689a5bc8560061cd8ab0",
+        "binary_sha256": "7af5dbd13ba1d447457bb735d3f43372a067950a51b5234d2465f7a57a0d8eb2"
+      }
+    },
+    "truth": {
+      "test": "(^|/)tests?/",
+      "imports": "python"
+    },
+    "index_env": {
+      "PROOFMESH_PYRIGHT": "off"
+    },
+    "second_tier": "precise",
+    "second_env": {
+      "PROOFMESH_PYRIGHT": "on",
+      "PROOFMESH_ADAPTER_MEMORY_MB": "1024"
+    },
+    "questions": {
+      "Q1": {
+        "class": "callers",
+        "symbol": "scip-python python click 8.1.7 `click.utils`/echo()."
+      },
+      "Q2": {
+        "class": "callers",
+        "symbol": "scip-python python click 8.1.7 `click.testing`/CliRunner#invoke()."
+      },
+      "Q3": {
+        "class": "callers",
+        "symbol": "scip-python python click 8.1.7 `click.types`/ParamType#to_info_dict()."
+      },
+      "Q4": {
+        "class": "implementers",
+        "symbol": "scip-python python click 8.1.7 `click.types`/ParamType#"
+      },
+      "Q5": {
+        "class": "importers",
+        "path": "src/click/core.py"
+      },
+      "Q6": {
+        "class": "dependents",
+        "path": "src/click/core.py"
+      },
+      "Q7": {
+        "class": "callers3",
+        "symbol": "scip-python python click 8.1.7 `click.core`/Command#get_params()."
+      },
+      "Q8": {
+        "class": "path",
+        "from": "scip-python python click 8.1.7 `click.core`/Context#get_usage().",
+        "symbol": "scip-python python click 8.1.7 `click.utils`/echo()."
+      },
+      "Q9": {
+        "class": "type_users",
+        "symbol": "scip-python python click 8.1.7 `click.core`/Command#"
+      },
+      "Q12": {
+        "class": "roots",
+        "prefix": "src/"
+      },
+      "Qt": {
+        "class": "tests",
+        "symbol": "scip-python python click 8.1.7 `click.utils`/open_file()."
+      },
+      "Q7b": {
+        "class": "callers3",
+        "symbol": "scip-python python click 8.1.7 `click._compat`/strip_ansi()."
+      },
+      "Q7c": {
+        "class": "callers3",
+        "symbol": "scip-python python click 8.1.7 `click.types`/ParamType#fail()."
+      },
+      "Qtb": {
+        "class": "tests",
+        "symbol": "scip-python python click 8.1.7 `click.parser`/split_opt()."
+      },
+      "Qtc": {
+        "class": "tests",
+        "symbol": "scip-python python click 8.1.7 `click.termui`/getchar()."
+      }
+    }
+  },
+  "ruby": {
+    "repository": "https://github.com/sinatra/sinatra.git",
+    "commit": "7b50a1bbb5324838908dfaa00ec53ad322673a29",
+    "tag": "v4.1.1",
+    "license": "MIT",
+    "license_file": "LICENSE",
+    "image": "sourcegraph/scip-ruby@sha256:d5563adef7c2792a71ab959c50a7a8547afa6f289e085b2a8ded46b06ada0344",
+    "platform": "linux/amd64",
+    "producer": "scip-ruby",
+    "suffix": ".rb",
+    "drop_symbols": "`@",
+    "package": "sinatra@4.1.1",
+    "env": {},
+    "offline_env": {},
+    "tools": {
+      "scip-ruby": {
+        "version": "0.5.1"
+      },
+      "scip": {
+        "url": "https://github.com/scip-code/scip/releases/download/v0.10.0/scip-linux-amd64.tar.gz",
+        "sha256": "eeb28ebbff443c01609fb1691809958f3f0c7a8651af689a5bc8560061cd8ab0",
+        "binary_sha256": "7af5dbd13ba1d447457bb735d3f43372a067950a51b5234d2465f7a57a0d8eb2"
+      }
+    },
+    "truth": {
+      "test": "(^|/)test/",
+      "imports": "none"
+    },
+    "questions": {
+      "Q1": {
+        "class": "callers",
+        "symbol": "scip-ruby gem sinatra 4.1.1 Sinatra#IndifferentHash#convert_key()."
+      },
+      "Q2": {
+        "class": "callers",
+        "symbol": "scip-ruby gem sinatra 4.1.1 Sinatra#Helpers#Stream#each()."
+      },
+      "Q3": {
+        "class": "callers",
+        "symbol": "scip-ruby gem sinatra 4.1.1 Rack#Protection#Base#options()."
+      },
+      "Q4": {
+        "unmeasured": "scip-ruby 0.5.1 records no implementation relationship, so a compiler truth for implementers does not exist"
+      },
+      "Q5": {
+        "unmeasured": "scip-ruby records no occurrence for a required file, so the compiler gives no import edge"
+      },
+      "Q6": {
+        "unmeasured": "scip-ruby records no occurrence for a required file, so the compiler gives no import edge"
+      },
+      "Q7": {
+        "class": "callers3",
+        "symbol": "scip-ruby gem sinatra 4.1.1 Sinatra#Helpers#mime_type()."
+      },
+      "Q8": {
+        "class": "path",
+        "from": "scip-ruby gem sinatra 4.1.1 Sinatra#Cookies#Jar#replace().",
+        "symbol": "scip-ruby gem sinatra 4.1.1 Sinatra#Cookies#Jar#to_hash()."
+      },
+      "Q9": {
+        "class": "type_users",
+        "symbol": "scip-ruby gem sinatra 4.1.1 Sinatra#Base#"
+      },
+      "Q12": {
+        "unmeasured": "entry points are the files nothing imports, and the compiler gives no import edge"
+      },
+      "Qt": {
+        "class": "tests",
+        "symbol": "scip-ruby gem sinatra 4.1.1 Sinatra#Helpers#mime_type()."
+      },
+      "Q7b": {
+        "class": "callers3",
+        "symbol": "scip-ruby gem sinatra 4.1.1 Sinatra#Helpers#content_type()."
+      },
+      "Q7c": {
+        "class": "callers3",
+        "symbol": "scip-ruby gem sinatra 4.1.1 Sinatra#IndifferentHash#convert_key()."
+      },
+      "Qtb": {
+        "class": "tests",
+        "symbol": "scip-ruby gem sinatra 4.1.1 Sinatra#Helpers#content_type()."
+      },
+      "Qtc": {
+        "class": "tests",
+        "symbol": "scip-ruby gem sinatra 4.1.1 Sinatra#IndifferentHash#convert_key()."
+      }
+    }
+  },
+  "c": {
+    "repository": "https://github.com/DaveGamble/cJSON.git",
+    "commit": "acc76239bee01d8e9c858ae2cab296704e52d916",
+    "tag": "v1.7.18",
+    "license": "MIT",
+    "license_file": "LICENSE",
+    "image": "sourcegraph/scip-clang@sha256:c1ebebf0e721c0eb773da504ac1d8d0914c55fa91a1e2fb2c6ae69e99234baaa",
+    "platform": "linux/amd64",
+    "producer": "scip-clang",
+    "suffix": ".c",
+    "drop_symbols": "!$",
+    "index_env": {
+      "PROOFMESH_PYRIGHT": "off"
+    },
+    "env": {},
+    "offline_env": {},
+    "tools": {
+      "scip-clang": {
+        "version": "0.4.3"
+      },
+      "scip": {
+        "url": "https://github.com/scip-code/scip/releases/download/v0.10.0/scip-linux-amd64.tar.gz",
+        "sha256": "eeb28ebbff443c01609fb1691809958f3f0c7a8651af689a5bc8560061cd8ab0",
+        "binary_sha256": "7af5dbd13ba1d447457bb735d3f43372a067950a51b5234d2465f7a57a0d8eb2"
+      }
+    },
+    "truth": {
+      "test": "^(tests/|test\\.c$)",
+      "imports": "c"
+    },
+    "questions": {
+      "Q1": {
+        "class": "callers",
+        "symbol": "cxx . . $ cJSON_Delete(6efceb6909523ce2)."
+      },
+      "Q2": {
+        "na": "C has no methods, interfaces or dispatch"
+      },
+      "Q3": {
+        "na": "C has no methods, interfaces or dispatch"
+      },
+      "Q4": {
+        "na": "C has no methods, interfaces or dispatch"
+      },
+      "Q5": {
+        "class": "importers",
+        "path": "cJSON.h"
+      },
+      "Q6": {
+        "class": "dependents",
+        "path": "cJSON.h"
+      },
+      "Q7": {
+        "class": "callers3",
+        "symbol": "cxx . . $ cJSON_strdup(f88928ced4f3f5dc)."
+      },
+      "Q8": {
+        "class": "path",
+        "from": "cxx . . $ cJSON_ReplaceItemInObjectCaseSensitive(39e8e4c0226cfa20).",
+        "symbol": "cxx . . $ cJSON_Delete(6efceb6909523ce2)."
+      },
+      "Q9": {
+        "class": "type_users",
+        "symbol": "cxx . . $ cJSON#"
+      },
+      "Q12": {
+        "class": "roots",
+        "prefix": ""
+      },
+      "Qt": {
+        "class": "tests",
+        "symbol": "cxx . . $ parse_value(41890d87593c52c2)."
+      },
+      "Q7b": {
+        "class": "callers3",
+        "symbol": "cxx . . $ parse_value(41890d87593c52c2)."
+      },
+      "Q7c": {
+        "class": "callers3",
+        "symbol": "cxx . . $ add_item_to_array(3730b4ed6f418dff)."
+      },
+      "Qtb": {
+        "class": "tests",
+        "symbol": "cxx . . $ cJSON_strdup(f88928ced4f3f5dc)."
+      },
+      "Qtc": {
+        "class": "tests",
+        "symbol": "cxx . . $ add_item_to_object(83ebfa2e37f9bcaa)."
+      }
+    }
+  },
+  "rust": {
+    "repository": "https://github.com/indexmap-rs/indexmap.git",
+    "commit": "3f0fffb85b99a2a37bbee363703f8509dd03e2d7",
+    "tag": "2.2.6",
+    "license": "MIT",
+    "license_file": "LICENSE-MIT",
+    "image": "rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94",
+    "platform": "linux/amd64",
+    "producer": "rust-analyzer",
+    "suffix": ".rs",
+    "env": {},
+    "offline_env": {
+      "CARGO_NET_OFFLINE": "true"
+    },
+    "tools": {
+      "rust-analyzer": {
+        "version": "1.100.0 (0ef1bc3 2026-11-09)",
+        "binary_sha256": "c47529e20870ce4f3c972d97e429e5ce9afb4849e2e0de3b1dc9587b7a80988a"
+      },
+      "scip": {
+        "url": "https://github.com/scip-code/scip/releases/download/v0.10.0/scip-linux-amd64.tar.gz",
+        "sha256": "eeb28ebbff443c01609fb1691809958f3f0c7a8651af689a5bc8560061cd8ab0",
+        "binary_sha256": "7af5dbd13ba1d447457bb735d3f43372a067950a51b5234d2465f7a57a0d8eb2"
+      }
+    },
+    "truth": {
+      "test": "(^|/)tests(/|\\.rs$)",
+      "imports": "rust"
+    },
+    "questions": {
+      "Q1": {
+        "class": "callers",
+        "symbol": "rust-analyzer cargo indexmap 2.2.6 map/core/get_hash()."
+      },
+      "Q2": {
+        "class": "callers",
+        "symbol": "rust-analyzer cargo indexmap 2.2.6 impl#[`Bucket<K, V>`]refs()."
+      },
+      "Q3": {
+        "class": "callers",
+        "symbol": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V, S>`][Entries]as_entries()."
+      },
+      "Q4": {
+        "unmeasured": "rust-analyzer 1.100.0 records no implementation relationship, so a compiler truth for implementers does not exist"
+      },
+      "Q5": {
+        "class": "importers",
+        "path": "src/map.rs"
+      },
+      "Q6": {
+        "class": "dependents",
+        "path": "src/map.rs"
+      },
+      "Q7": {
+        "class": "callers3",
+        "symbol": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V, S>`]hash()."
+      },
+      "Q8": {
+        "class": "path",
+        "from": "rust-analyzer cargo indexmap 2.2.6 set/impl#[`&IndexSet<T, S1>`]bitxor().",
+        "symbol": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V, S>`][Entries]as_entries()."
+      },
+      "Q9": {
+        "class": "type_users",
+        "symbol": "rust-analyzer cargo indexmap 2.2.6 map/IndexMap#"
+      },
+      "Q12": {
+        "class": "roots",
+        "prefix": "src/"
+      },
+      "Qt": {
+        "class": "tests",
+        "symbol": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V>`]new()."
+      },
+      "Q7b": {
+        "class": "callers3",
+        "symbol": "rust-analyzer cargo indexmap 2.2.6 map/core/update_index()."
+      },
+      "Q7c": {
+        "class": "callers3",
+        "symbol": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V, S>`]get_index_of()."
+      },
+      "Qtb": {
+        "class": "tests",
+        "symbol": "rust-analyzer cargo indexmap 2.2.6 set/impl#[`IndexSet<T>`]new()."
+      },
+      "Qtc": {
+        "class": "tests",
+        "symbol": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V, S>`]with_capacity_and_hasher()."
+      }
+    }
   }
 }

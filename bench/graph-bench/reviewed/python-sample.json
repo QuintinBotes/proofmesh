@@ -1,0 +1,334 @@
+{
+ "commit": "874ca2bc1c30d93a4ac6e36a15ed685eafe89097",
+ "truth": {
+  "tool": "scip-python",
+  "version": "0.6.8",
+  "image": "sourcegraph/scip-python@sha256:608620eecf5b68d85a2606d80c18a4ccc89d2d35b6e1fbe8e7d9a5ea40c9f046"
+ },
+ "facts_sha256": "ac3377058bf6af9bb1d37556a038915b47ff3e5b5d9c901c04349f921092f7b2",
+ "seed": 9,
+ "rows": [
+  {
+   "question": "Q7b",
+   "target": "scip-python python click 8.1.7 `click._compat`/strip_ansi().",
+   "row": [
+    "src/click/core.py",
+    1298
+   ],
+   "source": "def show_help(ctx: Context, param: \"Parameter\", value: str) -> None:",
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "scip-python python click 8.1.7 `click._compat`/strip_ansi().",
+   "row": [
+    "tests/test_context.py",
+    24
+   ],
+   "source": "def test(foo):",
+   "agree": null
+  },
+  {
+   "question": "Q6",
+   "target": "src/click/core.py",
+   "row": [
+    "tests/test_termui.py"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "scip-python python click 8.1.7 `click.utils`/echo().",
+   "row": [
+    "tests/typing/typing_simple_example.py",
+    10,
+    "tests/typing/typing_simple_example.py",
+    13
+   ],
+   "source": "click.echo(f\"Hello, {name}!\")",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "scip-python python click 8.1.7 `click.utils`/echo().",
+   "row": [
+    "tests/test_command_decorators.py",
+    26,
+    "tests/test_command_decorators.py",
+    27
+   ],
+   "source": "click.echo(\"hello custom command class\")",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "scip-python python click 8.1.7 `click.utils`/echo().",
+   "row": [
+    "tests/test_options.py",
+    171,
+    "tests/test_options.py",
+    172
+   ],
+   "source": "click.echo(\"|\".join(arg))",
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "scip-python python click 8.1.7 `click._compat`/strip_ansi().",
+   "row": [
+    "tests/test_options.py",
+    609
+   ],
+   "source": "def cmd(testarg):",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "scip-python python click 8.1.7 `click.utils`/echo().",
+   "row": [
+    "examples/colors/colors.py",
+    25,
+    "examples/colors/colors.py",
+    32
+   ],
+   "source": "click.echo(click.style(f\"I am colored {color}\", fg=color))",
+   "agree": null
+  },
+  {
+   "question": "Q6",
+   "target": "src/click/core.py",
+   "row": [
+    "examples/complex/complex/cli.py"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "scip-python python click 8.1.7 `click._compat`/strip_ansi().",
+   "row": [
+    "tests/test_arguments.py",
+    127
+   ],
+   "source": "def test_path_allow_dash(runner):",
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "scip-python python click 8.1.7 `click._compat`/strip_ansi().",
+   "row": [
+    "tests/test_commands.py",
+    258
+   ],
+   "source": "def cli(ctx):",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "scip-python python click 8.1.7 `click.utils`/echo().",
+   "row": [
+    "src/click/termui.py",
+    190,
+    "src/click/termui.py",
+    230
+   ],
+   "source": "echo(prompt.rstrip(\" \"), nl=False, err=err)",
+   "agree": null
+  },
+  {
+   "question": "Q5",
+   "target": "src/click/core.py",
+   "row": [
+    "tests/test_shell_completion.py"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "scip-python python click 8.1.7 `click._compat`/strip_ansi().",
+   "row": [
+    "tests/test_basic.py",
+    444
+   ],
+   "source": "def test_required_option(runner):",
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "scip-python python click 8.1.7 `click._compat`/strip_ansi().",
+   "row": [
+    "tests/test_context.py",
+    211
+   ],
+   "source": "def test(obj):",
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "scip-python python click 8.1.7 `click._compat`/strip_ansi().",
+   "row": [
+    "tests/test_testing.py",
+    70
+   ],
+   "source": "def test_hidden_prompt(foo):",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "scip-python python click 8.1.7 `click.utils`/echo().",
+   "row": [
+    "examples/repo/repo.py",
+    105,
+    "examples/repo/repo.py",
+    113
+   ],
+   "source": "click.echo(\"Changed credentials.\")",
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "scip-python python click 8.1.7 `click._compat`/strip_ansi().",
+   "row": [
+    "tests/test_testing.py",
+    388
+   ],
+   "source": "def cli(f):",
+   "agree": null
+  },
+  {
+   "question": "Q6",
+   "target": "src/click/core.py",
+   "row": [
+    "tests/typing/typing_group_kw_options.py"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "scip-python python click 8.1.7 `click.utils`/echo().",
+   "row": [
+    "tests/test_defaults.py",
+    19,
+    "tests/test_defaults.py",
+    22
+   ],
+   "source": "click.echo(item)",
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "scip-python python click 8.1.7 `click._compat`/strip_ansi().",
+   "row": [
+    "tests/test_testing.py",
+    133
+   ],
+   "source": "def test_getchar():",
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "scip-python python click 8.1.7 `click._compat`/strip_ansi().",
+   "row": [
+    "src/click/_termui_impl.py",
+    107
+   ],
+   "source": "def __enter__(self) -> \"ProgressBar[V]\":",
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "scip-python python click 8.1.7 `click._compat`/strip_ansi().",
+   "row": [
+    "tests/test_testing.py",
+    372
+   ],
+   "source": "def test_command_standalone_mode_returns_value():",
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "scip-python python click 8.1.7 `click._compat`/strip_ansi().",
+   "row": [
+    "examples/imagepipe/imagepipe.py",
+    84
+   ],
+   "source": "def open_cmd(images):",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "scip-python python click 8.1.7 `click.utils`/echo().",
+   "row": [
+    "tests/test_commands.py",
+    266,
+    "tests/test_commands.py",
+    267
+   ],
+   "source": "click.echo(\"in subcommand\")",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "scip-python python click 8.1.7 `click.utils`/echo().",
+   "row": [
+    "tests/test_defaults.py",
+    7,
+    "tests/test_defaults.py",
+    9
+   ],
+   "source": "click.echo(f\"FOO:[{foo}]\")",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "scip-python python click 8.1.7 `click.utils`/echo().",
+   "row": [
+    "tests/test_utils.py",
+    14,
+    "tests/test_utils.py",
+    17
+   ],
+   "source": "click.echo(b\"\\x44\\x44\")",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "scip-python python click 8.1.7 `click.utils`/echo().",
+   "row": [
+    "examples/termui/termui.py",
+    145,
+    "examples/termui/termui.py",
+    150
+   ],
+   "source": "click.echo(\"Main menu:\")",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "scip-python python click 8.1.7 `click.utils`/echo().",
+   "row": [
+    "tests/test_basic.py",
+    142,
+    "tests/test_basic.py",
+    143
+   ],
+   "source": "click.echo(f\"I:[{i * 2}]\")",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "scip-python python click 8.1.7 `click.utils`/echo().",
+   "row": [
+    "tests/test_chain.py",
+    114,
+    "tests/test_chain.py",
+    115
+   ],
+   "source": "click.echo(f\"sdist called {format}\")",
+   "agree": null
+  }
+ ]
+}

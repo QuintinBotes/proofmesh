@@ -22,13 +22,18 @@ def positions(span):
             (data.get("end_line", line), data.get("end_character", 0)))
 
 
-def is_test(path):
-    return path.endswith("_test.go") or "/src/test/" in "/" + path
+FILE_SYMBOL = re.compile(r"`<file>/([^`]+)`/$")  # a scip-clang file symbol, as an #include names it
+# Where an import statement starts; one that opens a bracket (Python `(`, Rust `{`) on its first line ends at `)` or `;`.
+IMPORT_START = {"python": re.compile(r"^\s*(import|from)\s"), "rust": re.compile(r"^\s*(pub(\([^)]*\))?\s+)?(use|mod)\s")}
+IMPORT_END = {"python": ")", "rust": ";"}
+DEFAULT = {"test": r"_test\.go$|(^|/)src/test/", "imports": "auto"}
 
 
 class Facts:
-    def __init__(self, rows, tracked, read_line):
+    def __init__(self, rows, tracked, read_line, profile=None):
         self.tracked, self.read_line = tracked, read_line
+        self.profile = {**DEFAULT, **(profile or {})}
+        self.test = re.compile(self.profile["test"])
         # A SCIP "local N" symbol is unique within its document only.
         rows = [r[:2] + [f"{r[1]}:{r[2]}" if r[2].startswith("local ") else r[2]] + r[3:] if r[0] == "symbol" else r for r in rows]
         rows = [r[:3] + [f"{r[1]}:{r[3]}" if r[3].startswith("local ") else r[3]] + r[4:] if r[0] == "site" else r for r in rows]
@@ -63,13 +68,34 @@ class Facts:
                 self.by_package[m.group(1)].add(path)
         self.imports = self.import_graph()
 
+    def in_import(self, kind, path, line):
+        """Whether a 1-based line is inside a Python or Rust import statement, which may span lines."""
+        start, end = IMPORT_START[kind], IMPORT_END[kind]
+        if start.match(self.read_line(path, line)):
+            return True
+        for first in range(line - 1, max(line - 40, 0), -1):
+            text = self.read_line(path, first)
+            if start.match(text):
+                opened = "(" in text if kind == "python" else "{" in text
+                return opened and not any(end in self.read_line(path, n) for n in range(first, line))
+        return False
+
     def import_graph(self):
-        """file -> files it imports: a compiler-resolved name on an import line (Java) or an import path (Go)."""
-        graph = defaultdict(set)
+        """file -> files it imports: a compiler-resolved name on an import line, an import path (Go) or an #include (C)."""
+        kind, graph = self.profile["imports"], defaultdict(set)
         for _, path, _, symbol, roles, span, _ in self.sites:
-            if roles & 1:
+            if roles & 1 or kind == "none":
                 continue
             (line, col), _ = positions(span)
+            if kind == "c":
+                m = FILE_SYMBOL.search(symbol)
+                if m and m.group(1) in self.tracked:
+                    graph[path].add(m.group(1))
+                continue
+            if kind in IMPORT_START:
+                if symbol in self.defs and self.in_import(kind, path, line + 1):
+                    graph[path].add(self.defs[symbol][0])
+                continue
             text = self.read_line(path, line + 1)
             package = PACKAGE.search(symbol)
             if package and text[max(col - 1, 0):col] == '"':
@@ -125,7 +151,7 @@ def derive(facts, question):
         return {"sites": sites, "items": {s[:2] for s in sites}}
     if cls in ("callers3", "tests"):
         items = {facts.defs[s] for s in facts.reaching(question["symbol"], DEPTH) if s in facts.defs}
-        return {"items": {i for i in items if is_test(i[0]) or cls == "callers3"}}
+        return {"items": {i for i in items if facts.test.search(i[0]) or cls == "callers3"}}
     if cls == "implementers":
         return {"items": {facts.defs[s] for s, t in facts.implements if t == question["symbol"] and facts.kind.get(s) not in CALLABLE and s in facts.defs}}
     if cls == "importers":

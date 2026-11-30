@@ -1,0 +1,232 @@
+{
+ "language": "go",
+ "repository": "https://github.com/spf13/cobra.git",
+ "commit": "e94f6d0dd9a5e5738dca6bce03c4b1207ffbc0ec",
+ "truth": {
+  "tool": "scip-go",
+  "version": "0.2.9",
+  "image": "golang@sha256:1a6d4452c65dea36aac2e2d606b01b4a029ec90cc1ae53890540ce6173ea77ac"
+ },
+ "facts_sha256": "9f43976797cf4b0b052d4bcfcf34d40557fc14560428840ca9cf892a96275a06",
+ "not_applicable": {
+  "Q3": "cobra declares no interface of its own; the one implemented interface, sort.Interface, is the standard library's",
+  "Q4": "cobra declares no interface of its own; the one implemented interface, sort.Interface, is the standard library's"
+ },
+ "unmeasured": {},
+ "tiers": {
+  "syntax": {
+   "questions": {
+    "Q1": {
+     "hits": 21,
+     "reported": 21,
+     "expected": 21,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers"
+    },
+    "Q2": {
+     "hits": 39,
+     "reported": 39,
+     "expected": 39,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers"
+    },
+    "Q5": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 11,
+     "precision": null,
+     "recall": 0.0,
+     "class": "importers"
+    },
+    "Q6": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 11,
+     "precision": null,
+     "recall": 0.0,
+     "class": "dependents"
+    },
+    "Q7": {
+     "hits": 1,
+     "reported": 1,
+     "expected": 67,
+     "precision": 1.0,
+     "recall": 0.014925373134328358,
+     "class": "callers3"
+    },
+    "Q8": {
+     "found": true,
+     "valid": true,
+     "hops": 2,
+     "shortest": 2,
+     "class": "path"
+    },
+    "Q9": {
+     "hits": 2,
+     "reported": 3,
+     "expected": 33,
+     "precision": 0.6666666666666666,
+     "recall": 0.06060606060606061,
+     "class": "type_users"
+    },
+    "Q12": {
+     "hits": 1,
+     "reported": 35,
+     "expected": 1,
+     "precision": 0.02857142857142857,
+     "recall": 1.0,
+     "class": "roots"
+    },
+    "Qt": {
+     "hits": 1,
+     "reported": 1,
+     "expected": 34,
+     "precision": 1.0,
+     "recall": 0.029411764705882353,
+     "class": "tests"
+    },
+    "Q7b": {
+     "hits": 55,
+     "reported": 55,
+     "expected": 55,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers3"
+    },
+    "Q7c": {
+     "hits": 145,
+     "reported": 145,
+     "expected": 146,
+     "precision": 1.0,
+     "recall": 0.9931506849315068,
+     "class": "callers3"
+    },
+    "Qtb": {
+     "hits": 14,
+     "reported": 14,
+     "expected": 14,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "tests"
+    },
+    "Qtc": {
+     "hits": 125,
+     "reported": 125,
+     "expected": 129,
+     "precision": 1.0,
+     "recall": 0.9689922480620154,
+     "class": "tests"
+    }
+   }
+  },
+  "SCIP fidelity": {
+   "questions": {
+    "Q1": {
+     "hits": 21,
+     "reported": 21,
+     "expected": 21,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers"
+    },
+    "Q2": {
+     "hits": 39,
+     "reported": 39,
+     "expected": 39,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers"
+    },
+    "Q5": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 11,
+     "precision": null,
+     "recall": 0.0,
+     "class": "importers"
+    },
+    "Q6": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 11,
+     "precision": null,
+     "recall": 0.0,
+     "class": "dependents"
+    },
+    "Q7": {
+     "hits": 67,
+     "reported": 67,
+     "expected": 67,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers3"
+    },
+    "Q8": {
+     "found": true,
+     "valid": true,
+     "hops": 2,
+     "shortest": 2,
+     "class": "path"
+    },
+    "Q9": {
+     "hits": 22,
+     "reported": 23,
+     "expected": 33,
+     "precision": 0.9565217391304348,
+     "recall": 0.6666666666666666,
+     "class": "type_users"
+    },
+    "Q12": {
+     "hits": 1,
+     "reported": 33,
+     "expected": 1,
+     "precision": 0.030303030303030304,
+     "recall": 1.0,
+     "class": "roots"
+    },
+    "Qt": {
+     "hits": 34,
+     "reported": 34,
+     "expected": 34,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "tests"
+    },
+    "Q7b": {
+     "hits": 55,
+     "reported": 55,
+     "expected": 55,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers3"
+    },
+    "Q7c": {
+     "hits": 145,
+     "reported": 145,
+     "expected": 146,
+     "precision": 1.0,
+     "recall": 0.9931506849315068,
+     "class": "callers3"
+    },
+    "Qtb": {
+     "hits": 14,
+     "reported": 14,
+     "expected": 14,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "tests"
+    },
+    "Qtc": {
+     "hits": 128,
+     "reported": 128,
+     "expected": 129,
+     "precision": 1.0,
+     "recall": 0.9922480620155039,
+     "class": "tests"
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,313 @@
+{
+ "commit": "3f0fffb85b99a2a37bbee363703f8509dd03e2d7",
+ "truth": {
+  "tool": "rust-analyzer",
+  "version": "1.100.0 (0ef1bc3 2026-11-09)",
+  "image": "rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94"
+ },
+ "facts_sha256": "fc66b10dc13f48ede76be7e2ff883445b57eea4f7d3912548a3183fc592000c2",
+ "seed": 9,
+ "rows": [
+  {
+   "question": "Qtb",
+   "target": "rust-analyzer cargo indexmap 2.2.6 set/impl#[`IndexSet<T>`]new().",
+   "row": [
+    "src/set/tests.rs",
+    131
+   ],
+   "source": "fn shift_insert() {",
+   "agree": null
+  },
+  {
+   "question": "Q9",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/IndexMap#",
+   "row": [
+    "src/map/core/raw_entry_v1.rs"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/core/update_index().",
+   "row": [
+    "src/map/core.rs",
+    414
+   ],
+   "source": "pub(crate) fn shift_remove_index(&mut self, index: usize) -> Option<(K, V)> {",
+   "agree": null
+  },
+  {
+   "question": "Q6",
+   "target": "src/map.rs",
+   "row": [
+    "test-nostd/src/lib.rs"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V, S>`]hash().",
+   "row": [
+    "src/map.rs",
+    1166
+   ],
+   "source": "fn index(&self, key: &Q) -> &V {",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/core/get_hash().",
+   "row": [
+    "src/map/core.rs",
+    250,
+    "src/map/core.rs",
+    252
+   ],
+   "source": ".try_reserve(additional, get_hash(&self.entries))",
+   "agree": null
+  },
+  {
+   "question": "Q7c",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V, S>`]get_index_of().",
+   "row": [
+    "src/map/mutable.rs",
+    59
+   ],
+   "source": "fn get_full_mut2<Q>(&mut self, key: &Q) -> Option<(usize, &mut K, &mut V)>",
+   "agree": null
+  },
+  {
+   "question": "Qtc",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V, S>`]with_capacity_and_hasher().",
+   "row": [
+    "src/map/tests.rs",
+    198
+   ],
+   "source": "fn shrink_to_fit() {",
+   "agree": null
+  },
+  {
+   "question": "Qtc",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V, S>`]with_capacity_and_hasher().",
+   "row": [
+    "tests/quick.rs",
+    568
+   ],
+   "source": "fn equality(ops1: Vec<Op<i8, i8>>, removes: Vec<usize>) -> bool {",
+   "agree": null
+  },
+  {
+   "question": "Q5",
+   "target": "src/map.rs",
+   "row": [
+    "src/map/mutable.rs"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q7c",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V, S>`]get_index_of().",
+   "row": [
+    "src/map.rs",
+    1401
+   ],
+   "source": "fn eq(&self, other: &IndexMap<K, V2, S2>) -> bool {",
+   "agree": null
+  },
+  {
+   "question": "Q3",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V, S>`][Entries]as_entries().",
+   "row": [
+    "src/map.rs",
+    239,
+    "src/map.rs",
+    240
+   ],
+   "source": "Iter::new(self.as_entries())",
+   "agree": null
+  },
+  {
+   "question": "Q9",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/IndexMap#",
+   "row": [
+    "src/map/serde_seq.rs"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V, S>`]hash().",
+   "row": [
+    "src/map.rs",
+    618
+   ],
+   "source": "pub fn get_full_mut<Q>(&mut self, key: &Q) -> Option<(usize, &K, &mut V)>",
+   "agree": null
+  },
+  {
+   "question": "Qt",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V>`]new().",
+   "row": [
+    "src/set/tests.rs",
+    521
+   ],
+   "source": "fn ops() {",
+   "agree": null
+  },
+  {
+   "question": "Qt",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V>`]new().",
+   "row": [
+    "src/map/tests.rs",
+    368
+   ],
+   "source": "fn occupied_entry_key() {",
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V, S>`]hash().",
+   "row": [
+    "src/map.rs",
+    537
+   ],
+   "source": "pub fn contains_key<Q>(&self, key: &Q) -> bool",
+   "agree": null
+  },
+  {
+   "question": "Qtc",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V, S>`]with_capacity_and_hasher().",
+   "row": [
+    "src/map/tests.rs",
+    334
+   ],
+   "source": "fn entry_and_modify() {",
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V, S>`]hash().",
+   "row": [
+    "src/set/tests.rs",
+    225
+   ],
+   "source": "fn replace_dup() {",
+   "agree": null
+  },
+  {
+   "question": "Q3",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V, S>`][Entries]as_entries().",
+   "row": [
+    "src/map.rs",
+    592,
+    "src/map.rs",
+    596
+   ],
+   "source": "match self.as_entries() {",
+   "agree": null
+  },
+  {
+   "question": "Q6",
+   "target": "src/map.rs",
+   "row": [
+    "src/map/core/entry.rs"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q6",
+   "target": "src/map.rs",
+   "row": [
+    "src/set/mutable.rs"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/core/update_index().",
+   "row": [
+    "src/map.rs",
+    1120
+   ],
+   "source": "pub fn move_index(&mut self, from: usize, to: usize) {",
+   "agree": null
+  },
+  {
+   "question": "Qt",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V>`]new().",
+   "row": [
+    "src/set/tests.rs",
+    245
+   ],
+   "source": "fn replace_order() {",
+   "agree": null
+  },
+  {
+   "question": "Qtb",
+   "target": "rust-analyzer cargo indexmap 2.2.6 set/impl#[`IndexSet<T>`]new().",
+   "row": [
+    "src/set/tests.rs",
+    112
+   ],
+   "source": "fn insert_order() {",
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/core/update_index().",
+   "row": [
+    "src/map/core/entry.rs",
+    407
+   ],
+   "source": "pub fn swap_remove_entry(self) -> (K, V) {",
+   "agree": null
+  },
+  {
+   "question": "Q2",
+   "target": "rust-analyzer cargo indexmap 2.2.6 impl#[`Bucket<K, V>`]refs().",
+   "row": [
+    "src/map/slice.rs",
+    105,
+    "src/map/slice.rs",
+    106
+   ],
+   "source": "self.entries.first().map(Bucket::refs)",
+   "agree": null
+  },
+  {
+   "question": "Q9",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/IndexMap#",
+   "row": [
+    "src/set.rs"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q7c",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V, S>`]get_index_of().",
+   "row": [
+    "src/set.rs",
+    532
+   ],
+   "source": "pub fn get_full<Q>(&self, value: &Q) -> Option<(usize, &T)>",
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V, S>`]hash().",
+   "row": [
+    "src/map.rs",
+    1401
+   ],
+   "source": "fn eq(&self, other: &IndexMap<K, V2, S2>) -> bool {",
+   "agree": null
+  }
+ ]
+}

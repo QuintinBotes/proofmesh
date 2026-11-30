@@ -487,6 +487,30 @@ A tier gives a row, or states under `not_at_tier` why it cannot; a row neither g
 | `vue` | precise | 4/4 | 2/2 | 1/1 | 2/2 | 1/1 | 4/4 | 1/1+1 | 3/3 |
 | `zig` | syntax | 4/4 | 0/2 | 0/1 | 1/2 | 1/1 | 1/4 | 1/1 | 0/3 |
 
+## Benchmark support
+
+A tier is `supported` only when the latest committed results of the pinned public-repository benchmark meet its bar (FR3036). `sh bench/graph-bench/run-lang.sh <language>` scores each tier on one pinned repository against the truth of the language's compiler-grade indexer and writes `out/<language>/summary.json`; the committed copy is `bench/graph-bench/results/<language>.json`. `pnpm check:languages` fails when a row below says `supported` while those results miss the bar, and names the question and the score. A question class the language does not have is `n/a` and the bar skips it; one the truth source cannot answer is `unmeasured` and fails the bar.
+
+- `syntax` (inferred): symbol recall 95% and precision 98%, import recall 95% (Q5), caller precision 80% and recall 60% (Q1 to Q3), and no edge that crosses modules without a declared dependency. The benchmark does not yet measure symbols or cross-module edges, so no `syntax` row can be `supported`.
+- `scip` and `precise` (observed): recall and precision 95% on Q1, Q2, Q4, Q5, Q6 and Q9, 90% on Q3, and a valid shortest path on Q8. The SCIP column is fidelity, not accuracy: the truth is read from the index the tier imports. A language with a semantic adapter never reads a SCIP index for its files, so Python's observed tier is `precise` (Pyright), scored against scip-python's truth.
+
+PHP has no compiler-grade SCIP indexer; its truth would be a hand-reviewed sample alone, so it is not benchmarked.
+
+| Benchmark language | Tier | Status |
+|---|---|---|
+| `c` | syntax | experimental |
+| `c` | scip | experimental |
+| `go` | syntax | experimental |
+| `go` | scip | experimental |
+| `java` | syntax | experimental |
+| `java` | scip | experimental |
+| `python` | syntax | experimental |
+| `python` | precise | experimental |
+| `ruby` | syntax | experimental |
+| `ruby` | scip | experimental |
+| `rust` | syntax | experimental |
+| `rust` | scip | experimental |
+
 ## Other languages
 
 `proofmesh adapter add` installs an adapter a contributor wrote for another language (US18). Its capabilities are unverified until it passes the conformance kit; see `adapter-authoring.md`.

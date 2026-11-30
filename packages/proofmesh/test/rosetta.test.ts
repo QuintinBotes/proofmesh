@@ -21,7 +21,7 @@ type Section = { subjects: Record<string, { name: string; path: string }>; calls
 type Expected = { language: string; census_language: string; tiers: Record<string, Section> }
 type Contract = { calls: Record<string, { tool: string; input: Record<string, unknown>; order: 'set' | 'exact'; roles: string[]; grammar: string[] }> }
 type Answer = { error?: string; header?: string; rows: string[]; basis: string[]; keys: string[] }
-type Checker = { problems: (root: string) => string[]; sectionProblems: (c: Contract, s: Section, where: string) => string[]; rosettaTable: (root: string) => string }
+type Checker = { problems: (root: string) => string[]; benchmarkProblems: (root: string) => string[]; sectionProblems: (c: Contract, s: Section, where: string) => string[]; rosettaTable: (root: string) => string }
 
 const readJson = <T>(...p: string[]): T => JSON.parse(fs.readFileSync(path.join(ROOT, ...p), 'utf8')) as T
 const CONTRACT = readJson<Contract>('fixtures', 'rosetta', 'contract.json')
@@ -335,6 +335,61 @@ describe('FR218 a language listed as supported for a tier has its Rosetta sectio
     const f2 = path.join(other, 'docs', 'proofmesh', 'languages.md')
     fs.writeFileSync(f2, fs.readFileSync(f2, 'utf8').replace('| `go` | syntax | 3/4 |', '| `go` | syntax | 4/4 |'))
     expect(run(other).stderr).toContain('is not the one the expected files give')
+  })
+})
+
+describe('FR3036 a tier marked supported meets its bar in the latest committed benchmark results', () => {
+  const score = (precision: number, recall: number, expected = 20) => ({ class: 'callers', hits: Math.round(recall * expected), reported: Math.round((recall * expected) / precision), expected, precision, recall })
+  const good = { ...score(1, 1), class: 'x' }
+  const scip = { Q1: good, Q2: good, Q3: score(0.92, 0.91), Q4: good, Q5: good, Q6: good, Q8: { class: 'path', found: true, valid: true, hops: 2, shortest: 2 }, Q9: good }
+  const results = (questions: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ language: 'go', not_applicable: {}, unmeasured: {}, tiers: { 'SCIP fidelity': { questions }, syntax: { questions: {} } }, ...extra })
+  const problems = async (rows: string, data?: unknown) => {
+    const root = tmpDir('pm-bench-')
+    fs.mkdirSync(path.join(root, 'docs', 'proofmesh'), { recursive: true })
+    fs.writeFileSync(path.join(root, 'docs', 'proofmesh', 'languages.md'), `| Benchmark language | Tier | Status |\n|---|---|---|\n${rows}\n`)
+    if (data) {
+      fs.mkdirSync(path.join(root, 'bench', 'graph-bench', 'results'), { recursive: true })
+      fs.writeFileSync(path.join(root, 'bench', 'graph-bench', 'results', 'go.json'), JSON.stringify(data))
+    }
+    return (await checker()).benchmarkProblems(root)
+  }
+
+  it('FR3036 an experimental row needs no results, and a supported row with no results file fails', async () => {
+    expect(await problems('| `go` | scip | experimental |')).toEqual([])
+    expect(await problems('| `go` | scip | supported |')).toEqual(['go: scip tier is marked supported but bench/graph-bench/results/go.json does not exist'])
+  })
+
+  it('FR3036 an observed tier at its bar passes, and one question below it fails by name and score', async () => {
+    expect(await problems('| `go` | scip | supported |', results(scip))).toEqual([])
+    expect(await problems('| `go` | precise | supported |', { ...results({}), tiers: { precise: { questions: { ...scip, Q9: score(0.5, 1) } } } })).toEqual([expect.stringContaining('go: precise tier is marked supported but Q9 precision is 50.0%')])
+    const [found, ...rest] = await problems('| `go` | scip | supported |', results({ ...scip, Q5: score(1, 0.5) }))
+    expect(rest).toEqual([])
+    expect(found).toBe('go: scip tier is marked supported but Q5 recall is 50.0%, below 95.0% (10 hit of 10 returned, 20 expected)')
+    expect(await problems('| `go` | scip | supported |', results({ ...scip, Q3: score(0.85, 1) }))).toEqual([expect.stringContaining('Q3 precision is 85.0%, below 90.0%')])
+  })
+
+  it('FR3036 a path that is valid but not the shortest, a missing question and one the truth cannot answer all fail', async () => {
+    expect(await problems('| `go` | scip | supported |', results({ ...scip, Q8: { class: 'path', found: true, valid: true, hops: 3, shortest: 2 } }))).toEqual([expect.stringContaining('Q8 has no valid shortest path (3 hops, shortest 2)')])
+    const { Q9: _q9, ...missing } = scip
+    expect(await problems('| `go` | scip | supported |', results(missing))).toEqual(['go: scip tier is marked supported but Q9 has no result'])
+    expect(await problems('| `go` | scip | supported |', results(scip, { unmeasured: { Q4: 'the indexer records no implementation' } }))).toEqual(['go: scip tier is marked supported but Q4 is not measured: the indexer records no implementation'])
+  })
+
+  it('FR3036 a question the language cannot ask is skipped, and a syntax tier needs symbols and cross-module edges measured', async () => {
+    const { Q4: _q4, ...noInterfaces } = scip
+    expect(await problems('| `go` | scip | supported |', results(noInterfaces, { not_applicable: { Q4: 'no interfaces' } }))).toEqual([])
+    const syntax = { Q1: score(0.9, 0.7), Q2: score(0.8, 0.6), Q3: score(0.7, 0.9), Q5: { ...good, recall: 0.97 } }
+    const found = await problems('| `go` | syntax | supported |', { ...results({}), tiers: { syntax: { questions: syntax } } })
+    expect(found).toEqual([
+      'go: syntax tier is marked supported but symbol recall and precision are not measured by the benchmark',
+      'go: syntax tier is marked supported but cross-module edges are not measured by the benchmark',
+      expect.stringContaining('Q3 precision is 70.0%, below 80.0%'),
+    ])
+  })
+
+  it('FR3036 on the repository no tier is marked supported without results that meet its bar, and the check refuses a status that is not one of the two', async () => {
+    expect((await checker()).benchmarkProblems(ROOT)).toEqual([])
+    expect(await problems('| `go` | scip | proven |')).toEqual(['go scip: status "proven" is neither supported nor experimental'])
   })
 })
 
