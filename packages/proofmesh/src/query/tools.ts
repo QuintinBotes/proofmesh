@@ -2198,6 +2198,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       'Framework entry points are the endpoints and jobs the snapshot records; package entries come from package.json main, module, types, exports and bin, mapped to the indexed file they name (a .js path to its .ts source), else shown at the manifest as not_indexed. A deploy entry is a module a Dockerfile, Compose service, Kubernetes workload or CI job runs, inferred from the command its deploy file writes.',
       ...generatedNote(ctx, 'entry points', input),
     ]
+    // No endpoint although ASP.NET Core actions were seen and left unrouted: say why, so an empty answer is not read as none exist.
+    if (!totals.endpoint && (ctx.db.prepare("select count(*) as n from assertion where type = 'exposes' and resolution = 'unresolved'").get() as { n: number }).n) limitations.push('No endpoint was recorded, but some controller actions were found whose route is not known (conventional routing with no constant MapControllerRoute template, a route that is not a constant, or a route token the rules do not model); see get_relationships on an action for the reason.')
     if (search) limitations.push('Static reachability on this snapshot through resolved calls, registered handlers, jobs and possible dispatch. Unresolved sites and search limits can hide other roots. Each witness lists its call sites in order.')
     const entries = rows.slice(ctx.page.offset, end)
     const witnesses = (entries: typeof rows) => search ? [...new Set((entries as typeof search.hits).flatMap((r) => r.witnesses.flat().flatMap((h) => h.evidence_ids)))] : []
