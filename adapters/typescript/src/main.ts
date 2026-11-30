@@ -173,7 +173,10 @@ const declarationFiles = new Map<string, TS.SourceFile>()
 
 function createProject(rootNames: string[], options: TS.CompilerOptions): Project {
   delete options.plugins
+  // Options that make the compiler print to stdout would corrupt the adapter's JSON protocol (#481).
+  for (const k of ['traceResolution', 'extendedDiagnostics', 'diagnostics', 'listFiles', 'listFilesOnly', 'listEmittedFiles', 'explainFiles', 'generateTrace', 'generateCpuProfile', 'pretty']) delete (options as Record<string, unknown>)[k]
   const host = ts.createCompilerHost(options)
+  host.trace = undefined
   Object.assign(host, compilerReads(), { realpath })
   const getSourceFile = host.getSourceFile.bind(host)
   host.getSourceFile = (fileName, languageVersion, onError, shouldCreate) => {
@@ -238,7 +241,9 @@ function buildProjects(): void {
       options = { ...parsed.options, allowJs: true, noEmit: true, skipLibCheck: true }
       rootNames = [...new Set([...parsed.fileNames, ...rootNames])]
     }
-    const project = createProject(rootNames, options)
+    let project: Project
+    // One configuration the compiler cannot read degrades its own sources to the default options, not every project (#481).
+    try { project = createProject(rootNames, options) } catch { project = createProject(mine.map((p) => path.join(workspace, p)), { ...DEFAULT_OPTIONS }) }
     projects.push(project)
     for (const p of mine) projectOf.set(p, project)
   }
