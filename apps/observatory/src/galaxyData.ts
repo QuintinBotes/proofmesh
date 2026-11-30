@@ -14,6 +14,23 @@ export type GalaxyData = {
   cells: { rects: Uint16Array; parent: Int32Array; count: Uint32Array; names: string[] }
   /** [from area, to area, type, basis (0 observed, 1 inferred), count] (FR1402); types index relTypes. */
   bundles: Array<[number, number, number, number, number]>; relTypes: string[]
+  /**
+   * Set while the galaxy is read by area (#424): the page holds the area level, and each area's symbols and cells join the arrays above
+   * as that area is asked for (mergeArea). The symbols are listed area by area, so an area's are one run.
+   */
+  more?: AreaSource
+  /** Each area's cell in cells, as the server found it (-1: none). */
+  areaCells?: Int32Array
+  /** Each area's lowered names, once its payload is in; joined for search when every area is. */
+  lowered?: Array<LoweredNames | undefined>
+}
+export type AreaSource = {
+  has: (area: number) => boolean
+  /** Asks for the areas not yet held; resolves once they are in. */
+  ensure: (areas: number[]) => Promise<void>
+  ensureAll: () => Promise<void>
+  /** Calls back, soon after areas join the arrays, once for a run of them; returns the way to stop. */
+  onLoad: (fn: () => void) => () => void
 }
 
 /** An unresolved share at or above this draws a ring round the area. */
@@ -36,6 +53,12 @@ function header(buf: ArrayBuffer) {
   return { h: JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, headerLength))), base: 4 + headerLength + ((4 - ((4 + headerLength) % 4)) % 4) }
 }
 
+const cellsOf = (buf: ArrayBuffer, base: number, h: any, count: number, nameBytes: number): GalaxyData['cells'] => ({
+  rects: new Uint16Array(buf, base + h.offsets.cell_rects, count * 4), parent: new Int32Array(buf, base + h.offsets.cell_parent, count),
+  count: new Uint32Array(buf, base + h.offsets.cell_count, count),
+  names: count ? new TextDecoder().decode(new Uint8Array(buf, base + h.offsets.cell_names, nameBytes)).split('\n') : [],
+})
+
 export function parseGalaxy(buf: ArrayBuffer, withNames = true): GalaxyData {
   const { h, base } = header(buf)
   return {
@@ -46,13 +69,47 @@ export function parseGalaxy(buf: ArrayBuffer, withNames = true): GalaxyData {
     kind: new Uint8Array(buf, base + h.offsets.kind, h.nodes),
     positions: new Uint16Array(buf, base + h.offsets.positions, h.nodes * 2),
     names: h.nodes && withNames ? new TextDecoder().decode(new Uint8Array(buf, base + h.offsets.names, h.names_bytes)).split('\n') : [],
-    cells: {
-      rects: new Uint16Array(buf, base + h.offsets.cell_rects, h.cells * 4), parent: new Int32Array(buf, base + h.offsets.cell_parent, h.cells),
-      count: new Uint32Array(buf, base + h.offsets.cell_count, h.cells),
-      names: h.cells ? new TextDecoder().decode(new Uint8Array(buf, base + h.offsets.cell_names, h.cell_names_bytes)).split('\n') : [],
-    },
+    cells: cellsOf(buf, base, h, h.cells, h.cell_names_bytes),
     bundles: h.bundles, relTypes: h.relationship_types,
   }
+}
+
+/** The area level of a galaxy (#424): the areas, their bundles and the cells down to each area's own; its symbols come with their areas. */
+export function parseOverview(buf: ArrayBuffer): GalaxyData {
+  const { h, base } = header(buf)
+  return {
+    snapshotId: h.snapshot_id, n: h.nodes, kinds: h.kinds, areas: h.areas, files: [], links: new Uint32Array(0),
+    degree: new Uint32Array(h.nodes), area: new Uint16Array(h.nodes), kind: new Uint8Array(h.nodes), positions: new Uint16Array(h.nodes * 2), names: new Array(h.nodes).fill(''),
+    cells: cellsOf(buf, base, h, h.cells, h.bytes.cell_names), bundles: h.bundles, relTypes: h.relationship_types, areaCells: Int32Array.from(h.area_cells), lowered: [],
+  }
+}
+
+/** One area's payload: its symbols, the cells inside it (their parents local, -1 for the area's own cell) and its files. */
+export type AreaChunk = { area: number; degree: Uint32Array; kind: Uint8Array; positions: Uint16Array; names: string[]; lowered: LoweredNames | null; files: string[]; cells: GalaxyData['cells'] }
+export function parseArea(buf: ArrayBuffer, lower = true): AreaChunk {
+  const { h, base } = header(buf)
+  const names = h.nodes ? new TextDecoder().decode(new Uint8Array(buf, base + h.offsets.names, h.bytes.names)).split('\n') : []
+  return {
+    area: h.area, names, lowered: lower && names.length ? lowerNames(names) : null, files: h.files,
+    degree: new Uint32Array(buf, base + h.offsets.degree, h.nodes), kind: new Uint8Array(buf, base + h.offsets.kind, h.nodes), positions: new Uint16Array(buf, base + h.offsets.positions, h.nodes * 2),
+    cells: cellsOf(buf, base, h, h.cells, h.bytes.cell_names),
+  }
+}
+
+/** Puts an area's payload into the galaxy's arrays, in place: its run of symbols, and its cells after those held, so cell numbers never change. */
+export function mergeArea(d: GalaxyData, c: AreaChunk): void {
+  let start = 0
+  for (let k = 0; k < c.area; k++) start += d.areas[k]!.count
+  d.degree.set(c.degree, start); d.kind.set(c.kind, start); d.positions.set(c.positions, start * 2); d.area.fill(c.area, start, start + c.names.length)
+  c.names.forEach((n, j) => { d.names[start + j] = n })
+  d.files = d.files.concat(c.files)
+  if (d.lowered) d.lowered[c.area] = c.lowered ?? undefined
+  const at = d.cells.parent.length, k = c.cells.parent.length
+  if (!k) return
+  const rects = new Uint16Array((at + k) * 4), parent = new Int32Array(at + k), count = new Uint32Array(at + k)
+  rects.set(d.cells.rects); rects.set(c.cells.rects, at * 4); count.set(d.cells.count); count.set(c.cells.count, at); parent.set(d.cells.parent)
+  c.cells.parent.forEach((p, j) => { parent[at + j] = p < 0 ? d.areaCells![c.area]! : at + p })
+  d.cells = { rects, parent, count, names: d.cells.names.concat(c.cells.names) }
 }
 
 /**
@@ -97,14 +154,25 @@ export function scanNames({ text: all, starts }: LoweredNames, q: string, hit: (
 }
 
 const lowered = new WeakMap<GalaxyData, LoweredNames>()
-/** Keeps names lowered elsewhere, by the worker that parsed the galaxy (FR1452), so the first search does not lower them here. */
-export const rememberNames = (d: GalaxyData, names: LoweredNames) => { lowered.set(d, names) }
+/** The lowered names of every area, one after another in point order, when each area brought its own (lowered by the worker that parsed it, FR1452). */
+function joinLowered(d: GalaxyData): LoweredNames | null {
+  const held = d.lowered?.filter((x): x is LoweredNames => !!x)
+  if (!held || held.length !== d.areas.filter((a) => a.count).length) return null
+  const starts = new Int32Array(d.n)
+  let at = 0, k = 0
+  for (const p of held) { for (let j = 0; j < p.starts.length; j++) starts[k++] = p.starts[j]! + at; at += p.text.length + 1 }
+  return { text: held.map((p) => p.text).join('\n'), starts }
+}
 /** Indices of points whose qualified name contains the text, case-insensitively, in ascending order; the names are lowered and joined once per galaxy (NFR005). */
 export function matchIndices(d: GalaxyData, text: string): number[] {
   const q = text.trim().toLowerCase()
   if (q.length < 2) return []
   let index = lowered.get(d)
-  if (!index) lowered.set(d, (index = lowerNames(d.names)))
+  if (!index) {
+    index = joinLowered(d) ?? lowerNames(d.names)
+    // Names still arriving are lowered again by the next search; only a whole galaxy keeps its index.
+    if (!d.more || d.areas.every((a, k) => !a.count || d.more!.has(k))) lowered.set(d, index)
+  }
   const out: number[] = []
   scanNames(index, q, (i) => out.push(i))
   return out

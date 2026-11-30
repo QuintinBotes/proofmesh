@@ -3,8 +3,9 @@ import zlib from 'node:zlib'
 import fc from 'fast-check'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { buildIndex, LIMIT, searchIndex } from '../src/paletteIndex'
-import { areaFog, areaLabel, ghostAreas, legendAreas, matchIndices, parseGalaxy, parseGalaxySliced, rankMatches, shortName, type GalaxyData } from '../src/galaxyData'
-import { terrainPayload } from '../../../packages/proofmesh/src/query/terrain-payload.js'
+import { areaFog, areaLabel, ghostAreas, legendAreas, matchIndices, mergeArea, parseArea, parseGalaxy, parseGalaxySliced, parseOverview, rankMatches, shortName, type GalaxyData } from '../src/galaxyData'
+import { terrainAreaPayload, terrainPayload } from '../../../packages/proofmesh/src/query/terrain-payload.js'
+import { terrainOf } from '../src/terrainModel'
 import { galaxyFor } from '../../../packages/proofmesh/src/query/galaxy.js'
 import { indexedDataDir } from '../../../packages/proofmesh/test/helpers.js'
 
@@ -13,12 +14,24 @@ beforeAll(async () => { ({ dataDir: d } = await indexedDataDir()) })
 const load = () => { const gz = galaxyFor(d).gz; const raw = zlib.gunzipSync(gz); return parseGalaxy(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength)) }
 
 describe('A11 the Galaxy payload: every symbol of the snapshot in one compact binary', () => {
-  it('FR1453 the Terrain projection carries the same positions, names, degrees and bundles', async () => {
-    const full = load()
-    const raw = zlib.gunzipSync(await terrainPayload(d, galaxyFor(d).gz))
-    const terrain = parseGalaxy(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength))
-    expect(terrain.links.length).toBe(0)
-    expect({ ...terrain, links: full.links }).toEqual(full)
+  it('#424 the area level and each area\'s payload together carry the same symbols, positions, cells, files and bundles', async () => {
+    const full = load(), gz = galaxyFor(d).gz
+    const buf = async (p: Promise<Buffer | undefined>) => { const raw = zlib.gunzipSync((await p)!); return raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer }
+    const merged = parseOverview(await buf(terrainPayload(d, gz)))
+    // The area level holds no symbol, and it names where each area's cell is, as the model finds it.
+    expect(merged.names.every((n) => n === '')).toBe(true)
+    expect(Array.from(merged.areaCells!)).toEqual(Array.from(terrainOf(merged).areaCell))
+    expect(merged.cells.parent.length).toBeLessThan(full.cells.parent.length)
+    for (let k = 0; k < merged.areas.length; k++) mergeArea(merged, parseArea(await buf(terrainAreaPayload(d, gz, k))))
+    expect(await terrainAreaPayload(d, gz, merged.areas.length)).toBeUndefined()
+    for (const key of ['names', 'positions', 'degree', 'kind', 'area', 'areas', 'bundles', 'relTypes', 'kinds', 'snapshotId', 'n'] as const) expect(merged[key], key).toEqual(full[key])
+    expect(merged.files.sort()).toEqual(full.files)
+    // Cells arrive in another order, so each is compared by its path, box and count.
+    const cellSet = (g: GalaxyData) => { const t = terrainOf(g); return g.cells.names.map((n, c) => [t.paths[c], n, ...g.cells.rects.slice(c * 4, c * 4 + 4), g.cells.count[c]].join()).sort() }
+    expect(cellSet(merged)).toEqual(cellSet(full))
+    // Search reads the names lowered area by area as it does lowered whole.
+    merged.more = { has: () => true } as never
+    expect(matchIndices(merged, 'format')).toEqual(matchIndices(full, 'format'))
   })
   it('holds every non-module symbol with its area, and the distinct resolved links between them', () => {
     const g = load()
@@ -75,9 +88,9 @@ describe('A11 the Galaxy payload: every symbol of the snapshot in one compact bi
 })
 
 describe('FR1220 FR1221 the payload carries every symbol\'s position, computed with the snapshot', () => {
-  it('B13 positions are 16 bits per axis in the map\'s frame, one place for each symbol, in format 7 (FR2621 FR3010)', () => {
+  it('B13 positions are 16 bits per axis in the map\'s frame, one place for each symbol, in format 8 (FR2621 FR3010)', () => {
     const raw = zlib.gunzipSync(galaxyFor(d).gz)
-    expect(JSON.parse(raw.subarray(4, 4 + raw.readUInt32LE(0)).toString('utf8')).format).toBe(7)
+    expect(JSON.parse(raw.subarray(4, 4 + raw.readUInt32LE(0)).toString('utf8')).format).toBe(8)
     const g = load()
     expect(g.positions).toHaveLength(g.n * 2)
     expect(new Set(Array.from({ length: g.n }, (_, i) => `${g.positions[i * 2]},${g.positions[i * 2 + 1]}`)).size).toBe(g.n)

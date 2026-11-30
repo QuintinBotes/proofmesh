@@ -5,7 +5,7 @@ import { asProofmeshError, ProofmeshError } from '../core/errors.js'
 import { randomToken } from '../core/hash.js'
 import { observatoryDir } from '../core/paths.js'
 import { runTool } from '../query/tools.js'
-import { terrainPayload } from '../query/terrain-payload.js'
+import { terrainAreaPayload, terrainPayload } from '../query/terrain-payload.js'
 import { GALAXY_FORMAT, galaxyBundle, galaxyFor, galaxyPoints } from '../query/galaxy.js'
 import { Catalog } from '../meshstore/catalog.js'
 import { openSnapshot } from '../meshstore/snapshot.js'
@@ -102,7 +102,7 @@ export async function startViewServer(dataDir: string, port = 7317, assets = obs
       }
       // A sealed snapshot's Galaxy, at an address that changes only with the snapshot and the payload format, so the browser's
       // HTTP cache serves it again; private, as it is behind the session. A snapshot gc removed, or another format, is 404 (FR1453).
-      const artefact = /^\/api\/v1\/galaxy\/v(\d+)\/([\w-]+)$/.exec(url.pathname)
+      const artefact = /^\/api\/v1\/galaxy\/v(\d+)\/([\w-]+)(?:\/(\d+))?$/.exec(url.pathname)
       if (artefact) {
         if (!signedIn()) return fail(new ProofmeshError('UNAUTHORIZED', 'no valid session'))
         const catalog = Catalog.open(dataDir)
@@ -110,8 +110,11 @@ export async function startViewServer(dataDir: string, port = 7317, assets = obs
         catalog.close()
         if (snapshot?.state !== 'published') return fail(new ProofmeshError('NOT_FOUND', `no Galaxy v${artefact[1]} for snapshot ${artefact[2]}`))
         const full = galaxyFor(dataDir, { snapshotId: snapshot.id, repositoryId: snapshot.repository_id }).gz
+        // The Terrain asks for the area level, then for each area as the zoom reaches it (#424); anything else gets the whole Galaxy.
         const terrain = req.headers.accept === 'application/vnd.proofmesh.terrain'
-        return send(200, terrain ? await terrainPayload(dataDir, full) : full, terrain ? 'application/vnd.proofmesh.terrain' : 'application/octet-stream', { 'Content-Encoding': 'gzip', 'Cache-Control': `private, ${IMMUTABLE}`, Vary: 'Accept' })
+        const body = artefact[3] !== undefined ? await terrainAreaPayload(dataDir, full, Number(artefact[3])) : terrain ? await terrainPayload(dataDir, full) : full
+        if (!body) return fail(new ProofmeshError('NOT_FOUND', `no area ${artefact[3]} in the Galaxy of snapshot ${artefact[2]}`))
+        return send(200, body, terrain || artefact[3] !== undefined ? 'application/vnd.proofmesh.terrain' : 'application/octet-stream', { 'Content-Encoding': 'gzip', 'Cache-Control': `private, ${IMMUTABLE}`, Vary: 'Accept' })
       }
       if (!assets) return send(404, 'Observatory assets are not built; run pnpm build', 'text/plain; charset=utf-8')
       const rel = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname).replace(/^\/+/, '')

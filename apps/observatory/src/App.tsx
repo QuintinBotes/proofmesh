@@ -131,6 +131,9 @@ export function App() {
   const [drilled, setDrilled] = useState<string | null>(null)
   const [galaxy, setGalaxy] = useState<GalaxyData | null>(null)
   const [galaxyArea, setGalaxyArea] = useState<number | null>(null)
+  // The galaxy is read by area (#424): `loads` counts the runs of areas that have arrived, and `whole` is the galaxy once every area has.
+  const [loads, setLoads] = useState(0)
+  const [whole, setWhole] = useState<GalaxyData | null>(null)
   // The area the pointer rests on, whose every bundle the Terrain draws; the bundle opened, with its relationships once they arrive (FR1403).
   const [hoverArea, setHoverArea] = useState<number | null>(null)
   const [bundle, setBundle] = useState<{ pair: Pair; data: Bundle | null } | null>(null)
@@ -402,9 +405,20 @@ export function App() {
     galaxyOf(id).then((g) => { if (wanted.current.galaxy === id) setGalaxy(g); setError(null) }).catch(report).finally(() => { setLoading(false); setAnswered((n) => n + 1) })
   }, [mode, palette, status, report])
   useEffect(() => { const id = status?.snapshot?.id; if (id) shots.current.set(id, { ...shots.current.get(id), status }) }, [status])
-  const galaxyMatches = useMemo(() => (galaxy && mode === 'terrain' ? matchIndices(galaxy, query) : []), [galaxy, mode, query])
-  const rankedMatches = useMemo(() => (galaxy && (tableView || noWebGl) ? rankMatches(galaxy, galaxyMatches, query) : []), [galaxy, galaxyMatches, query, tableView, noWebGl])
-  const terrain = useMemo(() => (galaxy ? terrainOf(galaxy) : null), [galaxy])
+  // What names, lists, compares or marks symbols waits for every area; the Terrain's first view needs only the area level.
+  const all = galaxy && whole === galaxy ? galaxy : null
+  const needsAll = mode === 'claims' || (mode === 'diff' && diffSource === 'snapshots') || query.trim().length >= 2 || tableView || noWebGl || palette || !!step
+  useEffect(() => {
+    if (!galaxy || !needsAll || whole === galaxy) return
+    let live = true
+    if (galaxy.more) galaxy.more.ensureAll().then(() => { if (live) setWhole(galaxy) }, report)
+    else setWhole(galaxy)
+    return () => { live = false }
+  }, [galaxy, needsAll, whole, report])
+  useEffect(() => galaxy?.more?.onLoad(() => setLoads((n) => n + 1)), [galaxy])
+  const galaxyMatches = useMemo(() => (all && mode === 'terrain' ? matchIndices(all, query) : []), [all, mode, query])
+  const rankedMatches = useMemo(() => (all && (tableView || noWebGl) ? rankMatches(all, galaxyMatches, query) : []), [all, galaxyMatches, query, tableView, noWebGl])
+  const terrain = useMemo(() => (galaxy ? terrainOf(galaxy) : null), [galaxy, loads])
   const strokes = useMemo(() => (terrain ? drawnStrokes(terrain.pairs, hoverArea) : []), [terrain, hoverArea])
   // A pair drawn by either stroke, once, in the order drawn: the bundles the keyboard and assistive tech can open (FR067).
   const drawnPairs = useMemo(() => [...new Set(strokes.map((x) => x.pair))], [strokes])
@@ -422,7 +436,7 @@ export function App() {
     } catch (e) { report(e) } finally { setLoading(false); setAnswered((n) => n + 1) }
   }, [galaxy, report])
   const [overlayShown, setOverlayShown] = useState(true)
-  const galaxyOverlay = useMemo(() => (overlayShown && galaxy && diff && diff.data.head.snapshot_id === galaxy.snapshotId ? diffOverlay(galaxy, diff.data) : null), [overlayShown, galaxy, diff])
+  const galaxyOverlay = useMemo(() => (overlayShown && all && diff && diff.data.head.snapshot_id === all.snapshotId ? diffOverlay(all, diff.data) : null), [overlayShown, all, diff])
 
   /** Pins every query to a published snapshot, or back to the current one, and starts the views over on it. */
   const pin = useCallback(async (id: string | null) => {
@@ -459,12 +473,13 @@ export function App() {
     if (!older) return
     const key = `${older}..${id}`
     if (!steps.current.has(key)) steps.current.set(key, callTool('compare_snapshots', { base_snapshot_id: older, snapshot_id: id, limits: { max_rows: 1000, max_bytes: 1048576 } }).then((env) => ({ data: env.data as CompareData, truncated: Boolean(env.completion?.truncated) })))
-    Promise.all([steps.current.get(key)!, galaxyOf(older)])
+    // The older snapshot is compared name by name, so every area of it is read.
+    Promise.all([steps.current.get(key)!, galaxyOf(older).then(async (g) => { await g.more?.ensureAll(); return g })])
       .then(([c, base]) => { if (wanted.current.step === id) setStep({ base, head: id, ...c }) })
       .catch((e) => { steps.current.delete(key); report(e) })
   }
   const stepBy = (dir: -1 | 1) => { const id = neighbour(snapshots, shownId, dir); if (id) goTo(id) }
-  const shownMarks = useMemo(() => (step && galaxy?.snapshotId === step.head ? timeMarks(step.base, galaxy, step.data) : null), [step, galaxy])
+  const shownMarks = useMemo(() => (step && all?.snapshotId === step.head ? timeMarks(step.base, all, step.data) : null), [step, all])
   const linkRead = useRef(false)
   useEffect(() => {
     const id = param('snapshot')
@@ -529,10 +544,17 @@ export function App() {
     return { caveats, source, svg: () => sceneSvg(scene!, caveats, source), table: sceneTable(scene!) }
   }, [status, mode, galaxy, scene, tracing, evidence, includeSource, query, focus, galaxyMatches, drawnPairs, terrain, strokes, diffSource, review])
   const fileStem = exportable ? `proofmesh-${exportable.caveats.view.toLowerCase().replace(/\W+/g, '-')}-${exportable.caveats.snapshotId}` : ''
-  const exportPage = () => { if (exportable) download(`${fileStem}.html`, new Blob([offlineHtml(exportable.svg(), exportable.caveats, exportable.table, exportable.source)], { type: 'text/html' })) }
+  const exportPage = async () => {
+    if (!exportable) return
+    try {
+      await galaxy?.more?.ensureAll()
+      download(`${fileStem}.html`, new Blob([offlineHtml(exportable.svg(), exportable.caveats, exportable.table, exportable.source)], { type: 'text/html' }))
+    } catch (e) { report(e) }
+  }
   const exportImage = async () => {
     if (!exportable) return
     try {
+      await galaxy?.more?.ensureAll()
       const png = pngWithText(await svgToPng(exportable.svg()), 'proofmesh:caveats', caveatLines(exportable.caveats, exportable.source).join('\n'))
       download(`${fileStem}.png`, new Blob([png as BlobPart], { type: 'image/png' }))
     } catch (e) { report(e) }
@@ -722,7 +744,7 @@ export function App() {
           </div>
         )}
         {noWebGl && <div className="notice" role="status">WebGL is not available here, so Observatory shows the table view.</div>}
-        {mode === 'claims' && <ClaimsView onError={report} galaxy={galaxy} terrain={terrain} snapshotId={replay ?? current?.id ?? null} map={!noWebGl && !tableView} onWebGlFailure={() => setNoWebGl(true)} />}
+        {mode === 'claims' && <ClaimsView onError={report} galaxy={all} terrain={terrain} snapshotId={replay ?? current?.id ?? null} map={!noWebGl && !tableView} onWebGlFailure={() => setNoWebGl(true)} />}
         {mode === 'diff' && diffSource === 'commits' && review && reviewTerrain && !noWebGl && <Terrain data={review.head} terrain={reviewTerrain} query="" focusArea={null} hoverArea={hoverArea}
           onOpen={(i) => { const m = review.marks.find((x) => 'point' in x && !x.base && x.point === i); if (m) openReviewRow(m.row) }} onHoverArea={setHoverArea} onBundle={() => undefined} onClear={() => undefined} onWebGlFailure={() => setNoWebGl(true)}
           drawOver={(v) => <ChangeMarks review={review} view={v} open={reviewRow?.row.id ?? null} onOpen={openReviewRow} />} />}
@@ -742,7 +764,7 @@ export function App() {
             {!diff && snapshots.length < 2 && <p className="dim" role="note">Only one snapshot is published; index again after a change to compare.</p>}
           </>
         )}
-        {(mode === 'terrain' || (mode === 'diff' && diffSource === 'snapshots')) && galaxy && terrain && !noWebGl && !tableView && <SnapshotTerrain key={galaxy.snapshotId} active={mode === 'terrain'} data={galaxy} terrain={terrain} query={query} focusArea={galaxyArea} hoverArea={hoverArea} overlay={galaxyOverlay} marks={shownMarks} show={showCell}
+        {(mode === 'terrain' || (mode === 'diff' && diffSource === 'snapshots')) && galaxy && terrain && !noWebGl && !tableView && <SnapshotTerrain key={galaxy.snapshotId} active={mode === 'terrain'} data={galaxy} terrain={terrain} query={all ? query : ''} focusArea={galaxyArea} hoverArea={hoverArea} overlay={galaxyOverlay} marks={shownMarks} show={showCell}
           onOpen={openPoint} onHover={hoverPoint} onHoverArea={setHoverArea} onBundle={(p) => void openBundle(p)} onClear={() => { setQuery(''); setGalaxyArea(null) }} onWebGlFailure={() => setNoWebGl(true)} />}
         {mode === 'terrain' && galaxyOverlay && <p className="dim diff-legend" role="note"><span><i className="sw added" />added since {diff!.data.base.snapshot_id.slice(0, 13)}</span><span><i className="sw changed" />changed</span><span>removed symbols are in the Diff table</span><span><kbd>d</kbd> hides this overlay</span></p>}
         {mode === 'terrain' && galaxy && terrain && (tableView || noWebGl) && (
@@ -941,9 +963,9 @@ export function App() {
           </div>
         )}
       </section>
-      {palette && <Palette commands={commands} galaxy={galaxy} noRepository={!status} onClose={() => setPalette(false)}
+      {palette && <Palette commands={commands} galaxy={all} noRepository={!status} onClose={() => setPalette(false)}
         onSymbol={(i) => { focusEvidence.current = true; void openPoint(i) }} onFile={openFile} />}
-      <footer className="bottom" aria-live="polite" aria-busy={loading} data-answered={answered} data-testid="conclusion">{loading ? 'Loading…' : mode === 'diff' && diffSource === 'commits' && review ? `Change review ${sideText(review.data.base)}..${sideText(review.data.head)}: ${summaryText(review.data.totals)}. Gate ${gate(review.data.totals).text}.` : mode === 'terrain' ? (galaxy && terrain ? (query.trim().length === 1 ? 'Type at least two characters to search.' : query.trim().length >= 2 ? `“${query.trim()}”: showing the ${plural(galaxyMatches.length, 'matching symbol')}; click one to explore it.` : galaxyArea !== null ? `${galaxy.areas[galaxyArea]!.name}: ${plural(galaxy.areas[galaxyArea]!.count, 'symbol')}. Click a point to explore it.` : terrainSummary(galaxy, terrain.pairs, drawnPairs.length)) : '') : scene ? scene.conclusion : ''}</footer>
+      <footer className="bottom" aria-live="polite" aria-busy={loading} data-answered={answered} data-testid="conclusion">{loading ? 'Loading…' : mode === 'diff' && diffSource === 'commits' && review ? `Change review ${sideText(review.data.base)}..${sideText(review.data.head)}: ${summaryText(review.data.totals)}. Gate ${gate(review.data.totals).text}.` : mode === 'terrain' ? (galaxy && terrain ? (query.trim().length === 1 ? 'Type at least two characters to search.' : query.trim().length >= 2 ? (all ? `“${query.trim()}”: showing the ${plural(galaxyMatches.length, 'matching symbol')}; click one to explore it.` : 'Loading names…') : galaxyArea !== null ? `${galaxy.areas[galaxyArea]!.name}: ${plural(galaxy.areas[galaxyArea]!.count, 'symbol')}. Click a point to explore it.` : terrainSummary(galaxy, terrain.pairs, drawnPairs.length)) : '') : scene ? scene.conclusion : ''}</footer>
     </div>
   )
 }
