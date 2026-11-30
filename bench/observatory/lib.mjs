@@ -54,12 +54,14 @@ export const isSoftwareRenderer = (renderer) => /swiftshader|llvmpipe|softpipe|s
 // Only the TypeORM fixture creates two commits and times the switch between them.
 const twoSnapshotBudgets = new Set(['warm.time_step_ms', ...['shared', 'median', 'p90', 'max', 'moved_2pct', 'moved_5pct'].map(k => 'stability.a_to_b.' + k)])
 const valueAt = (result, key) => key.split('.').reduce((o, k) => o?.[k], result)
+/** A budget is one number, or [[largest symbol count, bar], ...] when the bar grows with the fixture (the first tier that holds the fixture applies). */
+const bar = (b, symbols) => (Array.isArray(b) ? (b.find(([max]) => symbols <= max)?.[1] ?? null) : (b ?? null))
 /** Each budget against the median of its measure, or the measure itself when it is one number (stability), from the GPU column or, on a software renderer, the software column. */
 export function checkBudgets(result, budgets) {
   const column = result.software_renderer ? 'software' : 'gpu'
   return Object.entries(budgets).map(([key, b]) => {
     const v = valueAt(result, key), value = typeof v === 'number' ? v : v?.median
-    const median = Number.isFinite(value) ? value : null, budget = b[column] ?? null
+    const median = Number.isFinite(value) ? value : null, budget = bar(b[column], result.fixture?.symbols)
     const skipped = twoSnapshotBudgets.has(key) && ['synthetic', 'data-dir'].includes(result.fixture?.name)
     const perRun = /^(cold|warm)\./.test(key) && key !== 'warm.time_step_ms'
     const count = typeof v === 'number' ? 1 : v?.values?.length
@@ -75,7 +77,7 @@ const unit = (key) => UNITS.find(([re]) => re.test(key))?.[1] ?? ''
 const fmt = (v, key) => (v == null ? '-' : `${v.toLocaleString('en')}${unit(key)}`)
 const LABELS = {
   fcp_ms: 'First contentful paint', first_draw_ms: 'First drawn map', settled_ms: 'Final positions (layout settled)', tti_ms: 'Time to interactive',
-  tbt_ms: 'Total blocking time', longest_task_ms: 'Longest main-thread task', js_heap_mb: 'JS heap', browser_rss_mb: 'Browser memory, all processes',
+  tbt_ms: 'Total blocking time', longest_task_ms: 'Longest main-thread task', js_heap_mb: 'JS heap', browser_rss_mb: 'Browser memory, all processes', browser_baseline_rss_mb: 'Browser baseline, blank page', app_rss_mb: 'App memory, total minus baseline',
   frame_idle_p50_ms: 'Frame at rest, p50', frame_idle_p95_ms: 'Frame at rest, p95', frame_idle_max_ms: 'Frame at rest, max',
   frame_pan_zoom_p50_ms: 'Pan and zoom frame, p50', frame_pan_zoom_p95_ms: 'Pan and zoom frame, p95', frame_pan_zoom_max_ms: 'Pan and zoom frame, max',
   search_ms: 'Search', symbol_to_evidence_ms: 'Symbol to evidence', symbol_to_evidence_requests: 'Symbol to evidence, requests',

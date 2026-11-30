@@ -57,7 +57,7 @@ describe('FR1160 to FR1169 the Observatory benchmark measures what a reader wait
     expect(typeof res.software_renderer).toBe('boolean')
     for (const words of [res.machine.hardware, res.browser.version, res.webgl_renderer, 'load average']) expect(md).toContain(words)
     // FR1161: every field of FR-002, cold and warm, each the median of the measured runs with its spread.
-    const LOAD = ['fcp_ms', 'first_draw_ms', 'settled_ms', 'tti_ms', 'tbt_ms', 'longest_task_ms', 'js_heap_mb', 'browser_rss_mb']
+    const LOAD = ['fcp_ms', 'first_draw_ms', 'settled_ms', 'tti_ms', 'tbt_ms', 'longest_task_ms', 'js_heap_mb', 'browser_rss_mb', 'browser_baseline_rss_mb', 'app_rss_mb']
     const AFTER = ['frame_idle_p50_ms', 'frame_idle_p95_ms', 'frame_idle_max_ms', 'frame_pan_zoom_p50_ms', 'frame_pan_zoom_p95_ms', 'frame_pan_zoom_max_ms',
       'search_ms', 'palette_p50_ms', 'palette_p95_ms', 'palette_max_ms', 'palette_typing_longest_task_ms', 'symbol_to_evidence_ms', 'symbol_to_evidence_requests', 'edge_to_evidence_ms', 'edge_to_evidence_requests', 'terrain_switch_ms', 'terrain_switch_cold_ms']
     for (const k of [...LOAD, ...AFTER]) {
@@ -200,6 +200,16 @@ describe('FR1160 to FR1169 the Observatory benchmark measures what a reader wait
     }
     expect(coldAssetSizes({ script: { gzip: 1001, transferred: 0 } })).toEqual({ script_gzip_kb: 1001 / 1024, transferred_kb: 0 })
     expect(coldAssetSizes({})).toEqual({ script_gzip_kb: null, transferred_kb: null })
+  })
+
+  it('SC-005 app memory is the total minus the same-run baseline, within 150 MB at TypeORM scale and 300 MB at 250,000 symbols', async () => {
+    const { checkBudgets } = await lib()
+    const b = JSON.parse(fs.readFileSync(path.join(ROOT, 'bench', 'observatory', 'budgets.json'), 'utf8')).budgets['cold.app_rss_mb']
+    const check = (symbols: number, v: number) => checkBudgets({ fixture: { symbols }, cold: { app_rss_mb: { median: v, values: [v] } } }, { 'cold.app_rss_mb': b })[0]
+    expect(check(8249, 150)).toMatchObject({ budget: 150, over: false })
+    expect(check(8249, 151)).toMatchObject({ budget: 150, over: true })
+    expect(check(250000, 300)).toMatchObject({ budget: 300, over: false })
+    expect(check(250000, 301)).toMatchObject({ budget: 300, over: true })
   })
 
   it('FR1166 selects the nearest rank for frames and compares the observed p95 to its budget', async () => {
