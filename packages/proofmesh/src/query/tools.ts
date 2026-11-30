@@ -1803,7 +1803,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
   find_hotspots(ctx, input) {
     const level = (input.level as 'file' | 'symbol' | undefined) ?? 'file', max = Number(input.max_files_per_commit ?? MAX_FILES_PER_COMMIT)
     const prefix = String(input.path_prefix ?? ''), generated = input.include_generated === true ? new Set<string>() : generatedPaths(ctx.db)
-    const keep = (p: string) => p.startsWith(prefix) && !generated.has(p)
+    const withSymbols = input.code_only === true ? new Set((ctx.db.prepare("select distinct f.path from symbol s join file f on f.id = s.file_id where s.kind <> 'module'").all() as Array<{ path: string }>).map((r) => r.path)) : null
+    const keep = (p: string) => p.startsWith(prefix) && !generated.has(p) && (!withSymbols || withSymbols.has(p))
     const history = hotspotHistory(ctx.repo.root, snapshotCommit(ctx.db), input.window as Window | undefined)
     // No history answers no rows rather than zero counts (scenario 5).
     const r = !history.available ? { rows: [], bulk: 0 } : level === 'file' ? fileHotspots(ctx.db, history, max, keep) : symbolHotspots(ctx.db, ctx.repo.root, ctx.snapshot.id, history, max, keep, (h) => ctx.store.read(h))

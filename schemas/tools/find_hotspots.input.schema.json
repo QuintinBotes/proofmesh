@@ -67,6 +67,10 @@
       "type": "boolean",
       "description": "List generated and vendored files too; left out by default, as in find_hubs."
     },
+    "code_only": {
+      "type": "boolean",
+      "description": "File level: only files holding a symbol, leaving out documentation, ledgers and data that every change touches; default false."
+    },
     "limits": {
       "type": "object",
       "additionalProperties": false,
