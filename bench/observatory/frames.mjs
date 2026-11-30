@@ -1,7 +1,7 @@
 // NFR005, #41: the Observatory benchmark. One command measures what a reader waits for, on a pinned fixture, in a pinned browser
 // and viewport, over several cold runs, and checks the medians against the published budgets (budgets.json). README.md says how.
 //
-// Usage: node bench/observatory/frames.mjs --fixture typeorm|synthetic [--nodes N] [--seed S] [--runs N] [--out out/obs.json]
+// Usage: node bench/observatory/frames.mjs [--fixture typeorm|synthetic, default typeorm] [--nodes N] [--seed S] [--runs N] [--out out/obs.json]
 //          [--budgets file] [--check] [--query text] [--palette-query text] [--inject-task-ms N] [--headed]
 //        node bench/observatory/frames.mjs --data-dir <dir> [--workspace W --repository R] ...   (an indexed data directory as it is)
 // Writes <out>.json and <out>.md, and prints the Markdown. --check exits 1 when a median misses its budget.
@@ -23,7 +23,7 @@ const HERE = import.meta.dirname, ROOT = path.resolve(HERE, '../..')
 const CLI = path.join(ROOT, 'packages', 'proofmesh', 'bin', 'proofmesh.mjs')
 const args = process.argv.slice(2)
 const flag = (n, d) => { const i = args.indexOf(n); return i < 0 ? d : args[i + 1] }
-const fixtureName = flag('--fixture'), dataDirArg = flag('--data-dir')
+const dataDirArg = flag('--data-dir'), fixtureName = flag('--fixture', dataDirArg ? undefined : 'typeorm') // typeorm unless a data directory is given
 const RUNS = Number(flag('--runs', 3)), SEED = Number(flag('--seed', 1)), NODES = Number(flag('--nodes', 50000)), INJECT = Number(flag('--inject-task-ms', 0))
 const PALETTE_QUERIES = ['init', 'order', 'payment', 'load', 'render', 'conn', 'query', 'build', 'parse', 'format']
 const query = flag('--query', 'order'), paletteQuery = flag('--palette-query', 'initialize'), workspace = flag('--workspace'), repository = flag('--repository'), headless = !args.includes('--headed')
@@ -31,7 +31,7 @@ const out = path.resolve(flag('--out', path.join(HERE, 'out', `${fixtureName ===
 const budgetsFile = flag('--budgets', path.join(HERE, 'budgets.json'))
 // --fixture with --data-dir is refused: a synthetic galaxy would overwrite the galaxy cache of a person's own data directory.
 if (!(fixtureName === 'typeorm' || fixtureName === 'synthetic' || dataDirArg) || (fixtureName && dataDirArg) || !(RUNS >= 1)) {
-  console.error('usage: node bench/observatory/frames.mjs --fixture typeorm|synthetic [--nodes N] [--seed S] [--runs N] [--out file.json] [--budgets file] [--check] [--inject-task-ms N] [--headed]\n       node bench/observatory/frames.mjs --data-dir <dir> [--workspace W --repository R] [...]')
+  console.error('usage: node bench/observatory/frames.mjs [--fixture typeorm|synthetic, default typeorm] [--nodes N] [--seed S] [--runs N] [--out file.json] [--budgets file] [--check] [--inject-task-ms N] [--headed]\n       node bench/observatory/frames.mjs --data-dir <dir> [--workspace W --repository R] [...]')
   process.exit(2)
 }
 const VIEWPORT = { width: 1400, height: 900 }
