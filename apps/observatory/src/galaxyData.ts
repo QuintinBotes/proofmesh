@@ -12,6 +12,8 @@ export type GalaxyData = {
   kinds: string[]; areas: GalaxyArea[]; names: string[]; files: string[]
   /** The layout's cells, parents first (FR1401): x, y, width and height per cell in the frame's 0 to 65536, its parent (-1 for the root), symbols and path segment ('' for the root and for a directory's own files beside its subdirectories). */
   cells: { rects: Uint16Array; parent: Int32Array; count: Uint32Array; names: string[] }
+  /** Each area's hull (#451): x, y per vertex in the frame's 0 to 65535, convex, empty for an area with no symbols. */
+  hulls: Uint16Array[]
   /** [from area, to area, type, basis (0 observed, 1 inferred), count] (FR1402); types index relTypes. */
   bundles: Array<[number, number, number, number, number]>; relTypes: string[]
   /**
@@ -70,8 +72,15 @@ export function parseGalaxy(buf: ArrayBuffer, withNames = true): GalaxyData {
     positions: new Uint16Array(buf, base + h.offsets.positions, h.nodes * 2),
     names: h.nodes && withNames ? new TextDecoder().decode(new Uint8Array(buf, base + h.offsets.names, h.names_bytes)).split('\n') : [],
     cells: cellsOf(buf, base, h, h.cells, h.cell_names_bytes),
-    bundles: h.bundles, relTypes: h.relationship_types,
+    bundles: h.bundles, relTypes: h.relationship_types, hulls: [],
   }
+}
+
+/** The hulls the server sends: per area, the vertex count and then x and y of each. */
+function hullsOf(all: Uint16Array): Uint16Array[] {
+  const out: Uint16Array[] = []
+  for (let at = 0; at < all.length;) { const k = all[at]! * 2; out.push(all.subarray(at + 1, at + 1 + k)); at += 1 + k }
+  return out
 }
 
 /** The area level of a galaxy (#424): the areas, their bundles and the cells down to each area's own; its symbols come with their areas. */
@@ -80,7 +89,7 @@ export function parseOverview(buf: ArrayBuffer): GalaxyData {
   return {
     snapshotId: h.snapshot_id, n: h.nodes, kinds: h.kinds, areas: h.areas, files: [], links: new Uint32Array(0),
     degree: new Uint32Array(h.nodes), area: new Uint16Array(h.nodes), kind: new Uint8Array(h.nodes), positions: new Uint16Array(h.nodes * 2), names: new Array(h.nodes).fill(''),
-    cells: cellsOf(buf, base, h, h.cells, h.bytes.cell_names), bundles: h.bundles, relTypes: h.relationship_types, areaCells: Int32Array.from(h.area_cells), lowered: [],
+    cells: cellsOf(buf, base, h, h.cells, h.bytes.cell_names), bundles: h.bundles, relTypes: h.relationship_types, areaCells: Int32Array.from(h.area_cells), lowered: [], hulls: hullsOf(new Uint16Array(buf, base + h.offsets.hulls, h.bytes.hulls / 2)),
   }
 }
 
@@ -91,12 +100,12 @@ export function unfront(shared: Uint8Array, tails: string[]): string[] {
 }
 
 /** One area's payload: its symbols, the cells inside it (their parents local, -1 for the area's own cell) and its files. */
-export type AreaChunk = { area: number; degree: Uint32Array; kind: Uint8Array; positions: Uint16Array; names: string[]; lowered: LoweredNames | null; files: string[]; cells: GalaxyData['cells'] }
+export type AreaChunk = { area: number; degree: Uint32Array; links: Uint32Array; kind: Uint8Array; positions: Uint16Array; names: string[]; lowered: LoweredNames | null; files: string[]; cells: GalaxyData['cells'] }
 export function parseArea(buf: ArrayBuffer, lower = true): AreaChunk {
   const { h, base } = header(buf)
   const names = h.nodes ? unfront(new Uint8Array(buf, base + h.offsets.shared, h.nodes), new TextDecoder().decode(new Uint8Array(buf, base + h.offsets.names, h.bytes.names)).split('\n')) : []
   return {
-    area: h.area, names, lowered: lower && names.length ? lowerNames(names) : null, files: h.files,
+    area: h.area, names, lowered: lower && names.length ? lowerNames(names) : null, files: h.files, links: new Uint32Array(buf, base + h.offsets.links, h.bytes.links / 4),
     degree: new Uint32Array(buf, base + h.offsets.degree, h.nodes), kind: new Uint8Array(buf, base + h.offsets.kind, h.nodes), positions: new Uint16Array(buf, base + h.offsets.positions, h.nodes * 2),
     cells: cellsOf(buf, base, h, h.cells, h.bytes.cell_names),
   }
@@ -109,6 +118,7 @@ export function mergeArea(d: GalaxyData, c: AreaChunk): void {
   d.degree.set(c.degree, start); d.kind.set(c.kind, start); d.positions.set(c.positions, start * 2); d.area.fill(c.area, start, start + c.names.length)
   c.names.forEach((n, j) => { d.names[start + j] = n })
   d.files = d.files.concat(c.files)
+  if (c.links.length) { const links = new Uint32Array(d.links.length + c.links.length); links.set(d.links); links.set(c.links, d.links.length); d.links = links }
   if (d.lowered) d.lowered[c.area] = c.lowered ?? undefined
   const at = d.cells.parent.length, k = c.cells.parent.length
   if (!k) return

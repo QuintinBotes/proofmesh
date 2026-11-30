@@ -67,7 +67,7 @@ describe('FR1810 Change review reads impact_completeness and decides no status o
     expect(markCounts(rows)).toEqual({ modified: 2, added: 0, deleted: 1, changed: 1, tested: 1, covered: 0, neither: 4 })
   })
 
-  it('FR1816 an export of Change review says, as the Terrain\'s does, that position shows containment, with its range, gate and limits in the caption', () => {
+  it('FR1816 an export of Change review says, as the Terrain\'s does, that position shows clustering, with its range, gate and limits in the caption', () => {
     const lines = caveatLines({ view: 'Change review', repository: 'r', snapshotId: 's', analysisMode: 'no_execution', scope: `change a..b at depth 1: ${summaryText(data.totals)}; gate ${gate(data.totals).text}`, limits: recorded.limitations, coverage: [] }, null)
     expect(lines).toContain('scope: change a..b at depth 1: 3 changed symbols; 6 dependents: 1 changed, 1 tested, 4 neither; gate failing: 4 dependents neither changed nor tested')
     expect(lines).toContain(`limit: ${recorded.limitations[0]}`)
