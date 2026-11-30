@@ -1436,3 +1436,11 @@ Who reads each environment variable and where the repository sets it, found by t
 - FR2306: MUST define each metric per language in `docs/proofmesh/languages.md`.
 - FR2307: MUST grow the parity fixture's snapshot by no more than 1% (bench/parity/README.md records the measurement).
 - FR2308: MUST map each metrics requirement to the specification and its tests.
+
+### Description to code on the parity benchmark (#248)
+
+- FR2200: MUST give the parity benchmark a question class "description to code" with at least 40 items on the parity fixture, each a description written without the target's identifier words and stored with its truth set (bench/parity/description-items.mjs); the items are written by the benchmark's author, and a fixed-seed sample of ten is printed (`--sample`) for the owner's spot check, so they are not claimed to be reviewed by hand.
+- FR2201: MUST run the class (`sh bench/parity/run.sh --class description-to-code`) against ProofMesh concept search and, where installable, Codebase-Memory and code-graph-rag at pinned versions with local models only and no key set; a comparator that cannot be installed or run is `not_run` with its reason, never given a result.
+- FR2202: MUST report for each tool the recall of the truth set at 1, 5 and 10, the bytes per answer and the time per question, and state the difference in recall at 10 between ProofMesh and the best other tool against the bar of 10 points.
+- FR2203: MUST reject, before any tool is asked, a description that shares a stemmed word of four letters or more with the qualified name of any of its targets.
+- FR2204: MUST give each of FR2200 to FR2203 an entry in `policy/traceability.json` and a line in this specification.
