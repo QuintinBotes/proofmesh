@@ -538,8 +538,8 @@ export function App() {
         const f = areaFog(a)
         return { name: a.name, count: a.count, ...(searching ? { matches: counts.get(i) ?? 0 } : {}), ...(f.haze || f.excluded || coverageOf(a).hatched ? { fog: coverageOf(a).text } : {}) }
       })
-      // The drawing is built when it is exported: at 250,000 symbols building it on every load was a long task of its own (#208).
-      return { caveats, source, svg: () => terrainSvg(galaxy!, terrain!, strokes, searching ? galaxyMatches : null, caveats, source), table: { head: ['area', 'symbols', 'matches', 'coverage'], rows: areas.map((a) => [a.name, String(a.count), a.matches === undefined ? '' : String(a.matches), a.fog ?? 'complete']) } }
+      // The drawing is built when it is exported: at 250,000 symbols building it on every load was a long task of its own (#208). Its terrain is rebuilt then too, because the export first loads every area and the terrain captured here may predate them.
+      return { caveats, source, svg: () => terrainSvg(galaxy!, terrainOf(galaxy!), strokes, searching ? galaxyMatches : null, caveats, source), table: { head: ['area', 'symbols', 'matches', 'coverage'], rows: areas.map((a) => [a.name, String(a.count), a.matches === undefined ? '' : String(a.matches), a.fog ?? 'complete']) } }
     }
     return { caveats, source, svg: () => sceneSvg(scene!, caveats, source), table: sceneTable(scene!) }
   }, [status, mode, galaxy, scene, tracing, evidence, includeSource, query, focus, galaxyMatches, drawnPairs, terrain, strokes, diffSource, review])
