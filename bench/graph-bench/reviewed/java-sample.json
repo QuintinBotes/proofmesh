@@ -1,0 +1,315 @@
+{
+ "commit": "714e05ca60179285746604452324262b126dcb2d",
+ "truth": {
+  "tool": "scip-java",
+  "version": "HEAD-20260402-1750",
+  "image": "sourcegraph/scip-java@sha256:2ad40207c69b0758fc0be783314fbb802232358acd648b5ecc2f870e372ee618"
+ },
+ "facts_sha256": "3156875b95be7c46b9e1ba99870d083af9fdb26eb07411d51a6ac17094579949",
+ "seed": 9,
+ "rows": [
+  {
+   "question": "Q7b",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/MethodSpec#methodBuilder().",
+   "row": [
+    "src/test/java/com/squareup/javapoet/MethodSpecTest.java",
+    220
+   ],
+   "source": "@Test public void overrideFinalClassMethod() {",
+   "agree": null
+  },
+  {
+   "question": "Q9",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/TypeName#",
+   "row": [
+    "src/main/java/com/squareup/javapoet/MethodSpec.java"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/LineWrapper#append().",
+   "row": [
+    "src/test/java/com/squareup/javapoet/LineWrapperTest.java",
+    36
+   ],
+   "source": "@Test public void noWrap() throws Exception {",
+   "agree": null
+  },
+  {
+   "question": "Q5",
+   "target": "src/main/java/com/squareup/javapoet/Util.java",
+   "row": [
+    "src/main/java/com/squareup/javapoet/JavaFile.java"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q12",
+   "target": "src/",
+   "row": [
+    "src/main/java/com/squareup/javapoet/JavaFile.java"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q12",
+   "target": "src/",
+   "row": [
+    "src/test/java/com/squareup/javapoet/TestFiler.java"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Qtb",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/MethodSpec#methodBuilder().",
+   "row": [
+    "src/test/java/com/squareup/javapoet/FileWritingTest.java",
+    170
+   ],
+   "source": "@Test public void filerClassesWithTabIndent() throws IOException {",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/Util#checkArgument().",
+   "row": [
+    "src/main/java/com/squareup/javapoet/ClassName.java",
+    162,
+    "src/main/java/com/squareup/javapoet/ClassName.java",
+    165
+   ],
+   "source": "checkArgument(!void.class.equals(clazz), \"'void' type cannot be represented as a ClassName\");",
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/LineWrapper#append().",
+   "row": [
+    "src/main/java/com/squareup/javapoet/CodeWriter.java",
+    226
+   ],
+   "source": "public CodeWriter emit(CodeBlock codeBlock) throws IOException {",
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/MethodSpec#methodBuilder().",
+   "row": [
+    "src/test/java/com/squareup/javapoet/TypeSpecTest.java",
+    112
+   ],
+   "source": "@Test public void anonymousInnerClass() throws Exception {",
+   "agree": null
+  },
+  {
+   "question": "Q9",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/TypeName#",
+   "row": [
+    "src/main/java/com/squareup/javapoet/ClassName.java"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/Util#checkArgument().",
+   "row": [
+    "src/main/java/com/squareup/javapoet/TypeSpec.java",
+    488,
+    "src/main/java/com/squareup/javapoet/TypeSpec.java",
+    492
+   ],
+   "source": "checkArgument(!superclass.isPrimitive(), \"superclass may not be a primitive\");",
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/LineWrapper#append().",
+   "row": [
+    "src/main/java/com/squareup/javapoet/CodeWriter.java",
+    193
+   ],
+   "source": "public void emitTypeVariables(List<TypeVariableName> typeVariables) throws IOException {",
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/MethodSpec#methodBuilder().",
+   "row": [
+    "src/test/java/com/squareup/javapoet/TypeSpecTest.java",
+    1596
+   ],
+   "source": "@Test public void anonymousClassToString() throws Exception {",
+   "agree": null
+  },
+  {
+   "question": "Q9",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/TypeName#",
+   "row": [
+    "src/main/java/com/squareup/javapoet/ParameterizedTypeName.java"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Qtb",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/MethodSpec#methodBuilder().",
+   "row": [
+    "src/test/java/com/squareup/javapoet/JavaFileTest.java",
+    913
+   ],
+   "source": "public void avoidClashes_parentChild_superclass_typeMirror() {",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/Util#checkArgument().",
+   "row": [
+    "src/main/java/com/squareup/javapoet/FieldSpec.java",
+    134,
+    "src/main/java/com/squareup/javapoet/FieldSpec.java",
+    135
+   ],
+   "source": "checkArgument(annotationSpecs != null, \"annotationSpecs == null\");",
+   "agree": null
+  },
+  {
+   "question": "Qtb",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/MethodSpec#methodBuilder().",
+   "row": [
+    "src/test/java/com/squareup/javapoet/MethodSpecTest.java",
+    232
+   ],
+   "source": "@Test public void overrideInvalidModifiers() {",
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/LineWrapper#append().",
+   "row": [
+    "src/test/java/com/squareup/javapoet/LineWrapperTest.java",
+    66
+   ],
+   "source": "@Test public void multipleWrite() throws Exception {",
+   "agree": null
+  },
+  {
+   "question": "Q12",
+   "target": "src/",
+   "row": [
+    "src/test/java/com/squareup/javapoet/CodeWriterTest.java"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Qtb",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/MethodSpec#methodBuilder().",
+   "row": [
+    "src/test/java/com/squareup/javapoet/JavaFileTest.java",
+    956
+   ],
+   "source": "public void avoidClashes_parentChild_superinterface_typeMirror() {",
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/MethodSpec#methodBuilder().",
+   "row": [
+    "src/test/java/com/squareup/javapoet/MethodSpecTest.java",
+    93
+   ],
+   "source": "@Test public void nullExceptionsAddition() {",
+   "agree": null
+  },
+  {
+   "question": "Qtb",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/MethodSpec#methodBuilder().",
+   "row": [
+    "src/test/java/com/squareup/javapoet/MethodSpecTest.java",
+    220
+   ],
+   "source": "@Test public void overrideFinalClassMethod() {",
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/MethodSpec#methodBuilder().",
+   "row": [
+    "src/test/java/com/squareup/javapoet/JavaFileTest.java",
+    175
+   ],
+   "source": "@Test public void importStaticNone() {",
+   "agree": null
+  },
+  {
+   "question": "Q12",
+   "target": "src/",
+   "row": [
+    "src/test/java/ClassNameNoPackageTest.java"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q3",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/TypeName#emit().",
+   "row": [
+    "src/main/java/com/squareup/javapoet/CodeWriter.java",
+    230,
+    "src/main/java/com/squareup/javapoet/CodeWriter.java",
+    266
+   ],
+   "source": "typeName.emit(this);",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/Util#checkArgument().",
+   "row": [
+    "src/main/java/com/squareup/javapoet/MethodSpec.java",
+    58,
+    "src/main/java/com/squareup/javapoet/MethodSpec.java",
+    60
+   ],
+   "source": "checkArgument(code.isEmpty() || !builder.modifiers.contains(Modifier.ABSTRACT),",
+   "agree": null
+  },
+  {
+   "question": "Q1",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/Util#checkArgument().",
+   "row": [
+    "src/main/java/com/squareup/javapoet/TypeSpec.java",
+    754,
+    "src/main/java/com/squareup/javapoet/TypeSpec.java",
+    785
+   ],
+   "source": "checkArgument(SourceVersion.isName(name), \"not a valid enum constant: %s\", name);",
+   "agree": null
+  },
+  {
+   "question": "Q12",
+   "target": "src/",
+   "row": [
+    "src/main/java/com/squareup/javapoet/CodeBlock.java"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q7b",
+   "target": "semanticdb maven maven/com.squareup/javapoet 1.13.0 com/squareup/javapoet/MethodSpec#methodBuilder().",
+   "row": [
+    "src/test/java/com/squareup/javapoet/TypeSpecTest.java",
+    350
+   ],
+   "source": "@Test public void enumWithSubclassing() throws Exception {",
+   "agree": null
+  }
+ ]
+}

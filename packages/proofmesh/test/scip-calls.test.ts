@@ -234,6 +234,34 @@ describe('FR166 FR167 FR168 FR170 edge cases of the join between call sites and 
     expect(edges(d, 'calls').map((r) => [r[0], r[1], r[2]])).toEqual([['com.shop.build', 'resolved', 'com.shop.Circle.<init>'], ['com.shop.build', 'resolved', 'com.shop.Square']])
   }, 240000)
 
+  it('FR3033 overloaded constructors keep the overload mark the index gives them, and a type parameter is no declaration', () => {
+    const P = 'java/Pair.java', M = 'java/Maker.java', CTOR = `${JAVA}com/shop/Pair#\`<init>\`(+1).`
+    const write = (repo: string) => {
+      fs.writeFileSync(path.join(repo, P), 'package com.shop;\n\npublic class Pair<T> {\n    public Pair(T a) {\n    }\n\n    public Pair(T a, T b) {\n    }\n}\n')
+      fs.writeFileSync(path.join(repo, M), 'package com.shop;\n\npublic class Maker {\n    public Pair<String> make() {\n        return new Pair<>("a", "b");\n    }\n}\n')
+    }
+    const docs = (repo: string): Doc[] => {
+      const { at, block } = place(repo)
+      return [
+        { path: P, language: 'java', typed: true, occurrences: [
+          { symbol: `${JAVA}com/shop/Pair#`, range: at(P, 'class Pair', 'Pair'), enclosing: block(P, 'class Pair'), def: true },
+          { symbol: `${JAVA}com/shop/Pair#[T]`, range: at(P, 'class Pair<T>', 'T'), enclosing: at(P, 'class Pair<T>', 'T'), def: true },
+          { symbol: `${JAVA}com/shop/Pair#\`<init>\`().`, range: at(P, 'public Pair(T a)', 'Pair'), enclosing: block(P, 'public Pair(T a)', '    }'), def: true },
+          { symbol: CTOR, range: at(P, 'public Pair(T a, T b)', 'Pair'), enclosing: block(P, 'public Pair(T a, T b)', '    }'), def: true },
+          { symbol: `${JAVA}com/shop/Pair#[T]`, range: at(P, 'public Pair(T a)', 'T') },
+        ], symbols: [{ symbol: `${JAVA}com/shop/Pair#`, kind: 7 }, { symbol: `${JAVA}com/shop/Pair#[T]`, kind: 58 }, { symbol: `${JAVA}com/shop/Pair#\`<init>\`().`, kind: 9 }, { symbol: CTOR, kind: 9 }] },
+        { path: M, language: 'java', typed: true, occurrences: [
+          { symbol: `${JAVA}com/shop/Maker#`, range: at(M, 'class Maker', 'Maker'), enclosing: block(M, 'class Maker'), def: true },
+          { symbol: `${JAVA}com/shop/Maker#make().`, range: at(M, 'Pair<String> make', 'make'), enclosing: block(M, 'Pair<String> make', '    }'), def: true },
+          { symbol: CTOR, range: at(M, 'new Pair', 'Pair') },
+        ], symbols: [{ symbol: `${JAVA}com/shop/Maker#`, kind: 7 }, { symbol: `${JAVA}com/shop/Maker#make().`, kind: 26 }] },
+      ]
+    }
+    const { d } = named('scip-calls', docs, write)
+    expect(edges(d, 'calls').filter((r) => String(r[0]).startsWith('com.shop.Maker')).map((r) => [r[0], r[1], r[2]])).toEqual([['com.shop.Maker.make', 'resolved', 'com.shop.Pair.<init>(+1)']])
+    expect(q(d, "select qualified_name as n from symbol where qualified_name like 'com.shop.Pair%' order by n").map((r) => r.n)).toEqual(['com.shop.Pair', 'com.shop.Pair.<init>', 'com.shop.Pair.<init>(+1)'])
+  }, 240000)
+
   it('FR530 a Go composite literal T{} and a Java new T() are calls: to the constructor symbol where the index has one, else to the type', () => {
     const CTOR = `${JAVA}com/shop/Circle#\`<init>\`().`, F = 'java/Factory.java'
     const factory = (repo: string) => fs.writeFileSync(path.join(repo, F), 'package com.shop;\n\npublic class Factory {\n    public Shape make() {\n        return new Circle(2.0);\n    }\n\n    public Report report() {\n        return new Report();\n    }\n}\n')
