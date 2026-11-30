@@ -26,10 +26,10 @@ describe('request_index and get_job: background indexing with progress', () => {
     expect(done.result.status).toBe('published')
     expect(done.result.snapshot_id).toBe((tool(d, 'workspace_status', { limits: { max_rows: 1 } }) as any).snapshot.id)
     // #36: the plan said it was incremental and how much it re-analysed; the finished job keeps real counts and its timing.
-    // An added export re-analyses currency.ts and the files that import it, directly or through others (FR1122); legacy/src/format.ts is reused.
+    // An added export no file names re-analyses currency.ts alone; its importers and legacy/src/format.ts are reused (FR1122, FR3048).
     // The build adapter (FR129) also reads the unchanged package.json, whose cached file result is replayed.
-    expect(done.plan).toEqual({ build: { mode: 'incremental', analyse: 0, reuse: 1, budget_mb: expect.any(Number), budget_source: 'machine' }, typescript: { mode: 'incremental', analyse: 5, reuse: 1, budget_mb: expect.any(Number), budget_source: 'machine' } })
-    expect(done.result.reuse).toEqual({ reused: 2, analysed: 5 })
+    expect(done.plan).toEqual({ build: { mode: 'incremental', analyse: 0, reuse: 1, budget_mb: expect.any(Number), budget_source: 'machine' }, typescript: { mode: 'incremental', analyse: 1, reuse: 5, budget_mb: expect.any(Number), budget_source: 'machine' } })
+    expect(done.result.reuse).toEqual({ reused: 6, analysed: 1 })
     expect({ done: done.done, total: done.total }).toEqual({ done: done.result.counts.indexed, total: done.result.counts.indexed })
     expect(done.progress_at).toEqual(expect.any(String))
     expect(done.elapsed_ms).toBeGreaterThanOrEqual(0)
