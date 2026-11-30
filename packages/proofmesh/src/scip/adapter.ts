@@ -31,11 +31,13 @@ const packageFiles = new Map<string, string>()
 /** Files with a definition whose declaration span could not be taken from the syntax tier, and why ('' while none failed). */
 const narrow = new Map<string, string>()
 
+/** A symbol only its own document can name: a local, or a type parameter such as `Box#[T]`, which no declaration of this graph stands for. */
+const isLocal = (symbol: string) => symbol.startsWith('local ') || symbol.endsWith(']')
 /** One descriptor of a SCIP symbol: a name and its suffix, such as `Cart` and `#` for a type. */
-type Descriptor = { name: string; suffix: string }
+type Descriptor = { name: string; suffix: string; overload?: string }
 /** The descriptors of a global SCIP symbol, after its scheme, manager, package name and version; spaces in those are doubled. */
 function parseSymbol(symbol: string): { pkg: string; manager: string; descriptors: Descriptor[] } | undefined {
-  if (symbol.startsWith('local ')) return undefined
+  if (isLocal(symbol)) return undefined
   const head: string[] = []
   let i = 0
   while (head.length < 4) {
@@ -66,7 +68,7 @@ function parseSymbol(symbol: string): { pkg: string; manager: string; descriptor
     if (suffix === '(') {
       const close = s.indexOf(').', k)
       if (close < 0) return undefined
-      descriptors.push({ name, suffix: '().' })
+      descriptors.push({ name, suffix: '().', ...(s.slice(k + 1, close) ? { overload: s.slice(k + 1, close) } : {}) })
       k = close + 2
     } else if (suffix && '/#.:!'.includes(suffix)) { descriptors.push({ name, suffix }); k++ }
     else return undefined
@@ -83,8 +85,10 @@ const PACKAGE_LANGUAGES = new Set(['java', 'kotlin', 'scala', 'php', 'csharp'])
  * descriptors. A definition the syntax tier does declare takes that declaration's name instead, so an overload suffix agrees.
  */
 function qualifiedName(language: string, file: string, ds: Descriptor[]): string {
+  // An overload the index tells apart keeps that mark (`<init>(+1)`), or two constructors of one class share a name.
+  const named = (d: Descriptor) => (d.overload ? `${d.name}(${d.overload})` : d.name)
   const members = ds.filter((d) => d.suffix !== '[' && d.suffix !== '(' && d.suffix !== '/')
-  return PACKAGE_LANGUAGES.has(language) || !members.length ? dotted(ds) : `${file.replace(/\.[^./]+$/, '')}:${members.map((d) => d.name).join('.')}`
+  return PACKAGE_LANGUAGES.has(language) || !members.length ? ds.filter((d) => d.suffix !== '[' && d.suffix !== '(').map(named).join('.') : `${file.replace(/\.[^./]+$/, '')}:${members.map(named).join('.')}`
 }
 
 const KINDS: Record<number, string> = {
@@ -234,7 +238,7 @@ async function analyse(p: string, facts: Spans) {
   })]
   const relationships: unknown[] = []
   // Occurrences of global symbols that could not be read, or whose ranges do not fit the file, make the file's facts partial.
-  const unreadable = (o: ScipOccurrence) => !o.symbol.startsWith('local ') && !definitions.has(o.symbol)
+  const unreadable = (o: ScipOccurrence) => !isLocal(o.symbol) && !definitions.has(o.symbol)
   const skippedDefinitions = doc.occurrences.filter((o) => o.roles & DEFINITION && unreadable(o) && !elsewhere.has(o.symbol)).length
   // The innermost definition whose extent holds a site is its source; failing that, the file.
   const sourceOf = (site: Range) => own.filter((d) => d.range.start_byte <= site.start_byte && site.end_byte <= d.range.end_byte).sort((a, b) => b.range.start_byte - a.range.start_byte)[0]?.local_id ?? (text ? module.local_id : undefined)
@@ -267,7 +271,7 @@ async function analyse(p: string, facts: Spans) {
   // An import statement is resolved through the index's occurrence of the package or type it names inside the statement (FR163).
   let unresolvedImports = 0
   for (const st of statements) {
-    const inside = [...sited].filter(([o, r]) => !(o.roles & DEFINITION) && st.site.range.start_byte <= r.start_byte && r.end_byte <= st.site.range.end_byte && !o.symbol.startsWith('local ') && parseSymbol(o.symbol)?.descriptors.length)
+    const inside = [...sited].filter(([o, r]) => !(o.roles & DEFINITION) && st.site.range.start_byte <= r.start_byte && r.end_byte <= st.site.range.end_byte && !isLocal(o.symbol) && parseSymbol(o.symbol)?.descriptors.length)
     // The most specific symbol inside the statement, the last one on a tie: `import a.b.C` names the package `a/b/` and the type `a/b/C#`.
     const best = inside.map(([o, r]) => ({ o, r, parsed: parseSymbol(o.symbol)! })).sort((a, b) => b.parsed.descriptors.length - a.parsed.descriptors.length || b.r.start_byte - a.r.start_byte)[0]
     const base = { type: 'imports', source: { file: p }, site: st.site }
@@ -295,7 +299,7 @@ async function analyse(p: string, facts: Spans) {
   for (const o of doc.occurrences) {
     if (o.roles & DEFINITION || consumed.has(o)) continue
     const parsed = parseSymbol(o.symbol), site = sited.get(o)
-    if (!parsed || !parsed.descriptors.length || !site) { if (!o.symbol.startsWith('local ')) skipped++; continue }
+    if (!parsed || !parsed.descriptors.length || !site) { if (!isLocal(o.symbol)) skipped++; continue }
     const source = sourceOf(site)
     const target = definitions.get(o.symbol)
     if (!source || target?.local_id === source) continue

@@ -1,62 +1,45 @@
-"""Measure the pinned Go caller questions against source-reviewed compiler occurrences."""
+"""Measure ProofMesh through MCP against compiler (SCIP) truth for the pinned corpora of issue #9: callers (Q1 to Q3),
+implementers (Q4), importers (Q5), dependents (Q6), callers to 3 hops (Q7), call path (Q8), type users (Q9), entry
+points (Q12) and tests that reach a symbol (Qt)."""
 
-from collections import Counter, defaultdict
+from collections import Counter
 import hashlib
 import json
 import os
 from pathlib import Path
+import random
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))  # runpy does not, and the scorer's tests load this file by path
+from scip_truth import Facts, derive  # noqa: E402
+SAMPLE = 30  # rows per language handed to the owner for a spot check
+SEED = 9
 
 
-def positions(span):
-    """Start and exclusive end positions in compact or typed SCIP ranges."""
-    if isinstance(span, list):
-        return (span[0], span[1]), (span[-2] if len(span) == 4 else span[0], span[-1])
-    data, = span.values()
-    line = data.get("line", 0)
-    return ((data.get("start_line", line), data.get("start_character", 0)),
-            (data.get("end_line", line), data.get("end_character", 0)))
-
-
-def truth(rows, tracked, questions, review):
+def truth(rows, tracked, questions, review, read_line=lambda path, line: "", suffix=".go"):
+    facts = Facts(rows, tracked, read_line)
     docs = {r[1] for r in rows}
     scope = {"compiler_documents": len(docs), "tracked_documents": len(docs & tracked),
              "outside_documents": sorted(docs - tracked), "outside_facts": sum(r[1] not in tracked for r in rows),
-             "unindexed_go_files": sorted(p for p in tracked - docs if p.endswith(".go"))}
-    sites = [r for r in rows if r[0] == "site" and r[1] in tracked]
-    # scip-go kinds Function (17) and Method (26). Local variable definitions have their own ranges.
-    functions = {(r[1], r[2]) for r in rows if r[0] == "symbol" and r[3] in (17, 26)}
-    owners = defaultdict(list)
-    for _, path, _, symbol, roles, span, enclosing in sites:
-        if roles & 1 and enclosing and (path, symbol) in functions:
-            first, last = positions(enclosing)
-            owners[path].append((first, last, positions(span)[0][0] + 1))
-
+             "unindexed_files": sorted(p for p in tracked - docs if p.endswith(suffix)),
+             "references_outside_any_callable": facts.unattributed}
     result = {}
     for question, target in questions.items():
-        reviewed = Counter((g["path"], g["caller_line"], g["path"], line)
-                           for g in review[question] for line in g["call_lines"])
-        compiled = Counter()
-        for _, path, _, symbol, roles, span, _ in sites:
-            if symbol != target["symbol"] or roles & 1:
-                continue
-            start, end = positions(span)
-            line = start[0]
-            enclosing = [decl for first, last, decl in owners[path] if first <= start and end <= last]
-            if len(enclosing) != 1:
-                raise ValueError(f"{question}: expected one compiler function around {path}:{line + 1}")
-            compiled[path, enclosing[0], path, line + 1] += 1
-        # These two targets were exhaustively reviewed for direct invocation. A function-value
-        # reference must never silently enter the benchmark as a call after a corpus change.
-        if not compiled or compiled != reviewed:
-            raise ValueError(f"{question}: compiler/review disagreement, unconfirmed {compiled - reviewed}, missing {reviewed - compiled}")
-        result[question] = compiled
-    return scope, docs & tracked, result
+        if "na" in target:
+            continue
+        result[question] = derive(facts, target)
+        if question in review:
+            # These targets were exhaustively reviewed for direct invocation. A function-value
+            # reference must never silently enter the benchmark as a call after a corpus change.
+            reviewed = Counter((g["path"], g["caller_line"], g["path"], line) for g in review[question] for line in g["call_lines"])
+            compiled = result[question]["sites"]
+            if not compiled or compiled != reviewed:
+                raise ValueError(f"{question}: compiler/review disagreement, unconfirmed {compiled - reviewed}, missing {reviewed - compiled}")
+    return scope, docs & tracked, result, facts
 
 
 def compare(expected, actual):
@@ -64,7 +47,7 @@ def compare(expected, actual):
     reported = sum(actual.values())
     total = sum(expected.values())
     return {"hits": hits, "expected": total, "reported": reported,
-            "precision": hits / reported if reported else None, "recall": hits / total,
+            "precision": hits / reported if reported else None, "recall": hits / total if total else None,
             "missing": sorted((expected - actual).elements()), "extra": sorted((actual - expected).elements())}
 
 
@@ -89,6 +72,32 @@ def grade(expected, answer, documents, tier):
             "answer_bytes": answer["bytes"], "answer_ms": answer["ms"], "snapshot": answer["snapshot"]}
 
 
+def declared(facts, row):
+    """A symbol row (path, start and end line) as the compiler's declaration: the first one inside its span."""
+    lines = sorted(line for path, line in facts.defs.values() if path == row["path"] and row["start_line"] <= line <= row["end_line"])
+    return row["path"], lines[0] if lines else row["start_line"]
+
+
+def grade_class(cls, expected, answer, facts, documents, tier):
+    """Score one answer. Items are files, or declarations as (path, line)."""
+    if cls == "callers":
+        for row in answer["rows"]:
+            row["other"]["start_line"] = declared(facts, row["other"])[1]
+        return grade(expected["sites"], answer, documents, tier)
+    base = {"answer_bytes": answer["bytes"], "answer_ms": answer["ms"], "snapshot": answer["snapshot"]}
+    if cls == "path":
+        hops = [declared(facts, r) for r in answer["rows"]]
+        edges = set(expected["edges"])
+        valid = len(hops) > 1 and all(pair in edges for pair in zip(hops, hops[1:]))
+        return {**base, "found": bool(hops), "valid": valid, "hops": len(hops) - 1 if hops else None, "shortest": expected["shortest"]}
+    symbolic = cls in ("implementers", "callers3", "tests")
+    rows = [r for r in answer["rows"] if r["path"] in documents]
+    got = Counter(declared(facts, r) if symbolic else r["path"] for r in rows)
+    got = Counter({k: 1 for k in got})
+    return {**compare(Counter(expected["items"]), got), **base, "outside_rows": len(answer["rows"]) - len(rows),
+            "basis": dict(Counter(r["basis"] for r in rows if "basis" in r))}
+
+
 def index(repo, env):
     start = time.monotonic()
     with subprocess.Popen([HERE / "pm", "index", repo], env=env, stdout=sys.stderr) as child:
@@ -99,29 +108,62 @@ def index(repo, env):
     return {"seconds": time.monotonic() - start, "peak_rss_bytes": usage.ru_maxrss * (1 if sys.platform == "darwin" else 1024)}
 
 
+def pct(x):
+    return "n/a" if x is None else f"{x:.1%}"
+
+
 def markdown(report):
-    lines = ["# Go caller benchmark", "", f"Cobra `{report['commit']}` with scip-go {report['indexer_version']}.",
-             "", "| Tier | Question | Callers hit / returned / expected | Caller precision | Caller recall | Sites hit / returned / expected | Cited rows | Answer bytes |",
-             "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
-    def counts(score):
-        return f"{score['hits']} / {score['reported']} / {score['expected']}"
+    lines = [f"# {report['language']} graph benchmark", "",
+             f"{report['repository']} at `{report['commit']}`. Truth: {report['truth']['tool']} {report['truth']['version']}, image `{report['truth']['image']}`, facts SHA-256 `{report['facts_sha256']}`.",
+             "", "| Tier | Question | Class | Hit / returned / expected | Precision | Recall |", "| --- | --- | --- | ---: | ---: | ---: |"]
     for tier, result in report["tiers"].items():
         for q, row in result["questions"].items():
-            c = row["callers"]
-            p = "n/a" if c["precision"] is None else f"{c['precision']:.1%}"
-            lines.append(f"| {tier} | {q} | {counts(c)} | {p} | {c['recall']:.1%} | {counts(row['sites'])} | {row['cited_rows']} | {row['answer_bytes']} |")
+            cls = report["classes"][q]
+            if cls == "path":
+                lines.append(f"| {tier} | {q} | path | {'valid' if row['valid'] else 'not valid'}, {row['hops']} hops (shortest {row['shortest']}) | | |")
+                continue
+            s = row["callers"] if cls == "callers" else row
+            lines.append(f"| {tier} | {q} | {cls} | {s['hits']} / {s['reported']} / {s['expected']} | {pct(s['precision'])} | {pct(s['recall'])} |")
+    lines += ["", "Each class over all its questions (distinct callers for the caller classes):", "", "| Tier | Class | Hit / returned / expected | Precision | Recall |", "| --- | --- | ---: | ---: | ---: |"]
+    for tier, total in report["by_class"].items():
+        for cls, s in total.items():
+            lines.append(f"| {tier} | {cls} | {s['hits']} / {s['reported']} / {s['expected']} | {pct(s['precision'])} | {pct(s['recall'])} |")
+    lines += ["", "Callers rows count distinct callers; their call sites:", "", "| Tier | Question | Sites hit / returned / expected | Precision | Recall |", "| --- | --- | ---: | ---: | ---: |"]
+    for tier, result in report["tiers"].items():
+        for q, row in result["questions"].items():
+            if report["classes"][q] == "callers":
+                s = row["sites"]
+                lines.append(f"| {tier} | {q} | {s['hits']} / {s['reported']} / {s['expected']} | {pct(s['precision'])} | {pct(s['recall'])} |")
+    lines += ["", "Call sites the compiler truth and the syntax answer both hold, and how many the SCIP answer keeps: " + ", ".join(
+        f"{q} {a['kept_by_scip']} of {a['agreed_sites']}" for q, a in report["agreed_fidelity"].items()), ""]
     lines += ["", "| Tier | Index seconds | Peak process RSS (MiB) |", "| --- | ---: | ---: |"]
     for tier, result in report["tiers"].items():
         lines.append(f"| {tier} | {result['seconds']:.3f} | {result['peak_rss_bytes'] / 2**20:.1f} |")
-    lines += ["", "Source review agreement (compiler call site and enclosing declaration):"]
-    for q, n in report["review_agreement"].items():
-        lines.append(f"- {q}: {n} of {n} sites.")
+    lines += ["", "Not asked: " + "; ".join(f"{q} ({why})" for q, why in report["not_applicable"].items()) if report["not_applicable"] else "", "",
+              "Source review agreement (compiler call site and enclosing declaration):"]
+    lines += [f"- {q}: {n} of {n} sites." for q, n in report["review_agreement"].items()] or ["- none: the truth is compiler output, spot-checked from `reviewed/<language>-sample.json`."]
     return "\n".join(lines) + "\n"
 
 
-def score(go, cache, output, produce):
-    review = json.loads((HERE / "reviewed/go.json").read_text())
-    if review["commit"] != go["commit"]:
+def sample(expected, read_line, questions):
+    """A seeded random sample of truth rows, each with its source line, for the owner to spot-check."""
+    pool = []
+    for q, e in expected.items():
+        if "sites" in e:
+            pool += [(q, "call", *site) for site in e["sites"]]
+        elif "items" in e:
+            pool += [(q, "item", *(i if isinstance(i, tuple) else (i,))) for i in e["items"]]
+    pool.sort()
+    rows = []
+    for q, kind, *where in random.Random(SEED).sample(pool, min(SAMPLE, len(pool))):
+        site = where[2:] if kind == "call" else where[:2]
+        rows.append({"question": q, "target": questions[q].get("symbol") or questions[q].get("path") or questions[q].get("prefix"), "row": where, "source": read_line(*site).strip() if len(site) == 2 else None, "agree": None})
+    return rows
+
+
+def score(cfg, cache, output, produce, language):
+    review = json.loads((HERE / f"reviewed/{language}.json").read_text()) if (HERE / f"reviewed/{language}.json").exists() else {"commit": cfg["commit"], "questions": {}}
+    if review["commit"] != cfg["commit"]:
         raise ValueError("The source review belongs to a different revision.")
     output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output) as tmp:
@@ -131,13 +173,35 @@ def score(go, cache, output, produce):
         repo = work / "repo"
         subprocess.run(["git", "clone", "--quiet", "--no-hardlinks", cache / "src", repo], check=True)
         paths = subprocess.check_output(["git", "-C", repo, "ls-files", "-z"]).decode().rstrip("\0").split("\0")
-        scope, documents, expected = truth([json.loads(line) for line in facts.read_text().splitlines()], set(paths), go["questions"], review["questions"])
-        report = {"commit": go["commit"], "proofmesh_commit": subprocess.check_output(["git", "-C", HERE, "rev-parse", "HEAD"], text=True).strip(),
-                  "indexer_version": go["tools"]["scip-go"]["version"], "facts_sha256": hashlib.sha256(facts.read_bytes()).hexdigest(),
-                  "scope": scope, "review_agreement": {q: sum(rows.values()) for q, rows in expected.items()}, "tiers": {}}
+        lines = {}
+
+        def read_line(path, line):
+            if path not in lines:
+                lines[path] = (repo / path).read_text(encoding="utf-8", errors="replace").split("\n")
+            return lines[path][line - 1]
+        scope, documents, expected, compiled = truth([json.loads(line) for line in facts.read_text().splitlines()], set(paths),
+                                                     cfg["questions"], review["questions"], read_line, cfg["suffix"])
+        asked = {}
+        for q, target in cfg["questions"].items():
+            if "na" in target:
+                continue
+            at = lambda s: dict(zip(("path", "line"), compiled.defs[s]))
+            asked[q] = {"class": target["class"], "symbol": target.get("symbol"), "key": target.get("key"),
+                        **(at(target["symbol"]) if "symbol" in target else {"path": target.get("path", ""), "line": 1}),
+                        **({"from": at(target["from"])} if "from" in target else {}), **({"prefix": target["prefix"]} if "prefix" in target else {})}
+        tool = next(t for t in cfg["tools"] if t.startswith("scip-"))
+        report = {"language": language, "repository": cfg["repository"], "commit": cfg["commit"],
+                  "proofmesh_commit": subprocess.check_output(["git", "-C", HERE, "rev-parse", "HEAD"], text=True).strip(),
+                  "truth": {"tool": tool, "version": cfg["tools"][tool]["version"], "image": cfg["image"]},
+                  "facts_sha256": hashlib.sha256(facts.read_bytes()).hexdigest(), "scope": scope,
+                  "classes": {q: t["class"] for q, t in cfg["questions"].items() if "na" not in t},
+                  "not_applicable": {q: t["na"] for q, t in cfg["questions"].items() if "na" in t},
+                  "truth_sizes": {q: len(e.get("items", e.get("sites", ()))) for q, e in expected.items() if "shortest" not in e},
+                  "review_agreement": {q: sum(expected[q]["sites"].values()) for q in review["questions"]}, "tiers": {}}
         for tier in ("syntax", "SCIP fidelity"):
             data = work / ("syntax" if tier == "syntax" else "scip")
             env = dict(os.environ, PM_DATA_DIR=str(data), PROOFMESH_HOST_MEMORY_MB="512", PROOFMESH_ADAPTER_MEMORY_MB="256")
+
             def cli(*args):
                 subprocess.run([HERE / "pm", *args], check=True, env=env, stdout=sys.stderr)
             cli("init")
@@ -145,8 +209,30 @@ def score(go, cache, output, produce):
             if tier == "SCIP fidelity":
                 cli("scip", "add", repo, scip)
             build = index(repo, env)
-            answers = json.loads(subprocess.check_output(["node", HERE / "go-callers.mjs", data, repo, data.name], env=env))
-            report["tiers"][tier] = {**build, "questions": {q: grade(rows, answers[q], documents, tier) for q, rows in expected.items()}}
-        for name, content in [("results.json", json.dumps(report, indent=2) + "\n"), ("results.md", markdown(report))]:
+            (work / "asked.json").write_text(json.dumps(asked))
+            answers = json.loads(subprocess.check_output(["node", HERE / "ask.mjs", data, repo, data.name, work / "asked.json"], env=env))
+            report["tiers"][tier] = {**build, "questions": {q: grade_class(asked[q]["class"], e, answers[q], compiled, documents, tier) for q, e in expected.items()}}
+        report["by_class"] = {}
+        for tier, result in report["tiers"].items():
+            totals = report["by_class"][tier] = {}
+            for q, row in result["questions"].items():
+                cls = report["classes"][q]
+                part = row["callers"] if cls == "callers" else row
+                if cls != "path":
+                    t = totals.setdefault(cls, Counter())
+                    t.update({k: part[k] for k in ("hits", "reported", "expected")})
+            report["by_class"][tier] = {cls: {**t, "precision": t["hits"] / t["reported"] if t["reported"] else None,
+                                              "recall": t["hits"] / t["expected"] if t["expected"] else None} for cls, t in totals.items()}
+        # The index and the syntax tier agree on a call site when the compiler truth and the syntax answer both hold it.
+        syntax, scip_tier = (report["tiers"][t]["questions"] for t in ("syntax", "SCIP fidelity"))
+        report["agreed_fidelity"] = {}
+        for q, e in expected.items():
+            if "sites" in e:
+                agreed = e["sites"] - Counter(map(tuple, syntax[q]["sites"]["missing"]))
+                kept = agreed - Counter(map(tuple, scip_tier[q]["sites"]["missing"]))
+                report["agreed_fidelity"][q] = {"agreed_sites": sum(agreed.values()), "kept_by_scip": sum(kept.values())}
+        spot = {"commit": cfg["commit"], "truth": report["truth"], "facts_sha256": report["facts_sha256"], "seed": SEED, "rows": sample(expected, read_line, cfg["questions"])}
+        for name, content in [("results.json", json.dumps(report, indent=2) + "\n"), ("results.md", markdown(report)),
+                              ("sample.json", json.dumps(spot, indent=1, default=list) + "\n")]:
             (work / name).write_text(content)
             os.replace(work / name, output / name)
