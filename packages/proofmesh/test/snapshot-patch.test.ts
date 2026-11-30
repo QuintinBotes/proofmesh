@@ -3,6 +3,7 @@ import path from 'node:path'
 import Database from 'better-sqlite3'
 import { describe, expect, it } from 'vitest'
 import { planPatch } from '../src/indexer/patch.js'
+import { diffFiles, readDelta } from '../src/meshstore/delta.js'
 import { cli, fixtureRepo, tmpDir, tool } from './helpers.js'
 
 // #31 FR3044 FR3045: an index that re-analyses a few TypeScript files patches a copy of the newest snapshot, and seals what a clean index does.
@@ -81,6 +82,21 @@ describe('#31 an index of a few edited TypeScript files patches the newest snaps
     const r = index(d, repo)
     expect([r.patched, r.whole, r.reused]).toEqual([true, true, r.of - 1])
     sameAsClean(repo, d, r.id)
+  }, 300000)
+
+  it('FR3046 the snapshot a patch copied becomes the delta a whole diff makes, from the rows the patch wrote', () => {
+    const { repo, d } = setup()
+    edit(repo, (t) => t.replace('  return `${', '  const unused = 1;\n  return `${'))
+    const first = index(d, repo)
+    const clean = sameAsClean(repo, d, first.id)
+    edit(repo, (t) => t.replace('const unused = 1;', 'const unused = 2;'))
+    const second = index(d, repo)
+    expect(second.patched).toBe(true)
+    // The clean index's sealed file of the first snapshot holds its rows, so diffing it against the patched head is the whole diff.
+    const kept = readDelta(d, first.id)!, whole = diffFiles(first.id, second.id, path.join(clean, 'snapshots', `${first.id}.db`), path.join(d, 'snapshots', `${second.id}.db`))!
+    expect(Object.keys(kept.tables).length).toBeGreaterThan(0)
+    expect(kept.tables).toEqual(whole.tables)
+    expect(dump(d, first.id)).toBe(dump(clean, first.id))
   }, 300000)
 
   it('FR3045 a snapshot of another format or analysis version is never patched', () => {

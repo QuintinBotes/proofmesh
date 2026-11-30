@@ -29,6 +29,35 @@ function tablesOf(db: Database.Database, schema: string): TableInfo[] {
   })
 }
 
+/** Per table, a JSON array of the primary keys written since a head was copied from its base; a table not listed is diffed whole. */
+export type ChangedKeys = Record<string, string>
+
+/**
+ * Patching (#31): logs the primary key of every row a write on this connection inserts, updates or deletes, so the copy's reverse delta
+ * reads those rows only. Temporary triggers live in this connection, never in the file. Recursive triggers make the rows a REPLACE removes
+ * fire the delete trigger too; a table with a key column other than TEXT or INTEGER is not logged, and so is diffed whole.
+ */
+export function trackChanges(db: Database.Database): void {
+  db.pragma('recursive_triggers = ON')
+  // No key on the log: a statement's own conflict clause overrides a trigger's, so an `or ignore` here would not ignore.
+  db.exec('create temp table changed_key (tbl text not null, k text not null)')
+  for (const t of tablesOf(db, 'main')) {
+    const types = db.prepare(`pragma main.table_info(${quote(t.name)})`).all() as Array<{ name: string; type: string; pk: number }>
+    if (!t.pk.length || types.some((c) => c.pk > 0 && !/^(TEXT|INTEGER)$/i.test(c.type))) continue
+    const log = (row: string) => `insert into changed_key values ('${t.name}', json_array(${t.pk.map((c) => `${row}.${quote(c)}`).join(', ')}));`
+    for (const [event, rows] of [['insert', ['new']], ['update', ['old', 'new']], ['delete', ['old']]] as const) {
+      db.exec(`create temp trigger ${quote(`changed_${event}_${t.name}`)} after ${event} on main.${quote(t.name)} begin ${rows.map(log).join(' ')} end`)
+    }
+  }
+}
+
+/** The keys `trackChanges` logged, for each table it logs. */
+export function changedKeys(db: Database.Database): ChangedKeys {
+  const tracked = db.prepare("select substr(name, 16) from temp.sqlite_master where type = 'trigger' and name like 'changed\\_insert\\_%' escape '\\'").pluck().all() as string[]
+  const keys = new Map(db.prepare('select tbl, json_group_array(json(k)) from (select distinct tbl, k from changed_key) group by tbl').raw().all() as Array<[string, string]>)
+  return Object.fromEntries(tracked.map((t) => [t, keys.get(t) ?? '[]']))
+}
+
 export function readDelta(dataDir: string, snapshotId: string): Delta | undefined {
   const file = deltaPath(dataDir, snapshotId)
   return fs.existsSync(file) ? (JSON.parse(zlib.gunzipSync(fs.readFileSync(file)).toString('utf8')) as Delta) : undefined
@@ -44,7 +73,7 @@ function writeDelta(dataDir: string, delta: Delta): void {
  * The rows that rebuild `baseFile` from `headFile`, or undefined when that is not worth it: the tables differ, a table has no primary key,
  * or the rows that differ outweigh a quarter of the file (a snapshot of another repository, or one built under a different format).
  */
-export function diffFiles(baseId: string, headId: string, baseFile: string, headFile: string): Delta | undefined {
+export function diffFiles(baseId: string, headId: string, baseFile: string, headFile: string, only?: ChangedKeys): Delta | undefined {
   const db = new Database(headFile, { readonly: true, fileMustExist: true })
   db.pragma('mmap_size = 536870912')
   try {
@@ -57,8 +86,13 @@ export function diffFiles(baseId: string, headId: string, baseFile: string, head
     for (const t of mine) {
       pks[t.name] = t.pk.map((c) => t.cols.indexOf(c))
       const pk = t.pk.map(quote).join(', ')
-      const del = db.prepare(`select ${pk} from main.${quote(t.name)} except select ${pk} from p.${quote(t.name)}`).raw().all() as Row[]
-      const put = db.prepare(`select * from p.${quote(t.name)} except select * from main.${quote(t.name)}`).raw().all() as Row[]
+      // A table whose changed keys are known differs at most in those rows: every other key was never written since the head was copied from the base.
+      const keys = only?.[t.name]
+      if (keys === '[]') continue
+      const where = keys === undefined ? '' : ` where (${pk}) in (select ${t.pk.map((_, i) => `json_extract(value, '$[${i}]')`).join(', ')} from json_each(?))`
+      const args = keys === undefined ? [] : [keys]
+      const del = db.prepare(`select ${pk} from main.${quote(t.name)}${where} except select ${pk} from p.${quote(t.name)}${where}`).raw().all(...args, ...args) as Row[]
+      const put = db.prepare(`select * from p.${quote(t.name)}${where} except select * from main.${quote(t.name)}${where}`).raw().all(...args, ...args) as Row[]
       bytes += JSON.stringify(del).length + JSON.stringify(put).length
       if (bytes > budget) return undefined
       if (del.length || put.length) tables[t.name] = { del, put }
@@ -71,9 +105,9 @@ export function diffFiles(baseId: string, headId: string, baseFile: string, head
 }
 
 /** The diff of `baseId` against the head file, which is at the first of `headFiles` that exists (staging before the seal renames it, the sealed path after). */
-function diffAny(baseId: string, headId: string, baseFile: string, headFiles: string[]): Delta | undefined {
+function diffAny(baseId: string, headId: string, baseFile: string, headFiles: string[], only?: ChangedKeys): Delta | undefined {
   for (const head of headFiles) {
-    try { if (fs.existsSync(head)) return diffFiles(baseId, headId, baseFile, head) } catch { /* renamed under us: the next path */ }
+    try { if (fs.existsSync(head)) return diffFiles(baseId, headId, baseFile, head, only) } catch { /* renamed under us: the next path */ }
   }
   return undefined
 }
@@ -84,12 +118,12 @@ const WORKER = fileURLToPath(new URL('./delta-worker.mjs', import.meta.url))
  * Starts the diff of `baseId`'s sealed file against the head, on another thread when the bundle has the worker, so it runs while the seal
  * hashes and syncs the head (the diff costs a quarter of a second, and an edit's whole rebuild is about five). Resolves to undefined when no delta is worth keeping.
  */
-export function startCompaction(dataDir: string, baseId: string, headId: string, headFiles: string[]): Promise<Delta | undefined> {
+export function startCompaction(dataDir: string, baseId: string, headId: string, headFiles: string[], only?: ChangedKeys): Promise<Delta | undefined> {
   const baseFile = sealed(dataDir, baseId)
   if (baseId === headId || !fs.existsSync(baseFile)) return Promise.resolve(undefined)
-  if (!fs.existsSync(WORKER)) return new Promise((resolve) => setImmediate(() => { try { resolve(diffAny(baseId, headId, baseFile, headFiles)) } catch { resolve(undefined) } }))
+  if (!fs.existsSync(WORKER)) return new Promise((resolve) => setImmediate(() => { try { resolve(diffAny(baseId, headId, baseFile, headFiles, only)) } catch { resolve(undefined) } }))
   return new Promise((resolve) => {
-    const w = new Worker(WORKER, { workerData: { baseId, headId, baseFile, headFiles } })
+    const w = new Worker(WORKER, { workerData: { baseId, headId, baseFile, headFiles, only } })
     w.once('message', (d: Delta | null) => resolve(d ?? undefined))
     w.once('error', () => resolve(undefined))
     w.once('exit', () => resolve(undefined))
