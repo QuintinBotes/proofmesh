@@ -1,230 +1,420 @@
 {
- "fixture": "typeorm @ 3d55188c0dd1256f520143379ecf97f45e71acba (src/)",
+ "fixture": "typeorm @ 3d55188c0dd1256f520143379ecf97f45e71acba (src/, test/)",
  "truth": "TypeScript checker 6.0.3",
  "tasks": [
   {
-   "id": "callers:src/util/StringUtils.ts:camelCase",
-   "kind": "callers",
-   "truth": [
-    "src/commands/MigrationCreateCommand.ts",
-    "src/commands/MigrationGenerateCommand.ts",
-    "src/naming-strategy/DefaultNamingStrategy.ts"
+   "id": "completeness:src/find-options/operator/MoreThan.ts:MoreThan",
+   "kind": "completeness",
+   "edit": true,
+   "file": "src/find-options/operator/MoreThan.ts",
+   "fn": "MoreThan",
+   "caller_files": [
+    "test/functional/find-options/basic-usage/find-options-where.ts",
+    "test/functional/repository/find-options-operators/repository-find-operators.ts",
+    "test/github-issues/3113/issue-3113.ts",
+    "test/github-issues/9323/issue-9323.ts"
    ],
-   "prompt": "Which files other than src/util/StringUtils.ts contain a call to the function `camelCase` exported from src/util/StringUtils.ts?"
+   "prompt": "In src/find-options/operator/MoreThan.ts, add a new required last parameter `strictMode: boolean` to the function `MoreThan`, and update every call of it anywhere in the repository (src/ and test/) to pass `false`. Edit the files in place. Then reply \"done\" and a JSON array of the files you edited."
   },
   {
-   "id": "callers:src/util/StringUtils.ts:shorten",
-   "kind": "callers",
-   "truth": [
-    "src/driver/DriverUtils.ts",
-    "src/metadata/EntityMetadata.ts"
+   "id": "completeness:src/find-options/operator/LessThanOrEqual.ts:LessThanOrEqual",
+   "kind": "completeness",
+   "edit": true,
+   "file": "src/find-options/operator/LessThanOrEqual.ts",
+   "fn": "LessThanOrEqual",
+   "caller_files": [
+    "test/functional/repository/find-options-operators/repository-find-operators.ts",
+    "test/github-issues/9977/issue-9977.ts"
    ],
-   "prompt": "Which files other than src/util/StringUtils.ts contain a call to the function `shorten` exported from src/util/StringUtils.ts?"
+   "prompt": "In src/find-options/operator/LessThanOrEqual.ts, add a new required last parameter `strictMode: boolean` to the function `LessThanOrEqual`, and update every call of it anywhere in the repository (src/ and test/) to pass `false`. Edit the files in place. Then reply \"done\" and a JSON array of the files you edited."
   },
   {
-   "id": "callers:src/util/PathUtils.ts:isAbsolute",
-   "kind": "callers",
-   "truth": [
-    "src/connection/ConnectionOptionsReader.ts",
-    "src/driver/better-sqlite3/BetterSqlite3Driver.ts",
-    "src/driver/sqlite/SqliteDriver.ts"
-   ],
-   "prompt": "Which files other than src/util/PathUtils.ts contain a call to the function `isAbsolute` exported from src/util/PathUtils.ts?"
-  },
-  {
-   "id": "callers:src/container.ts:getFromContainer",
-   "kind": "callers",
-   "truth": [
+   "id": "completeness:src/util/DirectoryExportedClassesLoader.ts:importClassesFromDirectories",
+   "kind": "completeness",
+   "edit": true,
+   "file": "src/util/DirectoryExportedClassesLoader.ts",
+   "fn": "importClassesFromDirectories",
+   "caller_files": [
     "src/connection/ConnectionMetadataBuilder.ts",
-    "src/globals.ts"
+    "test/github-issues/6284/issue-6284.ts"
    ],
-   "prompt": "Which files other than src/container.ts contain a call to the function `getFromContainer` exported from src/container.ts?"
+   "prompt": "In src/util/DirectoryExportedClassesLoader.ts, add a new required last parameter `strictMode: boolean` to the function `importClassesFromDirectories`, and update every call of it anywhere in the repository (src/ and test/) to pass `false`. Edit the files in place. Then reply \"done\" and a JSON array of the files you edited."
   },
   {
-   "id": "callers:src/util/StringUtils.ts:hash",
-   "kind": "callers",
+   "id": "completeness:src/util/PathUtils.ts:filepathToName",
+   "kind": "completeness",
+   "edit": true,
+   "file": "src/util/PathUtils.ts",
+   "fn": "filepathToName",
+   "caller_files": [
+    "src/driver/better-sqlite3/BetterSqlite3Driver.ts",
+    "src/driver/sqlite/SqliteDriver.ts",
+    "test/functional/multi-database/multi-database-basic-functionality/multi-database-basic-functionality.ts"
+   ],
+   "prompt": "In src/util/PathUtils.ts, add a new required last parameter `strictMode: boolean` to the function `filepathToName`, and update every call of it anywhere in the repository (src/ and test/) to pass `false`. Edit the files in place. Then reply \"done\" and a JSON array of the files you edited."
+  },
+  {
+   "id": "completeness:src/decorator/Exclusion.ts:Exclusion",
+   "kind": "completeness",
+   "edit": true,
+   "file": "src/decorator/Exclusion.ts",
+   "fn": "Exclusion",
+   "caller_files": [
+    "test/functional/query-runner/entity/Post.ts",
+    "test/functional/schema-builder/entity/Post.ts"
+   ],
+   "prompt": "In src/decorator/Exclusion.ts, add a new required last parameter `strictMode: boolean` to the function `Exclusion`, and update every call of it anywhere in the repository (src/ and test/) to pass `false`. Edit the files in place. Then reply \"done\" and a JSON array of the files you edited."
+  },
+  {
+   "id": "callers_2hop:src/util/PathUtils.ts:filepathToName",
+   "kind": "callers_2hop",
    "truth": [
-    "src/driver/DriverUtils.ts",
-    "src/util/PathUtils.ts"
+    "src/cache/DbQueryResultCache.ts",
+    "src/driver/Driver.ts",
+    "src/driver/better-sqlite3/BetterSqlite3Driver.ts",
+    "src/driver/sqlite-abstract/AbstractSqliteDriver.ts",
+    "src/driver/sqlite/SqliteDriver.ts",
+    "src/metadata/EntityMetadata.ts",
+    "src/migration/MigrationExecutor.ts",
+    "src/query-runner/BaseQueryRunner.ts",
+    "src/schema-builder/RdbmsSchemaBuilder.ts",
+    "src/schema-builder/table/Table.ts",
+    "src/schema-builder/view/View.ts",
+    "test/functional/cache/provider/MockQueryResultCache.ts",
+    "test/functional/multi-database/multi-database-basic-functionality/multi-database-basic-functionality.ts",
+    "test/utils/test-utils.ts"
    ],
-   "prompt": "Which files other than src/util/StringUtils.ts contain a call to the function `hash` exported from src/util/StringUtils.ts?"
+   "prompt": "Which files other than src/util/PathUtils.ts contain a function that calls `filepathToName` (from src/util/PathUtils.ts) directly, or calls a function that calls it? Follow calls two levels up and include both the direct and the indirect callers' files."
   },
   {
-   "id": "callers:src/util/ImportUtils.ts:importOrRequireFile",
-   "kind": "callers",
+   "id": "callers_2hop:src/util/StringUtils.ts:hash",
+   "kind": "callers_2hop",
+   "truth": [
+    "src/data-source/DataSource.ts",
+    "src/driver/Driver.ts",
+    "src/driver/DriverUtils.ts",
+    "src/driver/better-sqlite3/BetterSqlite3Driver.ts",
+    "src/driver/sqlite-abstract/AbstractSqliteDriver.ts",
+    "src/driver/sqlite/SqliteDriver.ts",
+    "src/find-options/FindOptionsUtils.ts",
+    "src/query-builder/JoinAttribute.ts",
+    "src/query-builder/RelationIdLoader.ts",
+    "src/query-builder/SelectQueryBuilder.ts",
+    "src/query-builder/relation-id/RelationIdLoader.ts",
+    "src/query-builder/transformer/RawSqlResultsToEntityTransformer.ts",
+    "src/util/PathUtils.ts",
+    "test/functional/multi-database/multi-database-basic-functionality/multi-database-basic-functionality.ts"
+   ],
+   "prompt": "Which files other than src/util/StringUtils.ts contain a function that calls `hash` (from src/util/StringUtils.ts) directly, or calls a function that calls it? Follow calls two levels up and include both the direct and the indirect callers' files."
+  },
+  {
+   "id": "callers_2hop:src/util/StringUtils.ts:shorten",
+   "kind": "callers_2hop",
+   "truth": [
+    "src/data-source/DataSource.ts",
+    "src/driver/DriverUtils.ts",
+    "src/find-options/FindOptionsUtils.ts",
+    "src/metadata-builder/ClosureJunctionEntityMetadataBuilder.ts",
+    "src/metadata-builder/EntityMetadataBuilder.ts",
+    "src/metadata-builder/JunctionEntityMetadataBuilder.ts",
+    "src/metadata/EntityMetadata.ts",
+    "src/query-builder/JoinAttribute.ts",
+    "src/query-builder/RelationIdLoader.ts",
+    "src/query-builder/SelectQueryBuilder.ts",
+    "src/query-builder/relation-id/RelationIdLoader.ts",
+    "src/query-builder/transformer/RawSqlResultsToEntityTransformer.ts"
+   ],
+   "prompt": "Which files other than src/util/StringUtils.ts contain a function that calls `shorten` (from src/util/StringUtils.ts) directly, or calls a function that calls it? Follow calls two levels up and include both the direct and the indirect callers' files."
+  },
+  {
+   "id": "callers_2hop:src/util/PathUtils.ts:toPortablePath",
+   "kind": "callers_2hop",
+   "truth": [
+    "src/driver/Driver.ts",
+    "src/driver/better-sqlite3/BetterSqlite3Driver.ts",
+    "src/driver/sqlite-abstract/AbstractSqliteDriver.ts",
+    "src/driver/sqlite/SqliteDriver.ts",
+    "test/functional/multi-database/multi-database-basic-functionality/multi-database-basic-functionality.ts",
+    "test/unit/path-utils.ts"
+   ],
+   "prompt": "Which files other than src/util/PathUtils.ts contain a function that calls `toPortablePath` (from src/util/PathUtils.ts) directly, or calls a function that calls it? Follow calls two levels up and include both the direct and the indirect callers' files."
+  },
+  {
+   "id": "callers_2hop:src/util/ImportUtils.ts:importOrRequireFile",
+   "kind": "callers_2hop",
+   "truth": [
+    "src/commands/CacheClearCommand.ts",
+    "src/commands/CommandUtils.ts",
+    "src/commands/MigrationGenerateCommand.ts",
+    "src/commands/MigrationRevertCommand.ts",
+    "src/commands/MigrationRunCommand.ts",
+    "src/commands/MigrationShowCommand.ts",
+    "src/commands/QueryCommand.ts",
+    "src/commands/SchemaDropCommand.ts",
+    "src/commands/SchemaLogCommand.ts",
+    "src/commands/SchemaSyncCommand.ts",
+    "src/connection/ConnectionMetadataBuilder.ts",
+    "src/connection/ConnectionOptionsReader.ts",
+    "src/util/DirectoryExportedClassesLoader.ts",
+    "test/functional/util/ImportUtils.ts",
+    "test/github-issues/6284/issue-6284.ts"
+   ],
+   "prompt": "Which files other than src/util/ImportUtils.ts contain a function that calls `importOrRequireFile` (from src/util/ImportUtils.ts) directly, or calls a function that calls it? Follow calls two levels up and include both the direct and the indirect callers' files."
+  },
+  {
+   "id": "callers_2hop:src/util/ImportUtils.ts:getNearestPackageJson",
+   "kind": "callers_2hop",
    "truth": [
     "src/commands/CommandUtils.ts",
     "src/connection/ConnectionOptionsReader.ts",
-    "src/util/DirectoryExportedClassesLoader.ts"
+    "src/util/DirectoryExportedClassesLoader.ts",
+    "test/functional/util/ImportUtils.ts"
    ],
-   "prompt": "Which files other than src/util/ImportUtils.ts contain a call to the function `importOrRequireFile` exported from src/util/ImportUtils.ts?"
+   "prompt": "Which files other than src/util/ImportUtils.ts contain a function that calls `getNearestPackageJson` (from src/util/ImportUtils.ts) directly, or calls a function that calls it? Follow calls two levels up and include both the direct and the indirect callers' files."
   },
   {
-   "id": "callers:src/util/PathUtils.ts:filepathToName",
-   "kind": "callers",
+   "id": "callers_2hop:src/util/StringUtils.ts:snakeCase",
+   "kind": "callers_2hop",
    "truth": [
-    "src/driver/better-sqlite3/BetterSqlite3Driver.ts",
-    "src/driver/sqlite/SqliteDriver.ts"
+    "src/metadata-builder/JunctionEntityMetadataBuilder.ts",
+    "src/metadata/EntityMetadata.ts",
+    "src/naming-strategy/DefaultNamingStrategy.ts",
+    "src/naming-strategy/NamingStrategyInterface.ts",
+    "test/functional/util/StringUtils.ts"
    ],
-   "prompt": "Which files other than src/util/PathUtils.ts contain a call to the function `filepathToName` exported from src/util/PathUtils.ts?"
+   "prompt": "Which files other than src/util/StringUtils.ts contain a function that calls `snakeCase` (from src/util/StringUtils.ts) directly, or calls a function that calls it? Follow calls two levels up and include both the direct and the indirect callers' files."
   },
   {
-   "id": "importers:src/find-options/FindOptionsUtils.ts",
-   "kind": "importers",
+   "id": "dependents:src/driver/expo/ExpoConnectionOptions.ts",
+   "kind": "dependents",
    "truth": [
-    "src/entity-manager/EntityManager.ts",
-    "src/entity-manager/MongoEntityManager.ts",
+    "src/connection/ConnectionManager.ts",
+    "src/connection/ConnectionOptions.ts",
+    "src/connection/ConnectionOptionsReader.ts",
+    "src/connection/options-reader/ConnectionOptionsEnvReader.ts",
+    "src/data-source/DataSource.ts",
+    "src/data-source/DataSourceOptions.ts",
+    "src/data-source/index.ts",
+    "src/driver/DriverFactory.ts",
+    "src/driver/expo/ExpoDriver.ts",
+    "src/driver/expo/ExpoQueryRunner.ts",
+    "src/driver/mongodb/MongoDriver.ts",
+    "src/globals.ts",
+    "src/index.ts"
+   ],
+   "prompt": "If src/driver/expo/ExpoConnectionOptions.ts changed its exports, which files under src/ could be affected: those that import it directly, and those that import such a file (two levels of imports, re-exports included)? List every such src/ file."
+  },
+  {
+   "id": "dependents:src/metadata-args/JoinTableMetadataArgs.ts",
+   "kind": "dependents",
+   "truth": [
+    "src/connection/ConnectionMetadataBuilder.ts",
+    "src/decorator/relations/JoinTable.ts",
+    "src/entity-schema/EntitySchemaTransformer.ts",
+    "src/globals.ts",
     "src/index.ts",
-    "src/query-builder/RelationLoader.ts",
-    "src/query-builder/SelectQueryBuilder.ts",
-    "src/repository/TreeRepository.ts"
+    "src/metadata-args/MetadataArgsStorage.ts",
+    "src/metadata-builder/EntityMetadataBuilder.ts",
+    "src/metadata-builder/JunctionEntityMetadataBuilder.ts"
    ],
-   "prompt": "Which files directly import src/find-options/FindOptionsUtils.ts? Count every import statement of that module, including type-only imports and re-exports."
+   "prompt": "If src/metadata-args/JoinTableMetadataArgs.ts changed its exports, which files under src/ could be affected: those that import it directly, and those that import such a file (two levels of imports, re-exports included)? List every such src/ file."
   },
   {
-   "id": "importers:src/find-options/FindTreeOptions.ts",
-   "kind": "importers",
+   "id": "dependents:src/query-runner/BaseQueryRunner.ts",
+   "kind": "dependents",
    "truth": [
-    "src/find-options/FindOptionsUtils.ts",
-    "src/index.ts",
-    "src/repository/TreeRepository.ts"
-   ],
-   "prompt": "Which files directly import src/find-options/FindTreeOptions.ts? Count every import statement of that module, including type-only imports and re-exports."
-  },
-  {
-   "id": "importers:src/error/TransactionNotStartedError.ts",
-   "kind": "importers",
-   "truth": [
+    "src/driver/aurora-mysql/AuroraMysqlConnection.ts",
+    "src/driver/aurora-mysql/AuroraMysqlDriver.ts",
     "src/driver/aurora-mysql/AuroraMysqlQueryRunner.ts",
     "src/driver/aurora-postgres/AuroraPostgresQueryRunner.ts",
+    "src/driver/better-sqlite3/BetterSqlite3QueryRunner.ts",
+    "src/driver/capacitor/CapacitorQueryRunner.ts",
+    "src/driver/cockroachdb/CockroachDriver.ts",
     "src/driver/cockroachdb/CockroachQueryRunner.ts",
+    "src/driver/cordova/CordovaQueryRunner.ts",
     "src/driver/expo/ExpoQueryRunner.ts",
+    "src/driver/mysql/MysqlDriver.ts",
+    "src/driver/mysql/MysqlQueryRunner.ts",
+    "src/driver/nativescript/NativescriptQueryRunner.ts",
+    "src/driver/oracle/OracleDriver.ts",
+    "src/driver/oracle/OracleQueryRunner.ts",
+    "src/driver/postgres/PostgresDriver.ts",
+    "src/driver/postgres/PostgresQueryRunner.ts",
+    "src/driver/react-native/ReactNativeQueryRunner.ts",
+    "src/driver/sap/SapDriver.ts",
+    "src/driver/sap/SapQueryRunner.ts",
+    "src/driver/spanner/SpannerDriver.ts",
+    "src/driver/spanner/SpannerQueryRunner.ts",
+    "src/driver/sqlite-abstract/AbstractSqliteQueryRunner.ts",
+    "src/driver/sqlite/SqliteQueryRunner.ts",
+    "src/driver/sqljs/SqljsQueryRunner.ts",
+    "src/driver/sqlserver/SqlServerDriver.ts",
+    "src/driver/sqlserver/SqlServerQueryRunner.ts",
+    "src/schema-builder/RdbmsSchemaBuilder.ts"
+   ],
+   "prompt": "If src/query-runner/BaseQueryRunner.ts changed its exports, which files under src/ could be affected: those that import it directly, and those that import such a file (two levels of imports, re-exports included)? List every such src/ file."
+  },
+  {
+   "id": "dependents:src/metadata-args/JoinColumnMetadataArgs.ts",
+   "kind": "dependents",
+   "truth": [
+    "src/connection/ConnectionMetadataBuilder.ts",
+    "src/decorator/relations/JoinColumn.ts",
+    "src/decorator/relations/JoinTable.ts",
+    "src/entity-schema/EntitySchemaTransformer.ts",
+    "src/globals.ts",
+    "src/index.ts",
+    "src/metadata-args/JoinTableMetadataArgs.ts",
+    "src/metadata-args/MetadataArgsStorage.ts",
+    "src/metadata-builder/EntityMetadataBuilder.ts",
+    "src/metadata-builder/JunctionEntityMetadataBuilder.ts",
+    "src/metadata-builder/RelationJoinColumnBuilder.ts"
+   ],
+   "prompt": "If src/metadata-args/JoinColumnMetadataArgs.ts changed its exports, which files under src/ could be affected: those that import it directly, and those that import such a file (two levels of imports, re-exports included)? List every such src/ file."
+  },
+  {
+   "id": "dependents:src/decorator/relations/ManyToOne.ts",
+   "kind": "dependents",
+   "truth": [
+    "src/common/EntityTarget.ts",
+    "src/decorator/options/ViewEntityOptions.ts",
+    "src/driver/sap/SapDriver.ts",
+    "src/entity-schema/EntitySchemaOptions.ts",
+    "src/index.ts",
+    "src/metadata-args/TableMetadataArgs.ts",
+    "src/metadata/EntityMetadata.ts",
+    "src/query-builder/transformer/RawSqlResultsToEntityTransformer.ts",
+    "src/schema-builder/options/ViewOptions.ts",
+    "src/schema-builder/view/View.ts"
+   ],
+   "prompt": "If src/decorator/relations/ManyToOne.ts changed its exports, which files under src/ could be affected: those that import it directly, and those that import such a file (two levels of imports, re-exports included)? List every such src/ file."
+  },
+  {
+   "id": "dependents:src/subscriber/event/SoftRemoveEvent.ts",
+   "kind": "dependents",
+   "truth": [
+    "src/common/EntityTarget.ts",
+    "src/connection/ConnectionMetadataBuilder.ts",
+    "src/data-source/DataSource.ts",
+    "src/decorator/options/ViewEntityOptions.ts",
+    "src/driver/sap/SapDriver.ts",
+    "src/entity-schema/EntitySchemaOptions.ts",
+    "src/index.ts",
+    "src/metadata-args/TableMetadataArgs.ts",
+    "src/metadata/EntityMetadata.ts",
+    "src/query-builder/transformer/RawSqlResultsToEntityTransformer.ts",
+    "src/schema-builder/options/ViewOptions.ts",
+    "src/schema-builder/view/View.ts",
+    "src/subscriber/Broadcaster.ts",
+    "src/subscriber/EntitySubscriberInterface.ts"
+   ],
+   "prompt": "If src/subscriber/event/SoftRemoveEvent.ts changed its exports, which files under src/ could be affected: those that import it directly, and those that import such a file (two levels of imports, re-exports included)? List every such src/ file."
+  },
+  {
+   "id": "dependents:src/schema-builder/options/TableUniqueOptions.ts",
+   "kind": "dependents",
+   "truth": [
+    "src/common/EntityTarget.ts",
+    "src/decorator/options/ViewEntityOptions.ts",
+    "src/driver/aurora-mysql/AuroraMysqlQueryRunner.ts",
+    "src/driver/cockroachdb/CockroachQueryRunner.ts",
+    "src/driver/mongodb/MongoQueryRunner.ts",
     "src/driver/mysql/MysqlQueryRunner.ts",
     "src/driver/oracle/OracleQueryRunner.ts",
     "src/driver/postgres/PostgresQueryRunner.ts",
+    "src/driver/sap/SapDriver.ts",
     "src/driver/sap/SapQueryRunner.ts",
     "src/driver/spanner/SpannerQueryRunner.ts",
     "src/driver/sqlite-abstract/AbstractSqliteQueryRunner.ts",
     "src/driver/sqlserver/SqlServerQueryRunner.ts",
-    "src/error/index.ts"
+    "src/entity-schema/EntitySchemaOptions.ts",
+    "src/index.ts",
+    "src/metadata-args/TableMetadataArgs.ts",
+    "src/metadata/EntityMetadata.ts",
+    "src/query-builder/transformer/RawSqlResultsToEntityTransformer.ts",
+    "src/query-runner/QueryRunner.ts",
+    "src/schema-builder/RdbmsSchemaBuilder.ts",
+    "src/schema-builder/options/TableOptions.ts",
+    "src/schema-builder/options/ViewOptions.ts",
+    "src/schema-builder/table/Table.ts",
+    "src/schema-builder/table/TableUnique.ts",
+    "src/schema-builder/view/View.ts",
+    "src/util/InstanceChecker.ts"
    ],
-   "prompt": "Which files directly import src/error/TransactionNotStartedError.ts? Count every import statement of that module, including type-only imports and re-exports."
+   "prompt": "If src/schema-builder/options/TableUniqueOptions.ts changed its exports, which files under src/ could be affected: those that import it directly, and those that import such a file (two levels of imports, re-exports included)? List every such src/ file."
   },
   {
-   "id": "importers:src/metadata/types/TreeTypes.ts",
-   "kind": "importers",
+   "id": "test_selection:src/decorator/relations/RelationCount.ts",
+   "kind": "test_selection",
    "truth": [
-    "src/decorator/tree/Tree.ts",
-    "src/metadata-args/TreeMetadataArgs.ts",
-    "src/metadata/EntityMetadata.ts"
+    "test/functional/decorators/relation-count/relation-count-many-to-many/entity/Category.ts",
+    "test/functional/decorators/relation-count/relation-count-many-to-many/entity/Image.ts",
+    "test/functional/decorators/relation-count/relation-count-many-to-many/entity/Post.ts",
+    "test/functional/decorators/relation-count/relation-count-one-to-many/entity/Category.ts",
+    "test/functional/decorators/relation-count/relation-count-one-to-many/entity/Post.ts",
+    "test/functional/entity-metadata-validator/basic/entity/Post.ts"
    ],
-   "prompt": "Which files directly import src/metadata/types/TreeTypes.ts? Count every import statement of that module, including type-only imports and re-exports."
+   "prompt": "src/decorator/relations/RelationCount.ts is about to change. Which test files under test/ import it directly and so must be run? List them."
   },
   {
-   "id": "importers:src/cache/QueryResultCacheOptions.ts",
-   "kind": "importers",
+   "id": "test_selection:src/decorator/relations/RelationId.ts",
+   "kind": "test_selection",
+   "truth": [
+    "test/functional/decorators/relation-id/relation-id-many-to-many/entity/Category.ts",
+    "test/functional/decorators/relation-id/relation-id-many-to-many/entity/Post.ts",
+    "test/functional/decorators/relation-id/relation-id-many-to-one/entity/Post.ts",
+    "test/functional/decorators/relation-id/relation-id-one-to-many/entity/Category.ts",
+    "test/functional/decorators/relation-id/relation-id-one-to-one/entity/Category.ts",
+    "test/functional/decorators/relation-id/relation-id-one-to-one/entity/Post.ts",
+    "test/github-issues/703/entity/Category.ts",
+    "test/github-issues/815/entity/Category.ts",
+    "test/github-issues/815/entity/Post.ts"
+   ],
+   "prompt": "src/decorator/relations/RelationId.ts is about to change. Which test files under test/ import it directly and so must be run? List them."
+  },
+  {
+   "id": "test_selection:src/migration/Migration.ts",
+   "kind": "test_selection",
+   "truth": [
+    "test/github-issues/2693/issue-2693.ts",
+    "test/github-issues/2875/issue-2875.ts",
+    "test/github-issues/7087/issue-7087.ts"
+   ],
+   "prompt": "src/migration/Migration.ts is about to change. Which test files under test/ import it directly and so must be run? List them."
+  },
+  {
+   "id": "test_selection:src/platform/PlatformTools.ts",
+   "kind": "test_selection",
+   "truth": [
+    "test/functional/sqljs/startup.ts",
+    "test/github-issues/3302/issue-3302.ts",
+    "test/github-issues/3302/subscriber/PostSubscriber.ts",
+    "test/github-issues/4410/issue-4410.ts",
+    "test/github-issues/6552/issue-6552.ts"
+   ],
+   "prompt": "src/platform/PlatformTools.ts is about to change. Which test files under test/ import it directly and so must be run? List them."
+  },
+  {
+   "id": "test_selection:src/repository/Repository.ts",
+   "kind": "test_selection",
+   "truth": [
+    "test/functional/connection/connection.ts",
+    "test/functional/persistence/custom-column-names/persistence-custom-column-names.ts",
+    "test/integration/sample2-one-to-one.ts",
+    "test/integration/sample3-many-to-one.ts",
+    "test/integration/sample4-many-to-many.ts"
+   ],
+   "prompt": "src/repository/Repository.ts is about to change. Which test files under test/ import it directly and so must be run? List them."
+  },
+  {
+   "id": "implementations:src/cache/QueryResultCache.ts:QueryResultCache",
+   "kind": "implementations",
    "truth": [
     "src/cache/DbQueryResultCache.ts",
-    "src/cache/QueryResultCache.ts",
     "src/cache/RedisQueryResultCache.ts",
-    "src/query-builder/SelectQueryBuilder.ts"
+    "test/functional/cache/provider/MockQueryResultCache.ts"
    ],
-   "prompt": "Which files directly import src/cache/QueryResultCacheOptions.ts? Count every import statement of that module, including type-only imports and re-exports."
-  },
-  {
-   "id": "importers:src/find-options/FindOptionsSelect.ts",
-   "kind": "importers",
-   "truth": [
-    "src/entity-manager/MongoEntityManager.ts",
-    "src/find-options/FindOneOptions.ts",
-    "src/index.ts",
-    "src/query-builder/SelectQueryBuilder.ts"
-   ],
-   "prompt": "Which files directly import src/find-options/FindOptionsSelect.ts? Count every import statement of that module, including type-only imports and re-exports."
-  },
-  {
-   "id": "importers:src/decorator/options/ValueTransformer.ts",
-   "kind": "importers",
-   "truth": [
-    "src/decorator/options/ColumnCommonOptions.ts",
-    "src/decorator/options/ColumnOptions.ts",
-    "src/decorator/options/ViewColumnOptions.ts",
-    "src/decorator/options/VirtualColumnOptions.ts",
-    "src/entity-schema/EntitySchemaColumnOptions.ts",
-    "src/find-options/FindOperator.ts",
-    "src/index.ts",
-    "src/metadata/ColumnMetadata.ts",
-    "src/util/ApplyValueTransformers.ts"
-   ],
-   "prompt": "Which files directly import src/decorator/options/ValueTransformer.ts? Count every import statement of that module, including type-only imports and re-exports."
-  },
-  {
-   "id": "importers:src/metadata-args/ExclusionMetadataArgs.ts",
-   "kind": "importers",
-   "truth": [
-    "src/decorator/Exclusion.ts",
-    "src/entity-schema/EntitySchemaTransformer.ts",
-    "src/metadata-args/MetadataArgsStorage.ts",
-    "src/metadata/ExclusionMetadata.ts"
-   ],
-   "prompt": "Which files directly import src/metadata-args/ExclusionMetadataArgs.ts? Count every import statement of that module, including type-only imports and re-exports."
-  },
-  {
-   "id": "importers:src/query-builder/result/UpdateResult.ts",
-   "kind": "importers",
-   "truth": [
-    "src/entity-manager/EntityManager.ts",
-    "src/entity-manager/MongoEntityManager.ts",
-    "src/index.ts",
-    "src/persistence/SubjectExecutor.ts",
-    "src/query-builder/ReturningResultsEntityUpdator.ts",
-    "src/query-builder/SoftDeleteQueryBuilder.ts",
-    "src/query-builder/UpdateQueryBuilder.ts",
-    "src/repository/BaseEntity.ts",
-    "src/repository/Repository.ts"
-   ],
-   "prompt": "Which files directly import src/query-builder/result/UpdateResult.ts? Count every import statement of that module, including type-only imports and re-exports."
-  },
-  {
-   "id": "importers:src/cache/QueryResultCache.ts",
-   "kind": "importers",
-   "truth": [
-    "src/cache/DbQueryResultCache.ts",
-    "src/cache/QueryResultCacheFactory.ts",
-    "src/cache/RedisQueryResultCache.ts",
-    "src/data-source/BaseDataSourceOptions.ts",
-    "src/data-source/DataSource.ts"
-   ],
-   "prompt": "Which files directly import src/cache/QueryResultCache.ts? Count every import statement of that module, including type-only imports and re-exports."
-  },
-  {
-   "id": "importers:src/driver/types/CteCapabilities.ts",
-   "kind": "importers",
-   "truth": [
-    "src/driver/Driver.ts",
-    "src/driver/aurora-mysql/AuroraMysqlDriver.ts",
-    "src/driver/cockroachdb/CockroachDriver.ts",
-    "src/driver/mongodb/MongoDriver.ts",
-    "src/driver/mysql/MysqlDriver.ts",
-    "src/driver/oracle/OracleDriver.ts",
-    "src/driver/postgres/PostgresDriver.ts",
-    "src/driver/react-native/ReactNativeDriver.ts",
-    "src/driver/sap/SapDriver.ts",
-    "src/driver/spanner/SpannerDriver.ts",
-    "src/driver/sqlite-abstract/AbstractSqliteDriver.ts",
-    "src/driver/sqlserver/SqlServerDriver.ts"
-   ],
-   "prompt": "Which files directly import src/driver/types/CteCapabilities.ts? Count every import statement of that module, including type-only imports and re-exports."
-  },
-  {
-   "id": "importers:src/metadata-args/MetadataArgsStorage.ts",
-   "kind": "importers",
-   "truth": [
-    "src/entity-schema/EntitySchemaTransformer.ts",
-    "src/globals.ts",
-    "src/metadata-builder/EntityMetadataBuilder.ts"
-   ],
-   "prompt": "Which files directly import src/metadata-args/MetadataArgsStorage.ts? Count every import statement of that module, including type-only imports and re-exports."
+   "prompt": "In which files is a class declared that directly implements the interface `QueryResultCache` defined in src/cache/QueryResultCache.ts?"
   },
   {
    "id": "implementations:src/driver/Driver.ts:Driver",
@@ -264,17 +454,6 @@
    "prompt": "In which files is a class declared that directly implements the interface `QueryRunner` defined in src/query-runner/QueryRunner.ts?"
   },
   {
-   "id": "implementations:src/query-builder/WhereExpressionBuilder.ts:WhereExpressionBuilder",
-   "kind": "implementations",
-   "truth": [
-    "src/query-builder/DeleteQueryBuilder.ts",
-    "src/query-builder/SelectQueryBuilder.ts",
-    "src/query-builder/SoftDeleteQueryBuilder.ts",
-    "src/query-builder/UpdateQueryBuilder.ts"
-   ],
-   "prompt": "In which files is a class declared that directly implements the interface `WhereExpressionBuilder` defined in src/query-builder/WhereExpressionBuilder.ts?"
-  },
-  {
    "id": "type_users:src/find-options/FindOneOptions.ts:FindOneOptions",
    "kind": "type_users",
    "truth": [
@@ -286,7 +465,7 @@
     "src/repository/MongoRepository.ts",
     "src/repository/Repository.ts"
    ],
-   "prompt": "Which files other than src/find-options/FindOneOptions.ts refer to the interface `FindOneOptions` defined in src/find-options/FindOneOptions.ts, by any use of its name (imports included)?"
+   "prompt": "Which files under src/ other than src/find-options/FindOneOptions.ts refer to the interface `FindOneOptions` defined in src/find-options/FindOneOptions.ts, by any use of its name (imports included)?"
   },
   {
    "id": "type_users:src/query-builder/QueryBuilderUtils.ts:QueryBuilderUtils",
@@ -296,7 +475,7 @@
     "src/query-builder/relation-count/RelationCountAttribute.ts",
     "src/query-builder/relation-id/RelationIdAttribute.ts"
    ],
-   "prompt": "Which files other than src/query-builder/QueryBuilderUtils.ts refer to the class `QueryBuilderUtils` defined in src/query-builder/QueryBuilderUtils.ts, by any use of its name (imports included)?"
+   "prompt": "Which files under src/ other than src/query-builder/QueryBuilderUtils.ts refer to the class `QueryBuilderUtils` defined in src/query-builder/QueryBuilderUtils.ts, by any use of its name (imports included)?"
   },
   {
    "id": "type_users:src/decorator/options/ValueTransformer.ts:ValueTransformer",
@@ -311,62 +490,7 @@
     "src/metadata/ColumnMetadata.ts",
     "src/util/ApplyValueTransformers.ts"
    ],
-   "prompt": "Which files other than src/decorator/options/ValueTransformer.ts refer to the interface `ValueTransformer` defined in src/decorator/options/ValueTransformer.ts, by any use of its name (imports included)?"
-  },
-  {
-   "id": "type_users:src/driver/mongodb/typings.ts:FindOneAndUpdateOptions",
-   "kind": "type_users",
-   "truth": [
-    "src/driver/mongodb/MongoQueryRunner.ts",
-    "src/entity-manager/MongoEntityManager.ts",
-    "src/repository/MongoRepository.ts"
-   ],
-   "prompt": "Which files other than src/driver/mongodb/typings.ts refer to the interface `FindOneAndUpdateOptions` defined in src/driver/mongodb/typings.ts, by any use of its name (imports included)?"
-  },
-  {
-   "id": "type_users:src/driver/postgres/PostgresDriver.ts:PostgresDriver",
-   "kind": "type_users",
-   "truth": [
-    "src/driver/DriverFactory.ts",
-    "src/driver/aurora-postgres/AuroraPostgresDriver.ts",
-    "src/driver/postgres/PostgresQueryRunner.ts"
-   ],
-   "prompt": "Which files other than src/driver/postgres/PostgresDriver.ts refer to the class `PostgresDriver` defined in src/driver/postgres/PostgresDriver.ts, by any use of its name (imports included)?"
-  },
-  {
-   "id": "type_users:src/metadata/EmbeddedMetadata.ts:EmbeddedMetadata",
-   "kind": "type_users",
-   "truth": [
-    "src/metadata-builder/EntityMetadataBuilder.ts",
-    "src/metadata/ColumnMetadata.ts",
-    "src/metadata/EntityListenerMetadata.ts",
-    "src/metadata/EntityMetadata.ts",
-    "src/metadata/IndexMetadata.ts",
-    "src/metadata/RelationMetadata.ts",
-    "src/metadata/UniqueMetadata.ts",
-    "src/query-builder/transformer/DocumentToEntityTransformer.ts"
-   ],
-   "prompt": "Which files other than src/metadata/EmbeddedMetadata.ts refer to the class `EmbeddedMetadata` defined in src/metadata/EmbeddedMetadata.ts, by any use of its name (imports included)?"
-  },
-  {
-   "id": "type_users:src/driver/oracle/OracleDriver.ts:OracleDriver",
-   "kind": "type_users",
-   "truth": [
-    "src/driver/DriverFactory.ts",
-    "src/driver/oracle/OracleQueryRunner.ts",
-    "src/query-builder/QueryBuilder.ts"
-   ],
-   "prompt": "Which files other than src/driver/oracle/OracleDriver.ts refer to the class `OracleDriver` defined in src/driver/oracle/OracleDriver.ts, by any use of its name (imports included)?"
-  },
-  {
-   "id": "type_users:src/metadata-args/RelationCountMetadataArgs.ts:RelationCountMetadataArgs",
-   "kind": "type_users",
-   "truth": [
-    "src/decorator/relations/RelationCount.ts",
-    "src/metadata-args/MetadataArgsStorage.ts",
-    "src/metadata/RelationCountMetadata.ts"
-   ],
-   "prompt": "Which files other than src/metadata-args/RelationCountMetadataArgs.ts refer to the interface `RelationCountMetadataArgs` defined in src/metadata-args/RelationCountMetadataArgs.ts, by any use of its name (imports included)?"
+   "prompt": "Which files under src/ other than src/decorator/options/ValueTransformer.ts refer to the interface `ValueTransformer` defined in src/decorator/options/ValueTransformer.ts, by any use of its name (imports included)?"
   }
  ]
 }
