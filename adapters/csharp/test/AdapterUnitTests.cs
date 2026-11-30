@@ -26,7 +26,7 @@ public class AdapterUnitTests
     [Fact]
     public void A_file_using_a_type_declared_in_another_file_imports_it_in_the_same_namespace_too()
     {
-        var sources = new Dictionary<string, string> { ["a.cs"] = "namespace N { public class A {} }", ["b.cs"] = "namespace N { public class B : A {} }", ["c.cs"] = "namespace N { public class C {} }" };
+        var sources = new Dictionary<string, string> { ["a.cs"] = "namespace N { public class A {} }", ["b.cs"] = "namespace N { public class B : A {} }", ["c.cs"] = "namespace N { public class C {} }", ["d.cs"] = "using N.M; namespace O { class D {} }", ["e.cs"] = "namespace N.M { public class E {} }" };
         var trees = sources.Select(kv => CSharpSyntaxTree.ParseText(kv.Value, path: kv.Key)).ToList();
         var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create("t", trees, [Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
         var index = new DeclarationIndex();
@@ -36,7 +36,7 @@ public class AdapterUnitTests
         var imports = trees.SelectMany(tree => Extractor.Relationships(compilation.GetSemanticModel(tree), tree, index, false).Relationships)
             .Where(r => r.Type == "imports").Select(r => (r.Source.File, r.Target?.File)).ToList();
 
-        Assert.Equal([("b.cs", "a.cs")], imports);
+        Assert.Equal([("b.cs", "a.cs"), ("d.cs", "a.cs"), ("d.cs", "b.cs"), ("d.cs", "c.cs"), ("d.cs", "e.cs")], imports.Order().ToList());
     }
 
     [Fact]

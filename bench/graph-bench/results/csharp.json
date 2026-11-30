@@ -56,7 +56,7 @@
     "Q6": {
      "hits": 0,
      "reported": 0,
-     "expected": 35,
+     "expected": 38,
      "precision": null,
      "recall": 0.0,
      "class": "dependents"
@@ -85,10 +85,10 @@
      "class": "type_users"
     },
     "Q12": {
-     "hits": 5,
+     "hits": 6,
      "reported": 62,
-     "expected": 5,
-     "precision": 0.08064516129032258,
+     "expected": 6,
+     "precision": 0.0967741935483871,
      "recall": 1.0,
      "class": "roots"
     },
@@ -341,19 +341,19 @@
      "class": "implementers"
     },
     "Q5": {
-     "hits": 7,
-     "reported": 7,
+     "hits": 17,
+     "reported": 17,
      "expected": 17,
      "precision": 1.0,
-     "recall": 0.4117647058823529,
+     "recall": 1.0,
      "class": "importers"
     },
     "Q6": {
-     "hits": 29,
-     "reported": 32,
-     "expected": 35,
-     "precision": 0.90625,
-     "recall": 0.8285714285714286,
+     "hits": 38,
+     "reported": 38,
+     "expected": 38,
+     "precision": 1.0,
+     "recall": 1.0,
      "class": "dependents"
     },
     "Q7": {
@@ -380,11 +380,11 @@
      "class": "type_users"
     },
     "Q12": {
-     "hits": 3,
-     "reported": 24,
-     "expected": 5,
-     "precision": 0.125,
-     "recall": 0.6,
+     "hits": 6,
+     "reported": 7,
+     "expected": 6,
+     "precision": 0.8571428571428571,
+     "recall": 1.0,
      "class": "roots"
     },
     "Qt": {
