@@ -8,6 +8,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { SNAPSHOT_B, writeSnapshotB } from '../bench/observatory/snapshot-b.mjs'
 import { decodeLayout, displacement, identifyLayout } from '../bench/observatory/stability.mjs'
 import { CLI, ROOT, startView } from './view'
+import { openSnapshotFile } from '../packages/proofmesh/dist/cli.mjs'
 
 // #48 on the Observatory benchmark's snapshots A and B of the TypeORM sample: A is TypeORM's src/ at a pinned commit (built once by
 // bench/parity/fixture.sh), B is A plus the commit bench/observatory/snapshot-b.mjs writes, both indexed here from a copy of their own.
@@ -71,7 +72,7 @@ test('#48 S1 FR1163 FR1761 FR1762 FR1763 FR2620 FR3010 from A to B: no shared sy
   const moved = displacement(await layout(A), await layout(B))
   console.log(`A to B: ${JSON.stringify(moved)}`)
   const declarationKeys = (id: string) => {
-    const db = new DatabaseSync(path.join(view.dataDir, 'snapshots', id + '.db'), { readOnly: true })
+    const db = new DatabaseSync(openSnapshotFile(view.dataDir, id), { readOnly: true })
     try { return new Set(db.prepare("select stable_key from symbol where kind <> 'module'").all().map(r => r.stable_key)) }
     finally { db.close() }
   }

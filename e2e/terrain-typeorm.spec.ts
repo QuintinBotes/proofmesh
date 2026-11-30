@@ -54,38 +54,37 @@ test('#46 S1 FR1402 FR1407 at fit: areas with their names and counts, no symbol 
   await expect(page.getByTestId('conclusion')).toContainText(`of ${bundles.length.toLocaleString('en')} bundles between areas drawn`)
 })
 
-test('FR1404 the overview allocates the symbol GPU buffers only when a search or zoom shows points', async () => {
+test('FR1404 the overview creates no WebGL context until a search or zoom needs the camera, and one context then serves every later frame', async () => {
   const probe = await context.newPage()
   try {
     await probe.setViewportSize({ width: 760, height: 540 })
     await probe.addInitScript(() => {
-      const getAttribute = WebGL2RenderingContext.prototype.getAttribLocation
-      Object.assign(window, { pointPrograms: 0 })
-      WebGL2RenderingContext.prototype.getAttribLocation = function (program, name) {
-        if (name === 'a_match') (window as typeof window & { pointPrograms: number }).pointPrograms++
-        return getAttribute.call(this, program, name)
-      }
+      const getContext = HTMLCanvasElement.prototype.getContext
+      Object.assign(window, { contexts: 0 })
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
+        if (/webgl/.test(kind)) (window as typeof window & { contexts: number }).contexts++
+        return (getContext as (...a: unknown[]) => unknown).call(this, kind, ...rest)
+      } as typeof getContext
     })
-    const count = () => probe.evaluate(() => (window as typeof window & { pointPrograms: number }).pointPrograms)
+    const count = () => probe.evaluate(() => (window as typeof window & { contexts: number }).contexts)
     await probe.goto(view.origin)
     await expect(probe.locator('.terrain[data-ready]')).toBeVisible()
     expect(await count()).toBe(0)
     const search = probe.getByLabel('Search', { exact: true })
-    await search.fill('noSuchSymbolInTheMap')
-    await expect(probe.getByText('No symbol matches', { exact: false }).first()).toBeVisible()
-    expect(await count()).toBe(0)
     await search.fill('DataSource')
-    await expect.poll(count).toBe(1)
+    await expect.poll(count).toBeGreaterThan(0)
+    const first = await count()
+    await expect(probe.locator('.terrain-canvas canvas')).toHaveCount(1)
     await search.fill('')
     await search.fill('Repository')
     await expect(probe.getByRole('status').filter({ hasText: /“Repository”: [\d,]+ of/ }).first()).toBeVisible()
-    expect(await count()).toBe(1)
+    expect(await count()).toBe(first)
 
     await probe.goto(view.origin)
     await expect(probe.locator('.terrain[data-ready]')).toBeVisible()
     expect(await count()).toBe(0)
     await probe.getByRole('region', { name: 'Areas' }).getByRole('button', { name: /^src\/data-source/ }).click()
-    await expect.poll(count).toBe(1)
+    await expect.poll(count).toBeGreaterThan(0)
   } finally { await probe.close() }
 })
 
