@@ -275,7 +275,7 @@ query_graph p95 over Q1–Q12, 3 runs each: 35 ms (target 500 ms).
 
 ### Against the study of 2026-11-20 (scenario 3 of #25)
 
-The study's question targets were not kept, so `questions.json` names its own targets in the same twelve classes. Scenario 3 and SC-002 of #25 are amended, as the owner's decision on #25 recommends, to this run's targets and figures below: the study's targets cannot be recovered, and a figure reproduced on another target is not the same measurement. 16 of the 21 comparator cells are within one point of the study's figure; the five bold cells are not, and each has a stated cause (below). ProofMesh is at least its study column on every cell.
+The study's question targets were not kept, so `questions.json` names its own targets in the same twelve classes. **Scenario 3 of #25 is not met and stays open:** 16 of the 21 comparator cells are within one point of the study's figure, and the five bold cells are not, each with a stated cause (below). Recovering the study's targets would close it. ProofMesh is at least its study column on every cell.
 On Q1 to Q9, against the study's figures (R / P):
 
 | Q | ProofMesh (study / here) | Graphify | scip-typescript | Serena |
