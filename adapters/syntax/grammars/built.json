@@ -16,6 +16,11 @@
       "package": "tree-sitter-prisma",
       "version": "1.6.0",
       "sha256": "5df064fd975d5b8edaf907042097b7be10099261469564ed260101e5e4f67d90"
+    },
+    "dart": {
+      "package": "tree-sitter-dart",
+      "version": "1.0.0",
+      "sha256": "f76fcfaefea7df29237da8301e43bec73eb2232d1ef070e04482261791f2da7d"
     }
   }
 }

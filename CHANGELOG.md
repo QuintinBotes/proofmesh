@@ -17,6 +17,8 @@ Hotspots: the files and symbols that change most, from git history, weighed by d
 - `get_symbol` and `find_hubs` rows carry `commits` in the full envelope when the snapshot has history.
 - `fixtures/history` grows to 30 commits: pricing.ts, a bulk commit of 101 files, a merged branch and a merge that changes nothing. `get_cochanges`' declared pairs are unchanged.
 
+Experimental Dart, Elixir and Objective-C syntax tiers index declarations, tests, imports, supertypes and call sites, with inferred matches where each language's module rules are simple. A `.m` or `.h` file whose content is Objective-C is now read by the Objective-C grammar. Reindex to include these files.
+
 TypeScript definition lookup covers destructured property keys, local exports, unresolved import aliases, enum members, index signatures, overload declarations and contextual keys unique to one union member. Reindex to capture their declaration and use evidence.
 
 TypeScript go-to-definition opens the overload selected for each call. Use the shared symbol to traverse callers and the declaration evidence to inspect the selected signature. Reindex to capture overloads.

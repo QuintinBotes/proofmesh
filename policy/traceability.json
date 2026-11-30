@@ -885,6 +885,19 @@
     "FR137": [
       "packages/proofmesh/test/census.test.ts"
     ],
+    "FR3032": [
+      "packages/proofmesh/test/syntax-structure.test.ts",
+      "packages/proofmesh/test/rosetta.test.ts"
+    ],
+    "FR3033": [
+      "packages/proofmesh/test/syntax-structure.test.ts",
+      "packages/proofmesh/test/rosetta.test.ts"
+    ],
+    "FR3034": [
+      "packages/proofmesh/test/syntax-structure.test.ts",
+      "packages/proofmesh/test/rosetta.test.ts",
+      "packages/proofmesh/test/census.test.ts"
+    ],
     "FR3017": [
       "packages/proofmesh/test/syntax-structure.test.ts",
       "packages/proofmesh/test/rosetta.test.ts"

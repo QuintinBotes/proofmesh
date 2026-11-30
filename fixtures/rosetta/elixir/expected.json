@@ -1,0 +1,72 @@
+{
+  "language": "elixir",
+  "census_language": "Elixir",
+  "tiers": {
+    "syntax": {
+      "subjects": {
+        "$Shape": { "name": "Shape", "path": "lib/shapes.ex" },
+        "$Shape.area": { "name": "Shape.area", "path": "lib/shapes.ex" },
+        "$Circle.area": { "name": "Circle.area", "path": "lib/shapes.ex" },
+        "$shapes-file": { "name": "shapes", "path": "lib/shapes.ex" },
+        "$total": { "name": "Shapes.total", "path": "lib/shapes.ex" },
+        "$totalOfTwo": { "name": "ShapesTest.totals two shapes", "path": "test/shapes_test.exs" }
+      },
+      "calls": {
+        "find_symbols": {
+          "rows": [
+            { "role": "Circle.area", "row": "Circle.area lib/shapes.ex:12 function" },
+            { "role": "Shape.area", "row": "Shape.area lib/shapes.ex:4 function" },
+            { "role": "Square.area", "row": "Square.area lib/shapes.ex:20 function" },
+            { "role": "circleArea", "row": "Shapes.circle_area lib/shapes.ex:26 function" }
+          ]
+        },
+        "implements": {
+          "rows": [
+            { "role": "Circle", "row": "Circle lib/shapes.ex:8 candidate inferred" },
+            { "role": "Square", "row": "Square lib/shapes.ex:16 candidate inferred" }
+          ]
+        },
+        "calls_shape_area": {
+          "rows": [
+            { "role": "total", "row": "Shapes.total lib/shapes.ex:24 candidate inferred" }
+          ]
+        },
+        "calls_circle_area": {
+          "rows": [
+            { "role": "circleArea", "row": "Shapes.circle_area lib/shapes.ex:26 candidate inferred" }
+          ],
+          "not_at_tier": [
+            { "role": "total", "reason": "languages.md (Elixir syntax): Shape.area calls module.area on a variable module, which binds nothing." }
+          ]
+        },
+        "imports": {
+          "rows": [
+            { "role": "report", "row": "lib/report.ex:2 candidate inferred" }
+          ]
+        },
+        "impact": {
+          "rows": [
+            { "role": "circleArea", "row": "Shapes.circle_area lib/shapes.ex:26 depth=1 calls inferred" }
+          ],
+          "not_at_tier": [
+            { "role": "total", "reason": "languages.md (Elixir syntax): total reaches Circle.area only through module.area on a variable, which binds nothing." },
+            { "role": "report", "reason": "languages.md (Elixir syntax): report reaches Circle.area only through total." },
+            { "role": "totalOfTwo", "reason": "languages.md (Elixir syntax): the test reaches Circle.area only through total." }
+          ]
+        },
+        "find_tests": {
+          "rows": [
+            { "role": "totalOfTwo", "row": "\"ShapesTest.totals two shapes\" test/shapes_test.exs:5 depth=1 inferred" }
+          ]
+        },
+        "trace_paths": {
+          "rows": [
+            { "role": "totalOfTwo", "row": "\"ShapesTest.totals two shapes\" test/shapes_test.exs:5 inferred" },
+            { "role": "total", "row": "Shapes.total lib/shapes.ex:24 inferred" },
+            { "role": "Shape.area", "row": "Shape.area lib/shapes.ex:4" }
+          ]
+        }
+      }
+    }
+  }
+}
