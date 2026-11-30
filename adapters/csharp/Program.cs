@@ -85,7 +85,7 @@ async Task<AnalyzeResult> AnalyzeAsync(IReadOnlyList<string> paths)
         result.Relationships.AddRange(facts.Relationships);
         result.FileResults.Add(new FileResult(path, "ok", new Dictionary<string, string>
         {
-            ["text"] = "complete", ["syntax"] = "complete", ["symbols"] = "complete", ["imports"] = "unsupported",
+            ["text"] = "complete", ["syntax"] = "complete", ["symbols"] = "complete", ["imports"] = "complete",
             ["references"] = "partial", ["resolved_calls"] = facts.Unresolved > 0 ? "partial" : "complete", ["framework"] = "partial",
         }));
     }
@@ -153,7 +153,7 @@ while (await stdin.ReadLineAsync() is { } line)
                 Send(new { jsonrpc = "2.0", id, result = new
                 {
                     adapter = new { id = "csharp", version = AdapterVersion, protocol_version = "1.3", languages = new[] { "csharp" }, toolchain },
-                    capabilities = new Dictionary<string, bool> { ["syntax"] = true, ["symbols"] = true, ["imports"] = false, ["resolved_calls"] = true, ["references"] = true, ["framework"] = true },
+                    capabilities = new Dictionary<string, bool> { ["syntax"] = true, ["symbols"] = true, ["imports"] = true, ["resolved_calls"] = true, ["references"] = true, ["framework"] = true },
                     external_inputs = externalInputs.ToArray(),
                     analysis_mode = mode,
                     units = Units(),
