@@ -1,0 +1,372 @@
+{
+ "fixture": "typeorm @ 3d55188c0dd1256f520143379ecf97f45e71acba (src/)",
+ "truth": "TypeScript checker 6.0.3",
+ "tasks": [
+  {
+   "id": "callers:src/util/StringUtils.ts:camelCase",
+   "kind": "callers",
+   "truth": [
+    "src/commands/MigrationCreateCommand.ts",
+    "src/commands/MigrationGenerateCommand.ts",
+    "src/naming-strategy/DefaultNamingStrategy.ts"
+   ],
+   "prompt": "Which files other than src/util/StringUtils.ts contain a call to the function `camelCase` exported from src/util/StringUtils.ts?"
+  },
+  {
+   "id": "callers:src/util/StringUtils.ts:shorten",
+   "kind": "callers",
+   "truth": [
+    "src/driver/DriverUtils.ts",
+    "src/metadata/EntityMetadata.ts"
+   ],
+   "prompt": "Which files other than src/util/StringUtils.ts contain a call to the function `shorten` exported from src/util/StringUtils.ts?"
+  },
+  {
+   "id": "callers:src/util/PathUtils.ts:isAbsolute",
+   "kind": "callers",
+   "truth": [
+    "src/connection/ConnectionOptionsReader.ts",
+    "src/driver/better-sqlite3/BetterSqlite3Driver.ts",
+    "src/driver/sqlite/SqliteDriver.ts"
+   ],
+   "prompt": "Which files other than src/util/PathUtils.ts contain a call to the function `isAbsolute` exported from src/util/PathUtils.ts?"
+  },
+  {
+   "id": "callers:src/container.ts:getFromContainer",
+   "kind": "callers",
+   "truth": [
+    "src/connection/ConnectionMetadataBuilder.ts",
+    "src/globals.ts"
+   ],
+   "prompt": "Which files other than src/container.ts contain a call to the function `getFromContainer` exported from src/container.ts?"
+  },
+  {
+   "id": "callers:src/util/StringUtils.ts:hash",
+   "kind": "callers",
+   "truth": [
+    "src/driver/DriverUtils.ts",
+    "src/util/PathUtils.ts"
+   ],
+   "prompt": "Which files other than src/util/StringUtils.ts contain a call to the function `hash` exported from src/util/StringUtils.ts?"
+  },
+  {
+   "id": "callers:src/util/ImportUtils.ts:importOrRequireFile",
+   "kind": "callers",
+   "truth": [
+    "src/commands/CommandUtils.ts",
+    "src/connection/ConnectionOptionsReader.ts",
+    "src/util/DirectoryExportedClassesLoader.ts"
+   ],
+   "prompt": "Which files other than src/util/ImportUtils.ts contain a call to the function `importOrRequireFile` exported from src/util/ImportUtils.ts?"
+  },
+  {
+   "id": "callers:src/util/PathUtils.ts:filepathToName",
+   "kind": "callers",
+   "truth": [
+    "src/driver/better-sqlite3/BetterSqlite3Driver.ts",
+    "src/driver/sqlite/SqliteDriver.ts"
+   ],
+   "prompt": "Which files other than src/util/PathUtils.ts contain a call to the function `filepathToName` exported from src/util/PathUtils.ts?"
+  },
+  {
+   "id": "importers:src/find-options/FindOptionsUtils.ts",
+   "kind": "importers",
+   "truth": [
+    "src/entity-manager/EntityManager.ts",
+    "src/entity-manager/MongoEntityManager.ts",
+    "src/index.ts",
+    "src/query-builder/RelationLoader.ts",
+    "src/query-builder/SelectQueryBuilder.ts",
+    "src/repository/TreeRepository.ts"
+   ],
+   "prompt": "Which files directly import src/find-options/FindOptionsUtils.ts? Count every import statement of that module, including type-only imports and re-exports."
+  },
+  {
+   "id": "importers:src/find-options/FindTreeOptions.ts",
+   "kind": "importers",
+   "truth": [
+    "src/find-options/FindOptionsUtils.ts",
+    "src/index.ts",
+    "src/repository/TreeRepository.ts"
+   ],
+   "prompt": "Which files directly import src/find-options/FindTreeOptions.ts? Count every import statement of that module, including type-only imports and re-exports."
+  },
+  {
+   "id": "importers:src/error/TransactionNotStartedError.ts",
+   "kind": "importers",
+   "truth": [
+    "src/driver/aurora-mysql/AuroraMysqlQueryRunner.ts",
+    "src/driver/aurora-postgres/AuroraPostgresQueryRunner.ts",
+    "src/driver/cockroachdb/CockroachQueryRunner.ts",
+    "src/driver/expo/ExpoQueryRunner.ts",
+    "src/driver/mysql/MysqlQueryRunner.ts",
+    "src/driver/oracle/OracleQueryRunner.ts",
+    "src/driver/postgres/PostgresQueryRunner.ts",
+    "src/driver/sap/SapQueryRunner.ts",
+    "src/driver/spanner/SpannerQueryRunner.ts",
+    "src/driver/sqlite-abstract/AbstractSqliteQueryRunner.ts",
+    "src/driver/sqlserver/SqlServerQueryRunner.ts",
+    "src/error/index.ts"
+   ],
+   "prompt": "Which files directly import src/error/TransactionNotStartedError.ts? Count every import statement of that module, including type-only imports and re-exports."
+  },
+  {
+   "id": "importers:src/metadata/types/TreeTypes.ts",
+   "kind": "importers",
+   "truth": [
+    "src/decorator/tree/Tree.ts",
+    "src/metadata-args/TreeMetadataArgs.ts",
+    "src/metadata/EntityMetadata.ts"
+   ],
+   "prompt": "Which files directly import src/metadata/types/TreeTypes.ts? Count every import statement of that module, including type-only imports and re-exports."
+  },
+  {
+   "id": "importers:src/cache/QueryResultCacheOptions.ts",
+   "kind": "importers",
+   "truth": [
+    "src/cache/DbQueryResultCache.ts",
+    "src/cache/QueryResultCache.ts",
+    "src/cache/RedisQueryResultCache.ts",
+    "src/query-builder/SelectQueryBuilder.ts"
+   ],
+   "prompt": "Which files directly import src/cache/QueryResultCacheOptions.ts? Count every import statement of that module, including type-only imports and re-exports."
+  },
+  {
+   "id": "importers:src/find-options/FindOptionsSelect.ts",
+   "kind": "importers",
+   "truth": [
+    "src/entity-manager/MongoEntityManager.ts",
+    "src/find-options/FindOneOptions.ts",
+    "src/index.ts",
+    "src/query-builder/SelectQueryBuilder.ts"
+   ],
+   "prompt": "Which files directly import src/find-options/FindOptionsSelect.ts? Count every import statement of that module, including type-only imports and re-exports."
+  },
+  {
+   "id": "importers:src/decorator/options/ValueTransformer.ts",
+   "kind": "importers",
+   "truth": [
+    "src/decorator/options/ColumnCommonOptions.ts",
+    "src/decorator/options/ColumnOptions.ts",
+    "src/decorator/options/ViewColumnOptions.ts",
+    "src/decorator/options/VirtualColumnOptions.ts",
+    "src/entity-schema/EntitySchemaColumnOptions.ts",
+    "src/find-options/FindOperator.ts",
+    "src/index.ts",
+    "src/metadata/ColumnMetadata.ts",
+    "src/util/ApplyValueTransformers.ts"
+   ],
+   "prompt": "Which files directly import src/decorator/options/ValueTransformer.ts? Count every import statement of that module, including type-only imports and re-exports."
+  },
+  {
+   "id": "importers:src/metadata-args/ExclusionMetadataArgs.ts",
+   "kind": "importers",
+   "truth": [
+    "src/decorator/Exclusion.ts",
+    "src/entity-schema/EntitySchemaTransformer.ts",
+    "src/metadata-args/MetadataArgsStorage.ts",
+    "src/metadata/ExclusionMetadata.ts"
+   ],
+   "prompt": "Which files directly import src/metadata-args/ExclusionMetadataArgs.ts? Count every import statement of that module, including type-only imports and re-exports."
+  },
+  {
+   "id": "importers:src/query-builder/result/UpdateResult.ts",
+   "kind": "importers",
+   "truth": [
+    "src/entity-manager/EntityManager.ts",
+    "src/entity-manager/MongoEntityManager.ts",
+    "src/index.ts",
+    "src/persistence/SubjectExecutor.ts",
+    "src/query-builder/ReturningResultsEntityUpdator.ts",
+    "src/query-builder/SoftDeleteQueryBuilder.ts",
+    "src/query-builder/UpdateQueryBuilder.ts",
+    "src/repository/BaseEntity.ts",
+    "src/repository/Repository.ts"
+   ],
+   "prompt": "Which files directly import src/query-builder/result/UpdateResult.ts? Count every import statement of that module, including type-only imports and re-exports."
+  },
+  {
+   "id": "importers:src/cache/QueryResultCache.ts",
+   "kind": "importers",
+   "truth": [
+    "src/cache/DbQueryResultCache.ts",
+    "src/cache/QueryResultCacheFactory.ts",
+    "src/cache/RedisQueryResultCache.ts",
+    "src/data-source/BaseDataSourceOptions.ts",
+    "src/data-source/DataSource.ts"
+   ],
+   "prompt": "Which files directly import src/cache/QueryResultCache.ts? Count every import statement of that module, including type-only imports and re-exports."
+  },
+  {
+   "id": "importers:src/driver/types/CteCapabilities.ts",
+   "kind": "importers",
+   "truth": [
+    "src/driver/Driver.ts",
+    "src/driver/aurora-mysql/AuroraMysqlDriver.ts",
+    "src/driver/cockroachdb/CockroachDriver.ts",
+    "src/driver/mongodb/MongoDriver.ts",
+    "src/driver/mysql/MysqlDriver.ts",
+    "src/driver/oracle/OracleDriver.ts",
+    "src/driver/postgres/PostgresDriver.ts",
+    "src/driver/react-native/ReactNativeDriver.ts",
+    "src/driver/sap/SapDriver.ts",
+    "src/driver/spanner/SpannerDriver.ts",
+    "src/driver/sqlite-abstract/AbstractSqliteDriver.ts",
+    "src/driver/sqlserver/SqlServerDriver.ts"
+   ],
+   "prompt": "Which files directly import src/driver/types/CteCapabilities.ts? Count every import statement of that module, including type-only imports and re-exports."
+  },
+  {
+   "id": "importers:src/metadata-args/MetadataArgsStorage.ts",
+   "kind": "importers",
+   "truth": [
+    "src/entity-schema/EntitySchemaTransformer.ts",
+    "src/globals.ts",
+    "src/metadata-builder/EntityMetadataBuilder.ts"
+   ],
+   "prompt": "Which files directly import src/metadata-args/MetadataArgsStorage.ts? Count every import statement of that module, including type-only imports and re-exports."
+  },
+  {
+   "id": "implementations:src/driver/Driver.ts:Driver",
+   "kind": "implementations",
+   "truth": [
+    "src/driver/aurora-mysql/AuroraMysqlDriver.ts",
+    "src/driver/aurora-postgres/AuroraPostgresDriver.ts",
+    "src/driver/cockroachdb/CockroachDriver.ts",
+    "src/driver/mongodb/MongoDriver.ts",
+    "src/driver/mysql/MysqlDriver.ts",
+    "src/driver/oracle/OracleDriver.ts",
+    "src/driver/postgres/PostgresDriver.ts",
+    "src/driver/react-native/ReactNativeDriver.ts",
+    "src/driver/sap/SapDriver.ts",
+    "src/driver/spanner/SpannerDriver.ts",
+    "src/driver/sqlite-abstract/AbstractSqliteDriver.ts",
+    "src/driver/sqlserver/SqlServerDriver.ts"
+   ],
+   "prompt": "In which files is a class declared that directly implements the interface `Driver` defined in src/driver/Driver.ts?"
+  },
+  {
+   "id": "implementations:src/query-runner/QueryRunner.ts:QueryRunner",
+   "kind": "implementations",
+   "truth": [
+    "src/driver/aurora-mysql/AuroraMysqlQueryRunner.ts",
+    "src/driver/aurora-postgres/AuroraPostgresQueryRunner.ts",
+    "src/driver/cockroachdb/CockroachQueryRunner.ts",
+    "src/driver/mongodb/MongoQueryRunner.ts",
+    "src/driver/mysql/MysqlQueryRunner.ts",
+    "src/driver/oracle/OracleQueryRunner.ts",
+    "src/driver/postgres/PostgresQueryRunner.ts",
+    "src/driver/sap/SapQueryRunner.ts",
+    "src/driver/spanner/SpannerQueryRunner.ts",
+    "src/driver/sqlite-abstract/AbstractSqliteQueryRunner.ts",
+    "src/driver/sqlserver/SqlServerQueryRunner.ts"
+   ],
+   "prompt": "In which files is a class declared that directly implements the interface `QueryRunner` defined in src/query-runner/QueryRunner.ts?"
+  },
+  {
+   "id": "implementations:src/query-builder/WhereExpressionBuilder.ts:WhereExpressionBuilder",
+   "kind": "implementations",
+   "truth": [
+    "src/query-builder/DeleteQueryBuilder.ts",
+    "src/query-builder/SelectQueryBuilder.ts",
+    "src/query-builder/SoftDeleteQueryBuilder.ts",
+    "src/query-builder/UpdateQueryBuilder.ts"
+   ],
+   "prompt": "In which files is a class declared that directly implements the interface `WhereExpressionBuilder` defined in src/query-builder/WhereExpressionBuilder.ts?"
+  },
+  {
+   "id": "type_users:src/find-options/FindOneOptions.ts:FindOneOptions",
+   "kind": "type_users",
+   "truth": [
+    "src/entity-manager/EntityManager.ts",
+    "src/find-options/FindManyOptions.ts",
+    "src/find-options/FindOptionsUtils.ts",
+    "src/find-options/mongodb/MongoFindOneOptions.ts",
+    "src/repository/BaseEntity.ts",
+    "src/repository/MongoRepository.ts",
+    "src/repository/Repository.ts"
+   ],
+   "prompt": "Which files other than src/find-options/FindOneOptions.ts refer to the interface `FindOneOptions` defined in src/find-options/FindOneOptions.ts, by any use of its name (imports included)?"
+  },
+  {
+   "id": "type_users:src/query-builder/QueryBuilderUtils.ts:QueryBuilderUtils",
+   "kind": "type_users",
+   "truth": [
+    "src/query-builder/JoinAttribute.ts",
+    "src/query-builder/relation-count/RelationCountAttribute.ts",
+    "src/query-builder/relation-id/RelationIdAttribute.ts"
+   ],
+   "prompt": "Which files other than src/query-builder/QueryBuilderUtils.ts refer to the class `QueryBuilderUtils` defined in src/query-builder/QueryBuilderUtils.ts, by any use of its name (imports included)?"
+  },
+  {
+   "id": "type_users:src/decorator/options/ValueTransformer.ts:ValueTransformer",
+   "kind": "type_users",
+   "truth": [
+    "src/decorator/options/ColumnCommonOptions.ts",
+    "src/decorator/options/ColumnOptions.ts",
+    "src/decorator/options/ViewColumnOptions.ts",
+    "src/decorator/options/VirtualColumnOptions.ts",
+    "src/entity-schema/EntitySchemaColumnOptions.ts",
+    "src/find-options/FindOperator.ts",
+    "src/metadata/ColumnMetadata.ts",
+    "src/util/ApplyValueTransformers.ts"
+   ],
+   "prompt": "Which files other than src/decorator/options/ValueTransformer.ts refer to the interface `ValueTransformer` defined in src/decorator/options/ValueTransformer.ts, by any use of its name (imports included)?"
+  },
+  {
+   "id": "type_users:src/driver/mongodb/typings.ts:FindOneAndUpdateOptions",
+   "kind": "type_users",
+   "truth": [
+    "src/driver/mongodb/MongoQueryRunner.ts",
+    "src/entity-manager/MongoEntityManager.ts",
+    "src/repository/MongoRepository.ts"
+   ],
+   "prompt": "Which files other than src/driver/mongodb/typings.ts refer to the interface `FindOneAndUpdateOptions` defined in src/driver/mongodb/typings.ts, by any use of its name (imports included)?"
+  },
+  {
+   "id": "type_users:src/driver/postgres/PostgresDriver.ts:PostgresDriver",
+   "kind": "type_users",
+   "truth": [
+    "src/driver/DriverFactory.ts",
+    "src/driver/aurora-postgres/AuroraPostgresDriver.ts",
+    "src/driver/postgres/PostgresQueryRunner.ts"
+   ],
+   "prompt": "Which files other than src/driver/postgres/PostgresDriver.ts refer to the class `PostgresDriver` defined in src/driver/postgres/PostgresDriver.ts, by any use of its name (imports included)?"
+  },
+  {
+   "id": "type_users:src/metadata/EmbeddedMetadata.ts:EmbeddedMetadata",
+   "kind": "type_users",
+   "truth": [
+    "src/metadata-builder/EntityMetadataBuilder.ts",
+    "src/metadata/ColumnMetadata.ts",
+    "src/metadata/EntityListenerMetadata.ts",
+    "src/metadata/EntityMetadata.ts",
+    "src/metadata/IndexMetadata.ts",
+    "src/metadata/RelationMetadata.ts",
+    "src/metadata/UniqueMetadata.ts",
+    "src/query-builder/transformer/DocumentToEntityTransformer.ts"
+   ],
+   "prompt": "Which files other than src/metadata/EmbeddedMetadata.ts refer to the class `EmbeddedMetadata` defined in src/metadata/EmbeddedMetadata.ts, by any use of its name (imports included)?"
+  },
+  {
+   "id": "type_users:src/driver/oracle/OracleDriver.ts:OracleDriver",
+   "kind": "type_users",
+   "truth": [
+    "src/driver/DriverFactory.ts",
+    "src/driver/oracle/OracleQueryRunner.ts",
+    "src/query-builder/QueryBuilder.ts"
+   ],
+   "prompt": "Which files other than src/driver/oracle/OracleDriver.ts refer to the class `OracleDriver` defined in src/driver/oracle/OracleDriver.ts, by any use of its name (imports included)?"
+  },
+  {
+   "id": "type_users:src/metadata-args/RelationCountMetadataArgs.ts:RelationCountMetadataArgs",
+   "kind": "type_users",
+   "truth": [
+    "src/decorator/relations/RelationCount.ts",
+    "src/metadata-args/MetadataArgsStorage.ts",
+    "src/metadata/RelationCountMetadata.ts"
+   ],
+   "prompt": "Which files other than src/metadata-args/RelationCountMetadataArgs.ts refer to the interface `RelationCountMetadataArgs` defined in src/metadata-args/RelationCountMetadataArgs.ts, by any use of its name (imports included)?"
+  }
+ ]
+}
