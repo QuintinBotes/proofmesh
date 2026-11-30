@@ -2158,6 +2158,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const limitations = [
       'A symbol is unused when no resolved relationship from another symbol uses it (a call, reference, import, inheritance or injection). A use by reflection, configuration, a string or a call that did not resolve is not seen, so read possibly_used and the unresolved calls before deleting anything.',
       ...(refs ? [refs] : []),
+      ...(rows.some((r) => r.group === 'possibly_used' && r.path.endsWith('.rb') && r.kind === 'class') ? ['Ruby classes are never listed as unused: the syntax tier does not resolve constants or autoloading, so a use of a class is not seen; search for the constant before deleting.'] : []),
       ...(totals.reachable_only_by.public_export ? ['public_export: exported (export, or an export list) from a file that a package.json main, module, types or exports names, or that such a file re-exports; a file re-exported by name counts whole.'] : []),
       ...(input.include_tests === true ? [] : ['Test code was not checked; a symbol only test code uses is listed under reachable_only_by test.']),
       ...generatedNote(ctx, 'dead code', input),
