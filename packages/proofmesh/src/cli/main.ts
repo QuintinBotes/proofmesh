@@ -26,6 +26,7 @@ import { duplicateGroups } from '../query/duplicates.js'
 import { registerTestFilter } from '../query/tests.js'
 import { producerCommand } from './producer.js'
 import { runTool, treeFreshness } from '../query/tools.js'
+import { EMBEDDINGS } from '../query/semantic.js'
 import { serveHttp, serveStdio, toolProfiles } from '../mcp/server.js'
 import { startViewServer } from '../http/server.js'
 import { galaxyFor } from '../query/galaxy.js'
@@ -66,6 +67,7 @@ Usage: proofmesh [--data-dir DIR] <command>
   check <repo> [--since BASE] [--observed-only] [--baseline FILE | --write-baseline FILE] [--json]
   repo conventions <repo> [<file> | --clear]   job bases, flag keys and team enums only the repository can name (data, runs nothing)
   extension add <file> [--adapter csharp]   install a rules extension for every repository (runs its code)
+  extension add packages/proofmesh-embeddings/index.mjs --adapter embeddings   install the optional local embedding search (downloads a 23 MB model once, here)
   extension list | extension remove <file> [--adapter csharp]
   adapter add <entry> --id ID --extension .EXT=LANGUAGE [--extension ...] [--config NAME ...]   install an adapter for another language (runs its code)
   adapter list | adapter remove <id>
@@ -179,6 +181,13 @@ export async function main(argv: string[]): Promise<number> {
         try {
           if (opts[0] === 'add' && opts[1]) {
             const e = catalog.addExtension(adapter, opts[1], os.userInfo().username)
+            if (adapter === EMBEDDINGS) {
+              // Not an adapter's rules: the optional search extension (#435). Its model is downloaded here, by this command, never at query time.
+              const run = spawnSync(process.execPath, [e.path, 'install', dataDir], { stdio: 'inherit' })
+              if (run.status !== 0) { catalog.removeExtension(adapter, e.path); throw new ProofmeshError('DEPENDENCY_UNAVAILABLE', 'the embeddings extension could not install its model, so it was not registered') }
+              console.log(`extension registered for search_concepts mode semantic: ${e.path} (sha256 ${e.sha256.slice(0, 16)}). It runs with your permissions on each semantic search. Remove it with: proofmesh extension remove ${e.path} --adapter ${EMBEDDINGS}`)
+              return 0
+            }
             console.log(`extension installed for the ${adapter} adapter: ${e.path} (sha256 ${e.sha256.slice(0, 16)}) by ${e.added_by} at ${e.added_at}`)
             console.log('It runs inside that adapter with your permissions whenever any repository is indexed. Remove it with: proofmesh extension remove ' + e.path)
             return 0

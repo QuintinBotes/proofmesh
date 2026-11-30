@@ -234,7 +234,7 @@ describe('FR166 FR167 FR168 FR170 edge cases of the join between call sites and 
     expect(edges(d, 'calls').map((r) => [r[0], r[1], r[2]])).toEqual([['com.shop.build', 'resolved', 'com.shop.Circle.<init>'], ['com.shop.build', 'resolved', 'com.shop.Square']])
   }, 240000)
 
-  it('FR3033 overloaded constructors keep the overload mark the index gives them, and a type parameter is no declaration', () => {
+  it('FR3033 FR3037 overloaded constructors keep the overload mark the index gives them, and a type parameter and a parameter are no declaration', () => {
     const P = 'java/Pair.java', M = 'java/Maker.java', CTOR = `${JAVA}com/shop/Pair#\`<init>\`(+1).`
     const write = (repo: string) => {
       fs.writeFileSync(path.join(repo, P), 'package com.shop;\n\npublic class Pair<T> {\n    public Pair(T a) {\n    }\n\n    public Pair(T a, T b) {\n    }\n}\n')
@@ -253,6 +253,7 @@ describe('FR166 FR167 FR168 FR170 edge cases of the join between call sites and 
         { path: M, language: 'java', typed: true, occurrences: [
           { symbol: `${JAVA}com/shop/Maker#`, range: at(M, 'class Maker', 'Maker'), enclosing: block(M, 'class Maker'), def: true },
           { symbol: `${JAVA}com/shop/Maker#make().`, range: at(M, 'Pair<String> make', 'make'), enclosing: block(M, 'Pair<String> make', '    }'), def: true },
+          { symbol: `${JAVA}com/shop/Maker#make().(count)`, range: at(M, 'Pair<String> make', 'make'), enclosing: block(M, 'Pair<String> make', '    }'), def: true },
           { symbol: CTOR, range: at(M, 'new Pair', 'Pair') },
         ], symbols: [{ symbol: `${JAVA}com/shop/Maker#`, kind: 7 }, { symbol: `${JAVA}com/shop/Maker#make().`, kind: 26 }] },
       ]
@@ -260,6 +261,19 @@ describe('FR166 FR167 FR168 FR170 edge cases of the join between call sites and 
     const { d } = named('scip-calls', docs, write)
     expect(edges(d, 'calls').filter((r) => String(r[0]).startsWith('com.shop.Maker')).map((r) => [r[0], r[1], r[2]])).toEqual([['com.shop.Maker.make', 'resolved', 'com.shop.Pair.<init>(+1)']])
     expect(q(d, "select qualified_name as n from symbol where qualified_name like 'com.shop.Pair%' order by n").map((r) => r.n)).toEqual(['com.shop.Pair', 'com.shop.Pair.<init>', 'com.shop.Pair.<init>(+1)'])
+  }, 240000)
+
+  it('#437 a C call in a body whose definition has no enclosing range (scip-clang) has the function as its caller, not the file', () => {
+    const CL = 'cxx . . $ ', LEAF = `${CL}leaf(0000000000000001).`, OUTER = `${CL}outer(0000000000000002).`, F = 'c/call.c'
+    const write = (repo: string) => { fs.mkdirSync(path.join(repo, 'c')); fs.writeFileSync(path.join(repo, F), '#define PUBLIC(t) t\n\nPUBLIC(void) leaf(void)\n{\n}\n\nPUBLIC(void) outer(int *item)\n{\n    leaf();\n}\n') }
+    const docs = (repo: string): Doc[] => {
+      const { at } = place(repo)
+      return [{ path: F, language: 'c', typed: true, occurrences: [
+        { symbol: LEAF, range: at(F, 'PUBLIC(void) leaf', 'leaf'), def: true }, { symbol: OUTER, range: at(F, 'PUBLIC(void) outer', 'outer'), def: true }, { symbol: LEAF, range: at(F, '    leaf();', 'leaf') },
+      ], symbols: [{ symbol: LEAF, kind: 17 }, { symbol: OUTER, kind: 17 }] }]
+    }
+    const { d } = named('scip-calls', docs, write)
+    expect(edges(d, 'calls').filter((r) => String(r[0]).includes('call')).map((r) => [r[0], r[2], r[4]])).toEqual([['c/call:outer', 'c/call:leaf', 9]])
   }, 240000)
 
   it('FR530 a Go composite literal T{} and a Java new T() are calls: to the constructor symbol where the index has one, else to the type', () => {
@@ -320,6 +334,14 @@ describe('FR166 FR167 FR168 FR170 edge cases of the join between call sites and 
     const circle = (type: string) => edges(d, type).filter((r) => r[0] === 'com.shop.Circle').sort((a, b) => String(a[2]).localeCompare(String(b[2])))
     expect(circle('implements')).toEqual([['com.shop.Circle', 'resolved', 'com.shop.Shape', 'semantic_resolver', 3, null, null], ['com.shop.Circle', 'resolved_external', 'jdk:java.lang.Runnable', 'semantic_resolver', 3, null, null]])
     expect(circle('inherits')).toEqual([['com.shop.Circle', 'resolved_external', 'jdk:java.io.Serializable', 'semantic_resolver', 3, null, { kind: 'unknown' }], ['com.shop.Circle', 'resolved_external', 'jdk:java.lang.Thread', 'semantic_resolver', 3, null, null]])
+  }, 240000)
+
+  it('FR3036 an import with no index occurrence (a scip-clang #include) is bound through the build graph, marked as the syntax tier\'s rule and not the index\'s', () => {
+    const files = (repo: string) => { fs.writeFileSync(path.join(repo, 'util.h'), 'int util(void);\n'); fs.writeFileSync(path.join(repo, 'main.c'), '#include "util.h"\n\nint main(void) { return util(); }\n') }
+    const docs = (repo: string): Doc[] => [...fixtureIndex(repo), { path: 'main.c', language: 'c', typed: true, occurrences: [{ symbol: 'scip-clang cmake shop 1.0 main().', range: place(repo).at('main.c', 'int main', 'main'), enclosing: place(repo).line('main.c', 'int main'), def: true }], symbols: [{ symbol: 'scip-clang cmake shop 1.0 main().', kind: 17 }] }]
+    const { d } = named('scip-calls', docs, files)
+    const rows = q<{ adapter: string; resolution: string; origin: string; detail: string }>(d, "select a.adapter, a.resolution, a.origin, a.detail from assertion a join file f on f.id = a.source_id where a.type = 'imports' and f.path = 'main.c'")
+    expect(rows.map((r) => [r.adapter, r.resolution, r.origin, JSON.parse(r.detail).rule])).toEqual([['syntax', 'candidate', 'syntax', 'c_include_path']])
   }, 240000)
 
   it('FR163 on a Java import the references stay and the import is added, resolved to the file of the type', () => {

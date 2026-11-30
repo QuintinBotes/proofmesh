@@ -4,7 +4,7 @@ import Database from 'better-sqlite3'
 import { replayFacts } from '../src/indexer/fact-cache.js'
 import { describe, expect, it } from 'vitest'
 import { Catalog } from '../src/meshstore/catalog.js'
-import { sealedPath } from '../src/meshstore/snapshot.js'
+import { sealedPath, snapshotFile } from '../src/meshstore/snapshot.js'
 import { cli, copyFixture, indexedDataDir, tool } from './helpers.js'
 
 const published = (d: string) => { const c = Catalog.open(d); try { return c.publishedSnapshots(c.repositories()[0]!.id).map((s) => s.id) } finally { c.close() } }
@@ -22,7 +22,8 @@ describe('FR051 retention retires old snapshots and unreferenced evidence, never
     const before = objects(dataDir).sort()
     const removed = new Set<string>()
     for (const id of ids.slice(1, 3)) {
-      const db = new Database(sealedPath(dataDir, id), { readonly: true })
+      const catalog = Catalog.open(dataDir), db = new Database(snapshotFile(catalog, catalog.snapshot(id)!), { readonly: true })
+      catalog.close()
       try {
         const entry = replayFacts(db).find(f => f.path === 'packages/format/src/currency.ts')!
         removed.add(entry.content)
@@ -42,7 +43,8 @@ describe('FR051 retention retires old snapshots and unreferenced evidence, never
     expect(gc.status, gc.stderr).toBe(0)
     expect(published(dataDir).sort()).toEqual([ids[0], ids[3]].sort())
     expect(fs.existsSync(sealedPath(dataDir, ids[1]!))).toBe(false)
-    expect(fs.existsSync(sealedPath(dataDir, ids[0]!))).toBe(true)
+    // The pinned snapshot is kept as a delta that gc rebased onto the newest whole file.
+    expect(fs.existsSync(path.join(dataDir, 'snapshots', `${ids[0]}.delta`))).toBe(true)
     // Only the retired snapshots' two source revisions and their two replay objects are reclaimed.
     expect(objects(dataDir).sort()).toEqual(before.filter(hash => !removed.has(hash)))
     expect(tool(dataDir, 'find_symbols', { text: 'invoiceTotal', snapshot_id: ids[0] }).snapshot!.id).toBe(ids[0])

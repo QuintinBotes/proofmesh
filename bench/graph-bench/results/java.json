@@ -1,0 +1,433 @@
+{
+ "language": "java",
+ "repository": "https://github.com/square/javapoet.git",
+ "commit": "714e05ca60179285746604452324262b126dcb2d",
+ "truth": {
+  "tool": "scip-java",
+  "version": "HEAD-20260402-1750",
+  "image": "sourcegraph/scip-java@sha256:2ad40207c69b0758fc0be783314fbb802232358acd648b5ecc2f870e372ee618"
+ },
+ "facts_sha256": "3156875b95be7c46b9e1ba99870d083af9fdb26eb07411d51a6ac17094579949",
+ "not_applicable": {},
+ "unmeasured": {},
+ "tiers": {
+  "syntax": {
+   "questions": {
+    "Q1": {
+     "hits": 31,
+     "reported": 36,
+     "expected": 38,
+     "precision": 0.8611111111111112,
+     "recall": 0.8157894736842105,
+     "class": "callers"
+    },
+    "Q2": {
+     "hits": 1,
+     "reported": 1,
+     "expected": 10,
+     "precision": 1.0,
+     "recall": 0.1,
+     "class": "callers"
+    },
+    "Q3": {
+     "hits": 1,
+     "reported": 2,
+     "expected": 5,
+     "precision": 0.5,
+     "recall": 0.2,
+     "class": "callers"
+    },
+    "Q4": {
+     "hits": 5,
+     "reported": 5,
+     "expected": 5,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "implementers"
+    },
+    "Q5": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 15,
+     "precision": null,
+     "recall": 0.0,
+     "class": "importers"
+    },
+    "Q6": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 16,
+     "precision": null,
+     "recall": 0.0,
+     "class": "dependents"
+    },
+    "Q7": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 45,
+     "precision": null,
+     "recall": 0.0,
+     "class": "callers3"
+    },
+    "Q8": {
+     "found": false,
+     "valid": false,
+     "hops": null,
+     "shortest": 6,
+     "class": "path"
+    },
+    "Q9": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 19,
+     "precision": null,
+     "recall": 0.0,
+     "class": "type_users"
+    },
+    "Q12": {
+     "hits": 36,
+     "reported": 39,
+     "expected": 36,
+     "precision": 0.9230769230769231,
+     "recall": 1.0,
+     "class": "roots"
+    },
+    "Qt": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 16,
+     "precision": null,
+     "recall": 0.0,
+     "class": "tests"
+    },
+    "Q7b": {
+     "hits": 90,
+     "reported": 90,
+     "expected": 90,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers3"
+    },
+    "Q7c": {
+     "hits": 1,
+     "reported": 1,
+     "expected": 11,
+     "precision": 1.0,
+     "recall": 0.09090909090909091,
+     "class": "callers3"
+    },
+    "Qtb": {
+     "hits": 86,
+     "reported": 86,
+     "expected": 88,
+     "precision": 1.0,
+     "recall": 0.9772727272727273,
+     "class": "tests"
+    },
+    "Qtc": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 10,
+     "precision": null,
+     "recall": 0.0,
+     "class": "tests"
+    }
+   },
+   "symbols": {
+    "hits": 776,
+    "reported": 812,
+    "expected": 924,
+    "precision": 0.9556650246305419,
+    "recall": 0.8398268398268398,
+    "missing": [
+     [
+      "src/main/java/com/squareup/javapoet/AnnotationSpec.java",
+      48
+     ],
+     [
+      "src/main/java/com/squareup/javapoet/AnnotationSpec.java",
+      198
+     ],
+     [
+      "src/main/java/com/squareup/javapoet/AnnotationSpec.java",
+      254
+     ],
+     [
+      "src/main/java/com/squareup/javapoet/ArrayTypeName.java",
+      33
+     ],
+     [
+      "src/main/java/com/squareup/javapoet/ArrayTypeName.java",
+      37
+     ],
+     [
+      "src/main/java/com/squareup/javapoet/ClassName.java",
+      53
+     ],
+     [
+      "src/main/java/com/squareup/javapoet/ClassName.java",
+      57
+     ],
+     [
+      "src/main/java/com/squareup/javapoet/CodeBlock.java",
+      74
+     ],
+     [
+      "src/main/java/com/squareup/javapoet/CodeBlock.java",
+      163
+     ],
+     [
+      "src/main/java/com/squareup/javapoet/CodeBlock.java",
+      443
+     ],
+     [
+      "src/main/java/com/squareup/javapoet/CodeWriter.java",
+      71
+     ],
+     [
+      "src/main/java/com/squareup/javapoet/CodeWriter.java",
+      75
+     ],
+     [
+      "src/main/java/com/squareup/javapoet/CodeWriter.java",
+      79
+     ],
+     [
+      "src/main/java/com/squareup/javapoet/CodeWriter.java",
+      525
+     ],
+     [
+      "src/main/java/com/squareup/javapoet/FieldSpec.java",
+      40
+     ],
+     [
+      "src/main/java/com/squareup/javapoet/FieldSpec.java",
+      119
+     ],
+     [
+      "src/main/java/com/squareup/javapoet/JavaFile.java",
+      67
+     ],
+     [
+      "src/main/java/com/squareup/javapoet/JavaFile.java",
+      285
+     ],
+     [
+      "src/main/java/com/squareup/javapoet/LineWrapper.java",
+      48
+     ],
+     [
+      "src/main/java/com/squareup/javapoet/LineWrapper.java",
+      139
+     ]
+    ],
+    "extra": [
+     [
+      "src/main/java/com/squareup/javapoet/NameAllocator.java",
+      161
+     ],
+     [
+      "src/main/java/com/squareup/javapoet/ParameterizedTypeName.java",
+      61
+     ],
+     [
+      "src/test/java/com/squareup/javapoet/AbstractTypesTest.java",
+      92
+     ],
+     [
+      "src/test/java/com/squareup/javapoet/AbstractTypesTest.java",
+      105
+     ],
+     [
+      "src/test/java/com/squareup/javapoet/AbstractTypesTest.java",
+      149
+     ],
+     [
+      "src/test/java/com/squareup/javapoet/ClassNameTest.java",
+      187
+     ],
+     [
+      "src/test/java/com/squareup/javapoet/ClassNameTest.java",
+      197
+     ],
+     [
+      "src/test/java/com/squareup/javapoet/CodeWriterTest.java",
+      11
+     ],
+     [
+      "src/test/java/com/squareup/javapoet/JavaFileTest.java",
+      153
+     ],
+     [
+      "src/test/java/com/squareup/javapoet/JavaFileTest.java",
+      891
+     ],
+     [
+      "src/test/java/com/squareup/javapoet/JavaFileTest.java",
+      912
+     ],
+     [
+      "src/test/java/com/squareup/javapoet/JavaFileTest.java",
+      933
+     ],
+     [
+      "src/test/java/com/squareup/javapoet/JavaFileTest.java",
+      955
+     ],
+     [
+      "src/test/java/com/squareup/javapoet/JavaFileTest.java",
+      992
+     ],
+     [
+      "src/test/java/com/squareup/javapoet/TypeSpecTest.java",
+      835
+     ],
+     [
+      "src/test/java/com/squareup/javapoet/TypeSpecTest.java",
+      850
+     ],
+     [
+      "src/test/java/com/squareup/javapoet/TypeSpecTest.java",
+      865
+     ],
+     [
+      "src/test/java/com/squareup/javapoet/TypeSpecTest.java",
+      886
+     ],
+     [
+      "src/test/java/com/squareup/javapoet/TypeSpecTest.java",
+      2437
+     ],
+     [
+      "src/test/java/com/squareup/javapoet/TypeSpecTest.java",
+      2448
+     ]
+    ]
+   },
+   "cross_module_edges": 1269
+  },
+  "SCIP fidelity": {
+   "questions": {
+    "Q1": {
+     "hits": 38,
+     "reported": 38,
+     "expected": 38,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers"
+    },
+    "Q2": {
+     "hits": 10,
+     "reported": 10,
+     "expected": 10,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers"
+    },
+    "Q3": {
+     "hits": 5,
+     "reported": 5,
+     "expected": 5,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers"
+    },
+    "Q4": {
+     "hits": 5,
+     "reported": 5,
+     "expected": 5,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "implementers"
+    },
+    "Q5": {
+     "hits": 15,
+     "reported": 15,
+     "expected": 15,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "importers"
+    },
+    "Q6": {
+     "hits": 16,
+     "reported": 16,
+     "expected": 16,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "dependents"
+    },
+    "Q7": {
+     "hits": 45,
+     "reported": 46,
+     "expected": 45,
+     "precision": 0.9782608695652174,
+     "recall": 1.0,
+     "class": "callers3"
+    },
+    "Q8": {
+     "found": true,
+     "valid": true,
+     "hops": 6,
+     "shortest": 6,
+     "class": "path"
+    },
+    "Q9": {
+     "hits": 19,
+     "reported": 20,
+     "expected": 19,
+     "precision": 0.95,
+     "recall": 1.0,
+     "class": "type_users"
+    },
+    "Q12": {
+     "hits": 36,
+     "reported": 36,
+     "expected": 36,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "roots"
+    },
+    "Qt": {
+     "hits": 16,
+     "reported": 16,
+     "expected": 16,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "tests"
+    },
+    "Q7b": {
+     "hits": 90,
+     "reported": 90,
+     "expected": 90,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers3"
+    },
+    "Q7c": {
+     "hits": 11,
+     "reported": 11,
+     "expected": 11,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers3"
+    },
+    "Qtb": {
+     "hits": 88,
+     "reported": 88,
+     "expected": 88,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "tests"
+    },
+    "Qtc": {
+     "hits": 10,
+     "reported": 10,
+     "expected": 10,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "tests"
+    }
+   }
+  }
+ }
+}

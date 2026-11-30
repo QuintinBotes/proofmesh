@@ -83,7 +83,7 @@ async function startView() {
 }
 
 // A synthetic galaxy replaces the indexed fixture's in the server's cache; its points map to the fixture's real symbol ids.
-// The cache's file names (galaxy-v7-<snapshot>) follow packages/proofmesh/src/query/galaxy.ts, whose format retires older payloads.
+// The cache's file names (galaxy-v9-<snapshot>) follow packages/proofmesh/src/query/galaxy.ts, whose format retires older payloads.
 let evidenceNames = null
 if (fixtureName === 'synthetic') {
   const v = await startView()
@@ -92,14 +92,14 @@ if (fixtureName === 'synthetic') {
   const g = cookie && await fetch(`${v.origin}/api/v1/galaxy`, { method: 'POST', headers: { Origin: v.origin, Cookie: cookie, 'Content-Type': 'application/json' }, body: '{}' })
   v.stop()
   if (!g?.ok) fail(`could not build the fixture's galaxy (${g?.status ?? session.status})`)
-  const cache = path.join(dataDir, 'cache'), idsFile = fs.readdirSync(cache).find((f) => /^galaxy-v7-.*\.ids\.json$/.test(f))
-  const snapshotId = /^galaxy-v7-(.*)\.ids\.json$/.exec(idsFile)[1]
+  const cache = path.join(dataDir, 'cache'), idsFile = fs.readdirSync(cache).find((f) => /^galaxy-v9-.*\.ids\.json$/.test(f))
+  const snapshotId = /^galaxy-v9-(.*)\.ids\.json$/.exec(idsFile)[1]
   // Evidence opens the synthetic point that maps to the fixture's best method, so its Explore view has edges.
   const real = evidencePoints(cachedGalaxy())
   const t0 = performance.now()
   const syn = generateGalaxy({ nodes: NODES, seed: SEED, snapshotId, ids: JSON.parse(fs.readFileSync(path.join(cache, idsFile), 'utf8')) })
   fs.writeFileSync(path.join(cache, idsFile), JSON.stringify(syn.ids))
-  fs.writeFileSync(path.join(cache, `galaxy-v7-${snapshotId}.bin.gz`), syn.gz)
+  fs.writeFileSync(path.join(cache, `galaxy-v9-${snapshotId}.bin.gz`), syn.gz)
   Object.assign(fixture, { nodes: NODES, seed: SEED, links: syn.links, galaxy_sha256: crypto.createHash('sha256').update(syn.gz).digest('hex'), generated_ms: Math.round(performance.now() - t0) })
   const names = cachedGalaxy().names
   const mapped = real.filter((i) => i < NODES && alone(names, i))
@@ -145,7 +145,8 @@ async function shownLayout(page, notKey) {
   const { id, url } = await ready.jsonValue()
   await ready.dispose()
   // Playwright shares the session cookie here. The diagnostic read stays outside the page's API and memory measurements.
-  const response = await page.request.get(url, { headers: { Accept: 'application/vnd.proofmesh.terrain' }, failOnStatusCode: true })
+  // The whole Galaxy, not the area level the page asks for: the layout is in every area's payload.
+  const response = await page.request.get(url, { failOnStatusCode: true })
   try { return decodeLayout(await response.body(), id) } finally { await response.dispose() }
 }
 
@@ -171,7 +172,7 @@ const timedClick = (page, find, ready, arg) => page.evaluate(async ({ find, read
 }, { find: find.toString(), ready: ready.toString(), arg })
 /** The galaxy of a snapshot (or the only one) in the server's cache: the name, degree and kind of each point. */
 function cachedGalaxy(snapshotId) {
-  const file = snapshotId ? `galaxy-v7-${snapshotId}.bin.gz` : fs.readdirSync(path.join(dataDir, 'cache')).find((f) => /^galaxy-v7-.*\.bin\.gz$/.test(f))
+  const file = snapshotId ? `galaxy-v9-${snapshotId}.bin.gz` : fs.readdirSync(path.join(dataDir, 'cache')).find((f) => /^galaxy-v9-.*\.bin\.gz$/.test(f))
   const buf = zlib.gunzipSync(fs.readFileSync(path.join(dataDir, 'cache', file)))
   const hl = buf.readUInt32LE(0), h = JSON.parse(buf.subarray(4, 4 + hl).toString('utf8')), base = 4 + hl + ((4 - ((4 + hl) % 4)) % 4)
   return {
@@ -291,6 +292,8 @@ async function coldRun(i, { keepFor } = {}) {
     await page.getByRole('tab', { name: 'Terrain' }).click()
     await page.getByRole('button', { name: 'Table', exact: true }).click()
     await page.getByLabel('Search').fill(symbol)
+    // Search waits for every area's names, which are read as the first search asks for them (#424).
+    await page.waitForFunction((symbol) => [...document.querySelectorAll('[aria-label="Terrain table"] tr')].some((r) => r.children[2]?.textContent === symbol), symbol)
     // A synthetic point opens the fixture's real symbol it maps to, so there the panel's title is only checked to have changed.
     const before = await page.evaluate(() => document.querySelector('.ev-title')?.textContent ?? null)
     const t = await timedClick(page, (a) => [...document.querySelectorAll('[aria-label="Terrain table"] tr')].find((r) => r.children[2]?.textContent === a.symbol)?.querySelector('button'),
@@ -339,13 +342,15 @@ if (last.keep) {
   git(fix, 'add', '-A')
   git(fix, 'commit', '-q', '-m', 'observatory benchmark: snapshot B')
   const files = git(fix, 'show', '--name-only', '--format=', 'HEAD').trim().split('\n')
+  // A's point keys are read now: once B is sealed, A is kept as a delta, not a file to open (FR3041).
+  const layoutA = identifyLayout(dataDir, last.layout)
   log('stability: indexing snapshot B')
   pm(dataDir, 'index', fix)
   const page = last.keep.page
   await page.goto(last.galaxyUrl)
   await page.waitForFunction(() => window.__obs?.marks.settled, null, { timeout: 900000, polling: 100 })
   const b = await shownLayout(page, last.layout.key)
-  stability.a_to_b = { ...displacement(identifyLayout(dataDir, last.layout), identifyLayout(dataDir, b)), files, added: SNAPSHOT_B.added, removed: SNAPSHOT_B.removed, changed: SNAPSHOT_B.changed }
+  stability.a_to_b = { ...displacement(layoutA, identifyLayout(dataDir, b)), files, added: SNAPSHOT_B.added, removed: SNAPSHOT_B.removed, changed: SNAPSHOT_B.changed }
   // Time (#48 SC-002): from B, step to A and back once, so both are loaded and compared; then time ] from A to B drawn with its marks.
   const step = (key, id) => page.evaluate(({ key, id }) => new Promise((resolve) => {
     const t0 = performance.now()

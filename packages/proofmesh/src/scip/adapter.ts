@@ -32,7 +32,8 @@ const packageFiles = new Map<string, string>()
 const narrow = new Map<string, string>()
 
 /** A symbol only its own document can name: a local, or a type parameter such as `Box#[T]`, which no declaration of this graph stands for. */
-const isLocal = (symbol: string) => symbol.startsWith('local ') || symbol.endsWith(']')
+// A type parameter (`Box#[T]`) and a parameter (`run().(lint)`, which scip-ruby defines as a global symbol) belong to their owner, not to the file's declarations.
+const isLocal = (symbol: string) => symbol.startsWith('local ') || symbol.endsWith(']') || symbol.endsWith(')')
 /** One descriptor of a SCIP symbol: a name and its suffix, such as `Cart` and `#` for a type. */
 type Descriptor = { name: string; suffix: string; overload?: string }
 /** The descriptors of a global SCIP symbol, after its scheme, manager, package name and version; spaces in those are doubled. */
@@ -255,6 +256,7 @@ async function analyse(p: string, facts: Spans) {
     sited.set(o, site)
     at.set(siteKey(site), [...(at.get(siteKey(site)) ?? []), o])
   }
+  const syntaxSymbols = new Map((facts.symbols.get(p) ?? []).map((x) => [x.local_id, x] as const))
   const consumed = new Set<ScipOccurrence>()
   let unmatched = 0
   for (const c of callSites) {
@@ -262,7 +264,11 @@ async function analyse(p: string, facts: Spans) {
     if (!here.length) { unmatched++; continue }
     // A definition and a reference at one name (a method value) are one callee: the reference is the call (FR167).
     const callee = here.filter((o) => !(o.roles & DEFINITION)).map((o) => ({ o, ...calleeOf(o.symbol) })).find((x): x is { o: ScipOccurrence; symbol: string; parsed: Parsed; target: Definition | undefined } => !!x.parsed)
-    const source = callee && sourceOf(sited.get(callee.o)!)
+    // scip-clang gives a definition no enclosing range and the syntax tier spans a C function at its declarator, so a call in the body falls
+    // outside every definition here: the function the syntax tier found the call in, matched by name, is the caller instead (#437).
+    const site = callee && sited.get(callee.o)!, inner = site && sourceOf(site)
+    const by = inner === module.local_id ? syntaxSymbols.get(String(c.source?.symbol)) : undefined
+    const source = callee && (by && own.filter((d) => by.range.start_byte <= d.named.start_byte && d.named.end_byte <= by.range.end_byte).sort((a, b) => b.named.start_byte - a.named.start_byte)[0]?.local_id || inner)
     if (!callee || !source) continue
     consumed.add(callee.o)
     if (callee.target?.local_id === source) continue

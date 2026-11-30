@@ -168,7 +168,8 @@ test.describe('FR1220 the TypeORM sample draws the same map everywhere', () => {
         page.on('pageerror', (e) => errors.push(e.message))
         const response = page.waitForResponse((r) => /\/api\/v1\/galaxy\/v\d+\/[\w-]+$/.test(r.url()))
         await page.goto(v.launchUrl)
-        received.push(read(await (await response).body()))
+        // The page reads the area level; the whole Galaxy is at the same address without the Terrain's Accept (#424).
+        received.push(read(await (await page.request.get((await response).url())).body()))
         await expect(page.getByTestId('conclusion')).toContainText('symbols in', { timeout: 60000 })
         await context.close()
       }

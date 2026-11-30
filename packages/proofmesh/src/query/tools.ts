@@ -39,6 +39,7 @@ import { searchSources } from './sources.js'
 import { planRename, publicEntry } from './rename.js'
 import { planMove } from './move.js'
 import { MAX_TERMS, searchConcepts } from './concepts.js'
+import { semanticConcepts } from './semantic.js'
 import { NOTE_KINDS, notesMatching, resolveRef, resolveRefs, staleness } from './notes.js'
 import { verify, type Proposition } from './claims.js'
 import { openCursor, queryHash, sealCursor } from './cursor.js'
@@ -1803,7 +1804,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
   find_hotspots(ctx, input) {
     const level = (input.level as 'file' | 'symbol' | undefined) ?? 'file', max = Number(input.max_files_per_commit ?? MAX_FILES_PER_COMMIT)
     const prefix = String(input.path_prefix ?? ''), generated = input.include_generated === true ? new Set<string>() : generatedPaths(ctx.db)
-    const keep = (p: string) => p.startsWith(prefix) && !generated.has(p)
+    const withSymbols = input.code_only === true ? new Set((ctx.db.prepare("select distinct f.path from symbol s join file f on f.id = s.file_id where s.kind <> 'module'").all() as Array<{ path: string }>).map((r) => r.path)) : null
+    const keep = (p: string) => p.startsWith(prefix) && !generated.has(p) && (!withSymbols || withSymbols.has(p))
     const history = hotspotHistory(ctx.repo.root, snapshotCommit(ctx.db), input.window as Window | undefined)
     // No history answers no rows rather than zero counts (scenario 5).
     const r = !history.available ? { rows: [], bulk: 0 } : level === 'file' ? fileHotspots(ctx.db, history, max, keep) : symbolHotspots(ctx.db, ctx.repo.root, ctx.snapshot.id, history, max, keep, (h) => ctx.store.read(h))
@@ -2015,6 +2017,13 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     // A ranking, not a listing: 20 rows of each unless max_rows asks for more or fewer.
     const rows = (input.limits as Limits | undefined)?.max_rows ?? Math.min(20, ctx.limits.max_rows)
     const prefix = input.path_prefix as string | undefined
+    if (input.mode === 'semantic') {
+      const symbols = semanticConcepts(ctx, { text: String(input.text), kinds: input.kinds as string[] | undefined, pathPrefix: prefix, includeTests: input.include_tests === true, rows: Math.min(rows, ctx.limits.max_rows), generated: generatedPaths(ctx.db) })
+      return {
+        data: { symbols, files: [], terms: [] }, limitations: ['Ranked by a local embedding model of each symbol\'s name, signature and doc comment (the embeddings extension), not by words: a search, not evidence. No relationship is inferred from it.'], shrink: ['symbols'], keep: 1,
+        lean: (data) => (data.symbols as typeof symbols).map((s) => leanRow(leanName(s), s.path, s.start_line, [s.kind, `score=${s.score}`, 'ranked=embedding'])),
+      }
+    }
     const r = searchConcepts(ctx.db, { text: String(input.text), kinds: input.kinds as string[] | undefined, pathPrefix: prefix, includeTests: input.include_tests === true, rows: Math.min(rows, ctx.limits.max_rows), generated: generatedPaths(ctx.db) })
     const limitations = [
       ...(r.terms.length ? [] : ['no indexed term matched: no word of the text occurs in the indexed files of this snapshot, so nothing is ranked.']),
@@ -2647,8 +2656,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
   // FR1180: a symbol's card in one request, so a reader sees its proof without four round trips. Read-only; every part is what
   // get_symbol, get_relationships and read_evidence answer, each object verified once per request.
   get_symbol_card(ctx, input) {
-    // The card shows the symbol as Observatory opens it; its metrics are get_symbol's.
-    const { metrics: _m, ...symbol } = IMPL.get_symbol(ctx, { symbol_id: input.symbol_id }).data.symbol as SymbolRow & Record<string, unknown>
+    // The card shows the symbol as Observatory opens it; its metrics and commits are get_symbol's.
+    const { metrics: _m, commits: _c, ...symbol } = IMPL.get_symbol(ctx, { symbol_id: input.symbol_id }).data.symbol as SymbolRow & Record<string, unknown>
     const verified = new Map<string, ReturnType<EvidenceStore['verify']>>()
     const verify = (hash: string) => { if (!verified.has(hash)) verified.set(hash, ctx.store.verify(hash)); return verified.get(hash)! }
     const evidenceRow = (id: string) => ctx.db.prepare('select e.*, f.path from evidence e join file f on f.id = e.file_id where e.id = ?').get(id) as Record<string, any>

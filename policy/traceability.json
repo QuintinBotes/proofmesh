@@ -2211,6 +2211,18 @@
     "FR1124": [
       "packages/proofmesh/test/fast-rebuild.test.ts"
     ],
+    "FR3040": [
+      "packages/proofmesh/test/snapshot-delta.test.ts"
+    ],
+    "FR3041": [
+      "packages/proofmesh/test/snapshot-delta.test.ts"
+    ],
+    "FR3042": [
+      "packages/proofmesh/test/snapshot-delta.test.ts"
+    ],
+    "FR3043": [
+      "packages/proofmesh/test/snapshot-delta.test.ts"
+    ],
     "FR1125": [
       "packages/proofmesh/test/fast-rebuild.test.ts"
     ],
@@ -2298,6 +2310,9 @@
       "packages/proofmesh/test/cold-build.test.ts"
     ],
     "FR1244": [
+      "packages/proofmesh/test/cold-build.test.ts"
+    ],
+    "FR1245": [
       "packages/proofmesh/test/cold-build.test.ts"
     ],
     "FR1400": [
@@ -2392,6 +2407,9 @@
     "FR3035": [
       "packages/proofmesh/test/graph-bench-scoring.test.ts",
       "bench/graph-bench/lib.mjs"
+    ],
+    "FR3036": [
+      "packages/proofmesh/test/scip-calls.test.ts"
     ],
     "FR1810": [
       "apps/observatory/test/changeModel.test.ts",
@@ -2802,6 +2820,16 @@
     "FR3033": [
       "packages/proofmesh/test/scip-calls.test.ts"
     ],
+    "FR3036": [
+      "packages/proofmesh/test/rosetta.test.ts"
+    ],
+    "FR3037": [
+      "packages/proofmesh/test/go-benchmark.test.ts",
+      "packages/proofmesh/test/scip-calls.test.ts"
+    ],
+    "FR3038": [
+      "packages/proofmesh/test/go-benchmark.test.ts"
+    ],
     "FR3019": [
       "packages/proofmesh/test/constrained.test.ts"
     ],
@@ -3019,6 +3047,36 @@
     ],
     "FR2308": [
       "packages/proofmesh/test/metrics.test.ts"
+    ],
+    "FR2400": [
+      "packages/proofmesh/test/embeddings.test.ts"
+    ],
+    "FR2401": [
+      "packages/proofmesh/test/embeddings.test.ts"
+    ],
+    "FR2402": [
+      "packages/proofmesh/test/embeddings.test.ts"
+    ],
+    "FR2403": [
+      "packages/proofmesh/test/embeddings.test.ts"
+    ],
+    "FR2404": [
+      "packages/proofmesh/test/embeddings.test.ts"
+    ],
+    "FR2200": [
+      "packages/proofmesh/test/description-bench.test.ts"
+    ],
+    "FR2201": [
+      "packages/proofmesh/test/description-bench.test.ts"
+    ],
+    "FR2202": [
+      "packages/proofmesh/test/description-bench.test.ts"
+    ],
+    "FR2203": [
+      "packages/proofmesh/test/description-bench.test.ts"
+    ],
+    "FR2204": [
+      "packages/proofmesh/test/description-bench.test.ts"
     ]
   },
   "manual": {

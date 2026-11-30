@@ -1,4 +1,5 @@
-"""Prepare pinned inputs online, then extract compiler facts (scip-go, scip-java) twice offline for issue #9."""
+"""Prepare pinned inputs online, then extract compiler facts (scip-go, scip-java, scip-python, scip-ruby, scip-clang,
+scip-php, scip-dotnet, rust-analyzer) twice offline for issue #9."""
 
 import argparse
 import fcntl
@@ -6,6 +7,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import tarfile
 from tempfile import TemporaryDirectory
@@ -13,6 +16,7 @@ from tempfile import TemporaryDirectory
 HERE = Path(__file__).resolve().parent
 CORPUS = json.loads((HERE / "corpus.json").read_text())
 GO = CORPUS["go"]  # the language being run; main() points it at --lang
+LANG = "go"
 
 
 def sha256(path):
@@ -57,12 +61,18 @@ def prepare(cache):
                 exe.write_bytes(tar.extractfile(member).read())
                 exe.chmod(0o755)
         subprocess.run(["docker", "pull", "--platform", GO["platform"], GO["image"]], check=True)
-        if GO is CORPUS["java"]:
+        if LANG == "java":
             warm_java(stage)
-        else:
+        elif LANG == "go":
             (stage / "modules").mkdir()
             for args in [["mod", "download"], ["mod", "verify"]]:
                 subprocess.run(docker(stage, [(stage / "modules", "/go/pkg/mod")], "go", *args, offline=False), check=True)
+        elif LANG == "rust":
+            warm_rust(stage)
+        elif LANG == "php":
+            warm_php(stage)
+        elif LANG == "csharp":
+            warm_csharp(stage)
         stage.rename(cache)
 
 
@@ -83,35 +93,123 @@ def warm_java(stage):
         java_index(stage, Path(work), offline=False)
 
 
+def warm_rust(stage):
+    """Fetch the crates once online and keep the lockfile and the rust-analyzer component the image's rustup installs."""
+    (stage / "cargo").mkdir()
+    script = ("mkdir /work && cp -a /src/. /work && cd /work && cargo fetch && cp Cargo.lock /stage/Cargo.lock && rustup component add rust-analyzer "
+              "&& cp \"$(rustup which rust-analyzer)\" /stage/bin/rust-analyzer")
+    mounts = [(stage / "cargo", "/usr/local/cargo/registry"), (stage, "/stage")]
+    subprocess.run(docker(stage, mounts, "-c", script, offline=False, entrypoint="sh"), check=True)
+
+
+def csharp_index(cache, work, offline):
+    """scip-dotnet over the library and its tests in a copy of the checkout, restoring from the NuGet cache the online run filled."""
+    mounts = [(cache / "bin", "/tool:ro"), (cache / "nuget", "/root/.nuget/packages"), (work, "/out")]
+    projects = " ".join(GO["projects"])
+    restore = " && ".join(f"dotnet restore -v q {p} >&2" for p in GO["projects"])
+    script = (f"cp -a /src /work && cd /work && {restore} && /tool/scip-dotnet index {projects} --output /out/index.scip >&2")
+    subprocess.run(docker(cache, mounts, "-c", script, offline=offline, entrypoint="sh"), check=True, stdout=subprocess.DEVNULL)
+    # The extents come from the host's parser: the SDK image has no Python.
+    (work / "extents.json").write_text(subprocess.check_output(["python3", "-B", str(HERE / "extents.py"), "csharp", str(cache / "src")], text=True))
+
+
+def warm_csharp(stage):
+    """Install the pinned scip-dotnet and fetch every NuGet package once online, so the compiler runs need no network."""
+    (stage / "nuget").mkdir()
+    version = GO["tools"]["scip-dotnet"]["package_version"]  # the NuGet package; the index names the tool 0.1.0-SNAPSHOT
+    subprocess.run(docker(stage, [(stage / "bin", "/stage")], "-c", f"dotnet tool install --tool-path /stage scip-dotnet --version {version} >&2", offline=False, entrypoint="sh"), check=True)
+    with TemporaryDirectory(dir=stage) as work:
+        csharp_index(stage, Path(work), offline=False)
+
+
+def warm_php(stage):
+    """Install Slim's dependencies once online from the committed lockfile (php-composer.lock), so the indexer needs no network."""
+    (stage / "vendor").mkdir()
+    shutil.copy(HERE / "php-composer.lock", stage / "composer.lock")
+    script = "cp -a /src/. /work && cp /lock/composer.lock /work/ && cd /work && composer install --no-interaction --no-progress --ignore-platform-reqs && cp -a vendor/. /stage/vendor/"
+    subprocess.run(["docker", "run", "--rm", "-v", f"{stage / 'src'}:/src:ro", "-v", f"{stage / 'composer.lock'}:/lock/composer.lock:ro",
+                    "-v", f"{stage / 'vendor'}:/stage/vendor", "composer:2", "sh", "-c", script], check=True)
+
+
 def check_source(cache):
     def git(*args):
         return subprocess.check_output(["git", "-C", cache / "src", *args], text=True).strip()
     if git("rev-parse", "HEAD") != GO["commit"] or git("status", "--porcelain", "--ignored"):
-        raise SystemExit("Cobra checkout differs from the pinned clean input.")
+        raise SystemExit("The checkout differs from the pinned clean input.")
     if not (cache / "src" / GO["license_file"]).is_file():
         raise SystemExit("Missing corpus license.")
 
 
-def fact_lines(index):
+# Producers with no SymbolInformation.kind nor enclosing ranges: a callable's symbol ends `).`, and its body extent
+# comes from the language's own parser (extents.py, extents.rb) run in the same container.
+INFER = ("python", "ruby", "c", "php", "csharp")
+
+
+CALLABLE_SYMBOL = re.compile(r"\)\.$")  # scip-python, scip-ruby and scip-clang name a function or method `name().`
+
+
+def index_with_compiler(cache, work, mounts):
+    """Run the language's SCIP producer offline; it leaves index.scip (and extents.json, where needed) in work."""
+    if LANG == "java":
+        return java_index(cache, work, offline=True)
+    if LANG == "csharp":
+        return csharp_index(cache, work, offline=True)
+    if LANG == "go":
+        return subprocess.run(docker(cache, [(cache / "modules", "/go/pkg/mod:ro"), *mounts], "/tool/scip-go", "--output", "/out/index.scip", offline=True), check=True)
+    name, _, version = GO.get("package", "").partition("@")
+    copy = "mkdir -p /work/repo && cp -a /src/. /work/repo && cd /work/repo && "
+    if LANG == "python":
+        # click uses the src layout: without src on the search path, `import click` in its tests resolves to nothing.
+        extra, code = [(HERE / "extents.py", "/extents.py:ro")], (
+            copy + "echo '{\"extraPaths\":[\"src\"]}' > pyrightconfig.json && "
+            f"scip-python index . --project-name {name} --project-version {version} --output /out/index.scip --quiet >&2 && python3 /extents.py python /src > /out/extents.json")
+    elif LANG == "ruby":
+        extra, code = [(HERE / "extents.rb", "/extents.rb:ro")], (
+            copy + f"scip-ruby --index-file /out/index.scip --gem-metadata {name}@{version} . >&2 && ruby /extents.rb /src > /out/extents.json")
+    elif LANG == "c":
+        extra, code = [(HERE / "extents.py", "/extents.py:ro")], (
+            copy + "cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DENABLE_CJSON_TEST=ON >&2 && scip-clang --compdb-path build/compile_commands.json "
+            "--index-output-path /out/index.scip --no-progress-report -j 2 >&2 && python3 /extents.py c /src > /out/extents.json")
+    elif LANG == "php":
+        extra, code = [(HERE / "extents.php", "/extents.php:ro"), (cache / "vendor", "/vendor:ro"), (cache / "composer.lock", "/lock/composer.lock:ro")], (
+            copy + "cp -a /vendor vendor && cp /lock/composer.lock . && scip-php >&2 && cp index.scip /out/index.scip && php /extents.php /src > /out/extents.json")
+    else:
+        extra, code = [(cache / "cargo", "/usr/local/cargo/registry"), (cache / "Cargo.lock", "/lock/Cargo.lock:ro")], (
+            "export LD_LIBRARY_PATH=$(rustc --print sysroot)/lib && " + copy + "cp /lock/Cargo.lock . && /tool/rust-analyzer scip . --output /out/index.scip >&2")
+    subprocess.run(docker(cache, [*mounts, *extra], "-c", code, offline=True, entrypoint="sh"), check=True, stdout=subprocess.DEVNULL)
+
+
+def fact_lines(index, extents=None, infer=False, internal_only=False, skip=None):
     docs = index.get("documents", [])
     if not docs or not any(d.get("occurrences") for d in docs):
         raise ValueError("SCIP produced no documents or occurrences")
     rows = []
+    end = {(p, line): last for p, line, last in extents or ()}
+    skip = re.compile(skip) if skip else None  # scip-ruby reports an instance variable in some runs only, so a corpus names such symbols to drop
+    # scip-clang names a system header's type after the translation unit that met it first, so a run repeats only
+    # without those references: keep a site whose symbol is defined in the index, is document-local or names an #include.
+    defined = {o["symbol"] for d in docs for o in d.get("occurrences", []) if o.get("symbol") and o.get("symbol_roles", 0) & 1}
     for doc in docs:
         path = doc["relative_path"]
         for occ in doc.get("occurrences", []):
             errors = [d["message"] for d in occ.get("diagnostics", []) if d.get("severity") == 1]
             if errors:
                 raise ValueError(f"Compiler error in {path}: {errors[0]}")
-            if occ.get("symbol"):
+            if occ.get("symbol") and not (skip and skip.search(occ["symbol"])) and (not internal_only or occ["symbol"] in defined or occ["symbol"].startswith("local ") or "`<file>/" in occ["symbol"]):
                 span = occ.get("TypedRange") or occ.get("range")
                 if not span:
                     raise ValueError(f"Missing location for {occ['symbol']} in {path}")
+                enclosing = occ.get("TypedEnclosingRange") or occ.get("enclosing_range")
+                last = end.get((path, span[0] + 1)) if isinstance(span, list) else None
+                if not enclosing and last and occ.get("symbol_roles", 0) & 1 and CALLABLE_SYMBOL.search(occ["symbol"]):
+                    enclosing = [span[0], 0, last, 0]  # up to the start of the line after the body's last line
                 rows.append(["site", path, doc.get("position_encoding", 0), occ["symbol"],
-                             occ.get("symbol_roles", 0), span,
-                             occ.get("TypedEnclosingRange") or occ.get("enclosing_range")])
+                             occ.get("symbol_roles", 0), span, enclosing])
         for symbol in doc.get("symbols", []):
-            rows.append(["symbol", path, symbol["symbol"], symbol.get("kind", 0), symbol.get("display_name", "")])
+            if skip and skip.search(symbol["symbol"]):
+                continue
+            kind = symbol.get("kind", 0) or (17 if infer and CALLABLE_SYMBOL.search(symbol["symbol"]) else 0)
+            rows.append(["symbol", path, symbol["symbol"], kind, symbol.get("display_name", "")])
             for rel in symbol.get("relationships", []):
                 rows.append(["relationship", path, symbol["symbol"], rel])
     return sorted(json.dumps(row, sort_keys=True, ensure_ascii=False, separators=(",", ":")) for row in rows)
@@ -122,8 +220,7 @@ def run(cache, output, index_output=None):
     for name, asset in GO["tools"].items():
         if "binary_sha256" in asset and sha256(cache / "bin" / name) != asset["binary_sha256"]:
             raise SystemExit(f"The prepared {name} differs from the configured release.")
-    java = GO is CORPUS["java"]
-    if not java:
+    if LANG == "go":
         subprocess.run(docker(cache, [(cache / "modules", "/go/pkg/mod:ro")],
                               "go", "mod", "verify", offline=True), check=True)
     if output == cache or cache in output.parents:
@@ -135,19 +232,16 @@ def run(cache, output, index_output=None):
         for number in range(2):
             work = root / str(number)
             work.mkdir()
-            if java:
-                java_index(cache, work, offline=True)
-                mounts = [(cache / "bin", "/tool:ro"), (work, "/out")]
-            else:
-                mounts = [(cache / "modules", "/go/pkg/mod:ro"), (cache / "bin", "/tool:ro"), (work, "/out")]
-                subprocess.run(docker(cache, mounts, "/tool/scip-go", "--output", "/out/index.scip", offline=True), check=True)
-            index = json.loads(subprocess.check_output(docker(cache, mounts, *(["print"] if java else ["/tool/scip", "print"]), "--json",
-                                                             "/out/index.scip", offline=True, entrypoint="/tool/scip" if java else None)))
+            mounts = [(cache / "bin", "/tool:ro"), (work, "/out")]
+            index_with_compiler(cache, work, mounts)
+            index = json.loads(subprocess.check_output(docker(cache, mounts, "print", "--json", "/out/index.scip",
+                                                             offline=True, entrypoint="/tool/scip")))
             tool = index["metadata"]["tool_info"]
-            producer = "scip-java" if java else "scip-go"
+            producer = GO.get("producer") or ("scip-java" if LANG == "java" else "scip-go")
             if tool["name"] != producer or tool["version"] != GO["tools"][producer]["version"]:
                 raise ValueError(f"Unexpected compiler producer: {tool}")
-            facts = fact_lines(index)
+            extents = work / "extents.json"
+            facts = fact_lines(index, json.loads(extents.read_text()) if extents.exists() else None, LANG in INFER, LANG == "c", GO.get("drop_symbols"))
             candidate = work / "facts.jsonl"
             candidate.write_bytes(("\n".join(facts) + "\n").encode("utf-8"))
             digests.append(sha256(candidate))
@@ -165,9 +259,9 @@ if __name__ == "__main__":
     parser.add_argument("command", choices=["prepare", "run", "score"])
     parser.add_argument("cache", type=Path)
     parser.add_argument("--out", type=Path)
-    parser.add_argument("--lang", choices=["go", "java"], default="go")
+    parser.add_argument("--lang", choices=sorted(CORPUS), default="go")
     args = parser.parse_args()
-    GO = CORPUS[args.lang]
+    GO, LANG = CORPUS[args.lang], args.lang
     if (args.command != "prepare") != bool(args.out):
         parser.error("run requires --out FILE, score requires --out DIR, and prepare takes only the cache directory")
     allowed = json.loads((HERE.parents[1] / "policy/licenses.json").read_text())["allowed"]

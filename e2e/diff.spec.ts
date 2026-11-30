@@ -114,7 +114,8 @@ test('FR3008 snapshot Diff returns to the same zoomed map and releases it for co
     expect(fitDistance).toBeGreaterThan(0)
     await controls.getByRole('button', { name: 'Zoom in' }).click()
     await expect.poll(areaDistance).toBeCloseTo(fitDistance * 1.6, 1)
-    const zoomed = await positions()
+    // Areas that come into view load their directories and files, so the map is read once it has stopped changing.
+    const zoomed = await (async () => { let before = ''; for (let i = 0; i < 40; i++) { const now = JSON.stringify(await positions()); if (now === before) return JSON.parse(now); before = now; await page.waitForTimeout(250) } throw new Error('the zoomed map kept changing') })()
     const viewport = page.viewportSize()!
 
     await page.getByRole('tab', { name: 'Diff' }).click()

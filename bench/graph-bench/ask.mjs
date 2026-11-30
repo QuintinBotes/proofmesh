@@ -39,7 +39,7 @@ try {
     if (!files) {
       if (!target?.id || (q.key && target.stable_key !== q.key)) throw new Error(`${id} target missing at ${at}`)
       const lookup = await call('get_symbol', { key: target.stable_key })
-      if ((lookup.json.data.symbol.detail?.scip ?? null) !== (tier === 'scip' ? q.symbol : null)) throw new Error(`${id} target indexed in the wrong tier: ${at}`)
+      if ((lookup.json.data.symbol.detail?.scip ?? null) !== (tier === 'scip' ? q.symbol : null)) throw new Error(`${id} target indexed in the wrong tier: ${at} (symbol detail ${JSON.stringify(lookup.json.data.symbol.detail)}, wanted ${tier === "scip" ? q.symbol : null})`)
     }
     const subject = { subject_id: target?.id }
     let result, rows

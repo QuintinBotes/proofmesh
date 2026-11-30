@@ -139,7 +139,7 @@ export class Catalog {
     let row = (this.db.prepare('select * from repository where id = ?').get(idOrPath) ?? this.db.prepare('select * from repository where name = ?').get(idOrPath)) as RepositoryRow | undefined
     // A root that no longer exists is still matched as written, so a repository whose checkout moved can be named by its old path.
     if (!row) row = this.db.prepare('select * from repository where root = ?').get(fs.existsSync(idOrPath) ? fs.realpathSync(idOrPath) : path.resolve(idOrPath)) as RepositoryRow | undefined
-    if (!row) throw new ProofmeshError('NOT_FOUND', `repository ${idOrPath} is not registered`)
+    if (!row) throw new ProofmeshError('NOT_FOUND', `repository ${idOrPath} is not registered${fs.existsSync(path.join(idOrPath, '.git')) ? `; register it with: proofmesh repo add ${idOrPath}` : ''}`)
     return row
   }
 

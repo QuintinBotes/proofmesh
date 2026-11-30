@@ -1,0 +1,313 @@
+{
+ "language": "c",
+ "repository": "https://github.com/DaveGamble/cJSON.git",
+ "commit": "acc76239bee01d8e9c858ae2cab296704e52d916",
+ "truth": {
+  "tool": "scip-clang",
+  "version": "0.4.3",
+  "image": "sourcegraph/scip-clang@sha256:c1ebebf0e721c0eb773da504ac1d8d0914c55fa91a1e2fb2c6ae69e99234baaa"
+ },
+ "facts_sha256": "81f75b0166aed0d36ef28049e4c2dee4f093ef559fcc748a55f0206640cf2fd7",
+ "not_applicable": {
+  "Q2": "C has no methods, interfaces or dispatch",
+  "Q3": "C has no methods, interfaces or dispatch",
+  "Q4": "C has no methods, interfaces or dispatch"
+ },
+ "unmeasured": {},
+ "tiers": {
+  "syntax": {
+   "questions": {
+    "Q1": {
+     "hits": 85,
+     "reported": 86,
+     "expected": 85,
+     "precision": 0.9883720930232558,
+     "recall": 1.0,
+     "class": "callers"
+    },
+    "Q5": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 3,
+     "precision": null,
+     "recall": 0.0,
+     "class": "importers"
+    },
+    "Q6": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 22,
+     "precision": null,
+     "recall": 0.0,
+     "class": "dependents"
+    },
+    "Q7": {
+     "hits": 0,
+     "reported": 5,
+     "expected": 65,
+     "precision": 0.0,
+     "recall": 0.0,
+     "class": "callers3"
+    },
+    "Q8": {
+     "found": true,
+     "valid": true,
+     "hops": 3,
+     "shortest": 3,
+     "class": "path"
+    },
+    "Q9": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 19,
+     "precision": null,
+     "recall": 0.0,
+     "class": "type_users"
+    },
+    "Q12": {
+     "hits": 22,
+     "reported": 22,
+     "expected": 22,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "roots"
+    },
+    "Qt": {
+     "hits": 10,
+     "reported": 10,
+     "expected": 47,
+     "precision": 1.0,
+     "recall": 0.2127659574468085,
+     "class": "tests"
+    },
+    "Q7b": {
+     "hits": 0,
+     "reported": 5,
+     "expected": 53,
+     "precision": 0.0,
+     "recall": 0.0,
+     "class": "callers3"
+    },
+    "Q7c": {
+     "hits": 0,
+     "reported": 5,
+     "expected": 59,
+     "precision": 0.0,
+     "recall": 0.0,
+     "class": "callers3"
+    },
+    "Qtb": {
+     "hits": 42,
+     "reported": 42,
+     "expected": 44,
+     "precision": 1.0,
+     "recall": 0.9545454545454546,
+     "class": "tests"
+    },
+    "Qtc": {
+     "hits": 39,
+     "reported": 39,
+     "expected": 41,
+     "precision": 1.0,
+     "recall": 0.9512195121951219,
+     "class": "tests"
+    }
+   },
+   "symbols": {
+    "hits": 339,
+    "reported": 464,
+    "expected": 340,
+    "precision": 0.7306034482758621,
+    "recall": 0.9970588235294118,
+    "missing": [
+     [
+      "test.c",
+      259
+     ]
+    ],
+    "extra": [
+     [
+      "cJSON.c",
+      165
+     ],
+     [
+      "cJSON.c",
+      169
+     ],
+     [
+      "cJSON.c",
+      173
+     ],
+     [
+      "cJSON.h",
+      141
+     ],
+     [
+      "cJSON.h",
+      144
+     ],
+     [
+      "cJSON.h",
+      148
+     ],
+     [
+      "cJSON.h",
+      149
+     ],
+     [
+      "cJSON.h",
+      152
+     ],
+     [
+      "cJSON.h",
+      153
+     ],
+     [
+      "cJSON.h",
+      156
+     ],
+     [
+      "cJSON.h",
+      158
+     ],
+     [
+      "cJSON.h",
+      160
+     ],
+     [
+      "cJSON.h",
+      163
+     ],
+     [
+      "cJSON.h",
+      165
+     ],
+     [
+      "cJSON.h",
+      168
+     ],
+     [
+      "cJSON.h",
+      170
+     ],
+     [
+      "cJSON.h",
+      172
+     ],
+     [
+      "cJSON.h",
+      173
+     ],
+     [
+      "cJSON.h",
+      174
+     ],
+     [
+      "cJSON.h",
+      176
+     ]
+    ]
+   },
+   "cross_module_edges": 486
+  },
+  "SCIP fidelity": {
+   "questions": {
+    "Q1": {
+     "hits": 84,
+     "reported": 85,
+     "expected": 85,
+     "precision": 0.9882352941176471,
+     "recall": 0.9882352941176471,
+     "class": "callers"
+    },
+    "Q5": {
+     "hits": 3,
+     "reported": 3,
+     "expected": 3,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "importers"
+    },
+    "Q6": {
+     "hits": 22,
+     "reported": 22,
+     "expected": 22,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "dependents"
+    },
+    "Q7": {
+     "hits": 0,
+     "reported": 5,
+     "expected": 65,
+     "precision": 0.0,
+     "recall": 0.0,
+     "class": "callers3"
+    },
+    "Q8": {
+     "found": true,
+     "valid": true,
+     "hops": 3,
+     "shortest": 3,
+     "class": "path"
+    },
+    "Q9": {
+     "hits": 19,
+     "reported": 20,
+     "expected": 19,
+     "precision": 0.95,
+     "recall": 1.0,
+     "class": "type_users"
+    },
+    "Q12": {
+     "hits": 22,
+     "reported": 22,
+     "expected": 22,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "roots"
+    },
+    "Qt": {
+     "hits": 7,
+     "reported": 9,
+     "expected": 47,
+     "precision": 0.7777777777777778,
+     "recall": 0.14893617021276595,
+     "class": "tests"
+    },
+    "Q7b": {
+     "hits": 0,
+     "reported": 4,
+     "expected": 53,
+     "precision": 0.0,
+     "recall": 0.0,
+     "class": "callers3"
+    },
+    "Q7c": {
+     "hits": 0,
+     "reported": 5,
+     "expected": 59,
+     "precision": 0.0,
+     "recall": 0.0,
+     "class": "callers3"
+    },
+    "Qtb": {
+     "hits": 23,
+     "reported": 23,
+     "expected": 44,
+     "precision": 1.0,
+     "recall": 0.5227272727272727,
+     "class": "tests"
+    },
+    "Qtc": {
+     "hits": 21,
+     "reported": 21,
+     "expected": 41,
+     "precision": 1.0,
+     "recall": 0.5121951219512195,
+     "class": "tests"
+    }
+   }
+  }
+ }
+}

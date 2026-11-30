@@ -3,6 +3,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import Database from 'better-sqlite3'
+import { Catalog } from '../src/meshstore/catalog.js'
+import { snapshotFile } from '../src/meshstore/snapshot.js'
 import { EvidenceStore } from '../src/evidence/store.js'
 import { fillMetrics, METRICS } from '../src/indexer/metrics.js'
 import { cli, copyTrackedFixture, expectedFor, ROOT, tmpDir, tool, withSnapshot } from './helpers.js'
@@ -127,7 +129,9 @@ describe('FR2304 compare_snapshots and impact_completeness name changed metrics'
     const copy = path.join(tmpDir(), 'head.db')
     fs.copyFileSync(path.join(d, 'snapshots', `${withSnapshot(d, (db) => (db.prepare("select value from meta where key = 'snapshot_id'").get() as { value: string }).value)}.db`), copy)
     fs.chmodSync(copy, 0o644)
-    const db = new Database(copy), previous = new Database(path.join(d, 'snapshots', `${baseSnapshot}.db`), { readonly: true })
+    const catalog = Catalog.open(d), baseFile = snapshotFile(catalog, catalog.snapshot(baseSnapshot)!)
+    catalog.close()
+    const db = new Database(copy), previous = new Database(baseFile, { readonly: true })
     try {
       db.exec(`update symbol set ${METRICS.map((m) => `${m} = null`).join(', ')}`)
       return fillMetrics(db, new EvidenceStore(d), previous, '/nonexistent/metrics.mjs').then((unmeasured) => {

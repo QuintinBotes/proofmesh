@@ -165,6 +165,8 @@ export function labels(d: GalaxyData, t: Terrain, v: View, max = 400): Label[] {
   for (let i = 0; i < d.n && placed.length < max; i++) {
     const x = d.positions[i * 2]! * v.kx + v.bx, y = d.positions[i * 2 + 1]! * v.ky + v.by
     if (x < 0 || y < 0 || x > v.width || y > v.height) continue
+    // A symbol whose area has not arrived has no name yet (#424).
+    if (!d.names[i]) continue
     const text = shortName(d.names[i]!)
     // Under the symbol's point, whose radius is an eighth of its cell.
     const w = text.length * CHAR_PX + 8

@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -16,6 +17,16 @@ describe('AC01 CLI publishes the fixture', () => {
     expect(index.status).toBe(0)
     expect(index.stdout).toMatch(/^snapshot snap_[0-9a-f]{24} published$/m)
     expect(index.stdout).toContain('discovered 10, indexed 7, excluded 1, unsupported 2, failed 0')
+  })
+
+  it('#430 index of an unregistered working tree says how to register it', () => {
+    const d = tmpDir()
+    cli(['--data-dir', d, 'init'])
+    const tree = tmpDir()
+    fs.mkdirSync(path.join(tree, '.git'))
+    const r = cli(['--data-dir', d, 'index', tree])
+    expect(r.status).toBe(1)
+    expect(r.stderr).toContain('proofmesh repo add ')
   })
 
   it('refuses to work in an uninitialized data directory', () => {

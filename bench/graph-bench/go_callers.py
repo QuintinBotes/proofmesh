@@ -2,11 +2,13 @@
 implementers (Q4), importers (Q5), dependents (Q6), callers to 3 hops (Q7), call path (Q8), type users (Q9), entry
 points (Q12) and tests that reach a symbol (Qt)."""
 
-from collections import Counter
+from collections import Counter, defaultdict
+import csv
 import hashlib
 import json
 import os
 from pathlib import Path
+import posixpath
 import random
 import subprocess
 import sys
@@ -15,13 +17,13 @@ import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # runpy does not, and the scorer's tests load this file by path
-from scip_truth import Facts, derive  # noqa: E402
+from scip_truth import CALLABLE, Facts, derive  # noqa: E402
 SAMPLE = 30  # rows per language handed to the owner for a spot check
 SEED = 9
 
 
-def truth(rows, tracked, questions, review, read_line=lambda path, line: "", suffix=".go"):
-    facts = Facts(rows, tracked, read_line)
+def truth(rows, tracked, questions, review, read_line=lambda path, line: "", suffix=".go", profile=None):
+    facts = Facts(rows, tracked, read_line, profile)
     docs = {r[1] for r in rows}
     scope = {"compiler_documents": len(docs), "tracked_documents": len(docs & tracked),
              "outside_documents": sorted(docs - tracked), "outside_facts": sum(r[1] not in tracked for r in rows),
@@ -29,7 +31,7 @@ def truth(rows, tracked, questions, review, read_line=lambda path, line: "", suf
              "references_outside_any_callable": facts.unattributed}
     result = {}
     for question, target in questions.items():
-        if "na" in target:
+        if "na" in target or "unmeasured" in target:
             continue
         result[question] = derive(facts, target)
         if question in review:
@@ -108,6 +110,37 @@ def index(repo, env):
     return {"seconds": time.monotonic() - start, "peak_rss_bytes": usage.ru_maxrss * (1 if sys.platform == "darwin" else 1024)}
 
 
+SYMBOL_KINDS = {"function", "method", "constructor"}  # what the syntax tier names that a compiler also declares as callable
+
+
+def syntax_structure(repo, env, facts, documents):
+    """The syntax tier's symbol recall and precision against the compiler's callables, and the edges that cross modules without a
+    declared dependency (a module is a directory; a dependency is the source file importing the target file or a file of its directory)."""
+    with TemporaryDirectory() as tmp:
+        subprocess.run([HERE / "pm", "export", repo, "--format", "csv", "--out", str(Path(tmp) / "x")], check=True, env=env, stdout=sys.stderr)
+        nodes = list(csv.DictReader(open(Path(tmp) / "x" / "nodes.csv", newline="")))
+        edges = list(csv.DictReader(open(Path(tmp) / "x" / "edges.csv", newline="")))
+    got = {(n["path"], int(n["line"])) for n in nodes if n["entity"] == "symbol" and n["kind"] in SYMBOL_KINDS and n["path"] in documents}
+    want = {facts.defs[s] for s, k in facts.kind.items() if k in CALLABLE and s in facts.defs and facts.defs[s][0] in documents}
+    hits = len(got & want)
+    target = lambda e: {k.split("#")[0] for k in json.loads(e["candidate_keys"] or "[]")} or ({e["target"].split(":", 1)[1].split("#")[0]} if e["target"].startswith(("symbol:", "file:")) else set())
+    imported = defaultdict(set)
+    for e in edges:
+        if e["type"] == "imports":
+            imported[e["path"]] |= target(e)
+    crossing = []
+    for e in edges:
+        if e["type"] not in ("calls", "references", "inherits", "implements"):
+            continue
+        for b in target(e):
+            a = e["path"]
+            if b != a and posixpath.dirname(b) != posixpath.dirname(a) and not any(posixpath.dirname(i) == posixpath.dirname(b) for i in imported[a]):
+                crossing.append([a, int(e["line"]), b])
+    return {"symbols": {"hits": hits, "reported": len(got), "expected": len(want), "precision": hits / len(got) if got else None, "recall": hits / len(want) if want else None,
+                        "missing": sorted(want - got)[:20], "extra": sorted(got - want)[:20]},
+            "cross_module_edges": len(crossing), "cross_module_examples": sorted(crossing)[:20]}
+
+
 def pct(x):
     return "n/a" if x is None else f"{x:.1%}"
 
@@ -139,10 +172,25 @@ def markdown(report):
     lines += ["", "| Tier | Index seconds | Peak process RSS (MiB) |", "| --- | ---: | ---: |"]
     for tier, result in report["tiers"].items():
         lines.append(f"| {tier} | {result['seconds']:.3f} | {result['peak_rss_bytes'] / 2**20:.1f} |")
-    lines += ["", "Not asked: " + "; ".join(f"{q} ({why})" for q, why in report["not_applicable"].items()) if report["not_applicable"] else "", "",
+    lines += ["", "Not asked: " + "; ".join(f"{q} ({why})" for q, why in {**report["not_applicable"], **report["unmeasured"]}.items()) if report["not_applicable"] or report["unmeasured"] else "", "",
               "Source review agreement (compiler call site and enclosing declaration):"]
     lines += [f"- {q}: {n} of {n} sites." for q, n in report["review_agreement"].items()] or ["- none: the truth is compiler output, spot-checked from `reviewed/<language>-sample.json`."]
     return "\n".join(lines) + "\n"
+
+
+def summary(report):
+    """What pnpm check:languages reads: each question's scores per tier, kept small enough to commit as results/<language>.json."""
+    keys = ("hits", "reported", "expected", "precision", "recall")
+    tiers = {}
+    for tier, result in report["tiers"].items():
+        questions = {}
+        for q, row in result["questions"].items():
+            cls = report["classes"][q]
+            questions[q] = ({k: row[k] for k in ("found", "valid", "hops", "shortest")} if cls == "path"
+                            else {k: (row["callers"] if cls == "callers" else row)[k] for k in keys}) | {"class": cls}
+        tiers[tier] = {"questions": questions} | ({k: result[k] for k in ("symbols", "cross_module_edges") if k in result} if tier == "syntax" else {})
+    return {"language": report["language"], "repository": report["repository"], "commit": report["commit"], "truth": report["truth"],
+            "facts_sha256": report["facts_sha256"], "not_applicable": report["not_applicable"], "unmeasured": report["unmeasured"], "tiers": tiers}
 
 
 def sample(expected, read_line, questions):
@@ -180,27 +228,32 @@ def score(cfg, cache, output, produce, language):
                 lines[path] = (repo / path).read_text(encoding="utf-8", errors="replace").split("\n")
             return lines[path][line - 1]
         scope, documents, expected, compiled = truth([json.loads(line) for line in facts.read_text().splitlines()], set(paths),
-                                                     cfg["questions"], review["questions"], read_line, cfg["suffix"])
+                                                     cfg["questions"], review["questions"], read_line, cfg["suffix"], cfg.get("truth"))
         asked = {}
         for q, target in cfg["questions"].items():
-            if "na" in target:
+            if "na" in target or "unmeasured" in target:
                 continue
             at = lambda s: dict(zip(("path", "line"), compiled.defs[s]))
             asked[q] = {"class": target["class"], "symbol": target.get("symbol"), "key": target.get("key"),
                         **(at(target["symbol"]) if "symbol" in target else {"path": target.get("path", ""), "line": 1}),
                         **({"from": at(target["from"])} if "from" in target else {}), **({"prefix": target["prefix"]} if "prefix" in target else {})}
-        tool = next(t for t in cfg["tools"] if t.startswith("scip-"))
+        tool = cfg.get("producer") or ("scip-java" if cfg["suffix"] == ".java" else "scip-go")
         report = {"language": language, "repository": cfg["repository"], "commit": cfg["commit"],
                   "proofmesh_commit": subprocess.check_output(["git", "-C", HERE, "rev-parse", "HEAD"], text=True).strip(),
                   "truth": {"tool": tool, "version": cfg["tools"][tool]["version"], "image": cfg["image"]},
                   "facts_sha256": hashlib.sha256(facts.read_bytes()).hexdigest(), "scope": scope,
-                  "classes": {q: t["class"] for q, t in cfg["questions"].items() if "na" not in t},
+                  "classes": {q: t["class"] for q, t in cfg["questions"].items() if "class" in t},
                   "not_applicable": {q: t["na"] for q, t in cfg["questions"].items() if "na" in t},
+                  "unmeasured": {q: t["unmeasured"] for q, t in cfg["questions"].items() if "unmeasured" in t},
                   "truth_sizes": {q: len(e.get("items", e.get("sites", ()))) for q, e in expected.items() if "shortest" not in e},
                   "review_agreement": {q: sum(expected[q]["sites"].values()) for q in review["questions"]}, "tiers": {}}
-        for tier in ("syntax", "SCIP fidelity"):
-            data = work / ("syntax" if tier == "syntax" else "scip")
-            env = dict(os.environ, PM_DATA_DIR=str(data), PROOFMESH_HOST_MEMORY_MB="512", PROOFMESH_ADAPTER_MEMORY_MB="256")
+        # A language with a semantic adapter (Python's Pyright) never reads a SCIP index for its files, so its second tier is that adapter.
+        second = cfg.get("second_tier", "SCIP fidelity")
+        for tier in ("syntax", second):
+            data = work / ("scip" if tier == "SCIP fidelity" else tier)
+            env = {**os.environ, "PM_DATA_DIR": str(data), "PROOFMESH_HOST_MEMORY_MB": "512", "PROOFMESH_ADAPTER_MEMORY_MB": "256",
+                   **cfg.get("index_env", {}), **(cfg.get("second_env", {}) if tier != "syntax" else {})}
+            env = {k: v.replace("{root}", str(HERE.parents[1])) for k, v in env.items()}  # an adapter path in the corpus is relative to the checkout
 
             def cli(*args):
                 subprocess.run([HERE / "pm", *args], check=True, env=env, stdout=sys.stderr)
@@ -211,7 +264,7 @@ def score(cfg, cache, output, produce, language):
             build = index(repo, env)
             (work / "asked.json").write_text(json.dumps(asked))
             answers = json.loads(subprocess.check_output(["node", HERE / "ask.mjs", data, repo, data.name, work / "asked.json"], env=env))
-            report["tiers"][tier] = {**build, "questions": {q: grade_class(asked[q]["class"], e, answers[q], compiled, documents, tier) for q, e in expected.items()}}
+            report["tiers"][tier] = {**build, **(syntax_structure(repo, env, compiled, documents) if tier == "syntax" else {}), "questions": {q: grade_class(asked[q]["class"], e, answers[q], compiled, documents, tier) for q, e in expected.items()}}
         report["by_class"] = {}
         for tier, result in report["tiers"].items():
             totals = report["by_class"][tier] = {}
@@ -224,7 +277,7 @@ def score(cfg, cache, output, produce, language):
             report["by_class"][tier] = {cls: {**t, "precision": t["hits"] / t["reported"] if t["reported"] else None,
                                               "recall": t["hits"] / t["expected"] if t["expected"] else None} for cls, t in totals.items()}
         # The index and the syntax tier agree on a call site when the compiler truth and the syntax answer both hold it.
-        syntax, scip_tier = (report["tiers"][t]["questions"] for t in ("syntax", "SCIP fidelity"))
+        syntax, scip_tier = (report["tiers"][t]["questions"] for t in ("syntax", second))
         report["agreed_fidelity"] = {}
         for q, e in expected.items():
             if "sites" in e:
@@ -233,6 +286,7 @@ def score(cfg, cache, output, produce, language):
                 report["agreed_fidelity"][q] = {"agreed_sites": sum(agreed.values()), "kept_by_scip": sum(kept.values())}
         spot = {"commit": cfg["commit"], "truth": report["truth"], "facts_sha256": report["facts_sha256"], "seed": SEED, "rows": sample(expected, read_line, cfg["questions"])}
         for name, content in [("results.json", json.dumps(report, indent=2) + "\n"), ("results.md", markdown(report)),
+                              ("summary.json", json.dumps(summary(report), indent=1) + "\n"),
                               ("sample.json", json.dumps(spot, indent=1, default=list) + "\n")]:
             (work / name).write_text(content)
             os.replace(work / name, output / name)

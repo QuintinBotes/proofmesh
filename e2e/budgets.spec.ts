@@ -32,6 +32,45 @@ test.describe('FR1452 the Galaxy payload is parsed off the page', () => {
     expect(workers.filter((u) => /\/assets\/galaxyWorker-[\w-]+\.js$/.test(u))).toHaveLength(1)
   })
 
+  test('#424 the first view fetches the area level, and each area\'s symbols only when something needs them', async ({ page }) => {
+    const again = await serveView(small.dataDir), urls: string[] = []
+    page.on('response', (r) => { const u = new URL(r.url()).pathname; if (/^\/api\/v1\/galaxy\/v\d+\/snap_\w+(\/\d+)?$/.test(u)) urls.push(u) })
+    await page.goto(again.launchUrl)
+    await expect(page.getByTestId('conclusion')).toContainText('10 symbols in 4 areas', { timeout: 60000 })
+    await page.locator('.terrain[data-ready]').waitFor({ timeout: 60000 })
+    // The area level comes first, and is far under 50 KB; the areas big enough on screen to name their files follow, never the ghost area that holds none.
+    expect(urls[0]).toMatch(/snap_\w+$/)
+    await expect.poll(() => urls.length).toBe(5)
+    expect((await (await page.request.get(new URL(urls[0]!, again.origin).href, { headers: { Accept: 'application/vnd.proofmesh.terrain' } })).body()).length).toBeLessThan(50 * 1024)
+    // A search needs every name, so the areas not yet read are asked for, once each.
+    await page.getByLabel('Search').fill('invoice')
+    await expect(page.getByTestId('conclusion')).toContainText('matching symbol', { timeout: 30000 })
+    await expect.poll(() => urls.length).toBe(6)
+    expect(new Set(urls).size).toBe(urls.length)
+    again.stop()
+  })
+
+  test('#423 the first view draws the area level without the map renderer, which loads on the first gesture and takes over without moving anything', async ({ page }) => {
+    const again = await serveView(small.dataDir), scripts: string[] = []
+    try {
+      page.on('request', (r) => { if (r.resourceType() === 'script') scripts.push(new URL(r.url()).pathname) })
+      await page.goto(again.launchUrl)
+      await page.locator('.terrain[data-ready]').waitFor({ timeout: 60000 })
+      const labels = () => page.locator('.terrain-label.area').evaluateAll((ls) => ls.map((l) => [l.getAttribute('title'), parseFloat((l as HTMLElement).style.left), parseFloat((l as HTMLElement).style.top)] as const))
+      const before = await labels()
+      expect(before.length).toBeGreaterThan(2)
+      // Nothing of the renderer has been asked for, and the area cells are drawn: the canvas holds painted pixels.
+      expect(scripts.filter((u) => /\/(sigma|graphology|edge-data-texture)/.test(u))).toEqual([])
+      expect(await page.locator('.terrain-lite').evaluate((c: HTMLCanvasElement) => c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.some((v) => v > 0))).toBe(true)
+      await page.getByRole('button', { name: 'Fit everything' }).click()
+      await expect.poll(() => scripts.some((u) => /\/sigma/.test(u))).toBe(true)
+      await page.locator('.terrain[data-ready]').waitFor({ timeout: 60000 })
+      await expect(page.locator('.terrain-lite')).toBeHidden()
+      // The renderer fits the map as the first view did: every area's label is where it was.
+      await expect.poll(async () => (await labels()).every(([title, left, top], i) => title === before[i]![0] && Math.abs(left - before[i]![1]) < 1.5 && Math.abs(top - before[i]![2]) < 1.5)).toBe(true)
+    } finally { again.stop() }
+  })
+
   test('FR1451 the first screen fetches the Terrain view\'s code and not the graph renderer of the other views', async ({ page }) => {
     const again = await serveView(small.dataDir)
     try {

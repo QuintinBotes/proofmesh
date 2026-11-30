@@ -1,0 +1,419 @@
+{
+ "language": "rust",
+ "repository": "https://github.com/indexmap-rs/indexmap.git",
+ "commit": "3f0fffb85b99a2a37bbee363703f8509dd03e2d7",
+ "truth": {
+  "tool": "rust-analyzer",
+  "version": "1.100.0 (0ef1bc3 2026-11-09)",
+  "image": "rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94"
+ },
+ "facts_sha256": "fc66b10dc13f48ede76be7e2ff883445b57eea4f7d3912548a3183fc592000c2",
+ "not_applicable": {},
+ "unmeasured": {
+  "Q4": "rust-analyzer 1.100.0 records no implementation relationship, so a compiler truth for implementers does not exist"
+ },
+ "tiers": {
+  "syntax": {
+   "questions": {
+    "Q1": {
+     "hits": 8,
+     "reported": 8,
+     "expected": 8,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers"
+    },
+    "Q2": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 12,
+     "precision": null,
+     "recall": 0.0,
+     "class": "callers"
+    },
+    "Q3": {
+     "hits": 14,
+     "reported": 14,
+     "expected": 15,
+     "precision": 1.0,
+     "recall": 0.9333333333333333,
+     "class": "callers"
+    },
+    "Q5": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 16,
+     "precision": null,
+     "recall": 0.0,
+     "class": "importers"
+    },
+    "Q6": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 24,
+     "precision": null,
+     "recall": 0.0,
+     "class": "dependents"
+    },
+    "Q7": {
+     "hits": 23,
+     "reported": 23,
+     "expected": 48,
+     "precision": 1.0,
+     "recall": 0.4791666666666667,
+     "class": "callers3"
+    },
+    "Q8": {
+     "found": false,
+     "valid": false,
+     "hops": null,
+     "shortest": 7,
+     "class": "path"
+    },
+    "Q9": {
+     "hits": 6,
+     "reported": 9,
+     "expected": 15,
+     "precision": 0.6666666666666666,
+     "recall": 0.4,
+     "class": "type_users"
+    },
+    "Q12": {
+     "hits": 0,
+     "reported": 1,
+     "expected": 0,
+     "precision": 0.0,
+     "recall": null,
+     "class": "roots"
+    },
+    "Qt": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 32,
+     "precision": null,
+     "recall": 0.0,
+     "class": "tests"
+    },
+    "Q7b": {
+     "hits": 15,
+     "reported": 16,
+     "expected": 40,
+     "precision": 0.9375,
+     "recall": 0.375,
+     "class": "callers3"
+    },
+    "Q7c": {
+     "hits": 8,
+     "reported": 8,
+     "expected": 24,
+     "precision": 1.0,
+     "recall": 0.3333333333333333,
+     "class": "callers3"
+    },
+    "Qtb": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 13,
+     "precision": null,
+     "recall": 0.0,
+     "class": "tests"
+    },
+    "Qtc": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 30,
+     "precision": null,
+     "recall": 0.0,
+     "class": "tests"
+    }
+   },
+   "symbols": {
+    "hits": 726,
+    "reported": 757,
+    "expected": 760,
+    "precision": 0.9590488771466315,
+    "recall": 0.9552631578947368,
+    "missing": [
+     [
+      "tests/quick.rs",
+      77
+     ],
+     [
+      "tests/quick.rs",
+      85
+     ],
+     [
+      "tests/quick.rs",
+      94
+     ],
+     [
+      "tests/quick.rs",
+      107
+     ],
+     [
+      "tests/quick.rs",
+      116
+     ],
+     [
+      "tests/quick.rs",
+      133
+     ],
+     [
+      "tests/quick.rs",
+      148
+     ],
+     [
+      "tests/quick.rs",
+      155
+     ],
+     [
+      "tests/quick.rs",
+      168
+     ],
+     [
+      "tests/quick.rs",
+      194
+     ],
+     [
+      "tests/quick.rs",
+      216
+     ],
+     [
+      "tests/quick.rs",
+      238
+     ],
+     [
+      "tests/quick.rs",
+      260
+     ],
+     [
+      "tests/quick.rs",
+      264
+     ],
+     [
+      "tests/quick.rs",
+      274
+     ],
+     [
+      "tests/quick.rs",
+      280
+     ],
+     [
+      "tests/quick.rs",
+      292
+     ],
+     [
+      "tests/quick.rs",
+      315
+     ],
+     [
+      "tests/quick.rs",
+      319
+     ],
+     [
+      "tests/quick.rs",
+      329
+     ]
+    ],
+    "extra": [
+     [
+      "benches/faststring.rs",
+      21
+     ],
+     [
+      "benches/faststring.rs",
+      65
+     ],
+     [
+      "benches/faststring.rs",
+      76
+     ],
+     [
+      "benches/faststring.rs",
+      100
+     ],
+     [
+      "src/arbitrary.rs",
+      14
+     ],
+     [
+      "src/arbitrary.rs",
+      18
+     ],
+     [
+      "src/arbitrary.rs",
+      28
+     ],
+     [
+      "src/arbitrary.rs",
+      32
+     ],
+     [
+      "src/arbitrary.rs",
+      53
+     ],
+     [
+      "src/arbitrary.rs",
+      57
+     ],
+     [
+      "src/arbitrary.rs",
+      68
+     ],
+     [
+      "src/arbitrary.rs",
+      72
+     ],
+     [
+      "src/macros.rs",
+      22
+     ],
+     [
+      "src/macros.rs",
+      59
+     ],
+     [
+      "src/macros.rs",
+      77
+     ],
+     [
+      "src/macros.rs",
+      112
+     ],
+     [
+      "src/macros.rs",
+      129
+     ],
+     [
+      "src/macros.rs",
+      154
+     ],
+     [
+      "src/map.rs",
+      152
+     ],
+     [
+      "src/map.rs",
+      1251
+     ]
+    ]
+   },
+   "cross_module_edges": 32
+  },
+  "SCIP fidelity": {
+   "questions": {
+    "Q1": {
+     "hits": 8,
+     "reported": 8,
+     "expected": 8,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers"
+    },
+    "Q2": {
+     "hits": 3,
+     "reported": 3,
+     "expected": 12,
+     "precision": 1.0,
+     "recall": 0.25,
+     "class": "callers"
+    },
+    "Q3": {
+     "hits": 15,
+     "reported": 15,
+     "expected": 15,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers"
+    },
+    "Q5": {
+     "hits": 9,
+     "reported": 9,
+     "expected": 16,
+     "precision": 1.0,
+     "recall": 0.5625,
+     "class": "importers"
+    },
+    "Q6": {
+     "hits": 20,
+     "reported": 20,
+     "expected": 24,
+     "precision": 1.0,
+     "recall": 0.8333333333333334,
+     "class": "dependents"
+    },
+    "Q7": {
+     "hits": 48,
+     "reported": 48,
+     "expected": 48,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers3"
+    },
+    "Q8": {
+     "found": true,
+     "valid": true,
+     "hops": 7,
+     "shortest": 7,
+     "class": "path"
+    },
+    "Q9": {
+     "hits": 15,
+     "reported": 18,
+     "expected": 15,
+     "precision": 0.8333333333333334,
+     "recall": 1.0,
+     "class": "type_users"
+    },
+    "Q12": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 0,
+     "precision": null,
+     "recall": null,
+     "class": "roots"
+    },
+    "Qt": {
+     "hits": 1,
+     "reported": 2,
+     "expected": 32,
+     "precision": 0.5,
+     "recall": 0.03125,
+     "class": "tests"
+    },
+    "Q7b": {
+     "hits": 39,
+     "reported": 39,
+     "expected": 40,
+     "precision": 1.0,
+     "recall": 0.975,
+     "class": "callers3"
+    },
+    "Q7c": {
+     "hits": 24,
+     "reported": 24,
+     "expected": 24,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers3"
+    },
+    "Qtb": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 13,
+     "precision": null,
+     "recall": 0.0,
+     "class": "tests"
+    },
+    "Qtc": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 30,
+     "precision": null,
+     "recall": 0.0,
+     "class": "tests"
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,374 @@
+{
+ "language": "ruby",
+ "repository": "https://github.com/sinatra/sinatra.git",
+ "commit": "7b50a1bbb5324838908dfaa00ec53ad322673a29",
+ "truth": {
+  "tool": "scip-ruby",
+  "version": "0.5.1",
+  "image": "sourcegraph/scip-ruby@sha256:d5563adef7c2792a71ab959c50a7a8547afa6f289e085b2a8ded46b06ada0344"
+ },
+ "facts_sha256": "d5ab3b0f0ac6e9f41f97bbc7a9916ba941d926153aafd3b2e808f463cfc62482",
+ "not_applicable": {},
+ "unmeasured": {
+  "Q4": "scip-ruby 0.5.1 records no implementation relationship, so a compiler truth for implementers does not exist",
+  "Q5": "scip-ruby records no occurrence for a required file, so the compiler gives no import edge",
+  "Q6": "scip-ruby records no occurrence for a required file, so the compiler gives no import edge",
+  "Q12": "entry points are the files nothing imports, and the compiler gives no import edge"
+ },
+ "tiers": {
+  "syntax": {
+   "questions": {
+    "Q1": {
+     "hits": 8,
+     "reported": 8,
+     "expected": 8,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers"
+    },
+    "Q2": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 8,
+     "precision": null,
+     "recall": 0.0,
+     "class": "callers"
+    },
+    "Q3": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 27,
+     "precision": null,
+     "recall": 0.0,
+     "class": "callers"
+    },
+    "Q7": {
+     "hits": 7,
+     "reported": 7,
+     "expected": 13,
+     "precision": 1.0,
+     "recall": 0.5384615384615384,
+     "class": "callers3"
+    },
+    "Q8": {
+     "found": false,
+     "valid": false,
+     "hops": null,
+     "shortest": 4,
+     "class": "path"
+    },
+    "Q9": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 24,
+     "precision": null,
+     "recall": 0.0,
+     "class": "type_users"
+    },
+    "Qt": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 5,
+     "precision": null,
+     "recall": 0.0,
+     "class": "tests"
+    },
+    "Q7b": {
+     "hits": 6,
+     "reported": 6,
+     "expected": 7,
+     "precision": 1.0,
+     "recall": 0.8571428571428571,
+     "class": "callers3"
+    },
+    "Q7c": {
+     "hits": 8,
+     "reported": 8,
+     "expected": 13,
+     "precision": 1.0,
+     "recall": 0.6153846153846154,
+     "class": "callers3"
+    },
+    "Qtb": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 0,
+     "precision": null,
+     "recall": null,
+     "class": "tests"
+    },
+    "Qtc": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 4,
+     "precision": null,
+     "recall": 0.0,
+     "class": "tests"
+    }
+   },
+   "symbols": {
+    "hits": 1540,
+    "reported": 2176,
+    "expected": 1570,
+    "precision": 0.7077205882352942,
+    "recall": 0.9808917197452229,
+    "missing": [
+     [
+      "lib/sinatra/base.rb",
+      95
+     ],
+     [
+      "lib/sinatra/base.rb",
+      96
+     ],
+     [
+      "lib/sinatra/base.rb",
+      138
+     ],
+     [
+      "lib/sinatra/base.rb",
+      746
+     ],
+     [
+      "lib/sinatra/base.rb",
+      980
+     ],
+     [
+      "lib/sinatra/base.rb",
+      981
+     ],
+     [
+      "lib/sinatra/base.rb",
+      1301
+     ],
+     [
+      "lib/sinatra/base.rb",
+      2117
+     ],
+     [
+      "rack-protection/lib/rack/protection/base.rb",
+      21
+     ],
+     [
+      "rack-protection/spec/support/spec_helpers.rb",
+      7
+     ],
+     [
+      "rack-protection/spec/support/spec_helpers.rb",
+      8
+     ],
+     [
+      "rack-protection/spec/support/spec_helpers.rb",
+      9
+     ],
+     [
+      "sinatra-contrib/lib/sinatra/cookies.rb",
+      60
+     ],
+     [
+      "sinatra-contrib/lib/sinatra/engine_tracking.rb",
+      9
+     ],
+     [
+      "sinatra-contrib/lib/sinatra/namespace.rb",
+      229
+     ],
+     [
+      "sinatra-contrib/lib/sinatra/reloader.rb",
+      172
+     ],
+     [
+      "sinatra-contrib/lib/sinatra/runner.rb",
+      103
+     ],
+     [
+      "sinatra-contrib/lib/sinatra/streaming.rb",
+      88
+     ],
+     [
+      "sinatra-contrib/lib/sinatra/test_helpers.rb",
+      20
+     ],
+     [
+      "sinatra-contrib/lib/sinatra/test_helpers.rb",
+      48
+     ]
+    ],
+    "extra": [
+     [
+      "lib/sinatra/base.rb",
+      267
+     ],
+     [
+      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
+      11
+     ],
+     [
+      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
+      15
+     ],
+     [
+      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
+      20
+     ],
+     [
+      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
+      25
+     ],
+     [
+      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
+      30
+     ],
+     [
+      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
+      35
+     ],
+     [
+      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
+      40
+     ],
+     [
+      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
+      45
+     ],
+     [
+      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
+      51
+     ],
+     [
+      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
+      57
+     ],
+     [
+      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
+      61
+     ],
+     [
+      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
+      71
+     ],
+     [
+      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
+      76
+     ],
+     [
+      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
+      88
+     ],
+     [
+      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
+      92
+     ],
+     [
+      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
+      102
+     ],
+     [
+      "rack-protection/spec/lib/rack/protection/base_spec.rb",
+      7
+     ],
+     [
+      "rack-protection/spec/lib/rack/protection/base_spec.rb",
+      13
+     ],
+     [
+      "rack-protection/spec/lib/rack/protection/base_spec.rb",
+      18
+     ]
+    ]
+   },
+   "cross_module_edges": 79
+  },
+  "SCIP fidelity": {
+   "questions": {
+    "Q1": {
+     "hits": 8,
+     "reported": 8,
+     "expected": 8,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers"
+    },
+    "Q2": {
+     "hits": 8,
+     "reported": 8,
+     "expected": 8,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers"
+    },
+    "Q3": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 27,
+     "precision": null,
+     "recall": 0.0,
+     "class": "callers"
+    },
+    "Q7": {
+     "hits": 13,
+     "reported": 13,
+     "expected": 13,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers3"
+    },
+    "Q8": {
+     "found": false,
+     "valid": false,
+     "hops": null,
+     "shortest": 4,
+     "class": "path"
+    },
+    "Q9": {
+     "hits": 24,
+     "reported": 25,
+     "expected": 24,
+     "precision": 0.96,
+     "recall": 1.0,
+     "class": "type_users"
+    },
+    "Qt": {
+     "hits": 5,
+     "reported": 5,
+     "expected": 5,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "tests"
+    },
+    "Q7b": {
+     "hits": 7,
+     "reported": 7,
+     "expected": 7,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "callers3"
+    },
+    "Q7c": {
+     "hits": 10,
+     "reported": 10,
+     "expected": 13,
+     "precision": 1.0,
+     "recall": 0.7692307692307693,
+     "class": "callers3"
+    },
+    "Qtb": {
+     "hits": 0,
+     "reported": 0,
+     "expected": 0,
+     "precision": null,
+     "recall": null,
+     "class": "tests"
+    },
+    "Qtc": {
+     "hits": 1,
+     "reported": 1,
+     "expected": 4,
+     "precision": 1.0,
+     "recall": 0.25,
+     "class": "tests"
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "@proofmesh/embeddings",
+  "version": "0.1.0",
+  "description": "Optional local embedding search for Proofmesh: a semantic mode for search_concepts. Not part of the core package.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22.13" },
+  "dependencies": { "@huggingface/tokenizers": "0.2.0", "onnxruntime-node": "1.30.0" }
+}
