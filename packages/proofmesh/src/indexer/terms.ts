@@ -49,8 +49,8 @@ export function fileTerms(filePath: string, text: string): Map<string, number[]>
 }
 
 /** Fills `term` and `term_file` from the captured content of each indexed file, at seal time, whatever adapter read it. */
-export function fillTerms(db: Database.Database, store: EvidenceStore): void {
-  const files = db.prepare("select id, path, content_hash from file where disposition = 'indexed' and content_hash is not null order by id").all() as Array<{ id: string; path: string; content_hash: string }>
+export function fillTerms(db: Database.Database, store: EvidenceStore, only?: Set<string>): void {
+  const files = (db.prepare("select id, path, content_hash from file where disposition = 'indexed' and content_hash is not null order by id").all() as Array<{ id: string; path: string; content_hash: string }>).filter((f) => !only || only.has(f.id))
   const term = db.prepare('insert into term (term, file_id, lines) values (?, ?, ?)')
   const length = db.prepare('insert into term_file (file_id, terms) values (?, ?)')
   db.transaction(() => {

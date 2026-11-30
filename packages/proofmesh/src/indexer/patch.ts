@@ -1,0 +1,126 @@
+// Patching the newest snapshot (#31): an index that re-analyses a few TypeScript files copies the repository's newest sealed snapshot
+// and rewrites only the rows those files reach, instead of writing every fact again. Each rule here says when that seals the rows a
+// clean index would; anything else, or a rule found broken once the files are analysed, builds the snapshot whole.
+import fs from 'node:fs'
+import path from 'node:path'
+import type Database from 'better-sqlite3'
+import { canonicalJson } from '../core/hash.js'
+import type { DocRef } from './doc-comments.js'
+
+/** A patch found unsound after analysis: the index starts again and builds whole. */
+export class NotPatchable extends Error {
+  /** The files the attempt replayed and analysed. */
+  reuse?: { reused: number; analysed: number }
+}
+
+/** What a patch needs of a snapshot that the snapshot does not hold, kept beside it in the cache and never part of it. */
+export type PatchSide = { v: 1; snapshot: string; workspace: Record<string, string>; doc_refs: Record<string, DocRef[]> }
+const sideFile = (dataDir: string, id: string) => path.join(dataDir, 'cache', 'patch', `${id}.json`)
+
+export function readSide(dataDir: string, id: string): PatchSide | undefined {
+  try {
+    const side = JSON.parse(fs.readFileSync(sideFile(dataDir, id), 'utf8')) as PatchSide
+    return side.v === 1 && side.snapshot === id ? side : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Written once a snapshot is published. A revert makes an older snapshot current again, so each is kept while its snapshot is. */
+export function writeSide(dataDir: string, side: PatchSide): void {
+  const file = sideFile(dataDir, side.snapshot), tmp = `${file}.tmp${process.pid}`
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(tmp, JSON.stringify(side))
+  fs.renameSync(tmp, file)
+  const snapshots = path.join(dataDir, 'snapshots')
+  for (const f of fs.readdirSync(path.dirname(file))) {
+    const id = /^(snap_\w+)\.json$/.exec(f)?.[1]
+    if (id && !fs.existsSync(path.join(snapshots, `${id}.db`)) && !fs.existsSync(path.join(snapshots, `${id}.delta`))) fs.rmSync(path.join(path.dirname(file), f), { force: true })
+  }
+}
+
+/** The adapter whose files a patch rewrites: no constrained-resolution or FFI rule reads its facts, and its workspace facts are none. */
+export const PATCHED_ADAPTER = 'typescript'
+
+/**
+ * The files to re-analyse and rewrite when the snapshot `prev` can be patched into this index's, or why it cannot. It can when its
+ * identity differs only in the manifest, it holds the same files in the same order, and only TypeScript sources changed or need
+ * analysing again: a file whose content or cache key differs from the one `prev` replayed, or whose facts are no longer cached.
+ */
+export function planPatch(prev: Database.Database, a: {
+  identity: Record<string, unknown>
+  paths: string[]
+  hashes: Map<string, string>
+  docs: Record<string, string>
+  envFiles: Record<string, string>
+  runs: Array<{ id: string; sources: string[]; keys: Map<string, string> }>
+  cached: (key: string) => boolean
+}): { files: Set<string>; meta: Map<string, string> } | string {
+  const meta = new Map(prev.prepare('select key, value from meta').raw().all() as Array<[string, string]>)
+  const bare = (identity: Record<string, unknown>) => canonicalJson({ ...identity, manifest_hash: null })
+  if (bare(JSON.parse(meta.get('identity') ?? '{}') as Record<string, unknown>) !== bare(a.identity)) return 'its identity differs beyond the manifest'
+  for (const key of ['partial', 'fallbacks', 'body_hash_missing']) if (meta.has(key)) return `it records ${key}`
+  const rows = prev.prepare('select path, content_hash from file order by rowid').all() as Array<{ path: string; content_hash: string | null }>
+  if (rows.length !== a.paths.length || rows.some((r, i) => r.path !== a.paths[i])) return 'the files differ'
+  if (canonicalJson((JSON.parse(meta.get('doc_links') ?? '{}') as { docs?: unknown }).docs ?? {}) !== canonicalJson(a.docs)) return 'a doc changed'
+  if (canonicalJson((JSON.parse(meta.get('env_vars') ?? '{}') as { files?: unknown }).files ?? {}) !== canonicalJson(a.envFiles)) return 'an environment file changed'
+  const replayed = new Map((JSON.parse(meta.get('replay_facts') ?? '[]') as Array<{ adapter: string; path: string; input: string }>).map((r) => [`${r.adapter}\n${r.path}`, r.input]))
+  const files = new Set<string>()
+  for (const run of a.runs) {
+    for (const p of run.sources) {
+      const key = run.keys.get(p)!
+      if (replayed.get(`${run.id}\n${p}`) === key && a.cached(key)) continue
+      if (run.id !== PATCHED_ADAPTER) return `${run.id} analyses ${p} again`
+      files.add(p)
+    }
+  }
+  for (const r of rows) {
+    const now = a.hashes.get(r.path)
+    if (now !== undefined && r.content_hash === null) return `${r.path} was not indexed`
+    if (now !== undefined && now !== r.content_hash && !files.has(r.path)) return `${r.path} changed`
+  }
+  const sources = a.runs.find((r) => r.id === PATCHED_ADAPTER)?.sources.length ?? 0
+  if (!files.size) return 'no file is analysed again'
+  // Every file analysed again is an outline change, whose files declare other symbols: a whole build costs less than a patch given up.
+  if (files.size === sources || files.size > Math.max(16, sources / 4)) return `${files.size} of ${sources} files are analysed again`
+  return { files, meta }
+}
+
+/**
+ * Removes the evidence rows no row cites any more among those a patch may have left behind: evidence in the re-analysed files and
+ * evidence of the passes it wrote whole. A clean index writes no evidence nothing cites.
+ */
+export function dropUncited(db: Database.Database, fileIds: string[], producers: string[]): void {
+  const files = JSON.stringify(fileIds)
+  db.exec('create temp table if not exists patch_candidate (id text primary key) without rowid; create temp table if not exists patch_cited (id text primary key) without rowid; delete from patch_candidate; delete from patch_cited')
+  db.prepare('insert into patch_candidate select id from evidence where file_id in (select value from json_each(?)) or extractor in (select value from json_each(?))').run(files, JSON.stringify(producers))
+  const cite = (sql: string, ...args: unknown[]) => db.prepare(`insert or ignore into patch_cited ${sql}`).run(...args)
+  cite('select evidence_id from symbol where evidence_id in (select id from patch_candidate)')
+  cite("select j.value from symbol s, json_each(s.detail, '$.overload_evidence_ids') j where s.detail like '%overload_evidence_ids%'")
+  cite("select json_extract(detail, '$.doc.evidence_id') from symbol where detail like '%\"doc\"%' and json_extract(detail, '$.doc.evidence_id') is not null")
+  cite('select evidence_id from assertion_evidence where evidence_id in (select id from patch_candidate)')
+  for (const key of ['overload_declaration', 'overload_use']) cite(`select json_extract(detail, '$.${key}') from assertion where detail like '%${key}%' and json_extract(detail, '$.${key}') is not null`)
+  cite('select evidence_id from navigation_declaration where evidence_id in (select id from patch_candidate)')
+  // Uses and local bindings cite evidence in their own file.
+  for (const table of ['navigation_use', 'local_binding', 'local_use']) cite(`select evidence_id from ${table} where file_id in (select value from json_each(?))`, files)
+  db.exec('delete from evidence where id in (select id from patch_candidate) and id not in (select id from patch_cited)')
+  db.exec("delete from external_symbol where id not in (select target_id from assertion where target_kind = 'external')")
+}
+
+/**
+ * The snapshot's list of disambiguated stable keys with the re-analysed files' entries replaced by `fresh`, each where a clean index
+ * writes it: entries follow the order files are written in (`order`), so a file's go after those of every file written before it.
+ */
+export function mergeDisambiguated(old: Array<[string, string]>, fresh: Array<[string, string]>, files: Set<string>, order: string[]): Array<[string, string]> {
+  const at = new Map<string, number>()
+  order.forEach((p, i) => { if (!at.has(p)) at.set(p, i) })
+  // A key starts with its file's path and `#`.
+  const indexOf = (key: string) => {
+    for (let i = key.indexOf('#'); i >= 0; i = key.indexOf('#', i + 1)) { const n = at.get(key.slice(0, i)); if (n !== undefined) return n }
+    return -1
+  }
+  const kept = old.filter(([key]) => ![...files].some((f) => key.startsWith(`${f}#`)))
+  const ranked = [...kept, ...fresh].map((e, i) => ({ e, n: indexOf(e[0]), i }))
+  if (ranked.slice(0, kept.length).some((r, i, all) => r.n < 0 || (i > 0 && r.n < all[i - 1]!.n))) throw new NotPatchable('the disambiguated keys are not in file order')
+  return ranked.sort((a, b) => a.n - b.n || a.i - b.i).map((r) => r.e)
+}

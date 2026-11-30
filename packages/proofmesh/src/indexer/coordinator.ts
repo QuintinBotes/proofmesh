@@ -7,9 +7,9 @@ import { canonicalJson, derivedId, sha256, sha256File } from '../core/hash.js'
 import { ProofmeshError, storedMessage } from '../core/errors.js'
 import { log } from '../core/log.js'
 import type { AnalyzeResponse, InitializeResponse } from '../core/generated.js'
-import { Catalog } from '../meshstore/catalog.js'
+import { Catalog, type SnapshotRow } from '../meshstore/catalog.js'
 import { acquireIndexLock, type HeldLock } from '../meshstore/index-lock.js'
-import { createStagingStore, deferIndexes, faultPoint, FORMAT_VERSION, metaValue, openSnapshot, openStagingStore, restoreIndexes, sealAndPublish, stagingDir } from '../meshstore/snapshot.js'
+import { cloneStagingStore, createStagingStore, deferIndexes, faultPoint, FORMAT_VERSION, metaValue, openSnapshot, openStagingStore, restoreIndexes, sealAndPublish, sealedPath, stagingDir } from '../meshstore/snapshot.js'
 import { CAPS, computeSummary } from '../query/summary.js'
 import { fillAggregates } from '../query/overview.js'
 import { readSql } from '../core/schemas.js'
@@ -24,6 +24,7 @@ import { assemble, FactCache, fileKeys, replayFacts, splitByFile, type FileFacts
 import { analysisConfig, checkoutCommit, discoverAsync, gitInfo, type Discovered } from './discovery.js'
 import { CONTRACT_NAME, registryFor, type AdapterSpec, type Registry } from './languages.js'
 import { buildCensus } from './census.js'
+import { dropUncited, mergeDisambiguated, NotPatchable, PATCHED_ADAPTER, planPatch, readSide, writeSide, type PatchSide } from './patch.js'
 import { GENERATED_POLICY } from './generated-vendored.js'
 import { vendoredGoImports } from './vendored-imports.js'
 import { constrain, RESOLUTION_VERSION, type Sym } from './constrained/index.js'
@@ -32,7 +33,7 @@ import { isContract, linkSchemas, SCHEMA_SEAMS_VERSION } from './seams-schema.js
 import { ffiCensus, FFI_PRODUCER, FFI_SEAMS_VERSION, linkFfi } from './seams-ffi.js'
 import { moduleCycles } from './module-cycles.js'
 import { DOC_LINKS_VERSION, isDoc, resolveMentions, scanDoc, staleMentions, type Mention, type Stale } from './doc-links.js'
-import { DOC_COMMENTS_VERSION, fillDocComments } from './doc-comments.js'
+import { DOC_COMMENTS_VERSION, fillDocComments, type DocRef } from './doc-comments.js'
 import { envFile, envRows, ENV_VARS_VERSION, envCandidate, isEnvDefiner, redactValues, READ_LANGUAGES, type EnvRow } from './env-vars.js'
 
 export type IndexResult = {
@@ -116,7 +117,21 @@ export type Progress = { phase: 'discover' | 'capture' | 'prepare' | 'initialize
  * registry: the conformance kit indexes with the adapter it checks first; everything else uses the data directory's own.
  * rev: a commit to index instead of the working tree. Its snapshot becomes current like any other, unless keepCurrent and the repository has one.
  */
-export async function indexRepository(dataDir: string, repoIdOrPath: string, onProgress?: (p: Progress) => void, registry?: Registry, rev?: string, keepCurrent = false, lock: { wait?: boolean; onNotice?: (line: string) => void; onWait?: () => void; signal?: AbortSignal; /** Publish what was analysed when an adapter dies, the files it did not reach failed with `adapter_died` (FR340). */ allowPartial?: boolean; /** Called with the outcome while the index lock is still held, so a job row written here is final before anyone can see the lock free (FR740). */ onSettled?: (outcome: { result: IndexResult } | { error: unknown }) => void } = {}): Promise<IndexResult> {
+export async function indexRepository(...args: Parameters<typeof indexOnce>): Promise<IndexResult> {
+  try {
+    return await indexOnce(...args)
+  } catch (e) {
+    if (!(e instanceof NotPatchable)) throw e
+    // A patch found unsound once the files were analysed: their facts are cached now, so the whole build re-analyses nothing.
+    log('debug', 'snapshot not patched; building it whole', { reason: e.message })
+    const [dataDir, repo, onProgress, registry, rev, keepCurrent, lock] = args
+    // The plan the attempt announced stands: what this build replays from the cache is what the attempt analysed.
+    const progress = onProgress && e.reuse ? (p: Progress) => onProgress({ ...p, plan: undefined }) : onProgress
+    return indexOnce(dataDir, repo, progress, registry, rev, keepCurrent, { ...lock, whole: true, reuse: e.reuse })
+  }
+}
+
+async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p: Progress) => void, registry?: Registry, rev?: string, keepCurrent = false, lock: { wait?: boolean; onNotice?: (line: string) => void; onWait?: () => void; signal?: AbortSignal; /** Publish what was analysed when an adapter dies, the files it did not reach failed with `adapter_died` (FR340). */ allowPartial?: boolean; /** Called with the outcome while the index lock is still held, so a job row written here is final before anyone can see the lock free (FR740). */ onSettled?: (outcome: { result: IndexResult } | { error: unknown }) => void; /** Build the snapshot whole, never by patching the previous one. */ whole?: boolean; /** What the patch given up for this build analysed: this build re-analyses nothing it did, so the index reports that. */ reuse?: IndexResult['reuse'] } = {}): Promise<IndexResult> {
   const catalog = Catalog.open(dataDir)
   let held: HeldLock | undefined
   let outcome: { result: IndexResult } | { error: unknown } | undefined
@@ -306,15 +321,36 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
     catalog.beginStaging(snapshotId, repo.id, sha256(identityJson), analysisMode)
     const stagingFile = path.join(stagingDir(dataDir, snapshotId), 'snapshot.db')
     const resume = resumable(stagingFile)
-    const db = resume ? openStagingStore(stagingFile) : createStagingStore(stagingFile)
-    if (!resume) deferIndexes(db)
+    // A few re-analysed TypeScript files patch a copy of the repository's newest snapshot instead of writing every fact again (#31).
+    // The copy is the repository's one whole sealed snapshot, which is the current one unless a revert made an older one current again.
+    let patch: { base: SnapshotRow; files: Set<string>; meta: Map<string, string>; side: PatchSide } | undefined
+    const base = resume || lock.whole || retry ? undefined : [...(previous ? [previous] : []), ...catalog.publishedSnapshots(repo.id)].find((s) => fs.existsSync(sealedPath(dataDir, s.id)))
+    if (base && !catalog.imported(base.id)) {
+      const side = readSide(dataDir, base.id)
+      const prev = side ? openSnapshot(catalog, base) : undefined
+      try {
+        const plan = prev && planPatch(prev, {
+          identity, paths: discovered.map((d) => d.path), hashes: new Map(captured.map((c) => [c.path, c.hash])),
+          docs: Object.fromEntries(docs.map((d) => [d.path, d.hash])), envFiles: Object.fromEntries(envFiles.map((e) => [e.path, e.hash])),
+          runs: runs.map((r) => ({ id: r.spec.id, sources: r.sources.map((s) => s.path), keys: r.keys! })), cached: (key) => cache!.has(key),
+        })
+        if (typeof plan === 'string') log('debug', 'snapshot not patched', { reason: plan })
+        else if (plan) { patch = { base, ...plan, side: side! }; log('debug', 'patching snapshot', { from: base.id, files: plan.files.size }) }
+      } finally {
+        prev?.close()
+      }
+    }
+    const db = resume ? openStagingStore(stagingFile) : patch ? cloneStagingStore(sealedPath(dataDir, patch.base.id), stagingFile) : createStagingStore(stagingFile)
+    if (!resume && !patch) deferIndexes(db)
     let analysed = false
+    const reuse = { reused: 0, analysed: 0 }
     try {
       // Memoised: the writer asks for a file's id and size once per fact, millions of times on a large repository.
       const fileIds = new Map<string, string>()
       const fileId = (p: string) => fileIds.get(p) ?? fileIds.set(p, derivedId('file', 24, repo.id, p)).get(p)!
       if (!resume) {
-        db.exec(RESUME_DDL)
+        // A patch is not resumed: its checkpoint tables are temporary, and the copy's meta and file rows are written again.
+        db.exec(patch ? RESUME_DDL.replace(/create table/g, 'create temp table') + 'delete from meta; delete from file;' : RESUME_DDL)
         db.prepare("insert into resume_meta (key, value) values ('writer', ?)").run(writerBuild())
         const insertMeta = db.prepare('insert into meta (key, value) values (?, ?)')
         for (const [k, v] of Object.entries({ format_version: FORMAT_VERSION, snapshot_id: snapshotId, repository_id: repo.id, identity: identityJson, analysis_mode: analysisMode, adapters: canonicalJson(adapters), git: canonicalJson(checkout?.git ?? gitInfo(repo.root)), analysis_config: canonicalJson(analysisConfig()), generated_policy: canonicalJson(GENERATED_POLICY) })) insertMeta.run(k, v)
@@ -325,7 +361,7 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
       }
 
       const fileResults = new Map<string, { status: string; detail?: string; capabilities: Record<string, string> }>()
-      const writer = new FactWriter(db, store, repo.id, fileId, hashOf, configPaths)
+      const writer = new FactWriter(db, store, repo.id, fileId, hashOf, configPaths, !!patch)
       const pending: Array<{ rel: Rel; producer: Producer }> = []
       // Every symbol the adapters declared, for the pass that binds names (FR171).
       const declared: Sym[] = []
@@ -336,11 +372,14 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
       const markDone = db.prepare('insert into resume_batch (adapter, batch) values (?, ?)')
       const batches = { done: 0, total: 0 }
       const partial = new Map<string, { paths: string[]; reason: string }>()
-      const reuse = { reused: 0, analysed: 0 }
+      // The digest of each adapter's workspace facts, and a patch's re-analysed files' facts, written once analysis is done.
+      const workspaceDigests: Record<string, string> = {}
+      const patched: { symbols: AnalyzeResponse['symbols']; results: AnalyzeResponse['file_results']; producer?: Producer } = { symbols: [], results: [] }
       // Files a fallback adapter could not analyse are read by the syntax tier in a run of its own, after every other adapter, so one process sees them all (FR311, FR313).
       const byPath = new Map(captured.map((c, i) => [c.path, { c, i }]))
       let late: AdapterRun | undefined
       const handOff = (run: AdapterRun, file: string, detail: string | undefined, reason: string) => {
+        if (patch) throw new NotPatchable(`adapter ${run.spec.id} failed ${file}`)
         const entry = byPath.get(file)!
         entry.c.adapter = 'syntax'
         entry.c.detail = `adapter_failed:${run.spec.id}${detail ? `:${detail}` : ''}`
@@ -409,8 +448,13 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
             ws = { symbols: [], relationships: [], file_results: [], diagnostics: [] }
             }
           }
+          workspaceDigests[run.spec.id] = sha256(canonicalJson({ symbols: ws.symbols, relationships: ws.relationships, file_results: ws.file_results }))
+          // A patch keeps the workspace facts the copy holds, so they must be the ones it was sealed with.
+          if (patch) {
+            if (wsFailed || run.unstartable || patch.side.workspace[run.spec.id] !== workspaceDigests[run.spec.id] || ws.symbols.some((x) => patch!.files.has(x.path))) throw new NotPatchable(`the workspace facts of ${run.spec.id} changed`)
+            writer.mapSymbols(ws.symbols, producer)
           // A workspace that failed is not journalled: a resumed run asks again, and replays only the handoffs its batches journalled.
-          if (!wsFailed) {
+          } else if (!wsFailed) {
             fs.writeFileSync(wsJournal, JSON.stringify(ws))
             db.transaction(() => { writer.symbols(ws.symbols, producer); writer.positionFacts(ws.file_results, producer); markDone.run(run.spec.id, -1) })()
           }
@@ -501,15 +545,25 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
               raw = await analyse(batch)
             } catch (e) {
               if (!(e instanceof AdapterProtocolError)) throw e
+              if (patch) throw new NotPatchable(`adapter ${run.spec.id} failed on a batch`)
               if (!canFallBack(run.spec) && !lock.allowPartial) throw adapterFailure(run.spec.id, finished, 'failed on a batch', e, { paths: batch.length })
               run.dead = e
               // The adapter is gone: the files it had cached facts for keep them, and the rest are failed, which hands them to the syntax tier. The journal records the handoff, so a resumed run makes it again.
               raw = { ...assemble(batch.map((p) => (run.initFailure ? undefined : cache!.get(run.keys!.get(p)!)) ?? died(p))), diagnostics: [{ level: 'error', message: adapterFailure(run.spec.id, finished, 'failed on a batch', e).details.stored_message as string }] }
             }
-            fs.writeFileSync(journal, JSON.stringify(raw))
             response = demote(run, raw)
-            db.transaction(() => { writer.symbols(response.symbols, producer); writer.positionFacts(response.file_results, producer); markDone.run(run.spec.id, number) })()
-            faultPoint('after_batch')
+            if (patch) {
+              // Only the re-analysed files are written, once every file is analysed; the copy holds every other file's rows.
+              const mine = (p: string) => patch!.files.has(p)
+              writer.mapSymbols(response.symbols.filter((x) => !mine(x.path)), producer)
+              patched.symbols.push(...response.symbols.filter((x) => mine(x.path)))
+              patched.results.push(...response.file_results.filter((f) => mine(f.path)))
+              if (run.spec.id === PATCHED_ADAPTER) patched.producer = producer
+            } else {
+              fs.writeFileSync(journal, JSON.stringify(raw))
+              db.transaction(() => { writer.symbols(response.symbols, producer); writer.positionFacts(response.file_results, producer); markDone.run(run.spec.id, number) })()
+              faultPoint('after_batch')
+            }
           }
           note(response.symbols, producer)
           for (const r of response.relationships) pending.push({ rel: r, producer })
@@ -534,13 +588,54 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
       // Each HTTP client is then linked to the handler of the endpoint it names, whatever language either is in (FR255), and each gRPC or
       // GraphQL contract to the code that implements and calls it (FR403, FR404).
       const linked = [...ffi, ...linkHttp(declared, endpoints.filter((e) => !isContract(e.qualified_name)), bound, { id: 'seams-http', version: SEAMS_VERSION, mode: analysisMode }), ...linkSchemas(declared, endpoints, bound, { id: 'seams-schema', version: SCHEMA_SEAMS_VERSION, mode: analysisMode })]
-      db.transaction(() => {
-        writer.referencedDeclarations()
-        writer.relationships(linked, (done) => progress({ phase: 'write', done, total: linked.length }))
-      })()
+      // A patch rewrites the re-analysed files' symbols and positions, every relationship that names them or is sited in them, and the
+      // passes that span files whole (seams, mentions); every other row of the copy is what a clean index writes. `staleIds` holds the
+      // assertions of the copy that may no longer hold: those of the rewritten passes and those naming the files or citing evidence in them.
+      const pFileIds = patch ? [...patch.files].map(fileId) : []
+      const SEAMS = [FFI_PRODUCER, 'seams-http', 'seams-schema'], MENTIONS = ['doc-links', 'doc-comments']
+      let staleIds: string[] = []
+      if (patch) {
+        if (memoryRestarts.length || partial.size || late || runs.some((r) => r.dead || r.unstartable || r.initFailure) || patched.results.length !== patch.files.size || patched.results.some((f) => f.status !== 'ok')) throw new NotPatchable('an adapter did not analyse every file')
+        const producer = patched.producer!, files = patch.files
+        const list = (xs: Iterable<string>) => JSON.stringify([...xs])
+        db.transaction(() => {
+          const old = writer.patchSymbols(patched.symbols, producer, pFileIds), pSymbols = new Set(writer.idsOf(patched.symbols))
+          staleIds = db.prepare(`select id from assertion where adapter in (select value from json_each(@passes))
+            union select id from assertion where source_id in (select value from json_each(@named)) and adapter not in ('codeowners', 'env-vars')
+            union select id from assertion where target_id in (select value from json_each(@named)) and adapter not in ('codeowners', 'env-vars')
+            union select assertion_id from assertion_candidate where symbol_id in (select value from json_each(@old))
+            union select assertion_id from assertion_evidence where evidence_id in (select id from evidence where file_id in (select value from json_each(@files)))`).pluck().all({ passes: list([...SEAMS, ...MENTIONS]), named: list([...old, ...pFileIds]), old: list(old), files: list(pFileIds) }) as string[]
+          // Positions: the re-analysed files' uses and bindings, and the declarations in them a use reaches. A key no file uses any more loses
+          // its declaration; one first used here whose declaration is in another file would need that file's facts, so it builds whole.
+          const key = (extractor: string, k: string) => JSON.stringify([extractor, k])
+          const was = new Set((db.prepare('select distinct extractor, stable_key from navigation_use where file_id in (select value from json_each(?))').all(list(pFileIds)) as Array<{ extractor: string; stable_key: string }>).map((r) => key(r.extractor, r.stable_key)))
+          const now = new Set(patched.results.flatMap((f) => (f.navigation_uses ?? []).map((u) => key(producer.id, u.key))))
+          if (db.prepare('select 1 from navigation_declaration where symbol_id in (select value from json_each(?)) and evidence_id not in (select id from evidence where file_id in (select value from json_each(?)))').get(list(old), list(pFileIds))) throw new NotPatchable('another file declares a re-analysed symbol for navigation')
+          for (const table of ['navigation_use', 'local_use', 'local_binding']) db.prepare(`delete from ${table} where file_id in (select value from json_each(?))`).run(list(pFileIds))
+          db.prepare('delete from navigation_declaration where evidence_id in (select id from evidence where file_id in (select value from json_each(?)))').run(list(pFileIds))
+          const usedElsewhere = (k: string) => !!db.prepare('select 1 from navigation_use where extractor = ? and stable_key = ?').get(...(JSON.parse(k) as string[]))
+          const added = [...now].filter((k) => !was.has(k) && !usedElsewhere(k))
+          for (const k of was) if (!now.has(k) && !usedElsewhere(k)) db.prepare('delete from navigation_declaration where extractor = ? and stable_key = ?').run(...(JSON.parse(k) as string[]))
+          writer.positionFacts(patched.results, producer)
+          if (added.some((k) => !writer.staged(...(JSON.parse(k) as [string, string])))) throw new NotPatchable('a re-analysed file uses a declaration no file used')
+          writer.referencedDeclarations()
+          const touched = linked.filter((i) => SEAMS.includes(i.producer.id) || files.has(i.rel.site.path) || writer.names(i, pSymbols, files))
+          writer.relationships(touched, (done) => progress({ phase: 'write', done, total: touched.length }))
+        })()
+        // Environment variables are kept as the copy holds them, so neither it nor this index may have any in the re-analysed files.
+        const dynamic = (JSON.parse(patch.meta.get('env_vars') ?? '{}') as { incomplete?: string[] }).incomplete ?? []
+        const envIn = envRows(db, captured.filter((c) => (files.has(c.path) || dynamic.includes(c.path)) && c.language && READ_LANGUAGES.has(c.language)).map((c) => ({ path: c.path, language: c.language!, hash: c.hash })), envFiles, (h) => store.read(h))
+        if (envIn.rows.some((r) => files.has(r.site.path)) || db.prepare("select 1 from evidence where extractor = 'env-vars' and file_id in (select value from json_each(?))").get(list(pFileIds))) throw new NotPatchable('a re-analysed file reads an environment variable')
+      } else {
+        db.transaction(() => {
+          writer.referencedDeclarations()
+          writer.relationships(linked, (done) => progress({ phase: 'write', done, total: linked.length }))
+        })()
+      }
       const ownershipFiles = captured.filter((c) => c.role === 'ownership' && !notUtf8.has(c.path))
       const ownersFile = effectiveCodeowners(ownershipFiles.map((c) => c.path))
-      if (ownersFile) {
+      // Ownership names each file's module symbol, whose id no patch changes.
+      if (ownersFile && !patch) {
         const rules = parseCodeowners(store.read(hashOf.get(ownersFile)!)!.toString('utf8'))
         db.transaction(() => writer.ownership(ownersFile, rules, { id: 'codeowners', version: OWNERSHIP_VERSION, mode: 'no_execution' }))()
       }
@@ -573,7 +668,12 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
       const docText = docs.flatMap((d) => { const b = store.read(d.hash); return b && isUtf8(b) && !d.generated ? [{ path: d.path, text: b.toString('utf8') }] : [] })
       // Each declaration's documentation comment, and the code names it links to, matched as a doc's are (FR2340, FR2346).
       const docComments: Producer = { id: 'doc-comments', version: DOC_COMMENTS_VERSION, mode: 'no_execution' }
-      const docRefs = db.transaction(() => fillDocComments(db, store, (p, range) => writer.docEvidence(p, range, docComments)))()
+      const patchedFiles = patch ? new Set(pFileIds) : undefined
+      const fresh = db.transaction(() => fillDocComments(db, store, (p, range) => writer.docEvidence(p, range, docComments), patchedFiles))()
+      // A patch reads the comments of the re-analysed files only; every other file's references are the ones its snapshot was sealed with.
+      const refsByFile = new Map<string, DocRef[]>(patch ? Object.entries(patch.side.doc_refs).filter(([p]) => !patch!.files.has(p)) : [])
+      for (const r of fresh) refsByFile.set(r.path, [...(refsByFile.get(r.path) ?? []), r])
+      const docRefs = patch ? (db.prepare('select path from file order by path').pluck().all() as string[]).flatMap((p) => refsByFile.get(p) ?? []) : fresh
       const mentions = resolveMentions(db, [...docText.flatMap((d) => scanDoc(d.path, d.text)), ...docRefs])
       db.transaction(() => {
         writer.mentions(mentions.recorded.filter((m) => !m.source), { id: 'doc-links', version: DOC_LINKS_VERSION, mode: 'no_execution' })
@@ -581,19 +681,22 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
       })()
       // Environment variables: who reads each and where the repository sets it (FR2260 to FR2266).
       const envSources = captured.filter((c) => c.role === 'source' && c.language && READ_LANGUAGES.has(c.language) && !notUtf8.has(c.path) && fileResults.get(c.path)?.status === 'ok').map((c) => ({ path: c.path, language: c.language!, hash: c.hash }))
-      const env = envRows(db, envSources, envFiles, (h) => store.read(h))
-      if (env.rows.length || envFiles.length) {
+      const env = patch ? { rows: [], incomplete: [] } : envRows(db, envSources, envFiles, (h) => store.read(h))
+      if (patch?.meta.has('env_vars')) db.prepare("insert into meta (key, value) values ('env_vars', ?)").run(patch.meta.get('env_vars'))
+      else if (!patch && (env.rows.length || envFiles.length)) {
         db.transaction(() => writer.envVars(env.rows, { id: 'env-vars', version: ENV_VARS_VERSION, mode: 'no_execution' }))()
         db.prepare("insert into meta (key, value) values ('env_vars', ?)").run(canonicalJson({ files: Object.fromEntries(envFiles.map((e) => [e.path, e.hash])), incomplete: env.incomplete }))
       }
       // Hashing needs each file's captured text and the declared spans, so it follows the last write and costs adapters nothing (FR130).
-      fillSites(db)
-      const unreadable = fillBodyHashes(db, store)
+      db.transaction(() => writer.dropUnwritten(staleIds))()
+      fillSites(db, patch ? writer.written : undefined)
+      const unreadable = fillBodyHashes(db, store, patchedFiles)
       // Metrics of files unchanged since the current snapshot are taken from it; one that cannot be opened has none to give.
-      const last = catalog.currentSnapshot(repo.id)
+      // A patch measures only the re-analysed files, and takes counts it can reuse from the snapshot it copied, which is whole.
+      const last = patch?.base ?? catalog.currentSnapshot(repo.id)
       let prior: Database.Database | undefined
       try { prior = last ? openSnapshot(catalog, last) : undefined } catch { /* every file is measured */ }
-      const unmeasured = await fillMetrics(db, store, prior).finally(() => prior?.close())
+      const unmeasured = await fillMetrics(db, store, prior, undefined, patchedFiles).finally(() => prior?.close())
       if (unmeasured.length) log('warning', 'metrics process failed; these files keep not_available metrics', { count: unmeasured.length, paths: unmeasured.slice(0, 20) })
       // Stale mentions need both snapshots' body hashes to pair a rename (FR823). A previous snapshot that cannot be opened has none to report.
       const previous = mentions.unmatched.length ? catalog.currentSnapshot(repo.id) : undefined
@@ -605,10 +708,13 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
       }
       db.prepare("insert into meta (key, value) values ('doc_links', ?)").run(canonicalJson({ docs: Object.fromEntries(docs.map((d) => [d.path, d.hash])), stale }))
       if (unreadable.length) db.prepare("insert into meta (key, value) values ('body_hash_missing', ?)").run(canonicalJson({ count: unreadable.length, paths: unreadable.slice(0, 20) }))
-      fillTerms(db, store)
+      if (patch) for (const table of ['term', 'term_file']) db.prepare(`delete from ${table} where file_id in (select value from json_each(?))`).run(JSON.stringify(pFileIds))
+      fillTerms(db, store, patchedFiles)
       restoreIndexes(db)
       // A key the core had to disambiguate means an adapter named two declarations alike: recorded, never silent (FR147).
-      if (writer.disambiguated.length) db.prepare("insert into meta (key, value) values ('key_disambiguated', ?)").run(canonicalJson({ count: writer.disambiguated.length, truncated: false, keys: writer.disambiguated }))
+      const disambiguated = patch ? mergeDisambiguated((JSON.parse(patch.meta.get('key_disambiguated') ?? '{"keys":[]}') as { keys: Array<[string, string]> }).keys, writer.disambiguated, patch.files, runs.flatMap((r) => r.sources.map((x) => x.path))) : writer.disambiguated
+      if (disambiguated.length) db.prepare("insert into meta (key, value) values ('key_disambiguated', ?)").run(canonicalJson({ count: disambiguated.length, truncated: false, keys: disambiguated }))
+      if (patch) db.transaction(() => dropUncited(db, pFileIds, [...SEAMS, ...MENTIONS]))()
       // Build modules a syntax-tier edge ties into a cycle, in an ecosystem whose builds forbid one (FR178).
       const cycles = moduleCycles(db)
       db.prepare("insert into meta (key, value) values ('ffi_seams', ?)").run(ffiCensus(ffi))
@@ -617,6 +723,7 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
       validate(db, store)
       // Planner statistics are part of the sealed file, so queries on large snapshots choose the selective index.
       db.exec('drop table resume_batch; drop table resume_meta')
+      if (patch) db.exec('delete from file_link; delete from file_stat')
       fillAggregates(db)
       db.exec('ANALYZE')
       db.prepare("insert into meta (key, value) values ('summary', ?)").run(canonicalJson(computeSummary(db)))
@@ -638,21 +745,25 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
       await Promise.all([durable, cache.flush()])
       await sealAndPublish(catalog, db, stagingFile, snapshotId, repo.id, keepCurrent)
       fs.rmSync(stagingDir(dataDir, snapshotId), { recursive: true, force: true })
+      // What the next index needs to patch this snapshot; a snapshot without it is built whole.
+      try { writeSide(dataDir, { v: 1, snapshot: snapshotId, workspace: workspaceDigests, doc_refs: Object.fromEntries(refsByFile) }) } catch (e) { log('warning', 'patch record not written; the next index builds whole', { error: String(e) }) }
       for (const run of runs) cache.prune(repo.id, run.spec.id, run.keys!.values())
-      return settle({ snapshotId, status: 'published', analysisMode, counts, reuse, commit: checkout?.git.commit, adapterPeakRssKb: await peaks(), adapterBudgets, ...(memoryRestarts.length ? { memoryRestarts } : {}), ...(fallbacks.length ? { fallbacks } : {}), ...(batches.done ? { resumed: batches } : {}), ...(partialResult ? { partial: partialResult } : {}) })
+      return settle({ snapshotId, status: 'published', analysisMode, counts, reuse: lock.reuse ?? reuse, commit: checkout?.git.commit, adapterPeakRssKb: await peaks(), adapterBudgets, ...(memoryRestarts.length ? { memoryRestarts } : {}), ...(fallbacks.length ? { fallbacks } : {}), ...(batches.done ? { resumed: batches } : {}), ...(partialResult ? { partial: partialResult } : {}) })
     } catch (e) {
       // The batches the checkpoint holds survive the failure: the next index resumes them, and their facts are in the cache.
       if (db.open && !analysed && e instanceof ProofmeshError && e.details.failed_adapter) {
         try { const kept = (db.prepare('select count(*) as n from resume_batch where batch >= 0').get() as { n: number }).n; { e.details.batches_kept = kept; e.details.batches_total = runs.reduce((n, r) => n + Math.ceil(r.sources.length / BATCH()), 0) } } catch { /* a checkpoint that cannot be read is not reported */ }
       }
       if (db.open) db.close()
-      catalog.markFailed(snapshotId, storedMessage(e))
+      if (e instanceof NotPatchable) { if (analysed) e.reuse = reuse }
+      else catalog.markFailed(snapshotId, storedMessage(e))
       // Only an interruption during analysis is resumable; a run that failed after it starts clean next time.
       if (analysed) fs.rmSync(stagingDir(dataDir, snapshotId), { recursive: true, force: true })
       throw e
     }
   } catch (e) {
-    outcome = { error: e }
+    // A patch given up is not the outcome: the whole build that follows is.
+    if (!(e instanceof NotPatchable)) outcome = { error: e }
     throw e
   } finally {
     cache?.close()
@@ -685,6 +796,9 @@ class FactWriter {
   private sizes = new Map<string, number | undefined>()
   private navigationProducers = new Map<string, Producer>()
   private stmt: Record<string, Database.Statement>
+  /** Patching (#31): each assertion written, and those whose old edges, evidence and candidates were cleared before it was. */
+  readonly written = new Set<string>()
+  private cleared = new Set<string>()
 
   constructor(
     private readonly db: Database.Database,
@@ -693,6 +807,8 @@ class FactWriter {
     private readonly fileId: (p: string) => string,
     private readonly hashOf: Map<string, string>,
     private readonly configPaths: Set<string>,
+    /** Writes into a copy of the previous snapshot: an assertion it already holds is rewritten in place, keeping its row. */
+    private readonly patch = false,
   ) {
     // Candidates are replayable from batch journals. Keeping them in a temporary B-tree avoids retaining all declarations in the host heap.
     db.exec('create temp table navigation_input (extractor text, stable_key text, path text, name text, kind text, symbol_id text, start_byte integer, end_byte integer, start_line integer, end_line integer, primary key(extractor,stable_key)) without rowid')
@@ -708,13 +824,90 @@ class FactWriter {
       evidence: db.prepare('insert or ignore into evidence (id, file_id, object_hash, start_byte, end_byte, start_line, end_line, source_kind, extractor, extractor_version, analysis_mode) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
       symbol: db.prepare('insert into symbol (id, file_id, kind, name, qualified_name, start_byte, end_byte, start_line, end_line, signature, stable_key, evidence_id, roles, detail) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
       fts: db.prepare('insert into symbol_fts (symbol_id, name, qualified_name) values (?, ?, ?)'),
-      assertion: db.prepare('insert into assertion (id, type, origin, resolution, source_kind, source_id, target_kind, target_id, reason, detail, adapter, adapter_version, analysis_mode) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
+      assertion: db.prepare('insert into assertion (id, type, origin, resolution, source_kind, source_id, target_kind, target_id, reason, detail, adapter, adapter_version, analysis_mode) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)' +
+        (patch ? " on conflict(id) do update set type = excluded.type, origin = excluded.origin, resolution = excluded.resolution, source_kind = excluded.source_kind, source_id = excluded.source_id, target_kind = excluded.target_kind, target_id = excluded.target_id, reason = excluded.reason, detail = excluded.detail, adapter = excluded.adapter, adapter_version = excluded.adapter_version, analysis_mode = excluded.analysis_mode, site_path = '', site_byte = 0" : '')),
       assertionEvidence: db.prepare('insert or ignore into assertion_evidence (assertion_id, evidence_id) values (?, ?)'),
       edge: db.prepare('insert into edge (src, type, dst, resolution, assertion_id) values (?, ?, ?, ?, ?)'),
       external: db.prepare('insert or ignore into external_symbol (id, module, name) values (?, ?, ?)'),
       candidate: db.prepare('insert or ignore into assertion_candidate (assertion_id, symbol_id, rank, reason) values (?, ?, ?, ?)'),
       moduleOf: db.prepare("select s.id from symbol s where s.file_id = ? and s.kind = 'module' order by s.id limit 1"),
+      oldAssertion: db.prepare('select type, source_id, target_id from assertion where id = ?'),
+      dropEdge: db.prepare('delete from edge where src = ? and type = ? and dst = ? and assertion_id = ?'),
+      dropAssertionEvidence: db.prepare('delete from assertion_evidence where assertion_id = ?'),
+      dropCandidates: db.prepare('delete from assertion_candidate where assertion_id = ?'),
+      dropAssertion: db.prepare('delete from assertion where id = ?'),
     }
+  }
+
+  private assertion(id: string, ...row: unknown[]): void {
+    if (this.patch && !this.cleared.has(id)) this.clear(id)
+    this.written.add(id)
+    this.stmt.assertion!.run(id, ...row)
+  }
+
+  /** The edges, evidence and candidates an assertion of the previous snapshot had, removed before it is written again or dropped. */
+  private clear(id: string): void {
+    this.cleared.add(id)
+    const old = this.stmt.oldAssertion!.get(id) as { type: string; source_id: string; target_id: string | null } | undefined
+    if (!old) return
+    if (old.target_id) this.stmt.dropEdge!.run(old.source_id, old.type, old.target_id, id)
+    this.stmt.dropAssertionEvidence!.run(id)
+    this.stmt.dropCandidates!.run(id)
+  }
+
+  /** Removes each of these assertions this patch did not write again. */
+  dropUnwritten(ids: string[]): void {
+    for (const id of ids) if (!this.written.has(id)) { this.clear(id); this.stmt.dropAssertion!.run(id) }
+  }
+
+  /** The symbol ids of a batch whose rows the snapshot being patched already holds, so relationships can name them. */
+  mapSymbols(symbols: AnalyzeResponse['symbols'], p: Producer): void {
+    for (const s of symbols) this.localToSymbol.set(`${p.id}:${s.local_id}`, this.symbolId(s))
+  }
+
+  /**
+   * Rewrites the symbols of re-analysed files over their rows in the snapshot being patched, row for row, so each keeps its place.
+   * Refused (the index then builds whole) unless the files declare the same symbols in the same order: kind, names and stable key.
+   * Returns the ids the rows had.
+   */
+  patchSymbols(symbols: AnalyzeResponse['symbols'], p: Producer, fileIds: string[]): string[] {
+    const keys = this.stableKeys(symbols)
+    const old = this.db.prepare('select rowid, id, kind, name, qualified_name, stable_key from symbol where file_id in (select value from json_each(?)) order by rowid').all(JSON.stringify(fileIds)) as Array<{ rowid: number; id: string; kind: string; name: string; qualified_name: string; stable_key: string }>
+    if (old.length !== symbols.length || symbols.some((s, i) => { const o = old[i]!; return o.kind !== s.kind || o.name !== s.name || o.qualified_name !== s.qualified_name || o.stable_key !== keys.get(s) })) throw new NotPatchable('the re-analysed files declare other symbols')
+    const fts = new Map((this.db.prepare('select rowid, symbol_id from symbol_fts where symbol_id in (select value from json_each(?))').all(JSON.stringify(old.map((o) => o.id))) as Array<{ rowid: number; symbol_id: string }>).map((r) => [r.symbol_id, r.rowid]))
+    const set = this.db.prepare(`update symbol set id = ?, file_id = ?, start_byte = ?, end_byte = ?, start_line = ?, end_line = ?, signature = ?, evidence_id = ?, roles = ?, detail = ?,
+      body_hash = null, body_tokens = null, lines = null, statements = null, cyclomatic = null, max_nesting = null, params = null where rowid = ?`)
+    const moveFts = this.db.prepare('update symbol_fts set symbol_id = ? where rowid = ?')
+    // A moved symbol can take the id another row still holds, so moved rows give theirs up first.
+    const park = this.db.prepare("update symbol set id = '#' || rowid where rowid = ?")
+    symbols.forEach((s, i) => { if (this.symbolId(s) !== old[i]!.id) park.run(old[i]!.rowid) })
+    symbols.forEach((s, i) => {
+      const id = this.symbolId(s), was = old[i]!
+      if (this.localToSymbol.has(`${p.id}:${s.local_id}`)) throw new AdapterProtocolError(`duplicate symbol ${s.local_id}`)
+      const ev = this.evidence(s.path, s.range, this.configPaths.has(s.path) ? 'configuration' : 'declaration', p)
+      const overloads = s.detail?.overloads?.map(range => this.evidence(s.path, range, 'declaration', p, true))
+      const detail = s.detail && { ...(s.detail.scip !== undefined ? { scip: s.detail.scip } : {}), ...(overloads ? { overload_evidence_ids: overloads } : {}) }
+      set.run(id, this.fileId(s.path), s.range.start_byte, s.range.end_byte, s.range.start_line, s.range.end_line, s.signature, ev, s.roles?.length ? JSON.stringify([...new Set(s.roles)].sort()) : null, detail && Object.keys(detail).length ? JSON.stringify(detail) : null, was.rowid)
+      if (id !== was.id) moveFts.run(id, fts.get(was.id))
+      this.localToSymbol.set(`${p.id}:${s.local_id}`, id)
+    })
+    return old.map((o) => o.id)
+  }
+
+  idsOf(symbols: AnalyzeResponse['symbols']): string[] {
+    return symbols.map((s) => this.symbolId(s))
+  }
+
+  /** Whether a navigation declaration was staged under this key. */
+  staged(extractor: string, key: string): boolean {
+    return this.stmt.navigationAtKey!.get(extractor, key) !== undefined
+  }
+
+  /** Whether a relationship names one of these symbols or files, as its source, its target or a candidate. */
+  names(item: { rel: Rel; producer: Producer; qualified?: boolean }, symbols: Set<string>, files: Set<string>): boolean {
+    const sym = (local: string) => symbols.has(this.localToSymbol.get(item.qualified ? local : `${item.producer.id}:${local}`) ?? '')
+    const r = item.rel, hit = (ref: Rel['source'] | undefined) => !!ref && ((!!ref.symbol && sym(ref.symbol)) || (!!ref.file && files.has(ref.file)))
+    return hit(r.source) || hit(r.target) || (r.candidates ?? []).some(sym)
   }
 
   private capturedHash(filePath: string, range: { start_byte: number; end_byte: number }): string {
@@ -889,7 +1082,7 @@ class FactWriter {
       for (const owner of rule.owners) {
         const target = team(owner, rule)
         const id = derivedId('as', 24, this.scope, 'owned_by', s.id, file, rule.startByte, target)
-        this.stmt.assertion!.run(id, 'owned_by', 'configuration_adapter', 'resolved', 'symbol', s.id, 'symbol', target, null, canonicalJson({ pattern: rule.pattern }), p.id, p.version, p.mode)
+        this.assertion(id, 'owned_by', 'configuration_adapter', 'resolved', 'symbol', s.id, 'symbol', target, null, canonicalJson({ pattern: rule.pattern }), p.id, p.version, p.mode)
         this.stmt.edge!.run(s.id, 'owned_by', target, 'resolved', id)
         this.stmt.assertionEvidence!.run(id, ev)
       }
@@ -912,7 +1105,7 @@ class FactWriter {
       const id = derivedId('as', 24, this.scope, type, source, m.path, m.start_byte, m.end_byte, target?.id ?? '')
       if (this.seenAssertion.has(id)) continue
       this.seenAssertion.add(id)
-      this.stmt.assertion!.run(id, type, 'documentation', target ? 'resolved' : 'ambiguous', m.source ? 'symbol' : 'file', source, target?.kind ?? null, target?.id ?? null, target ? null : 'ambiguous', canonicalJson({ text: m.text, ...(m.more ? { more: m.more } : {}) }), p.id, p.version, p.mode)
+      this.assertion(id, type, 'documentation', target ? 'resolved' : 'ambiguous', m.source ? 'symbol' : 'file', source, target?.kind ?? null, target?.id ?? null, target ? null : 'ambiguous', canonicalJson({ text: m.text, ...(m.more ? { more: m.more } : {}) }), p.id, p.version, p.mode)
       if (target) this.stmt.edge!.run(source, type, target.id, 'resolved', id)
       ;(m.candidates ?? []).forEach((c, rank) => this.stmt.candidate!.run(id, c, rank, 'ambiguous'))
       this.stmt.assertionEvidence!.run(id, ev)
@@ -938,7 +1131,7 @@ class FactWriter {
       const id = derivedId('as', 24, this.scope, r.type, r.source.id, r.site.path, range.start_byte, range.end_byte, target ?? '')
       if (this.seenAssertion.has(id)) continue
       this.seenAssertion.add(id)
-      this.stmt.assertion!.run(id, r.type, r.origin, target ? 'resolved' : 'unresolved', r.source.kind, r.source.id, target ? 'symbol' : null, target, target ? null : 'dynamic_name', r.detail ? canonicalJson(r.detail) : null, p.id, p.version, p.mode)
+      this.assertion(id, r.type, r.origin, target ? 'resolved' : 'unresolved', r.source.kind, r.source.id, target ? 'symbol' : null, target, target ? null : 'dynamic_name', r.detail ? canonicalJson(r.detail) : null, p.id, p.version, p.mode)
       if (target) this.stmt.edge!.run(r.source.id, r.type, target, 'resolved', id)
       this.stmt.assertionEvidence!.run(id, this.evidence(r.site.path, range, kindOf(r), p))
     }
@@ -994,7 +1187,7 @@ class FactWriter {
           detail = { ...detail, callee_start: String(callee.start_byte), callee_end: String(callee.end_byte),
             overload_declaration: declaration, overload_use: this.evidence(r.site.path, callee, 'call_site', p, true) }
         }
-        this.stmt.assertion!.run(id, r.type, r.origin, r.resolution, source.kind, source.id, target.kind, target.id, reason, detail ? canonicalJson(detail) : null, p.id, p.version, p.mode)
+        this.assertion(id, r.type, r.origin, r.resolution, source.kind, source.id, target.kind, target.id, reason, detail ? canonicalJson(detail) : null, p.id, p.version, p.mode)
         if (target.id) this.stmt.edge!.run(source.id, r.type, target.id, r.resolution, id)
         ;(r.candidates ?? []).forEach((c, rank) => this.stmt.candidate!.run(id, this.symbol(p, c), rank, r.resolution))
         this.seenAssertion.add(id)
@@ -1008,7 +1201,7 @@ class FactWriter {
       const id = derivedId('as', 24, this.scope, 'imports', imp.source, imp.group, imp.target ?? `unresolved:${imp.evidence[0]}`)
       const reason = imp.target ? null : (imp.reason ?? 'import_unresolved')
       const detail = { ...imp.detail, ...(imp.kind ? { kind: imp.kind } : {}) }
-      this.stmt.assertion!.run(id, 'imports', imp.origin, imp.target ? imp.resolution : 'unresolved', 'file', imp.source, imp.targetKind, imp.target, reason, Object.keys(detail).length ? canonicalJson(detail) : null, imp.p.id, imp.p.version, imp.p.mode)
+      this.assertion(id, 'imports', imp.origin, imp.target ? imp.resolution : 'unresolved', 'file', imp.source, imp.targetKind, imp.target, reason, Object.keys(detail).length ? canonicalJson(detail) : null, imp.p.id, imp.p.version, imp.p.mode)
       for (const ev of imp.evidence) this.stmt.assertionEvidence!.run(id, ev)
       if (imp.target) this.stmt.edge!.run(imp.source, 'imports', imp.target, imp.resolution, id)
     }
@@ -1017,10 +1210,12 @@ class FactWriter {
 
 /** Publication contract: every check must pass before a snapshot can be sealed. */
 /** The site rows are ordered by, from each assertion's first evidence by path then position, so a page of rows is read in that order without sorting them all (FR234). */
-function fillSites(db: Database.Database): void {
+function fillSites(db: Database.Database, only?: Iterable<string>): void {
   const first = (col: string) => `(select ${col} from assertion_evidence ae join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id where ae.assertion_id = assertion.id order by f.path, e.start_byte limit 1)`
-  db.exec(`update assertion set site_path = coalesce(${first('f.path')}, ''), site_byte = coalesce(${first('e.start_byte')}, 0)`)
-  db.exec('update assertion_candidate set type = a.type, site_path = a.site_path, site_byte = a.site_byte from assertion a where a.id = assertion_candidate.assertion_id')
+  // A patch fills the sites of the assertions it wrote; every other row kept the site it had.
+  const where = only ? ' where id in (select value from json_each(?))' : '', ids = only ? [JSON.stringify([...only])] : []
+  db.prepare(`update assertion set site_path = coalesce(${first('f.path')}, ''), site_byte = coalesce(${first('e.start_byte')}, 0)${where}`).run(...ids)
+  db.prepare(`update assertion_candidate set type = a.type, site_path = a.site_path, site_byte = a.site_byte from assertion a where a.id = assertion_candidate.assertion_id${only ? ' and a.id in (select value from json_each(?))' : ''}`).run(...ids)
 }
 
 function validate(db: Database.Database, store: EvidenceStore): void {
