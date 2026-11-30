@@ -113,3 +113,30 @@ describe('#31 an index of a few edited TypeScript files patches the newest snaps
     expect(ask({ ...identity, manifest_hash: 'b' })).toBe('no file is analysed again')
   })
 })
+
+// #31 FR-004: whether the installed packages changed is decided from the lockfile and the direct dependencies' versions, before any adapter starts.
+describe('#31 FR3047 FR-004 an unchanged index starts no adapter, and a changed install is a full build', () => {
+  it('answers unchanged before an adapter starts, and builds whole when a direct dependency version or the lockfile changes', () => {
+    const repo = tmpDir('pm-deps-')
+    fs.cpSync(fixtureRepo('ts-invoicing'), repo, { recursive: true })
+    fs.writeFileSync(path.join(repo, 'package.json'), '{"name":"app","dependencies":{"left-pad":"^1.0.0"}}')
+    fs.mkdirSync(path.join(repo, 'node_modules/left-pad'), { recursive: true })
+    const installed = path.join(repo, 'node_modules/left-pad/package.json')
+    fs.writeFileSync(installed, '{"name":"left-pad","version":"1.0.0"}')
+    fs.writeFileSync(path.join(repo, 'package-lock.json'), '{"v":1}')
+    const d = fresh(repo)
+    index(d, repo)
+    const again = cli(['--data-dir', d, 'index', repo], DEBUG)
+    expect(again.stdout).toMatch(/snapshot snap_\w+ unchanged/)
+    expect(again.stderr).toContain('unchanged before any adapter started')
+    fs.writeFileSync(installed, '{"name":"left-pad","version":"1.1.0"}')
+    const bumped = cli(['--data-dir', d, 'index', repo], DEBUG)
+    expect(bumped.stderr).not.toContain('unchanged before any adapter started')
+    expect(bumped.stderr).not.toContain('"msg":"patching snapshot"')
+    // the lockfile alone, with the same versions, is also a different install
+    fs.writeFileSync(path.join(repo, 'package-lock.json'), '{"v":2}')
+    const relocked = cli(['--data-dir', d, 'index', repo], DEBUG)
+    expect(relocked.stderr).not.toContain('unchanged before any adapter started')
+    expect(relocked.stderr).not.toContain('"msg":"patching snapshot"')
+  })
+})
