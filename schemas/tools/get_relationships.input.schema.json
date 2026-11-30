@@ -116,6 +116,8 @@
           "listens_on",
           "evaluates_flag",
           "reads_config",
+          "reads_env",
+          "defines_env",
           "depends_on",
           "depends_on_package",
           "owned_by",

@@ -2505,6 +2505,30 @@
     "FR1905": [
       "packages/proofmesh/test/sarif.test.ts"
     ],
+    "FR2260": [
+      "packages/proofmesh/test/env-vars.test.ts"
+    ],
+    "FR2261": [
+      "packages/proofmesh/test/env-vars.test.ts"
+    ],
+    "FR2262": [
+      "packages/proofmesh/test/env-vars.test.ts"
+    ],
+    "FR2263": [
+      "packages/proofmesh/test/env-vars.test.ts"
+    ],
+    "FR2264": [
+      "packages/proofmesh/test/env-vars.test.ts"
+    ],
+    "FR2265": [
+      "packages/proofmesh/test/env-vars.test.ts"
+    ],
+    "FR2266": [
+      "packages/proofmesh/test/env-vars.test.ts"
+    ],
+    "FR2267": [
+      "packages/proofmesh/test/env-vars.test.ts"
+    ],
     "FR2280": [
       "packages/proofmesh/test/single-file-components.test.ts"
     ],

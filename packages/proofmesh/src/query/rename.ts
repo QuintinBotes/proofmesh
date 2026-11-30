@@ -178,6 +178,9 @@ export function planRename(db: Database.Database, store: EvidenceStore, subjectI
       const evs = evidenceOf.all(a.id) as Ev[]
       if (a.type === 'mentions') {
         for (const e of evs) add({ path: e.path, line: e.start_line, kind: 'mention', basis: 'inferred', key: m.key, seam: 'doc_mention', rule: 'doc_mention', text: detail.text ?? m.name, ...(a.resolution === 'resolved' ? {} : { resolution: a.resolution }) })
+      } else if (a.type === 'defines_env') {
+        // Each place the repository sets an environment variable changes with its reads (FR2265).
+        for (const e of evs) add({ path: e.path, line: e.start_line, kind: 'definition', basis: 'observed', key: m.key })
       } else if (OBSERVED.has(a.origin) && a.resolution === 'resolved') {
         // An implements or overrides site is the other member's declaration, listed with the group.
         if (a.type === 'implements' || a.type === 'overrides') continue

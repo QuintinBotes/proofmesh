@@ -104,7 +104,7 @@ scope: ("query" | "snapshot")
  */
 sample: {
 assertion_id: string
-reason: ("dynamic_element_access" | "untyped_receiver" | "unknown_name" | "chained_callee" | "import_unresolved" | "dynamic_specifier" | "not_indexed" | "dependency_missing" | "configuration_error" | "outside_capability")
+reason: ("dynamic_element_access" | "untyped_receiver" | "unknown_name" | "chained_callee" | "import_unresolved" | "dynamic_specifier" | "not_indexed" | "dependency_missing" | "configuration_error" | "outside_capability" | "dynamic_name")
 file: string
 line: number
 /**
@@ -351,7 +351,7 @@ key?: string
 /**
  * @minItems 1
  */
-types?: [("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context"), ...(("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context"))[]]
+types?: [("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context"), ...(("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context"))[]]
 /**
  * snapshot (default) answers from the published snapshot. strict first checks that the working tree is exactly what the snapshot was built from; if not, it starts an index and refuses with STALE_INPUT naming the changed files.
  */
@@ -1333,7 +1333,7 @@ envelope?: ("full" | "compact")
 export interface FindSymbolsData {
 symbols: {
 id: string
-kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "team" | "service")
+kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service")
 name: string
 qualified_name: string
 path: string
@@ -1369,6 +1369,26 @@ end_column: number
  * With include doc: the symbol's documentation summary, when it has one (FR2342).
  */
 summary?: string
+/**
+ * Literal-name reads of the environment variable in code (FR2264).
+ */
+reads?: number
+/**
+ * Distinct symbols that read it.
+ */
+readers?: number
+/**
+ * Places in the repository that define it: a .env file line, a Compose, workflow or Kubernetes entry, a Dockerfile ENV or ARG, a hosting resource's environment map.
+ */
+defined?: number
+/**
+ * Read in code and defined nowhere in the repository.
+ */
+undefined_in_repository?: boolean
+/**
+ * Defined in the repository and read by no literal-name read in code.
+ */
+unread?: boolean
 }[]
 }
 
@@ -1390,8 +1410,8 @@ max_rows?: number
 max_bytes?: number
 max_depth?: number
 }
-text: string
-kinds?: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "team" | "service")[]
+text?: string
+kinds?: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service")[]
 /**
  * The next_cursor of the previous page. It continues the same query on the same snapshot; it expires after an hour.
  */
@@ -3009,7 +3029,7 @@ envelope?: ("full" | "compact")
 export interface GetRelationshipsData {
 relationships: {
 assertion_id: string
-type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions")
+type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions")
 direction: ("in" | "out")
 resolution: ("resolved" | "resolved_external" | "candidate" | "ambiguous" | "unresolved")
 origin: ("syntax" | "semantic_resolver" | "configuration_adapter" | "framework_adapter" | "contract_match" | "runtime_observation" | "documentation" | "human_assertion" | "model_hypothesis")
@@ -3159,6 +3179,31 @@ to: string
 }
 site?: string
 }[]
+/**
+ * Present when the subject is an env_var symbol (FR2264): who reads it and where the repository sets it.
+ */
+env_var?: {
+/**
+ * Literal-name reads of the environment variable in code (FR2264).
+ */
+reads: number
+/**
+ * Distinct symbols that read it.
+ */
+readers: number
+/**
+ * Places in the repository that define it: a .env file line, a Compose, workflow or Kubernetes entry, a Dockerfile ENV or ARG, a hosting resource's environment map.
+ */
+defined: number
+/**
+ * Read in code and defined nowhere in the repository.
+ */
+undefined_in_repository: boolean
+/**
+ * Defined in the repository and read by no literal-name read in code.
+ */
+unread: boolean
+}
 }
 
 /**
@@ -3204,7 +3249,7 @@ direction?: ("in" | "out" | "both")
 /**
  * @minItems 1
  */
-types?: [("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions"), ...(("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions"))[]]
+types?: [("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions"), ...(("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions"))[]]
 /**
  * @minItems 1
  */
@@ -3363,7 +3408,7 @@ envelope?: ("full" | "compact" | "lean")
 export interface GetSymbolData {
 symbol: {
 id: string
-kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "team" | "service")
+kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service")
 name: string
 qualified_name: string
 path: string
@@ -3552,7 +3597,7 @@ envelope?: ("full" | "compact" | "lean")
 export interface GetSymbolCardData {
 symbol: {
 id: string
-kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "team" | "service")
+kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service")
 name: string
 qualified_name: string
 path: string
@@ -3650,7 +3695,7 @@ generated?: boolean
 incoming: ({
 rows: {
 assertion_id: string
-type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions")
+type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions")
 direction: ("in" | "out")
 resolution: ("resolved" | "resolved_external" | "candidate" | "ambiguous" | "unresolved")
 origin: ("syntax" | "semantic_resolver" | "configuration_adapter" | "framework_adapter" | "contract_match" | "runtime_observation" | "documentation" | "human_assertion" | "model_hypothesis")
@@ -3757,7 +3802,7 @@ next_offset: (number | null)
 outgoing: ({
 rows: {
 assertion_id: string
-type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions")
+type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions")
 direction: ("in" | "out")
 resolution: ("resolved" | "resolved_external" | "candidate" | "ambiguous" | "unresolved")
 origin: ("syntax" | "semantic_resolver" | "configuration_adapter" | "framework_adapter" | "contract_match" | "runtime_observation" | "documentation" | "human_assertion" | "model_hypothesis")
@@ -3900,7 +3945,7 @@ key?: string
  * 
  * @minItems 1
  */
-types?: [("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions"), ...(("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions"))[]]
+types?: [("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions"), ...(("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions"))[]]
 /**
  * Only this side, to page it with offset; both sides when absent.
  */
@@ -3949,7 +3994,7 @@ message: string
 }
 
 /**
- * The innermost symbol whose declaration span holds each of 1 to 100 locations path:line (or path:line:column, the column ignored), in every tier: the symbol with its id, stable_key, kind, lines and the tier that declared it, or the file's module when no inner symbol holds the line. A location the call cannot answer has its own error or reason; the others are still answered. Lean rows: the location, then the symbol as name path:line kind, or - and the reason.
+ * The innermost symbol whose declaration span holds each of 1 to 100 locations path:line (or path:line:column, the column ignored), in every tier: the symbol with its id, stable_key, kind, lines and the tier that declared it, or the file's module when no inner symbol holds the line. Lean rows: the location, then the symbol as name path:line kind, or - and the reason.
  */
 export interface GetSymbolsAtInput {
 /**
@@ -4821,7 +4866,7 @@ sites: {
 path: string
 line: number
 /**
- * declaration, implementation, override, call, reference, import or export for a code site; mention, string or the relationship type for a seam.
+ * declaration, implementation, override, call, reference, import or export for a code site, definition for a place the repository sets an environment variable; mention, string or the relationship type for a seam.
  */
 kind: string
 /**
@@ -5291,7 +5336,7 @@ envelope?: ("full" | "compact")
 export interface SearchConceptsData {
 symbols: {
 id: string
-kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "team" | "service")
+kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service")
 name: string
 qualified_name: string
 path: string
@@ -5375,7 +5420,7 @@ text: string
 /**
  * Only symbols of these kinds; files are ranked all the same.
  */
-kinds?: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "team" | "service")[]
+kinds?: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service")[]
 /**
  * Only symbols and files under this path prefix.
  */
@@ -6299,6 +6344,16 @@ missing: string[]
 generated_policy: ({
 [k: string]: unknown
 } | null)
+}
+/**
+ * Environment variables, present when the snapshot found any (FR2260 to FR2266): env_var symbols, how many are read but defined nowhere in the repository or defined but never read, reads whose name is not a literal (unresolved dynamic_name), and the files holding them, whose set of variables read is incomplete.
+ */
+env_vars?: {
+variables: number
+undefined_in_repository: number
+unread: number
+dynamic_reads: number
+incomplete_files: string[]
 }
 /**
  * Markdown docs' mentions of code (FR820 to FR824): inline code and links resolved to one symbol or file, mentions of several symbols left ambiguous, and stale mentions whose code was renamed, moved or deleted since a snapshot that resolved them, which find_stale_mentions lists. All zero for a snapshot sealed before format 0.12.

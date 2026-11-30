@@ -54,6 +54,8 @@
               "listens_on",
               "evaluates_flag",
               "reads_config",
+              "reads_env",
+              "defines_env",
               "depends_on",
               "depends_on_package",
               "owned_by",
@@ -540,6 +542,43 @@
           "window",
           "count"
         ]
+      }
+    },
+    "env_var": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reads",
+        "readers",
+        "defined",
+        "undefined_in_repository",
+        "unread"
+      ],
+      "description": "Present when the subject is an env_var symbol (FR2264): who reads it and where the repository sets it.",
+      "properties": {
+        "reads": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Literal-name reads of the environment variable in code (FR2264)."
+        },
+        "readers": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Distinct symbols that read it."
+        },
+        "defined": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Places in the repository that define it: a .env file line, a Compose, workflow or Kubernetes entry, a Dockerfile ENV or ARG, a hosting resource's environment map."
+        },
+        "undefined_in_repository": {
+          "type": "boolean",
+          "description": "Read in code and defined nowhere in the repository."
+        },
+        "unread": {
+          "type": "boolean",
+          "description": "Defined in the repository and read by no literal-name read in code."
+        }
       }
     }
   }
