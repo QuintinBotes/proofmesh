@@ -596,6 +596,63 @@
           }
         }
       }
+    },
+    "over_threshold": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metric",
+        "min",
+        "symbols"
+      ],
+      "description": "With threshold: the added or modified symbols no test reaches whose metric is at least min, largest first.",
+      "properties": {
+        "metric": {
+          "enum": [
+            "lines",
+            "statements",
+            "cyclomatic",
+            "max_nesting",
+            "params"
+          ]
+        },
+        "min": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "symbols": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "name",
+              "path",
+              "line",
+              "value"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer"
+              },
+              "value": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

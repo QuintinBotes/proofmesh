@@ -64,6 +64,31 @@
           "betweenness": {
             "type": "number",
             "minimum": 0
+          },
+          "lines": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "When by is this metric: its count."
+          },
+          "statements": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "When by is this metric: its count."
+          },
+          "cyclomatic": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "When by is this metric: its count."
+          },
+          "max_nesting": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "When by is this metric: its count."
+          },
+          "params": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "When by is this metric: its count."
           }
         }
       }
@@ -72,7 +97,12 @@
       "enum": [
         "fan_in",
         "fan_out",
-        "betweenness"
+        "betweenness",
+        "lines",
+        "statements",
+        "cyclomatic",
+        "max_nesting",
+        "params"
       ]
     },
     "sampled_sources": {

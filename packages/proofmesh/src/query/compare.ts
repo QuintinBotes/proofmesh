@@ -1,6 +1,7 @@
 // compare_snapshots (FR019, FR063): what changed between two sealed snapshots of one repository, each opened read-only (D03).
 import type Database from 'better-sqlite3'
 import { MIN_PAIR_TOKENS } from '../indexer/body-hash.js'
+import { hasMetrics, METRICS, metricsOf, type Metric } from '../indexer/metrics.js'
 
 export type Sym = { id: string; name: string; qualified_name: string; kind: string; path: string; stable_key: string; body_hash: string | null; body_tokens: number | null; signature: string | null; start_line: number; end_line: number }
 type Pair = { change: 'moved' | 'renamed' | 'moved_renamed'; kind: string; body_hash: string; base: Sym; head: Sym }
@@ -10,7 +11,7 @@ export type Comparison = {
   base: Side; head: Side
   symbols: {
     counts: { added: number; removed: number; changed: number; paired: number; ambiguous: number; too_small: number }
-    added: Sym[]; removed: Sym[]; changed: Array<Sym & { what: string[]; base_id: string; base_stable_key: string; base_body_hash: string | null }>
+    added: Sym[]; removed: Sym[]; changed: Array<Sym & { what: string[]; base_id: string; base_stable_key: string; base_body_hash: string | null; metrics?: Partial<Record<Metric, { base: number | 'not_available'; head: number | 'not_available' }>> }>
     paired: Pair[]; ambiguous: Ambiguous[]
   }
   relationships: { added: number; removed: number; by_type: Record<string, { added: number; removed: number }> }
@@ -89,13 +90,19 @@ export function pairUp(added: Sym[], removed: Sym[]): { paired: Pair[]; ambiguou
 export function compare(base: Database.Database, head: Database.Database, ids: { base: { id: string; published_at: string }; head: { id: string; published_at: string } }, maxRows: number): { data: Comparison; truncated: boolean; limitations: string[] } {
   const bs = symbols(base), hs = symbols(head)
   const unhashed = !hasBodyHash(base) || !hasBodyHash(head)
+  // Metrics are compared only when both sides counted them (FR2304); a snapshot before format 0.16 has none.
+  const measured = hasMetrics(base) && hasMetrics(head)
+  const bm = measured ? metricsOf(base, [...bs.values()].map((s) => s.id)) : new Map(), hm = measured ? metricsOf(head, [...hs.values()].map((s) => s.id)) : new Map()
   const matched: Sym[] = [], unmatched: Sym[] = [], changed: Comparison['symbols']['changed'] = []
   for (const [k, h] of hs) {
     const b = bs.get(k)
     if (!b) { matched.push(h); continue }
     // A module's text is its file's, already listed under files.changed, so only a declaration's body change is a symbol's.
     const what = [b.signature !== h.signature && 'signature', (b.start_line !== h.start_line || b.end_line !== h.end_line) && 'range', b.path !== h.path && 'path', h.kind !== 'module' && b.body_hash && h.body_hash && b.body_hash !== h.body_hash && 'body'].filter((x): x is string => !!x)
-    if (what.length) changed.push({ ...h, what, base_id: b.id, base_stable_key: b.stable_key, base_body_hash: b.body_hash })
+    const was = bm.get(b.id), now = hm.get(h.id)
+    const metrics = was && now ? Object.fromEntries(METRICS.filter((m) => was[m] !== now[m]).map((m) => [m, { base: was[m], head: now[m] }])) : {}
+    if (Object.keys(metrics).length) what.push('metrics')
+    if (what.length) changed.push({ ...h, what, base_id: b.id, base_stable_key: b.stable_key, base_body_hash: b.body_hash, ...(what.includes('metrics') ? { metrics } : {}) })
   }
   for (const [k, b] of bs) if (!hs.has(k)) unmatched.push(b)
   const { paired, ambiguous, tooSmall, left } = pairUp(matched, unmatched)

@@ -58,6 +58,7 @@ import { generatedNavigation } from '../producer/generates.js'
 import { fileClusters } from './clusters.js'
 import { duplicateGroups, unchangedTwins } from './duplicates.js'
 import { compare, hasBodyHash, side, unreadableFiles } from './compare.js'
+import { hasMetrics, METRICS, metricsOf, type Metric, type Metrics } from '../indexer/metrics.js'
 import { importersOf, MAX_FILE_BYTES, MAX_SOURCE_BYTES, reachSet, searchStructure, type StructureMatch } from './structure-search.js'
 import { loadSchema } from '../core/schemas.js'
 import { changes, workingTree } from '../indexer/freshness.js'
@@ -537,12 +538,21 @@ function notebookLocations(ctx: Ctx) {
   }
   return { locate, forSymbol }
 }
+/** Each file's counted functions: the lines of those no other counted one encloses, summed, and the largest cyclomatic (FR2303). */
+function fileMetrics(db: Database.Database): Map<string, { lines: number; max_cyclomatic: number }> {
+  if (!hasMetrics(db)) return new Map()
+  const rows = db.prepare(`select f.path, sum(case when exists (select 1 from symbol t where t.file_id = s.file_id and t.id <> s.id and t.lines is not null
+      and t.start_byte <= s.start_byte and t.end_byte >= s.end_byte and (t.start_byte < s.start_byte or t.end_byte > s.end_byte)) then 0 else s.lines end) as lines, max(s.cyclomatic) as max_cyclomatic
+    from symbol s join file f on f.id = s.file_id where s.lines is not null group by f.path`).all() as Array<{ path: string; lines: number; max_cyclomatic: number }>
+  return new Map(rows.map(({ path, ...m }) => [path, m]))
+}
 /** Most locations one get_symbols_at call answers (FR119). */
 const MAX_LOCATIONS = 100
 const SYMBOL_SQL = 'select s.id, s.kind, s.name, s.qualified_name, f.path, s.start_line, s.end_line, s.signature, s.evidence_id from symbol s join file f on f.id = s.file_id'
 const publicSymbol = ({ evidence_id: _e, ...s }: SymbolRow) => s
 const TEST_RECOGNISED = 'by file convention and project naming, and by the roles an adapter gave each symbol (a test entry point, or code in a test-only scope)'
 const TEST_FILTER_NOTE = `Test code was left out, recognised ${TEST_RECOGNISED}.`
+const METRICS_BEFORE = 'This snapshot was sealed before metrics existed (format 0.16), so every metric is not_available and nothing is ranked by one; index again to count them.'
 /** The roles an adapter gave each symbol, where the snapshot holds them; a symbol with none has no roles field. */
 function withRoles<T extends { id: string }>(db: Database.Database, symbols: T[]): Array<T & { roles?: string[] }> {
   if (!symbols.length || !hasRoles(db)) return symbols
@@ -1119,7 +1129,9 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         s.qualified_name, f.path, s.start_line, s.start_byte, s.kind, s.id
       limit @limit offset @offset`).all({ like: `%${escape(text)}%`, prefix: `${escape(lower)}%`, lower, limit: ctx.limits.max_rows + 1, offset: ctx.page.offset, ...(prefix ? { path: `${escape(prefix)}%` } : {}), ...Object.fromEntries((kinds ?? []).map((k, i) => [`k${i}`, k])) }) as SymbolRow[]
     const notebooks = notebookLocations(ctx)
-    const symbols = withRoles(ctx.db, rows.slice(0, ctx.limits.max_rows).map(s => ({ ...publicSymbol(s), ...notebooks.forSymbol(s) })))
+    const page = rows.slice(0, ctx.limits.max_rows), measured = metricsOf(ctx.db, page.map((s) => s.id))
+    // A function, method or constructor row carries its metrics (FR2302).
+    const symbols = withRoles(ctx.db, page.map(s => ({ ...publicSymbol(s), ...notebooks.forSymbol(s), ...(measured.has(s.id) ? { metrics: measured.get(s.id)! } : {}) })))
     // A path prefix that names no indexed file says so, so an empty answer is not read as "no such symbol" (FR015).
     const noPath = prefix !== undefined && !ctx.db.prepare("select 1 from file where disposition = 'indexed' and path like ? escape '\\' limit 1").get(`${escape(prefix)}%`)
     return { data: { symbols }, stop_reasons: rows.length > ctx.limits.max_rows ? ['max_rows'] : [], more: rows.length > ctx.limits.max_rows, shrink: 'symbols', lean: (data) => (data.symbols as typeof symbols).map((sym) => symbolRow(sym, input.include_ids === true)), limitations: [...(input.include_tests === false ? [TEST_FILTER_NOTE] : []), ...(noPath ? [`No indexed file is under path_prefix ${prefix}; the search covered nothing.`] : [])] }
@@ -1280,8 +1292,13 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       }
       const duplicates = input.include_duplicates === true ? unchangedTwins(baseDb, ctx.store, new Set(touched.map((c) => c.sym.stable_key)), page) : undefined
       const co = input.include_cochanges === true ? cochangesOf(root, base, baseDb, diff) : null
+      // Changed symbols no test reaches whose metric is at least the threshold, most first (FR2304).
+      const threshold = input.threshold as { metric: Metric; min: number } | undefined
+      const untested = all.filter((c) => c.change !== 'deleted' && c.status === 'neither'), values = threshold ? metricsOf(headDb, untested.map((c) => c.id)) : new Map<string, Metrics>()
+      const over = threshold && { ...threshold, symbols: untested.flatMap((c) => { const value = values.get(c.id)?.[threshold.metric]; return typeof value === 'number' && value >= threshold.min ? [{ key: c.key, name: c.name, path: c.path, line: c.line, value }] : [] })
+        .sort((a, b) => b.value - a.value || cmp(a.path, b.path) || a.line - b.line || cmp(a.name, b.name)) }
       return {
-        data: { ...sides, pending: [], changed: page, totals, ...(duplicates ? { duplicates } : {}), ...(co ? { cochange: co.rows.slice(0, ctx.limits.max_rows) } : {}) },
+        data: { ...sides, pending: [], changed: page, totals, ...(duplicates ? { duplicates } : {}), ...(co ? { cochange: co.rows.slice(0, ctx.limits.max_rows) } : {}), ...(over ? { over_threshold: { ...over, symbols: over.symbols.slice(0, ctx.limits.max_rows) } } : {}) },
         stop_reasons: all.length > end ? ['max_rows'] : [], more: all.length > end, shrink: 'changed',
         prune: duplicates ? (data) => {
           const visible = new Set((data.changed as Changed[]).map((row) => row.key))
@@ -1301,8 +1318,9 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
             'Tested means a test executes it by a call, a chain of calls or dispatch, as find_tests finds it; test code is recognised by file convention, project naming and symbol roles.',
           ]),
           ...(co?.notes ?? []),
+          ...(over ? [hasMetrics(headDb) ? `over_threshold lists the ${over.symbols.length} added or modified symbol${over.symbols.length === 1 ? '' : 's'} no test reaches with ${over.metric} at least ${over.min}${over.symbols.length > ctx.limits.max_rows ? `, the first ${ctx.limits.max_rows} shown` : ''}; a symbol whose metric is not_available is never listed.` : METRICS_BEFORE] : []),
         ],
-        lean: (data) => [...completenessRows(data.changed as Changed[]), ...((data.duplicates as typeof duplicates) ?? []).flatMap((g) => g.symbols.map((s) => leanRow(s.name, s.path, s.line, ['unchanged_twin', `of=${quote(g.changed_key)}`]))), ...((data.cochange as CochangeRow[] | undefined) ?? []).map((c) => `cochange ${leanPartner(c)} ${c.status} (with ${quote(c.of)})`)],
+        lean: (data) => [...completenessRows(data.changed as Changed[]), ...((data.duplicates as typeof duplicates) ?? []).flatMap((g) => g.symbols.map((s) => leanRow(s.name, s.path, s.line, ['unchanged_twin', `of=${quote(g.changed_key)}`]))), ...((data.cochange as CochangeRow[] | undefined) ?? []).map((c) => `cochange ${leanPartner(c)} ${c.status} (with ${quote(c.of)})`), ...((data.over_threshold as typeof over)?.symbols ?? []).map((x) => leanRow(x.name, x.path, x.line, ['over_threshold', `${over!.metric}=${x.value}`]))],
       }
     } finally {
       for (const db of new Set([baseDb, headDb])) if (db !== ctx.db) db.close()
@@ -2016,16 +2034,18 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
   },
 
   find_hubs(ctx, input) {
-    const by = (input.by as 'fan_in' | 'fan_out' | 'betweenness' | undefined) ?? 'fan_in'
-    const r = findHubs(ctx.db, { top: Math.min(Number(input.top ?? 10), ctx.limits.max_rows), by, kinds: input.kinds as string[] | undefined, pathPrefix: input.path_prefix as string | undefined, includeTests: input.include_tests !== false, includeGenerated: input.include_generated === true, deadline: ctx.started + ctx.limits.timeout_ms })
+    const by = (input.by as 'fan_in' | 'fan_out' | 'betweenness' | Metric | undefined) ?? 'fan_in', metric = (METRICS as readonly string[]).includes(by)
+    const r = findHubs(ctx.db, { top: Math.min(Number(input.top ?? 10), ctx.limits.max_rows), by, minFanIn: input.min_fan_in as number | undefined, kinds: input.kinds as string[] | undefined, pathPrefix: input.path_prefix as string | undefined, includeTests: input.include_tests !== false, includeGenerated: input.include_generated === true, deadline: ctx.started + ctx.limits.timeout_ms })
     const limitations = [
       'fan_in counts the distinct symbols that use one through a resolved relationship (a call, reference, import, inheritance or injection); fan_out the distinct symbols it uses. Unresolved calls count for neither, nor do imports between files, so a module ranks by uses of its module symbol alone.',
       ...generatedNote(ctx, 'hubs', input),
+      // Raw measures, ranked on request; no score (FR2305).
+      ...(metric ? [hasMetrics(ctx.db) ? `${by} is a raw count on the syntax tree, defined per language in docs/proofmesh/languages.md; only functions, methods and constructors it was counted for are ranked${input.min_fan_in ? `, with fan_in at least ${input.min_fan_in}` : ''}.` : METRICS_BEFORE] : []),
       ...(r.sampled !== null ? [`betweenness was computed from ${r.sampled} evenly spaced source symbols, not every one, and scaled up${r.timedOut ? ', stopping at timeout_ms' : ''}: an estimate.`] : []),
     ]
     return {
       data: { hubs: r.hubs, by, sampled_sources: r.sampled }, stop_reasons: [...(Number(input.top ?? 10) > ctx.limits.max_rows && r.hubs.length === ctx.limits.max_rows ? ['max_rows' as const] : []), ...(r.timedOut ? ['timeout' as const] : [])], limitations, shrink: 'hubs',
-      lean: (data) => (data.hubs as Hub[]).map((h) => leanRow(leanName(h), h.path, h.line, [h.kind, `fan_in=${h.fan_in}`, `fan_out=${h.fan_out}`, ...(h.betweenness !== undefined ? [`betweenness=${h.betweenness}`] : [])])),
+      lean: (data) => (data.hubs as Hub[]).map((h) => leanRow(leanName(h), h.path, h.line, [h.kind, `fan_in=${h.fan_in}`, `fan_out=${h.fan_out}`, ...(h.betweenness !== undefined ? [`betweenness=${h.betweenness}`] : []), ...(metric ? [`${by}=${h[by as Metric]}`] : [])])),
     }
   },
 
@@ -2181,7 +2201,17 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         Object.assign(child, { clusters: [...matches].flatMap(c => c ? [{ id: c.id, label: c.label }] : []).sort((a, b) => a.id < b.id ? -1 : 1) })
       }
     }
-    return { data: o, stop_reasons: o.omitted > 0 ? ['max_rows'] : [], shrink: 'children' }
+    // Roll-ups (FR2303): the lines of the outermost counted functions summed, and the largest cyclomatic, under each child.
+    if (input.include_metrics === true) {
+      const files = fileMetrics(ctx.db), symbols = metricsOf(ctx.db, o.children.filter((c) => c.kind === 'symbol').map((c) => c.key))
+      for (const child of o.children) {
+        const m = child.kind === 'symbol' ? symbols.get(child.key) : undefined
+        const under = child.kind === 'symbol' ? (m && m.lines !== 'not_available' ? [{ lines: m.lines, max_cyclomatic: m.cyclomatic as number }] : [])
+          : child.kind === 'file' ? [files.get(child.key)].filter((x) => !!x) : [...files].filter(([p]) => p.startsWith(`${child.key}/`)).map(([, x]) => x)
+        Object.assign(child, { metrics: under.length ? { lines: under.reduce((n, x) => n + x.lines, 0), max_cyclomatic: Math.max(...under.map((x) => x.max_cyclomatic)) } : { lines: 'not_available', max_cyclomatic: 'not_available' } })
+      }
+    }
+    return { data: o, stop_reasons: o.omitted > 0 ? ['max_rows'] : [], shrink: 'children', limitations: input.include_metrics !== true ? [] : !hasMetrics(ctx.db) ? [METRICS_BEFORE] : ['metrics.lines sums the lines of the counted functions, methods and constructors no other counted one encloses; metrics.max_cyclomatic is the largest cyclomatic among them. A child with none counted says not_available.'] }
   },
 
   get_symbol(ctx, input) {
@@ -2198,13 +2228,16 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     // Coverage in the full envelope only, and only when an imported report covers the file (FR2063).
     const cov = ctx.compact ? null : coverageOf(ctx.db, ctx.catalog.coverageImports(ctx.repo.id), [s.id])
     const cell = notebookLocations(ctx).forSymbol(s)
+    // A function, method or constructor carries its metrics, each not_available where none was counted (FR2301, FR2302).
+    const metrics = metricsOf(ctx.db, [s.id]).get(s.id)
+    const uncounted = metrics && METRICS.some((m) => metrics[m] === 'not_available') ? [hasMetrics(ctx.db) ? 'A metric is not_available where the language has no metric mapping (docs/proofmesh/languages.md), the declaration has no body, or the parser could not read it.' : METRICS_BEFORE] : []
     return {
-      data: { ...(navigation.length ? { generation: navigation } : {}), symbol: { ...withRoles(ctx.db, [s])[0]!, ...cell, ...identity, ...(detail ? { detail: JSON.parse(detail) as Record<string, unknown> } : {}) }, ...(cov ? { coverage: coverageData(cov) } : {}) }, evidence_ids: [s.evidence_id],
-      limitations: !sealed ? ['This snapshot was sealed before body hashes existed, so body_hash is null; index again to compute it.']
+      data: { ...(navigation.length ? { generation: navigation } : {}), symbol: { ...withRoles(ctx.db, [s])[0]!, ...cell, ...identity, ...(detail ? { detail: JSON.parse(detail) as Record<string, unknown> } : {}), ...(metrics ? { metrics } : {}) }, ...(cov ? { coverage: coverageData(cov) } : {}) }, evidence_ids: [s.evidence_id],
+      limitations: [...(!sealed ? ['This snapshot was sealed before body hashes existed, so body_hash is null; index again to compute it.']
         : identity.body_hash ? []
         : unreadableFiles(ctx.db).paths.includes(s.path) ? [`The content of ${s.path} was unavailable when the snapshot was sealed, so body_hash is null.`]
-        : ['body_hash is null: the declaration span is no more than the name, so there is no text to hash.'],
-      lean: () => [leanRow(leanName(s), s.path, s.start_line, [s.kind, ...cellLabel(cell.notebook_cell), `stable_key=${quote(identity.stable_key)}`, ...(identity.body_hash ? [`body_hash=${identity.body_hash}`] : [])]), ...navigation.map((r) => leanRow(r.endpoint.name, r.endpoint.path, r.endpoint.start_line, [r.direction, `key=${quote(r.endpoint.key)}`, `producer=${quote(r.producer)}`]))],
+        : ['body_hash is null: the declaration span is no more than the name, so there is no text to hash.']), ...uncounted],
+      lean: () => [leanRow(leanName(s), s.path, s.start_line, [s.kind, ...cellLabel(cell.notebook_cell), `stable_key=${quote(identity.stable_key)}`, ...(identity.body_hash ? [`body_hash=${identity.body_hash}`] : []), ...(metrics ? METRICS.flatMap((m) => (metrics[m] === 'not_available' ? [] : [`${m}=${metrics[m]}`])) : [])]), ...navigation.map((r) => leanRow(r.endpoint.name, r.endpoint.path, r.endpoint.start_line, [r.direction, `key=${quote(r.endpoint.key)}`, `producer=${quote(r.producer)}`]))],
     }
   },
 
