@@ -1,0 +1,13 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          image: api:latest
+          env:
+            - name: DATABASE_URL
+              value: planted-k8s-database-e5f6

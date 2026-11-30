@@ -3,7 +3,7 @@ import type { Envelope } from '../core/generated.js'
 import { excludeGeneratedSql } from './generated-policy.js'
 
 export const CAPS = ['text', 'syntax', 'symbols', 'imports', 'references', 'resolved_calls', 'framework'] as const
-export const UNRESOLVED_REASONS = new Set(['dynamic_element_access', 'untyped_receiver', 'unknown_name', 'chained_callee', 'import_unresolved', 'dynamic_specifier', 'not_indexed', 'dependency_missing', 'configuration_error', 'outside_capability'])
+export const UNRESOLVED_REASONS = new Set(['dynamic_element_access', 'untyped_receiver', 'unknown_name', 'chained_callee', 'import_unresolved', 'dynamic_specifier', 'not_indexed', 'dependency_missing', 'configuration_error', 'outside_capability', 'dynamic_name'])
 
 /** Snapshot-wide facts every envelope reports. A sealed snapshot never changes, so they are computed once. */
 export type SnapshotSummary = {

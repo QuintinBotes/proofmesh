@@ -113,6 +113,8 @@ const CLOUD = new Map<string, CloudKind>([
   ...kinds('messaging', 'subscriptionname', 'azurenative.servicebus.subscription'),
   ...kinds('messaging', 'eventhubname', 'azurenative.eventhub.eventhub'),
 ])
+/** Whether a Terraform type or Pulumi token names a hosting resource A35 knows; the environment variables pass reads their blocks (FR2262). */
+export const hostingType = (type: string) => CLOUD.get(type.includes('.') ? type.toLowerCase().replace(/[-_]/g, '') : type)?.role === 'hosting'
 const IMAGE_KEYS = new Set(['image', 'imageuri', 'dockerimagename'])
 /** The repository an image reference names: `registry.example/team/orders-api:1.2` and `orders-api@sha256:...` both name `orders-api`. */
 export const imageRepository = (image: string) => image.replace(/@.*$/, '').split('/').pop()!.replace(/:.*$/, '')

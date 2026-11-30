@@ -76,6 +76,7 @@
           "job",
           "feature_flag",
           "config_key",
+          "env_var",
           "team",
           "service"
         ]
@@ -124,8 +125,5 @@
       ],
       "description": "doc: each row also carries its documentation summary, in lean rows as doc=<summary> (FR2342). Off by default."
     }
-  },
-  "required": [
-    "text"
-  ]
+  }
 }
