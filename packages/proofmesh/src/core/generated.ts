@@ -3925,13 +3925,17 @@ roles?: ("test" | "test_support" | "deprecated")[]
  */
 generated?: boolean
 /**
- * What the adapter recorded beside the symbol's name, when it recorded any: scip, the SCIP index's own symbol for a definition the SCIP importer declared (FR441). Absent when the adapter sent none (no built-in adapter but the SCIP importer sends it), and in a snapshot sealed before format 0.11.
+ * What the adapter recorded beside the symbol's name, when it recorded any: scip, the SCIP index's own symbol for a definition the SCIP importer declared (FR441), and overload_evidence_ids, the declaration evidence of each overload of a TypeScript function or method. Absent when the adapter sent none, and in a snapshot sealed before format 0.11.
  */
 detail?: {
 /**
  * The SCIP index's own symbol for this definition, as the index wrote it (FR441).
  */
 scip?: string
+/**
+ * Declaration evidence for each overload in source order.
+ */
+overload_evidence_ids?: string[]
 }
 /**
  * Position in the decoded notebook cell. Ordinals, lines and UTF-16 columns start at one. The end is exclusive.

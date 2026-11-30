@@ -105,6 +105,32 @@ export function powerOfTwo(r: number): number {
   return p
 }
 
+/**
+ * Sets each cell's box to the box of the symbols in it, with a little room (#451): with a force layout a directory or file is where
+ * its symbols ended up, not a share of the frame. The cells keep their order, parents and names, so ids and areas do not change.
+ */
+export function fitCells(cells: LayoutCell[], items: Placed[], positions: Uint16Array): void {
+  const paths: string[] = new Array(cells.length), byPath = new Map<string, number>()
+  cells.forEach((c, i) => {
+    paths[i] = c.parent < 0 ? '' : c.name ? (paths[c.parent] ? `${paths[c.parent]}/${c.name}` : c.name) : paths[c.parent]!
+    if (c.name) byPath.set(paths[i]!, i)
+  })
+  const box = cells.map(() => [Infinity, Infinity, -Infinity, -Infinity])
+  items.forEach((it, i) => {
+    const x = positions[i * 2]! / LAYOUT_SCALE, y = positions[i * 2 + 1]! / LAYOUT_SCALE
+    for (let c = byPath.get(it.path) ?? -1; c >= 0; c = cells[c]!.parent) { const b = box[c]!; b[0] = Math.min(b[0]!, x); b[1] = Math.min(b[1]!, y); b[2] = Math.max(b[2]!, x); b[3] = Math.max(b[3]!, y) }
+  })
+  // Room round each cell: half the usual distance between neighbouring symbols, so a cell of one symbol is still a place, not a point.
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+  for (let i = 0; i < items.length; i++) { x0 = Math.min(x0, positions[i * 2]!); x1 = Math.max(x1, positions[i * 2]!); y0 = Math.min(y0, positions[i * 2 + 1]!); y1 = Math.max(y1, positions[i * 2 + 1]!) }
+  const pad = 0.0015 + (items.length ? 0.5 * Math.sqrt(((x1 - x0 + 1) * (y1 - y0 + 1)) / items.length) / LAYOUT_SCALE : 0)
+  cells.forEach((c, i) => {
+    const b = box[i]!
+    if (b[0]! > b[2]!) return
+    c.x = Math.max(0, b[0]! - pad); c.y = Math.max(0, b[1]! - pad); c.w = Math.min(1 - c.x, b[2]! - b[0]! + 2 * pad); c.h = Math.min(1 - c.y, b[3]! - b[1]! + 2 * pad)
+  })
+}
+
 /** The cells as payload sections: each box as x, y, width and height quantised to 16 bits like positions, the parent, the symbol count and the segment names joined by newlines. */
 export function packCells(cells: LayoutCell[]): { rects: Uint16Array; parent: Int32Array; count: Uint32Array; cellNames: Uint8Array } {
   const q = (v: number) => Math.max(0, Math.min(65535, Math.round(v * 65536)))
@@ -112,3 +138,6 @@ export function packCells(cells: LayoutCell[]): { rects: Uint16Array; parent: In
   cells.forEach((c, i) => { rects.set([q(c.x), q(c.y), q(c.w), q(c.h)], i * 4); parent[i] = c.parent; count[i] = c.count })
   return { rects, parent, count, cellNames: new TextEncoder().encode(cells.map((c) => c.name.replace(/\n/g, ' ')).join('\n')) }
 }
+
+// The force layout beside the cells, so the benchmark's synthetic galaxy is laid out as the server lays out its own (#451).
+export { areaHulls, forceLayout } from './force-layout.js'

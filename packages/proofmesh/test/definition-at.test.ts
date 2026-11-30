@@ -327,6 +327,8 @@ describe('FR2360 to FR2363 get_definitions_at on fixtures/definition-at', () => 
       expect(incoming.data.relationships).toHaveLength(2)
       const symbol = tool(dataDir, 'get_symbol', { symbol_id: calls[0]!.target!.id }).data.symbol
       expect(symbol).toMatchObject({ start_line: 4 + shift, detail: { overload_evidence_ids: calls.slice(0, 2).map(s => s.target!.declaration_evidence_id) } })
+      // The Observatory opens a point through the card, whose schema must hold the same detail (#451).
+      expect(tool(dataDir, 'get_symbol_card', { symbol_id: calls[0]!.target!.id }).data.symbol).toMatchObject({ detail: { overload_evidence_ids: expect.any(Array) } })
     }
     check(0)
     // This body edit shifts the overloads but leaves the public outline and the caller’s cache key intact.
