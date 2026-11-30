@@ -108,8 +108,16 @@ public sealed class AspNetCore : IExtractor
     // shortcut: MapDefaultControllerRoute, MapAreaControllerRoute, and [ActionName] are not modelled; add them when a repository relies on them.
     private void Register(ExtractionContext context, SemanticModel model, InvocationExpressionSyntax invocation)
     {
-        if (model.GetOperation(invocation) is not IInvocationOperation { TargetMethod: var method } operation || !InNamespace(method, "Microsoft.AspNetCore")) return;
-        ArgumentSyntax? Argument(string name) => operation.Arguments.FirstOrDefault(a => a.Parameter?.Name == name)?.Syntax as ArgumentSyntax;
+        ArgumentSyntax? Argument(string name)
+        {
+            if (model.GetOperation(invocation) is IInvocationOperation { TargetMethod: var method } operation)
+                return InNamespace(method, "Microsoft.AspNetCore") ? operation.Arguments.FirstOrDefault(a => a.Parameter?.Name == name)?.Syntax as ArgumentSyntax : null;
+            // Microsoft.AspNetCore did not resolve (no build evaluation, so no implicit usings): read the arguments by name, else by position.
+            // shortcut: this reads any call named MapControllerRoute whose receiver type is unresolved; narrow it if another API shares the name.
+            var args = invocation.ArgumentList.Arguments;
+            return args.FirstOrDefault(a => a.NameColon?.Name.Identifier.Text == name) ?? (Array.IndexOf(["name", "pattern", "defaults"], name) is var i and >= 0 && i < args.Count && args[i].NameColon is null ? args[i] : null);
+        }
+        if (model.GetOperation(invocation) is IInvocationOperation { TargetMethod: var target } && !InNamespace(target, "Microsoft.AspNetCore")) return;
         var defaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (Argument("defaults")?.Expression is AnonymousObjectCreationExpressionSyntax anonymous)
             foreach (var member in anonymous.Initializers)
