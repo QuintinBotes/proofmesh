@@ -812,6 +812,18 @@ From #239. Files that change together though no relationship links them, from th
 - FR2126: MUST write and compare baselines by rule, endpoint keys and relationship type, report fixed entries and fail on new violations.
 - FR2127: MUST trace the boundary requirements to their automated checks.
 
+### Dependency advisories: OSV imported and classed by reachability
+
+From #246 (owner decision, option A): import only. Proofmesh downloads nothing and holds no vulnerability database; it matches imported advisories to its module graph and answers reachability with its own evidence. Import and staleness follow the SARIF import (#30). The tests are in `packages/proofmesh/test/advisories.test.ts`, on `fixtures/advisories`.
+
+- FR2160: MUST provide `proofmesh advisories add <repository> <file> [--name N]`, which reads OSV-schema JSON (a list of records, or `osv-scanner` output), refusing a file of another shape with nothing imported, reads npm versions from each `package-lock.json` (lockfileVersion 2 or 3), records the hash of each manifest and lockfile, and marks the import stale while one has changed since; and `advisories list` and `advisories remove`. Importing reads the file and runs nothing.
+- FR2161: MUST match advisories to packages by ecosystem and name against the module graph, and versions against the lockfile where one was read (npm from `package-lock.json`, Go from `go.mod`), with SEMVER and ECOSYSTEM ranges and listed versions.
+- FR2162: MUST read affected symbols from the `imports[].symbols` of `ecosystem_specific` and `database_specific` where the advisory has them, else treat the advisory as naming none.
+- FR2163: MUST provide `get_advisories(status, package, limits)`, in the `extra` profile with capability `read`, answering each advisory's id, package, class and evidence rows with `file:line` and `basis`, and for a reachable one the shortest path from an entry point to a call of an affected symbol.
+- FR2164: MUST give each `analyze_impact` dependent and `impact_completeness` row whose symbol calls an affected symbol an `advisories` count, the lean tag `advisories=<n>`, and leave answers for a repository with no import unchanged.
+- FR2165: MUST class each advisory as exactly one of `reachable`, `possibly_reachable`, `imported_not_called`, `package_used`, `package_unused`, `transitive_only`, `not_affected`, `ecosystem_not_read`, and never call one safe or unreachable.
+- FR2166: MUST give each of these requirements an entry in `policy/traceability.json` and a line here.
+
 ### Impact completeness
 
 - FR108: MUST provide `impact_completeness` with `base`, a commit-ish, optional `head` (omitted, the working tree), `depth` (default 1, at most 5), `include_tests` and the usual limits, and the CLI `proofmesh completeness <repository> <base>[..<head>] [--depth N] [--json]`.

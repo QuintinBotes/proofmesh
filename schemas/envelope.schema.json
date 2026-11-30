@@ -77,7 +77,8 @@
         "find_duplicates",
         "find_clusters",
         "export_graph",
-        "check_boundaries"
+        "check_boundaries",
+        "get_advisories"
       ]
     },
     "snapshot": {

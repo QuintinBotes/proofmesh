@@ -1,0 +1,10 @@
+{
+  "name": "web",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "color-x": "2.0.0",
+    "glob-x": "^3.0.0",
+    "left-pad-x": "^1.2.0"
+  }
+}

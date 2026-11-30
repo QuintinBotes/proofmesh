@@ -2810,6 +2810,27 @@
     ],
     "FR2086": [
       "packages/proofmesh/test/observed-calls.test.ts"
+    ],
+    "FR2160": [
+      "packages/proofmesh/test/advisories.test.ts"
+    ],
+    "FR2161": [
+      "packages/proofmesh/test/advisories.test.ts"
+    ],
+    "FR2162": [
+      "packages/proofmesh/test/advisories.test.ts"
+    ],
+    "FR2163": [
+      "packages/proofmesh/test/advisories.test.ts"
+    ],
+    "FR2164": [
+      "packages/proofmesh/test/advisories.test.ts"
+    ],
+    "FR2165": [
+      "packages/proofmesh/test/advisories.test.ts"
+    ],
+    "FR2166": [
+      "policy/check-traceability.mjs"
     ]
   },
   "manual": {
