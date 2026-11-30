@@ -79,7 +79,8 @@
         "export_graph",
         "check_boundaries",
         "get_advisories",
-        "find_hotspots"
+        "find_hotspots",
+        "get_history"
       ]
     },
     "snapshot": {

@@ -11,6 +11,12 @@ Reachability of vulnerable dependencies from an imported OSV advisory file (#246
 - `analyze_impact` and `impact_completeness` rows that call an affected symbol carry `advisories` (lean `advisories=<n>`). Answers for a repository with no import are unchanged; core `tools/list` is unchanged.
 - Upgrade note: catalog migration 0029 (`advisory_import`). Back up the data directory before upgrading.
 
+Symbol history: the commits that changed a symbol, followed through moves (#240; FR2040 to FR2046):
+
+- New tool `get_history` (profile `extra`, lean by default) and `proofmesh history <repository> <path | path#name> [--json]`: the commits that changed a symbol (by id, key or `{ name, path }`) or a file, newest first, each with its short hash, date, subject and the lines added and deleted inside the symbol's range. A symbol is traced with line-range history, so a commit is listed only when it changes a line inside it; a body moved unchanged to another file in one commit is followed (earlier commits under the old path, the move marked `moved`), a body added whole is `added`. `max_commits` (default 20) pages with a cursor.
+- Authors, bodies (2 KB a commit) and diffs (the hunks inside the symbol's range) are returned only with `include`; no author name appears otherwise. Subjects are data and never interpreted. A shallow clone says `history_shallow` and names the oldest commit read; no history says `no_history`.
+- Core `tools/list` is unchanged.
+
 Hotspots: the files and symbols that change most, from git history, weighed by dependents (#238; FR2000 to FR2007):
 
 - New tool `find_hotspots` (profile `extra`, lean by default) and `proofmesh hotspots <repository> [--level file|symbol] [--json]`: the files, or symbols, that changed in the most commits of a window (default 365 days back from the snapshot's commit, or a number of commits), each with `commits`, `lines_added`, `lines_deleted`, `last_changed` and `dependents`, ordered by commits, then path. History is read along the first-parent line, so a merge counts once; renames are followed and say `renamed_from`. A symbol counts only commits that change a line inside it, traced back through each commit's hunks, so a symbol that only moved is not counted. Commits touching more than `max_files_per_commit` files (default 100) are skipped and counted; generated files are left out unless asked. No history says `no_history` or `history_shallow`, never zero counts.

@@ -791,6 +791,18 @@ From #238. How often code changes, from the repository's local git history, weig
 - FR2006: MUST provide `proofmesh hotspots <repository> [--level file|symbol] [--json]`, printing the same rows.
 - FR2007: MUST trace each of FR2000 to FR2006 in `policy/traceability.json` and state it here (CONTRIBUTING.md).
 
+### Symbol history: the commits that changed a symbol
+
+From #240. The commits that shaped a symbol, followed through moves, from the repository's local git history. The tests are in `packages/proofmesh/test/history.test.ts`, on `fixtures/history`.
+
+- FR2040: MUST provide `get_history(subject_id | key | { name, path } | path, include, max_commits, limits)`, in the `extra` profile with capability `read`, answering the commits that changed the subject, newest first, from the snapshot's commit backwards along the first-parent line; with a file path as the subject, the commits that changed the file, renames followed; with a shallow clone it says `history_shallow` and names the oldest commit read, and without history it answers no rows and says `no_history`.
+- FR2041: MUST trace a symbol with line-range history (`git log -L` semantics) from its range in the snapshot, through the shared history reader and line projection of FR2001 and FR2003, listing a commit only when it changes a line inside the symbol; MUST follow a move out of the file when the removed and added bodies are equal, whitespace aside, in the same commit, listing earlier commits under the old path and the move as `moved`; a body added whole with no such source is `added`.
+- FR2042: MUST give each row the short hash, commit date, subject and the lines added and deleted inside the symbol's range, and MUST return an author, a body (at most 2 KB a commit) or a diff (the hunks inside the range) only when `include` asks for it, so no author name appears in any other answer; a subject is returned as text and never interpreted.
+- FR2043: MUST answer lean rows `<short hash> <YYYY-MM-DD> +<a> -<d> <subject>`, with `max_commits` (default 20) a page and a cursor to the rest.
+- FR2044: MUST run git read-only through the shared reader's allowlisted environment with a timeout, fetching nothing and running no hook.
+- FR2045: MUST provide `proofmesh history <repository> <path | path#name> [--json]`, printing the same rows.
+- FR2046: MUST trace each of FR2040 to FR2045 in `policy/traceability.json` and state it here (CONTRIBUTING.md).
+
 ### Change coupling: files that change together
 
 From #239. Files that change together though no relationship links them, from the repository's local git history; co-change is never a relationship (FR023). The tests are in `packages/proofmesh/test/cochanges.test.ts`, on `fixtures/history`.
