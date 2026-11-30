@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+The parity benchmark's transitive-callers truth counts dispatch through interface and base members (#25; FR3035). ProofMesh's Q7 precision on TypeORM was 50% only because the truth counted direct calls; it is 100 / 100 against the 22-item truth. The README amends scenario 3 to this run's targets and figures and publishes the 2026-11-30 table.
+
 Reachability of vulnerable dependencies from an imported OSV advisory file (#246; FR2160 to FR2166). Owner decision: option A, import only. Proofmesh downloads nothing and holds no vulnerability database; it answers reachability with its own graph evidence:
 
 - `proofmesh advisories add <repository> <file> [--name N]` imports a list of OSV records or `osv-scanner --format json` output, with `advisories list` and `advisories remove`. It reads the npm versions from each `package-lock.json` (lockfileVersion 2 or 3) and records the hashes of the manifests and lockfiles, as `sarif add` does for the files a finding is in.

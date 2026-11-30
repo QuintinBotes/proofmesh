@@ -55,3 +55,22 @@ it('identifies actual uses of destructured module exports and measures a known u
     expect(scoreAnswer(empty, new Set(['src/main.ts::unknown']))).toMatchObject({ recall: null, precision: 0 })
   } finally { fs.rmSync(repo, { recursive: true, force: true }) }
 })
+
+it('FR3035 counts a call through an interface member as reaching the member that implements it, and the hop costs no depth', async () => {
+  const { makeTruth } = await lib()
+  const sym = (id: string, file: string, qname: string, kind = 'method') => ({ id, file, name: qname.split('.').pop(), qname, kind })
+  const symbols = [
+    sym('target', 'u.ts', 'camel', 'function'), sym('iface', 'i.ts', 'I', 'interface'), sym('ifaceCol', 'i.ts', 'I.col'),
+    sym('impl', 'd.ts', 'D', 'class'), sym('implCol', 'd.ts', 'D.col'), sym('user', 'm.ts', 'M.use'), sym('top', 'm.ts', 'M.top'),
+  ]
+  const call = (caller: string, callee: string) => ({ caller, callee, file: 'x.ts', line: 1 })
+  const truth = makeTruth({
+    files: ['u.ts', 'i.ts', 'd.ts', 'm.ts'], symbols, refs: [], imports: [],
+    heritage: [{ from: 'impl', to: 'iface', kind: 'implements' }],
+    calls: [call('implCol', 'target'), call('user', 'ifaceCol'), call('top', 'user')],
+  })
+  const q = { kind: 'transitive_callers', target: { file: 'u.ts', qname: 'camel' } }
+  expect([...truth.truthFor({ ...q, depth: 1 }).items].sort()).toEqual(['d.ts::col', 'i.ts::col'])
+  expect([...truth.truthFor({ ...q, depth: 2 }).items].sort()).toEqual(['d.ts::col', 'i.ts::col', 'm.ts::use'])
+  expect([...truth.truthFor({ ...q, depth: 3 }).items].sort()).toEqual(['d.ts::col', 'i.ts::col', 'm.ts::top', 'm.ts::use'])
+})
