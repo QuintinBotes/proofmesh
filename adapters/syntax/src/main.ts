@@ -17,8 +17,9 @@ import { luaBindings } from './lua.js'
 
 import { goLiteralInitializer, goMethodResult } from './go-scope.js'
 import { zigCalls } from './zig.js'
+import { elixirCall } from './elixir.js'
 
-const VERSION = '0.4.8'
+const VERSION = '0.4.9'
 const SYNTAX_LANGUAGES = Object.keys(manifest).filter((l) => l !== 'hcl')
 // Tags kinds this tier keeps; variables, fields and properties are mostly locals and parameters, so they are left out. Proofmesh's
 // own queries name a property declared in a type's body `member`, and a database table or view `table`.
@@ -98,7 +99,10 @@ function sfcSource(lang: string, text: string): { lang: string; source: string }
 }
 // Roslyn names a generic type with its parameters, `Box<T, U>`, and a member after it.
 const GENERIC_TYPES = new Set(['class_declaration', 'struct_declaration', 'interface_declaration', 'record_declaration'])
+// A Dart string names a package:test block by its content.
+const dartString = (n: Node) => n.text.replace(/^r?('''|"""|'|")([\s\S]*)\1$/, '$2')
 const typeName = (lang: string, def: Node, name: Node) => {
+  if (lang === 'dart' && name.type === 'string_literal') return dartString(name)
   if (lang === 'zig' && def.type === 'test_declaration') return `test.${name.text}`
   if (lang === 'lua') {
     const target = def.childForFieldName('name') ?? def.namedChildren.find(n => n.type === 'variable_list')?.childForFieldName('name')
@@ -107,8 +111,8 @@ const typeName = (lang: string, def: Node, name: Node) => {
   const list = lang === 'csharp' && GENERIC_TYPES.has(def.type) ? def.namedChildren.find((c) => c.type === 'type_parameter_list') : undefined
   return list ? `${name.text}<${list.namedChildren.map((p) => p.childForFieldName('name')?.text ?? '').join(', ')}>` : name.text
 }
-// Their precise tiers name overloads alike, so a key must not tell them apart by parameter types.
-const OVERLOADS_ALIKE = new Set(['csharp', 'typescript', 'javascript'])
+// Their precise tiers name overloads alike, so a key must not tell them apart by parameter types. Elixir's clauses of a name are one function.
+const OVERLOADS_ALIKE = new Set(['csharp', 'typescript', 'javascript', 'elixir'])
 
 function tags(name: string): Promise<Query> {
   let q = queries.get(name)
@@ -175,7 +179,8 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
   const lua = lang === 'lua' && !tree.rootNode.hasError ? luaBindings(tree.rootNode) : undefined
   const zig = lang === 'zig' && !tree.rootNode.hasError ? zigCalls(tree.rootNode) : undefined
   const query = await tags(grammar)
-  const defs: Array<{ id: string; node: Node; qualified: string }> = []
+  // A Dart function's body is the next sibling of its signature.
+  const defs: Array<{ id: string; node: Node; qualified: string; body?: Node }> = []
   // An extension's members are named after the type it extends, which it does not declare.
   const scopes: Array<{ node: Node; qualified: string }> = []
   const calls: Array<{ name: string; site: Range; node: Node; at: Range; facts: Record<string, string> }> = []
@@ -229,13 +234,15 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
       if (seen) { if (kind === 'method' || (seen.kind === 'type_alias' && (kind === 'struct' || kind === 'interface')) || (seen.kind === 'class' && kind === 'struct') || (seen.kind === 'variable' && kind === 'function')) seen.kind = kind; continue }
       const parts = kind === 'table' ? dbName(name) : null
       if (kind === 'table' && (!parts || symbols.some((s) => s.kind === 'table' && s.qualified_name === parts.join('.')))) continue
-      defs.push({ id, node: def.node, qualified: typeName(lang, def.node, name) })
-      symbols.push({ local_id: id, path: file, kind, name: parts?.at(-1) ?? name.text, qualified_name: parts?.join('.') ?? '', range: range(def.node), signature: null })
+      const body = lang === 'dart' && def.node.nextNamedSibling?.type === 'function_body' ? def.node.nextNamedSibling : undefined
+      defs.push({ id, node: def.node, qualified: typeName(lang, def.node, name), ...(body ? { body } : {}) })
+      symbols.push({ local_id: id, path: file, kind, name: parts?.at(-1) ?? (lang === 'dart' && name.type === 'string_literal' ? dartString(name) : name.text), qualified_name: parts?.join('.') ?? '', range: range(def.node, body), signature: null })
     } else if (ref) {
       const callee = lastName(name)
       const [first, last] = name.startIndex <= ref.startIndex ? [name, ref] : [ref, name]
       // A Java call's arguments are the capture; the invocation is their parent.
       const call = lang === 'java' && ref.type === 'argument_list' ? ref.parent! : ref
+      if (lang === 'elixir' && !elixirCall(ref)) continue
       calls.push({ name: callee.text, site: range(first, last.endIndex >= first.endIndex ? last : first), node: ref, at: range(callee), facts: zig ? zig(call) : callFacts(lang, call, name, at) })
     } else if (role('reference.table')) {
       const parts = dbName(name)
@@ -282,10 +289,11 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
     return { s, d, types: parameterTypes(d.node) }
   })
   // The precise TypeScript tier keeps one method for an overload set or a get/set pair, the first declaration; a later one's body is its.
-  if (lang === 'typescript' || lang === 'javascript') {
+  // Elixir likewise keeps the first clause of a function.
+  if (lang === 'typescript' || lang === 'javascript' || lang === 'elixir') {
     const seen = new Map<string, string>()
     for (const n of members) {
-      if (n.s.kind !== 'method') continue
+      if (n.s.kind !== (lang === 'elixir' ? 'function' : 'method')) continue
       const first = seen.get(String(n.s.qualified_name))
       if (first) { symbols.splice(symbols.indexOf(n.s), 1); n.d.id = first } else seen.set(String(n.s.qualified_name), n.d.id)
     }
@@ -294,7 +302,7 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
   for (const n of members) if ((n.s.kind === 'function' || n.s.kind === 'method') && !OVERLOADS_ALIKE.has(lang)) byName.set(String(n.s.qualified_name), [...(byName.get(String(n.s.qualified_name)) ?? []), n])
   for (const group of byName.values()) {
     // A C or C++ prototype and the definition with the same parameters are one symbol, declared at the definition.
-    const dropped = lang === 'c' || lang === 'cpp' ? group.filter((n) => !isDefinition(n.d.node) && group.some((o) => isDefinition(o.d.node) && o.types === n.types)) : []
+    const dropped = lang === 'c' || lang === 'cpp' || lang === 'objc' ? group.filter((n) => !isDefinition(n.d.node) && group.some((o) => isDefinition(o.d.node) && o.types === n.types)) : []
     for (const n of dropped) { symbols.splice(symbols.indexOf(n.s), 1); defs.splice(defs.indexOf(n.d), 1) }
     // Declarations of one name that remain, overloads and the like, are told apart by their parameter types.
     const rest = group.filter((n) => !dropped.includes(n))
@@ -304,8 +312,8 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
   const roles = testRoles(lang, file, text, defs, imports, examples)
   for (const s of symbols) { const r = roles.get(s.local_id as string); if (r) s.roles = r }
   // A C or C++ definition is tagged at its declarator, and the body it holds hangs from the function_definition above.
-  const extent = (d: (typeof defs)[number]) => { let p = d.node.parent; while (p && /^(pointer|reference|parenthesized)_declarator$/.test(p.type)) p = p.parent; return (lang === 'c' || lang === 'cpp') && d.node.type === 'function_declarator' && p?.type === 'function_definition' ? p : d.node }
-  const enclosing = (n: Node) => defs.filter((d) => within(n, extent(d)) || d.node === n).sort((a, b) => b.node.startIndex - a.node.startIndex)[0]?.id ?? moduleId
+  const extent = (d: (typeof defs)[number]) => { let p = d.node.parent; while (p && /^(pointer|reference|parenthesized)_declarator$/.test(p.type)) p = p.parent; return (lang === 'c' || lang === 'cpp' || lang === 'objc') && d.node.type === 'function_declarator' && p?.type === 'function_definition' ? p : d.node }
+  const enclosing = (n: Node) => defs.filter((d) => within(n, extent(d)) || (d.body && within(n, d.body)) || d.node === n).sort((a, b) => b.node.startIndex - a.node.startIndex)[0]?.id ?? moduleId
   const relationships: Array<Record<string, unknown>> = calls.map((c) => ({ type: 'calls', origin: 'syntax', source: { symbol: enclosing(c.node) }, site: { path: file, range: c.site }, resolution: 'unresolved', reason: 'outside_capability', detail: { callee: c.name, ...c.facts, callee_start: String(c.at.start_byte), callee_end: String(c.at.end_byte) } }))
   for (const v of goTypeReferences) relationships.push({
     type: 'references', origin: 'syntax', source: { symbol: v.id }, site: { path: file, range: range(v.node) },

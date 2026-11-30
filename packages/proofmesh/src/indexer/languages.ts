@@ -50,7 +50,7 @@ export const CONTRACT_NAME = /\.(proto|graphql|gql)$/i
 
 const SYNTAX: Record<string, string> = {
   '.ipynb': 'jupyter',
-  '.java': 'java', '.go': 'go', '.rs': 'rust', '.rb': 'ruby', '.lua': 'lua', '.zig': 'zig', '.php': 'php',
+  '.java': 'java', '.go': 'go', '.rs': 'rust', '.rb': 'ruby', '.lua': 'lua', '.zig': 'zig', '.dart': 'dart', '.ex': 'elixir', '.exs': 'elixir', '.php': 'php',
   '.c': 'c', '.h': 'c', '.cpp': 'cpp', '.cc': 'cpp', '.cxx': 'cpp', '.hpp': 'cpp', '.hh': 'cpp', '.hxx': 'cpp',
   '.sh': 'bash', '.bash': 'bash', '.scala': 'scala', '.sc': 'scala', '.kt': 'kotlin', '.kts': 'kotlin',
   '.swift': 'swift', '.sql': 'sql', '.prisma': 'prisma',
@@ -101,7 +101,8 @@ export const BUILT_IN: AdapterSpec[] = [
   // The Tree-sitter syntax tier (A6, A23) comes after the semantic adapters, so it takes only the languages they do not cover; a file whose
   // adapter has `fallback` reaches it by the coordinator's handoff, never by its extension (FR311).
   {
-    id: 'syntax', languages: new Set(Object.values(SYNTAX)), extensions: SYNTAX,
+    // Objective-C has no extension of its own: a .h or .m reaches it when its content says so.
+    id: 'syntax', languages: new Set([...Object.values(SYNTAX), 'objc']), extensions: SYNTAX,
     isConfig: () => false,
     entry: () => createRequire(import.meta.url).resolve('@proofmesh/adapter-syntax'),
     unavailable: () => 'adapter_unavailable:syntax',

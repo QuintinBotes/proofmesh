@@ -187,11 +187,15 @@ describe('NFR013 compiled grammars carry their notices', () => {
     const dir = path.join(root, 'adapters', 'syntax', 'dist', 'grammars')
     const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'grammars.json'), 'utf8')) as Record<string, { package: string; version: string; license: string }>
     const notices = fs.readFileSync(path.join(root, 'THIRD_PARTY_NOTICES.md'), 'utf8')
-    expect(Object.keys(manifest).length).toBe(20)
+    expect(Object.keys(manifest).length).toBe(23)
     expect(manifest.zig).toMatchObject({ package: '@tree-sitter-grammars/tree-sitter-zig', version: '1.1.2', license: 'MIT' })
     expect(manifest.lua).toMatchObject({ package: '@tree-sitter-grammars/tree-sitter-lua', version: '0.4.1', license: 'MIT' })
+    // tree-sitter-dart declares ISC in its package.json and ships the MIT text.
+    expect(manifest.dart).toMatchObject({ package: 'tree-sitter-dart', version: '1.0.0', license: 'ISC' })
+    expect(manifest.elixir).toMatchObject({ package: 'tree-sitter-elixir', version: '0.3.5', license: 'Apache-2.0' })
+    expect(manifest.objc).toMatchObject({ package: 'tree-sitter-objc', version: '3.0.2', license: 'MIT' })
     for (const [language, g] of Object.entries(manifest)) {
-      expect(fs.readFileSync(path.join(dir, `${language}.LICENSE`), 'utf8'), language).toMatch(g.license === 'MIT' ? /Permission is hereby granted, free of charge/ : /Apache License/)
+      expect(fs.readFileSync(path.join(dir, `${language}.LICENSE`), 'utf8'), language).toMatch(g.license === 'Apache-2.0' ? /Apache License/ : /Permission is hereby granted, free of charge/)
       expect(notices, g.package).toContain(`| ${g.package} | ${g.version} | ${g.license} |`)
     }
   })
