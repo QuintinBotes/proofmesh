@@ -1275,7 +1275,8 @@
       "packages/proofmesh/test/adapter-failure.test.ts"
     ],
     "FR263": [
-      "packages/proofmesh/test/adapter-failure.test.ts"
+      "packages/proofmesh/test/adapter-failure.test.ts",
+      "packages/proofmesh/test/typescript-initialize-progress.test.ts"
     ],
     "FR264": [
       "packages/proofmesh/test/adapter-failure.test.ts"

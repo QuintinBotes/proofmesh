@@ -10,6 +10,7 @@ import { isFramework, readSfc, templateUses, virtualText, type Framework, type S
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
 const VERSION = '0.2.21'
+const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 
@@ -171,12 +172,13 @@ const DEFAULT_OPTIONS: TS.CompilerOptions = { allowJs: true, noEmit: true, skipL
 /** Declaration files parse alike under every project, so each is parsed once and shared, as editors share them. */
 const declarationFiles = new Map<string, TS.SourceFile>()
 
-function createProject(rootNames: string[], options: TS.CompilerOptions): Project {
+function createProject(rootNames: string[], options: TS.CompilerOptions, progress: () => void): Project {
   delete options.plugins
   const host = ts.createCompilerHost(options)
   Object.assign(host, compilerReads(), { realpath })
   const getSourceFile = host.getSourceFile.bind(host)
   host.getSourceFile = (fileName, languageVersion, onError, shouldCreate) => {
+    progress()
     if (!fileName.endsWith('.d.ts')) return getSourceFile(fileName, languageVersion, onError, shouldCreate)
     const key = `${fileName}|${typeof languageVersion === 'object' ? `${languageVersion.languageVersion}|${languageVersion.impliedNodeFormat}` : languageVersion}`
     let sf = declarationFiles.get(key)
@@ -187,7 +189,11 @@ function createProject(rootNames: string[], options: TS.CompilerOptions): Projec
     // A component is a root of its project whatever its extension; it parses as its scripts, and imports of it resolve to it.
     Object.assign(options, { allowNonTsExtensions: true })
     const getShared = host.getSourceFile
-    host.getSourceFile = (fileName, languageVersion, onError, shouldCreate) => (sfcs.has(fileName) ? componentSource(fileName, languageVersion) : getShared(fileName, languageVersion, onError, shouldCreate))
+    host.getSourceFile = (fileName, languageVersion, onError, shouldCreate) => {
+      if (!sfcs.has(fileName)) return getShared(fileName, languageVersion, onError, shouldCreate)
+      progress()
+      return componentSource(fileName, languageVersion)
+    }
     const cache = ts.createModuleResolutionCache(host.getCurrentDirectory(), host.getCanonicalFileName, options)
     host.resolveModuleNameLiterals = (literals, file, redirected, opts, sf) => literals.map((l) => ({ resolvedModule: resolveModule(l.text, file, opts, host, cache, redirected, ts.getModeForUsageLocation(sf, l, opts)) }))
   }
@@ -216,20 +222,36 @@ function resolveModule(spec: string, file: string, options: TS.CompilerOptions, 
  * nearest configuration above it, as an editor would open it; sources under none share the default options.
  */
 function buildProjects(): void {
+  // The compiler and cache-key passes are synchronous. Report at work checkpoints so a stalled pass can still time out.
+  let lastProgress = performance.now()
+  const progress = (message: string) => {
+    const now = performance.now()
+    if (now - lastProgress < INITIALIZE_PROGRESS_MS) return
+    lastProgress = now
+    send({ jsonrpc: '2.0', method: 'log', params: { level: 'info', message } })
+  }
+  const projectProgress = () => progress('Loading TypeScript projects')
+  const declarationProgress = () => progress('Indexing TypeScript declarations')
+  const outlineProgress = () => progress('Reading TypeScript outlines')
   process.chdir(workspace)
   const parseHost = { ...ts.sys, ...compilerReads() }
   const configs = files.map((f) => f.path).filter((p) => /^(tsconfig|jsconfig)\.json$/.test(path.posix.basename(p)))
   const dirOf = (c: string) => path.posix.dirname(c)
   const nearest = (p: string) => configs.filter((c) => dirOf(c) === '.' || p.startsWith(`${dirOf(c)}/`)).sort((a, b) => dirOf(b).length - dirOf(a).length || (a < b ? -1 : 1))[0] ?? ''
   for (const f of files) {
+    progress('Preparing TypeScript projects')
     if (!isFramework(f.language)) continue
     const abs = path.join(workspace, f.path), text = ts.sys.readFile(abs) ?? '', sfc = readSfc(text, f.language)
     const lang = sfc.scripts.map((s) => s.lang ?? '').find((l) => !Object.hasOwn(SCRIPT_KINDS, l))
     sfcs.set(abs, { ...sfc, framework: f.language, text, unread: sfc.error ?? (lang === undefined ? undefined : `unsupported_script_lang:${lang}`) })
   }
   const owned = new Map<string, string[]>()
-  for (const f of files) if (f.language === 'typescript' || f.language === 'javascript' || isFramework(f.language)) owned.set(nearest(f.path), [...(owned.get(nearest(f.path)) ?? []), f.path])
+  for (const f of files) {
+    progress('Preparing TypeScript projects')
+    if (f.language === 'typescript' || f.language === 'javascript' || isFramework(f.language)) owned.set(nearest(f.path), [...(owned.get(nearest(f.path)) ?? []), f.path])
+  }
   for (const [config, mine] of [...owned].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+    projectProgress()
     let options = { ...DEFAULT_OPTIONS }
     let rootNames = mine.map((p) => path.join(workspace, p))
     if (config) {
@@ -238,20 +260,21 @@ function buildProjects(): void {
       options = { ...parsed.options, allowJs: true, noEmit: true, skipLibCheck: true }
       rootNames = [...new Set([...parsed.fileNames, ...rootNames])]
     }
-    const project = createProject(rootNames, options)
+    const project = createProject(rootNames, options, projectProgress)
     projects.push(project)
     for (const p of mine) projectOf.set(p, project)
   }
-  externalInputs = packageInputs()
+  externalInputs = packageInputs(() => progress('Reading TypeScript package inputs'))
   for (const f of files.filter((f) => /\.prisma$/i.test(f.path)).sort((a, b) => (a.path < b.path ? -1 : 1))) readPrismaSchema(fs.readFileSync(path.join(workspace, f.path), 'utf8'))
   for (const [p, project] of projectOf) {
+    declarationProgress()
     const sf = project.program.getSourceFile(path.join(workspace, p))
     if (!sf) continue
     use(project)
     indexDeclarations(sf)
   }
-  indexRoutes()
-  indexResolvers()
+  indexRoutes(declarationProgress)
+  indexResolvers(declarationProgress)
   const digest = createHash('sha256').update(JSON.stringify(files.map((f) => f.path).sort()))
   const global = createHash('sha256').update(JSON.stringify(files.map((f) => f.path).sort()))
   const outlines = new Map<TS.SourceFile, string>(), shapes = new Map<TS.SourceFile, Shape>()
@@ -259,6 +282,7 @@ function buildProjects(): void {
   let bounded = true
   projects.forEach((project, i) => {
     for (const sf of [...project.program.getSourceFiles()].filter((f) => inWorkspace(f.fileName)).sort((a, b) => (a.fileName < b.fileName ? -1 : 1))) {
+      outlineProgress()
       const cuts = cutsOf(sf)
       const o = createHash('sha256').update(`\0${i}\0${rel(sf.fileName)}\0${cuts ? textOf(sf.text, 0, sf.text.length, cuts) : sf.text}`).digest('hex')
       outlines.set(sf, o)
@@ -281,6 +305,7 @@ function buildProjects(): void {
   const order = [...outlines.keys()], number = new Map(order.map((f, i) => [f, i]))
   const fileChunks: number[][] = [], chunkFile: number[] = [], chunkHash: string[] = [], chunkTokens: number[][] = [], chunksNamed = new Map<number, number[]>()
   order.forEach((sf, i) => {
+    outlineProgress()
     fileChunks.push(shapes.get(sf)!.chunks.map((c) => {
       const id = chunkFile.push(i) - 1
       chunkHash.push(c.hash)
@@ -306,6 +331,7 @@ function buildProjects(): void {
     return out
   }
   for (const [p, project] of projectOf) {
+    progress('Computing TypeScript cache units')
     const root = project.program.getSourceFile(path.join(workspace, p))
     if (!root || !number.has(root)) continue
     const seen = new Uint8Array(order.length), stack = [root]
@@ -445,10 +471,11 @@ function installed(dir: string, name: string): boolean {
 }
 
 /** Every installed package the program read, by name and version, and every declared dependency that is not installed (A2). */
-function packageInputs(): string[] {
+function packageInputs(progress: () => void): string[] {
   if (!repoRoot) return []
   const out = new Set<string>()
   for (const sf of projects.flatMap((p) => p.program.getSourceFiles().filter((f) => !p.program.isSourceFileDefaultLibrary(f)))) {
+    progress()
     const r = path.relative(workspace, sf.fileName).split(path.sep).join('/')
     const pkg = packageOf(r)
     if (!pkg || r.startsWith('..')) continue
@@ -456,6 +483,7 @@ function packageInputs(): string[] {
     out.add(`npm:${pkg}/${readJson(path.join(repoRoot, dir, 'package.json'))?.version ?? 'unknown'}`)
   }
   for (const f of files.filter((f) => path.posix.basename(f.path) === 'package.json')) {
+    progress()
     const json = readJson(path.join(workspace, f.path))
     const declared = { ...json?.dependencies, ...json?.devDependencies, ...json?.peerDependencies, ...json?.optionalDependencies }
     for (const name of Object.keys(declared)) if (!installed(path.posix.dirname(f.path), name)) out.add(`npm:${name} missing`)
@@ -1365,10 +1393,11 @@ function nestRoutes(cls: TS.ClassDeclaration, file: string): RouteSite[] {
  */
 // shortcut: `app.route(path).get(...)`, receivers that are parameters or properties, CommonJS `require('express')`, and NestJS's global
 // prefix and RouterModule are not modelled; add them when a repository relies on them.
-function indexRoutes(): void {
+function indexRoutes(progress: () => void): void {
   const routes: RouteSite[] = [], receivers = new Map<string, 'app' | 'router'>()
   const mounts: Array<{ parent: string; child: string; prefixes: string[] | undefined }> = []
   for (const node of routeSites) {
+    progress()
     const file = rel(node.getSourceFile().fileName)
     use(projectOf.get(file)!)
     if (ts.isClassDeclaration(node)) { routes.push(...nestRoutes(node, file)); continue }
@@ -1394,6 +1423,7 @@ function indexRoutes(): void {
   }
   const declared = new Set<string>()
   for (const r of routes) {
+    progress()
     const sf = r.site.getSourceFile(), site = { path: r.file, range: range(sf, r.site.getStart(sf), r.site.getEnd()) }
     const facts = routeFacts.get(r.file) ?? routeFacts.set(r.file, []).get(r.file)!
     const unresolved = (why: string) => facts.push({ type: 'exposes', origin: 'framework_adapter', source: { symbol: r.handler }, site, resolution: 'unresolved', reason: 'outside_capability', detail: { rule: r.rule, why } })
@@ -1418,8 +1448,9 @@ const keyName = (n: TS.PropertyName, sf: TS.SourceFile) => n.getText(sf).replace
  * function symbol named by the keys down to it, as an inline route handler does; a named one is the function its name resolves to.
  */
 // shortcut: shorthand properties and `{ resolve }` objects are not read; add them when a repository relies on them.
-function indexResolvers(): void {
+function indexResolvers(progress: () => void): void {
   for (const root of resolverRoots) {
+    progress()
     const sf = root.getSourceFile(), file = rel(sf.fileName)
     use(projectOf.get(file)!)
     const keys: string[] = []
