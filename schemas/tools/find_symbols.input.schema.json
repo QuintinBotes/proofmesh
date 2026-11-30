@@ -76,6 +76,7 @@
           "job",
           "feature_flag",
           "config_key",
+          "env_var",
           "team",
           "service"
         ]
@@ -117,9 +118,12 @@
       "type": "boolean",
       "default": false,
       "description": "true ends each lean row with id=<symbol id>; compact and full answers always carry ids."
+    },
+    "include": {
+      "enum": [
+        "doc"
+      ],
+      "description": "doc: each row also carries its documentation summary, in lean rows as doc=<summary> (FR2342). Off by default."
     }
-  },
-  "required": [
-    "text"
-  ]
+  }
 }

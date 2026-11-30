@@ -3,6 +3,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { runKit } from '../src/conformance/kit.js'
 import { BUILT_IN } from '../src/indexer/languages.js'
+import { runTool } from '../src/query/tools.js'
 import { cli, evidenceSlice, expectedFor, fixtureRepo, indexedRepo, ROOT, rows, tmpDir, withSnapshot } from './helpers.js'
 
 const EXPECTED = expectedFor('syntax-structure')
@@ -61,7 +62,7 @@ describe('FR115 FR116 FR117 the syntax tier records imports and heritage in Go a
 
   it('FR118 languages.md states imports, heritage and calls for every syntax-tier language', () => {
     const doc = fs.readFileSync(path.join(ROOT, 'docs', 'proofmesh', 'languages.md'), 'utf8')
-    const rows = new Map(doc.split('\n').filter((l) => /^\| [A-Z]/.test(l) && !l.startsWith('| Language')).flatMap((l) => { const [names, ...cells] = l.split('|').slice(1, -1).map((c) => c.trim()); return names!.split(', ').map((n) => [n.toLowerCase().replace('c++', 'cpp').replace('c#', 'csharp'), cells] as const) }))
+    const rows = new Map(doc.split('\n').filter((l) => /^\| [A-Z]/.test(l) && !l.startsWith('| Language')).flatMap((l) => { const [names, ...cells] = l.split('|').slice(1, -1).map((c) => c.trim()); return names!.split(', ').map((n) => [n.toLowerCase().replace('c++', 'cpp').replace('c#', 'csharp').replace('objective-c', 'objc'), cells] as const) }))
     const grammars = JSON.parse(fs.readFileSync(path.join(ROOT, 'adapters', 'syntax', 'dist', 'grammars', 'grammars.json'), 'utf8')) as Record<string, unknown>
     // Python goes to its own adapter, and HCL to the Terraform adapter.
     expect([...rows.keys()].sort()).toEqual(Object.keys(grammars).filter((l) => l !== 'hcl' && l !== 'python').sort())
@@ -468,4 +469,111 @@ it('FR3017 Zig imports use the caller directory and bind only visible declaratio
   const indexed = cli(['--data-dir', dataDir, 'index', repo])
   expect(indexed.status, indexed.stderr).toBe(0)
   expect(result()).toContainEqual({ line: 4, type: 'calls', resolution: 'unresolved', target: null })
+})
+
+/** The syntax rows of one file in line and column order, each with the file of its single target. */
+const siteRows = (dataDir: string, file: string) => withSnapshot(dataDir, db => db.prepare(`select e.start_line line, a.type,
+  coalesce(json_extract(a.detail, '$.callee'), json_extract(a.detail, '$.name'), json_extract(a.detail, '$.module')) name, a.resolution, dest.path target
+  from assertion a join assertion_evidence ae on ae.assertion_id = a.id join evidence e on e.id = ae.evidence_id join file src on src.id = e.file_id
+  left join assertion_candidate ac on ac.assertion_id = a.id left join symbol s on s.id = ac.symbol_id left join file dest on dest.id = s.file_id
+  where src.path = ? and a.origin = 'syntax' order by e.start_byte, a.type`).all(file))
+
+it('FR3032 Dart imports bind by relative and package URI, and bare names bind only top-level declarations an unprefixed import makes visible', async () => {
+  const { dataDir } = await indexedRepo({
+    'lib/a.dart': 'int helper() => 1;\nclass Base { void inherited() {} }\nclass Thing { void m() {} }',
+    'lib/b.dart': 'int helper() => 2;',
+    'lib/app.dart': [
+      "import 'a.dart';",
+      "import 'b.dart' as b;",
+      "import 'package:other/x.dart';",
+      'class Local extends Base {',
+      '  void own() {}',
+      '  void run() { own(); inherited(); helper(); }',
+      '}',
+      'class Plain {',
+      '  void run() { helper(); thing.m(); }',
+      '}',
+      'void main() { helper(); b.helper(); Thing().m(); }',
+    ].join('\n'),
+    "test/app_test.dart": "import 'package:pkg/app.dart';\nvoid main() { test('runs', () { helper(); }); }",
+  })
+  const u = (line: number, type: string, name: string) => ({ line, type, name, resolution: 'unresolved', target: null })
+  expect(siteRows(dataDir, 'lib/app.dart')).toEqual([
+    { line: 1, type: 'imports', name: 'a.dart', resolution: 'candidate', target: 'lib/a.dart' },
+    { line: 2, type: 'imports', name: 'b.dart', resolution: 'candidate', target: 'lib/b.dart' },
+    u(3, 'imports', 'package:other/x.dart'),
+    { line: 4, type: 'inherits', name: 'Base', resolution: 'candidate', target: 'lib/a.dart' },
+    { line: 6, type: 'calls', name: 'own', resolution: 'candidate', target: 'lib/app.dart' },
+    u(6, 'calls', 'inherited'), u(6, 'calls', 'helper'),
+    { line: 9, type: 'calls', name: 'helper', resolution: 'candidate', target: 'lib/a.dart' },
+    u(9, 'calls', 'm'),
+    { line: 11, type: 'calls', name: 'helper', resolution: 'candidate', target: 'lib/a.dart' },
+    u(11, 'calls', 'helper'),
+    { line: 11, type: 'calls', name: 'Thing', resolution: 'candidate', target: 'lib/a.dart' },
+    u(11, 'calls', 'm'),
+  ])
+  // A package import matches the importing file's own package; the test block is a symbol named by its description.
+  expect(siteRows(dataDir, 'test/app_test.dart')).toContainEqual({ line: 1, type: 'imports', name: 'package:pkg/app.dart', resolution: 'candidate', target: 'lib/app.dart' })
+  expect(withSnapshot(dataDir, db => db.prepare(`select s.name from symbol s join file f on f.id = s.file_id where f.path = 'test/app_test.dart' and s.kind = 'function' order by s.name`).all())).toEqual([{ name: 'main' }, { name: 'runs' }])
+})
+
+it('FR3033 Elixir expands aliases, binds public functions remotely, own and imported functions locally, and reads no head or attribute as a call', async () => {
+  const { dataDir } = await indexedRepo({
+    'lib/util.ex': 'defmodule My.Util do\n  def pub(x), do: x\n  defp priv(x), do: x\nend',
+    'lib/other.ex': 'defmodule Other do\n  def pub(x), do: x\nend',
+    'lib/app.ex': [
+      'defmodule App do',
+      '  alias My.Util',
+      '  import Other, only: [pub: 1]',
+      '  @spec run(term()) :: term()',
+      '  def run(x) do',
+      '    Util.pub(x)',
+      '    Util.priv(x)',
+      '    My.Util.pub(x)',
+      '    pub(x)',
+      '    helper(x)',
+      '    x.pub()',
+      '    :lists.reverse(x)',
+      '  end',
+      '  def helper(x), do: x',
+      '  def helper(x, y), do: y',
+      'end',
+    ].join('\n'),
+  })
+  const u = (line: number, name: string) => ({ line, type: 'calls', name, resolution: 'unresolved', target: null })
+  expect(siteRows(dataDir, 'lib/app.ex')).toEqual([
+    { line: 2, type: 'imports', name: 'My.Util', resolution: 'candidate', target: 'lib/util.ex' },
+    { line: 3, type: 'imports', name: 'Other', resolution: 'candidate', target: 'lib/other.ex' },
+    { line: 6, type: 'calls', name: 'pub', resolution: 'candidate', target: 'lib/util.ex' },
+    u(7, 'priv'),
+    { line: 8, type: 'calls', name: 'pub', resolution: 'candidate', target: 'lib/util.ex' },
+    { line: 9, type: 'calls', name: 'pub', resolution: 'candidate', target: 'lib/other.ex' },
+    { line: 10, type: 'calls', name: 'helper', resolution: 'candidate', target: 'lib/app.ex' },
+    u(11, 'pub'), u(12, 'reverse'),
+  ])
+  // Clauses of one name are one function, declared at the first.
+  expect(withSnapshot(dataDir, db => db.prepare(`select s.qualified_name q, s.start_line line from symbol s join file f on f.id = s.file_id where f.path = 'lib/app.ex' order by line, q`).all())).toEqual([
+    { q: 'lib/app', line: 1 }, { q: 'lib/app:App', line: 1 }, { q: 'lib/app:App.run', line: 5 }, { q: 'lib/app:App.helper', line: 14 },
+  ])
+})
+
+it('FR3034 Objective-C is read from .m and .h by content, binds imports, C functions and supertypes, and leaves message sends unbound', async () => {
+  const { dataDir } = await indexedRepo({
+    'Base.h': '@interface Base : NSObject\n@end\n@protocol Drawable\n- (void)draw;\n@end\nint helper(int x);',
+    'Base.m': '#import "Base.h"\nint helper(int x) { return x; }',
+    'App.m': '#import "Base.h"\n@interface App : Base <Drawable>\n@end\n@implementation App\n- (void)draw { helper(1); [self draw]; }\n@end',
+    'plot.m': 'function y = plot(x)\n  y = x;\nend',
+  })
+  expect(siteRows(dataDir, 'App.m')).toEqual([
+    { line: 1, type: 'imports', name: 'Base.h', resolution: 'candidate', target: 'Base.h' },
+    { line: 2, type: 'inherits', name: 'Base', resolution: 'candidate', target: 'Base.h' },
+    { line: 2, type: 'implements', name: 'Drawable', resolution: 'candidate', target: 'Base.h' },
+    { line: 5, type: 'calls', name: 'helper', resolution: 'candidate', target: 'Base.m' },
+    { line: 5, type: 'calls', name: 'draw', resolution: 'unresolved', target: null },
+  ])
+  const census = runTool(dataDir, 'workspace_status', {}).data.languages as Array<{ language: string; extension?: string; files: number; tier: string }>
+  expect(census.map(({ language, extension, files, tier }) => ({ language, extension, files, tier }))).toEqual([
+    { language: 'Objective-C', extension: undefined, files: 3, tier: 'syntax' },
+    { language: 'unknown', extension: '.m', files: 1, tier: 'none' },
+  ])
 })

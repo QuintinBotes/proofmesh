@@ -1,0 +1,12 @@
+services:
+  api:
+    image: api:latest
+    env_file: .env
+    environment:
+      DATABASE_URL: planted-compose-database-5d2e
+      LOG_LEVEL: debug
+  worker:
+    image: worker:latest
+    environment:
+      - LOG_LEVEL=planted-compose-level-a1f0
+      - "CACHE_TTL"

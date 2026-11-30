@@ -13,8 +13,8 @@ export type AdapterSpec = {
   extensions: Record<string, string>
   /** Configuration files this adapter needs captured, by file name. */
   isConfig: (name: string) => boolean
-  /** Build manifests this adapter analyses as sources whatever their extension: the language of a file name, or undefined. Other adapters still read them as configuration. */
-  manifest?: (name: string) => string | undefined
+  /** Build manifests this adapter analyses as sources whatever their extension: the language of a file name (with its path and first bytes), or undefined. Other adapters still read them as configuration. */
+  manifest?: (name: string, rel?: string, head?: string) => string | undefined
   /** Resolves the adapter entry point, or undefined when it is not installed or no longer the file a person installed. */
   entry: () => string | undefined
   /** Why entry() is undefined, as a file disposition detail. */
@@ -48,9 +48,16 @@ const OPENAPI_NAME = /^((openapi|swagger)([.\-_].+)?|.+[.\-_](openapi|swagger))\
 /** Schema-first contracts (FR400, FR401), read by the build adapter for what they declare: their symbols are declarations, not configuration. */
 export const CONTRACT_NAME = /\.(proto|graphql|gql)$/i
 
+/**
+ * Deploy files (FR2240 to FR2243), read by the build adapter's deploy.ts by the same rules: Dockerfiles, Compose files, GitLab CI and Makefiles by
+ * name, GitHub Actions workflows by path, and Kubernetes manifests by a top-level apiVersion and kind in their first bytes.
+ */
+const DEPLOY_NAME = /^(Dockerfile(\..+)?|.+\.dockerfile|compose\.ya?ml|docker-compose.*\.ya?ml|\.gitlab-ci\.yml|Makefile)$/
+export const isDeployFile = (name: string, rel = name, head = '') => DEPLOY_NAME.test(name) || /^\.github\/workflows\/[^/]+\.ya?ml$/.test(rel) || (/\.ya?ml$/.test(name) && /^apiVersion:/m.test(head) && /^kind:/m.test(head))
+
 const SYNTAX: Record<string, string> = {
   '.ipynb': 'jupyter',
-  '.java': 'java', '.go': 'go', '.rs': 'rust', '.rb': 'ruby', '.lua': 'lua', '.zig': 'zig', '.php': 'php',
+  '.java': 'java', '.go': 'go', '.rs': 'rust', '.rb': 'ruby', '.lua': 'lua', '.zig': 'zig', '.dart': 'dart', '.ex': 'elixir', '.exs': 'elixir', '.php': 'php',
   '.c': 'c', '.h': 'c', '.cpp': 'cpp', '.cc': 'cpp', '.cxx': 'cpp', '.hpp': 'cpp', '.hh': 'cpp', '.hxx': 'cpp',
   '.sh': 'bash', '.bash': 'bash', '.scala': 'scala', '.sc': 'scala', '.kt': 'kotlin', '.kts': 'kotlin',
   '.swift': 'swift', '.sql': 'sql', '.prisma': 'prisma',
@@ -90,10 +97,10 @@ export const BUILT_IN: AdapterSpec[] = [
     entry: () => createRequire(import.meta.url).resolve('@proofmesh/adapter-syntax/terraform'),
     unavailable: () => 'adapter_unavailable:terraform',
   },
-  // The build graph (FR124 to FR129, FR151 to FR160, FR240 to FR249) and schema-first contracts (FR400, FR401): each manifest is a source for this adapter and, where another adapter reads it as configuration, for that one too.
+  // The build graph (FR124 to FR129, FR151 to FR160, FR240 to FR249), schema-first contracts (FR400, FR401) and deploy files (FR2240 to FR2243): each manifest is a source for this adapter and, where another adapter reads it as configuration, for that one too.
   {
-    id: 'build', languages: new Set(['build']), extensions: {},
-    manifest: (name) => (/^(go\.(mod|work)|package\.json|pnpm-workspace\.yaml|tsconfig(\..+)?\.json|pom\.xml|(settings|build)\.gradle(\.kts)?|libs\.versions\.toml|Cargo\.toml|pyproject\.toml|composer\.json|.+\.gemspec|BUILD|BUILD\.bazel|BUCK)$/.test(name) || OPENAPI_NAME.test(name) || CONTRACT_NAME.test(name) ? 'build' : undefined),
+    id: 'build', languages: new Set(['build', 'deploy']), extensions: {},
+    manifest: (name, rel, head) => (/^(go\.(mod|work)|package\.json|pnpm-workspace\.yaml|tsconfig(\..+)?\.json|pom\.xml|(settings|build)\.gradle(\.kts)?|libs\.versions\.toml|Cargo\.toml|pyproject\.toml|composer\.json|.+\.gemspec|BUILD|BUILD\.bazel|BUCK)$/.test(name) || OPENAPI_NAME.test(name) || CONTRACT_NAME.test(name) ? 'build' : isDeployFile(name, rel, head) ? 'deploy' : undefined),
     isConfig: () => false,
     entry: () => createRequire(import.meta.url).resolve('@proofmesh/adapter-syntax/build'),
     unavailable: () => 'adapter_unavailable:build',
@@ -101,7 +108,8 @@ export const BUILT_IN: AdapterSpec[] = [
   // The Tree-sitter syntax tier (A6, A23) comes after the semantic adapters, so it takes only the languages they do not cover; a file whose
   // adapter has `fallback` reaches it by the coordinator's handoff, never by its extension (FR311).
   {
-    id: 'syntax', languages: new Set(Object.values(SYNTAX)), extensions: SYNTAX,
+    // Objective-C has no extension of its own: a .h or .m reaches it when its content says so.
+    id: 'syntax', languages: new Set([...Object.values(SYNTAX), 'objc']), extensions: SYNTAX,
     isConfig: () => false,
     entry: () => createRequire(import.meta.url).resolve('@proofmesh/adapter-syntax'),
     unavailable: () => 'adapter_unavailable:syntax',
@@ -161,8 +169,8 @@ export class Registry {
     for (const s of this.specs) if (Object.hasOwn(s.extensions, ext)) return s.extensions[ext]
     return undefined
   }
-  manifestLanguage(fileName: string): string | undefined {
-    for (const s of this.specs) { const l = s.manifest?.(fileName); if (l) return l }
+  manifestLanguage(fileName: string, rel?: string, head?: string): string | undefined {
+    for (const s of this.specs) { const l = s.manifest?.(fileName, rel, head); if (l) return l }
     return undefined
   }
   configOwner(fileName: string): AdapterSpec | undefined {

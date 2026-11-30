@@ -885,6 +885,19 @@
     "FR137": [
       "packages/proofmesh/test/census.test.ts"
     ],
+    "FR3032": [
+      "packages/proofmesh/test/syntax-structure.test.ts",
+      "packages/proofmesh/test/rosetta.test.ts"
+    ],
+    "FR3033": [
+      "packages/proofmesh/test/syntax-structure.test.ts",
+      "packages/proofmesh/test/rosetta.test.ts"
+    ],
+    "FR3034": [
+      "packages/proofmesh/test/syntax-structure.test.ts",
+      "packages/proofmesh/test/rosetta.test.ts",
+      "packages/proofmesh/test/census.test.ts"
+    ],
     "FR3017": [
       "packages/proofmesh/test/syntax-structure.test.ts",
       "packages/proofmesh/test/rosetta.test.ts"
@@ -2492,6 +2505,30 @@
     "FR1905": [
       "packages/proofmesh/test/sarif.test.ts"
     ],
+    "FR2260": [
+      "packages/proofmesh/test/env-vars.test.ts"
+    ],
+    "FR2261": [
+      "packages/proofmesh/test/env-vars.test.ts"
+    ],
+    "FR2262": [
+      "packages/proofmesh/test/env-vars.test.ts"
+    ],
+    "FR2263": [
+      "packages/proofmesh/test/env-vars.test.ts"
+    ],
+    "FR2264": [
+      "packages/proofmesh/test/env-vars.test.ts"
+    ],
+    "FR2265": [
+      "packages/proofmesh/test/env-vars.test.ts"
+    ],
+    "FR2266": [
+      "packages/proofmesh/test/env-vars.test.ts"
+    ],
+    "FR2267": [
+      "packages/proofmesh/test/env-vars.test.ts"
+    ],
     "FR2280": [
       "packages/proofmesh/test/single-file-components.test.ts"
     ],
@@ -2515,6 +2552,33 @@
     ],
     "FR2287": [
       "packages/proofmesh/test/single-file-components.test.ts"
+    ],
+    "FR2240": [
+      "packages/proofmesh/test/deploy-files.test.ts"
+    ],
+    "FR2241": [
+      "packages/proofmesh/test/deploy-files.test.ts"
+    ],
+    "FR2242": [
+      "packages/proofmesh/test/deploy-files.test.ts"
+    ],
+    "FR2243": [
+      "packages/proofmesh/test/deploy-files.test.ts"
+    ],
+    "FR2244": [
+      "packages/proofmesh/test/deploy-files.test.ts"
+    ],
+    "FR2245": [
+      "packages/proofmesh/test/deploy-files.test.ts"
+    ],
+    "FR2246": [
+      "packages/proofmesh/test/deploy-files.test.ts"
+    ],
+    "FR2247": [
+      "packages/proofmesh/test/deploy-files.test.ts"
+    ],
+    "FR2248": [
+      "packages/proofmesh/test/deploy-files.test.ts"
     ],
     "FR2060": [
       "packages/proofmesh/test/coverage-import.test.ts"
@@ -2571,6 +2635,30 @@
     ],
     "FR2147": [
       "policy/check-traceability.mjs"
+    ],
+    "FR2000": [
+      "packages/proofmesh/test/hotspots.test.ts"
+    ],
+    "FR2001": [
+      "packages/proofmesh/test/hotspots.test.ts"
+    ],
+    "FR2002": [
+      "packages/proofmesh/test/hotspots.test.ts"
+    ],
+    "FR2003": [
+      "packages/proofmesh/test/hotspots.test.ts"
+    ],
+    "FR2004": [
+      "packages/proofmesh/test/hotspots.test.ts"
+    ],
+    "FR2005": [
+      "packages/proofmesh/test/hotspots.test.ts"
+    ],
+    "FR2006": [
+      "packages/proofmesh/test/hotspots.test.ts"
+    ],
+    "FR2007": [
+      "packages/proofmesh/test/hotspots.test.ts"
     ],
     "FR2020": [
       "packages/proofmesh/test/cochanges.test.ts"
@@ -2810,6 +2898,57 @@
     ],
     "FR2086": [
       "packages/proofmesh/test/observed-calls.test.ts"
+    ],
+    "FR2160": [
+      "packages/proofmesh/test/advisories.test.ts"
+    ],
+    "FR2161": [
+      "packages/proofmesh/test/advisories.test.ts"
+    ],
+    "FR2162": [
+      "packages/proofmesh/test/advisories.test.ts"
+    ],
+    "FR2163": [
+      "packages/proofmesh/test/advisories.test.ts"
+    ],
+    "FR2164": [
+      "packages/proofmesh/test/advisories.test.ts"
+    ],
+    "FR2165": [
+      "packages/proofmesh/test/advisories.test.ts"
+    ],
+    "FR2166": [
+      "policy/check-traceability.mjs"
+    ],
+    "FR2340": [
+      "packages/proofmesh/test/doc-comments.test.ts"
+    ],
+    "FR2341": [
+      "packages/proofmesh/test/doc-comments.test.ts"
+    ],
+    "FR2342": [
+      "packages/proofmesh/test/doc-comments.test.ts"
+    ],
+    "FR2343": [
+      "packages/proofmesh/test/doc-comments.test.ts"
+    ],
+    "FR2344": [
+      "packages/proofmesh/test/doc-comments.test.ts"
+    ],
+    "FR2345": [
+      "packages/proofmesh/test/doc-comments.test.ts"
+    ],
+    "FR2346": [
+      "packages/proofmesh/test/doc-comments.test.ts"
+    ],
+    "FR2347": [
+      "packages/proofmesh/test/doc-comments.test.ts"
+    ],
+    "FR2348": [
+      "packages/proofmesh/test/doc-comments.test.ts"
+    ],
+    "FR2349": [
+      "packages/proofmesh/test/doc-comments.test.ts"
     ],
     "FR2300": [
       "packages/proofmesh/test/metrics.test.ts"

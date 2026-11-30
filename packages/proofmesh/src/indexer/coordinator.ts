@@ -32,6 +32,8 @@ import { isContract, linkSchemas, SCHEMA_SEAMS_VERSION } from './seams-schema.js
 import { ffiCensus, FFI_PRODUCER, FFI_SEAMS_VERSION, linkFfi } from './seams-ffi.js'
 import { moduleCycles } from './module-cycles.js'
 import { DOC_LINKS_VERSION, isDoc, resolveMentions, scanDoc, staleMentions, type Mention, type Stale } from './doc-links.js'
+import { DOC_COMMENTS_VERSION, fillDocComments } from './doc-comments.js'
+import { envFile, envRows, ENV_VARS_VERSION, envCandidate, isEnvDefiner, redactValues, READ_LANGUAGES, type EnvRow } from './env-vars.js'
 
 export type IndexResult = {
   snapshotId: string
@@ -61,7 +63,7 @@ type Rel = AnalyzeResponse['relationships'][number]
 type AdapterRun = { spec: AdapterSpec; sources: Discovered[]; configs: Discovered[]; process?: AdapterProcess; manifest?: InitializeResponse['adapter']; inputs?: string[]; mode: Mode; units?: InitializeResponse['units']; keys?: Map<string, string>; entrySha256?: string; budgetMb?: number; budgetSource?: 'setting' | 'machine'; config?: Record<string, unknown>; unstartable?: AdapterBudgetError; /** The failure an adapter died with: files it has no cached facts for are not asked of it again. */ dead?: AdapterProtocolError; cap?: number; streak?: number; /** Why a fallback adapter could not start or answer workspace: it is not asked again, and its files go to the syntax tier. */ initFailure?: AdapterProtocolError }
 type Producer = { id: string; version: string; mode: Mode }
 /** The versions of this build's analysis that a snapshot's identity names; an imported snapshot must name the same (FR1082). */
-export const analysisVersions = () => ({ format_version: FORMAT_VERSION, format_ddl: sha256(readSql(`snapshot-format/${FORMAT_VERSION}.sql`)), ownership: OWNERSHIP_VERSION, resolution: RESOLUTION_VERSION, seams: SEAMS_VERSION, schema_seams: SCHEMA_SEAMS_VERSION, ffi_seams: FFI_SEAMS_VERSION, doc_links: DOC_LINKS_VERSION, terms: TERMS_VERSION, metrics: METRICS_VERSION, site_key: 'span' })
+export const analysisVersions = () => ({ format_version: FORMAT_VERSION, format_ddl: sha256(readSql(`snapshot-format/${FORMAT_VERSION}.sql`)), ownership: OWNERSHIP_VERSION, resolution: RESOLUTION_VERSION, seams: SEAMS_VERSION, schema_seams: SCHEMA_SEAMS_VERSION, ffi_seams: FFI_SEAMS_VERSION, doc_links: DOC_LINKS_VERSION, doc_comments: DOC_COMMENTS_VERSION, env_vars: ENV_VARS_VERSION, metrics: METRICS_VERSION, terms: TERMS_VERSION, site_key: 'span' })
 
 /** Import kinds, strongest first: a file that imports another both for its values and for its types depends on it at run time. */
 const IMPORT_KINDS = ['static', 're_export', 'type_only']
@@ -187,11 +189,14 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
     const notUtf8 = new Set<string>()
     // Markdown docs no adapter reads stay unsupported, but their text is kept: their mentions are evidence, and an edit to one indexes again (FR826).
     const docs: Array<{ path: string; hash: string; generated?: true }> = []
+    // Files no adapter reads that define environment variables: only their names are kept, in a copy with every other byte blanked (FR2263).
+    const envFiles: Array<{ path: string; hash: string; defs: NonNullable<ReturnType<typeof envFile>>['defs'] }> = []
     for (const [i, d] of discovered.entries()) {
       if (i && i % 1000 === 0) progress({ phase: 'capture', done: i, total: discovered.length })
       if (isDoc(d)) docs.push({ path: d.path, hash: store.put(fs.readFileSync(path.join(root, d.path)), 'later'), ...(d.generated ? { generated: d.generated } : {}) })
+      else if (isEnvDefiner(d) || (d.status === 'capture' && d.language === 'deploy' && envCandidate(d.path))) { const e = envFile(d.path, fs.readFileSync(path.join(root, d.path))); if (e) envFiles.push({ path: d.path, hash: store.put(e.blob, 'later'), defs: e.defs }) }
       if (d.status !== 'capture') continue
-      const bytes = fs.readFileSync(path.join(root, d.path))
+      const bytes = d.language === 'deploy' ? redactValues(d.path, fs.readFileSync(path.join(root, d.path))) : fs.readFileSync(path.join(root, d.path))
       if (d.role !== 'registry' && !isUtf8(bytes)) notUtf8.add(d.path)
       captured.push({ ...d, hash: store.put(bytes, 'later') })
     }
@@ -203,9 +208,9 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
     progress({ phase: 'capture', done: discovered.length, total: discovered.length })
     // What follows capture has its own stage line: a crash must show where it stopped, not only that capture had ended.
     progress({ phase: 'prepare', done: 0, total: 0 })
-    const hashOf = new Map([...captured, ...docs].map((c) => [c.path, c.hash]))
+    const hashOf = new Map([...envFiles, ...captured, ...docs].map((c) => [c.path, c.hash]))
     // A build manifest is a source of the build adapter, and still configuration as evidence (FR129).
-    const configPaths = new Set(captured.filter((c) => c.role === 'config' || (c.role === 'source' && registry!.manifestLanguage(path.posix.basename(c.path)) && !CONTRACT_NAME.test(c.path))).map((c) => c.path))
+    const configPaths = new Set(captured.filter((c) => c.role === 'config' || (c.role === 'source' && (c.language === 'deploy' || registry!.manifestLanguage(path.posix.basename(c.path))) && !CONTRACT_NAME.test(c.path))).map((c) => c.path))
     const manifest = manifestHash(discovered, (p) => hashOf.get(p))
 
     const workspace = path.join(jobDir, 'workspace')
@@ -518,7 +523,7 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
       }
       analysed = true
       // A file edited after capture would make the snapshot a mix of two trees, so it is not published (FR013).
-      const moved = unstable(root, [...captured, ...docs])
+      const moved = [...unstable(root, [...captured, ...docs]), ...envFiles.filter((e) => { try { return envFile(e.path, fs.readFileSync(path.join(root, e.path)))?.hash !== e.hash } catch { return true } }).map((e) => e.path)]
       if (moved.length) throw new ProofmeshError('UNSTABLE_WORKTREE', `${moved.length} file${moved.length === 1 ? '' : 's'} changed while indexing (${moved.slice(0, 3).join(', ')}); index again when the tree is quiet`, { detail: 'changed_during_capture', paths: moved.slice(0, 20) })
       progress({ phase: 'write', done: 0, total: pending.length })
       // The names the language's rules can bind are bound before anything is written, from the whole workspace's facts (FR171).
@@ -549,7 +554,8 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
       const tierOf = (c: Captured): { tier: string } | {} => {
         if (c.role !== 'source') return {}
         if (c.adapter === 'scip') return { tier: `scip:${c.scip}` }
-        if (c.adapter === 'syntax') return { tier: 'syntax' }
+        // A deploy file is read by pattern, never by its toolchain: the syntax tier, whichever adapter reads it (FR2246).
+        if (c.adapter === 'syntax' || c.language === 'deploy') return { tier: 'syntax' }
         const id = owner(c.language!)?.id
         return id ? { tier: id === 'syntax' ? 'syntax' : `precise:${id}` } : {}
       }
@@ -566,8 +572,21 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
       })()
       // Each doc's inline code and links, matched by name to what the adapters declared (FR820); a generated doc names nothing (FR822).
       const docText = docs.flatMap((d) => { const b = store.read(d.hash); return b && isUtf8(b) && !d.generated ? [{ path: d.path, text: b.toString('utf8') }] : [] })
-      const mentions = resolveMentions(db, docText.flatMap((d) => scanDoc(d.path, d.text)))
-      db.transaction(() => writer.mentions(mentions.recorded, { id: 'doc-links', version: DOC_LINKS_VERSION, mode: 'no_execution' }))()
+      // Each declaration's documentation comment, and the code names it links to, matched as a doc's are (FR2340, FR2346).
+      const docComments: Producer = { id: 'doc-comments', version: DOC_COMMENTS_VERSION, mode: 'no_execution' }
+      const docRefs = db.transaction(() => fillDocComments(db, store, (p, range) => writer.docEvidence(p, range, docComments)))()
+      const mentions = resolveMentions(db, [...docText.flatMap((d) => scanDoc(d.path, d.text)), ...docRefs])
+      db.transaction(() => {
+        writer.mentions(mentions.recorded.filter((m) => !m.source), { id: 'doc-links', version: DOC_LINKS_VERSION, mode: 'no_execution' })
+        writer.mentions(mentions.recorded.filter((m) => m.source && m.target?.id !== m.source), docComments)
+      })()
+      // Environment variables: who reads each and where the repository sets it (FR2260 to FR2266).
+      const envSources = captured.filter((c) => c.role === 'source' && c.language && READ_LANGUAGES.has(c.language) && !notUtf8.has(c.path) && fileResults.get(c.path)?.status === 'ok').map((c) => ({ path: c.path, language: c.language!, hash: c.hash }))
+      const env = envRows(db, envSources, envFiles, (h) => store.read(h))
+      if (env.rows.length || envFiles.length) {
+        db.transaction(() => writer.envVars(env.rows, { id: 'env-vars', version: ENV_VARS_VERSION, mode: 'no_execution' }))()
+        db.prepare("insert into meta (key, value) values ('env_vars', ?)").run(canonicalJson({ files: Object.fromEntries(envFiles.map((e) => [e.path, e.hash])), incomplete: env.incomplete }))
+      }
       // Hashing needs each file's captured text and the declared spans, so it follows the last write and costs adapters nothing (FR130).
       fillSites(db)
       const unreadable = fillBodyHashes(db, store)
@@ -877,17 +896,51 @@ class FactWriter {
     }
   }
 
-  /** A doc's mention of a symbol or file: from the doc file, origin documentation and so inferred, or ambiguous with its candidates (FR821). */
+  /** The evidence of a range the core read itself, such as a documentation comment (FR2340). */
+  docEvidence(filePath: string, range: { start_byte: number; end_byte: number; start_line: number; end_line: number }, p: Producer): string {
+    return this.evidence(filePath, range, 'declaration', p)
+  }
+
+  /**
+   * A doc's mention of a symbol or file: from the doc file, origin documentation and so inferred, or ambiguous with its candidates (FR821).
+   * A name a documentation comment links to is a `references` from its symbol instead (FR2346).
+   */
   mentions(rows: Mention[], p: Producer): void {
     for (const m of rows) {
-      const ev = this.evidence(m.path, { start_byte: m.start_byte, end_byte: m.end_byte, start_line: m.line, end_line: m.line }, 'reference_site', p), source = this.fileId(m.path), target = m.target
-      const id = derivedId('as', 24, this.snapshotId, 'mentions', source, m.path, m.start_byte, m.end_byte, target?.id ?? '')
+      const ev = this.evidence(m.path, { start_byte: m.start_byte, end_byte: m.end_byte, start_line: m.line, end_line: m.line }, 'reference_site', p), source = m.source ?? this.fileId(m.path), target = m.target
+      const type = m.source ? 'references' : 'mentions'
+      const id = derivedId('as', 24, this.snapshotId, type, source, m.path, m.start_byte, m.end_byte, target?.id ?? '')
       if (this.seenAssertion.has(id)) continue
       this.seenAssertion.add(id)
-      this.stmt.assertion!.run(id, 'mentions', 'documentation', target ? 'resolved' : 'ambiguous', 'file', source, target?.kind ?? null, target?.id ?? null, target ? null : 'ambiguous', canonicalJson({ text: m.text, ...(m.more ? { more: m.more } : {}) }), p.id, p.version, p.mode)
-      if (target) this.stmt.edge!.run(source, 'mentions', target.id, 'resolved', id)
+      this.stmt.assertion!.run(id, type, 'documentation', target ? 'resolved' : 'ambiguous', m.source ? 'symbol' : 'file', source, target?.kind ?? null, target?.id ?? null, target ? null : 'ambiguous', canonicalJson({ text: m.text, ...(m.more ? { more: m.more } : {}) }), p.id, p.version, p.mode)
+      if (target) this.stmt.edge!.run(source, type, target.id, 'resolved', id)
       ;(m.candidates ?? []).forEach((c, rank) => this.stmt.candidate!.run(id, c, rank, 'ambiguous'))
       this.stmt.assertionEvidence!.run(id, ev)
+    }
+  }
+
+  /** One env_var symbol per name, cited at its first definition, else its first read (FR2260), and the rows that read or define it; a dynamic read is unresolved `dynamic_name`. */
+  envVars(rows: EnvRow[], p: Producer): void {
+    const kindOf = (r: EnvRow) => (r.type === 'defines_env' ? 'configuration' : 'reference_site')
+    const rangeOf = (r: EnvRow) => ({ start_byte: r.site.start_byte, end_byte: r.site.end_byte, start_line: r.site.line, end_line: r.site.line })
+    const first = new Map<string, EnvRow>()
+    for (const r of [...rows].sort((a, b) => (a.type === b.type ? (a.site.path === b.site.path ? a.site.start_byte - b.site.start_byte : a.site.path < b.site.path ? -1 : 1) : a.type === 'defines_env' ? -1 : 1))) if (r.name && !first.has(r.name)) first.set(r.name, r)
+    const ids = new Map<string, string>()
+    for (const [name, r] of first) {
+      const id = derivedId('sym', 24, this.snapshotId, r.site.path, 'env_var', name, r.site.start_byte), key = `${r.site.path}#${name}#env_var`
+      this.keys.add(key)
+      this.stmt.symbol!.run(id, this.fileId(r.site.path), 'env_var', name, name, r.site.start_byte, r.site.end_byte, r.site.line, r.site.line, null, key, this.evidence(r.site.path, rangeOf(r), kindOf(r), p), null, null)
+      this.stmt.fts!.run(id, name, name)
+      ids.set(name, id)
+    }
+    for (const r of rows) {
+      const target = r.name ? ids.get(r.name)! : null, range = rangeOf(r)
+      const id = derivedId('as', 24, this.snapshotId, r.type, r.source.id, r.site.path, range.start_byte, range.end_byte, target ?? '')
+      if (this.seenAssertion.has(id)) continue
+      this.seenAssertion.add(id)
+      this.stmt.assertion!.run(id, r.type, r.origin, target ? 'resolved' : 'unresolved', r.source.kind, r.source.id, target ? 'symbol' : null, target, target ? null : 'dynamic_name', r.detail ? canonicalJson(r.detail) : null, p.id, p.version, p.mode)
+      if (target) this.stmt.edge!.run(r.source.id, r.type, target, 'resolved', id)
+      this.stmt.assertionEvidence!.run(id, this.evidence(r.site.path, range, kindOf(r), p))
     }
   }
 

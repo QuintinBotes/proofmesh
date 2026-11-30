@@ -60,3 +60,27 @@ export function externalUsage(db: Database.Database, o: { module?: string; prefi
 }
 
 const like = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`)
+
+export type PackageSite = { resolution: string; source_id: string; caller: string | null; module: string; name: string; qualifier: string | null; file_id: string; path: string; line: number }
+
+/**
+ * Where code of one ecosystem uses a package (#246): its import sites, and its calls into the package with the module and name each resolved
+ * to. A call that did not resolve is returned, with the name it calls, only from a file that imports the package; the caller decides whether
+ * that name is one it asks about.
+ */
+export function packageUse(db: Database.Database, ecosystem: 'npm' | 'go', pkg: string): { imports: PackageSite[]; calls: PackageSite[] } {
+  const sites = (inner: string, outer: string, ...params: unknown[]) => db.prepare(`select * from (select a.resolution, a.source_id, s.qualified_name as caller,
+      coalesce(x.module, json_extract(a.detail, '$.module')) as module, coalesce(x.name, json_extract(a.detail, '$.callee')) as name, json_extract(a.detail, '$.qualifier') as qualifier,
+      f.id as file_id, f.path, min(e.start_line) as line
+    from assertion a left join external_symbol x on x.id = a.target_id left join symbol s on s.id = a.source_id
+      join assertion_evidence ae on ae.assertion_id = a.id join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id
+    where (f.language = 'go') = ? and ${inner} group by a.id) where ${outer} order by path, line, name`).all(ecosystem === 'go' ? 1 : 0, ...params) as PackageSite[]
+  const inPackage = "(module = ? or module like ? escape '\\')", under = `${like(pkg)}/%`
+  const imports = sites("a.type = 'imports' and a.resolution in ('resolved_external', 'unresolved')", inPackage, pkg, under)
+  const files = [...new Set(imports.map((s) => s.file_id))]
+  const calls = [
+    ...sites("a.type = 'calls' and a.resolution = 'resolved_external'", inPackage, pkg, under),
+    ...(files.length ? sites(`a.type = 'calls' and a.resolution in ('unresolved', 'candidate', 'ambiguous') and f.id in (${files.map(() => '?').join(',')})`, 'name is not null', ...files) : []),
+  ]
+  return { imports, calls }
+}

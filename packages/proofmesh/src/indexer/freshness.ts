@@ -6,6 +6,7 @@ import { EXCLUDED_DIRS, discover, type Discovered } from './discovery.js'
 import { BUILT_IN_REGISTRY, type Registry } from './languages.js'
 import { CENSUS_VERSION, COMPONENT_CENSUS_VERSION } from './census.js'
 import { isDoc } from './doc-links.js'
+import { envFile, isEnvDefiner, redactValues } from './env-vars.js'
 
 /** Files excluded for where they sit, under a path git ignores or a default excluded directory, are build output and local state (A21). */
 const LOCATION_RULES = new Set<string | null>(['gitignore', ...EXCLUDED_DIRS.map((d) => `**/${d}/**`)])
@@ -31,9 +32,12 @@ export function workingTree(root: string, registry: Registry = BUILT_IN_REGISTRY
   const discovered = discover(root, registry)
   const hashes = new Map<string, string>()
   for (const d of discovered) {
-    if (d.status !== 'capture' && !isDoc(d)) continue
+    const env = isEnvDefiner(d)
+    if (d.status !== 'capture' && !isDoc(d) && !env) continue
     try {
-      hashes.set(d.path, sha256(fs.readFileSync(path.join(root, d.path))))
+      // A file that defines environment variables is identified by its names alone, as the snapshot keeps it (FR2263).
+      const bytes = fs.readFileSync(path.join(root, d.path)), hash = env ? envFile(d.path, bytes)?.hash : sha256(d.language === 'deploy' ? redactValues(d.path, bytes) : bytes)
+      if (hash) hashes.set(d.path, hash)
     } catch {
       throw new ProofmeshError('UNSTABLE_WORKTREE', `${d.path} changed while the working tree was read; retry when it is quiet`, { detail: 'file_vanished', path: d.path })
     }
@@ -53,10 +57,10 @@ export function changes(captured: Map<string, string | null>, now: Map<string, s
 }
 
 /** Captured files whose content changed between capture and the end of analysis (FR013). */
-export function unstable(root: string, captured: Array<{ path: string; hash: string }>): string[] {
+export function unstable(root: string, captured: Array<{ path: string; hash: string; language?: string | null }>): string[] {
   return captured.filter((c) => {
     try {
-      return sha256(fs.readFileSync(path.join(root, c.path))) !== c.hash
+      return sha256(c.language === 'deploy' ? redactValues(c.path, fs.readFileSync(path.join(root, c.path))) : fs.readFileSync(path.join(root, c.path))) !== c.hash
     } catch {
       return true
     }

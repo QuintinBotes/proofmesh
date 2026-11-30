@@ -183,7 +183,7 @@ describe('FR192 test entry points are recognised by their markers', () => {
       'src/main/java/B.java': 'import junit.framework.TestCase;\n\nclass B extends TestCase {\n    public void testX() {}\n    void helper() {}\n}\n',
       'src/main/kotlin/C.kt': 'import org.junit.jupiter.api.Test as T\nimport org.junit.Test\n\nclass C {\n    @T fun aliased() {}\n    @Test fun direct() {}\n    fun other() {}\n}\n',
       'src/main/kotlin/D.kt': 'import com.example.Test as T\n\nclass D {\n    @T fun notJunit() {}\n}\n',
-    })).toEqual([['A', 'test_support'], ['one', 'test'], ['two', 'test'], ['three', 'test_support'], ['four', 'test_support'], ['B', 'test_support'], ['testX', 'test'], ['helper', 'test_support'], ['C', 'test_support'], ['aliased', 'test'], ['direct', 'test'], ['other', 'test_support'], ['D', '-'], ['notJunit', '-']])
+    })).toEqual([['A', 'test_support'], ['one', 'test'], ['two', 'test'], ['three', 'test_support'], ['four', 'deprecated+test_support'], ['B', 'test_support'], ['testX', 'test'], ['helper', 'test_support'], ['C', 'test_support'], ['aliased', 'test'], ['direct', 'test'], ['other', 'test_support'], ['D', '-'], ['notJunit', '-']])
   }, 240000)
 
   it('FR192 FR196 pytest and unittest: test functions of a test file, Test classes, TestCase methods anywhere; no test_ function in a production file', async () => {
@@ -198,7 +198,7 @@ describe('FR192 test entry points are recognised by their markers', () => {
     expect(await roles({
       'src/A.csproj': '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>\n',
       'src/CalcChecks.cs': 'using Xunit;\n\nnamespace A;\n\npublic class CalcChecks\n{\n    private int field;\n\n    [Fact] public void One() { }\n    [Theory, InlineData(1)] public void Two(int x) { }\n    [Xunit.Fact] public void Three() { }\n    [NUnit.Framework.TestAttribute] public void Four() { }\n    [TestMethod] public void Five() { }\n    [Obsolete] public void Helper() { }\n}\n\npublic class Plain\n{\n    public void Run() { }\n}\n',
-    })).toEqual([['A', '-'], ['CalcChecks', 'test_support'], ['field', 'test_support'], ['One', 'test'], ['Two', 'test'], ['Three', 'test'], ['Four', 'test'], ['Five', 'test'], ['Helper', 'test_support'], ['Plain', '-'], ['Run', '-']])
+    })).toEqual([['A', '-'], ['CalcChecks', 'test_support'], ['field', 'test_support'], ['One', 'test'], ['Two', 'test'], ['Three', 'test'], ['Four', 'test'], ['Five', 'test'], ['Helper', 'deprecated+test_support'], ['Plain', '-'], ['Run', '-']])
   }, 240000)
 
   it('FR192 FR196 FR197 PHPUnit, RSpec, Minitest, gtest and XCTest: the markers each uses, and the names of the blocks and macros that declare none', async () => {
@@ -224,14 +224,14 @@ describe('FR200 docs/proofmesh/languages.md lists the conventions and the marker
     for (const word of ['_test.go', 'test_*.py', '*_test.py', 'conftest.py', 'src/test/', '*Test.php', '_spec.rb', '_test.rb', '*_test.*', '*_unittest.*', 'Tests/', '#[test]', '#[tokio::test]', '#[cfg(test)]', '@Test', 'TestCase', 'XCTestCase', 'TEST_F', 'TEST_P', '[Fact]', '[TestMethod]', 'it "adds"', '`roles`', '`test_support`']) expect(doc, word).toContain(word)
   })
 
-  it('FR200 the adapter protocol schema declares roles as optional, and the compatibility table names protocol 1.6 and snapshot format 0.16', () => {
+  it('FR200 the adapter protocol schema declares roles as optional, and the compatibility table names protocol 1.6 and snapshot format 0.18', () => {
     const schema = JSON.parse(fs.readFileSync(path.join(ROOT, 'schemas', 'adapter-protocol', 'analyze.response.schema.json'), 'utf8'))
     const symbol = schema.properties.symbols.items
     expect(symbol.properties.roles.items.enum).toEqual(['test', 'test_support'])
     expect(symbol.required).not.toContain('roles')
     const table = fs.readFileSync(path.join(ROOT, 'COMPATIBILITY.md'), 'utf8')
     expect(table).toMatch(/\| Adapter protocol \| 1\.6 \|/)
-    expect(table).toMatch(/\| Snapshot file format \| 0\.16 \|/)
+    expect(table).toMatch(/\| Snapshot file format \| 0\.18 \|/)
   })
 })
 

@@ -84,7 +84,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "declaration, implementation, override, call, reference, import or export for a code site; mention, string or the relationship type for a seam."
+            "description": "declaration, implementation, override, call, reference, import or export for a code site, definition for a place the repository sets an environment variable; mention, string or the relationship type for a seam."
           },
           "basis": {
             "enum": [

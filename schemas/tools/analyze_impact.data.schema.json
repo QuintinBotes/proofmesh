@@ -82,6 +82,11 @@
             "minimum": 1,
             "description": "How many imported SARIF findings (get_findings) are on this symbol; absent when none are (#30)."
           },
+          "advisories": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many imported OSV advisories (get_advisories) have an affected symbol this symbol calls; absent when none do (#246)."
+          },
           "project": {
             "type": [
               "string",
@@ -144,6 +149,11 @@
           },
           "runtime": {
             "const": true
+          },
+          "deprecated": {
+            "type": "boolean",
+            "const": true,
+            "description": "Present when the symbol the row ends at is deprecated (FR2344); lean rows tag it deprecated."
           }
         },
         "oneOf": [

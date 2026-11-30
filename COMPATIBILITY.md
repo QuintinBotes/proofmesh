@@ -4,11 +4,11 @@
 |---|---|---|
 | MCP envelope and tool schemas | 0.1 | `schemas/envelope.schema.json` and `schemas/tools/*.json`. The server validates every answer against them before sending it. A field is added before anything that reads it depends on it; a field is removed one minor release after it is marked deprecated in its schema description. |
 | Adapter protocol | 1.6 | `schemas/adapter-protocol/`. Semantic versioning (A22). The core accepts every 1.x adapter and strips unknown optional fields from newer minors; a different major is refused with a message naming both versions. |
-| Snapshot file format | 0.16 | `schemas/snapshot-format/`. A snapshot is sealed with the format it was built in; a new format changes snapshot identity, so the next index rebuilds. Older sealed files stay readable until the format they use is removed, which is announced one minor release ahead. |
+| Snapshot file format | 0.18 | `schemas/snapshot-format/`. A snapshot is sealed with the format it was built in; a new format changes snapshot identity, so the next index rebuilds. Older sealed files stay readable until the format they use is removed, which is announced one minor release ahead. |
 | Link file format | 0.3 | `schemas/link-format/`. As the snapshot format. |
 | Bundle format | 0.1 | `schemas/bundle-format/`. A bundle names its format in `manifest.json`. `proofmesh bundle check` verifies bundles of this format and refuses another format rather than guessing; a format change is announced one minor release ahead, so a bundle kept as a record can still be checked with the release that wrote it. |
 | Snapshot export format | 0.2 | `schemas/snapshot-export/`. Export writes 0.2 with per-file facts when available and optional source. Import reads 0.1 and 0.2 when the snapshot format, analysis versions, commit and adapters match. A clone importing 0.1 rebuilds its fact cache on its first local index. |
-| Catalog | 0028 | `schemas/catalog/`. Forward-only migrations, 0001 to the version shown, applied on open; a catalog newer than the CLI refuses to open. Back it up before upgrading (`proofmesh backup`). |
+| Catalog | 0029 | `schemas/catalog/`. Forward-only migrations, 0001 to the version shown, applied on open; a catalog newer than the CLI refuses to open. Back it up before upgrading (`proofmesh backup`). |
 | Node.js | 22.13 or later | The active LTS line. |
 | .NET | 10 | Only the C# adapter needs it. |
 
@@ -22,7 +22,11 @@ Changed default of `proofmesh mcp` (#26): it lists the `core` tool profile, 13 o
 
 Added to the MCP envelope and the `analyze_impact` schema (#159), in every envelope, `compact` included: `line` and `relationship` on each `analyze_impact` dependent, `site` on a dependent whose relationship is recorded in another file (it was there only for files reached through imports), and `completion.total` on `analyze_impact` and `find_tests` answers. The change is additive. No field is removed or renamed, no value changes meaning, and envelope version 0.1 stays. A client that rejects unknown fields must accept the new ones before it upgrades. Lean text is unchanged.
 
-Snapshot format 0.16 adds `lines`, `statements`, `cyclomatic`, `max_nesting` and `params` to every function, method and constructor (#259). Added to the tool schemas, additively: `metrics` on `get_symbol` and `find_symbols` rows; the five metrics among `find_hubs`' `by`, with `min_fan_in`, and the ranked metric on each hub; `include_metrics` on `get_overview`; `metrics` among a `compare_snapshots` change; `threshold` and `over_threshold` on `impact_completeness`. A snapshot sealed before answers `not_available`. Reindex to count them.
+Snapshot format 0.18 adds `lines`, `statements`, `cyclomatic`, `max_nesting` and `params` to every function, method and constructor (#259). Added to the tool schemas, additively: `metrics` on `get_symbol` and `find_symbols` rows; the five metrics among `find_hubs`' `by`, with `min_fan_in`, and the ranked metric on each hub; `include_metrics` on `get_overview`; `metrics` among a `compare_snapshots` change; `threshold` and `over_threshold` on `impact_completeness`. A snapshot sealed before answers `not_available`. Reindex to count them.
+
+Snapshot format 0.17 adds the `image` and `workload` symbol kinds and the `builds_from` relationship for Dockerfiles, Compose files, Kubernetes manifests and CI workflows; the adapter protocol accepts them as values of its existing fields, and `find_entry_points` adds the `deploy` reason and total. Reindex to read deploy files.
+
+Snapshot format 0.16 adds environment variables: the `env_var` symbol kind and the `reads_env` and `defines_env` relationship types, with `dynamic_name` as an unresolved reason, `env_var` in the tool schemas' kind lists, both types in the `get_relationships` and `get_symbol_card` type lists and `reads_env` in `analyze_impact`'s, and `find_symbols` `text` optional when `kinds` is given. The adapter protocol is unchanged: the core finds them after the adapters. Reindex to capture them.
 
 Adapter protocol 1.6 and snapshot format 0.15 add evidence-backed, cross-file navigation sites. Reindex to capture them.
 

@@ -78,7 +78,7 @@ function write(db: Database.Database, found: Map<string, number[]>, unmeasured: 
   return unmeasured
 }
 
-/** Whether the snapshot was sealed with metrics (format 0.16); an older file has no such columns. */
+/** Whether the snapshot was sealed with metrics (format 0.18); an older file has no such columns. */
 export const hasMetrics = (db: Database.Database): boolean => db.prepare("select 1 from pragma_table_info('symbol') where name = 'cyclomatic'").get() !== undefined
 export type Metrics = Record<Metric, number | 'not_available'>
 /** A measured symbol's metrics, each `not_available` where none was counted (FR2301); undefined for any other kind. */

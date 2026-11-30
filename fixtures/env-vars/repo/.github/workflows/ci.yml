@@ -1,0 +1,13 @@
+name: ci
+on: push
+env:
+  DATABASE_URL: planted-workflow-database-0b18
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      VITE_MODE: test
+    steps:
+      - run: npm test
+        env:
+          API_KEY: planted-workflow-key-c3d4

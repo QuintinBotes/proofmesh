@@ -65,6 +65,11 @@
             "type": "number",
             "minimum": 0
           },
+          "commits": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Full envelope only, when the snapshot has git history: the commits of the 365 days back from the snapshot's commit that change a line inside the symbol, as find_hotspots counts them (FR2005)."
+          },
           "lines": {
             "type": "integer",
             "minimum": 0,

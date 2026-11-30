@@ -10,6 +10,8 @@ export const MAX_TERMS = 32
 const K1 = 1.2, B = 0.75
 /** A word of a symbol's own name counts this many occurrences in its body; a word of its container's name, this many. */
 const NAME = 2, CONTAINER = 0.5
+/** A word of a symbol's documentation comment counts this many occurrences in its body (FR2345): the comment says what the code is for. */
+const DOC = 1.5
 /** Files whose symbols are scored, the best by file score; symbols elsewhere are reached only through the graph. */
 const TOP_FILES = 200
 /** Seeds of graph proximity, and what a neighbour one and two resolved relationships away gains, as a share of its seed's score. */
@@ -20,7 +22,7 @@ const STEM = 3, STEM_MIN = 4
 
 export type ConceptSymbol = { id: string; kind: string; name: string; qualified_name: string; path: string; start_line: number; score: number; terms: string[]; via?: string }
 export type ConceptFile = { path: string; line: number; score: number; terms: string[] }
-type Sym = { id: string; file_id: string; kind: string; name: string; qualified_name: string; start_line: number; end_line: number; body_tokens: number | null; roles: string | null; path: string }
+type Sym = { id: string; file_id: string; kind: string; name: string; qualified_name: string; start_line: number; end_line: number; body_tokens: number | null; roles: string | null; path: string; doc_start: number | null; doc_end: number | null }
 
 const round = (n: number) => Math.round(n * 1000) / 1000
 const top5 = (m: Map<string, number>) => [...m].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 5).map(([t]) => t)
@@ -74,7 +76,8 @@ export function searchConcepts(db: Database.Database, input: { text: string; kin
   }
   if (!files.size) return { ...none, terms: query.map((q) => q.t), dropped: weighed.length - query.length }
 
-  const SYM = "select s.id, s.file_id, s.kind, s.name, s.qualified_name, s.start_line, s.end_line, s.body_tokens, s.roles, f.path from symbol s join file f on f.id = s.file_id where s.kind <> 'module'"
+  // The documentation comment's lines, above the span or (a Python docstring) inside it; the term index is of format 0.13, which has detail.
+  const SYM = "select s.id, s.file_id, s.kind, s.name, s.qualified_name, s.start_line, s.end_line, s.body_tokens, s.roles, f.path, d.start_line as doc_start, d.end_line as doc_end from symbol s join file f on f.id = s.file_id left join evidence d on d.id = json_extract(s.detail, '$.doc.evidence_id') where s.kind <> 'module'"
   const symbolsOf = db.prepare(`${SYM} and s.file_id = ?`)
   const kinds = input.kinds ? new Set(input.kinds) : null
   const scored = new Map<string, { s: Sym; score: number; by: Map<string, number>; via?: string }>()
@@ -85,7 +88,8 @@ export function searchConcepts(db: Database.Database, input: { text: string; kin
     const by = new Map<string, number>()
     let score = 0
     for (const { t, v, w } of query) {
-      const n = (e?.lines.get(t) ?? []).filter((l) => s.start_line <= l && l <= s.end_line).length
+      const lines = e?.lines.get(t) ?? [], inDoc = (l: number) => s.doc_start !== null && s.doc_start <= l && l <= s.doc_end!
+      const d = lines.filter(inDoc).length, n = lines.filter((l) => s.start_line <= l && l <= s.end_line && !inDoc(l)).length + DOC * d
       const bonus = v.some((x) => own.has(x)) ? NAME : v.some((x) => container.has(x)) ? CONTAINER : 0
       if (!n && !bonus) continue
       const add = w * (bm25(n, s.body_tokens ?? (s.end_line - s.start_line + 1) * 8, avgSpan) + bonus)

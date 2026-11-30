@@ -943,6 +943,42 @@
         }
       }
     },
+    "env_vars": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "variables",
+        "undefined_in_repository",
+        "unread",
+        "dynamic_reads",
+        "incomplete_files"
+      ],
+      "description": "Environment variables, present when the snapshot found any (FR2260 to FR2266): env_var symbols, how many are read but defined nowhere in the repository or defined but never read, reads whose name is not a literal (unresolved dynamic_name), and the files holding them, whose set of variables read is incomplete.",
+      "properties": {
+        "variables": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "undefined_in_repository": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unread": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dynamic_reads": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "incomplete_files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "doc_mentions": {
       "type": "object",
       "additionalProperties": false,

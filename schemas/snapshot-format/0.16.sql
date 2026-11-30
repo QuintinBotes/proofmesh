@@ -1,4 +1,4 @@
--- Proofmesh snapshot format 0.16 adds size and complexity metrics on every function, method and constructor (FR2300); null is not_available.
+-- Proofmesh snapshot format 0.16 adds environment variables: the env_var kind and the reads_env and defines_env types (FR2260 to FR2262).
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 CREATE TABLE file (
   id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, content_hash TEXT, size INTEGER NOT NULL,
@@ -18,18 +18,17 @@ CREATE TABLE evidence (
 ) STRICT;
 CREATE TABLE symbol (
   id TEXT PRIMARY KEY, file_id TEXT NOT NULL REFERENCES file(id),
-  kind TEXT NOT NULL CHECK (kind IN ('function','class','method','interface','type_alias','variable','module','struct','enum','property','field','constructor','namespace','project','package','endpoint','table','message','channel','job','feature_flag','config_key','team','service','resource','output','module_call')),
+  kind TEXT NOT NULL CHECK (kind IN ('function','class','method','interface','type_alias','variable','module','struct','enum','property','field','constructor','namespace','project','package','endpoint','table','message','channel','job','feature_flag','config_key','team','service','resource','output','module_call','env_var')),
   name TEXT NOT NULL, qualified_name TEXT NOT NULL,
   start_byte INTEGER NOT NULL, end_byte INTEGER NOT NULL, start_line INTEGER NOT NULL, end_line INTEGER NOT NULL,
   signature TEXT, stable_key TEXT NOT NULL, evidence_id TEXT NOT NULL REFERENCES evidence(id), body_hash TEXT, body_tokens INTEGER,
-  lines INTEGER, statements INTEGER, cyclomatic INTEGER, max_nesting INTEGER, params INTEGER,
   roles TEXT CHECK (roles IS NULL OR json_valid(roles)),
   detail TEXT CHECK (detail IS NULL OR json_valid(detail))
 ) STRICT;
 CREATE TABLE external_symbol (id TEXT PRIMARY KEY, module TEXT NOT NULL, name TEXT NOT NULL) STRICT;
 CREATE TABLE assertion (
   id TEXT PRIMARY KEY,
-  type TEXT NOT NULL CHECK (type IN ('calls','imports','contains','inherits','implements','overrides','references','injects','registered_as','exposes','maps_to','runs','dispatches_to','handles','publishes','consumes','sends_to','listens_on','evaluates_flag','reads_config','depends_on','depends_on_package','owned_by','calls_service','renders','uses_hook','provides_context','uses_context','mentions')),
+  type TEXT NOT NULL CHECK (type IN ('calls','imports','contains','inherits','implements','overrides','references','injects','registered_as','exposes','maps_to','runs','dispatches_to','handles','publishes','consumes','sends_to','listens_on','evaluates_flag','reads_config','depends_on','depends_on_package','owned_by','calls_service','renders','uses_hook','provides_context','uses_context','mentions','reads_env','defines_env')),
   origin TEXT NOT NULL CHECK (origin IN ('syntax','semantic_resolver','configuration_adapter','framework_adapter','contract_match','runtime_observation','documentation','human_assertion','model_hypothesis')),
   resolution TEXT NOT NULL CHECK (resolution IN ('resolved','resolved_external','candidate','ambiguous','unresolved')),
   source_kind TEXT NOT NULL CHECK (source_kind IN ('symbol','file')), source_id TEXT NOT NULL,

@@ -4,7 +4,7 @@
 export interface Envelope {
 schema_version: "0.1"
 query_id: string
-tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_definitions_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters" | "export_graph" | "check_boundaries")
+tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_definitions_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters" | "export_graph" | "check_boundaries" | "get_advisories" | "find_hotspots")
 /**
  * The sealed snapshot or link file that answered; null for a catalog tool, which answers from the list of registered repositories.
  */
@@ -104,7 +104,7 @@ scope: ("query" | "snapshot")
  */
 sample: {
 assertion_id: string
-reason: ("dynamic_element_access" | "untyped_receiver" | "unknown_name" | "chained_callee" | "import_unresolved" | "dynamic_specifier" | "not_indexed" | "dependency_missing" | "configuration_error" | "outside_capability")
+reason: ("dynamic_element_access" | "untyped_receiver" | "unknown_name" | "chained_callee" | "import_unresolved" | "dynamic_specifier" | "not_indexed" | "dependency_missing" | "configuration_error" | "outside_capability" | "dynamic_name")
 file: string
 line: number
 /**
@@ -208,6 +208,10 @@ basis?: ("observed" | "inferred")
  * How many imported SARIF findings (get_findings) are on this symbol; absent when none are (#30).
  */
 findings?: number
+/**
+ * How many imported OSV advisories (get_advisories) have an affected symbol this symbol calls; absent when none do (#246).
+ */
+advisories?: number
 project: (string | null)
 /**
  * Where the relationship that first reached the dependent is recorded, when that is not in path: a registration in another file, say (FR860). For a file reached through imports (kind file): the import statement that reached it.
@@ -237,6 +241,10 @@ name: string
 commit: (string | null)
 }
 runtime?: true
+/**
+ * Present when the symbol the row ends at is deprecated (FR2344); lean rows tag it deprecated.
+ */
+deprecated?: true
 })[]
 totals: {
 dependents: number
@@ -343,7 +351,7 @@ key?: string
 /**
  * @minItems 1
  */
-types?: [("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context"), ...(("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context"))[]]
+types?: [("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context"), ...(("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context"))[]]
 /**
  * snapshot (default) answers from the published snapshot. strict first checks that the working tree is exactly what the snapshot was built from; if not, it starts an index and refuses with STALE_INPUT naming the changed files.
  */
@@ -883,7 +891,7 @@ min_tokens?: number
 
 export interface FindEntryPointsData {
 entries: {
-reason: ("not_imported" | "endpoint" | "job" | "main" | "bin" | "exports")
+reason: ("not_imported" | "endpoint" | "job" | "main" | "bin" | "exports" | "deploy")
 path: string
 line: number
 name: (string | null)
@@ -891,11 +899,11 @@ kind: (string | null)
 id: (string | null)
 key?: string
 /**
- * The package.json that names the entry.
+ * The package.json or deploy file that names the entry.
  */
 manifest?: string
 /**
- * The path as the manifest writes it; path is the indexed file it names, or the manifest when none matches.
+ * The path as the manifest writes it, or the command a deploy file runs; path is the indexed file it names, or the manifest when none matches.
  */
 target?: string
 /**
@@ -920,6 +928,7 @@ job: number
 main: number
 bin: number
 exports: number
+deploy: number
 }
 }
 
@@ -975,6 +984,136 @@ target_id?: string
 alternative?: boolean
 }
 
+/**
+ * The files or symbols that change most, from git history, with their dependents (FR2000 to FR2004).
+ */
+export interface FindHotspotsData {
+level: ("file" | "symbol")
+/**
+ * File rows, or with level symbol symbol rows, which also have id, kind, name and qualified_name.
+ */
+hotspots: {
+id?: string
+kind?: string
+name?: string
+qualified_name?: string
+path: string
+/**
+ * 1 for a file; the declaration line for a symbol.
+ */
+line: number
+/**
+ * Commits of the window that change the file, or a line inside the symbol.
+ */
+commits: number
+/**
+ * Lines those commits added to it; null when one changed it as a binary file.
+ */
+lines_added: (number | null)
+/**
+ * Lines those commits deleted from it; null when one changed it as a binary file.
+ */
+lines_deleted: (number | null)
+/**
+ * The commit date of the newest of those commits, ISO 8601.
+ */
+last_changed: string
+/**
+ * For a file, the other files holding a symbol that uses one of its symbols through a resolved relationship; for a symbol, the distinct symbols that use it (find_hubs' fan_in).
+ */
+dependents: number
+/**
+ * A file renamed in the window: its path before its newest rename. Its commits include those made under the old path.
+ */
+renamed_from?: string
+/**
+ * Present and true when the file is generated (FR292); absent otherwise.
+ */
+generated?: boolean
+}[]
+history: {
+/**
+ * false when the root is not a git working tree or lacks the snapshot's commit (no_history in limitations).
+ */
+available: boolean
+/**
+ * The snapshot's commit, where the window ends.
+ */
+commit: (string | null)
+window: ({
+days: number
+} | {
+commits: number
+})
+/**
+ * Commits of the window read along the first-parent line.
+ */
+commits_read: number
+/**
+ * Commits touching more than max_files_per_commit files, which were skipped.
+ */
+bulk_commits: number
+/**
+ * The repository is a shallow clone (history_shallow in limitations).
+ */
+shallow: boolean
+/**
+ * The window held more than the 10,000 commits read; the oldest were left out.
+ */
+capped: boolean
+}
+max_files_per_commit: number
+}
+
+/**
+ * The files, or with level symbol the symbols, that changed in the most commits of the repository's local git history, each with its dependents, so review and test effort goes where changes and dependents meet. Ordered by commits, then path. History is read along the first-parent line back from the snapshot's commit, never the clock, so one snapshot always gives one answer: a merge counts once, by its diff against its first parent; renames are followed (renamed_from). dependents is the other files using a file's symbols, or a symbol's fan_in as find_hubs counts it. No history answers no rows and says no_history or history_shallow.
+ */
+export interface FindHotspotsInput {
+repository_id?: string
+/**
+ * Default is the repository's current snapshot; its commit ends the window.
+ */
+snapshot_id?: string
+/**
+ * file (default): a row per file; symbol: a row per symbol, counting only commits that change a line inside it, so a symbol that only moved is not counted.
+ */
+level?: ("file" | "symbol")
+/**
+ * Only files under this repository-relative prefix.
+ */
+path_prefix?: string
+/**
+ * The commits read, back from the snapshot's commit: a number of commits, or of days before that commit's date. Default { days: 365 }; at most 10,000 commits are read either way.
+ */
+window?: ({
+days: number
+} | {
+commits: number
+})
+/**
+ * A commit touching more files than this (a formatter run, a licence header) is skipped and counted in the limitations; default 100.
+ */
+max_files_per_commit?: number
+/**
+ * List generated and vendored files too; left out by default, as in find_hubs.
+ */
+include_generated?: boolean
+limits?: {
+timeout_ms?: number
+max_rows?: number
+max_bytes?: number
+max_depth?: number
+}
+/**
+ * lean (the default over MCP): a row `<name> <path>:<line> commits=<n> dependents=<n>` per hotspot (a file row has no name), then `# ` lines for the limitations.
+ */
+envelope?: ("full" | "compact" | "lean")
+/**
+ * The next_cursor of the previous page. It continues the same query on the same snapshot; it expires after an hour.
+ */
+cursor?: string
+}
+
 export interface FindHubsData {
 hubs: {
 id: string
@@ -994,6 +1133,10 @@ generated?: boolean
 fan_in: number
 fan_out: number
 betweenness?: number
+/**
+ * Full envelope only, when the snapshot has git history: the commits of the 365 days back from the snapshot's commit that change a line inside the symbol, as find_hotspots counts them (FR2005).
+ */
+commits?: number
 /**
  * When by is this metric: its count.
  */
@@ -1242,7 +1385,7 @@ envelope?: ("full" | "compact")
 export interface FindSymbolsData {
 symbols: {
 id: string
-kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "team" | "service")
+kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service")
 name: string
 qualified_name: string
 path: string
@@ -1250,9 +1393,9 @@ start_line: number
 end_line: number
 signature: (string | null)
 /**
- * The roles the adapter gave the symbol, when it gave any: test (a test entry point) or test_support (test code that is no entry point).
+ * The roles the symbol has, when it has any: test (a test entry point) or test_support (test code that is no entry point), from its adapter; deprecated, from its language's deprecation marker (FR2343).
  */
-roles?: ("test" | "test_support")[]
+roles?: ("test" | "test_support" | "deprecated")[]
 /**
  * Present and true when the file is generated (FR292); absent otherwise.
  */
@@ -1274,6 +1417,30 @@ start_column: number
 end_line: number
 end_column: number
 }
+/**
+ * With include doc: the symbol's documentation summary, when it has one (FR2342).
+ */
+summary?: string
+/**
+ * Literal-name reads of the environment variable in code (FR2264).
+ */
+reads?: number
+/**
+ * Distinct symbols that read it.
+ */
+readers?: number
+/**
+ * Places in the repository that define it: a .env file line, a Compose, workflow or Kubernetes entry, a Dockerfile ENV or ARG, a hosting resource's environment map.
+ */
+defined?: number
+/**
+ * Read in code and defined nowhere in the repository.
+ */
+undefined_in_repository?: boolean
+/**
+ * Defined in the repository and read by no literal-name read in code.
+ */
+unread?: boolean
 /**
  * On a function, method or constructor only (FR2300): raw counts on its syntax tree, defined per language in docs/proofmesh/languages.md, no score. lines spanned, statements, cyclomatic (1 + decisions), max_nesting (deepest control structure) and params. not_available, never 0, where none could be counted (FR2301).
  */
@@ -1305,8 +1472,8 @@ max_rows?: number
 max_bytes?: number
 max_depth?: number
 }
-text: string
-kinds?: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "team" | "service")[]
+text?: string
+kinds?: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service")[]
 /**
  * The next_cursor of the previous page. It continues the same query on the same snapshot; it expires after an hour.
  */
@@ -1331,6 +1498,10 @@ envelope?: ("full" | "compact" | "lean")
  * true ends each lean row with id=<symbol id>; compact and full answers always carry ids.
  */
 include_ids?: boolean
+/**
+ * doc: each row also carries its documentation summary, in lean rows as doc=<summary> (FR2342). Off by default.
+ */
+include?: "doc"
 }
 
 export interface FindTestsData {
@@ -1664,6 +1835,152 @@ include_generated?: boolean
 include_tests?: boolean
 }
 
+export interface GetAdvisoriesData {
+/**
+ * One row per advisory and affected package, reachable first; not_affected rows are listed apart.
+ */
+advisories: Advisory[]
+/**
+ * Advisories whose package is not a dependency, or whose installed versions are all outside the affected ranges.
+ */
+not_affected: Advisory[]
+imports: {
+name: string
+path: string
+advisories: number
+/**
+ * The npm lockfiles whose versions were read at import.
+ */
+lockfiles: string[]
+/**
+ * The manifests and lockfiles changed since the import; any makes the import stale.
+ */
+changed: string[]
+added_by: string
+added_at: string
+}[]
+/**
+ * Rows of each class, before row limits.
+ */
+totals: {
+reachable: number
+possibly_reachable: number
+imported_not_called: number
+package_used: number
+package_unused: number
+transitive_only: number
+not_affected: number
+ecosystem_not_read: number
+}
+}
+export interface Advisory {
+/**
+ * The advisory's OSV id.
+ */
+id: string
+summary: string
+aliases: string[]
+/**
+ * The name the advisory file was imported under.
+ */
+import: string
+package: {
+/**
+ * As the advisory names it: npm, Go, PyPI, ...
+ */
+ecosystem: string
+name: string
+/**
+ * The versions installed: from package-lock.json for npm, go.mod for Go; empty when none was read.
+ */
+versions: string[]
+}
+class: ("reachable" | "possibly_reachable" | "imported_not_called" | "package_used" | "package_unused" | "transitive_only" | "not_affected" | "ecosystem_not_read")
+notes: ("no_symbols_in_advisory" | "version_outside_range" | "not_a_dependency" | "version_not_compared" | "calls_inside_dependencies_not_seen" | "no_path_from_entry_point")[]
+/**
+ * The affected symbols the advisory names (ecosystem_specific or database_specific imports[].symbols).
+ */
+symbols: string[]
+/**
+ * For transitive_only, the direct dependencies that bring the package.
+ */
+via: string[]
+evidence: {
+kind: ("call" | "import" | "manifest" | "lockfile")
+path: string
+line: number
+/**
+ * call: the module and name called; import: the module imported; manifest and lockfile: the package and its version.
+ */
+name: string
+/**
+ * For a call, the qualified name of the symbol making it.
+ */
+symbol?: string
+basis: ("observed" | "inferred")
+}[]
+/**
+ * For reachable, the shortest resolved path from an entry point to a call of an affected symbol; null otherwise, or when no entry point reaches one.
+ */
+path: (null | {
+entry: {
+/**
+ * Why it is an entry point, as find_entry_points says.
+ */
+reason: string
+name: string
+path: string
+line: number
+}
+/**
+ * Each call from the entry point, the last one into the package.
+ */
+hops: {
+from: string
+to: string
+type: string
+path: string
+line: number
+basis: ("observed" | "inferred")
+}[]
+})
+/**
+ * advisories_stale:<name> when a manifest or lockfile changed since the file was imported.
+ */
+stale: (string | null)
+}
+
+/**
+ * OSV advisories a person imported with proofmesh advisories add (from osv-scanner or a database export), each classed against the module graph and the code: reachable (a resolved call of an affected symbol, with the shortest path from an entry point), possibly_reachable (a call matched by name, inferred), imported_not_called, package_used or package_unused (the advisory names no symbols), transitive_only (with the direct dependencies that bring it), not_affected (listed apart) or ecosystem_not_read. Only reachable is evidence; no class says the code cannot run. Proofmesh downloads nothing. analyze_impact and impact_completeness rows carry advisories=<n>.
+ */
+export interface GetAdvisoriesInput {
+repository_id?: string
+/**
+ * Default is the repository's current snapshot.
+ */
+snapshot_id?: string
+/**
+ * Only advisories of these classes.
+ * 
+ * @minItems 1
+ */
+status?: [("reachable" | "possibly_reachable" | "imported_not_called" | "package_used" | "package_unused" | "transitive_only" | "not_affected" | "ecosystem_not_read"), ...(("reachable" | "possibly_reachable" | "imported_not_called" | "package_used" | "package_unused" | "transitive_only" | "not_affected" | "ecosystem_not_read"))[]]
+/**
+ * Only advisories for the package of this name.
+ */
+package?: string
+limits?: {
+timeout_ms?: number
+max_rows?: number
+max_bytes?: number
+max_depth?: number
+}
+/**
+ * compact leaves out the snapshot-wide parts of the envelope that an earlier answer from the same snapshot already gave.
+ */
+envelope?: ("full" | "compact")
+}
+
 export interface GetClaimsData {
 claims: {
 id: string
@@ -1864,6 +2181,10 @@ relation: ("changed" | "implements" | "implemented_by" | "calls" | "called_by" |
 depth: number
 basis?: "inferred"
 generated?: boolean
+/**
+ * With include doc: the symbol's documentation summary, when it has one (FR2342).
+ */
+summary?: string
 }[]
 totals: {
 /**
@@ -1910,6 +2231,10 @@ budget_bytes?: number
  * Hops from the focus (default 2).
  */
 max_depth?: number
+/**
+ * doc: each row also carries its documentation summary, in lean rows as doc=<summary> (FR2342). Off by default.
+ */
+include?: "doc"
 limits?: {
 timeout_ms?: number
 max_rows?: number
@@ -2777,7 +3102,7 @@ envelope?: ("full" | "compact")
 export interface GetRelationshipsData {
 relationships: {
 assertion_id: string
-type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions")
+type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from")
 direction: ("in" | "out")
 resolution: ("resolved" | "resolved_external" | "candidate" | "ambiguous" | "unresolved")
 origin: ("syntax" | "semantic_resolver" | "configuration_adapter" | "framework_adapter" | "contract_match" | "runtime_observation" | "documentation" | "human_assertion" | "model_hypothesis")
@@ -2836,6 +3161,10 @@ id: string
 name: string
 commit: (string | null)
 }
+/**
+ * Present when the symbol the row ends at is deprecated (FR2344); lean rows tag it deprecated.
+ */
+deprecated?: true
 }[]
 boundaries: {
 assertion_id: string
@@ -2923,10 +3252,35 @@ to: string
 }
 site?: string
 }[]
+/**
+ * Present when the subject is an env_var symbol (FR2264): who reads it and where the repository sets it.
+ */
+env_var?: {
+/**
+ * Literal-name reads of the environment variable in code (FR2264).
+ */
+reads: number
+/**
+ * Distinct symbols that read it.
+ */
+readers: number
+/**
+ * Places in the repository that define it: a .env file line, a Compose, workflow or Kubernetes entry, a Dockerfile ENV or ARG, a hosting resource's environment map.
+ */
+defined: number
+/**
+ * Read in code and defined nowhere in the repository.
+ */
+undefined_in_repository: boolean
+/**
+ * Defined in the repository and read by no literal-name read in code.
+ */
+unread: boolean
+}
 }
 
 /**
- * Relationships of a symbol or file, named by subject_id or by path, with unresolved boundaries that could reach it. Returns calls only unless types are named. Inbound candidate and ambiguous calls whose candidates include the subject are listed with that resolution.
+ * Relationships of a symbol or file, named by subject_id or by path, with unresolved boundaries that could reach it. Returns calls only unless types are named. Inbound candidate and ambiguous calls that list the subject as a candidate keep that resolution.
  */
 export interface GetRelationshipsInput {
 /**
@@ -2968,7 +3322,7 @@ direction?: ("in" | "out" | "both")
 /**
  * @minItems 1
  */
-types?: [("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions"), ...(("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions"))[]]
+types?: [("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from"), ...(("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from"))[]]
 /**
  * @minItems 1
  */
@@ -3127,7 +3481,7 @@ envelope?: ("full" | "compact" | "lean")
 export interface GetSymbolData {
 symbol: {
 id: string
-kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "team" | "service")
+kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service")
 name: string
 qualified_name: string
 path: string
@@ -3144,9 +3498,9 @@ stable_key: string
  */
 body_hash: (string | null)
 /**
- * The roles the adapter gave the symbol, when it gave any: test (a test entry point) or test_support (test code that is no entry point).
+ * The roles the symbol has, when it has any: test (a test entry point) or test_support (test code that is no entry point), from its adapter; deprecated, from its language's deprecation marker (FR2343).
  */
-roles?: ("test" | "test_support")[]
+roles?: ("test" | "test_support" | "deprecated")[]
 /**
  * Present and true when the file is generated (FR292); absent otherwise.
  */
@@ -3176,6 +3530,33 @@ start_line: number
 start_column: number
 end_line: number
 end_column: number
+}
+/**
+ * Full envelope only, when the snapshot has git history: the commits of the 365 days back from the snapshot's commit that change a line inside the symbol, as find_hotspots counts them (FR2005).
+ */
+commits?: number
+/**
+ * The message of the deprecation marker, which names the replacement where the marker does (FR2343); absent when the marker has none.
+ */
+deprecated?: string
+/**
+ * The documentation comment of the declaration (FR2340, FR2341): directly above it, past its attributes and decorators, or a Python docstring. Absent when it has none, and in a snapshot indexed before documentation comments were recorded.
+ */
+doc?: {
+/**
+ * The comment's first sentence, at most 200 characters; absent when it has none, such as a comment of block tags alone.
+ */
+summary?: string
+/**
+ * The evidence of the whole comment.
+ */
+evidence_id: string
+start_line: number
+end_line: number
+/**
+ * With include doc: the comment as written, line by line, cut from the end to fit max_bytes.
+ */
+lines?: string[]
 }
 /**
  * On a function, method or constructor only (FR2300): raw counts on its syntax tree, defined per language in docs/proofmesh/languages.md, no score. lines spanned, statements, cyclomatic (1 + decisions), max_nesting (deepest control structure) and params. not_available, never 0, where none could be counted (FR2301).
@@ -3244,7 +3625,7 @@ generated?: boolean
 }
 
 /**
- * A symbol by its snapshot-scoped ID, or a file's module symbol by the file's path, with its declaration evidence.
+ * A symbol by ID, or a file's module symbol by path, with its declaration evidence and documentation.
  */
 export interface GetSymbolInput {
 /**
@@ -3283,6 +3664,10 @@ path?: string
  */
 key?: string
 /**
+ * doc: also the lines of the symbol's documentation comment as doc.lines, cut from the end to fit max_bytes (FR2341). The summary is always answered.
+ */
+include?: "doc"
+/**
  * snapshot (default) answers from the published snapshot. strict first checks that the working tree is exactly what the snapshot was built from; if not, it starts an index and refuses with STALE_INPUT naming the changed files.
  */
 freshness?: ("snapshot" | "strict")
@@ -3295,7 +3680,7 @@ envelope?: ("full" | "compact" | "lean")
 export interface GetSymbolCardData {
 symbol: {
 id: string
-kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "team" | "service")
+kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service")
 name: string
 qualified_name: string
 path: string
@@ -3312,9 +3697,9 @@ stable_key: string
  */
 body_hash: (string | null)
 /**
- * The roles the adapter gave the symbol, when it gave any: test (a test entry point) or test_support (test code that is no entry point).
+ * The roles the symbol has, when it has any: test (a test entry point) or test_support (test code that is no entry point), from its adapter; deprecated, from its language's deprecation marker (FR2343).
  */
-roles?: ("test" | "test_support")[]
+roles?: ("test" | "test_support" | "deprecated")[]
 /**
  * Present and true when the file is generated (FR292); absent otherwise.
  */
@@ -3340,6 +3725,29 @@ start_line: number
 start_column: number
 end_line: number
 end_column: number
+}
+/**
+ * The message of the deprecation marker, which names the replacement where the marker does (FR2343); absent when the marker has none.
+ */
+deprecated?: string
+/**
+ * The documentation comment of the declaration (FR2340, FR2341): directly above it, past its attributes and decorators, or a Python docstring. Absent when it has none, and in a snapshot indexed before documentation comments were recorded.
+ */
+doc?: {
+/**
+ * The comment's first sentence, at most 200 characters; absent when it has none, such as a comment of block tags alone.
+ */
+summary?: string
+/**
+ * The evidence of the whole comment.
+ */
+evidence_id: string
+start_line: number
+end_line: number
+/**
+ * With include doc: the comment as written, line by line, cut from the end to fit max_bytes.
+ */
+lines?: string[]
 }
 }
 /**
@@ -3370,7 +3778,7 @@ generated?: boolean
 incoming: ({
 rows: {
 assertion_id: string
-type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions")
+type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from")
 direction: ("in" | "out")
 resolution: ("resolved" | "resolved_external" | "candidate" | "ambiguous" | "unresolved")
 origin: ("syntax" | "semantic_resolver" | "configuration_adapter" | "framework_adapter" | "contract_match" | "runtime_observation" | "documentation" | "human_assertion" | "model_hypothesis")
@@ -3457,6 +3865,10 @@ text: string
 highlight: [number, number, ...(number)[]]
 } | null)
 } | null)
+/**
+ * Present when the symbol the row ends at is deprecated (FR2344); lean rows tag it deprecated.
+ */
+deprecated?: true
 }[]
 /**
  * Every row of this side, listed or not.
@@ -3473,7 +3885,7 @@ next_offset: (number | null)
 outgoing: ({
 rows: {
 assertion_id: string
-type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions")
+type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from")
 direction: ("in" | "out")
 resolution: ("resolved" | "resolved_external" | "candidate" | "ambiguous" | "unresolved")
 origin: ("syntax" | "semantic_resolver" | "configuration_adapter" | "framework_adapter" | "contract_match" | "runtime_observation" | "documentation" | "human_assertion" | "model_hypothesis")
@@ -3560,6 +3972,10 @@ text: string
 highlight: [number, number, ...(number)[]]
 } | null)
 } | null)
+/**
+ * Present when the symbol the row ends at is deprecated (FR2344); lean rows tag it deprecated.
+ */
+deprecated?: true
 }[]
 /**
  * Every row of this side, listed or not.
@@ -3612,7 +4028,7 @@ key?: string
  * 
  * @minItems 1
  */
-types?: [("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions"), ...(("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions"))[]]
+types?: [("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from"), ...(("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from"))[]]
 /**
  * Only this side, to page it with offset; both sides when absent.
  */
@@ -3661,7 +4077,7 @@ message: string
 }
 
 /**
- * The innermost symbol whose declaration span holds each of 1 to 100 locations path:line (or path:line:column, the column ignored), in every tier: the symbol with its id, stable_key, kind, lines and the tier that declared it, or the file's module when no inner symbol holds the line. A location the call cannot answer has its own error or reason; the others are still answered. Lean rows: the location, then the symbol as name path:line kind, or - and the reason.
+ * The innermost symbol whose declaration span holds each of 1 to 100 locations path:line (or path:line:column, the column ignored), in every tier: the symbol with its id, stable_key, kind, lines and the tier that declared it, or the file's module when no inner symbol holds the line. Lean rows: the location, then the symbol as name path:line kind, or - and the reason.
  */
 export interface GetSymbolsAtInput {
 /**
@@ -4083,6 +4499,10 @@ key?: string
  */
 assertion_id?: string
 }[]
+/**
+ * How many imported OSV advisories (get_advisories) have an affected symbol this symbol calls; absent when none do (#246).
+ */
+advisories?: number
 }[]
 /**
  * The stable_key of the changed symbol (FR280): the key every tool takes as `key`, unique in the snapshot and the same in every tier. Absent when the id is no symbol, such as a file.
@@ -4092,6 +4512,10 @@ key?: string
  * Present and true when the file is generated (FR292); absent otherwise.
  */
 generated?: boolean
+/**
+ * How many imported OSV advisories (get_advisories) have an affected symbol this symbol calls; absent when none do (#246).
+ */
+advisories?: number
 }[]
 /**
  * Over every changed symbol, on this page or not; changed, tested, covered and neither count the dependents.
@@ -4546,7 +4970,7 @@ sites: {
 path: string
 line: number
 /**
- * declaration, implementation, override, call, reference, import or export for a code site; mention, string or the relationship type for a seam.
+ * declaration, implementation, override, call, reference, import or export for a code site, definition for a place the repository sets an environment variable; mention, string or the relationship type for a seam.
  */
 kind: string
 /**
@@ -5016,7 +5440,7 @@ envelope?: ("full" | "compact")
 export interface SearchConceptsData {
 symbols: {
 id: string
-kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "team" | "service")
+kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service")
 name: string
 qualified_name: string
 path: string
@@ -5100,7 +5524,7 @@ text: string
 /**
  * Only symbols of these kinds; files are ranked all the same.
  */
-kinds?: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "team" | "service")[]
+kinds?: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service")[]
 /**
  * Only symbols and files under this path prefix.
  */
@@ -5413,6 +5837,10 @@ id: string
 name: string
 commit: (string | null)
 }
+/**
+ * Present when the symbol the row ends at is deprecated (FR2344); lean rows tag it deprecated.
+ */
+deprecated?: true
 }
 }
 /**
@@ -6022,6 +6450,16 @@ generated_policy: ({
 } | null)
 }
 /**
+ * Environment variables, present when the snapshot found any (FR2260 to FR2266): env_var symbols, how many are read but defined nowhere in the repository or defined but never read, reads whose name is not a literal (unresolved dynamic_name), and the files holding them, whose set of variables read is incomplete.
+ */
+env_vars?: {
+variables: number
+undefined_in_repository: number
+unread: number
+dynamic_reads: number
+incomplete_files: string[]
+}
+/**
  * Markdown docs' mentions of code (FR820 to FR824): inline code and links resolved to one symbol or file, mentions of several symbols left ambiguous, and stale mentions whose code was renamed, moved or deleted since a snapshot that resolved them, which find_stale_mentions lists. All zero for a snapshot sealed before format 0.12.
  */
 doc_mentions: {
@@ -6106,7 +6544,7 @@ export interface AnalyzeResponse {
 symbols: {
 local_id: string
 path: string
-kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "team" | "service" | "resource" | "output" | "module_call")
+kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "team" | "service" | "resource" | "output" | "module_call" | "image" | "workload")
 name: string
 qualified_name: string
 range: Range
@@ -6130,7 +6568,7 @@ overloads?: Range[]
 }
 }[]
 relationships: {
-type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context")
+type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "builds_from")
 origin: ("syntax" | "semantic_resolver" | "configuration_adapter" | "framework_adapter" | "contract_match" | "runtime_observation" | "documentation" | "human_assertion" | "model_hypothesis")
 source: {
 symbol?: string

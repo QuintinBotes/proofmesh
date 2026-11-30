@@ -30,10 +30,10 @@ export const importedNames = (text: string) => text.replace(/(['"`])(?:\\.|(?!\1
 const RUNS = ['calls', 'renders', 'uses_hook']
 
 const withRoles = new Map<string, Set<string>>()
-/** The files in which some symbol has roles, so whose adapter sent them; computed once per open snapshot. shortcut: a role-aware file that happens to hold no test or support symbol is judged by the old rule. */
+/** The files in which some symbol has a test role, so whose adapter sent them (deprecated is no test role); computed once per open snapshot. shortcut: a role-aware file that happens to hold no test or support symbol is judged by the old rule. */
 function filesWithRoles(db: Database.Database, snapshotId: string): Set<string> {
   let hit = withRoles.get(snapshotId)
-  if (!hit) withRoles.set(snapshotId, (hit = new Set(hasRoles(db) ? (db.prepare('select distinct file_id from symbol where roles is not null').all() as Array<{ file_id: string }>).map((r) => r.file_id) : [])))
+  if (!hit) withRoles.set(snapshotId, (hit = new Set(hasRoles(db) ? (db.prepare("select distinct file_id from symbol where roles like '%test%'").all() as Array<{ file_id: string }>).map((r) => r.file_id) : [])))
   return hit
 }
 

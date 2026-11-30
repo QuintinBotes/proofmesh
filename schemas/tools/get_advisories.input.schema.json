@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tools/get_advisories.input.schema.json",
+  "title": "get_advisories input",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "repository_id": {
+      "type": "string",
+      "pattern": "^repo_[0-9a-z]+$"
+    },
+    "snapshot_id": {
+      "type": "string",
+      "pattern": "^snap_[0-9a-z]+$",
+      "description": "Default is the repository's current snapshot."
+    },
+    "status": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "reachable",
+          "possibly_reachable",
+          "imported_not_called",
+          "package_used",
+          "package_unused",
+          "transitive_only",
+          "not_affected",
+          "ecosystem_not_read"
+        ]
+      },
+      "minItems": 1,
+      "description": "Only advisories of these classes."
+    },
+    "package": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Only advisories for the package of this name."
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_rows": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_depth": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "envelope": {
+      "enum": [
+        "full",
+        "compact"
+      ],
+      "description": "compact leaves out the snapshot-wide parts of the envelope that an earlier answer from the same snapshot already gave."
+    }
+  },
+  "description": "OSV advisories a person imported with proofmesh advisories add (from osv-scanner or a database export), each classed against the module graph and the code: reachable (a resolved call of an affected symbol, with the shortest path from an entry point), possibly_reachable (a call matched by name, inferred), imported_not_called, package_used or package_unused (the advisory names no symbols), transitive_only (with the direct dependencies that bring it), not_affected (listed apart) or ecosystem_not_read. Only reachable is evidence; no class says the code cannot run. Proofmesh downloads nothing. analyze_impact and impact_completeness rows carry advisories=<n>."
+}

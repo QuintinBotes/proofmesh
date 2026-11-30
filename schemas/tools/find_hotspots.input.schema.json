@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tools/find_hotspots.input.schema.json",
+  "title": "find_hotspots input",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "repository_id": {
+      "type": "string",
+      "pattern": "^repo_[0-9a-z]+$"
+    },
+    "snapshot_id": {
+      "type": "string",
+      "pattern": "^snap_[0-9a-z]+$",
+      "description": "Default is the repository's current snapshot; its commit ends the window."
+    },
+    "level": {
+      "enum": [
+        "file",
+        "symbol"
+      ],
+      "description": "file (default): a row per file; symbol: a row per symbol, counting only commits that change a line inside it, so a symbol that only moved is not counted."
+    },
+    "path_prefix": {
+      "type": "string",
+      "description": "Only files under this repository-relative prefix."
+    },
+    "window": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "days"
+          ],
+          "properties": {
+            "days": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 36500
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "commits"
+          ],
+          "properties": {
+            "commits": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        }
+      ],
+      "description": "The commits read, back from the snapshot's commit: a number of commits, or of days before that commit's date. Default { days: 365 }; at most 10,000 commits are read either way."
+    },
+    "max_files_per_commit": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "A commit touching more files than this (a formatter run, a licence header) is skipped and counted in the limitations; default 100."
+    },
+    "include_generated": {
+      "type": "boolean",
+      "description": "List generated and vendored files too; left out by default, as in find_hubs."
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_rows": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_depth": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "envelope": {
+      "enum": [
+        "full",
+        "compact",
+        "lean"
+      ],
+      "description": "lean (the default over MCP): a row `<name> <path>:<line> commits=<n> dependents=<n>` per hotspot (a file row has no name), then `# ` lines for the limitations."
+    },
+    "cursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "description": "The next_cursor of the previous page. It continues the same query on the same snapshot; it expires after an hour."
+    }
+  },
+  "description": "The files, or with level symbol the symbols, that changed in the most commits of the repository's local git history, each with its dependents, so review and test effort goes where changes and dependents meet. Ordered by commits, then path. History is read along the first-parent line back from the snapshot's commit, never the clock, so one snapshot always gives one answer: a merge counts once, by its diff against its first parent; renames are followed (renamed_from). dependents is the other files using a file's symbols, or a symbol's fan_in as find_hubs counts it. No history answers no rows and says no_history or history_shallow."
+}

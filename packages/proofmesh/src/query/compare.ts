@@ -90,7 +90,7 @@ export function pairUp(added: Sym[], removed: Sym[]): { paired: Pair[]; ambiguou
 export function compare(base: Database.Database, head: Database.Database, ids: { base: { id: string; published_at: string }; head: { id: string; published_at: string } }, maxRows: number): { data: Comparison; truncated: boolean; limitations: string[] } {
   const bs = symbols(base), hs = symbols(head)
   const unhashed = !hasBodyHash(base) || !hasBodyHash(head)
-  // Metrics are compared only when both sides counted them (FR2304); a snapshot before format 0.16 has none.
+  // Metrics are compared only when both sides counted them (FR2304); a snapshot before format 0.18 has none.
   const measured = hasMetrics(base) && hasMetrics(head)
   const bm = measured ? metricsOf(base, [...bs.values()].map((s) => s.id)) : new Map(), hm = measured ? metricsOf(head, [...hs.values()].map((s) => s.id)) : new Map()
   const matched: Sym[] = [], unmatched: Sym[] = [], changed: Comparison['symbols']['changed'] = []

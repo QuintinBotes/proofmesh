@@ -70,7 +70,8 @@ describe('FR138 workspace_status lists every language with its kind, files, tier
       ['C', 'code', 1, 'syntax', 'no_precise_tier'],
       // FR312: the syntax tier reads the file the precise adapter could not, and the row says why it is not precise.
       ['C#', 'code', 1, 'syntax', 'adapter_unavailable:csharp'],
-      ['Elixir', 'code', 1, 'none', 'no_grammar'],
+      // FR3033: Elixir has an experimental syntax tier.
+      ['Elixir', 'code', 1, 'syntax', 'no_precise_tier'],
       ['Go', 'code', 1, 'syntax', 'no_precise_tier'],
       ['Shell', 'code', 1, 'syntax', 'no_precise_tier'],
       ['TypeScript', 'code', 1, 'precise:typescript', null],
@@ -97,7 +98,7 @@ describe('FR138 workspace_status lists every language with its kind, files, tier
     expect(row('Go').capabilities.resolved_calls).toMatchObject({ complete: 0 })
     // A file no adapter ran on has run nothing.
     expect(row('C#').capabilities.symbols).toMatchObject({ partial: 1 })
-    expect(row('Elixir').capabilities.resolved_calls).toMatchObject({ not_run: 1 })
+    expect(row('ERB').capabilities.resolved_calls).toMatchObject({ not_run: 1 })
   })
 
   it('FR137 each indexed source file records the tier that produced its facts, beside its capabilities', () => {
@@ -145,6 +146,8 @@ describe('FR139 a file whose language is known only from its shebang or content 
     expect(at('src/b.h', '#include <stdio.h>\nint add(int a, int b);\n')).toMatchObject({ name: 'C' })
     expect(at('src/c.h', '@interface Shape : NSObject\n@end\n')).toMatchObject({ name: 'Objective-C' })
     expect(at('src/d.m', 'x')).toMatchObject({ name: 'unknown', extension: '.m' })
+    // FR3034: a .m is Objective-C only when its text says so.
+    expect(at('src/d.m', '#import "d.h"\n')).toMatchObject({ name: 'Objective-C', via_content: true })
     expect(at('src/e.xyz', 'x')).toMatchObject({ name: 'unknown', extension: '.xyz' })
     // Longest extension first: a template is not the HTML it renders.
     expect(at('views/index.html.erb', '')).toMatchObject({ name: 'ERB', kind: 'template' })
@@ -262,12 +265,12 @@ describe('FR136 FR139 header detection reads code, not comments or strings, and 
     expect(at('a.h', '/* the std::vector class Foo { } */\n// namespace geo\nconst char *s = "template<typename T> public:";\nint f(void);\n')).toMatchObject({ name: 'C' })
     expect(at('b.h', `/*${' licence text '.repeat(900)}*/\nnamespace geo {\nclass Shape { public: virtual ~Shape(); };\n}\n`)).toMatchObject({ name: 'C++' })
   })
-  it('an Objective-C header has its own row, tier none with a remedy, and stays out of the C parser', () => {
+  it('an Objective-C header has its own row, read by the Objective-C grammar (FR3034) and not the C parser, with a remedy', () => {
     const r = edgeRepo({ 'ui/Shape.h': '@interface Shape : NSObject\n- (void)draw;\n@end\n', 'src/add.c': 'int add(int a, int b) { return a + b; }\n' })
     const { x, rows } = censusOf(r)
-    expect(rows.find((l) => l.language === 'Objective-C')).toMatchObject({ kind: 'code', files: 1, tier: 'none', reason: 'no_grammar', remedy: expect.stringMatching(/proofmesh adapter add/) })
+    expect(rows.find((l) => l.language === 'Objective-C')).toMatchObject({ kind: 'code', files: 1, tier: 'syntax', reason: 'no_precise_tier', remedy: expect.stringMatching(/proofmesh adapter add/) })
     expect(rows.find((l) => l.language === 'C')).toMatchObject({ files: 1 })
-    expect(withSnapshot(x, (db) => db.prepare("select disposition from file where path = 'ui/Shape.h'").get())).toEqual({ disposition: 'unsupported' })
+    expect(withSnapshot(x, (db) => db.prepare("select f.disposition, f.language, s.qualified_name from file f join symbol s on s.file_id = f.id where f.path = 'ui/Shape.h' and s.kind = 'class'").get())).toEqual({ disposition: 'indexed', language: 'objc', qualified_name: 'ui/Shape:Shape' })
   }, 120000)
   it('through the census: a banner header is C++, a header that only mentions C++ in comments is C', () => {
     const r = edgeRepo({ 'inc/banner.h': `/*${' licence text '.repeat(900)}*/\nnamespace geo { class Shape {}; }\n`, 'inc/plain.h': '/* class Foo { std::vector } */\nint plain(void);\n' })

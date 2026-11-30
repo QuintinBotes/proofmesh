@@ -402,6 +402,11 @@
                       }
                     }
                   }
+                },
+                "advisories": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "How many imported OSV advisories (get_advisories) have an affected symbol this symbol calls; absent when none do (#246)."
                 }
               }
             }
@@ -413,6 +418,11 @@
           "generated": {
             "type": "boolean",
             "description": "Present and true when the file is generated (FR292); absent otherwise."
+          },
+          "advisories": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many imported OSV advisories (get_advisories) have an affected symbol this symbol calls; absent when none do (#246)."
           }
         }
       }

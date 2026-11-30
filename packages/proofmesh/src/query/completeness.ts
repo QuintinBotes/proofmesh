@@ -26,9 +26,9 @@ type Test = { key?: string; name: string; path: string; line: number; evidence: 
 /** One hop of a dependent's chain: a symbol or file at its site of the next hop, by that relationship's assertion; the last hop is the changed symbol at its declaration. */
 export type Hop = { name: string; key?: string; path: string; line: number; assertion_id?: string }
 /** A caller, implementer, overrider, subclass, reference or importer of a changed symbol, with its status and the chain that reaches it (FR1811). */
-export type Dependent = { id: string; key?: string; name: string; path: string; line: number; relation: string; via: string | null; basis: Basis; status: 'changed' | 'tested' | 'covered' | 'neither'; test: Test | null; chain: Hop[]; coverage?: Pick<Coverage, 'source' | 'lines_covered' | 'lines_total' | 'at'> }
+export type Dependent = { id: string; key?: string; name: string; path: string; line: number; relation: string; via: string | null; basis: Basis; status: 'changed' | 'tested' | 'covered' | 'neither'; test: Test | null; chain: Hop[]; coverage?: Pick<Coverage, 'source' | 'lines_covered' | 'lines_total' | 'at'>; advisories?: number }
 /** A symbol the diff changed, with its status and dependents. */
-export type Changed = { id: string; key: string; name: string; path: string; line: number; change: 'added' | 'modified' | 'deleted'; status: 'tested' | 'neither'; test: Test | null; dependents: Dependent[] }
+export type Changed = { id: string; key: string; name: string; path: string; line: number; change: 'added' | 'modified' | 'deleted'; status: 'tested' | 'neither'; test: Test | null; dependents: Dependent[]; advisories?: number }
 
 /** Dependents' relations in row order (FR111); overrides joins them, since a member overriding a changed one is an implementer of it. */
 const RELATIONS = ['calls', 'implements', 'overrides', 'inherits', 'references', 'imports']
@@ -277,8 +277,8 @@ const statusText = (s: { status: string; test: Test | null; coverage?: { source:
 /** The text form of scenario 1: each changed symbol, then its dependents indented (FR113). */
 export function completenessRows(changed: Changed[]): string[] {
   return changed.flatMap((c) => [
-    `changed ${leanRow(c.name, c.path, c.line, [c.change, statusText(c)])}`,
-    ...c.dependents.map((d) => `  ${d.relation} ${leanRow(d.relation === 'imports' ? null : d.name, d.path, d.line, [statusText(d), ...(d.via ? [`(via ${d.via})`] : []), ...(d.basis === 'inferred' ? ['inferred'] : [])])}`),
+    `changed ${leanRow(c.name, c.path, c.line, [c.change, statusText(c), ...(c.advisories ? [`advisories=${c.advisories}`] : [])])}`,
+    ...c.dependents.map((d) => `  ${d.relation} ${leanRow(d.relation === 'imports' ? null : d.name, d.path, d.line, [statusText(d), ...(d.via ? [`(via ${d.via})`] : []), ...(d.basis === 'inferred' ? ['inferred'] : []), ...(d.advisories ? [`advisories=${d.advisories}`] : [])])}`),
   ])
 }
 

@@ -8,7 +8,8 @@
 import path from 'node:path'
 import { bind, callForm, group, type Model, type Rel, type Sym } from './common.js'
 
-const C_FILE = /\.(c|h|cc|cpp|cxx|hpp|hh|hxx)$/
+// Objective-C's `#import` and C functions follow the same rules; a message send is no call these rules read.
+const C_FILE = /\.(c|h|m|cc|cpp|cxx|hpp|hh|hxx)$/
 const HEADER = /\.(h|hh|hpp|hxx)$/
 const FUNCTION = new Set(['function', 'method'])
 const TYPES = new Set(['class', 'struct'])

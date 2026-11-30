@@ -30,7 +30,8 @@
               "job",
               "main",
               "bin",
-              "exports"
+              "exports",
+              "deploy"
             ]
           },
           "path": {
@@ -63,11 +64,11 @@
           },
           "manifest": {
             "type": "string",
-            "description": "The package.json that names the entry."
+            "description": "The package.json or deploy file that names the entry."
           },
           "target": {
             "type": "string",
-            "description": "The path as the manifest writes it; path is the indexed file it names, or the manifest when none matches."
+            "description": "The path as the manifest writes it, or the command a deploy file runs; path is the indexed file it names, or the manifest when none matches."
           },
           "generated": {
             "type": "boolean",
@@ -138,7 +139,8 @@
         "job",
         "main",
         "bin",
-        "exports"
+        "exports",
+        "deploy"
       ],
       "properties": {
         "not_imported": {
@@ -162,6 +164,10 @@
           "minimum": 0
         },
         "exports": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deploy": {
           "type": "integer",
           "minimum": 0
         }

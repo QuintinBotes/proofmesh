@@ -151,9 +151,9 @@ export function findCycles(db: Database.Database, o: { pathPrefix?: string; incl
 }
 
 // ---------- entry points ----------
-export type EntryPoint = { reason: 'not_imported' | 'endpoint' | 'job' | 'main' | 'bin' | 'exports'; path: string; line: number; name: string | null; kind: string | null; id: string | null; manifest?: string; target?: string }
+export type EntryPoint = { reason: 'not_imported' | 'endpoint' | 'job' | 'main' | 'bin' | 'exports' | 'deploy'; path: string; line: number; name: string | null; kind: string | null; id: string | null; manifest?: string; target?: string }
 
-/** Modules nothing in scope imports, then framework entry points (endpoints, jobs) and the entries package manifests name. */
+/** Modules nothing in scope imports, then framework entry points (endpoints, jobs), the entries package manifests name and the modules deploy files run. */
 export function findEntryPoints(db: Database.Database, store: EvidenceStore, o: { pathPrefix?: string; includeTests: boolean; includeGenerated: boolean; isTest: (p: string) => boolean }): EntryPoint[] {
   const inPrefix = (p: string) => !o.pathPrefix || p.startsWith(o.pathPrefix)
   const imported = new Set(importEdges(db).filter((e) => inPrefix(e.from)).map((e) => e.to))
@@ -164,7 +164,13 @@ export function findEntryPoints(db: Database.Database, store: EvidenceStore, o: 
     .map((s): EntryPoint => ({ reason: s.kind, path: s.path, line: s.line, name: s.qualified_name, kind: s.kind, id: s.id }))
   const manifests = manifestEntries(db, store).filter((m) => inPrefix(m.file ?? m.manifest))
     .map((m): EntryPoint => ({ reason: m.kind, path: m.file ?? m.manifest, line: m.file ? 1 : m.line, name: m.file ? null : m.target, kind: null, id: null, manifest: m.manifest, target: m.target }))
-  return [...modules, ...framework, ...manifests]
+  // A module a container, Compose service, workload or CI job runs, at the deploy file that runs it (FR2240 scenario 5).
+  const deploy = (db.prepare(`select distinct f.path, sf.path as manifest, coalesce(json_extract(a.detail, '$.command'), '') as target from assertion a join file f on f.id = a.target_id join symbol s on s.id = a.source_id join file sf on sf.id = s.file_id
+    where a.type = 'runs' and a.target_kind = 'file' and a.resolution = 'resolved' and s.kind in ('image', 'service', 'workload', 'job') and exists (select 1 from symbol m where m.file_id = f.id and m.kind = 'module') and ${UNDER}${notGenerated(o.includeGenerated)}
+    order by f.path, sf.path, target`).all(o.pathPrefix ?? '') as Array<{ path: string; manifest: string; target: string }>)
+    .filter((d) => o.includeTests || !o.isTest(d.path))
+    .map((d): EntryPoint => ({ reason: 'deploy', path: d.path, line: 1, name: null, kind: null, id: null, manifest: d.manifest, target: d.target }))
+  return [...modules, ...framework, ...manifests, ...deploy]
 }
 
 // ---------- unused ----------
@@ -182,16 +188,17 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
   const candidates = symbolKinds.length ? db.prepare(`select s.id, s.kind, s.name, s.qualified_name, f.path, s.start_line as line, s.start_byte, s.evidence_id from symbol s join file f on f.id = s.file_id
     where s.kind in (${marks(symbolKinds.length)}) and f.disposition = 'indexed' and ${UNDER}${notGenerated(o.includeGenerated)}${o.includeTests ? '' : ` and not pm_is_test(f.path, ${roles})`}${o.topLevelOnly ? ` and not ${NESTED_SQL}` : ''}
     order by f.path, s.start_byte, s.qualified_name, s.id`).all(...symbolKinds, o.pathPrefix ?? '') as Array<Omit<UnusedRow, 'group'> & { start_byte: number; evidence_id: string }> : []
-  // Each user of a symbol, and whether that user is test code; a symbol's use of itself (recursion) is no use.
+  // Each user of a symbol, and whether that user is test code; a symbol's use of itself (recursion) is no use, nor is a documentation comment naming it.
   const usersBy = (types: readonly string[]) => db.prepare(`select distinct e.src, coalesce(pm_is_test(f.path, ${roles}), 0) as test from edge e left join symbol s on s.id = e.src left join file f on f.id = coalesce(s.file_id, e.src)
-    where e.dst = ? and e.src <> e.dst and e.resolution = 'resolved' and e.type in (${types.map((t) => `'${t}'`).join(', ')})`)
+    where e.dst = ? and e.src <> e.dst and e.resolution = 'resolved' and e.type in (${types.map((t) => `'${t}'`).join(', ')})
+      and not exists (select 1 from assertion a where a.id = e.assertion_id and a.origin = 'documentation')`)
   const users = usersBy(USE_TYPES)
   // Through dispatch only a call or reference reaches an implementation; another implementation of the member is no user of it.
   const callers = usersBy(['calls', 'references'])
   const framework = db.prepare(`select 1 from edge where (dst = ? or src = ?) and resolution = 'resolved' and type in (${marks(FRAMEWORK_TYPES.length)}) limit 1`)
   // An implementation or override is used when the member it implements is: calls through an interface or base land on it (dispatch).
   const dispatched = db.prepare(`select t.dst from edge t where t.src = ? and t.type in ('implements', 'overrides') and t.resolution = 'resolved'`)
-  const candidateSites = db.prepare("select count(distinct a.id) as n from assertion_candidate c join assertion a on a.id = c.assertion_id where c.symbol_id = ? and a.resolution in ('candidate', 'ambiguous')")
+  const candidateSites = db.prepare("select count(distinct a.id) as n from assertion_candidate c join assertion a on a.id = c.assertion_id where c.symbol_id = ? and a.resolution in ('candidate', 'ambiguous') and a.origin <> 'documentation'")
   // Unresolved calls name their callee; any but one whose receiver is known to be a missing package could reach a symbol of that name.
   const byName = new Map<string, number>()
   for (const r of db.prepare("select json_extract(detail, '$.callee') as callee, count(*) as n from assertion where type = 'calls' and resolution = 'unresolved' and reason <> 'dependency_missing' and json_extract(detail, '$.callee') is not null group by callee").all() as Array<{ callee: string; n: number }>) {
@@ -249,6 +256,8 @@ function unusedModules(db: Database.Database, o: { pathPrefix?: string; includeT
   for (const e of edges) push(importers, e.to, e.from)
   const usedFrom = db.prepare(`select distinct f.path from symbol d join edge e on e.dst = d.id and e.resolution = 'resolved' and e.type in (${marks(USE_TYPES.length)})
     join symbol s on s.id = e.src join file f on f.id = s.file_id where d.file_id = ? and s.file_id <> d.file_id`)
+  // A file a deploy file names by path, a Dockerfile's COPY or a job's run: line, is used (FR2240 scenario 5).
+  const named = new Set((db.prepare("select distinct f.path from assertion a join file f on f.id = a.target_id where a.target_kind = 'file' and a.resolution = 'resolved' and a.type in ('runs', 'references')").all() as Array<{ path: string }>).map((r) => r.path))
   const out: UnusedRow[] = []
   let checked = 0
   for (const m of db.prepare(`select s.id, s.kind, s.name, s.qualified_name, f.path, s.start_line as line, f.id as file_id from symbol s join file f on f.id = s.file_id
@@ -256,6 +265,7 @@ function unusedModules(db: Database.Database, o: { pathPrefix?: string; includeT
     const { file_id, ...row } = m
     if (!o.includeTests && isTestPath(m.path)) continue
     checked++
+    if (named.has(m.path)) continue
     const from = [...(importers.get(m.path) ?? []), ...(usedFrom.all(file_id, ...USE_TYPES) as Array<{ path: string }>).map((r) => r.path)]
     if (from.some((p) => o.includeTests || !isTestPath(p))) continue
     out.push(from.length ? { ...row, group: 'reachable_only_by', by: 'test' } : pub.has(m.path) ? { ...row, group: 'reachable_only_by', by: 'public_export' } : { ...row, group: 'unused' })

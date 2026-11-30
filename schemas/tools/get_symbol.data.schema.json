@@ -53,6 +53,7 @@
             "job",
             "feature_flag",
             "config_key",
+            "env_var",
             "team",
             "service"
           ]
@@ -100,10 +101,11 @@
           "items": {
             "enum": [
               "test",
-              "test_support"
+              "test_support",
+              "deprecated"
             ]
           },
-          "description": "The roles the adapter gave the symbol, when it gave any: test (a test entry point) or test_support (test code that is no entry point)."
+          "description": "The roles the symbol has, when it has any: test (a test entry point) or test_support (test code that is no entry point), from its adapter; deprecated, from its language's deprecation marker (FR2343)."
         },
         "generated": {
           "type": "boolean",
@@ -178,6 +180,49 @@
             }
           },
           "description": "Position in the decoded notebook cell. Ordinals, lines and UTF-16 columns start at one. The end is exclusive."
+        },
+        "commits": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Full envelope only, when the snapshot has git history: the commits of the 365 days back from the snapshot's commit that change a line inside the symbol, as find_hotspots counts them (FR2005)."
+        },
+        "deprecated": {
+          "type": "string",
+          "description": "The message of the deprecation marker, which names the replacement where the marker does (FR2343); absent when the marker has none."
+        },
+        "doc": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "evidence_id",
+            "start_line",
+            "end_line"
+          ],
+          "properties": {
+            "summary": {
+              "type": "string",
+              "description": "The comment's first sentence, at most 200 characters; absent when it has none, such as a comment of block tags alone."
+            },
+            "evidence_id": {
+              "type": "string",
+              "pattern": "^ev_[0-9a-z]+$",
+              "description": "The evidence of the whole comment."
+            },
+            "start_line": {
+              "type": "integer"
+            },
+            "end_line": {
+              "type": "integer"
+            },
+            "lines": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "With include doc: the comment as written, line by line, cut from the end to fit max_bytes."
+            }
+          },
+          "description": "The documentation comment of the declaration (FR2340, FR2341): directly above it, past its attributes and decorators, or a Python docstring. Absent when it has none, and in a snapshot indexed before documentation comments were recorded."
         },
         "metrics": {
           "type": "object",
