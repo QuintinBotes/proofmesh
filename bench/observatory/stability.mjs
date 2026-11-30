@@ -4,6 +4,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import zlib from 'node:zlib'
 import { pct } from './lib.mjs'
+import { openSnapshotFile } from '../../packages/proofmesh/dist/cli.mjs'
 
 /** Read positions from the binary representation served for this snapshot, on either side of HTTP gzip decoding. */
 export function decodeLayout(body, snapshotId) {
@@ -21,7 +22,7 @@ export function identifyLayout(dataDir, layout) {
   if (!/^snap_[0-9a-z]+$/.test(layout.key) || !Number.isInteger(layout.format)) throw new Error('Invalid layout identity')
   const ids = JSON.parse(fs.readFileSync(path.join(dataDir, 'cache', `galaxy-v${layout.format}-${layout.key}.ids.json`), 'utf8'))
   if (ids.length * 2 !== layout.positions.length) throw new Error('Point mapping and served layout differ in length')
-  const db = new DatabaseSync(path.join(dataDir, 'snapshots', layout.key + '.db'), { readOnly: true })
+  const db = new DatabaseSync(openSnapshotFile(dataDir, layout.key), { readOnly: true })
   try {
     const lookup = db.prepare('select stable_key from symbol where id = ?')
     const keys = ids.map(id => {
