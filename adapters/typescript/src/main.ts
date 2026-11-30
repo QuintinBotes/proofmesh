@@ -734,7 +734,7 @@ function indexDeclarations(sf: TS.SourceFile): void {
     if (ts.isPropertyAssignment(n) && GRAPHQL_ROOTS.has(keyName(n.name, sf)) && ts.isObjectLiteralExpression(n.initializer)) resolverRoots.push(n)
     const access = prismaAccess(n), table = access && prismaTables.get(access.accessor)
     // Where a library is in the program, every node its check types counts, found or not: typing it can change how later signatures print.
-    if (isRouteSite(n) || (ts.isPropertyAssignment(n) && GRAPHQL_ROOTS.has(keyName(n.name, sf))) || (ts.isNewExpression(n) && has('pulumi')) || (prismaShape(n) && has('prisma'))) sites.push(n.pos)
+    if ((ts.isPropertyAssignment(n) && GRAPHQL_ROOTS.has(keyName(n.name, sf))) || (ts.isNewExpression(n) && has('pulumi')) || (prismaShape(n) && has('prisma'))) sites.push(n.pos)
     if (table && !declaredTables.has(table.qualified)) {
       declaredTables.add(table.qualified)
       out.push({ local_id: `fw#table#${table.qualified}`, path: p, kind: 'table', name: table.name, qualified_name: table.qualified, range: range(sf, access.site.getStart(sf), access.site.getEnd()), signature: null })
@@ -1378,9 +1378,11 @@ function indexRoutes(): void {
   for (const node of routeSites) {
     const file = rel(node.getSourceFile().fileName)
     use(projectOf.get(file)!)
-    if (ts.isClassDeclaration(node)) { routes.push(...nestRoutes(node, file)); continue }
+    // Only a route site that is one (a NestJS controller, a call on an Express value) is read by every file's analysis; the rest (a `db.get(sql, args)`, a TypeORM entity) read symbols only (#479).
+    if (ts.isClassDeclaration(node)) { const found = nestRoutes(node, file); if (found.length) globalSites.get(file)!.push(node.pos); routes.push(...found); continue }
     const access = node.expression as TS.PropertyAccessExpression, recv = expressReceiver(access.expression), args = node.arguments
     if (!recv) continue
+    globalSites.get(file)!.push(node.pos)
     receivers.set(recv.key, recv.kind)
     if (access.name.text !== 'use') {
       routes.push({ file, site: node, verb: EXPRESS_VERBS.get(access.name.text)!, paths: literalPaths(args[0]!), receiver: recv.key, handler: expressHandler(node, file), rule: 'express_route' })
