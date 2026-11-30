@@ -361,6 +361,14 @@ async function inOpenFile<T>(file: string, fn: () => Promise<T>): Promise<T> {
 
 type Resolution = { resolution: 'resolved'; target: { symbol: string } } | { resolution: 'resolved_external'; target: { external: { module: string; name: string } } } | { resolution: 'unresolved'; reason: string; detail?: Record<string, string> } | { resolution: 'candidate'; target?: undefined; candidates: string[] }
 
+/** Whether the repository has a Python module or package of this top-level name, at its root or under a source folder. */
+const workspaceRoots = new Map<string, boolean>()
+function isWorkspaceModule(root: string): boolean {
+  let r = workspaceRoots.get(root)
+  if (r === undefined) { r = [...pythonFiles].some((p) => p.startsWith(`${root}/`) || p === `${root}.py` || p.includes(`/${root}/`) || p.endsWith(`/${root}.py`)); workspaceRoots.set(root, r) }
+  return r
+}
+
 async function resolveCall(file: string, f: FileFacts, call: Node): Promise<Resolution> {
   const fn = call.childForFieldName('function')!
   const name = fn.type === 'identifier' ? fn : fn.type === 'attribute' ? fn.childForFieldName('attribute') : null
@@ -371,7 +379,12 @@ async function resolveCall(file: string, f: FileFacts, call: Node): Promise<Reso
   if (PYRIGHT_OFF) return { resolution: 'unresolved', reason: 'outside_capability', detail: { why: 'pyright_off' } }
   const locations = await definitionsOf(file, name)
   if (!locations) return { resolution: 'unresolved', reason: 'outside_capability', detail: { why: 'pyright_timeout' } }
-  if (!locations.length) return { resolution: 'unresolved', reason: fn.type === 'attribute' ? 'untyped_receiver' : 'unknown_name' }
+  if (!locations.length) {
+    // A call on a module an import binds (`models.DateTimeField`) is a module call whose package is not here, not a receiver of unknown type.
+    const viaImport = fn.type === 'attribute' ? dotted(f, fn) : undefined
+    if (viaImport && !isWorkspaceModule(viaImport.split('.')[0]!)) return { resolution: 'unresolved', reason: 'outside_capability', detail: { why: 'module_not_installed', module: viaImport.slice(0, viaImport.lastIndexOf('.')) } }
+    return { resolution: 'unresolved', reason: fn.type === 'attribute' ? 'untyped_receiver' : 'unknown_name' }
+  }
   const inWorkspace = locations.filter(inRepository)
   if (inWorkspace.length) {
     const ids = [...new Set(await Promise.all(inWorkspace.map(declaredAt)))].filter((x): x is string => !!x)
