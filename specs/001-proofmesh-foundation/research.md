@@ -102,3 +102,7 @@ Measured on 2026-11-27 with `pnpm bench:observatory --check` (3 cold runs each, 
 | Synthetic, 250,000 symbols | 211 ms | 16.8 ms | 53 ms | 204 ms | 168 ms | exits 1, longest task alone (#208) |
 
 The Terrain meets its frame budget at 250,000 symbols (16.8 ms against 33 ms), so the decision stays (b) and option (c) is not needed. The one budget missed, the longest main-thread task at 250,000 symbols, was missed before the change too (115 ms after #44, 280 ms before it); its largest parts are sigma processing the layout's 32,000 file cells and compiling shaders, and #208 and #47 track it.
+
+### Amendment (#445, 2026-11-30)
+
+The owner found the Terrain's sigma drawing poor and chose cosmos.gl for it over Cytoscape, ECharts and a sigma redesign. The Terrain now draws with `@cosmos.gl/graph` (pinned, MIT; its simulation is off and it takes the snapshot's precomputed positions): symbols as points, bundles as curved, arrowed links, widest and most opaque for the most relationships, and an area's cell, directory and file outlines on a 2D canvas beneath it, so the first view still needs no renderer (#423). Sigma and graphology stay for Explore and Ecosystem. The cosmos.gl chunk loads on the first gesture that needs a camera, so the first load is unchanged. `apps/observatory/src/points.ts`, the custom sigma layer, is gone.

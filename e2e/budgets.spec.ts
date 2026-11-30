@@ -50,7 +50,7 @@ test.describe('FR1452 the Galaxy payload is parsed off the page', () => {
     again.stop()
   })
 
-  test('#423 the first view draws the area level without the map renderer, which loads on the first gesture and takes over without moving anything', async ({ page }) => {
+  test('#423 the first view draws the area level without the map renderer (cosmos.gl), which loads on the first gesture and takes over without moving anything', async ({ page }) => {
     const again = await serveView(small.dataDir), scripts: string[] = []
     try {
       page.on('request', (r) => { if (r.resourceType() === 'script') scripts.push(new URL(r.url()).pathname) })
@@ -60,12 +60,13 @@ test.describe('FR1452 the Galaxy payload is parsed off the page', () => {
       const before = await labels()
       expect(before.length).toBeGreaterThan(2)
       // Nothing of the renderer has been asked for, and the area cells are drawn: the canvas holds painted pixels.
-      expect(scripts.filter((u) => /\/(sigma|graphology|edge-data-texture)/.test(u))).toEqual([])
+      expect(scripts.filter((u) => /\/(cosmos|webgl-device|sigma|graphology|edge-data-texture)/.test(u))).toEqual([])
       expect(await page.locator('.terrain-lite').evaluate((c: HTMLCanvasElement) => c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.some((v) => v > 0))).toBe(true)
       await page.getByRole('button', { name: 'Fit everything' }).click()
-      await expect.poll(() => scripts.some((u) => /\/sigma/.test(u))).toBe(true)
+      await expect.poll(() => scripts.some((u) => /\/cosmos-/.test(u))).toBe(true)
       await page.locator('.terrain[data-ready]').waitFor({ timeout: 60000 })
-      await expect(page.locator('.terrain-lite')).toBeHidden()
+      // cosmos.gl draws the symbols and bundles on its own canvas, over the cells.
+      await expect(page.locator('.terrain-canvas canvas')).toHaveCount(1)
       // The renderer fits the map as the first view did: every area's label is where it was.
       await expect.poll(async () => (await labels()).every(([title, left, top], i) => title === before[i]![0] && Math.abs(left - before[i]![1]) < 1.5 && Math.abs(top - before[i]![2]) < 1.5)).toBe(true)
     } finally { again.stop() }

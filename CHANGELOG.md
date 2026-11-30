@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+The Observatory's Terrain draws with cosmos.gl instead of sigma (#445; FR1408): each area is a cell tinted in a colour of its own, bundles are curved arrowed links whose width and opacity follow their weight, symbols appear as the zoom reaches them, and the pointer rings the symbol or bundle it rests on. Owner decision: the Terrain looked poor. `@cosmos.gl/graph` 3.6.0 is pinned and loads in its own chunk on the first gesture that needs a camera, so the first load is unchanged; sigma stays for Explore and Ecosystem.
+
 Optional local embedding search (#435; FR2400 to FR2404): `search_concepts` takes `mode: "semantic"` when the new `@proofmesh/embeddings` package is installed with `proofmesh extension add packages/proofmesh-embeddings/index.mjs --adapter embeddings`. The model (all-MiniLM-L6-v2, 8-bit ONNX, 23 MB, Apache-2.0) is downloaded by that command only; the core package gains no model and no dependency. Rows are marked `ranked_by: embedding` and create no relationship (FR023). On the #248 description-to-code class: recall at 1 / 5 / 10 of 14.1 / 40.8 / 47.9 against code-graph-rag's 14.1 / 35.2 / 38. The `search_concepts` tool description no longer says "with no model", to keep the core tools/list under 20,000 bytes; the default mode is unchanged.
 
 A rebuild after one edit grows the data directory by the edit, not by a copy of the snapshot (part of #31 and #32; FR3040 to FR3043). Owner decision: take the recommendation, content-derived row ids. On the parity fixture (TypeORM at 3d55188c) one edit used to add a whole sealed snapshot, 97 MB; it now adds under 1 MB.
