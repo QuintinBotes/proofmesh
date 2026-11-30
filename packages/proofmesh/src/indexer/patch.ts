@@ -1,4 +1,4 @@
-// Patching the newest snapshot (#31): an index that re-analyses a few TypeScript files copies the repository's newest sealed snapshot
+// Patching the newest snapshot (#31, #511): an incremental index copies the repository's newest sealed snapshot
 // and rewrites only the rows those files reach, instead of writing every fact again. Each rule here says when that seals the rows a
 // clean index would; anything else, or a rule found broken once the files are analysed, builds the snapshot whole.
 import fs from 'node:fs'
@@ -14,7 +14,7 @@ export class NotPatchable extends Error {
 }
 
 /** What a patch needs of a snapshot that the snapshot does not hold, kept beside it in the cache and never part of it. */
-export type PatchSide = { v: 1; snapshot: string; workspace: Record<string, string>; doc_refs: Record<string, DocRef[]> }
+export type PatchSide = { v: 1; snapshot: string; workspace: Record<string, string>; doc_refs: Record<string, DocRef[]>; relationships?: Record<string, string> }
 const sideFile = (dataDir: string, id: string) => path.join(dataDir, 'cache', 'patch', `${id}.json`)
 
 export function readSide(dataDir: string, id: string): PatchSide | undefined {
@@ -39,12 +39,13 @@ export function writeSide(dataDir: string, side: PatchSide): void {
   }
 }
 
-/** The adapter whose files a patch rewrites: no constrained-resolution or FFI rule reads its facts, and its workspace facts are none. */
+/** TypeScript's patch uses symbol reachability because constrained resolution does not read its facts. */
 export const PATCHED_ADAPTER = 'typescript'
+export const goSource = (adapter: string, file: string): boolean => adapter === 'syntax' && file.endsWith('.go')
 
 /**
  * The files to re-analyse and rewrite when the snapshot `prev` can be patched into this index's, or why it cannot. It can when its
- * identity differs only in the manifest, it holds the same files in the same order, and only TypeScript sources changed or need
+ * identity differs only in the manifest, it holds the same files in the same order, and only TypeScript or Go sources changed or need
  * analysing again: a file whose content or cache key differs from the one `prev` replayed, or whose facts are no longer cached.
  * `same` holds, for each of those files whose content `prev` holds, the facts object it replayed: a file whose new facts are that
  * object again is written as `prev` holds it, as if replayed, however many files are analysed again.
@@ -57,7 +58,8 @@ export function planPatch(prev: Database.Database, a: {
   envFiles: Record<string, string>
   runs: Array<{ id: string; sources: string[]; keys: Map<string, string> }>
   cached: (key: string) => boolean
-}): { files: Set<string>; meta: Map<string, string>; same: Map<string, string> } | string {
+  hasGoDigests?: boolean
+}): { files: Set<string>; meta: Map<string, string>; same: Map<string, string>; go: boolean; shared: Set<string> } | string {
   const meta = new Map(prev.prepare('select key, value from meta').raw().all() as Array<[string, string]>)
   const bare = (identity: Record<string, unknown>) => canonicalJson({ ...identity, manifest_hash: null })
   if (bare(JSON.parse(meta.get('identity') ?? '{}') as Record<string, unknown>) !== bare(a.identity)) return 'its identity differs beyond the manifest'
@@ -68,24 +70,49 @@ export function planPatch(prev: Database.Database, a: {
   if (canonicalJson((JSON.parse(meta.get('env_vars') ?? '{}') as { files?: unknown }).files ?? {}) !== canonicalJson(a.envFiles)) return 'an environment file changed'
   const replay = JSON.parse(meta.get('replay_facts') ?? '[]') as Array<{ adapter: string; path: string; input: string; object: string }>
   const replayed = new Map(replay.map((r) => [`${r.adapter}\n${r.path}`, r.input]))
-  const files = new Set<string>()
+  const files = new Set<string>(), goFiles = new Set<string>()
   for (const run of a.runs) {
     for (const p of run.sources) {
       const key = run.keys.get(p)!
       if (replayed.get(`${run.id}\n${p}`) === key && a.cached(key)) continue
-      if (run.id !== PATCHED_ADAPTER) return `${run.id} analyses ${p} again`
-      files.add(p)
+      if (run.id === PATCHED_ADAPTER) files.add(p)
+      else if (a.hasGoDigests && goSource(run.id, p)) goFiles.add(p)
+      else return `${run.id} analyses ${p} again`
     }
   }
   for (const r of rows) {
     const now = a.hashes.get(r.path)
+    if (now === undefined && r.content_hash !== null) return `${r.path} is no longer captured`
     if (now !== undefined && r.content_hash === null) return `${r.path} was not indexed`
-    if (now !== undefined && now !== r.content_hash && !files.has(r.path)) return `${r.path} changed`
+    if (now !== undefined && now !== r.content_hash && !files.has(r.path) && !goFiles.has(r.path)) return `${r.path} changed`
   }
-  if (!files.size) return 'no file is analysed again'
+  if (goFiles.size && files.size) return 'Go and TypeScript both analyse files again'
+  if (!files.size && !goFiles.size) return 'no file is analysed again'
   const content = new Map(rows.map((r) => [r.path, r.content_hash]))
   const same = new Map(replay.filter((r) => r.adapter === PATCHED_ADAPTER && files.has(r.path) && content.get(r.path) === a.hashes.get(r.path)).map((r) => [r.path, r.object]))
-  return { files, meta, same }
+  // Evidence IDs are content-derived. When two paths share bytes, a whole write decides
+  // which path owns their common evidence by write order.
+  const shared = new Set<string>()
+  if (goFiles.size) {
+    for (const hashes of [content, a.hashes]) {
+      const first = new Map<string, string>()
+      for (const [file, hash] of hashes) {
+        if (!hash) continue
+        const other = first.get(hash)
+        if (other !== undefined) { shared.add(other); shared.add(file) }
+        else first.set(hash, file)
+      }
+    }
+  }
+  return { files: goFiles.size ? goFiles : files, meta, same, go: goFiles.size > 0, shared }
+}
+
+/** Rebinding can change an untouched caller even when its new target is outside the edited file. */
+export function changedGoSites(before: Record<string, string>, after: Record<string, string>): Set<string> {
+  if (before[''] !== after['']) throw new NotPatchable('relationships outside the Go syntax tier changed')
+  const files = new Set([...Object.keys(before), ...Object.keys(after)])
+  files.delete('')
+  return new Set([...files].filter((file) => before[file] !== after[file]))
 }
 
 /**
