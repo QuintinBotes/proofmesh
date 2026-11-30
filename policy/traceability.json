@@ -2660,6 +2660,27 @@
     "FR2007": [
       "packages/proofmesh/test/hotspots.test.ts"
     ],
+    "FR2040": [
+      "packages/proofmesh/test/history.test.ts"
+    ],
+    "FR2041": [
+      "packages/proofmesh/test/history.test.ts"
+    ],
+    "FR2042": [
+      "packages/proofmesh/test/history.test.ts"
+    ],
+    "FR2043": [
+      "packages/proofmesh/test/history.test.ts"
+    ],
+    "FR2044": [
+      "packages/proofmesh/test/history.test.ts"
+    ],
+    "FR2045": [
+      "packages/proofmesh/test/history.test.ts"
+    ],
+    "FR2046": [
+      "packages/proofmesh/test/history.test.ts"
+    ],
     "FR2020": [
       "packages/proofmesh/test/cochanges.test.ts"
     ],

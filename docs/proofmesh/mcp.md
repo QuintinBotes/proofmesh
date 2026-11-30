@@ -12,7 +12,7 @@ A client that does not defer tool loading puts every listed tool's name, descrip
 | `evidence` | `find_symbols`, `get_symbol`, `get_relationships`, `read_evidence` on published snapshots |
 | `data` | `get_table_reach`, `get_property_reads`, `find_query_source`, `get_external_usage`, `get_session_trail`, `get_context_map` |
 | `claims` | `verify_claim`, `get_claims`, `prepare_verification`, `get_verification` |
-| `extra` | `get_definitions_at`, `list_snapshots`, `list_workspaces`, `get_ecosystem`, `compare_snapshots`, `impact_completeness`, `request_index`, `get_job`, `get_memory`, `save_memory`, `find_stale_mentions`, `find_unused`, `find_cycles`, `find_entry_points`, `find_hubs`, `plan_rename`, `plan_move`, `search_structure`, `get_symbol_card`, `query_graph`, `get_findings`, `get_cochanges`, `find_duplicates`, `find_clusters`, `export_graph`, `get_advisories`, `get_orm_loads`, `find_hotspots` |
+| `extra` | `get_definitions_at`, `list_snapshots`, `list_workspaces`, `get_ecosystem`, `compare_snapshots`, `impact_completeness`, `request_index`, `get_job`, `get_memory`, `save_memory`, `find_stale_mentions`, `find_unused`, `find_cycles`, `find_entry_points`, `find_hubs`, `plan_rename`, `plan_move`, `search_structure`, `get_symbol_card`, `query_graph`, `get_findings`, `get_cochanges`, `find_duplicates`, `find_clusters`, `export_graph`, `get_advisories`, `get_orm_loads`, `find_hotspots`, `get_history` |
 
 - `proofmesh mcp --tools core,data` (or any comma-separated list) lists those profiles; `--tools all` lists every tool exactly as its schema file declares it. Both transports take it. In a client configuration, put the option after `mcp` in the arguments, for example `"args": ["mcp", "--tools", "all"]` in `.mcp.json`. A client restarts the server to change profile.
 - Outside `all`, a listed tool keeps its description and every field of its input schema, with types, enums, patterns, defaults and required fields, but not the per-field descriptions; `envelope` keeps its first sentence. The full schemas are `schemas/tools/<tool>.input.schema.json`, and the server validates every call against them whatever the profile.
@@ -296,6 +296,17 @@ A dependency scanner says a package has a vulnerability; the useful question is 
 - A lean row is `<name> <path>:<line> commits=<n> dependents=<n>`; a file row has no name. `proofmesh hotspots <repository> [--level file|symbol] [--json]` prints the same rows (FR2006).
 - A shallow clone answers the history it holds and says `history_shallow`; a root that is not a git working tree answers no rows and says `no_history`, never zero counts.
 - In the full envelope, `get_symbol` and `find_hubs` rows carry `commits`, the symbol's count over the default window, when the snapshot has history (FR2005). Compact and lean answers are unchanged.
+
+## Symbol history: `get_history` (FR2040 to FR2045)
+
+`get_symbol` says what a function does, not why it is that way; the reason is in the commits that shaped it. `get_history` (profile `extra`, lean by default) lists the commits that changed one symbol, newest first, `git log -L` semantics but bounded: no full diff per commit, and it follows the symbol through moves. The subject is `subject_id` (an id or `{ name, path }`), `key`, or `path` for a file.
+
+- A symbol is traced back from its range in the snapshot through the first-parent hunks of each commit (the line projection hotspots use, FR2003): a commit is listed only when it changes a line inside the symbol. When a commit adds a body whole and removes an equal one (whitespace aside) from another file, the symbol is followed into that file: earlier commits are listed under their old `path` and the move's row says `change: "moved"` with `moved_from`. A body added with no such source is `change: "added"`. A file path lists the commits that changed the file, renames followed.
+- A row has `hash` (8 characters), `date`, `subject`, `path`, `lines_added` and `lines_deleted` inside the symbol's range; lean rows are `<short hash> <YYYY-MM-DD> +<a> -<d> <subject>`. `max_commits` (default 20) is the page size, and the cursor continues.
+- `include` adds fields, none by default: `author` (the name git records; no author appears in any answer without it), `body` (the message after the subject, at most 2 KB a commit) and `diff` (the hunks inside the symbol's range, at most 4 KB a commit, and the answer is cut to `limits.max_bytes` with the usual truncation note).
+- Subjects and bodies are data: returned as written, never interpreted. No pull request or issue is looked up, so a subject naming `#123` is returned as written. Git runs read-only with the shared reader's environment and timeout; nothing is fetched.
+- A shallow clone answers the history it holds and says `history_shallow`, naming the oldest commit read; a root that is not a git working tree answers no rows and says `no_history`. Symbols in generated files are answered, with `generated` on each row.
+- `proofmesh history <repository> <path | path#name> [--json]` prints the same rows (FR2045).
 
 ## Change coupling: `get_cochanges` (FR2020 to FR2025)
 

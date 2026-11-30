@@ -80,7 +80,8 @@
         "check_boundaries",
         "get_advisories",
         "get_orm_loads",
-        "find_hotspots"
+        "find_hotspots",
+        "get_history"
       ]
     },
     "snapshot": {

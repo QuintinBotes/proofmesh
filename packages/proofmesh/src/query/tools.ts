@@ -53,6 +53,7 @@ import { ormLoads } from './orm-loads.js'
 import { advisoryCounts, classifyAdvisories, CLASSES as ADVISORY_CLASSES, staleFiles, type AdvisoryRow } from './advisories.js'
 import { DEFAULT_THRESHOLDS, historyHeader, historyNotes, leanPartner, partners, type Partner, type Thresholds } from './cochanges.js'
 import { readHistory, type Window } from '../indexer/history.js'
+import { historyNotes as subjectHistoryNotes, historyRows, subjectHistory, type Include } from './symbol-history.js'
 import { fileHotspots, hotspotHistory, hotspotNotes, MAX_FILES_PER_COMMIT, symbolChurn, symbolHotspots, type FileHotspot, type SymbolHotspot } from './hotspots.js'
 import { findCycles, findEntryPoints, findHubs, findUnused, type CycleEdge, type EntryPoint, type Hub, type UnusedRow } from './structure.js'
 import { contextMap } from './context-map.js'
@@ -73,10 +74,10 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
-export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_definitions_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters', 'export_graph', 'check_boundaries', 'get_advisories', 'get_orm_loads', 'find_hotspots'] as const
+export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_definitions_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters', 'export_graph', 'check_boundaries', 'get_advisories', 'get_orm_loads', 'find_hotspots', 'get_history'] as const
 export type ToolName = (typeof TOOLS)[number]
 /** The query tools whose results are code locations: they answer in the lean envelope on request, and by default over MCP (FR099). */
-export const LEAN = new Set<string>(['find_symbols', 'search_concepts', 'get_symbol', 'get_symbols_at', 'get_definitions_at', 'get_relationships', 'trace_paths', 'analyze_impact', 'find_tests', 'get_session_trail', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'search_structure', 'query_graph', 'get_cochanges', 'find_duplicates', 'find_clusters', 'check_boundaries', 'find_hotspots'])
+export const LEAN = new Set<string>(['find_symbols', 'search_concepts', 'get_symbol', 'get_symbols_at', 'get_definitions_at', 'get_relationships', 'trace_paths', 'analyze_impact', 'find_tests', 'get_session_trail', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'search_structure', 'query_graph', 'get_cochanges', 'find_duplicates', 'find_clusters', 'check_boundaries', 'find_hotspots', 'get_history'])
 /** A lean answer is its text; the envelope beside it is what the text was rendered from, for in-process callers. */
 export type Answer = Envelope & { text?: string }
 
@@ -91,7 +92,7 @@ export const CAPABILITY: Record<ToolName, ListQueriesData['tools'][number]['capa
   verify_claim: 'read', request_index: 'management', get_job: 'read', get_claims: 'read', save_memory: 'management', get_table_reach: 'read',
   get_property_reads: 'read', get_external_usage: 'read', find_query_source: 'read', compare_snapshots: 'read', list_queries: 'read',
   get_ecosystem: 'read', prepare_verification: 'management', get_verification: 'read', impact_completeness: 'management', get_symbols_at: 'read', get_definitions_at: 'read', get_session_trail: 'read', find_stale_mentions: 'read',
-  find_unused: 'read', find_cycles: 'read', find_entry_points: 'read', find_hubs: 'read', get_context_map: 'read', plan_rename: 'read', plan_move: 'read', search_structure: 'read', search_concepts: 'read', get_symbol_card: 'read', query_graph: 'read', get_findings: 'read', get_cochanges: 'read', find_duplicates: 'read', find_clusters: 'read', export_graph: 'read', check_boundaries: 'read', get_advisories: 'read', get_orm_loads: 'read', find_hotspots: 'read',
+  find_unused: 'read', find_cycles: 'read', find_entry_points: 'read', find_hubs: 'read', get_context_map: 'read', plan_rename: 'read', plan_move: 'read', search_structure: 'read', search_concepts: 'read', get_symbol_card: 'read', query_graph: 'read', get_findings: 'read', get_cochanges: 'read', find_duplicates: 'read', find_clusters: 'read', export_graph: 'read', check_boundaries: 'read', get_advisories: 'read', get_orm_loads: 'read', find_hotspots: 'read', get_history: 'read',
 }
 
 /**
@@ -123,6 +124,8 @@ export const PROFILE: Record<ToolName, ListQueriesData['tools'][number]['profile
   get_advisories: 'extra', get_orm_loads: 'extra',
   // Files and symbols that change most, from git history (#238), weighed by dependents like find_hubs.
   find_hotspots: 'extra',
+  // The commits that changed a symbol or file, followed through moves (#240).
+  get_history: 'extra',
 }
 /** How a client loads the tools of another profile, said by list_queries, which lists them all (FR422). */
 const PROFILES_NOTE = 'Over MCP, proofmesh mcp lists the core profile; start it with --tools <profile[,profile]> (core, data, claims, extra) or --tools all to list the others. A tool outside the profiles it was started with answers INVALID_ARGUMENT naming its profile.'
@@ -176,7 +179,7 @@ type Partial = {
 }
 
 /** Tools whose shrink list has a total order and honours ctx.page.offset, so a cursor continues it with no omission or duplicate. */
-const PAGED = new Set<ToolName>(['get_symbols_at', 'get_definitions_at', 'find_symbols', 'get_relationships', 'search_sources', 'workspace_status', 'find_tests', 'impact_completeness', 'find_unused', 'find_cycles', 'find_entry_points', 'get_context_map', 'search_structure', 'find_duplicates', 'find_clusters', 'check_boundaries', 'find_hotspots'])
+const PAGED = new Set<ToolName>(['get_symbols_at', 'get_definitions_at', 'find_symbols', 'get_relationships', 'search_sources', 'workspace_status', 'find_tests', 'impact_completeness', 'find_unused', 'find_cycles', 'find_entry_points', 'get_context_map', 'search_structure', 'find_duplicates', 'find_clusters', 'check_boundaries', 'find_hotspots', 'get_history'])
 /** Tools that answer over a workspace's link file rather than one repository snapshot (A28). None yet in this file; get_ecosystem joins at integration. */
 const WORKSPACE_SCOPED = new Set<ToolName>([])
 
@@ -629,7 +632,7 @@ function withNamedIds(db: Database.Database, tool: string, input: Record<string,
   const id = (v: unknown) => (v !== null && typeof v === 'object' ? symbolNamed(db, v as { name: string; path: string }) : v)
   const out = { ...input }
   // A `key` is a stable_key, the same in every tier (FR149): it stands in for the id the tool takes.
-  const ids: Record<string, [string, string]> = { find_clusters: ['key', 'subject_id'], find_duplicates: ['key', 'subject_id'], get_symbol: ['key', 'symbol_id'], get_memory: ['key', 'symbol_id'], get_relationships: ['key', 'subject_id'], analyze_impact: ['key', 'subject_ids'], find_tests: ['key', 'subject_ids'], plan_rename: ['key', 'subject_id'], plan_move: ['key', 'subject_id'], get_symbol_card: ['key', 'symbol_id'] }
+  const ids: Record<string, [string, string]> = { find_clusters: ['key', 'subject_id'], find_duplicates: ['key', 'subject_id'], get_symbol: ['key', 'symbol_id'], get_memory: ['key', 'symbol_id'], get_relationships: ['key', 'subject_id'], analyze_impact: ['key', 'subject_ids'], find_tests: ['key', 'subject_ids'], plan_rename: ['key', 'subject_id'], plan_move: ['key', 'subject_id'], get_symbol_card: ['key', 'symbol_id'], get_history: ['key', 'subject_id'] }
   const keyed = (name: string, into: string) => {
     if (!(name in out)) return
     // A key is one way to name the subject: with an id or a path as well, the call does not say which it means.
@@ -1810,6 +1813,32 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       total: r.rows.length, more: r.rows.length > end, stop_reasons: r.rows.length > end ? ['max_rows'] : [], shrink: 'hotspots',
       limitations: [...hotspotNotes(history, level, max, r.bulk), ...generatedNote(ctx, 'hotspots', input)],
       lean: (data) => (data.hotspots as Array<FileHotspot | SymbolHotspot>).map((h) => leanRow('name' in h ? leanName(h) : null, h.path, h.line, [`commits=${h.commits}`, `dependents=${h.dependents}`])),
+    }
+  },
+
+  get_history(ctx, input) {
+    // FR2040: one subject, a symbol (id, key or { name, path }) or a file path; a module symbol is its file.
+    const given = ['subject_id', 'path'].filter((k) => input[k] !== undefined)
+    if (given.length !== 1) throw new ProofmeshError('INVALID_ARGUMENT', 'give one of subject_id, key, or path')
+    const sym = input.subject_id === undefined ? undefined : ctx.db.prepare('select s.id, s.kind, s.name, s.qualified_name, s.start_line, s.end_line, f.path, f.content_hash from symbol s join file f on f.id = s.file_id where s.id = ?').get(input.subject_id) as { id: string; kind: string; name: string; qualified_name: string; start_line: number; end_line: number; path: string; content_hash: string | null } | undefined
+    if (input.subject_id !== undefined && !sym) throw new ProofmeshError('NOT_FOUND', `symbol ${String(input.subject_id)} is not in snapshot ${ctx.snapshot.id}`)
+    const file = sym ? sym.path : fileAt(ctx, String(input.path)).path
+    const history = subjectHistory(ctx.repo.root, snapshotCommit(ctx.db))
+    const include = (input.include as Include[] | undefined) ?? [], size = Number(input.max_commits ?? 20)
+    const traced = sym && sym.kind !== 'module' && sym.content_hash !== null
+    if (sym && sym.kind !== 'module' && sym.content_hash === null) throw new ProofmeshError('DEPENDENCY_UNAVAILABLE', `the content of ${file} was unavailable when the snapshot was sealed, so its symbols cannot be traced`)
+    const r = !history.available ? { rows: [], total: 0 } : historyRows(ctx.repo.root, history, { ...(traced ? { id: sym.id, start_line: sym.start_line, end_line: sym.end_line, content_hash: sym.content_hash } : {}), path: file }, include, { offset: ctx.page.offset, size }, (h) => ctx.store.read(h))
+    const generated = generatedPaths(ctx.db).has(file)
+    const end = ctx.page.offset + size
+    return {
+      data: {
+        subject: traced ? { kind: 'symbol', id: sym.id, name: sym.name, qualified_name: sym.qualified_name, path: file, line: sym.start_line } : { kind: 'file', path: file },
+        commits: generated ? r.rows.map((c) => ({ ...c, generated: true as const })) : r.rows,
+        history: history.available ? { available: true, commit: history.commit, commits_read: history.commits.length, shallow: history.shallow, capped: history.capped } : { available: false, commit: null, commits_read: 0, shallow: false, capped: false },
+      },
+      total: r.total, more: r.total > end, stop_reasons: r.total > end ? ['max_rows'] : [], shrink: 'commits',
+      limitations: subjectHistoryNotes(history, !!traced, r.total),
+      lean: (data) => (data.commits as Array<typeof r.rows[number]>).map((c) => [`${c.hash} ${c.date} +${c.lines_added ?? '-'} -${c.lines_deleted ?? '-'} ${visible(c.subject)}`, ...(c.change ? [`[${c.change}${c.moved_from ? ` from ${c.moved_from}` : ''}]`] : []), ...(c.generated ? ['[generated]'] : []), ...(c.author ? [`by ${visible(c.author)}`] : []), ...(c.body ? [`\n${visible(c.body)}`] : []), ...(c.diff ? [`\n${c.diff}`] : [])].join(' ')),
     }
   },
 
