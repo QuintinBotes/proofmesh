@@ -19,8 +19,8 @@
     },
     "dart": {
       "package": "tree-sitter-dart",
-      "version": "1.0.0",
-      "sha256": "f76fcfaefea7df29237da8301e43bec73eb2232d1ef070e04482261791f2da7d"
+      "version": "1.0.0-0038280",
+      "sha256": "8b032514cf8faf5c9b7902ca2b085cb28f249aa0a568a482be4c60f2ea36f750"
     }
   }
 }

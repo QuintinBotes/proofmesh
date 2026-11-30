@@ -35,7 +35,7 @@ const GRAMMARS = {
   // These packages ship no WebAssembly: grammars/rebuild.mjs builds it from their source, and it is checked here against built.json.
   swift: ['tree-sitter-swift', null, 'queries/swift.scm'],
   sql: ['@derekstride/tree-sitter-sql', null, 'queries/sql.scm'],
-  // The package's WebAssembly predates the loader web-tree-sitter 0.27 has.
+  // Vendored at an upstream commit that parses Dart 3 (vendor/README.md); built here from source like Swift.
   dart: ['tree-sitter-dart', null, 'queries/dart.scm'],
   // The syntax tier walks a Prisma schema's tree itself, so its grammar needs no tags query.
   prisma: ['tree-sitter-prisma', null, null],
