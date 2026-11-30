@@ -56,9 +56,8 @@
           ]
         },
         "imports": {
-          "rows": [],
-          "not_at_tier": [
-            { "role": "report", "reason": "the adapter records no imports: a using directive names a namespace, not a file, and is not a relationship" }
+          "rows": [
+            { "role": "report", "row": "Report.cs:7" }
           ]
         },
         "impact": {
