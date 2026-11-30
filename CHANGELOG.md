@@ -19,6 +19,8 @@ Hotspots: the files and symbols that change most, from git history, weighed by d
 
 Experimental Dart, Elixir and Objective-C syntax tiers index declarations, tests, imports, supertypes and call sites, with inferred matches where each language's module rules are simple. A `.m` or `.h` file whose content is Objective-C is now read by the Objective-C grammar. Reindex to include these files.
 
+Symbols carry their documentation comment: `get_symbol` answers its first sentence and, with `include: "doc"`, the whole comment, for TypeScript, JavaScript, C#, Python, Java, Go and Rust. A deprecation marker (`@deprecated`, `[Obsolete]`, `#[deprecated]`, `@Deprecated`, `Deprecated:`, `@deprecated(...)`) gives the `deprecated` role with its message, and relationship, impact and path rows that end at such a symbol are tagged `deprecated`. `find_symbols` and `get_context_map` add the summary on request, concept search ranks documentation words, and a name a comment links to is an inferred `references` row that goes stale like a doc mention. Snapshot identity changes, so the next index rebuilds.
+
 TypeScript definition lookup covers destructured property keys, local exports, unresolved import aliases, enum members, index signatures, overload declarations and contextual keys unique to one union member. Reindex to capture their declaration and use evidence.
 
 TypeScript go-to-definition opens the overload selected for each call. Use the shared symbol to traverse callers and the declaration evidence to inspect the selected signature. Reindex to capture overloads.

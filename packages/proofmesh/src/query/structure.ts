@@ -181,16 +181,17 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
   const candidates = symbolKinds.length ? db.prepare(`select s.id, s.kind, s.name, s.qualified_name, f.path, s.start_line as line, s.start_byte, s.evidence_id from symbol s join file f on f.id = s.file_id
     where s.kind in (${marks(symbolKinds.length)}) and f.disposition = 'indexed' and ${UNDER}${notGenerated(o.includeGenerated)}${o.includeTests ? '' : ` and not pm_is_test(f.path, ${roles})`}${o.topLevelOnly ? ` and not ${NESTED_SQL}` : ''}
     order by f.path, s.start_byte, s.qualified_name, s.id`).all(...symbolKinds, o.pathPrefix ?? '') as Array<Omit<UnusedRow, 'group'> & { start_byte: number; evidence_id: string }> : []
-  // Each user of a symbol, and whether that user is test code; a symbol's use of itself (recursion) is no use.
+  // Each user of a symbol, and whether that user is test code; a symbol's use of itself (recursion) is no use, nor is a documentation comment naming it.
   const usersBy = (types: readonly string[]) => db.prepare(`select distinct e.src, coalesce(pm_is_test(f.path, ${roles}), 0) as test from edge e left join symbol s on s.id = e.src left join file f on f.id = coalesce(s.file_id, e.src)
-    where e.dst = ? and e.src <> e.dst and e.resolution = 'resolved' and e.type in (${types.map((t) => `'${t}'`).join(', ')})`)
+    where e.dst = ? and e.src <> e.dst and e.resolution = 'resolved' and e.type in (${types.map((t) => `'${t}'`).join(', ')})
+      and not exists (select 1 from assertion a where a.id = e.assertion_id and a.origin = 'documentation')`)
   const users = usersBy(USE_TYPES)
   // Through dispatch only a call or reference reaches an implementation; another implementation of the member is no user of it.
   const callers = usersBy(['calls', 'references'])
   const framework = db.prepare(`select 1 from edge where (dst = ? or src = ?) and resolution = 'resolved' and type in (${marks(FRAMEWORK_TYPES.length)}) limit 1`)
   // An implementation or override is used when the member it implements is: calls through an interface or base land on it (dispatch).
   const dispatched = db.prepare(`select t.dst from edge t where t.src = ? and t.type in ('implements', 'overrides') and t.resolution = 'resolved'`)
-  const candidateSites = db.prepare("select count(distinct a.id) as n from assertion_candidate c join assertion a on a.id = c.assertion_id where c.symbol_id = ? and a.resolution in ('candidate', 'ambiguous')")
+  const candidateSites = db.prepare("select count(distinct a.id) as n from assertion_candidate c join assertion a on a.id = c.assertion_id where c.symbol_id = ? and a.resolution in ('candidate', 'ambiguous') and a.origin <> 'documentation'")
   // Unresolved calls name their callee; any but one whose receiver is known to be a missing package could reach a symbol of that name.
   const byName = new Map<string, number>()
   for (const r of db.prepare("select json_extract(detail, '$.callee') as callee, count(*) as n from assertion where type = 'calls' and resolution = 'unresolved' and reason <> 'dependency_missing' and json_extract(detail, '$.callee') is not null group by callee").all() as Array<{ callee: string; n: number }>) {

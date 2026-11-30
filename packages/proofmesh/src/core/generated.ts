@@ -241,6 +241,10 @@ name: string
 commit: (string | null)
 }
 runtime?: true
+/**
+ * Present when the symbol the row ends at is deprecated (FR2344); lean rows tag it deprecated.
+ */
+deprecated?: true
 })[]
 totals: {
 dependents: number
@@ -1337,9 +1341,9 @@ start_line: number
 end_line: number
 signature: (string | null)
 /**
- * The roles the adapter gave the symbol, when it gave any: test (a test entry point) or test_support (test code that is no entry point).
+ * The roles the symbol has, when it has any: test (a test entry point) or test_support (test code that is no entry point), from its adapter; deprecated, from its language's deprecation marker (FR2343).
  */
-roles?: ("test" | "test_support")[]
+roles?: ("test" | "test_support" | "deprecated")[]
 /**
  * Present and true when the file is generated (FR292); absent otherwise.
  */
@@ -1361,6 +1365,10 @@ start_column: number
 end_line: number
 end_column: number
 }
+/**
+ * With include doc: the symbol's documentation summary, when it has one (FR2342).
+ */
+summary?: string
 }[]
 }
 
@@ -1408,6 +1416,10 @@ envelope?: ("full" | "compact" | "lean")
  * true ends each lean row with id=<symbol id>; compact and full answers always carry ids.
  */
 include_ids?: boolean
+/**
+ * doc: each row also carries its documentation summary, in lean rows as doc=<summary> (FR2342). Off by default.
+ */
+include?: "doc"
 }
 
 export interface FindTestsData {
@@ -2087,6 +2099,10 @@ relation: ("changed" | "implements" | "implemented_by" | "calls" | "called_by" |
 depth: number
 basis?: "inferred"
 generated?: boolean
+/**
+ * With include doc: the symbol's documentation summary, when it has one (FR2342).
+ */
+summary?: string
 }[]
 totals: {
 /**
@@ -2133,6 +2149,10 @@ budget_bytes?: number
  * Hops from the focus (default 2).
  */
 max_depth?: number
+/**
+ * doc: each row also carries its documentation summary, in lean rows as doc=<summary> (FR2342). Off by default.
+ */
+include?: "doc"
 limits?: {
 timeout_ms?: number
 max_rows?: number
@@ -3048,6 +3068,10 @@ id: string
 name: string
 commit: (string | null)
 }
+/**
+ * Present when the symbol the row ends at is deprecated (FR2344); lean rows tag it deprecated.
+ */
+deprecated?: true
 }[]
 boundaries: {
 assertion_id: string
@@ -3138,7 +3162,7 @@ site?: string
 }
 
 /**
- * Relationships of a symbol or file, named by subject_id or by path, with unresolved boundaries that could reach it. Returns calls only unless types are named. Inbound candidate and ambiguous calls whose candidates include the subject are listed with that resolution.
+ * Relationships of a symbol or file, named by subject_id or by path, with unresolved boundaries that could reach it. Returns calls only unless types are named. Inbound candidate and ambiguous calls that list the subject as a candidate keep that resolution.
  */
 export interface GetRelationshipsInput {
 /**
@@ -3356,9 +3380,9 @@ stable_key: string
  */
 body_hash: (string | null)
 /**
- * The roles the adapter gave the symbol, when it gave any: test (a test entry point) or test_support (test code that is no entry point).
+ * The roles the symbol has, when it has any: test (a test entry point) or test_support (test code that is no entry point), from its adapter; deprecated, from its language's deprecation marker (FR2343).
  */
-roles?: ("test" | "test_support")[]
+roles?: ("test" | "test_support" | "deprecated")[]
 /**
  * Present and true when the file is generated (FR292); absent otherwise.
  */
@@ -3393,6 +3417,29 @@ end_column: number
  * Full envelope only, when the snapshot has git history: the commits of the 365 days back from the snapshot's commit that change a line inside the symbol, as find_hotspots counts them (FR2005).
  */
 commits?: number
+/**
+ * The message of the deprecation marker, which names the replacement where the marker does (FR2343); absent when the marker has none.
+ */
+deprecated?: string
+/**
+ * The documentation comment of the declaration (FR2340, FR2341): directly above it, past its attributes and decorators, or a Python docstring. Absent when it has none, and in a snapshot indexed before documentation comments were recorded.
+ */
+doc?: {
+/**
+ * The comment's first sentence, at most 200 characters; absent when it has none, such as a comment of block tags alone.
+ */
+summary?: string
+/**
+ * The evidence of the whole comment.
+ */
+evidence_id: string
+start_line: number
+end_line: number
+/**
+ * With include doc: the comment as written, line by line, cut from the end to fit max_bytes.
+ */
+lines?: string[]
+}
 }
 /**
  * Present only in the full envelope and only when an imported coverage report covers the subject's file (#241): what the newest import of that file that is not stale says of the lines whose innermost symbol is the subject, or the newest stale one when every import is stale.
@@ -3450,7 +3497,7 @@ generated?: boolean
 }
 
 /**
- * A symbol by its snapshot-scoped ID, or a file's module symbol by the file's path, with its declaration evidence.
+ * A symbol by ID, or a file's module symbol by path, with its declaration evidence and documentation.
  */
 export interface GetSymbolInput {
 /**
@@ -3489,6 +3536,10 @@ path?: string
  */
 key?: string
 /**
+ * doc: also the lines of the symbol's documentation comment as doc.lines, cut from the end to fit max_bytes (FR2341). The summary is always answered.
+ */
+include?: "doc"
+/**
  * snapshot (default) answers from the published snapshot. strict first checks that the working tree is exactly what the snapshot was built from; if not, it starts an index and refuses with STALE_INPUT naming the changed files.
  */
 freshness?: ("snapshot" | "strict")
@@ -3518,9 +3569,9 @@ stable_key: string
  */
 body_hash: (string | null)
 /**
- * The roles the adapter gave the symbol, when it gave any: test (a test entry point) or test_support (test code that is no entry point).
+ * The roles the symbol has, when it has any: test (a test entry point) or test_support (test code that is no entry point), from its adapter; deprecated, from its language's deprecation marker (FR2343).
  */
-roles?: ("test" | "test_support")[]
+roles?: ("test" | "test_support" | "deprecated")[]
 /**
  * Present and true when the file is generated (FR292); absent otherwise.
  */
@@ -3546,6 +3597,29 @@ start_line: number
 start_column: number
 end_line: number
 end_column: number
+}
+/**
+ * The message of the deprecation marker, which names the replacement where the marker does (FR2343); absent when the marker has none.
+ */
+deprecated?: string
+/**
+ * The documentation comment of the declaration (FR2340, FR2341): directly above it, past its attributes and decorators, or a Python docstring. Absent when it has none, and in a snapshot indexed before documentation comments were recorded.
+ */
+doc?: {
+/**
+ * The comment's first sentence, at most 200 characters; absent when it has none, such as a comment of block tags alone.
+ */
+summary?: string
+/**
+ * The evidence of the whole comment.
+ */
+evidence_id: string
+start_line: number
+end_line: number
+/**
+ * With include doc: the comment as written, line by line, cut from the end to fit max_bytes.
+ */
+lines?: string[]
 }
 }
 /**
@@ -3663,6 +3737,10 @@ text: string
 highlight: [number, number, ...(number)[]]
 } | null)
 } | null)
+/**
+ * Present when the symbol the row ends at is deprecated (FR2344); lean rows tag it deprecated.
+ */
+deprecated?: true
 }[]
 /**
  * Every row of this side, listed or not.
@@ -3766,6 +3844,10 @@ text: string
 highlight: [number, number, ...(number)[]]
 } | null)
 } | null)
+/**
+ * Present when the symbol the row ends at is deprecated (FR2344); lean rows tag it deprecated.
+ */
+deprecated?: true
 }[]
 /**
  * Every row of this side, listed or not.
@@ -5606,6 +5688,10 @@ id: string
 name: string
 commit: (string | null)
 }
+/**
+ * Present when the symbol the row ends at is deprecated (FR2344); lean rows tag it deprecated.
+ */
+deprecated?: true
 }
 }
 /**

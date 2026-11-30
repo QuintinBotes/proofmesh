@@ -1354,3 +1354,16 @@ Each must produce a tested result or an explicit unsupported limitation, never s
 - FR2084: The offline OTLP JSON converter aggregates named parent and child spans within a trace, reads code or HTTP route attributes, and reports unnameable spans.
 - FR2085: A change to an endpoint file hash in the queried snapshot marks the observation stale and excludes it from traversal.
 - FR2086: Each runtime call requirement maps to an executable test in the traceability manifest.
+
+### Documentation comments on symbols (#263)
+
+- FR2340: MUST record the documentation comment of a declaration, for every adapter and the syntax tier, as an evidence range, with its first sentence as a summary bounded to 200 characters; the comment's text stays in the file.
+- FR2341: `get_symbol` MUST answer the summary by default and, with `include: "doc"`, the whole comment within `max_bytes`.
+- FR2342: `get_context_map` and `find_symbols` MUST add the summary to a row on request, off by default in lean rows.
+- FR2343: MUST set the `deprecated` role from the language's marker, with the marker's message, which names the replacement where it does.
+- FR2344: MUST tag relationship, impact and path rows that end at a deprecated symbol `deprecated`.
+- FR2345: Concept search MUST rank documentation text, weighted apart from names and bodies.
+- FR2346: MUST record a name in backticks, `{@link}`, `<see cref>` or a doc link inside a documentation comment as an inferred `references` row with origin `documentation`, stale as a doc mention is when it stops resolving; such a row is no use of its target.
+- FR2347: Documentation comments MUST grow the snapshot of the parity fixture by less than 5%.
+- FR2348: MUST state the attachment rules (directly above, past decorators and attributes; a Python docstring inside; a blank line detaches; a licence header never attaches) in `languages.md`, pinned by fixtures for TypeScript, C#, Python, Java, Go and Rust.
+- FR2349: MUST trace each of FR2340 to FR2348 in `policy/traceability.json` and state it here.

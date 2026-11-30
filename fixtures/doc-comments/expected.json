@@ -1,0 +1,39 @@
+{
+  "symbols": [
+    { "symbol": "src/ledger:VERSION", "doc": null, "summary": null, "deprecated": null },
+    { "symbol": "src/ledger:log", "doc": null, "summary": null, "deprecated": null },
+    { "symbol": "src/ledger:Ledger", "doc": [8, 11], "summary": "Keeps the balance of one account and the entries that changed it.", "deprecated": null },
+    { "symbol": "src/ledger:Ledger.balance", "doc": null, "summary": null, "deprecated": null },
+    { "symbol": "src/ledger:Ledger.post", "doc": [15, 18], "summary": "Posts an entry to the ledger.", "deprecated": null },
+    { "symbol": "src/ledger:Ledger.refund", "doc": [25, 25], "summary": null, "deprecated": "Use Ledger.post with a negative amount." },
+    { "symbol": "src/ledger:Ledger.total", "doc": null, "summary": null, "deprecated": null },
+    { "symbol": "src/ledger:Ledger.close", "doc": null, "summary": null, "deprecated": null },
+    { "symbol": "src/ledger:reconcile", "doc": [40, 40], "summary": "Reconciles two ledgers the way a wobbly flamingo would.", "deprecated": null },
+    { "symbol": "src/ledger:undo", "doc": null, "summary": null, "deprecated": null },
+    { "symbol": "Shop.PriceBook", "doc": [3, 3], "summary": "Holds the prices of the catalog.", "deprecated": null },
+    { "symbol": "Shop.PriceBook.Lookup", "doc": [6, 9], "summary": "Looks up the price of a product by its code.", "deprecated": null },
+    { "symbol": "Shop.PriceBook.Find", "doc": [12, 12], "summary": "Looks up a price the old way.", "deprecated": "use Lookup" },
+    { "symbol": "py/basket:total", "doc": [6, 9], "summary": "Adds up the prices of a basket.", "deprecated": null },
+    { "symbol": "py/basket:Basket", "doc": [14, 14], "summary": "A basket of prices.", "deprecated": null },
+    { "symbol": "py/basket:Basket.add", "doc": null, "summary": null, "deprecated": null },
+    { "symbol": "py/basket:Basket.sum", "doc": [22, 22], "summary": "Sums the basket.", "deprecated": "use total" },
+    { "symbol": "shop.Billing", "doc": [3, 5], "summary": "Bills a customer.", "deprecated": null },
+    { "symbol": "shop.Billing.total", "doc": [7, 9], "summary": "Totals the invoice lines.", "deprecated": null },
+    { "symbol": "shop.Billing.sum", "doc": [14, 18], "summary": "Totals the old way.", "deprecated": "use Billing#total instead" },
+    { "symbol": "calc/calc:Add", "doc": [4, 4], "summary": "Add returns the sum of a and b.", "deprecated": null },
+    { "symbol": "calc/calc:Plus", "doc": [7, 9], "summary": "Plus returns the sum of a and b.", "deprecated": "use Add." },
+    { "symbol": "rust/src/lib:times", "doc": [1, 1], "summary": "Multiplies two numbers.", "deprecated": null },
+    { "symbol": "rust/src/lib:scale", "doc": [6, 6], "summary": "Scales every element by a factor.", "deprecated": "use times" },
+    { "symbol": "util:add", "doc": null, "summary": null, "deprecated": null }
+  ],
+  "references": [
+    { "path": "Shop/PriceBook.cs", "line": 3, "text": "PriceBook.Lookup", "from": "Shop.PriceBook", "to": "Shop.PriceBook.Lookup" },
+    { "path": "java/shop/Billing.java", "line": 4, "text": "Billing#total", "from": "shop.Billing", "to": "shop.Billing.total" },
+    { "path": "java/shop/Billing.java", "line": 17, "text": "Billing#total", "from": "shop.Billing.sum", "to": "shop.Billing.total" },
+    { "path": "py/basket.py", "line": 8, "text": "Basket", "from": "py/basket:total", "to": "py/basket:Basket" },
+    { "path": "rust/src/lib.rs", "line": 1, "text": "scale", "from": "rust/src/lib:times", "to": "rust/src/lib:scale" },
+    { "path": "src/ledger.ts", "line": 10, "text": "Ledger.post", "from": "src/ledger:Ledger", "to": "src/ledger:Ledger.post" },
+    { "path": "src/ledger.ts", "line": 16, "text": "Ledger.refund", "from": "src/ledger:Ledger.post", "to": "src/ledger:Ledger.refund" },
+    { "path": "src/ledger.ts", "line": 25, "text": "Ledger.post", "from": "src/ledger:Ledger.refund", "to": "src/ledger:Ledger.post" }
+  ]
+}

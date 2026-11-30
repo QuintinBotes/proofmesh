@@ -83,10 +83,11 @@
             "items": {
               "enum": [
                 "test",
-                "test_support"
+                "test_support",
+                "deprecated"
               ]
             },
-            "description": "The roles the adapter gave the symbol, when it gave any: test (a test entry point) or test_support (test code that is no entry point)."
+            "description": "The roles the symbol has, when it has any: test (a test entry point) or test_support (test code that is no entry point), from its adapter; deprecated, from its language's deprecation marker (FR2343)."
           },
           "generated": {
             "type": "boolean",
@@ -147,6 +148,10 @@
               }
             },
             "description": "Position in the decoded notebook cell. Ordinals, lines and UTF-16 columns start at one. The end is exclusive."
+          },
+          "summary": {
+            "type": "string",
+            "description": "With include doc: the symbol's documentation summary, when it has one (FR2342)."
           }
         }
       }

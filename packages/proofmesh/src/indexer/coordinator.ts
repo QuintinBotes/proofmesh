@@ -31,6 +31,7 @@ import { isContract, linkSchemas, SCHEMA_SEAMS_VERSION } from './seams-schema.js
 import { ffiCensus, FFI_PRODUCER, FFI_SEAMS_VERSION, linkFfi } from './seams-ffi.js'
 import { moduleCycles } from './module-cycles.js'
 import { DOC_LINKS_VERSION, isDoc, resolveMentions, scanDoc, staleMentions, type Mention, type Stale } from './doc-links.js'
+import { DOC_COMMENTS_VERSION, fillDocComments } from './doc-comments.js'
 
 export type IndexResult = {
   snapshotId: string
@@ -60,7 +61,7 @@ type Rel = AnalyzeResponse['relationships'][number]
 type AdapterRun = { spec: AdapterSpec; sources: Discovered[]; configs: Discovered[]; process?: AdapterProcess; manifest?: InitializeResponse['adapter']; inputs?: string[]; mode: Mode; units?: InitializeResponse['units']; keys?: Map<string, string>; entrySha256?: string; budgetMb?: number; budgetSource?: 'setting' | 'machine'; config?: Record<string, unknown>; unstartable?: AdapterBudgetError; /** The failure an adapter died with: files it has no cached facts for are not asked of it again. */ dead?: AdapterProtocolError; cap?: number; streak?: number; /** Why a fallback adapter could not start or answer workspace: it is not asked again, and its files go to the syntax tier. */ initFailure?: AdapterProtocolError }
 type Producer = { id: string; version: string; mode: Mode }
 /** The versions of this build's analysis that a snapshot's identity names; an imported snapshot must name the same (FR1082). */
-export const analysisVersions = () => ({ format_version: FORMAT_VERSION, format_ddl: sha256(readSql(`snapshot-format/${FORMAT_VERSION}.sql`)), ownership: OWNERSHIP_VERSION, resolution: RESOLUTION_VERSION, seams: SEAMS_VERSION, schema_seams: SCHEMA_SEAMS_VERSION, ffi_seams: FFI_SEAMS_VERSION, doc_links: DOC_LINKS_VERSION, terms: TERMS_VERSION, site_key: 'span' })
+export const analysisVersions = () => ({ format_version: FORMAT_VERSION, format_ddl: sha256(readSql(`snapshot-format/${FORMAT_VERSION}.sql`)), ownership: OWNERSHIP_VERSION, resolution: RESOLUTION_VERSION, seams: SEAMS_VERSION, schema_seams: SCHEMA_SEAMS_VERSION, ffi_seams: FFI_SEAMS_VERSION, doc_links: DOC_LINKS_VERSION, doc_comments: DOC_COMMENTS_VERSION, terms: TERMS_VERSION, site_key: 'span' })
 
 /** Import kinds, strongest first: a file that imports another both for its values and for its types depends on it at run time. */
 const IMPORT_KINDS = ['static', 're_export', 'type_only']
@@ -565,8 +566,14 @@ export async function indexRepository(dataDir: string, repoIdOrPath: string, onP
       })()
       // Each doc's inline code and links, matched by name to what the adapters declared (FR820); a generated doc names nothing (FR822).
       const docText = docs.flatMap((d) => { const b = store.read(d.hash); return b && isUtf8(b) && !d.generated ? [{ path: d.path, text: b.toString('utf8') }] : [] })
-      const mentions = resolveMentions(db, docText.flatMap((d) => scanDoc(d.path, d.text)))
-      db.transaction(() => writer.mentions(mentions.recorded, { id: 'doc-links', version: DOC_LINKS_VERSION, mode: 'no_execution' }))()
+      // Each declaration's documentation comment, and the code names it links to, matched as a doc's are (FR2340, FR2346).
+      const docComments: Producer = { id: 'doc-comments', version: DOC_COMMENTS_VERSION, mode: 'no_execution' }
+      const docRefs = db.transaction(() => fillDocComments(db, store, (p, range) => writer.docEvidence(p, range, docComments)))()
+      const mentions = resolveMentions(db, [...docText.flatMap((d) => scanDoc(d.path, d.text)), ...docRefs])
+      db.transaction(() => {
+        writer.mentions(mentions.recorded.filter((m) => !m.source), { id: 'doc-links', version: DOC_LINKS_VERSION, mode: 'no_execution' })
+        writer.mentions(mentions.recorded.filter((m) => m.source && m.target?.id !== m.source), docComments)
+      })()
       // Hashing needs each file's captured text and the declared spans, so it follows the last write and costs adapters nothing (FR130).
       fillSites(db)
       const unreadable = fillBodyHashes(db, store)
@@ -870,15 +877,24 @@ class FactWriter {
     }
   }
 
-  /** A doc's mention of a symbol or file: from the doc file, origin documentation and so inferred, or ambiguous with its candidates (FR821). */
+  /** The evidence of a range the core read itself, such as a documentation comment (FR2340). */
+  docEvidence(filePath: string, range: { start_byte: number; end_byte: number; start_line: number; end_line: number }, p: Producer): string {
+    return this.evidence(filePath, range, 'declaration', p)
+  }
+
+  /**
+   * A doc's mention of a symbol or file: from the doc file, origin documentation and so inferred, or ambiguous with its candidates (FR821).
+   * A name a documentation comment links to is a `references` from its symbol instead (FR2346).
+   */
   mentions(rows: Mention[], p: Producer): void {
     for (const m of rows) {
-      const ev = this.evidence(m.path, { start_byte: m.start_byte, end_byte: m.end_byte, start_line: m.line, end_line: m.line }, 'reference_site', p), source = this.fileId(m.path), target = m.target
-      const id = derivedId('as', 24, this.snapshotId, 'mentions', source, m.path, m.start_byte, m.end_byte, target?.id ?? '')
+      const ev = this.evidence(m.path, { start_byte: m.start_byte, end_byte: m.end_byte, start_line: m.line, end_line: m.line }, 'reference_site', p), source = m.source ?? this.fileId(m.path), target = m.target
+      const type = m.source ? 'references' : 'mentions'
+      const id = derivedId('as', 24, this.snapshotId, type, source, m.path, m.start_byte, m.end_byte, target?.id ?? '')
       if (this.seenAssertion.has(id)) continue
       this.seenAssertion.add(id)
-      this.stmt.assertion!.run(id, 'mentions', 'documentation', target ? 'resolved' : 'ambiguous', 'file', source, target?.kind ?? null, target?.id ?? null, target ? null : 'ambiguous', canonicalJson({ text: m.text, ...(m.more ? { more: m.more } : {}) }), p.id, p.version, p.mode)
-      if (target) this.stmt.edge!.run(source, 'mentions', target.id, 'resolved', id)
+      this.stmt.assertion!.run(id, type, 'documentation', target ? 'resolved' : 'ambiguous', m.source ? 'symbol' : 'file', source, target?.kind ?? null, target?.id ?? null, target ? null : 'ambiguous', canonicalJson({ text: m.text, ...(m.more ? { more: m.more } : {}) }), p.id, p.version, p.mode)
+      if (target) this.stmt.edge!.run(source, type, target.id, 'resolved', id)
       ;(m.candidates ?? []).forEach((c, rank) => this.stmt.candidate!.run(id, c, rank, 'ambiguous'))
       this.stmt.assertionEvidence!.run(id, ev)
     }

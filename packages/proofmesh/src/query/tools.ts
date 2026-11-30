@@ -555,9 +555,25 @@ function withRoles<T extends { id: string }>(db: Database.Database, symbols: T[]
   const stored = new Map((db.prepare(`select id, roles from symbol where id in (${symbols.map(() => '?').join(',')}) and roles is not null`).all(...symbols.map((s) => s.id)) as Array<{ id: string; roles: string }>).map((r) => [r.id, parseRoles(r.roles)!]))
   return symbols.map((s) => (stored.has(s.id) ? { ...s, roles: stored.get(s.id)! } : s))
 }
+const deprecatedOf = new WeakMap<Database.Database, Set<string>>()
+/** The symbols a deprecation marker names (FR2343), read once per open snapshot; a row that ends at one says so (FR2344). */
+function deprecatedIds(db: Database.Database): Set<string> {
+  let hit = deprecatedOf.get(db)
+  if (!hit) deprecatedOf.set(db, (hit = new Set(hasRoles(db) ? (db.prepare(`select id from symbol where roles like '%"deprecated"%'`).all() as Array<{ id: string }>).map((r) => r.id) : [])))
+  return hit
+}
+const deprecatedTag = (db: Database.Database, id: string | null | undefined) => (id && deprecatedIds(db).has(id) ? { deprecated: true as const } : {})
+const hasDetail = (db: Database.Database) => !!db.prepare("select 1 from pragma_table_info('symbol') where name = 'detail'").get()
+/** Each symbol's documentation summary (FR2342), where it has one; a snapshot sealed before format 0.11 holds none. */
+function summaries(db: Database.Database, ids: string[]): Map<string, string> {
+  if (!ids.length || !hasDetail(db)) return new Map()
+  return new Map((db.prepare(`select id, json_extract(detail, '$.doc.summary') as summary from symbol where id in (${ids.map(() => '?').join(',')}) and json_extract(detail, '$.doc.summary') is not null`).all(...ids) as Array<{ id: string; summary: string }>).map((r) => [r.id, r.summary]))
+}
 /** A symbol as a lean row: at its declaration, with its kind, and its id when asked (FR096, FR100). */
 type CellAddress = ReturnType<NotebookCell['locate']>['address']
 const cellLabel = (cell?: CellAddress) => cell ? [`cell=${cell.id ?? cell.ordinal}`, `cell_line=${cell.start_line}`, ...(cell.reason ? [cell.reason] : [])] : []
+/** A symbol's documentation in a lean row: its lines when they were asked for, else its summary (FR2341). */
+const docTag = (doc?: { summary?: string; lines?: string[] }) => (doc?.lines ? [`doc=${quote(doc.lines.join('\n'))}`] : doc?.summary ? [`doc=${quote(doc.summary)}`] : [])
 const symbolRow = (s: Pick<SymbolRow, 'id' | 'kind' | 'name' | 'qualified_name' | 'path' | 'start_line'> & { notebook_cell?: CellAddress }, ids = false) =>
   leanRow(leanName(s), s.path, s.start_line, [s.kind, ...cellLabel(s.notebook_cell), ...(ids ? [`id=${s.id}`] : [])])
 
@@ -663,7 +679,7 @@ const impactRows = (ctx: Ctx, dependents: Array<Impact['dependents'][number] & {
   const via = reached.get(x.id), site = via ? siteOf(ctx.db, via) : null
   const line = site?.path === x.path ? site.start_line : (ctx.db.prepare('select start_line from symbol where id = ?').get(x.id) as { start_line: number }).start_line
   const relationship = via ? (ctx.db.prepare('select type from assertion where id = ?').get(via) as { type: string }).type : 'dispatch'
-  return { ...x, line, relationship, ...(site && site.path !== x.path ? { site: { path: site.path, start_line: site.start_line } } : {}) }
+  return { ...x, line, relationship, ...(site && site.path !== x.path ? { site: { path: site.path, start_line: site.start_line } } : {}), ...deprecatedTag(ctx.db, x.id) }
 })
 
 type Boundaries = { items: Boundary[]; count: number; by_reason: Record<string, number> }
@@ -936,7 +952,7 @@ function tracePaths(ctx: Ctx, input: Record<string, unknown>, ws: Workspace | nu
   for (const id of [...ids].sort(byKey((i) => nodeKey(dbOf(i), i)))) {
     const db = dbOf(id), side = sideOf(id), repository = side ? { repository: { id: side.id, name: side.name, commit: side.commit } } : {}
     const s = db.prepare(`${SYMBOL_SQL} where s.id = ?`).get(id) as SymbolRow | undefined
-    if (s) { nodes[id] = { kind: s.kind, name: s.name, qualified_name: s.qualified_name, path: s.path, start_line: s.start_line, ...repository }; continue }
+    if (s) { nodes[id] = { kind: s.kind, name: s.name, qualified_name: s.qualified_name, path: s.path, start_line: s.start_line, ...repository, ...deprecatedTag(db, id) }; continue }
     const x = db.prepare('select module, name from external_symbol where id = ?').get(id) as { module: string; name: string } | undefined
     if (x) { nodes[id] = { kind: 'external', name: x.name, qualified_name: `${x.module}:${x.name}`, path: x.module, start_line: 0 }; continue }
     // A file with no module symbol, such as an imported JSON file.
@@ -982,11 +998,11 @@ function tracePaths(ctx: Ctx, input: Record<string, unknown>, ws: Workspace | nu
     unresolved: { scope: 'query', items: boundaries.items, count: boundaries.count, by_reason: boundaries.by_reason }, stop_reasons: stop, limitations, shrink: ['search.explored', 'boundaries', 'search.horizon', 'paths'], keep: 1, prune,
     // The first path's hops in order: each node at its call to the next (at its declaration for a dispatch hop), then the target (FR098).
     lean: (data) => {
-      const p = (data.paths as typeof paths)[0], nodes = data.nodes as Record<string, { kind: string; name: string; qualified_name: string; path: string; start_line: number; repository?: Inbound['repository'] }>
+      const p = (data.paths as typeof paths)[0], nodes = data.nodes as Record<string, { kind: string; name: string; qualified_name: string; path: string; start_line: number; repository?: Inbound['repository']; deprecated?: true }>
       return (p?.nodes ?? []).map((id, i) => {
         const n = nodes[id]!, hop = i < p!.assertions.length ? hops.get(p!.assertions[i]!)! : null, type = hop?.type ?? null
         if (n.kind === 'external') return leanRow(n.name, null, null)
-        const tags = [...(type !== null && hopBasis.get(p!.assertions[i]!) === 'inferred' ? ['inferred'] : []), ...(n.repository ? [repoTag(n.repository)] : [])]
+        const tags = [...(type !== null && hopBasis.get(p!.assertions[i]!) === 'inferred' ? ['inferred'] : []), ...(n.deprecated ? ['deprecated'] : []), ...(n.repository ? [repoTag(n.repository)] : [])]
         if (type === 'runtime') return leanRow(leanName(n), n.path, n.start_line, ['runtime', ...tags])
         if (type === null || isDispatch(type)) return leanRow(leanName(n), n.path, n.start_line, [...(type ? ['dispatch'] : []), ...tags])
         return leanRow(leanName(n), hop!.site!.path, hop!.site!.start_line, [...(type === 'calls' ? [] : [type]), ...tags])
@@ -1142,10 +1158,11 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         s.qualified_name, f.path, s.start_line, s.start_byte, s.kind, s.id
       limit @limit offset @offset`).all({ like: `%${escape(text)}%`, prefix: `${escape(lower)}%`, lower, limit: ctx.limits.max_rows + 1, offset: ctx.page.offset, ...(prefix ? { path: `${escape(prefix)}%` } : {}), ...Object.fromEntries((kinds ?? []).map((k, i) => [`k${i}`, k])) }) as SymbolRow[]
     const notebooks = notebookLocations(ctx)
-    const symbols = withRoles(ctx.db, rows.slice(0, ctx.limits.max_rows).map(s => ({ ...publicSymbol(s), ...notebooks.forSymbol(s) })))
+    const docs = input.include === 'doc' ? summaries(ctx.db, rows.map((s) => s.id)) : new Map<string, string>()
+    const symbols = withRoles(ctx.db, rows.slice(0, ctx.limits.max_rows).map(s => ({ ...publicSymbol(s), ...notebooks.forSymbol(s), ...(docs.has(s.id) ? { summary: docs.get(s.id)! } : {}) })))
     // A path prefix that names no indexed file says so, so an empty answer is not read as "no such symbol" (FR015).
     const noPath = prefix !== undefined && !ctx.db.prepare("select 1 from file where disposition = 'indexed' and path like ? escape '\\' limit 1").get(`${escape(prefix)}%`)
-    return { data: { symbols }, stop_reasons: rows.length > ctx.limits.max_rows ? ['max_rows'] : [], more: rows.length > ctx.limits.max_rows, shrink: 'symbols', lean: (data) => (data.symbols as typeof symbols).map((sym) => symbolRow(sym, input.include_ids === true)), limitations: [...(input.include_tests === false ? [TEST_FILTER_NOTE] : []), ...(noPath ? [`No indexed file is under path_prefix ${prefix}; the search covered nothing.`] : [])] }
+    return { data: { symbols }, stop_reasons: rows.length > ctx.limits.max_rows ? ['max_rows'] : [], more: rows.length > ctx.limits.max_rows, shrink: 'symbols', lean: (data) => (data.symbols as typeof symbols).map((sym) => `${symbolRow(sym, input.include_ids === true)}${'summary' in sym ? ` doc=${quote(sym.summary as string)}` : ''}`), limitations: [...(input.include_tests === false ? [TEST_FILTER_NOTE] : []), ...(noPath ? [`No indexed file is under path_prefix ${prefix}; the search covered nothing.`] : [])] }
   },
 
   analyze_impact(ctx, input) {
@@ -1224,7 +1241,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     if (extra.length && r.totals.dependents > ctx.limits.max_rows && !stop.includes('max_rows')) stop.push('max_rows')
     return {
       data: { subjects, types, ...r, dependents: extra.length ? [...rows, ...extra].sort((a, b) => a.depth - b.depth || cmp(a.qualified_name, b.qualified_name)).slice(0, ctx.limits.max_rows) : rows.slice(0, ctx.limits.max_rows), ...(ws ? { workspace: ws.header } : {}) }, stop_reasons: stop, limitations, shrink: 'dependents', total: r.totals.dependents,
-      lean: (data) => (data.dependents as Array<typeof rows[number] | typeof extra[number]>).map((x) => 'runtime' in x ? leanRow(leanName(x), x.path, x.line, ['runtime', `depth=${x.depth}`]) : leanRow(leanName(x), x.site?.path ?? x.path, x.site?.start_line ?? x.line, [`depth=${x.depth}`, ...(x.relationship === 'dispatch' ? ['dispatch'] : types.length > 1 ? [x.relationship] : []), ...('repository' in x && x.repository ? [repoTag(x.repository)] : []), ...(x.basis === 'inferred' ? ['inferred'] : []), ...('findings' in x && x.findings ? [`findings=${x.findings}`] : []), ...('advisories' in x && x.advisories ? [`advisories=${x.advisories}`] : [])])),
+      lean: (data) => (data.dependents as Array<typeof rows[number] | typeof extra[number]>).map((x) => 'runtime' in x ? leanRow(leanName(x), x.path, x.line, ['runtime', `depth=${x.depth}`]) : leanRow(leanName(x), x.site?.path ?? x.path, x.site?.start_line ?? x.line, [`depth=${x.depth}`, ...(x.relationship === 'dispatch' ? ['dispatch'] : types.length > 1 ? [x.relationship] : []), ...('repository' in x && x.repository ? [repoTag(x.repository)] : []), ...(x.basis === 'inferred' ? ['inferred'] : []), ...('deprecated' in x && x.deprecated ? ['deprecated'] : []), ...('findings' in x && x.findings ? [`findings=${x.findings}`] : []), ...('advisories' in x && x.advisories ? [`advisories=${x.advisories}`] : [])])),
     }
   },
 
@@ -1369,10 +1386,12 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     if (!ids.length && !limitations.length) throw new ProofmeshError('INVALID_ARGUMENT', 'focus names nothing: give paths, symbols, or base')
     const rows = contextMap(ctx.db, ids, changed, Number(input.max_depth ?? CONTEXT_DEPTH))
     const end = ctx.page.offset + ctx.limits.max_rows
+    const page = rows.slice(ctx.page.offset, end)
+    const docs = input.include === 'doc' ? summaries(ctx.db, page.map((r) => r.id)) : new Map<string, string>()
     return {
-      data: { rows: rows.slice(ctx.page.offset, end).map(({ direction: _d, weight: _w, inferred, ...r }) => ({ ...r, ...(inferred ? { basis: 'inferred' } : {}) })), totals: { rows: rows.length } },
+      data: { rows: page.map(({ direction: _d, weight: _w, inferred, ...r }) => ({ ...r, ...(inferred ? { basis: 'inferred' } : {}), ...(docs.has(r.id) ? { summary: docs.get(r.id)! } : {}) })), totals: { rows: rows.length } },
       stop_reasons: rows.length > end ? ['max_rows'] : [], more: rows.length > end, shrink: 'rows', keep: 1, limitations,
-      lean: (data) => (data.rows as Array<{ name: string; path: string; line: number; relation: string; depth: number; basis?: string }>).map((r) => leanRow(r.name, r.path, r.line, [r.relation, `depth=${r.depth}`, ...(r.basis ? ['inferred'] : [])])),
+      lean: (data) => (data.rows as Array<{ name: string; path: string; line: number; relation: string; depth: number; basis?: string; summary?: string }>).map((r) => leanRow(r.name, r.path, r.line, [r.relation, `depth=${r.depth}`, ...(r.basis ? ['inferred'] : []), ...(r.summary ? [`doc=${quote(r.summary)}`] : [])])),
     }
   },
 
@@ -2288,17 +2307,23 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const navigation = generatedNavigation(ctx.catalog, ctx.repo.id, ctx.snapshot.id, s.id)
     const identity = ctx.db.prepare(`select stable_key, ${sealed ? 'body_hash' : 'null as body_hash'} from symbol where id = ?`).get(id) as { stable_key: string; body_hash: string | null }
     // What the adapter kept beside the name, such as the SCIP index's own symbol (FR441); a snapshot before format 0.11 has none.
-    const detail = ctx.db.prepare("select 1 from pragma_table_info('symbol') where name = 'detail'").get() ?(ctx.db.prepare('select detail from symbol where id = ?').get(id) as { detail: string | null }).detail : null
+    const detail = hasDetail(ctx.db) ? (ctx.db.prepare('select detail from symbol where id = ?').get(id) as { detail: string | null }).detail : null
+    // The documentation comment (FR2341): its summary and evidence, and with include doc its lines, which the byte budget cuts from the end.
+    const { doc: stored, deprecated, ...rest } = detail ? (JSON.parse(detail) as { doc?: { evidence_id: string; summary?: string }; deprecated?: string } & Record<string, unknown>) : {}
+    const range = stored && (ctx.db.prepare('select object_hash, start_byte, end_byte, start_line, end_line from evidence where id = ?').get(stored.evidence_id) as { object_hash: string; start_byte: number; end_byte: number; start_line: number; end_line: number })
+    const text = range && input.include === 'doc' ? ctx.store.read(range.object_hash)?.subarray(range.start_byte, range.end_byte).toString('utf8') : undefined
+    const doc = stored && range ? { ...(stored.summary ? { summary: stored.summary } : {}), evidence_id: stored.evidence_id, start_line: range.start_line, end_line: range.end_line, ...(text !== undefined ? { lines: text.split(/\r?\n/) } : {}) } : undefined
     // Coverage in the full envelope only, and only when an imported report covers the file (FR2063).
     const cov = ctx.compact ? null : coverageOf(ctx.db, ctx.catalog.coverageImports(ctx.repo.id), [s.id])
     const cell = notebookLocations(ctx).forSymbol(s), commits = commitsOf(ctx, [s.id])
     return {
-      data: { ...(navigation.length ? { generation: navigation } : {}), symbol: { ...withRoles(ctx.db, [s])[0]!, ...cell, ...identity, ...(detail ? { detail: JSON.parse(detail) as Record<string, unknown> } : {}), ...(commits ? { commits: commits.get(s.id) } : {}) }, ...(cov ? { coverage: coverageData(cov) } : {}) }, evidence_ids: [s.evidence_id],
+      data: { ...(navigation.length ? { generation: navigation } : {}), symbol: { ...withRoles(ctx.db, [s])[0]!, ...cell, ...identity, ...(Object.keys(rest).length ? { detail: rest } : {}), ...(deprecated ? { deprecated } : {}), ...(doc ? { doc } : {}), ...(commits ? { commits: commits.get(s.id) } : {}) }, ...(cov ? { coverage: coverageData(cov) } : {}) }, evidence_ids: [s.evidence_id, ...(doc ? [doc.evidence_id] : [])], ...(doc?.lines ? { shrink: 'symbol.doc.lines' } : {}),
       limitations: !sealed ? ['This snapshot was sealed before body hashes existed, so body_hash is null; index again to compute it.']
         : identity.body_hash ? []
         : unreadableFiles(ctx.db).paths.includes(s.path) ? [`The content of ${s.path} was unavailable when the snapshot was sealed, so body_hash is null.`]
         : ['body_hash is null: the declaration span is no more than the name, so there is no text to hash.'],
-      lean: () => [leanRow(leanName(s), s.path, s.start_line, [s.kind, ...cellLabel(cell.notebook_cell), `stable_key=${quote(identity.stable_key)}`, ...(identity.body_hash ? [`body_hash=${identity.body_hash}`] : [])]), ...navigation.map((r) => leanRow(r.endpoint.name, r.endpoint.path, r.endpoint.start_line, [r.direction, `key=${quote(r.endpoint.key)}`, `producer=${quote(r.producer)}`]))],
+      lean: (data) => [leanRow(leanName(s), s.path, s.start_line, [s.kind, ...cellLabel(cell.notebook_cell), `stable_key=${quote(identity.stable_key)}`, ...(identity.body_hash ? [`body_hash=${identity.body_hash}`] : []),
+        ...(deprecatedIds(ctx.db).has(s.id) ? [deprecated ? `deprecated=${quote(deprecated)}` : 'deprecated'] : []), ...docTag((data.symbol as { doc?: typeof doc }).doc)]), ...navigation.map((r) => leanRow(r.endpoint.name, r.endpoint.path, r.endpoint.start_line, [r.direction, `key=${quote(r.endpoint.key)}`, `producer=${quote(r.producer)}`]))],
     }
   },
 
@@ -2423,6 +2448,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         other: a.direction === 'out' ? describe(a.target_kind, a.target_id) : describe(a.source_kind, a.source_id),
         site: { path: site.path, start_line: site.start_line, end_line: site.end_line }, reason: a.reason, detail: a.detail ? (JSON.parse(a.detail) as Record<string, string>) : null, evidence_ids: site.evidence,
         ...(viaOf(a) ? { via: { id: viaOf(a)!, qualified_name: (ctx.db.prepare('select qualified_name from symbol where id = ?').get(viaOf(a)) as { qualified_name: string }).qualified_name } } : {}),
+        ...deprecatedTag(ctx.db, a.direction === 'out' ? a.target_id : a.source_id),
       } as { via?: { id: string; qualified_name: string }; repository?: Inbound['repository'] } & Record<string, unknown> & { assertion_id: string; type: string; direction: 'in' | 'out'; resolution: string; basis?: Basis; other: Record<string, unknown>; site: { path: string; start_line: number; end_line: number }; reason: string | null; detail: Record<string, string> | null; evidence_ids: string[] }
     }).concat(across.map((r) => ({
       assertion_id: r.assertion_id, type: r.type, direction: 'in' as const, resolution: r.resolution, origin: r.origin, basis: r.basis,
@@ -2484,7 +2510,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
           // A query that mixes directions or types says which each row is, as the JSON rows' direction and type fields do.
           ...(direction === 'both' ? [r.direction] : []), ...(types.length > 1 ? [r.type] : []), ...(r.via ? ['dispatch'] : []), ...(o.kind === 'external' ? ['external'] : []),
           ...(r.resolution === 'unresolved' ? [`unresolved:${r.reason}`] : r.resolution === 'candidate' || r.resolution === 'ambiguous' ? [r.resolution] : []),
-          ...(r.basis === 'inferred' ? ['inferred'] : []), ...(r.repository ? [repoTag(r.repository)] : []),
+          ...(r.basis === 'inferred' ? ['inferred'] : []), ...(r.deprecated ? ['deprecated'] : []), ...(r.repository ? [repoTag(r.repository)] : []),
         ])
       }).concat(((data.observed_calls ?? []) as typeof observed).map(c => {
         const other = c.direction === 'out' ? c.to : c.from
