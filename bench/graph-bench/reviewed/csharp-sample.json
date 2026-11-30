@@ -9,54 +9,74 @@
  "seed": 9,
  "rows": [
   {
-   "question": "Qt",
-   "target": "scip-dotnet nuget . . DependencyInjection/MediatRServiceConfiguration#AddOpenBehavior().",
+   "question": "Q7",
+   "target": "scip-dotnet nuget . . Registration/ServiceRegistrar#FindInterfacesThatClose().",
    "row": [
-    "test/MediatR.Tests/MicrosoftExtensionsDI/PipelineTests.cs",
-    427
+    "src/MediatR/Registration/ServiceRegistrar.cs",
+    92
    ],
-   "source": "public async Task Should_wrap_generics_with_behavior()",
+   "source": "private static void ConnectImplementationsToTypesClosing(Type openRequestInterface,",
    "agree": null
   },
   {
    "question": "Q9",
    "target": "scip-dotnet nuget . . MediatR/IMediator#",
    "row": [
-    "test/MediatR.Tests/GenericTypeConstraintsTests.cs"
+    "test/MediatR.Tests/PipelineTests.cs"
    ],
    "source": null,
    "agree": null
   },
   {
-   "question": "Q7",
-   "target": "scip-dotnet nuget . . Registration/ServiceRegistrar#FindInterfacesThatClose().",
+   "question": "Q6",
+   "target": "src/MediatR/INotificationPublisher.cs",
    "row": [
-    "src/MediatR/MicrosoftExtensionsDI/MediatrServiceConfiguration.cs",
-    350
+    "test/MediatR.Tests/MicrosoftExtensionsDI/PipeLineMultiCallToConstructorTest.cs"
    ],
-   "source": "public MediatRServiceConfiguration AddRequestPreProcessor(Type implementationType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)",
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q5",
+   "target": "src/MediatR/INotificationPublisher.cs",
+   "row": [
+    "src/MediatR/Mediator.cs"
+   ],
+   "source": null,
    "agree": null
   },
   {
    "question": "Q3",
    "target": "scip-dotnet nuget . . MediatR/IPublisher#Publish().",
    "row": [
-    "test/MediatR.Tests/MicrosoftExtensionsDI/NotificationPublisherTests.cs",
-    50,
-    "test/MediatR.Tests/MicrosoftExtensionsDI/NotificationPublisherTests.cs",
-    66
+    "test/MediatR.Tests/ExceptionTests.cs",
+    94,
+    "test/MediatR.Tests/ExceptionTests.cs",
+    99
    ],
-   "source": "await mediator.Publish(new Pinged());",
+   "source": "await _mediator.Publish(new Pinged());",
    "agree": null
   },
   {
-   "question": "Q4",
-   "target": "scip-dotnet nuget . . MediatR/IPipelineBehavior#",
+   "question": "Q3",
+   "target": "scip-dotnet nuget . . MediatR/IPublisher#Publish().",
    "row": [
-    "src/MediatR/Pipeline/RequestExceptionProcessorBehavior.cs",
-    19
+    "test/MediatR.Tests/PublishTests.cs",
+    139,
+    "test/MediatR.Tests/PublishTests.cs",
+    159
    ],
-   "source": "public class RequestExceptionProcessorBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>",
+   "source": "await mediator.Publish(new Ping { Message = \"Ping\" });",
+   "agree": null
+  },
+  {
+   "question": "Qtb",
+   "target": "scip-dotnet nuget . . DependencyInjection/MediatRServiceConfiguration#RegisterServicesFromAssembly().",
+   "row": [
+    "test/MediatR.Tests/GenericRequestHandlerTests.cs",
+    155
+   ],
+   "source": "public void ShouldThrowExceptionWhenTimeoutOccurs()",
    "agree": null
   },
   {
@@ -72,23 +92,22 @@
    "agree": null
   },
   {
+   "question": "Q6",
+   "target": "src/MediatR/INotificationPublisher.cs",
+   "row": [
+    "src/MediatR/Pipeline/RequestExceptionProcessorBehavior.cs"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
    "question": "Q7c",
    "target": "scip-dotnet nuget . . DependencyInjection/MediatRServiceConfiguration#AddOpenBehavior().",
    "row": [
     "test/MediatR.Tests/MicrosoftExtensionsDI/PipelineTests.cs",
-    647
+    573
    ],
-   "source": "public void Should_throw_when_adding_non_open_stream_behavior()",
-   "agree": null
-  },
-  {
-   "question": "Qtb",
-   "target": "scip-dotnet nuget . . DependencyInjection/MediatRServiceConfiguration#RegisterServicesFromAssembly().",
-   "row": [
-    "test/MediatR.Tests/GenericRequestHandlerTests.cs",
-    136
-   ],
-   "source": "public void ShouldThrowExceptionWhenGenericTypeParametersExceedsMaximum()",
+   "source": "public async Task Should_handle_constrained_generics()",
    "agree": null
   },
   {
@@ -102,35 +121,61 @@
    "agree": null
   },
   {
-   "question": "Q2",
-   "target": "scip-dotnet nuget . . DependencyInjection/MediatRServiceConfiguration#RegisterServicesFromAssembly().",
+   "question": "Q9",
+   "target": "scip-dotnet nuget . . MediatR/IMediator#",
    "row": [
-    "test/MediatR.Tests/MicrosoftExtensionsDI/PipelineTests.cs",
-    397,
-    "test/MediatR.Tests/MicrosoftExtensionsDI/PipelineTests.cs",
-    404
+    "test/MediatR.Tests/Pipeline/RequestPreProcessorTests.cs"
    ],
-   "source": "cfg.RegisterServicesFromAssembly(typeof(Ping).Assembly);",
+   "source": null,
    "agree": null
   },
   {
-   "question": "Q7c",
-   "target": "scip-dotnet nuget . . DependencyInjection/MediatRServiceConfiguration#AddOpenBehavior().",
+   "question": "Q2",
+   "target": "scip-dotnet nuget . . DependencyInjection/MediatRServiceConfiguration#RegisterServicesFromAssembly().",
    "row": [
-    "test/MediatR.Tests/MicrosoftExtensionsDI/PipelineTests.cs",
-    641
+    "test/MediatR.Tests/GenericRequestHandlerTests.cs",
+    136,
+    "test/MediatR.Tests/GenericRequestHandlerTests.cs",
+    147
    ],
-   "source": "public void Should_throw_when_adding_non_open_behavior()",
+   "source": "cfg.RegisterServicesFromAssembly(assembly);",
+   "agree": null
+  },
+  {
+   "question": "Q6",
+   "target": "src/MediatR/INotificationPublisher.cs",
+   "row": [
+    "src/MediatR/Pipeline/RequestExceptionActionProcessorBehavior.cs"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q9",
+   "target": "scip-dotnet nuget . . MediatR/IMediator#",
+   "row": [
+    "test/MediatR.Tests/MicrosoftExtensionsDI/CustomMediatorTests.cs"
+   ],
+   "source": null,
+   "agree": null
+  },
+  {
+   "question": "Q9",
+   "target": "scip-dotnet nuget . . MediatR/IMediator#",
+   "row": [
+    "test/MediatR.Tests/PublishTests.cs"
+   ],
+   "source": null,
    "agree": null
   },
   {
    "question": "Qtb",
    "target": "scip-dotnet nuget . . DependencyInjection/MediatRServiceConfiguration#RegisterServicesFromAssembly().",
    "row": [
-    "test/MediatR.Tests/MicrosoftExtensionsDI/PipelineTests.cs",
-    427
+    "test/MediatR.Tests/MicrosoftExtensionsDI/NotificationPublisherTests.cs",
+    30
    ],
-   "source": "public async Task Should_wrap_generics_with_behavior()",
+   "source": "public void ShouldResolveDefaultPublisher()",
    "agree": null
   },
   {
@@ -146,10 +191,10 @@
    "agree": null
   },
   {
-   "question": "Q9",
-   "target": "scip-dotnet nuget . . MediatR/IMediator#",
+   "question": "Q6",
+   "target": "src/MediatR/INotificationPublisher.cs",
    "row": [
-    "test/MediatR.Tests/MicrosoftExtensionsDI/CustomMediatorTests.cs"
+    "test/MediatR.Tests/MicrosoftExtensionsDI/StreamPipelineTests.cs"
    ],
    "source": null,
    "agree": null
@@ -158,74 +203,95 @@
    "question": "Q3",
    "target": "scip-dotnet nuget . . MediatR/IPublisher#Publish().",
    "row": [
-    "test/MediatR.Tests/PublishTests.cs",
-    167,
-    "test/MediatR.Tests/PublishTests.cs",
-    189
+    "test/MediatR.Tests/NotificationPublisherTests.cs",
+    34,
+    "test/MediatR.Tests/NotificationPublisherTests.cs",
+    48
    ],
-   "source": "await mediator.Publish(new Ping { Message = \"Ping\" });",
-   "agree": null
-  },
-  {
-   "question": "Q9",
-   "target": "scip-dotnet nuget . . MediatR/IMediator#",
-   "row": [
-    "test/MediatR.Tests/SendVoidInterfaceTests.cs"
-   ],
-   "source": null,
-   "agree": null
-  },
-  {
-   "question": "Q9",
-   "target": "scip-dotnet nuget . . MediatR/IMediator#",
-   "row": [
-    "test/MediatR.Tests/Pipeline/RequestExceptionHandlerTests.cs"
-   ],
-   "source": null,
-   "agree": null
-  },
-  {
-   "question": "Q3",
-   "target": "scip-dotnet nuget . . MediatR/IPublisher#Publish().",
-   "row": [
-    "test/MediatR.Tests/PublishTests.cs",
-    52,
-    "test/MediatR.Tests/PublishTests.cs",
-    72
-   ],
-   "source": "await mediator.Publish(new Ping { Message = \"Ping\" });",
+   "source": "await mediator.Publish(new Notification());",
    "agree": null
   },
   {
    "question": "Qtb",
    "target": "scip-dotnet nuget . . DependencyInjection/MediatRServiceConfiguration#RegisterServicesFromAssembly().",
    "row": [
-    "test/MediatR.Tests/MicrosoftExtensionsDI/PipelineTests.cs",
-    461
+    "test/MediatR.Tests/MicrosoftExtensionsDI/NotificationPublisherTests.cs",
+    50
    ],
-   "source": "public async Task Should_register_pre_and_post_processors()",
+   "source": "public async Task ShouldSubstitutePublisherInstance()",
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "scip-dotnet nuget . . Registration/ServiceRegistrar#FindInterfacesThatClose().",
+   "row": [
+    "src/MediatR/MicrosoftExtensionsDI/ServiceCollectionExtensions.cs",
+    42
+   ],
+   "source": "public static IServiceCollection AddMediatR(this IServiceCollection services,",
+   "agree": null
+  },
+  {
+   "question": "Q7",
+   "target": "scip-dotnet nuget . . Registration/ServiceRegistrar#FindInterfacesThatClose().",
+   "row": [
+    "src/MediatR/MicrosoftExtensionsDI/MediatrServiceConfiguration.cs",
+    165
+   ],
+   "source": "public MediatRServiceConfiguration AddBehavior(Type implementationType, ServiceLifetime serviceLifetime = ServiceLifetime.Transient)",
+   "agree": null
+  },
+  {
+   "question": "Q3",
+   "target": "scip-dotnet nuget . . MediatR/IPublisher#Publish().",
+   "row": [
+    "test/MediatR.Tests/MicrosoftExtensionsDI/NotificationPublisherTests.cs",
+    50,
+    "test/MediatR.Tests/MicrosoftExtensionsDI/NotificationPublisherTests.cs",
+    66
+   ],
+   "source": "await mediator.Publish(new Pinged());",
+   "agree": null
+  },
+  {
+   "question": "Qtb",
+   "target": "scip-dotnet nuget . . DependencyInjection/MediatRServiceConfiguration#RegisterServicesFromAssembly().",
+   "row": [
+    "test/MediatR.Tests/MicrosoftExtensionsDI/NotificationPublisherTests.cs",
+    72
+   ],
+   "source": "public async Task ShouldSubstitutePublisherServiceType()",
    "agree": null
   },
   {
    "question": "Q4",
    "target": "scip-dotnet nuget . . MediatR/IPipelineBehavior#",
    "row": [
-    "test/MediatR.Tests/PipelineTests.cs",
-    102
+    "test/MediatR.Tests/MicrosoftExtensionsDI/PipelineTests.cs",
+    366
    ],
-   "source": "public class OuterVoidBehavior : IPipelineBehavior<VoidPing, Unit>",
+   "source": "public class ThrowingBehavior : IPipelineBehavior<Ping, Pong>",
+   "agree": null
+  },
+  {
+   "question": "Q12",
+   "target": "",
+   "row": [
+    "test/MediatR.Tests/NotificationPublisherTests.cs"
+   ],
+   "source": null,
    "agree": null
   },
   {
    "question": "Q2",
    "target": "scip-dotnet nuget . . DependencyInjection/MediatRServiceConfiguration#RegisterServicesFromAssembly().",
    "row": [
-    "test/MediatR.Tests/GenericRequestHandlerTests.cs",
-    98,
-    "test/MediatR.Tests/GenericRequestHandlerTests.cs",
-    109
+    "test/MediatR.Tests/MicrosoftExtensionsDI/PipelineTests.cs",
+    501,
+    "test/MediatR.Tests/MicrosoftExtensionsDI/PipelineTests.cs",
+    506
    ],
-   "source": "cfg.RegisterServicesFromAssembly(assembly);",
+   "source": "services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(Ping).Assembly));",
    "agree": null
   },
   {
@@ -241,88 +307,13 @@
    "agree": null
   },
   {
-   "question": "Q3",
-   "target": "scip-dotnet nuget . . MediatR/IPublisher#Publish().",
-   "row": [
-    "test/MediatR.Tests/ExceptionTests.cs",
-    199,
-    "test/MediatR.Tests/ExceptionTests.cs",
-    216
-   ],
-   "source": "await Should.ThrowAsync<ArgumentNullException>(async () => await mediator.Publish(notification));",
-   "agree": null
-  },
-  {
-   "question": "Qtb",
-   "target": "scip-dotnet nuget . . DependencyInjection/MediatRServiceConfiguration#RegisterServicesFromAssembly().",
-   "row": [
-    "test/MediatR.Tests/GenericRequestHandlerTests.cs",
-    155
-   ],
-   "source": "public void ShouldThrowExceptionWhenTimeoutOccurs()",
-   "agree": null
-  },
-  {
-   "question": "Q2",
-   "target": "scip-dotnet nuget . . DependencyInjection/MediatRServiceConfiguration#RegisterServicesFromAssembly().",
-   "row": [
-    "test/MediatR.Tests/GenericRequestHandlerTests.cs",
-    155,
-    "test/MediatR.Tests/GenericRequestHandlerTests.cs",
-    171
-   ],
-   "source": "cfg.RegisterServicesFromAssembly(assembly);",
-   "agree": null
-  },
-  {
-   "question": "Q9",
-   "target": "scip-dotnet nuget . . MediatR/IMediator#",
-   "row": [
-    "test/MediatR.Tests/MicrosoftExtensionsDI/DerivingRequestsTests.cs"
-   ],
-   "source": null,
-   "agree": null
-  },
-  {
-   "question": "Q2",
-   "target": "scip-dotnet nuget . . DependencyInjection/MediatRServiceConfiguration#RegisterServicesFromAssembly().",
+   "question": "Q7c",
+   "target": "scip-dotnet nuget . . DependencyInjection/MediatRServiceConfiguration#AddOpenBehavior().",
    "row": [
     "test/MediatR.Tests/MicrosoftExtensionsDI/PipelineTests.cs",
-    556,
-    "test/MediatR.Tests/MicrosoftExtensionsDI/PipelineTests.cs",
-    561
+    641
    ],
-   "source": "services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(Ping).Assembly));",
-   "agree": null
-  },
-  {
-   "question": "Q7",
-   "target": "scip-dotnet nuget . . Registration/ServiceRegistrar#FindInterfacesThatClose().",
-   "row": [
-    "src/MediatR/Registration/ServiceRegistrar.cs",
-    92
-   ],
-   "source": "private static void ConnectImplementationsToTypesClosing(Type openRequestInterface,",
-   "agree": null
-  },
-  {
-   "question": "Q4",
-   "target": "scip-dotnet nuget . . MediatR/IPipelineBehavior#",
-   "row": [
-    "test/MediatR.Tests/MicrosoftExtensionsDI/PipelineTests.cs",
-    118
-   ],
-   "source": "public class OuterBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>",
-   "agree": null
-  },
-  {
-   "question": "Q4",
-   "target": "scip-dotnet nuget . . MediatR/IPipelineBehavior#",
-   "row": [
-    "test/MediatR.Tests/MicrosoftExtensionsDI/PipelineTests.cs",
-    388
-   ],
-   "source": "public class MultiOpenBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>, IStreamPipelineBehavior<TRequest, TResponse>",
+   "source": "public void Should_throw_when_adding_non_open_behavior()",
    "agree": null
   }
  ]

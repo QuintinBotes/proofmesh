@@ -577,7 +577,8 @@
     },
     "truth": {
       "test": "^tests/",
-      "imports": "php"
+      "imports": "php",
+      "implements": "php"
     },
     "questions": {
       "Q1": {
@@ -593,7 +594,8 @@
         "symbol": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Interfaces/CallableResolverInterface#resolve()."
       },
       "Q4": {
-        "unmeasured": "scip-php 0.0.1 records no implementation relationship, so a compiler truth for implementers does not exist"
+        "class": "implementers",
+        "symbol": "scip-php composer slim/slim 5943393b88716eb9e82c4161caa956af63423913 Slim/Exception/HttpSpecializedException#"
       },
       "Q5": {
         "class": "importers",
@@ -677,7 +679,7 @@
     },
     "truth": {
       "test": "^test/",
-      "imports": "none"
+      "imports": "csharp"
     },
     "questions": {
       "Q1": {
@@ -697,10 +699,12 @@
         "symbol": "scip-dotnet nuget . . MediatR/IPipelineBehavior#"
       },
       "Q5": {
-        "unmeasured": "scip-dotnet records namespaces, not files, so the compiler gives no file import edge"
+        "class": "importers",
+        "path": "src/MediatR/INotificationPublisher.cs"
       },
       "Q6": {
-        "unmeasured": "scip-dotnet records namespaces, not files, so the compiler gives no file import edge"
+        "class": "dependents",
+        "path": "src/MediatR/INotificationPublisher.cs"
       },
       "Q7": {
         "class": "callers3",
@@ -716,7 +720,8 @@
         "symbol": "scip-dotnet nuget . . MediatR/IMediator#"
       },
       "Q12": {
-        "unmeasured": "entry points are the files nothing imports, and the compiler gives no file import edge"
+        "class": "roots",
+        "prefix": ""
       },
       "Qt": {
         "class": "tests",
