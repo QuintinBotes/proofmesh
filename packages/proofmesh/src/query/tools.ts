@@ -1116,6 +1116,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const languages = censusRows
     const cycles = (meta.module_cycles ? JSON.parse(meta.module_cycles) : []) as ModuleCycle[]
     const docMentions = { ...mentionCounts(ctx.db), stale: meta.doc_links ? (JSON.parse(meta.doc_links) as { stale: unknown[] }).stale.length : 0 }
+    const failedFiles = ctx.db.prepare("select path, coalesce(disposition_detail, 'adapter_failure') as reason from file where disposition = 'failed' order by path").all() as Array<{ path: string; reason: string }>
     const fileSummary = [...groups.values()].sort((a, b) => b.files - a.files || (a.extension < b.extension ? -1 : 1)).slice(0, 50)
     const extensionRanking = [...unsupported].map(([extension, files]) => ({ extension, files }))
       .sort((a, b) => b.files - a.files || (a.extension < b.extension ? -1 : 1))
@@ -1143,6 +1144,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         },
         files,
         file_summary: fileSummary,
+        ...(failedFiles.length ? { failed_files: failedFiles.slice(0, ctx.limits.max_rows) } : {}),
         unsupported_extensions: extensionRanking.slice(0, ctx.limits.max_rows),
         languages,
         // The FFI seams by mechanism (FR467); empty for a snapshot sealed before the FFI rules, or with none.

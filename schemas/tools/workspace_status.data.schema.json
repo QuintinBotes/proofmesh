@@ -529,6 +529,19 @@
         }
       }
     },
+    "failed_files": {
+      "type": "array",
+      "description": "Files the snapshot could not read or analyse, with the reason, in path order; present only when there are some.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "reason"],
+        "properties": {
+          "path": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    },
     "unsupported_extensions": {
       "type": "array",
       "description": "Files with no adapter, grouped by lower-case extension or by filename when extensionless. Most frequent first, then by name.",
