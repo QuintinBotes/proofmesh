@@ -3,7 +3,7 @@ import path from 'node:path'
 import Database from 'better-sqlite3'
 import { describe, expect, it } from 'vitest'
 import { planPatch } from '../src/indexer/patch.js'
-import { cli, fixtureRepo, tmpDir } from './helpers.js'
+import { cli, fixtureRepo, tmpDir, tool } from './helpers.js'
 
 // #31 FR3044 FR3045: an index that re-analyses a few TypeScript files patches a copy of the newest snapshot, and seals what a clean index does.
 const CURRENCY = 'packages/format/src/currency.ts'
@@ -22,6 +22,20 @@ const index = (d: string, repo: string) => {
 const dump = (d: string, id: string) => { const r = cli(['--data-dir', d, 'debug', 'dump', '--normalized', id]); expect(r.status, r.stderr).toBe(0); return r.stdout }
 /** The ids of a table in row order, which a query that names no order reads them in. */
 const order = (d: string, id: string, table: string) => { const db = new Database(path.join(d, 'snapshots', `${id}.db`), { readonly: true }); try { return db.prepare(`select ${table === 'symbol_fts' ? 'symbol_id' : 'id'} from ${table} order by rowid`).pluck().all() } finally { db.close() } }
+/**
+ * What the tools answer of a snapshot, with every symbol asked about: rows a patch rewrote take new places in their tables, so an answer
+ * that read rows in their stored order without sorting them would differ from a clean index's.
+ */
+const answers = (d: string, id: string) => {
+  const db = new Database(path.join(d, 'snapshots', `${id}.db`), { readonly: true })
+  const symbols = (() => { try { return db.prepare('select id from symbol order by id').pluck().all() as string[] } finally { db.close() } })()
+  const ask = (name: string, input: Record<string, unknown> = {}) => JSON.stringify([name, input, tool(d, name, { ...input, limits: { max_rows: 5000 } }).data])
+  return [
+    ...['find_unused', 'find_cycles', 'find_hubs', 'find_entry_points', 'find_duplicates', 'find_clusters', 'get_overview', 'get_external_usage', 'check_boundaries'].map((t) => ask(t)),
+    ask('get_context_map', { focus: { paths: [CURRENCY] } }), ask('find_symbols', { text: 'format' }), ask('search_concepts', { text: 'format amount' }),
+    ...symbols.flatMap((s) => [ask('get_relationships', { subject_id: s, direction: 'in' }), ask('get_relationships', { subject_id: s, direction: 'out' }), ask('analyze_impact', { subject_ids: [s] }), ask('get_symbol_card', { symbol_id: s }), ask('find_tests', { subject_ids: [s] })]),
+  ]
+}
 const edit = (repo: string, change: (text: string) => string) => { const f = path.join(repo, CURRENCY), before = fs.readFileSync(f, 'utf8'); expect(change(before)).not.toBe(before); fs.writeFileSync(f, change(before)) }
 const setup = () => {
   const repo = tmpDir('pm-patch-')
@@ -47,6 +61,7 @@ describe('#31 an index of a few edited TypeScript files patches the newest snaps
     expect([first.patched, first.whole, first.reused]).toEqual([true, false, first.of - 1])
     const clean = sameAsClean(repo, d, first.id)
     for (const table of ['file', 'symbol', 'symbol_fts']) expect(order(d, first.id, table), table).toEqual(order(clean, first.id, table))
+    expect(answers(d, first.id)).toEqual(answers(clean, first.id))
     // The next edit patches the snapshot just patched; a revert answers from the first, and the edit after it patches the newest whole file.
     edit(repo, (t) => t.replace('const unused = 1;', 'const unused = 2;'))
     const second = index(d, repo)
