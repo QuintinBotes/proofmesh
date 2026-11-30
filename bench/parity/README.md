@@ -51,6 +51,7 @@ sh bench/parity/run.sh          # then read bench/parity/out/parity.md
 | `questions.json` | The twelve questions and their targets in the fixture |
 | `aider-map.py` | aider's `RepoMap.get_repo_map`, run by aider's own Python, offline and with the same maps each run |
 | `install.sh` | Installs the pinned comparators in user space |
+| `description.mjs`, `description-items.mjs`, `description-leak.mjs` | The description-to-code class (#248): runner, 71 items with truth sets, leak check; `run.sh --class description-to-code` |
 | `rename.mjs` | After `run.sh` built the fixture: scores `plan_rename`'s code sites for ten pinned symbols against the TypeScript language service's `findRenameLocations`, at `file:line` (#38); exits 1 on any miss or extra |
 | `xrepo.sh`, `xrepo.mjs` | Cross-repository calls on a public library and application pair (#28 scenario 4), below |
 | `../graph-bench/lib.mjs` | Truth per question, scoring, and the Graphify and ProofMesh adapters, shared with `bench/graph-bench` |
@@ -95,6 +96,8 @@ They are benchmark-only tools: no package of this repository depends on one, and
 | Serena v2.1.0 (GPL-3.0-or-later), run only as an external process | `start-mcp-server --context claude-code --agent-interface tools` over MCP: `find_referencing_symbols`, `find_implementations` |
 | aider-chat 0.86.2 (Apache-2.0) | `RepoMap.get_repo_map`, the target file in the chat and its file and name mentioned |
 | ast-grep 0.51.1 (MIT), for `bench/structure` only | `ast-grep run -p <pattern> -l <language> --json=stream <files>` (`../structure/README.md`) |
+| Codebase-Memory 0.12.1 (MIT), description to code only | `search_graph` with `semantic_query`, over MCP |
+| code-graph-rag 0.7.129 (MIT), description to code only | `cgr start --update-graph`, then `semantic_search` over `cgr mcp-server` |
 | TypeORM (MIT), the fixture | copied at run time, never committed |
 
 A newer version of a comparator is added as a second column, never by replacing the pinned one.
@@ -297,6 +300,59 @@ Bold cells differ by more than one point; the scorer was not changed to close th
   `find_implementations` on `Driver` adds subclasses of implementers and `DriverUtils.buildColumnAlias`.
 - Q7 is not in the study's table. ProofMesh's 50% precision was in the truth, not in the product: `camelCase` is called by `DefaultNamingStrategy.columnName` and three siblings, whose callers call them through `NamingStrategyInterface`, and the checker names only the declared interface member. Since #25 the truth rebuilds that dispatch from heritage (`C.m` implements `B.m` when `C` implements or extends `B`; the dispatch hop is an answer item and costs no depth), as Q3 already counts calls through an interface. The truth grows from 11 to 22 items and ProofMesh's 22 rows are exactly those (100 / 100). The answers that follow only direct calls drop: Graphify 45 / 100, scip-typescript 50 / 12 (derived), Serena 95 / 66 (derived). `bench/graph-bench`'s Q7 is unchanged (its target, `isAlive`, is a plain function).
   that `DefaultNamingStrategy.columnName` implements; the truth counts direct calls only.
+
+## Description to code: does meaning search beat concept search? (#248)
+
+```sh
+sh bench/parity/install.sh                          # once: adds Codebase-Memory and code-graph-rag with its model
+sh bench/parity/run.sh --class description-to-code  # writes out/description-to-code.md and .json
+node bench/parity/description.mjs --sample          # the ten items for the owner's spot check
+```
+
+- **Items** (`description-items.mjs`): 71 descriptions of a TypeORM symbol written in other words than the symbol's, each with its truth set
+  (`file`, qualified name): every member of the set satisfies the description (the 11 driver `escape` methods and the interface; a sequence
+  helper of two modules). They were written from the fixture's code before any tool was asked and were not changed after a score was seen.
+  **They are not hand-reviewed.** A fixed sample of ten (seed 248, `--sample`) is for the owner to check: D03, D08, D14, D17, D53, D56, D61, D65, D67, D69.
+- **Leak check** (`description-leak.mjs`, FR2203): runs first and stops the run (exit 1) when a description shares a stemmed word of four letters
+  or more with the qualified name of any of its targets (camelCase split; one ending removed: ing, ion, er, ed, es, s, ly, e). It also stops
+  the run when a truth member is not a symbol of the ProofMesh snapshot of the fixture.
+- **ProofMesh:** `search_concepts` over MCP (`--tools all`) with the description as `text`, ten rows; scored on the `full` envelope's symbols,
+  bytes and time of the `lean` text an agent reads.
+- **Codebase-Memory 0.12.1** (MIT; its release binary, sha256 checked; Nomic `nomic-embed-code` compiled in): `search_graph` with `semantic_query`,
+  ten rows. Its README asks for keywords, not sentences, so the description is cut into its content words (three letters or more, a short
+  stop list) and sent as one query. Its multi-keyword query takes the minimum cosine, and a word it has no vector for scores about 0, so the
+  keywords cancel each other out. A second column asks one keyword per call and fuses the rankings (reciprocal rank, k = 60), which is my
+  construction and not the tool's; its recall at 10 moved between 5.6 and 7.0 over repeated runs (ties in the tool's own order).
+- **code-graph-rag 0.7.129** (MIT; PyPI, Python 3.12, `semantic` extra): `cgr start --update-graph` builds the graph and the UniXcoder
+  vectors (`microsoft/unixcoder-base`, revision `5604afd`, fetched once by `install.sh` into `$PARITY_TOOLS/hf-home`; the run sets
+  `HF_HUB_OFFLINE=1`), then `semantic_search` over `cgr mcp-server --read-only`, `top_k` 10, the description as the query. It embeds functions and
+  methods only, so the 26 items whose targets are all classes or interfaces cannot be found by it; the table gives both the recall over all
+  71 items and over the 45 with a function or method target.
+- A comparator that is not installed, at another version, or whose run fails reads `not_run: <reason>` in its column and has no result; no
+  API key is passed to any tool, and no tool calls a hosted model.
+- An item is a hit at k when any member of its truth set is among the first k symbols; recall is the share of items hit. Each question is asked
+  once, after one warm-up call: code-graph-rag keeps the vector of a query text, so a repeated query times its cache.
+- Two runs gave identical ProofMesh ranks for every item (SC-003).
+
+Run on 2026-11-30 (ProofMesh 0.1.0, Apple M5 Max, Node 26.13.1, macOS, the TypeORM fixture of this benchmark):
+
+| | ProofMesh concept search | Codebase-Memory semantic_query | Codebase-Memory, one keyword per call, fused | code-graph-rag semantic_search |
+|---|---|---|---|---|
+| recall at 1 (%) | 0 | 0 | 1.4 | 14.1 |
+| recall at 5 (%) | 7.0 | 0 | 4.2 | 35.2 |
+| recall at 10 (%) | 7.0 | 0 | 7.0 | 38.0 |
+| at 1 / 5 / 10, the 45 items with a function or method target | 0 / 6.7 / 6.7 | 0 / 0 / 0 | 2.2 / 6.7 / 11.1 | 22.2 / 55.6 / 60.0 |
+| bytes per answer (median) | 2,281 | 2,353 | 21,144 | 1,440 |
+| ms per question (median) | 57 | 39 | 143 | 16 |
+| index build | 7.8 s | 1.2 s | 1.2 s | 40.3 s |
+
+**Verdict against the 10-point bar of #248 option A:** concept search trails the best alternative, code-graph-rag's `semantic_search`, by 31
+points of recall at 10 (7.0 against 38.0), more than 10, so the extension is warranted: a follow-up issue for an opt-in embedding index.
+Read the number for what it is: descriptions with no word of the target's name are the case lexical search cannot serve, by construction
+(FR2203), so the class measures what embeddings add, not how an agent usually searches (it names what it knows; the SWE-bench Lite
+localisation run in `../localise` is the other half). Codebase-Memory's `semantic_query` is a vocabulary lookup of code words, not a
+sentence embedding, and found nothing here. The recall of both embedding tools is also small in absolute terms: 62% of the items are
+not in code-graph-rag's first ten.
 
 ## Gortex, GitNexus and Codebase-Memory
 
