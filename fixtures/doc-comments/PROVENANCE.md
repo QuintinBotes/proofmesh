@@ -1,0 +1,3 @@
+# Provenance
+
+Project-authored for Proofmesh. Apache-2.0. No third-party code. `repo/` holds small TypeScript, C#, Python, Java, Go and Rust files whose declarations carry hand-written documentation comments, deprecation markers and links to other declarations, and a Lua file whose comment no documentation convention covers. `expected.json` is written by hand from those files, line by line: each declaration's documentation range, the first sentence of its comment, its deprecation message (`""` for a marker with none, `null` when not deprecated), and each name a comment links to with the declaration it names. The programs are not built or run. The tests are in `packages/proofmesh/test/doc-comments.test.ts` (FR2340 to FR2348).

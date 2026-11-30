@@ -149,6 +149,11 @@
           },
           "runtime": {
             "const": true
+          },
+          "deprecated": {
+            "type": "boolean",
+            "const": true,
+            "description": "Present when the symbol the row ends at is deprecated (FR2344); lean rows tag it deprecated."
           }
         },
         "oneOf": [

@@ -367,6 +367,25 @@ A symbol carries optional `roles` (adapter protocol 1.1, snapshot format 0.9): `
 
 `find_tests` says when the subject's language has no resolved calls: `Calls in Go are not resolved yet`, and no test is listed as executing it, with `include_inferred` false; by default it follows Go and Java candidate calls (FR205), lists the tests it reaches that way as inferred, and says so instead, for a subject that has candidate call sites of its own. The markers are read from syntax alone, so no test framework needs to be installed.
 
+## Documentation comments (FR2340 to FR2348)
+
+A declaration's documentation comment is read from the captured text at the span its adapter declared, after the adapters have written, so every adapter, the syntax tier and an external adapter get the same rules. The comment is one more evidence range of the `doc-comments` extractor, `detail.doc` in the snapshot holds that evidence and the comment's first sentence (at most 200 characters, cut with `…`), and the text stays in the file. `get_symbol` answers it as `doc`.
+
+- TypeScript, JavaScript: `/** */` (JSDoc) directly above; deprecated by `@deprecated` in the comment.
+- Java: `/** */` (Javadoc) directly above; deprecated by `@deprecated` in the comment or the `@Deprecated` annotation.
+- C#: `///` lines or `/** */` directly above, summarised from the `<summary>` element; deprecated by `[Obsolete]` or `[Obsolete("message")]`.
+- Rust: `///` lines or `/** */` directly above; deprecated by `#[deprecated]`, `#[deprecated = "message"]` or `#[deprecated(note = "message")]`.
+- Go: `//` lines or `/* */` directly above (godoc); deprecated by a paragraph starting `Deprecated:`.
+- Python: the docstring, a string literal that is the first statement of the body; deprecated by `@deprecated(...)` (PEP 702, `warnings` or `typing_extensions`).
+
+Attachment: the comment ends on the line just above the declaration, or above the decorators, annotations and attributes written over it (`@Component(...)`, `[HttpGet]`, `#[inline]`, also over several lines). A blank line between them detaches it. A comment at the top of a file that names a copyright, a licence or SPDX is never attached. A declaration that is not first on its line, such as a parameter property or a second declarator, has none. A plain `//` comment is documentation in Go only. Only declarations are documented: a function, class, method, interface, type alias, variable, struct, enum, property, field, constructor or namespace, not a module or a framework fact. Every other language, Lua and Ruby included, has no documentation range and no error.
+
+A marker gives the symbol the `deprecated` role, beside `test` and `test_support`, and its message, which names the replacement where the marker does, is `deprecated` on `get_symbol` (a marker with none has the role alone). A deprecated symbol is no test: a file whose only roles are `deprecated` still decides test code by its path. `get_relationships`, `analyze_impact` and `trace_paths` tag a row, or a path node, that ends at a deprecated symbol `deprecated: true`, in lean rows `deprecated`.
+
+In the comment, a name in backticks, `{@link X}`, `<see cref="X"/>`, a Rust or Go doc link (``[`X`]``, `[X]`) is matched as a Markdown doc's inline code is (FR820): an inferred `references` row from the documented symbol, origin `documentation`, `ambiguous` with its candidates when it names several. An explicit link (`{@link}`, `cref`, a doc link) may name a function bare; backticks need `Container.member` or `name()` for one. `<see cref>` drops a `T:` or `M:` prefix and generic arguments. Such a row is listed by `get_relationships` and is no use of its target: `find_unused` and `check_boundaries` leave it out. When the name stops resolving it is stale as a doc mention is, and `find_stale_mentions` lists it at the comment's line. `search_concepts` counts a word of a symbol's documentation as 1.5 occurrences in its body (FR2345), so a description that matches only the comment finds the symbol. Limits: a bracket inside a string of a multi-line attribute can miscount its lines; a Java `{@link #member}` of the enclosing class is not matched; Kotlin, Swift, PHP, C and C++ comments are not read yet.
+
+On the parity fixture (TypeORM, `bench/parity`) documentation comments grow the snapshot by 2.3% (5,763 documented symbols, 72 deprecated, 44 references); FR2347 holds the growth under 5%.
+
 ## Zig syntax (experimental)
 
 The Zig grammar reads named functions, container types and their methods, named test declarations, call sites and literal `@import` expressions. Source paths are relative to the importing file. Calls through file-level constant aliases and direct imports can name public declarations in the imported module. A candidate must be public through each enclosing type. Named test blocks carry the `test` role. The `_test.zig` suffix also identifies test files in file-level queries. The syntax tier records named unions as containers and opaque types as named types.

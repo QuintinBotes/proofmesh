@@ -2868,6 +2868,36 @@
     ],
     "FR2166": [
       "policy/check-traceability.mjs"
+    ],
+    "FR2340": [
+      "packages/proofmesh/test/doc-comments.test.ts"
+    ],
+    "FR2341": [
+      "packages/proofmesh/test/doc-comments.test.ts"
+    ],
+    "FR2342": [
+      "packages/proofmesh/test/doc-comments.test.ts"
+    ],
+    "FR2343": [
+      "packages/proofmesh/test/doc-comments.test.ts"
+    ],
+    "FR2344": [
+      "packages/proofmesh/test/doc-comments.test.ts"
+    ],
+    "FR2345": [
+      "packages/proofmesh/test/doc-comments.test.ts"
+    ],
+    "FR2346": [
+      "packages/proofmesh/test/doc-comments.test.ts"
+    ],
+    "FR2347": [
+      "packages/proofmesh/test/doc-comments.test.ts"
+    ],
+    "FR2348": [
+      "packages/proofmesh/test/doc-comments.test.ts"
+    ],
+    "FR2349": [
+      "packages/proofmesh/test/doc-comments.test.ts"
     ]
   },
   "manual": {

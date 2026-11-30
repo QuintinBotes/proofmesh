@@ -60,6 +60,10 @@
           },
           "generated": {
             "type": "boolean"
+          },
+          "summary": {
+            "type": "string",
+            "description": "With include doc: the symbol's documentation summary, when it has one (FR2342)."
           }
         }
       }
