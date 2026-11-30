@@ -46,6 +46,8 @@ export const PATCHED_ADAPTER = 'typescript'
  * The files to re-analyse and rewrite when the snapshot `prev` can be patched into this index's, or why it cannot. It can when its
  * identity differs only in the manifest, it holds the same files in the same order, and only TypeScript sources changed or need
  * analysing again: a file whose content or cache key differs from the one `prev` replayed, or whose facts are no longer cached.
+ * `same` holds, for each of those files whose content `prev` holds, the facts object it replayed: a file whose new facts are that
+ * object again is written as `prev` holds it, as if replayed, however many files are analysed again.
  */
 export function planPatch(prev: Database.Database, a: {
   identity: Record<string, unknown>
@@ -55,7 +57,7 @@ export function planPatch(prev: Database.Database, a: {
   envFiles: Record<string, string>
   runs: Array<{ id: string; sources: string[]; keys: Map<string, string> }>
   cached: (key: string) => boolean
-}): { files: Set<string>; meta: Map<string, string> } | string {
+}): { files: Set<string>; meta: Map<string, string>; same: Map<string, string> } | string {
   const meta = new Map(prev.prepare('select key, value from meta').raw().all() as Array<[string, string]>)
   const bare = (identity: Record<string, unknown>) => canonicalJson({ ...identity, manifest_hash: null })
   if (bare(JSON.parse(meta.get('identity') ?? '{}') as Record<string, unknown>) !== bare(a.identity)) return 'its identity differs beyond the manifest'
@@ -64,7 +66,8 @@ export function planPatch(prev: Database.Database, a: {
   if (rows.length !== a.paths.length || rows.some((r, i) => r.path !== a.paths[i])) return 'the files differ'
   if (canonicalJson((JSON.parse(meta.get('doc_links') ?? '{}') as { docs?: unknown }).docs ?? {}) !== canonicalJson(a.docs)) return 'a doc changed'
   if (canonicalJson((JSON.parse(meta.get('env_vars') ?? '{}') as { files?: unknown }).files ?? {}) !== canonicalJson(a.envFiles)) return 'an environment file changed'
-  const replayed = new Map((JSON.parse(meta.get('replay_facts') ?? '[]') as Array<{ adapter: string; path: string; input: string }>).map((r) => [`${r.adapter}\n${r.path}`, r.input]))
+  const replay = JSON.parse(meta.get('replay_facts') ?? '[]') as Array<{ adapter: string; path: string; input: string; object: string }>
+  const replayed = new Map(replay.map((r) => [`${r.adapter}\n${r.path}`, r.input]))
   const files = new Set<string>()
   for (const run of a.runs) {
     for (const p of run.sources) {
@@ -79,11 +82,10 @@ export function planPatch(prev: Database.Database, a: {
     if (now !== undefined && r.content_hash === null) return `${r.path} was not indexed`
     if (now !== undefined && now !== r.content_hash && !files.has(r.path)) return `${r.path} changed`
   }
-  const sources = a.runs.find((r) => r.id === PATCHED_ADAPTER)?.sources.length ?? 0
   if (!files.size) return 'no file is analysed again'
-  // Every file analysed again is an outline change, whose files declare other symbols: a whole build costs less than a patch given up.
-  if (files.size === sources || files.size > Math.max(16, sources / 4)) return `${files.size} of ${sources} files are analysed again`
-  return { files, meta }
+  const content = new Map(rows.map((r) => [r.path, r.content_hash]))
+  const same = new Map(replay.filter((r) => r.adapter === PATCHED_ADAPTER && files.has(r.path) && content.get(r.path) === a.hashes.get(r.path)).map((r) => [r.path, r.object]))
+  return { files, meta, same }
 }
 
 /**

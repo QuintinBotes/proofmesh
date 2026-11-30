@@ -38,7 +38,7 @@ const withLaterFunction = (repo: string) => {
   write(repo, 'packages/billing/src/invoice.ts', (t) => t.replace('import { formatAmount }', 'import { formatAmount, formatCents }').replace('return formatAmount(cents, currency);', 'return formatCents(cents) + formatAmount(cents, currency);'))
 }
 
-/** `reused`: the files an outline change leaves alone, those that do not import the changed file (FR1122). */
+/** `reused`: the files an outline change leaves alone, those that reach no changed declaration by a name they spell (FR1122). */
 type Case = { name: string; before?: (repo: string) => void; change: (repo: string) => void; only?: true; reused?: number }
 const cases: Case[] = [
   // FR1120, FR1121: the body edit of scenario 1, and one that moves a later declaration billing calls.
@@ -68,15 +68,27 @@ const cases: Case[] = [
     before: (r) => write(r, CURRENCY, t => t + '\nexport function count(): number { function local(x: number) { return x + 1 }; return local(0) }\n'),
     change: (r) => write(r, CURRENCY, t => t.replace('return x + 1', 'function inner() { return x + 2 }; return inner()')),
   },
-  // FR1122: what another file can observe of a body changes the key of every file that imports it, directly or through others.
-  { name: 'FR1122 a parameter added to a function another file calls (scenario 3)', reused: 2, change: (r) => write(r, CURRENCY, (t) => t.replace('currency: string)', 'currency: string, digits = 2)')) },
-  { name: 'FR1122 a body edit of a function whose return type is inferred', reused: 2, before: (r) => write(r, CURRENCY, (t) => `${t}\nexport function zero() {\n  return 0;\n}\n`), change: (r) => write(r, CURRENCY, (t) => t.replace('return 0;', 'return "0";')) },
+  // FR1122: what another file can observe of a declaration changes the key of every file that names it, directly or through a declaration
+  // it names: a parameter added to formatAmount re-analyses currency.ts, format/index.ts and billing/invoice.ts, which spell it, and not
+  // api/handler.ts, which calls invoiceTotal, whose written return type hides the body that calls formatAmount.
+  { name: 'FR1122 a parameter added to a function another file calls (scenario 3)', reused: 4, change: (r) => write(r, CURRENCY, (t) => t.replace('currency: string)', 'currency: string, digits = 2)')) },
+  // FR3048: a default import spells no name, so a parameter added to what a file exports as `default` re-analyses its default importer.
+  {
+    name: 'FR3048 a parameter added to a function exported as default', reused: 7,
+    before: (r) => {
+      fs.writeFileSync(path.join(r, 'packages/format/src/def.ts'), 'function fmt(n: number): string {\n  return String(n);\n}\nexport { fmt as default };\n')
+      fs.writeFileSync(path.join(r, 'packages/format/src/usedef.ts'), 'import show from "./def";\nexport const shown = show(1);\n')
+    },
+    change: (r) => write(r, 'packages/format/src/def.ts', (t) => t.replace('n: number)', 'n: number, pad = 0)')),
+  },
+  // No file names zero, so only currency.ts is analysed again.
+  { name: 'FR1122 a body edit of a function whose return type is inferred', reused: 6, before: (r) => write(r, CURRENCY, (t) => `${t}\nexport function zero() {\n  return 0;\n}\n`), change: (r) => write(r, CURRENCY, (t) => t.replace('return 0;', 'return "0";')) },
   { name: 'FR1122 a constructor body of a class with a property it infers, in a file no file imports', only: true, before: (r) => fs.writeFileSync(path.join(r, 'packages/format/src/money.ts'), 'export class Money {\n  cents;\n  constructor(cents: number) {\n    this.cents = cents;\n  }\n}\n'), change: (r) => write(r, 'packages/format/src/money.ts', (t) => t.replace('this.cents = cents;', 'this.cents = String(cents);')) },
   // JavaScript bodies declare types (`this.x = ...` in a constructor), so a JavaScript file's whole text counts.
   { name: 'FR1122 a body edit in a JavaScript file no file imports', only: true, before: (r) => fs.writeFileSync(path.join(r, 'packages/format/src/legacy.js'), 'export function pad(text) {\n  return text;\n}\n'), change: (r) => write(r, 'packages/format/src/legacy.js', (t) => t.replace('return text;', 'return ` ${text}`;')) },
   // A script's declarations are seen by every file without an import, so its outline is in every file's key.
   { name: 'FR1122 a declaration changed in a script, which no file imports', before: (r) => fs.writeFileSync(path.join(r, 'packages/format/src/globals.d.ts'), 'declare const RATE: number;\n'), change: (r) => write(r, 'packages/format/src/globals.d.ts', (t) => t.replace('number', 'string')) },
-  { name: 'FR1122 a body that adds a dynamic import', reused: 2, before: withLaterFunction, change: (r) => write(r, CURRENCY, (t) => t.replace('  return `${', '  void import("./index");\n  return `${')) },
+  { name: 'FR1122 a body that adds a dynamic import', reused: 4, before: withLaterFunction, change: (r) => write(r, CURRENCY, (t) => t.replace('  return `${', '  void import("./index");\n  return `${')) },
 ]
 
 describe('#31 a TypeScript body edit reanalyses one file, and the snapshot equals a clean index', () => {

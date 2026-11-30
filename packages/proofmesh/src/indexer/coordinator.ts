@@ -357,7 +357,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     const resume = resumable(stagingFile)
     // A few re-analysed TypeScript files patch a copy of the repository's newest snapshot instead of writing every fact again (#31).
     // The copy is the repository's one whole sealed snapshot, which is the current one unless a revert made an older one current again.
-    let patch: { base: SnapshotRow; files: Set<string>; meta: Map<string, string>; side: PatchSide } | undefined
+    let patch: { base: SnapshotRow; files: Set<string>; meta: Map<string, string>; same: Map<string, string>; side: PatchSide } | undefined
     const base = resume || lock.whole || retry || (headMeta && headMeta('dependencies') !== dependencies) ? undefined : [...(previous ? [previous] : []), ...catalog.publishedSnapshots(repo.id)].find((s) => fs.existsSync(sealedPath(dataDir, s.id)))
     if (base && !catalog.imported(base.id)) {
       const side = readSide(dataDir, base.id)
@@ -551,6 +551,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           cache!.put(repo.id, run.spec.id, missing.filter((p) => fresh.get(p)!.file_result?.detail !== 'memory_budget' && !(run.spec.fallback && fresh.get(p)!.file_result?.status === 'failed')).map((p) => [keys.get(p)!, fresh.get(p)!]))
           reuse.reused += cached.size
           reuse.analysed += missing.length
+          // A file whose content and facts are those the copy holds keeps its rows, as a replayed file does: only facts that changed are written.
+          if (patch && run.spec.id === PATCHED_ADAPTER) for (const p of missing) if (patch.same.get(p) === sha256(JSON.stringify(fresh.get(p)))) patch.files.delete(p)
           return assemble(batch.map((p) => cached.get(p) ?? fresh.get(p)!))
         }
         for (let i = 0; i < run.sources.length; i += batchSize) {
@@ -634,6 +636,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       if (patch) {
         if (memoryRestarts.length || partial.size || late || runs.some((r) => r.dead || r.unstartable || r.initFailure) || patched.results.length !== patch.files.size || patched.results.some((f) => f.status !== 'ok')) throw new NotPatchable('an adapter did not analyse every file')
         const producer = patched.producer!, files = patch.files
+        log('debug', 'patch writes the files whose facts changed', { files: files.size })
         const list = (xs: Iterable<string>) => JSON.stringify([...xs])
         db.transaction(() => {
           const old = writer.patchSymbols(patched.symbols, producer, pFileIds), pSymbols = new Set(writer.idsOf(patched.symbols))
