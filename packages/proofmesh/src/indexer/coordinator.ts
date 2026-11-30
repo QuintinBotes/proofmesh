@@ -9,6 +9,7 @@ import { log } from '../core/log.js'
 import type { AnalyzeResponse, InitializeResponse } from '../core/generated.js'
 import { Catalog, type SnapshotRow } from '../meshstore/catalog.js'
 import { acquireIndexLock, type HeldLock } from '../meshstore/index-lock.js'
+import { changedKeys, trackChanges } from '../meshstore/delta.js'
 import { cloneStagingStore, createStagingStore, deferIndexes, faultPoint, FORMAT_VERSION, metaValue, openSnapshot, openStagingStore, restoreIndexes, sealAndPublish, sealedPath, stagingDir } from '../meshstore/snapshot.js'
 import { CAPS, computeSummary } from '../query/summary.js'
 import { fillAggregates } from '../query/overview.js'
@@ -342,6 +343,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     }
     const db = resume ? openStagingStore(stagingFile) : patch ? cloneStagingStore(sealedPath(dataDir, patch.base.id), stagingFile) : createStagingStore(stagingFile)
     if (!resume && !patch) deferIndexes(db)
+    if (patch) trackChanges(db)
     let analysed = false
     const reuse = { reused: 0, analysed: 0 }
     try {
@@ -720,7 +722,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       db.prepare("insert into meta (key, value) values ('ffi_seams', ?)").run(ffiCensus(ffi))
       if (cycles.length) db.prepare("insert into meta (key, value) values ('module_cycles', ?)").run(canonicalJson(cycles))
       progress({ phase: 'check', done: 0, total: 0 })
-      validate(db, store)
+      validate(db, store, !!patch)
       // Planner statistics are part of the sealed file, so queries on large snapshots choose the selective index.
       db.exec('drop table resume_batch; drop table resume_meta')
       if (patch) db.exec('delete from file_link; delete from file_stat')
@@ -743,7 +745,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const portable = runs.filter(r => r !== late && !r.unstartable && !r.initFailure && !r.dead).flatMap(r => cache!.snapshotRows(r.spec.id, r.keys!, hashOf))
       db.prepare("insert into meta (key, value) values ('replay_facts', ?)").run(canonicalJson(portable))
       await Promise.all([durable, cache.flush()])
-      await sealAndPublish(catalog, db, stagingFile, snapshotId, repo.id, keepCurrent)
+      await sealAndPublish(catalog, db, stagingFile, snapshotId, repo.id, keepCurrent, patch && { base: patch.base.id, keys: changedKeys(db) })
       fs.rmSync(stagingDir(dataDir, snapshotId), { recursive: true, force: true })
       // What the next index needs to patch this snapshot; a snapshot without it is built whole.
       try { writeSide(dataDir, { v: 1, snapshot: snapshotId, workspace: workspaceDigests, doc_refs: Object.fromEntries(refsByFile) }) } catch (e) { log('warning', 'patch record not written; the next index builds whole', { error: String(e) }) }
@@ -1218,12 +1220,17 @@ function fillSites(db: Database.Database, only?: Iterable<string>): void {
   db.prepare(`update assertion_candidate set type = a.type, site_path = a.site_path, site_byte = a.site_byte from assertion a where a.id = assertion_candidate.assertion_id${only ? ' and a.id in (select value from json_each(?))' : ''}`).run(...ids)
 }
 
-function validate(db: Database.Database, store: EvidenceStore): void {
+function validate(db: Database.Database, store: EvidenceStore, patched = false): void {
   const fail = (what: string) => { throw new ProofmeshError('INTERNAL_ERROR', `snapshot validation failed: ${what}`) }
   const one = <T>(sql: string) => db.prepare(sql).get() as T
   if (one<{ n: number }>("select count(*) n from file where disposition = 'pending'").n) fail('files still pending')
   // The indexes were built by this process a moment ago, so only the file's page structure is checked: integrity_check also re-reads every index against its table, at about 0.4 s a snapshot.
+  // A patched copy's CHECK constraints are not evaluated again row by row (about 0.18 s): each row it wrote was checked as it was written,
+  // since nothing here ignores them, and every other row is a byte of a sealed snapshot whose own seal checked it. A CHECK reads its own row only.
+  if (patched && db.pragma('ignore_check_constraints', { simple: true })) fail('check constraints ignored while writing')
+  if (patched) db.pragma('ignore_check_constraints = ON')
   const integrity = db.pragma('quick_check') as Array<{ quick_check: string }>
+  if (patched) db.pragma('ignore_check_constraints = OFF')
   if (integrity[0]?.quick_check !== 'ok') fail('quick_check')
   if ((db.pragma('foreign_key_check') as unknown[]).length) fail('foreign_key_check')
   for (const ev of db.prepare('select distinct object_hash, max(end_byte) end_byte from evidence group by object_hash').iterate() as Iterable<{ object_hash: string; end_byte: number }>) {
