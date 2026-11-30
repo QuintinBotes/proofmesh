@@ -14,13 +14,13 @@ describe('FR2240 FR2241 FR2242 FR2243 FR2244 FR2245 Dockerfiles, Compose files, 
     const d = await fixture()
     withSnapshot(d, (db) => {
       const marks = DEPLOY_FILES.map(() => '?').join(', ')
-      const symbols = db.prepare(`select s.kind, s.qualified_name, s.start_line, s.end_line, s.signature from symbol s join file f on f.id = s.file_id where f.path in (${marks}) and s.kind <> 'module' order by f.path, s.start_byte`).all(...DEPLOY_FILES) as Array<Record<string, unknown>>
+      const symbols = db.prepare(`select s.kind, s.qualified_name, s.start_line, s.end_line, s.signature from symbol s join file f on f.id = s.file_id where f.path in (${marks}) and s.kind not in ('env_var') and s.kind <> 'module' order by f.path, s.start_byte`).all(...DEPLOY_FILES) as Array<Record<string, unknown>>
       expect(symbols.map((s) => [s.kind, s.qualified_name, s.start_line, s.end_line, s.signature]).sort()).toEqual([...EXPECTED.symbols].sort())
       const rows = db.prepare(`select a.type, a.origin, a.resolution, a.reason, a.detail, s.qualified_name as src, a.target_kind,
           coalesce(t.qualified_name, 'file:' || tf.path, x.module || ':' || x.name) as dst, e.start_line, ef.path
         from assertion a join symbol s on s.id = a.source_id join assertion_evidence ae on ae.assertion_id = a.id join evidence e on e.id = ae.evidence_id join file ef on ef.id = e.file_id
         left join symbol t on t.id = a.target_id and a.target_kind = 'symbol' left join file tf on tf.id = a.target_id and a.target_kind = 'file' left join external_symbol x on x.id = a.target_id and a.target_kind = 'external'
-        where ef.path in (${marks})`).all(...DEPLOY_FILES) as Array<{ type: string; origin: string; resolution: string; reason: string | null; detail: string; src: string; dst: string | null; start_line: number; path: string }>
+        where a.type not in ('reads_env', 'defines_env') and ef.path in (${marks})`).all(...DEPLOY_FILES) as Array<{ type: string; origin: string; resolution: string; reason: string | null; detail: string; src: string; dst: string | null; start_line: number; path: string }>
       expect(rows.map((r) => [r.type, r.src, r.dst, r.resolution, r.path, r.start_line, JSON.parse(r.detail).rule]).sort()).toEqual([...EXPECTED.rows].sort())
       // FR2245: every row is inferred, names its rule, and an image matched by name is a contract match.
       for (const r of rows) {

@@ -231,7 +231,7 @@ describe('FR200 docs/proofmesh/languages.md lists the conventions and the marker
     expect(symbol.required).not.toContain('roles')
     const table = fs.readFileSync(path.join(ROOT, 'COMPATIBILITY.md'), 'utf8')
     expect(table).toMatch(/\| Adapter protocol \| 1\.6 \|/)
-    expect(table).toMatch(/\| Snapshot file format \| 0\.16 \|/)
+    expect(table).toMatch(/\| Snapshot file format \| 0\.17 \|/)
   })
 })
 

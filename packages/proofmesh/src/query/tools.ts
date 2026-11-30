@@ -394,7 +394,7 @@ export function treeFreshness(db: Database.Database, dataDir: string, root: stri
   for (const [p, h] of Object.entries(docs ? (JSON.parse(docs.value) as { docs: Record<string, string> }).docs : {})) captured.set(p, h)
   // So are the files that define environment variables, by the copy of their names the snapshot kept (FR2263).
   const env = db.prepare("select value from meta where key = 'env_vars'").get() as { value: string } | undefined
-  for (const [p, h] of Object.entries(env ? (JSON.parse(env.value) as { files: Record<string, string> }).files : {})) captured.set(p, h)
+  for (const [p, h] of Object.entries(env ? (JSON.parse(env.value) as { files: Record<string, string> }).files : {})) { if (!captured.has(p)) captured.set(p, h) }
   return { current: false, changed: changes(captured, tree.hashes) }
 }
 
