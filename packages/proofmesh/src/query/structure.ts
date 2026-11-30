@@ -245,6 +245,8 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
     else if (framework.get(c.id, c.id, ...FRAMEWORK_TYPES)) rows.push({ ...c, group: 'reachable_only_by', by: 'framework' })
     else if (pub.has(c.path) && (/\bexport\b/.test(modifiers({ name: c.name, evidence_id })) || exportList(evidence_id).has(c.name))) rows.push({ ...c, group: 'reachable_only_by', by: 'public_export' })
     else {
+      // Ruby constants are not resolved (no autoload), so no class has a seen use: that is not evidence it is unused.
+      if (c.kind === 'class' && c.path.endsWith('.rb')) { rows.push({ ...c, group: 'possibly_used' }); continue }
       const inferred = (candidateSites.get(c.id) as { n: number }).n, named = byName.get(c.name) ?? 0
       rows.push(inferred + named ? { ...c, group: 'possibly_used', sites: inferred + named, ...(inferred ? { inferred: true } : {}) } : { ...c, group: 'unused' })
     }
