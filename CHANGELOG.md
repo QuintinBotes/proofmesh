@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+`list_repositories` leaves out registrations whose root no longer exists, and says how many it left out; `include_missing: true` lists them (#555). Scratch directories from earlier runs no longer add noise to every multi-repository answer. Removing the registrations and their snapshots is not done yet.
+
 Terrain caps the number of symbol links drawn when zoom reveals a dense area, giving priority to links of the hovered or selected symbol (#515, FR1410).
 A CODEOWNERS rule that lists the same owner twice now produces one ownership assertion per distinct owner, so the index can publish its snapshot (#526).
 Snapshot export and import now round-trip newly sealed snapshots with failed files (#510). Cached results without a matching sealed file hash stay local. Import errors identify the adapter, path and reason for an invalid replay binding.
