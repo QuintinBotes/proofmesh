@@ -39,8 +39,8 @@ describe.each([
   }, 180000)
 })
 
-describe('FR5104 Entity Framework Core is left out', () => {
-  it('FR5104 the C# adapter exposes no ORM load, so get_orm_loads lists none for an EF Core repository', async () => {
+describe('FR5104 Entity Framework loads are the C# adapter\'s (FR6100 to FR6106)', () => {
+  it('FR5104 a repository with no query over a DbSet has no Entity Framework load for get_orm_loads to list', async () => {
     const { dataDir } = await indexedDataDir(fixtureRepo('cs-ef'))
     expect((tool(dataDir, 'get_orm_loads', {}).data as unknown as { loads: Load[] }).loads).toEqual([])
   }, 180000)

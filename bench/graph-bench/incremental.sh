@@ -57,3 +57,17 @@ grep -E "reused" "$HERE/out/incr-proofmesh-leaf-edit.log" | head -1 | sed 's/^/p
 git checkout -- src/cli/commands/repair.ts
 timed graphify-leaf-revert graphify update "$REPO"
 timed proofmesh-leaf-revert "$PM" index "$REPO"
+
+# The same two edits made in place (#625): a comment line inside the first function of the file, so its body changes and the declarations after
+# it move, and nothing is added. The appended functions above make their revert delete a symbol, which a patch refuses, so that revert is a whole
+# build and the edit after it patches a snapshot that still holds the probe; these edits and their reverts all patch.
+edit_fn() { # file
+  awk -v tag="// bench run $RUN_TAG" '!done && /^export (async )?function .*\{$/ { print; print "  " tag; done = 1; next } { print }' "$1" > "$1.new" && mv "$1.new" "$1"
+}
+for f in src/core/hash.ts src/cli/commands/repair.ts; do
+  label=$(basename "$f" .ts)
+  edit_fn "$f"
+  timed "proofmesh-body-edit-$label" "$PM" index "$REPO"
+  git checkout -- "$f"
+  timed "proofmesh-body-revert-$label" "$PM" index "$REPO"
+done

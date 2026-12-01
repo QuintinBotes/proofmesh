@@ -38,16 +38,19 @@ export function computeSummary(db: Database.Database): SnapshotSummary {
     if (values.every((v) => v === 'failed')) return [k, 'failed']
     return [k, 'partial']
   })) as SnapshotSummary['capabilities']
-  const by_reason = Object.fromEntries((db.prepare("select reason, count(*) as n from assertion where resolution = 'unresolved' group by reason order by reason").all() as Array<{ reason: string; n: number }>).map((r) => [r.reason, r.n]))
+  // One pass over the unresolved assertions gives the three counts below, each by reason: all of them, the calls among them, and the packages a missing dependency names.
+  const unresolvedRows = db.prepare("select reason, type = 'calls' as call, case when reason = 'dependency_missing' then coalesce(json_extract(detail, '$.packages'), '(unnamed)') end as p, count(*) as n from assertion where resolution = 'unresolved' group by reason, call, p").all() as Array<{ reason: string; call: number; p: string | null; n: number }>
+  const tally = (rows: Array<{ reason: string; n: number }>) => Object.fromEntries([...rows.reduce((m, r) => m.set(r.reason, (m.get(r.reason) ?? 0) + r.n), new Map<string, number>())].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)))
+  const by_reason = tally(unresolvedRows)
   const sample = (db.prepare(`select a.id as assertion_id, a.reason, f.path as file, e.start_line as line from assertion a
     join assertion_evidence ae on ae.assertion_id = a.id join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id
     where a.resolution = 'unresolved' group by a.id order by f.path, e.start_byte limit 20`).all() as SnapshotSummary['unresolved']['sample'])
   const hubs = hubsOf(db, false)
-  const calls = Object.fromEntries((db.prepare("select reason, count(*) as n from assertion where resolution = 'unresolved' and type = 'calls' group by reason order by reason").all() as Array<{ reason: string; n: number }>).map((r) => [r.reason, r.n]))
+  const calls = tally(unresolvedRows.filter((r) => r.call))
   // Which missing packages the dependency_missing sites are blamed on, from the detail the adapter attached.
   // A site names every package its project lacks; it counts once under each, so the counts say what restoring one package could fix.
   const perPackage = new Map<string, number>()
-  for (const r of db.prepare("select coalesce(json_extract(detail, '$.packages'), '(unnamed)') as p, count(*) as n from assertion where resolution = 'unresolved' and reason = 'dependency_missing' group by p").all() as Array<{ p: string; n: number }>)
+  for (const r of unresolvedRows) if (r.p !== null)
     for (const pkg of r.p.split(', ').filter((x) => x && !x.startsWith('…'))) perPackage.set(pkg, (perPackage.get(pkg) ?? 0) + r.n)
   const byPackage = Object.fromEntries([...perPackage].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 20))
   const total = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0)

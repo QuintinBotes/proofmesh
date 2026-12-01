@@ -101,7 +101,8 @@
             "additionalProperties": false,
             "required": [
               "source",
-              "hash"
+              "hash",
+              "detector_version"
             ],
             "properties": {
               "source": {
@@ -111,6 +112,9 @@
                 ]
               },
               "hash": {
+                "type": "string"
+              },
+              "detector_version": {
                 "type": "string"
               }
             }

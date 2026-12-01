@@ -3879,6 +3879,18 @@
     "FR5604": [
       "packages/proofmesh/test/rule-changes.test.ts"
     ],
+    "FR5800": [
+      "packages/proofmesh/test/patch-validate.test.ts"
+    ],
+    "FR5801": [
+      "packages/proofmesh/test/patch-validate.test.ts"
+    ],
+    "FR5802": [
+      "packages/proofmesh/test/snapshot-patch.test.ts"
+    ],
+    "FR5803": [
+      "packages/proofmesh/test/patch-validate.test.ts"
+    ],
     "FR5900": [
       "packages/proofmesh/test/table-reach.navigation.test.ts"
     ],
@@ -3947,6 +3959,48 @@
     ],
     "FR6208": [
       "packages/proofmesh/test/schema-followups.test.ts"
+    ],
+    "FR6100": [
+      "packages/proofmesh/test/efcore-sites.test.ts",
+      "adapters/csharp/test/EfCoreSitesTests.cs"
+    ],
+    "FR6101": [
+      "packages/proofmesh/test/efcore-sites.test.ts"
+    ],
+    "FR6102": [
+      "packages/proofmesh/test/efcore-sites.test.ts",
+      "adapters/csharp/test/EfCoreSitesTests.cs"
+    ],
+    "FR6103": [
+      "packages/proofmesh/test/efcore-sites.test.ts"
+    ],
+    "FR6104": [
+      "packages/proofmesh/test/efcore-sites.test.ts"
+    ],
+    "FR6105": [
+      "packages/proofmesh/test/efcore-sites.test.ts",
+      "adapters/csharp/test/EfCoreSitesTests.cs"
+    ],
+    "FR6106": [
+      "packages/proofmesh/test/efcore-sites.test.ts"
+    ],
+    "FR6000": [
+      "packages/proofmesh/test/practice-benchmark.test.ts"
+    ],
+    "FR6001": [
+      "packages/proofmesh/test/practice-benchmark.test.ts"
+    ],
+    "FR6002": [
+      "packages/proofmesh/test/practice-benchmark.test.ts"
+    ],
+    "FR6003": [
+      "packages/proofmesh/test/practice-benchmark.test.ts"
+    ],
+    "FR6004": [
+      "packages/proofmesh/test/practice-benchmark.test.ts"
+    ],
+    "FR6005": [
+      "packages/proofmesh/test/practice-benchmark.test.ts"
     ]
   },
   "manual": {

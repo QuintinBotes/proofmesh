@@ -221,3 +221,17 @@ describe('#31 FR3047 FR-004 an unchanged index starts no adapter, and a changed 
     expect(relocked.stderr).not.toContain('"msg":"patching snapshot"')
   })
 })
+
+describe('FR5802 #625 a patched snapshot carries what a clean index stores beside its rows', () => {
+  it('stores the same summary, census and meta as a clean index, and statistics a query planner can use', () => {
+    const { repo, d } = setup()
+    edit(repo, (t) => t.replace('  return `${', '  const unused = 1;\n  return `${'))
+    const patched = index(d, repo)
+    expect(patched.patched).toBe(true)
+    const clean = sameAsClean(repo, d, patched.id)
+    const metaOf = (dir: string) => { const db = new Database(path.join(dir, 'snapshots', `${patched.id}.db`), { readonly: true }); try { return db.prepare('select key, value from meta order by key').all() } finally { db.close() } }
+    expect(metaOf(d)).toEqual(metaOf(clean))
+    const db = new Database(path.join(d, 'snapshots', `${patched.id}.db`), { readonly: true })
+    try { expect(db.prepare("select count(*) from sqlite_stat1 where tbl = 'edge'").pluck().get() as number).toBeGreaterThan(0) } finally { db.close() }
+  }, 300000)
+})
