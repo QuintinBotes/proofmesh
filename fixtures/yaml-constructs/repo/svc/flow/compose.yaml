@@ -1,0 +1,8 @@
+services:
+  db:
+    image: example/db:1
+    command:
+      [
+        "run",
+        "--fast",
+      ]

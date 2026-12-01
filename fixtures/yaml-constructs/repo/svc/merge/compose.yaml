@@ -1,0 +1,14 @@
+x-common: &common
+  image: example/app:1
+  restart: always
+services:
+  one:
+    <<: *common
+    environment:
+      TOKEN: abc
+  two:
+    <<: *common
+    image: example/two:2
+    command: >
+      serve
+      --port 80

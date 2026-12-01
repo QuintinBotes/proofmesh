@@ -1975,6 +1975,12 @@ From #659. The C# adapter cannot call the SQL reader of the syntax adapter, so a
 - FR7105: MUST resolve each change an EF Core migration (builder call or raw SQL) and each change an Alembic revision makes to a table symbol the run declares (a `CreateTable`, a mapped entity, an Alembic `create_table`, raw DDL), whatever its case and wherever the declaring file is, as a `resolved` `references` from the migration file to that symbol; a table no rule of the run declares stays unresolved and is matched by name.
 - FR7106: MUST have the `get_table_reach` timeline and schema, the migration-safety findings, and the `migrations` sites of a shared table take a change's table from its edge where it has one, and from the table named in its `detail` where it has none.
 - FR7107: MUST give each of FR7100 to FR7106 an entry in `policy/traceability.json` and a line here, and say in `docs/proofmesh/languages.md` and `docs/proofmesh/mcp.md` what is read and what is not.
+- FR7300: MUST read YAML in deploy files (Compose, GitHub workflows, GitLab CI, Kubernetes manifests) and OpenAPI descriptions with the `yaml` package in YAML 1.2, in its failsafe schema so a scalar stays the text as written, instead of a hand-written reader; the build adapter is 0.3.0.
+- FR7301: MUST read a value whose plain scalar starts on the line after its key (a workflow `run:`), and a flow sequence that spans lines (a Compose `command:`).
+- FR7302: MUST read a plain scalar that starts with `-` on the line after its key (`command:` then `-config.file=...`) as a scalar, not as a sequence item.
+- FR7303: MUST read an anchor on its own line before a list item's mapping, and its alias; an alias is kept as an opaque value, never expanded, and an alias with no anchor is a diagnostic.
+- FR7304: MUST read quoted list items (`- 'A=b'`, `- "A=b"`) under `environment:` in a Compose file, recording the names and never the values.
+- FR7305: MUST read merge keys (`<<`, as an ordinary key whose value is not expanded), block scalars and a multi-document stream (the first document with content is the file's) without failing the file, and MUST still report a file whose YAML is invalid, a duplicate key included, as `invalid_yaml`.
 
 ### Ruby importers, dependents and implementers (#650 follow-up)
 

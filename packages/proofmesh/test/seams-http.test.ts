@@ -207,9 +207,9 @@ describe('FR253 FR258 an API description is read as far as it can be, and a docu
 
   it.each([
     ['openapi.json', '{ "openapi": "3.0.0", "paths": { "/a": { "get": {} } ', /^invalid_openapi:line 1: /],
-    ['swagger.yaml', 'swagger: "2.0"\npaths:\n\t/a:\n    get: {}\n', /^invalid_openapi:line 3: a tab cannot indent/],
+    ['swagger.yaml', 'swagger: "2.0"\npaths:\n\t/a:\n    get: {}\n', /^invalid_openapi:line 3: Tabs are not allowed/],
     ['openapi.yaml', 'openapi: 3.0.0\npaths:\n  /a:\n    get: {}\n  /a:\n    post: {}\n', /^invalid_openapi:line 5: duplicate key "\/a"/],
-    ['orders.openapi.yaml', 'openapi: 3.0.0\npaths:\n  /a\n', /^invalid_openapi:line 3: expected "key: value"/],
+    ['orders.openapi.yaml', 'openapi: 3.0.0\npaths:\n  /a: [\n', /^invalid_openapi:line 4: /],
   ])('FR253 %s that fails to parse is failed with the diagnostic, and declares nothing', async (file, text, detail) => {
     const row = (await failure({ [file]: text }, file)) as { disposition: string; disposition_detail: string }
     expect(row.disposition).toBe('failed')
