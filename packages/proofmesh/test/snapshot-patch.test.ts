@@ -55,7 +55,7 @@ const sameAsClean = (repo: string, d: string, id: string) => {
   return clean
 }
 
-describe('FR3050 #511 Go syntax edits patch only affected graph facts', () => {
+describe('FR3052 #511 Go syntax edits patch only affected graph facts', () => {
   it('appends a function and rebinds an untouched caller without restaging unrelated facts', () => {
     const repo = tmpDir('pm-go-patch-')
     fs.writeFileSync(path.join(repo, 'go.mod'), 'module example.test/patch\n\ngo 1.22\n')
@@ -112,12 +112,14 @@ describe('#31 an index of a few edited TypeScript files patches the newest snaps
     sameAsClean(repo, d, third.id)
   }, 300000)
 
-  it('FR3045 an edit that declares a symbol builds whole and reports the files the patch analysed', () => {
+  it('FR3045 FR3050 an edit that declares a symbol patches it into the place a clean index writes it', () => {
     const { repo, d } = setup()
     edit(repo, (t) => t.replace('  return `${', '  function local(): number { return 1; }\n  local();\n  return `${'))
     const r = index(d, repo)
-    expect([r.patched, r.whole, r.reused]).toEqual([true, true, r.of - 1])
-    sameAsClean(repo, d, r.id)
+    expect([r.patched, r.whole, r.reused]).toEqual([true, false, r.of - 1])
+    const clean = sameAsClean(repo, d, r.id)
+    for (const table of ['file', 'symbol', 'symbol_fts']) expect(order(d, r.id, table), table).toEqual(order(clean, r.id, table))
+    expect(answers(d, r.id)).toEqual(answers(clean, r.id))
   }, 300000)
 
   it('FR3046 the snapshot a patch copied becomes the delta a whole diff makes, from the rows the patch wrote', () => {
@@ -135,18 +137,20 @@ describe('#31 an index of a few edited TypeScript files patches the newest snaps
     expect(dump(d, first.id)).toBe(dump(clean, first.id))
   }, 300000)
 
-  it('FR3048 an export no importer names re-analyses only its file, and one a file imports whole re-analyses that file too; a new symbol builds whole (FR3045)', () => {
+  it('FR3048 an export no importer names re-analyses only its file, and one a file imports whole re-analyses that file too; a new symbol is patched in (FR3050)', () => {
     const { repo, d } = setup()
     edit(repo, (t) => `${t}\nexport function probe(value: unknown): string {\n  return formatAmount(Number(value), "EUR");\n}\n`)
     const first = index(d, repo)
-    expect([first.patched, first.whole, first.reused]).toEqual([true, true, first.of - 1])
-    sameAsClean(repo, d, first.id)
+    expect([first.patched, first.whole, first.reused]).toEqual([true, false, first.of - 1])
+    const clean = sameAsClean(repo, d, first.id)
+    for (const table of ['file', 'symbol', 'symbol_fts']) expect(order(d, first.id, table), table).toEqual(order(clean, first.id, table))
+    expect(answers(d, first.id)).toEqual(answers(clean, first.id))
     // keyof typeof a namespace import enumerates every export, so the importer reads the appended one without naming it.
     fs.writeFileSync(path.join(repo, 'packages/format/src/names.ts'), 'import * as currency from "./currency";\nexport type Names = keyof typeof currency;\nexport const names: Names[] = [];\n')
     index(d, repo)
     edit(repo, (t) => `${t}\nexport function probe2(): string {\n  return "";\n}\n`)
     const second = index(d, repo)
-    expect([second.patched, second.whole, second.reused]).toEqual([true, true, second.of - 2])
+    expect([second.patched, second.whole, second.reused]).toEqual([true, false, second.of - 2])
     sameAsClean(repo, d, second.id)
   }, 300000)
 
