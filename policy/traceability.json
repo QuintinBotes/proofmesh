@@ -3567,6 +3567,36 @@
     "FR4109": [
       "packages/proofmesh/test/n-plus-one.test.ts"
     ],
+    "FR4500": [
+      "packages/proofmesh/test/pii-tags.test.ts"
+    ],
+    "FR4501": [
+      "packages/proofmesh/test/pii-tags.test.ts"
+    ],
+    "FR4502": [
+      "packages/proofmesh/test/pii-tags.test.ts"
+    ],
+    "FR4503": [
+      "packages/proofmesh/test/pii-tags.test.ts"
+    ],
+    "FR4504": [
+      "packages/proofmesh/test/pii-tags.test.ts"
+    ],
+    "FR4505": [
+      "packages/proofmesh/test/pii-tags.test.ts"
+    ],
+    "FR4506": [
+      "packages/proofmesh/test/pii-tags.test.ts"
+    ],
+    "FR4507": [
+      "packages/proofmesh/test/pii-tags.test.ts"
+    ],
+    "FR4508": [
+      "packages/proofmesh/test/pii-tags.test.ts"
+    ],
+    "FR4509": [
+      "packages/proofmesh/test/pii-tags.test.ts"
+    ],
     "FR4000": [
       "packages/proofmesh/test/column-sites.test.ts"
     ],
@@ -3670,6 +3700,48 @@
     ],
     "FR4207": [
       "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4900": [
+      "packages/proofmesh/test/service-map-snapshot.test.ts"
+    ],
+    "FR4901": [
+      "packages/proofmesh/test/service-map-snapshot.test.ts"
+    ],
+    "FR4902": [
+      "packages/proofmesh/test/service-map-snapshot.test.ts"
+    ],
+    "FR4903": [
+      "packages/proofmesh/test/service-map-snapshot.test.ts"
+    ],
+    "FR4904": [
+      "packages/proofmesh/test/service-map-snapshot.test.ts"
+    ],
+    "FR4905": [
+      "packages/proofmesh/test/service-map-snapshot.test.ts"
+    ],
+    "FR4906": [
+      "packages/proofmesh/test/service-map-snapshot.test.ts"
+    ],
+    "FR4800": [
+      "packages/proofmesh/test/perf-gate.test.ts"
+    ],
+    "FR4801": [
+      "packages/proofmesh/test/perf-gate.test.ts"
+    ],
+    "FR4802": [
+      "packages/proofmesh/test/perf-gate.test.ts"
+    ],
+    "FR4803": [
+      "packages/proofmesh/test/perf-gate.test.ts"
+    ],
+    "FR4804": [
+      "packages/proofmesh/test/perf-gate.test.ts"
+    ],
+    "FR4805": [
+      "packages/proofmesh/test/perf-gate.test.ts"
+    ],
+    "FR4806": [
+      "packages/proofmesh/test/perf-gate.test.ts"
     ]
   },
   "manual": {

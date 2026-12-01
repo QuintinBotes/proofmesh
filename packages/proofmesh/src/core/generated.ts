@@ -3814,6 +3814,26 @@ max_run: number
 calls: number
 sources: string[]
 })
+/**
+ * Only on findings of rule pii_exposure (#614): the endpoint, and the tagged columns of the table it reads.
+ */
+pii?: {
+table: string
+endpoint: string
+columns: {
+column: string
+/**
+ * What marks the column: an annotation's name in snake_case (personal_data) or a name rule's tag (email).
+ */
+tags: string[]
+/**
+ * declared when an annotation on the entity member says so; inferred when only the column name does.
+ */
+basis: ("declared" | "inferred")
+via: string[]
+evidence: ("resolved" | "inferred" | "observed")
+}[]
+}
 }[]
 imports: {
 name: string
@@ -5355,6 +5375,23 @@ cyclomatic: (number | "not_available")
 max_nesting: (number | "not_available")
 params: (number | "not_available")
 }
+/**
+ * Present on an entity member or a column symbol that is tagged as personal data (#614).
+ */
+pii?: {
+/**
+ * What marks the column: an annotation's name in snake_case (personal_data) or a name rule's tag (email).
+ */
+tags: string[]
+/**
+ * declared when an annotation on the entity member says so; inferred when only the column name does.
+ */
+basis: ("declared" | "inferred")
+/**
+ * annotation:<name> or name:<tag>, one per mark.
+ */
+sources: string[]
+}
 }
 /**
  * Present only in the full envelope and only when an imported coverage report covers the subject's file (#241): what the newest import of that file that is not stale says of the lines whose innermost symbol is the subject, or the newest stale one when every import is stale.
@@ -6050,6 +6087,19 @@ nullable: (boolean | null)
 primary_key?: true
 path: string
 line: number
+/**
+ * Present when the column is tagged as personal data (#614).
+ */
+pii?: {
+/**
+ * What marks the column: an annotation's name in snake_case (personal_data) or a name rule's tag (email).
+ */
+tags: string[]
+/**
+ * declared when an annotation on the entity member says so; inferred when only the column name does.
+ */
+basis: ("declared" | "inferred")
+}
 }[]
 primary_key?: {
 name: (string | null)
@@ -6139,6 +6189,76 @@ note: string
  * mixed_sources: the changes come from more than one tool, whose versions have no order between them.
  */
 order: ("by_version" | "mixed_sources")
+}
+/**
+ * Present when the table has a tagged column (#614): the tagged columns, and the endpoints that read or write them. Values are never read.
+ */
+pii?: {
+columns: {
+column: string
+/**
+ * What marks the column: an annotation's name in snake_case (personal_data) or a name rule's tag (email).
+ */
+tags: string[]
+/**
+ * declared when an annotation on the entity member says so; inferred when only the column name does.
+ */
+basis: ("declared" | "inferred")
+/**
+ * annotation:<name> or name:<tag>, one per mark.
+ */
+sources: string[]
+/**
+ * The entity member that maps to the column.
+ */
+property?: {
+id: string
+qualified_name: string
+path: string
+line: number
+}
+/**
+ * The column symbol a DDL file or migration declares.
+ */
+column_symbol?: {
+id: string
+path: string
+line: number
+}
+}[]
+endpoints: {
+endpoint: {
+/**
+ * Null for an endpoint an imported run named that the snapshot does not have.
+ */
+id: (string | null)
+qualified_name: string
+path: (string | null)
+line: (number | null)
+}
+column: string
+/**
+ * What marks the column: an annotation's name in snake_case (personal_data) or a name rule's tag (email).
+ */
+tags: string[]
+/**
+ * declared when an annotation on the entity member says so; inferred when only the column name does.
+ */
+tag_basis: ("declared" | "inferred")
+access: ("read" | "write")
+/**
+ * static_read: resolved paths read the entity member; observed_read and observed_load: an imported run saw it; load: a load returned whole or selecting the column; raw_sql: a parsed statement names it; write: an insert, update or save names it.
+ */
+via: ("static_read" | "observed_read" | "observed_load" | "load" | "raw_sql" | "write")[]
+/**
+ * The best evidence among via: observed by an imported run, resolved by the compiler or index, or inferred by pattern or name.
+ */
+evidence: ("resolved" | "inferred" | "observed")
+}[]
+/**
+ * A limit stopped the search for endpoints, so the list is a lower bound.
+ */
+horizon: boolean
 }
 }[]
 stopped_by: ("max_depth" | "node_budget" | null)

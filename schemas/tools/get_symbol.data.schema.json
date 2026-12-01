@@ -297,6 +297,39 @@
             }
           },
           "description": "On a function, method or constructor only (FR2300): raw counts on its syntax tree, defined per language in docs/proofmesh/languages.md, no score. lines spanned, statements, cyclomatic (1 + decisions), max_nesting (deepest control structure) and params. not_available, never 0, where none could be counted (FR2301)."
+        },
+        "pii": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tags",
+            "basis",
+            "sources"
+          ],
+          "properties": {
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What marks the column: an annotation's name in snake_case (personal_data) or a name rule's tag (email)."
+            },
+            "basis": {
+              "enum": [
+                "declared",
+                "inferred"
+              ],
+              "description": "declared when an annotation on the entity member says so; inferred when only the column name does."
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "annotation:<name> or name:<tag>, one per mark."
+            }
+          },
+          "description": "Present on an entity member or a column symbol that is tagged as personal data (#614)."
         }
       }
     },

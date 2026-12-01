@@ -98,6 +98,22 @@ Cancellation has a limit. Queries run synchronously against SQLite, so the serve
 
 A table's row carries a `schema` when DDL or a migration declares it (SQL, Flyway, Alembic or EF Core migrations; see `languages.md`): the columns, indexes, primary key, foreign keys and triggers the changes leave, each with its file and line; the `timeline` of changes in the order they were applied (`order` is `mixed_sources` when more than one tool changed the table, whose versions have no order between them); and, per mapped entity, the members with no column (`entity_only`) and the columns with no member (`table_only`), inferred by name. The section is absent for a table only an ORM mapping declares. It is what the files say, read without running them, so it can differ from the live database.
 
+## PII column tags (#614; FR4500 to FR4509)
+
+A column is tagged as personal data in one of two ways, and a tag says which. `declared`: an attribute or decorator precedes the entity member's name, EF Core's `[PersonalData]` and `[ProtectedPersonalData]` by default and any name `annotations` adds in `.proofmesh/pii.yaml` (`[Sensitive]`, `@Pii()`); the tag is the annotation's name in snake_case (`personal_data`). `inferred`: only a name rule matches the whole words of the snake_case name, so `DateOfBirth`, `date_of_birth` and `dob` are `date_of_birth` and `dobson` is nothing. The defaults cover email, phone, ssn, iban, date_of_birth, name (`first_name`, `full_name`, ...), address, passport and ip_address. Values are never read or sampled.
+
+```yaml
+schema_version: "0.1"          # schemas/pii/0.1.schema.json, in .proofmesh/pii.yaml of the repository
+annotations: [Sensitive, Pii]  # added to PersonalData and ProtectedPersonalData
+names:                         # added to the default name rules; a regular expression over whole words
+  - tag: customer_ref
+    pattern: "cust_ref|client_ref"
+defaults: true                 # false drops the built-in name rules
+ignore: [email_template]       # names no name rule tags; an annotation still does
+```
+
+`get_table_reach` rows of a table with a tagged column carry `pii`: `columns` (the tag, its `sources`, the entity `property`, and the `column_symbol` a DDL file or migration declares, merged by name ignoring case and underscores) and `endpoints`, one row per endpoint, column and `access` with `via` (`static_read`: resolved paths read the member, as `get_property_reads` shows; `observed_read` and `observed_load`: an imported run saw it; `load`: a `get_orm_loads` load returned whole or selecting the column; `raw_sql`: a parsed statement names it; `write`: an insert, update or save names it) and `evidence` (`observed`, `resolved`, or `inferred` for a pattern match or an inferred hop). A whole-entity load that is not returned is left to `over_fetch`, not counted as a read. `schema.columns` entries carry the tag too, and `get_symbol` of a column symbol or an entity member carries `pii`. `get_findings` lists one `pii_exposure` finding (tool `proofmesh pii`) per endpoint and table whose tagged columns the endpoint reads: `warning` when a read column is declared, `note` when only names tag them; writes are listed in `pii.endpoints` and are no finding. Not seen: `[Column]` and `HasColumnName` renames, owned types, reflection, and whole-entity serialization. Entity exports carry a table's tags under the export allowlist (operations.md).
+
 ## Migration safety findings (#611; FR4200 to FR4205)
 
 `get_findings` also lists Proofmesh's own findings about the migrations a table went through, after strong_migrations and Atlas lint. They have tool `proofmesh migration-safety` and import `proofmesh`, and answer to `paths` and `subject_ids` like an imported finding. Each change of the folded timeline (SQL, Flyway, Alembic, EF Core) is judged against the table as it stood before it; a table the same file creates is empty, so nothing on it is flagged.

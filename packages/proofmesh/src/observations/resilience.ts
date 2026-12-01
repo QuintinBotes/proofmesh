@@ -104,7 +104,7 @@ export type Mapped = { rows: ResilienceInput[]; unmapped: string[]; skipped: Arr
 export function mapComponents(catalog: Catalog, repo: RepositoryRow, components: Component[]): Mapped {
   const ids = new Set([repo.id, ...catalog.workspaces().filter((w) => w.members.includes(repo.id)).flatMap((w) => w.members)])
   const repos = catalog.repositories().filter((r) => ids.has(r.id))
-  const map = loadServiceMap(repos)
+  const map = loadServiceMap(catalog, repos)
   const out: Mapped = { rows: [], unmapped: [], skipped: [], elsewhere: [] }
   for (const c of components) {
     let owner = repo, service: string | null = null

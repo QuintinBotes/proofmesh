@@ -8,7 +8,7 @@ import { Catalog, initDataDir } from '../src/meshstore/catalog.js'
 import { cli, fixtureRepo, tmpDir, tool } from './helpers.js'
 
 let d: string
-const ids: Record<string, string> = {}
+const ids: Record<string, string> = {}, roots: Record<string, string> = {}
 const practice = (input: Record<string, unknown> = {}) => tool(d, 'find_practice', { practice: 'circuit-breaker', workspace: 'mesh', ...input })
 const runtime = (name: string, input: Record<string, unknown> = {}) => (practice(input).data as unknown as FindPracticeData).repositories.find((r) => r.name === name)!.runtime
 const write = (name: string, text: string) => { const f = path.join(tmpDir(), name); fs.writeFileSync(f, text); return f }
@@ -41,6 +41,7 @@ describe('FR4600 FR4601 FR4602 FR4603 FR4604 FR4605 FR4606 FR4607 FR4608 resilie
     for (const name of ['gateway', 'jobs']) {
       const root = tmpDir(`pm-resilience-${name}-`)
       fs.cpSync(path.join(fixtureRepo('practices'), '..', name), root, { recursive: true })
+      roots[name] = root
       const c = Catalog.open(d); ids[name] = c.addRepository(root, name).id; c.addToWorkspace('mesh', [ids[name]!], 'test'); c.close()
       if (name === 'gateway') {
         fs.writeFileSync(path.join(root, '.proofmesh/standards.yaml'), JSON.stringify({ schema_version: '0.1', standards: [{ id: 'ADR-014', kind: 'practice', practice: 'circuit-breaker', source: { ref: 'adr:014', date: '2026-03-01' } }] }))
@@ -95,6 +96,17 @@ describe('FR4600 FR4601 FR4602 FR4603 FR4604 FR4605 FR4606 FR4607 FR4608 resilie
     const g = runtime('gateway')!.resilience!
     expect(g.breaker_never_trips.components_total).toBe(3)
     expect(g.breaker_never_trips.components.find((c) => c.label === 'mystery')).toMatchObject({ service: null })
+  })
+
+  it('FR4602 maps a service label by the identity map of the sealed snapshot, not by the file as it stands now', () => {
+    const file = path.join(roots.gateway!, '.proofmesh/services.yaml'), before = fs.readFileSync(file, 'utf8')
+    // Declared in the working tree after indexing: the snapshot's map is what answers.
+    fs.writeFileSync(file, JSON.stringify({ schema_version: '0.1', services: [{ id: 'service:shop/gateway', repository: 'gateway', aliases: ['edge-gateway', 'late-alias'] }] }))
+    try {
+      const r = metrics(r4j('late-alias'), 'prometheus', '--source', 'late', ...WINDOW)
+      expect(r.stdout).toMatch(/1 service label not in the identity map/)
+      expect(r.stdout).toMatch(/unmapped: late-alias/)
+    } finally { fs.writeFileSync(file, before) }
   })
 
   it('FR4600 refuses a file with no breaker or retry metric, a bad format and a bad rate', () => {

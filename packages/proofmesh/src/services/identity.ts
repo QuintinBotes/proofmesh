@@ -7,31 +7,42 @@ import { parse } from 'yaml'
 import { ProofmeshError } from '../core/errors.js'
 import { canonicalJson, sha256 } from '../core/hash.js'
 import { check } from '../core/schemas.js'
-import type { RepositoryRow } from '../meshstore/catalog.js'
+import { EvidenceStore } from '../evidence/store.js'
+import { SERVICE_MAP } from '../indexer/discovery.js'
+import { noSnapshot, type Catalog, type RepositoryRow, type SnapshotRow } from '../meshstore/catalog.js'
+import { openSnapshot } from '../meshstore/snapshot.js'
 
 export type Telemetry = { name: string; namespace?: string }
 export type Service = { id: string; repository: string; path: string; workloads: string[]; telemetry: Telemetry[]; clients: string[]; aliases: string[]; declared_in: string }
 export type ServiceMap = { services: Service[]; digest: string }
 export type Observed = { namespace?: string; name: string; spans: number }
 
-const FILE = '.proofmesh/services.yaml'
+const FILE = SERVICE_MAP
 const invalid = (message: string): never => { throw new ProofmeshError('INVALID_ARGUMENT', message) }
 const lower = (s: string) => s.toLowerCase()
 
-/** The service map of some repositories: the union of each one's own file, which may declare services of any of them. A service declared twice is refused. */
-export function loadServiceMap(repos: RepositoryRow[]): ServiceMap {
+/** The text of a repository's services.yaml as its snapshot kept it; none is undefined. A file the indexer did not keep (over its size limit, a link) is refused, never read from the tree. */
+function snapshotText(catalog: Catalog, repo: RepositoryRow, snapshot: SnapshotRow): string | undefined {
+  const db = openSnapshot(catalog, snapshot)
+  let row: { disposition: string; disposition_detail: string | null; content_hash: string | null } | undefined
+  try { row = db.prepare('select disposition, disposition_detail, content_hash from file where path = ?').get(FILE) as typeof row } finally { db.close() }
+  if (!row) return undefined
+  const bytes = row.content_hash ? new EvidenceStore(catalog.dataDir).read(row.content_hash) : undefined
+  if (!bytes) return invalid(`${repo.name}: ${FILE} is not kept in snapshot ${snapshot.id} (${row.disposition_detail ?? row.disposition})`)
+  return bytes.toString('utf8')
+}
+
+/**
+ * The service map of some repositories, read from their sealed snapshots (#638) so an answer is reproducible from its snapshot: the union of each one's own file, which may declare services of
+ * any of them. A repository's current snapshot is read unless `at` names another; one with no snapshot has no map to read. A service declared twice is refused.
+ */
+export function loadServiceMap(catalog: Catalog, repos: RepositoryRow[], at: Map<string, SnapshotRow> = new Map()): ServiceMap {
   const services = new Map<string, Service>()
   for (const repo of repos) {
-    let text: string
-    try {
-      const real = fs.realpathSync(path.join(repo.root, FILE))
-      if (path.relative(fs.realpathSync(repo.root), real).split(path.sep)[0] === '..') invalid(`${repo.name}: ${FILE} points outside the registered root`)
-      if (fs.statSync(real).size > 1048576) invalid(`${repo.name}: ${FILE} is over 1 MiB`)
-      text = fs.readFileSync(real, 'utf8')
-    } catch (e) {
-      if (['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '')) continue
-      throw e
-    }
+    const snapshot = at.get(repo.id) ?? catalog.currentSnapshot(repo.id)
+    if (!snapshot) throw noSnapshot(catalog, repo.id, `${repo.name} (its service map is read from its snapshot)`)
+    const text = snapshotText(catalog, repo, snapshot)
+    if (text === undefined) continue
     let value: unknown
     try { value = parse(text, { maxAliasCount: 0 }) } catch (e) { return invalid(`${repo.name}: ${FILE}: ${(e as Error).message}`) }
     const problem = check('services/0.1.schema.json', value)

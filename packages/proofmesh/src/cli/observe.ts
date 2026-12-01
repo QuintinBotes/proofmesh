@@ -3,7 +3,8 @@
 import type { CallInput } from '../observations/otlp.js'
 import { resolveCalls, symbolResolver, type End } from '../observations/calls.js'
 import { readDeploys } from '../observations/deploys.js'
-import { loadServiceMap, servicesNamed } from '../services/identity.js'
+import { loadServiceMap, mapTelemetry, servicesNamed, type Observed } from '../services/identity.js'
+import { telemetryNames } from '../observations/services.js'
 import { QUERY_FORMATS, readQueries, type QueryFormat } from '../observations/queries.js'
 import { mapComponents, METRIC_FORMATS, readMetrics, type MetricFormat } from '../observations/resilience.js'
 import fs from 'node:fs'
@@ -13,7 +14,7 @@ import { ProofmeshError } from '../core/errors.js'
 import { sha256File } from '../core/hash.js'
 import { check } from '../core/schemas.js'
 import { FORMATS, matchPaths, readCoverage, type Format, type Report } from '../coverage/read.js'
-import { noSnapshot, type Catalog, type CoverageImportRecord, type PropertyReadInput } from '../meshstore/catalog.js'
+import { noSnapshot, type Catalog, type CoverageImportRecord, type PropertyReadInput, type RepositoryRow } from '../meshstore/catalog.js'
 import { openSnapshot } from '../meshstore/snapshot.js'
 
 type ObservationsFile = { schema_version?: string; source: string; window: { from: string; to: string }; repository?: string; counts: Array<{ subject: { kind: string; name: string }; metric: string; value: number }>; property_reads?: PropertyReadInput[]; calls?: CallInput[] }
@@ -77,10 +78,29 @@ function importCoverage(catalog: Catalog, repository: string, file: string, form
   return 0
 }
 
+/**
+ * The service names of the spans an OTLP query file holds (#638), as `services check` reads a trace: each is mapped through the service identity map of the repository and the members of its workspaces,
+ * read from their snapshots, and one the map gives to another repository, gives to two services, does not declare or leaves as `unknown_service` is listed, never matched by similarity. Nothing is dropped.
+ */
+function serviceNames(catalog: Catalog, repo: RepositoryRow, file: string): string[] {
+  const scope = new Map([repo, ...catalog.workspaces().filter((w) => w.members.includes(repo.id)).flatMap((w) => w.members.map((id) => catalog.repository(id)))].map((r) => [r.id, r]))
+  const indexed = [...scope.values()].filter((r) => catalog.currentSnapshot(r.id))
+  const report = mapTelemetry(loadServiceMap(catalog, indexed), telemetryNames(file))
+  const label = (o: Observed) => `${o.namespace ? `${o.namespace}/` : ''}${o.name} (${o.spans} spans)`
+  const lines = [`  service names: ${report.mapped.length} mapped, ${report.unmapped.length} not in the service map, ${report.unknown_service.length} unknown_service, ${report.clashes.length} clashes${indexed.length < scope.size ? `; ${scope.size - indexed.length} repositories have no snapshot, so their maps were not read` : ''}`]
+  for (const m of report.mapped) lines.push(`    ${label(m)} -> ${m.service}${m.repository === repo.name ? '' : `: declared for ${m.repository}, not ${repo.name}`}`)
+  for (const u of report.unknown_service) lines.push(`    unknown_service: ${label(u)}: the emitter set no service.name`)
+  for (const c of report.clashes) lines.push(`    clash: ${label(c)} is declared by ${c.services.join(', ')}`)
+  for (const u of report.unmapped) lines.push(`    unmapped: ${label(u)}: for review, declare it in a services.yaml`)
+  return lines
+}
+
 /** proofmesh observe import-queries <repository> <file> --format F (FR2190 to FR2193): statements fingerprinted, each span's code site resolved against the snapshot, the source and window replaced. */
 function importQueries(catalog: Catalog, repository: string, file: string, format: QueryFormat, flags: { source?: string; from?: string; to?: string; server?: string }): number {
   const repo = catalog.repository(repository)
   const q = readQueries(file, format, flags)
+  // Read before anything is stored: a service map that is invalid stops the import rather than following it.
+  const names = format === 'otlp-json' ? serviceNames(catalog, repo, file) : []
   const { resolve, close } = symbolResolver(catalog, repo)
   const sites = new Map<string, End>(), failed = new Map<string, string>()
   try {
@@ -97,6 +117,7 @@ function importQueries(catalog: Catalog, repository: string, file: string, forma
   if (q.dealloc) console.log(`  ${q.dealloc} pg_stat_statements entries evicted (dealloc): queries may have run that this file does not show`)
   if (q.overflow) console.log(`  ${plural(q.overflow.calls, 'call')} counted under no digest (MySQL overflow): queries ran that this file does not show`)
   for (const [name, why] of failed) console.log(`  ${name}: ${why}`)
+  for (const line of names) console.log(line)
   console.log('Observed queries describe what ran in that window, never what cannot run. Tables and columns are read from the statement text by pattern; a query is linked to code only when a span names the code or its load matches a static ORM query shape.')
   return 0
 }
@@ -128,7 +149,7 @@ function importMetrics(catalog: Catalog, repository: string, file: string, forma
 function importDeploys(catalog: Catalog, scope: string, file: string, flags: { source?: string }): number {
   const ws = catalog.workspaces().find((w) => w.name === scope)
   const repos = ws ? ws.members.map((id) => catalog.repository(id)) : [catalog.repository(scope)]
-  const doc = readDeploys(file), map = loadServiceMap(repos)
+  const doc = readDeploys(file), map = loadServiceMap(catalog, repos)
   const source = flags.source ?? doc.source ?? path.basename(file).replace(/\.[^.]*$/, '')
   if (!source) throw new ProofmeshError('INVALID_ARGUMENT', '--source takes a name')
   const by = new Map<string, Array<{ service: string; env: string; commit: string; deployed_at: string }>>(), unmapped = new Map<string, string>()

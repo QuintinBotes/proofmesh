@@ -548,6 +548,70 @@
                 }
               }
             ]
+          },
+          "pii": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "table",
+              "endpoint",
+              "columns"
+            ],
+            "description": "Only on findings of rule pii_exposure (#614): the endpoint, and the tagged columns of the table it reads.",
+            "properties": {
+              "table": {
+                "type": "string"
+              },
+              "endpoint": {
+                "type": "string"
+              },
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "column",
+                    "tags",
+                    "basis",
+                    "via",
+                    "evidence"
+                  ],
+                  "properties": {
+                    "column": {
+                      "type": "string"
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "What marks the column: an annotation's name in snake_case (personal_data) or a name rule's tag (email)."
+                    },
+                    "basis": {
+                      "enum": [
+                        "declared",
+                        "inferred"
+                      ],
+                      "description": "declared when an annotation on the entity member says so; inferred when only the column name does."
+                    },
+                    "via": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "evidence": {
+                      "enum": [
+                        "resolved",
+                        "inferred",
+                        "observed"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
