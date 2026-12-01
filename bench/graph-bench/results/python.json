@@ -7,42 +7,42 @@
   "version": "0.6.8",
   "image": "sourcegraph/scip-python@sha256:608620eecf5b68d85a2606d80c18a4ccc89d2d35b6e1fbe8e7d9a5ea40c9f046"
  },
- "facts_sha256": "ac3377058bf6af9bb1d37556a038915b47ff3e5b5d9c901c04349f921092f7b2",
+ "facts_sha256": "8322a19fa91f610045813009192dabf797e1bc7dc9fcb11c9f68ad210ef0b538",
  "not_applicable": {},
  "unmeasured": {},
  "tiers": {
   "syntax": {
    "questions": {
     "Q1": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 211,
+     "reported": 216,
      "expected": 214,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 0.9768518518518519,
+     "recall": 0.985981308411215,
      "class": "callers"
     },
     "Q2": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 15,
+     "reported": 15,
      "expected": 15,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
      "class": "callers"
     },
     "Q3": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 8,
+     "reported": 8,
      "expected": 9,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 0.8888888888888888,
      "class": "callers"
     },
     "Q4": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 14,
+     "reported": 14,
      "expected": 14,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
      "class": "implementers"
     },
     "Q5": {
@@ -62,11 +62,11 @@
      "class": "dependents"
     },
     "Q7": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 23,
+     "reported": 23,
      "expected": 26,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 0.8846153846153846,
      "class": "callers3"
     },
     "Q8": {
@@ -77,68 +77,68 @@
      "class": "path"
     },
     "Q9": {
-     "hits": 1,
-     "reported": 1,
+     "hits": 23,
+     "reported": 23,
      "expected": 23,
      "precision": 1.0,
-     "recall": 0.043478260869565216,
+     "recall": 1.0,
      "class": "type_users"
     },
     "Q12": {
      "hits": 0,
      "reported": 2,
-     "expected": 1,
+     "expected": 0,
      "precision": 0.0,
-     "recall": 0.0,
+     "recall": null,
      "class": "roots"
     },
     "Qt": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 3,
+     "reported": 3,
      "expected": 12,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 0.25,
      "class": "tests"
     },
     "Q7b": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 254,
+     "reported": 262,
      "expected": 352,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 0.9694656488549618,
+     "recall": 0.7215909090909091,
      "class": "callers3"
     },
     "Q7c": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 14,
+     "reported": 14,
      "expected": 14,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
      "class": "callers3"
     },
     "Qtb": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 8,
+     "reported": 8,
      "expected": 13,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 0.6153846153846154,
      "class": "tests"
     },
     "Qtc": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 4,
+     "reported": 4,
      "expected": 9,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 0.4444444444444444,
      "class": "tests"
     }
    },
    "symbols": {
-    "hits": 1186,
-    "reported": 1237,
-    "expected": 1204,
-    "precision": 0.9587712206952304,
-    "recall": 0.9850498338870431,
+    "hits": 1205,
+    "reported": 1216,
+    "expected": 1224,
+    "precision": 0.990953947368421,
+    "recall": 0.9844771241830066,
     "missing": [
      [
       "src/click/_compat.py",
@@ -155,6 +155,10 @@
      [
       "src/click/_termui_impl.py",
       153
+     ],
+     [
+      "src/click/_winconsole.py",
+      187
      ],
      [
       "src/click/core.py",
@@ -231,68 +235,32 @@
       731
      ],
      [
-      "src/click/_winconsole.py",
-      93
+      "src/click/core.py",
+      2320
      ],
      [
-      "src/click/_winconsole.py",
-      106
+      "src/click/core.py",
+      2325
      ],
      [
-      "src/click/_winconsole.py",
-      109
+      "tests/test_context.py",
+      317
      ],
      [
-      "src/click/_winconsole.py",
-      115
-     ],
-     [
-      "src/click/_winconsole.py",
-      118
-     ],
-     [
-      "src/click/_winconsole.py",
-      150
-     ],
-     [
-      "src/click/_winconsole.py",
-      154
-     ],
-     [
-      "src/click/_winconsole.py",
-      161
-     ],
-     [
-      "src/click/_winconsole.py",
+      "tests/test_options.py",
       182
      ],
      [
-      "src/click/_winconsole.py",
-      190
+      "tests/test_options.py",
+      191
      ],
      [
-      "src/click/_winconsole.py",
-      199
+      "tests/test_options.py",
+      386
      ],
      [
-      "src/click/_winconsole.py",
-      203
-     ],
-     [
-      "src/click/_winconsole.py",
-      206
-     ],
-     [
-      "src/click/_winconsole.py",
-      209
-     ],
-     [
-      "src/click/_winconsole.py",
-      213
-     ],
-     [
-      "src/click/_winconsole.py",
-      223
+      "tests/test_testing.py",
+      124
      ]
     ],
     "not_scored": {}
@@ -375,9 +343,9 @@
     "Q12": {
      "hits": 0,
      "reported": 2,
-     "expected": 1,
+     "expected": 0,
      "precision": 0.0,
-     "recall": 0.0,
+     "recall": null,
      "class": "roots"
     },
     "Qt": {
