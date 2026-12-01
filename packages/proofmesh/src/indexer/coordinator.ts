@@ -993,18 +993,25 @@ class FactWriter {
   /**
    * Rewrites the symbols of re-analysed files over their rows in the snapshot being patched, row for row, so each keeps its place.
    * A symbol the files declare anew (an appended export) is inserted where a clean index writes it: after the symbol before it in its
-   * file, or before the one after it, the rows behind it moving up a place in the symbol table and in the full-text index. Refused (the
-   * index then builds whole) when a symbol is gone, moves, or changes its kind, names or stable key, when a new symbol is its file's
+   * file, or before the one after it, the rows behind it moving up a place in the symbol table and in the full-text index. A symbol the files no longer declare has its rows deleted and the gap closed (FR6400). Refused (the
+   * index then builds whole) when a symbol moves, or changes its kind, names or stable key, when a new symbol is its file's
    * only one, or when it takes the id of another row. Returns the ids the old rows had.
    */
   patchSymbols(symbols: AnalyzeResponse['symbols'], p: Producer, fileIds: string[]): string[] {
     type Old = { rowid: number; id: string; kind: string; name: string; qualified_name: string; stable_key: string }
     const keys = this.stableKeys(symbols)
     const old = this.db.prepare('select rowid, id, kind, name, qualified_name, stable_key from symbol where file_id in (select value from json_each(?)) order by rowid').all(JSON.stringify(fileIds)) as Old[]
-    // The old row each symbol keeps, in order; a symbol no old row matches is new.
+    // The old row each symbol keeps, in order; a symbol no old row matches is new, and an old row no symbol keeps is gone.
+    const byKey = new Map(old.map((o, i) => [o.stable_key, i]))
     let at = 0
-    const was = symbols.map((s) => { const o = old[at]; return o && o.kind === s.kind && o.name === s.name && o.qualified_name === s.qualified_name && o.stable_key === keys.get(s) ? old[at++] : undefined })
-    if (at !== old.length) throw new NotPatchable('the re-analysed files declare other symbols')
+    const was = symbols.map((s) => {
+      const i = byKey.get(keys.get(s)!), o = i === undefined ? undefined : old[i]
+      if (!o || i! < at || o.kind !== s.kind || o.name !== s.name || o.qualified_name !== s.qualified_name) return undefined
+      at = i! + 1
+      return o
+    })
+    const gone = old.filter((o) => !was.includes(o))
+    if (gone.length) this.removeSymbols(gone, old, symbols.map((s) => this.symbolId(s)))
     const fts = new Map((this.db.prepare('select rowid, symbol_id from symbol_fts where symbol_id in (select value from json_each(?))').all(JSON.stringify(old.map((o) => o.id))) as Array<{ rowid: number; symbol_id: string }>).map((r) => [r.symbol_id, r.rowid]))
     const set = this.db.prepare(`update symbol set id = ?, file_id = ?, start_byte = ?, end_byte = ?, start_line = ?, end_line = ?, signature = ?, evidence_id = ?, roles = ?, detail = ?,
       body_hash = null, body_tokens = null, lines = null, statements = null, cyclomatic = null, max_nesting = null, params = null where rowid = ?`)
@@ -1052,6 +1059,27 @@ class FactWriter {
       this.localToSymbol.set(`${p.id}:${s.local_id}`, id)
     })
     return old.map((o) => o.id)
+  }
+
+  /**
+   * Deletes the symbol and full-text rows of symbols a re-analysed file no longer declares and closes the gap they leave, so the rows behind
+   * them keep the consecutive order a clean index writes. What cited them (relationships, candidates, evidence) is dropped by the caller.
+   * `old` rows after a gap take their new rowid. Refused when a symbol the file still declares takes the id of one removed: that is a move.
+   */
+  private removeSymbols(gone: Array<{ rowid: number; id: string }>, old: Array<{ rowid: number }>, declared: string[]): void {
+    const ids = new Set(gone.map((g) => g.id))
+    if (declared.some((id) => ids.has(id))) throw new NotPatchable('a re-analysed file moves a symbol')
+    const ftsRows = this.db.prepare('select rowid from symbol_fts where symbol_id in (select value from json_each(?))').pluck().all(JSON.stringify([...ids])) as number[]
+    if (ftsRows.length !== gone.length) throw new NotPatchable('a removed symbol has out of order full-text rows')
+    this.db.prepare('delete from symbol_fts where rowid in (select value from json_each(?))').run(JSON.stringify(ftsRows))
+    this.db.prepare('delete from symbol where rowid in (select value from json_each(?))').run(JSON.stringify(gone.map((g) => g.rowid)))
+    const rows = JSON.stringify(gone.map((g) => g.rowid))
+    for (const table of ['symbol', 'symbol_fts']) {
+      const dropped = table === 'symbol' ? rows : JSON.stringify(ftsRows)
+      this.db.prepare(`update ${table} set rowid = -(rowid - (select count(*) from json_each(@dropped) where value < ${table}.rowid)) where rowid > (select min(value) from json_each(@dropped))`).run({ dropped })
+      this.db.prepare(`update ${table} set rowid = -rowid where rowid < 0`).run()
+    }
+    for (const o of old) o.rowid -= gone.filter((g) => g.rowid < o.rowid).length
   }
 
   /** Replace one file's declarations in its original row range, leaving later files in place. */

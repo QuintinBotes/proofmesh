@@ -1873,3 +1873,10 @@ From #595. A hand-labelled benchmark (`fixtures/practice-cs`, `practice-cs-confi
 - FR6003: MUST ship a `bulkhead` starter practice (Polly bulkhead, cockatiel and p-limit, Python semaphores and aiolimiter) beside circuit breaker, retry, timeout and idempotency.
 - FR6004: MUST carry the detector version (`PRACTICE_DETECTOR_VERSION`, bumped when the matching rules or the starter definitions change what a site or a cover is) in the `definition` of every `find_practice` row and on each practice summary fact of the entities and utopia exports (`<practice>_sites` and `<practice>_covered` per practice, with `detector_version`, and in its `fact_id`).
 - FR6005: MUST give each of FR6000 to FR6004 an entry in `policy/traceability.json` and a line here.
+
+### An edit that removes a symbol patches the snapshot (#686)
+
+- FR6400: MUST patch, not build whole, a snapshot into which an edit removes symbols from a file (a deleted function, a class member, an exported type), deleting each removed symbol's symbol row and full-text row and closing the gap so the rows behind keep the consecutive order a clean index writes. This replaces FR3050's refusal of a symbol that disappears; a symbol that moves, changes its kind, names or stable key, or whose id another row takes still builds whole.
+- FR6401: MUST drop what cited a removed symbol: relationships, candidates, navigation declarations and evidence naming it. The files that referenced it from elsewhere are re-analysed by the cache keys of FR3048 and their relationships rewritten, so no edge, candidate or evidence row of the patched snapshot names it, and the next edit patches the snapshot just patched.
+- FR6402: MUST seal a snapshot patched after a removal that is equal to a clean index of the same tree: the same normalised dump digest, the same symbol and full-text row order and the same tool answers, tested for a removed function other files call, a removed class member and a removed exported type other files import.
+- FR6403: MUST give each of FR6400 to FR6402 an entry in `policy/traceability.json` and a line here.
