@@ -2019,3 +2019,11 @@ From #700 and #704. A documentation mention that names more than five candidates
 - FR7202: MUST index a C or C++ `struct` as kind `struct` and an `enum` (including a C++ `enum class`) as kind `enum`, not `class` or `type_alias`; a C++ `class` stays `class`. The syntax adapter's version is 0.7.0, so a snapshot sealed with 0.6.0 is re-analysed.
 - FR7203: MUST check `struct` symbols in `find_unused` by default, as it checks classes, so a Rust or C struct that moved from `class` to `struct` is still reported when nothing uses it.
 - FR7204: MUST give each of FR7200 to FR7203 an entry in `policy/traceability.json` and a line here.
+
+From #712. In a workspaces monorepo that is not installed, an import of one member by its package name had no node_modules to resolve through, so the member's classes had no users.
+
+- FR7700: MUST resolve, in the TypeScript adapter, an import by the `name` of a workspace member (a subpath too) to the repository file its `main`, `module`, `types` or `exports` names, when no installed copy of that name is reachable from the importing file, as an install that links the member would; the import assertion's `detail.basis` is `workspace_manifest`.
+- FR7701: MUST take as members only the `package.json` files under a directory matched by the `workspaces` of an ancestor `package.json` (an array or `{packages}`) or by the `packages` of a `pnpm-workspace.yaml`, less its `!` globs; a package no glob lists stays `dependency_missing`.
+- FR7702: MUST let an installed package win: where a copy of the name is installed at the importing file's directory or above, the import resolves through it, as before, with no `workspace_manifest` basis.
+- FR7703: MUST leave a member's import unresolved when the file its manifest names does not exist (a `dist` that is not built), unless the compiler's own rules map it to a source, such as an `exports` condition the consumer's `customConditions` names.
+- FR7704: MUST give each of FR7700 to FR7703 an entry in `policy/traceability.json` and a line here. The TypeScript adapter is 0.2.23, so cached facts are not replayed.
