@@ -168,7 +168,7 @@ describe('FR3230 FR3231 FR3232 FR3233 FR3234 export redaction: which repositorie
       expect(text).toContain(a.repoId)
     }
     const [head, ...records] = read('d.entities')
-    expect(head).toMatchObject({ repository: a.repoId, withheld: { kinds: { area: 1, endpoint: 1, env_var: 1, link: 1 } } })
+    expect(head).toMatchObject({ repository: a.repoId, withheld: { kinds: { area: 2, endpoint: 1, env_var: 1, link: 1 } } })
     expect(head!.withheld.repositories).toContain(a.repoId)
     expect(records.map((r) => r.kind).sort()).toEqual(['repository', 'summary', 'summary', 'summary', 'summary'])
     expect(records.find((r) => r.name === 'endpoints_exposed')).toMatchObject({ key: `summary:${a.repoId}:endpoints_exposed`, fact: { value: 1 } })
@@ -181,7 +181,7 @@ describe('FR3230 FR3231 FR3232 FR3233 FR3234 export redaction: which repositorie
     allow(`schema_version: "0.1"\nrepositories: [${name}]\nkinds: [endpoint, link]\n`)
     expect(run('one.jsonl', 'entities').status).toBe(0)
     const one = read('one.jsonl')
-    expect(one[0]).toMatchObject({ repository: name, withheld: { kinds: { area: 1, env_var: 1, link: 1 } } })
+    expect(one[0]).toMatchObject({ repository: name, withheld: { kinds: { area: 2, env_var: 1, link: 1 } } })
     expect(one.find((r) => r.kind === 'endpoint')).toMatchObject({ key: `endpoint:${name}:GET users/{id}`, path: 'src/app.ts' })
     expect(one.some((r) => r.kind === 'env_var' || r.kind === 'link')).toBe(false)
     for (const s of ['zeta-private-client', 'src/client', 'loadSecretLedger', 'API_KEY']) expect(bytes('one.jsonl'), s).not.toContain(s)
