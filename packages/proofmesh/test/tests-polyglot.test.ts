@@ -268,7 +268,7 @@ describe('FR194 FR195 find_tests judges a file by whether its adapter sent roles
     fs.chmodSync(copy, 0o644)
     const old = new Database(copy)
     try {
-      old.exec('alter table symbol drop column roles')
+      old.exec('drop index symbol_deprecated; alter table symbol drop column roles')
       expect(names(old, 'pre-roles')).toEqual(['make', 'test_add'])
     } finally { old.close() }
   }, 240000)
