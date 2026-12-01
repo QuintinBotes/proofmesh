@@ -58,6 +58,42 @@ describe('FR6000 FR6001 FR6002 FR6003 FR6004 FR6005 practice detection benchmark
     }
   })
 
+  const coverOf = (fixture: string, practice: string, site: string) => {
+    const d = tool(dirs.get(fixture)!, 'find_practice', { practice, limits: { max_rows: 1000 } }).data as unknown as FindPracticeData
+    return d.repositories[0]!.sites.find((s) => `${s.path}:${s.line}` === site)
+  }
+
+  it('FR6700 FR6701 a timeout or a transport retry given as an option covers the call, with the option as its evidence: axios, httpx, requests, HTTPTransport(retries), HTTPAdapter(max_retries), new HttpClient { Timeout }', () => {
+    expect(covered('practice-ts', 'timeout')).toEqual(expect.arrayContaining(['src/timeout-option.ts:3']))
+    expect(covered('practice-py', 'timeout')).toEqual(expect.arrayContaining(['timeout_option.py:5', 'timeout_httpx.py:5']))
+    expect(covered('practice-py', 'retry')).toEqual(expect.arrayContaining(['retry_config.py:6', 'retry_adapter.py:13']))
+    expect(covered('practice-cs', 'timeout')).toContain('Library.cs:54')
+    // The adapter's retries are in the function, so the cover is that call's file and line, within the calling function.
+    expect(coverOf('practice-py', 'retry', 'retry_config.py:6')!.covered_by).toMatchObject({ within: 'symbol', path: 'retry_config.py', line: 5 })
+    expect(coverOf('practice-py', 'retry', 'retry_adapter.py:13')!.covered_by).toMatchObject({ within: 'symbol', path: 'retry_adapter.py', line: 12 })
+    // A timeout on the call itself covers that call, at the line of the option when the call spans lines.
+    expect(coverOf('practice-py', 'timeout', 'timeout_multiline.py:5')!.covered_by).toMatchObject({ within: 'call', path: 'timeout_multiline.py', line: 7 })
+  })
+
+  it('FR6702 an option that turns the practice off covers nothing: timeout=None, timeout: 0, retries=0, max_retries=0, Timeout.InfiniteTimeSpan, and a signal with no timeout', () => {
+    const none: Array<[string, string, string]> = [['practice-py', 'timeout', 'timeout_none.py:5'], ['practice-ts', 'timeout', 'src/timeout-zero.ts:3'], ['practice-ts', 'timeout', 'src/timeout-fetch-signal.ts:3'],
+      ['practice-py', 'retry', 'retry_zero.py:6'], ['practice-py', 'retry', 'retry_adapter_none.py:8'], ['practice-cs', 'timeout', 'Library.cs:60']]
+    for (const [fixture, practice, site] of none) {
+      const s = coverOf(fixture, practice, site)
+      expect(s, `${fixture} ${practice} ${site} is still a site`).toBeDefined()
+      expect(s!.coverage, `${fixture} ${practice} ${site}`).not.toBe('covered')
+    }
+  })
+
+  it('FR6703 a timeout on one call does not cover a second call in the same function', () => {
+    expect(covered('practice-py', 'timeout').filter((s) => s.startsWith('timeout_two.py:'))).toEqual(['timeout_two.py:5'])
+  })
+
+  it('FR6704 a call with no module takes the module of a class its function builds, as an inferred match, and the detector is version 3', () => {
+    expect(coverOf('practice-py', 'retry', 'retry_config.py:6')).toMatchObject({ coverage: 'covered', basis: 'inferred' })
+    expect(PRACTICE_DETECTOR_VERSION).toBe('3')
+  })
+
   it('FR6003 the starter names bulkhead, and an unknown practice lists it', () => {
     expect(() => tool(dirs.get('practice-ts')!, 'find_practice', { practice: 'nope' })).toThrow(/bulkhead, circuit-breaker, idempotency, retry, timeout/)
   })

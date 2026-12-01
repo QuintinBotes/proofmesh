@@ -11,6 +11,7 @@ import { queryId, sha256 } from '../core/hash.js'
 import { applyLimits } from '../core/limits.js'
 import { schemasDir } from '../core/paths.js'
 import { ENVELOPE_VERSION, validator } from '../core/schemas.js'
+import { EvidenceStore } from '../evidence/store.js'
 import { Catalog, type RepositoryRow } from '../meshstore/catalog.js'
 import { openSnapshot } from '../meshstore/snapshot.js'
 import { cuttable, hasObservations, joinRuntime, NO_OBSERVATIONS } from './runtime-practices.js'
@@ -18,14 +19,16 @@ import { isTestPath } from './tests.js'
 
 type Kind = 'call' | 'type' | 'symbol' | 'config'
 const KINDS: Kind[] = ['call', 'type', 'symbol', 'config']
-type Pattern = { name: string; call?: string[]; type?: string[]; symbol?: string[]; config?: string[]; within?: 'symbol' | 'file' | 'repository'; basis?: 'inferred' }
+type Pattern = { name: string; call?: string[]; type?: string[]; symbol?: string[]; config?: string[]; within?: 'call' | 'symbol' | 'file' | 'repository'; basis?: 'inferred'; args?: string }
 export type Practice = { name: string; summary?: string; unseen?: string; sites: Pattern[]; covered_by: Pattern[] }
 type Row = FindPracticeData['repositories'][number]
 type Site = Row['sites'][number]
-const WITHIN = { symbol: 0, file: 1, repository: 2 }
+const WITHIN = { call: 0, symbol: 1, file: 2, repository: 3 }
+/** A call's source text is read up to this long for an `args` pattern: a longer call is cut, so a pattern cannot run for long on one site. */
+const ARGS_BYTES = 8192
 const RANK = { uncovered: 0, unknown: 1, covered: 2 }
 /** The version of the detector: its matching rules and the starter definitions. Bump it when either changes what a site or a cover is; summary facts and find_practice answers carry it (#595). */
-export const PRACTICE_DETECTOR_VERSION = '2'
+export const PRACTICE_DETECTOR_VERSION = '3'
 const DEFINITIONS = '.proofmesh/practices.yaml'
 const UNRESOLVED = 'found by name only: the call did not resolve to a declaration, so it may not be what the pattern means'
 
@@ -62,16 +65,24 @@ export function repositoryDefinitions(repo: RepositoryRow): Practice[] {
 }
 
 export const globs = (patterns: string[]) => patterns.map((g) => new RegExp(`^${g.replace(/[.+^${}()|[\]\\?]/g, '\\$&').replace(/\*/g, '.*')}$`))
-type Matcher = { pattern: Pattern; by: Array<[Kind, RegExp[]]> }
-const matcher = (pattern: Pattern): Matcher => ({ pattern, by: KINDS.filter((k) => pattern[k]).map((k) => [k, globs(pattern[k]!)]) })
+type Matcher = { pattern: Pattern; by: Array<[Kind, RegExp[]]>; args?: RegExp }
+function matcher(pattern: Pattern): Matcher {
+  let args: RegExp | undefined
+  try { args = pattern.args === undefined ? undefined : new RegExp(pattern.args) } catch (e) { invalid(`${pattern.name}: args is not a regular expression: ${(e as Error).message}`) }
+  return { pattern, by: KINDS.filter((k) => pattern[k]).map((k) => [k, globs(pattern[k]!)]), args }
+}
 
 type Fact = { source: string; kinds: Kind[]; names: string[]; resolved: boolean; path: string; line: number; evidence_id: string; caller: string; module: boolean; start: number }
-type Raw = { type: string; resolution: string; source_id: string; caller: string | null; caller_kind: string | null; start: number | null; x_module: string | null; x_name: string | null; t_qname: string | null; t_name: string | null; callee: string | null; via: string | null; path: string; line: number; evidence_id: string }
+type Raw = { hash: string | null; start_byte: number; end_byte: number; type: string; resolution: string; source_id: string; caller: string | null; caller_kind: string | null; start: number | null; x_module: string | null; x_name: string | null; t_qname: string | null; t_name: string | null; callee: string | null; via: string | null; path: string; line: number; evidence_id: string }
 const TYPE_USES = new Set(['references', 'inherits', 'implements', 'injects'])
 
 /** The sites of a practice in one snapshot, each with its cover, ordered with the uncovered first. */
-export function practiceSites(db: Database.Database, practice: Practice, includeTests: boolean, deadline = Infinity): { sites: Site[]; unanalysed: number } {
+export function practiceSites(db: Database.Database, store: EvidenceStore, practice: Practice, includeTests: boolean, deadline = Infinity): { sites: Site[]; unanalysed: number } {
   const imports = new Map<string, Set<string>>()
+  // Python third-party imports leave no row, so `client.get(...)` names no module: a function that builds `httpx.Client(...)` (a class of a named module) lends that module to its other calls with no module, as a guess.
+  const built = new Map<string, Set<string>>()
+  for (const r of db.prepare(`select a.source_id as source, json_extract(a.detail, '$.callee') as callee, coalesce(json_extract(a.detail, '$.module'), json_extract(a.detail, '$.package')) as via from assertion a
+    where a.type = 'calls' and a.resolution = 'unresolved' and a.source_kind = 'symbol' and json_extract(a.detail, '$.callee') glob '[A-Z]*' and via is not null`).iterate() as Iterable<{ source: string; via: string }>) built.set(r.source, (built.get(r.source) ?? new Set()).add(r.via))
   for (const r of db.prepare(`select f.path, x.module, json_extract(a.detail, '$.package_specifier') as spec from assertion a left join external_symbol x on x.id = a.target_id
     join assertion_evidence ae on ae.assertion_id = a.id join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id where a.type = 'imports'`).iterate() as Iterable<{ path: string; module: string | null; spec: string | null }>) {
     const m = r.module ?? r.spec
@@ -80,12 +91,21 @@ export function practiceSites(db: Database.Database, practice: Practice, include
   const sites = practice.sites.map(matcher), covers = practice.covered_by.map(matcher)
   const found: Array<{ fact: Fact; site: Matcher }> = [], hits: Array<{ fact: Fact; cover: Matcher }> = []
   const rows = db.prepare(`select a.type, a.resolution, a.source_id, s.qualified_name as caller, s.kind as caller_kind, s.start_line as start, x.module as x_module, x.name as x_name, t.qualified_name as t_qname, t.name as t_name,
-      json_extract(a.detail, '$.callee') as callee, coalesce(json_extract(a.detail, '$.module'), json_extract(a.detail, '$.package')) as via, f.path, min(e.start_line) as line, e.id as evidence_id
+      f.content_hash as hash, e.start_byte, e.end_byte, json_extract(a.detail, '$.callee') as callee, coalesce(json_extract(a.detail, '$.module'), json_extract(a.detail, '$.package')) as via, f.path, min(e.start_line) as line, e.id as evidence_id
     from assertion a left join external_symbol x on x.id = a.target_id and a.resolution = 'resolved_external' left join symbol t on t.id = a.target_id and a.resolution = 'resolved'
       left join symbol s on s.id = a.source_id and a.source_kind = 'symbol'
       join assertion_evidence ae on ae.assertion_id = a.id join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id
     where a.type in ('calls', 'references', 'inherits', 'implements', 'injects', 'reads_config', 'reads_env', 'defines_env') and a.origin <> 'documentation'
     group by a.id order by f.path, line, a.id`)
+  const texts = new Map<string, Buffer | undefined>()
+  /** The line of the first match of an `args` pattern in the text of a call, or none when the options are not there. */
+  const optionLine = (r: Raw, re: RegExp): number | undefined => {
+    if (!r.hash) return undefined
+    if (!texts.has(r.hash)) texts.set(r.hash, store.read(r.hash))
+    const text = texts.get(r.hash)?.subarray(r.start_byte, Math.min(r.end_byte, r.start_byte + ARGS_BYTES)).toString('utf8')
+    const at = text === undefined ? undefined : re.exec(text)?.index
+    return at === undefined ? undefined : r.line + text!.slice(0, at).split('\n').length - 1
+  }
   let scanned = 0
   for (const r of rows.iterate() as Iterable<Raw>) {
     if (scanned++ % 512 === 0 && Date.now() > deadline) throw new ProofmeshError('BUDGET_EXCEEDED', 'find_practice exceeded timeout_ms')
@@ -98,19 +118,23 @@ export function practiceSites(db: Database.Database, practice: Practice, include
     if (r.x_name) names = [r.x_name, `${r.x_module}.${r.x_name}`]
     // A call that bound to a declaration in the repository is that declaration, not a library function of the same bare name: it matches by qualified name (or a symbol pattern).
     else if (r.t_name) names = r.type === 'calls' ? [r.t_qname!] : [r.t_qname!, r.t_name]
-    else if (r.callee) names = [r.callee, ...(r.via ? [r.via] : [...(imports.get(r.path) ?? [])]).map((m) => `${m}.${r.callee}`)]
+    else if (r.callee) names = [r.callee, ...(r.via ? [r.via] : [...(imports.get(r.path) ?? []), ...(built.get(r.source_id) ?? [])]).map((m) => `${m}.${r.callee}`)]
     else continue
     // A decorator is attributed to the module by some adapters: it covers the function declared within three lines below it, as a guess.
     const fact: Fact = { source: r.source_id, kinds, names, resolved, path: r.path, line: r.line, evidence_id: r.evidence_id, caller: r.caller ?? r.path, module: r.caller_kind === 'module', start: r.start ?? 0 }
     const hit = (m: Matcher) => m.by.some(([k, re]) => kinds.includes(k) && names.some((n) => re.some((x) => x.test(n))))
     const site = sites.find(hit)
     if (site) found.push({ fact, site })
-    for (const cover of covers.filter(hit)) hits.push({ fact, cover })
+    for (const cover of covers.filter(hit)) {
+      const line = cover.args ? optionLine(r, cover.args) : fact.line
+      if (line !== undefined) hits.push({ fact: { ...fact, line }, cover })
+    }
   }
-  const bySource = new Map<string, typeof hits>(), byPath = new Map<string, typeof hits>(), repository: typeof hits = []
+  const bySource = new Map<string, typeof hits>(), byCall = new Map<string, typeof hits>(), byPath = new Map<string, typeof hits>(), repository: typeof hits = []
   const add = (m: Map<string, typeof hits>, k: string, h: (typeof hits)[number]) => m.set(k, [...(m.get(k) ?? []), h])
   for (const h of hits) {
     const within = h.cover.pattern.within ?? 'symbol'
+    if (within === 'call') add(byCall, h.fact.evidence_id, h)
     if (within === 'symbol') add(bySource, h.fact.source, h)
     if (within === 'file' || (within === 'symbol' && h.fact.module)) add(byPath, h.fact.path, h)
     if (within === 'repository') repository.push(h)
@@ -121,6 +145,7 @@ export function practiceSites(db: Database.Database, practice: Practice, include
     const candidates: Candidate[] = []
     const consider = (h: (typeof hits)[number], within: keyof typeof WITHIN, guessed = false) =>
       candidates.push({ h, within, basis: !h.fact.resolved || guessed || h.cover.pattern.basis === 'inferred' ? 'inferred' : 'observed' })
+    for (const h of byCall.get(fact.evidence_id) ?? []) consider(h, 'call')
     for (const h of bySource.get(fact.source) ?? []) consider(h, 'symbol')
     for (const h of byPath.get(fact.path) ?? []) {
       if (h.cover.pattern.within === 'file') consider(h, 'file')
@@ -155,8 +180,8 @@ export function findPractice(dataDir: string, input: Record<string, unknown>): E
     const known = [...new Set([...starter(), ...[...own.values()].flat()].map((p) => p.name))].sort()
     if (!known.includes(name)) throw new ProofmeshError('NOT_FOUND', `no practice named ${name}; defined: ${known.join(', ')}`)
     const limitations = [...clampNotes,
-      'A site and its cover are read from resolved calls, type uses and configuration reads. A call that did not resolve is matched by its name and the modules its file imports: it is inferred, and an inferred site with no cover is unknown, not uncovered. Arguments, options and headers are not read.']
-    const observed = hasObservations(catalog)
+      'A site and its cover are read from resolved calls, type uses and configuration reads. A call that did not resolve is matched by its name and the modules its file imports: it is inferred, and an inferred site with no cover is unknown, not uncovered. Options a pattern reads (a `timeout`, a transport `retries`) are matched in the text of the call that gives them; other arguments and headers are not read.']
+    const store = new EvidenceStore(dataDir), observed = hasObservations(catalog)
     if (!observed) limitations.push(NO_OBSERVATIONS)
     const rows: Row[] = repos.map((repo) => {
       const practice = own.get(repo.id)!.find((p) => p.name === name), fromRepo = !!practice, def = practice ?? starter().find((p) => p.name === name)!
@@ -165,7 +190,7 @@ export function findPractice(dataDir: string, input: Record<string, unknown>): E
       if (!snapshot) return { ...base, status: 'no_snapshot', snapshot_id: null, commit: null, unanalysed_files: 0, totals: totalsOf([]), sites: [], sites_omitted: 0 }
       const db = openSnapshot(catalog, snapshot)
       try {
-        const { sites, unanalysed } = practiceSites(db, def, input.include_tests === true, started + applied.timeout_ms)
+        const { sites, unanalysed } = practiceSites(db, store, def, input.include_tests === true, started + applied.timeout_ms)
         const commit = (JSON.parse((db.prepare("select value from meta where key = 'git'").get() as { value: string } | undefined)?.value ?? '{}') as { commit?: string }).commit ?? null
         if (unanalysed) limitations.push(`${repo.name}: ${unanalysed} file${unanalysed === 1 ? '' : 's'} could not be analysed, so sites in ${unanalysed === 1 ? 'it are' : 'them are'} unknown.`)
         return { ...base, status: 'checked', snapshot_id: snapshot.id, commit, unanalysed_files: unanalysed, totals: totalsOf(sites), sites: sites.slice(0, applied.max_rows), sites_omitted: Math.max(0, sites.length - applied.max_rows),

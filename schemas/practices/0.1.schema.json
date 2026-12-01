@@ -52,7 +52,8 @@
         "symbol": { "$ref": "#/$defs/globs" },
         "config": { "$ref": "#/$defs/globs" },
         "basis": { "const": "inferred", "description": "Set when the pattern recognises the practice by a name the definition guesses, so every site it covers is reported inferred." },
-        "within": { "enum": ["symbol", "file", "repository"], "default": "symbol", "description": "Where the pattern must appear to cover a site: in the site's own function, in its file, or anywhere in the repository." }
+        "within": { "enum": ["call", "symbol", "file", "repository"], "default": "symbol", "description": "Where the pattern must appear to cover a site: in the site's own call (an option it is given), in its own function, in its file, or anywhere in the repository." },
+        "args": { "type": "string", "minLength": 1, "description": "A regular expression the text of the matched call must match, so the pattern reads the options the call is given (a timeout, a retry count). The first match's line is the cover's line. A negative lookahead leaves out the value that turns the option off." }
       }
     }
   }

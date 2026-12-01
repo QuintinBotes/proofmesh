@@ -6,14 +6,12 @@
     "timeout": ["src/timeout.ts:2", "src/timeout-option.ts:3"],
     "bulkhead": ["src/bulkhead.ts:6", "src/bulkhead-limit.ts:6"]
   },
-  "missed": {
-    "timeout": ["src/timeout-option.ts:3"]
-  },
+  "missed": {},
   "false_positives": {},
   "floor": {
     "circuit-breaker": { "precision": 1, "recall": 1 },
     "retry": { "precision": 1, "recall": 1 },
-    "timeout": { "precision": 1, "recall": 0.5 },
+    "timeout": { "precision": 1, "recall": 1 },
     "bulkhead": { "precision": 1, "recall": 1 }
   }
 }

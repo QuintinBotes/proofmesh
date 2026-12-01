@@ -9,6 +9,7 @@ import type { CheckConformanceData, Envelope, Limits } from '../core/generated.j
 import { queryId, sha256 } from '../core/hash.js'
 import { applyLimits } from '../core/limits.js'
 import { ENVELOPE_VERSION, validator } from '../core/schemas.js'
+import { EvidenceStore } from '../evidence/store.js'
 import { Catalog, type RepositoryRow, type SnapshotRow } from '../meshstore/catalog.js'
 import { openSnapshot } from '../meshstore/snapshot.js'
 import { checkBoundaries } from './boundaries.js'
@@ -64,13 +65,13 @@ function gapRows(rule: Rule, by: string, repo: RepositoryRow, seen: ReturnType<t
   })
 }
 
-type Context = { repo: RepositoryRow; practice?: Practice; policy?: Policy; owner?: string; includeTests: boolean; deadline: number }
+type Context = { store: EvidenceStore; repo: RepositoryRow; practice?: Practice; policy?: Policy; owner?: string; includeTests: boolean; deadline: number }
 
 /** The sites of one rule in one snapshot, or undefined when the repository does not define the boundary rule. */
 function evaluate(rule: Rule, c: Context, db: Database.Database, practiceSeen?: (sites: ReturnType<typeof practiceSites>['sites']) => void): Found[] | undefined {
   let found: Found[]
   if (rule.kind === 'practice') {
-    const { sites } = practiceSites(db, c.practice!, c.includeTests, c.deadline)
+    const { sites } = practiceSites(db, c.store, c.practice!, c.includeTests, c.deadline)
     practiceSeen?.(sites)
     found = sites.map((s) => ({
       path: s.path, line: s.line, subject: s.in, basis: s.basis, evidence_id: s.evidence_id, key: `${s.path}|${s.in}|${s.site}`,
@@ -169,7 +170,7 @@ export function checkConformance(dataDir: string, input: Record<string, unknown>
         const unanalysed = (db.prepare("select count(*) as n from file where disposition = 'failed'").get() as { n: number }).n
         if (unanalysed) limitations.push(`${repo.name}: ${unanalysed} file${unanalysed === 1 ? '' : 's'} could not be analysed, so sites in ${unanalysed === 1 ? 'it are' : 'them are'} unknown.`)
         for (const rule of applicable) {
-          const c: Context = { repo, policy, owner: owners.get(rule.id), includeTests, deadline,
+          const c: Context = { store: new EvidenceStore(dataDir), repo, policy, owner: owners.get(rule.id), includeTests, deadline,
             practice: rule.practice ? own.get(repo.id)!.find((p) => p.name === rule.practice) ?? starter().find((p) => p.name === rule.practice) : undefined }
           let seen: ReturnType<typeof practiceSites>['sites'] = []
           const sites = evaluate(rule, c, db, (s) => { seen = s })
