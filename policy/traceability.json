@@ -2786,6 +2786,9 @@
     "FR3232": [
       "packages/proofmesh/test/csharp.component-property.test.ts"
     ],
+    "FR3240": [
+      "packages/proofmesh/test/xrepo-nuget.test.ts"
+    ],
     "FR2140": [
       "packages/proofmesh/test/completeness-report.test.ts"
     ],

@@ -156,7 +156,8 @@ export function withWorkspace<T>(catalog: Catalog, repo: { id: string; name: str
 
 /** The version mismatches the rows state, once each. */
 export const mismatchNotes = (rows: Inbound[]) => [...new Set(rows.flatMap((r) => r.detail.inferred === 'version_mismatch' ? [mismatch(r.repository.name, r.into, r.detail)]
-  : r.detail.inferred === 'property_unevaluated' ? [`${r.into} sets the package id or version with MSBuild properties that could not be evaluated (${r.detail.unevaluated}); links into it from ${r.repository.name} are inferred`] : []))]
+  : r.detail.inferred === 'property_unevaluated' ? [`${r.into} sets the package id or version with MSBuild properties that could not be evaluated (${r.detail.unevaluated}); links into it from ${r.repository.name} are inferred`]
+  : r.detail.inferred === 'consumer_property_unevaluated' ? [`${r.repository.name} sets its version of the package ${r.into} builds with MSBuild properties that could not be evaluated (${r.detail.unevaluated}); its links into ${r.into} are inferred`] : []))]
 
 /** A dependent in another member, with the row fields FR860 gives every impact row, read from that member's snapshot. */
 export type WorkspaceDependent = Impact['dependents'][number] & { repository: Repository; line: number; relationship: string; site?: { path: string; start_line: number } }

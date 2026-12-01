@@ -209,11 +209,14 @@ public static class NoExecutionLoader
                 if (chosen is not null && p.Expand(chosen) is { } expandedVersion) chosen = expandedVersion;
                 // An id or version written with an MSBuild property needs evaluation the static reader does not do: the reference is
                 // named as unevaluated, not as missing, so it does not turn every unbound symbol of the project into dependency_missing.
-                if (id.Contains("$(", StringComparison.Ordinal) || chosen?.Contains("$(", StringComparison.Ordinal) == true)
+                var idUnevaluated = id.Contains("$(", StringComparison.Ordinal);
+                if (idUnevaluated || chosen?.Contains("$(", StringComparison.Ordinal) == true)
                 {
                     unevaluated.Add(id);
                     inputs.Add($"nuget:{id}/{chosen ?? "?"} unevaluated");
-                    continue;
+                    if (idUnevaluated) continue;
+                    // Only the version is unknown: the newest cached one is bound so the references are recorded, and a workspace link into it is inferred.
+                    chosen = null;
                 }
                 var dlls = Toolchain.PackageAssemblies(id, chosen).ToList();
                 inputs.Add(Toolchain.PackageInput(id, chosen));
@@ -241,7 +244,7 @@ public static class NoExecutionLoader
         }
         var result = projects.Select(Build).OfType<LoadedProject>().ToList();
         if (missing.Count > 0) diagnostics.Add(new Diagnostic("warning", $"{missing.Count} referenced packages are not in the NuGet cache; their types stay unresolved (dependency_missing)"));
-        if (unevaluated.Count > 0) diagnostics.Add(new Diagnostic("warning", $"{unevaluated.Count} package references are written with MSBuild properties ({string.Join(", ", unevaluated.Order(StringComparer.OrdinalIgnoreCase).Take(3))}{(unevaluated.Count > 3 ? ", …" : "")}) that the static reader cannot evaluate; they are recorded as unevaluated inputs and add no references"));
+        if (unevaluated.Count > 0) diagnostics.Add(new Diagnostic("warning", $"{unevaluated.Count} package references are written with MSBuild properties ({string.Join(", ", unevaluated.Order(StringComparer.OrdinalIgnoreCase).Take(3))}{(unevaluated.Count > 3 ? ", …" : "")}) that the static reader cannot evaluate; they are recorded as unevaluated inputs, and one whose id is unknown adds no references"));
         if (loose.Count > 0)
         {
             var trees = loose.Select(f => Tree(ws, f, index, treeByPath, treeLoaded)).ToList();
