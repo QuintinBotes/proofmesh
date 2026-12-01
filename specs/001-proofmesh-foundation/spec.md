@@ -1922,3 +1922,10 @@ From #612 and #668. The C# adapter (`adapters/csharp/Frameworks/EfCoreSites.cs`)
 - FR6702: MUST NOT count an option that turns the practice off: `timeout=None`, `timeout: 0`, `timeout: undefined`, `retries=0`, `max_retries=0`, `Timeout.InfiniteTimeSpan`, or a `signal` that is not `AbortSignal.timeout`.
 - FR6703: MUST NOT let a timeout option on one call cover another call in the same function: a call-level option covers its own call only, and a client-level option covers the calls of the function that builds the client.
 - FR6704: MUST give an unresolved call that names no module (`client.get(...)`, Python third-party imports leaving no row) the module of a class an unresolved call in the same function constructs (`httpx.Client(...)`), as an inferred match; MUST bump `PRACTICE_DETECTOR_VERSION` to 3 for these rules; MUST keep precision and recall at 1.00 for every practice in every language in the benchmark floor; and MUST give each of FR6700 to FR6704 an entry in `policy/traceability.json` and a line here.
+
+### TypeScript adapter initialize cost of a one-edit index (#687)
+
+From #687, a follow-up of #625. A one-edit `proofmesh index` starts the TypeScript adapter, which builds every program and indexes every declaration before it can say which files changed; this section bounds the work that does not depend on the edit. `adapters/typescript/src/main.ts`; measured with `proofmesh index --timings` on the Orbit benchmark copy (`bench/graph-bench/README.md`).
+
+- FR6500: MUST, while indexing declarations, build a node's navigation key (its file, position and kind) only for a node that can be a navigation declaration (an enum member, an index signature, an import alias, or a property, parameter, class, interface, enum, type alias, variable, function, method or method signature that has a symbol), and list exactly the navigation declarations, keys and symbols it listed before: a patched one-edit snapshot's normalised dump digest MUST equal a cold index's of the same tree and the previous adapter's.
+- FR6501: MUST give FR6500 an entry in `policy/traceability.json` and a line here.

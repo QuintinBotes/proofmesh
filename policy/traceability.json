@@ -4029,6 +4029,12 @@
     "FR6704": [
       "packages/proofmesh/test/practice-benchmark.test.ts"
     ],
+    "FR6500": [
+      "packages/proofmesh/test/typescript-navigation-kinds.test.ts"
+    ],
+    "FR6501": [
+      "packages/proofmesh/test/typescript-navigation-kinds.test.ts"
+    ],
     "FR6300": [
       "packages/proofmesh/test/python-constrained.test.ts"
     ],
