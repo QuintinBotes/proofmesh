@@ -1285,7 +1285,8 @@
       "packages/proofmesh/test/adapter-failure.test.ts"
     ],
     "FR265": [
-      "packages/proofmesh/test/adapter-failure.test.ts"
+      "packages/proofmesh/test/adapter-failure.test.ts",
+      "packages/proofmesh/test/index-write-stall.test.ts"
     ],
     "FR266": [
       "packages/proofmesh/test/adapter-failure.test.ts"
@@ -1294,7 +1295,8 @@
       "packages/proofmesh/test/adapter-failure.test.ts"
     ],
     "FR268": [
-      "packages/proofmesh/test/adapter-failure.test.ts"
+      "packages/proofmesh/test/adapter-failure.test.ts",
+      "packages/proofmesh/test/index-write-stall.test.ts"
     ],
     "FR269": [
       "packages/proofmesh/test/adapter-failure.test.ts"
@@ -1409,7 +1411,8 @@
     ],
     "FR274": [
       "packages/proofmesh/test/progress.test.ts",
-      "packages/proofmesh/test/csharp-cold-progress.test.ts"
+      "packages/proofmesh/test/csharp-cold-progress.test.ts",
+      "packages/proofmesh/test/index-write-stall.test.ts"
     ],
     "FR275": [
       "packages/proofmesh/test/adapter-budget.test.ts"
@@ -1846,7 +1849,8 @@
       "packages/proofmesh/test/jobs.test.ts"
     ],
     "FR840": [
-      "packages/proofmesh/test/jobs.test.ts"
+      "packages/proofmesh/test/jobs.test.ts",
+      "packages/proofmesh/test/index-write-stall.test.ts"
     ],
     "FR850": [
       "packages/proofmesh/test/syntax-structure.test.ts"
@@ -3076,10 +3080,12 @@
       "packages/proofmesh/test/doc-comments.test.ts"
     ],
     "FR2300": [
-      "packages/proofmesh/test/metrics.test.ts"
+      "packages/proofmesh/test/metrics.test.ts",
+      "packages/proofmesh/test/index-write-stall.test.ts"
     ],
     "FR2301": [
-      "packages/proofmesh/test/metrics.test.ts"
+      "packages/proofmesh/test/metrics.test.ts",
+      "packages/proofmesh/test/index-write-stall.test.ts"
     ],
     "FR2302": [
       "packages/proofmesh/test/metrics.test.ts"

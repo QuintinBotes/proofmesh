@@ -47,31 +47,62 @@ export async function fillMetrics(db: Database.Database, store: EvidenceStore, p
   if (!todo.length) return write(db, found, [])
   if (!entry) return write(db, found, todo.map((f) => f.path))
   const answered = new Set<string>()
-  await new Promise<void>((resolve) => {
+  await new Promise<void>((resolve, reject) => {
     let child: ReturnType<typeof spawn>
     try { child = spawn(process.execPath, [entry], { stdio: ['pipe', 'pipe', 'ignore'], env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '' } }) } catch { return resolve() }
     let timer: NodeJS.Timeout | undefined
-    const idle = () => { clearTimeout(timer); timer = setTimeout(() => child.kill(), IDLE_MS) }
-    readline.createInterface({ input: child.stdout! }).on('line', (l) => {
-      idle()
+    let next = 0, lastProgress = Date.now(), pending: string | undefined, failure: { error: unknown } | undefined
+    const stop = () => { child.kill('SIGKILL') }
+    const sendNext = () => {
+      try {
+        while (next < todo.length) {
+          const f = todo[next++]!
+          const text = store.read(f.content_hash)
+          if (!text) continue
+          pending = f.path
+          child.stdin!.write(`${JSON.stringify({ path: f.path, language: f.language, text: text.toString('utf8'), spans: f.spans })}\n`)
+          return
+        }
+        pending = undefined
+        child.stdin!.end()
+      } catch (error) {
+        failure = { error }
+        stop()
+      }
+    }
+    const idle = () => { clearTimeout(timer); timer = setTimeout(stop, IDLE_MS) }
+    readline.createInterface({ input: child.stdout! }).on('error', stop).on('line', (l) => {
       try {
         const r = JSON.parse(l) as { path: string; metrics: Record<string, number[] | null> }
-        answered.add(r.path)
+        if (pending === undefined || r.path !== pending) return
         for (const [id, m] of Object.entries(r.metrics)) if (m) found.set(id, m)
-      } catch { /* not an answer */ }
-      if (answered.size % 100 === 0) progress?.(reused + answered.size, files.length)
+        answered.add(r.path)
+      } catch { return }
+      const now = Date.now()
+      if (answered.size === todo.length || now - lastProgress >= 1000) {
+        lastProgress = now
+        try { progress?.(reused + answered.size, files.length) } catch (error) {
+          failure = { error }
+          stop()
+          return
+        }
+      }
+      idle()
+      sendNext()
     })
     // 'close', not 'exit': answers still in the pipe are read first.
-    child.on('close', () => { clearTimeout(timer); resolve() })
+    child.on('close', () => {
+      clearTimeout(timer)
+      process.off('exit', stop)
+      if (failure) reject(failure.error)
+      else resolve()
+    })
     child.on('error', () => {})
-    child.stdin!.on('error', () => {})
+    child.stdin!.on('error', stop)
+    process.once('exit', stop)
     idle()
-    // shortcut: every file's text is queued at once; write with backpressure if the text of one repository outgrows memory.
-    for (const f of todo) {
-      const text = store.read(f.content_hash)
-      if (text) child.stdin!.write(`${JSON.stringify({ path: f.path, language: f.language, text: text.toString('utf8'), spans: f.spans })}\n`)
-    }
-    child.stdin!.end()
+    // Keep only one file in flight so neither process queues the repository's source text.
+    sendNext()
   })
   progress?.(reused + answered.size, files.length)
   return write(db, found, todo.filter((f) => !answered.has(f.path)).map((f) => f.path))

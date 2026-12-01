@@ -135,7 +135,7 @@ const capabilities = (reported: Record<string, string>, fill: string) => canonic
 const NOT_RUN = capabilities({}, 'not_run')
 
 /** write is relationship resolution; initialize and analyze name the adapter. */
-export type Progress = { phase: 'discover' | 'capture' | 'prepare' | 'initialize' | 'analyze' | 'write' | 'check' | 'seal'; stage?: string; adapter?: string; /** The languages the adapter analyses, during its own phases. */ language?: string; done: number; total: number; plan?: { mode: 'incremental' | 'full'; analyse: number; reuse: number; budget_mb: number; budget_source: 'setting' | 'machine' } }
+export type Progress = { phase: 'discover' | 'capture' | 'prepare' | 'initialize' | 'analyze' | 'write' | 'metrics' | 'check' | 'seal'; stage?: string; adapter?: string; /** The languages the adapter analyses, during its own phases. */ language?: string; done: number; total: number; plan?: { mode: 'incremental' | 'full'; analyse: number; reuse: number; budget_mb: number; budget_source: 'setting' | 'machine' } }
 
 /**
  * registry: the conformance kit indexes with the adapter it checks first; everything else uses the data directory's own.
@@ -777,8 +777,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const last = patch?.base ?? catalog.currentSnapshot(repo.id)
       let prior: Database.Database | undefined
       try { prior = last ? openSnapshot(catalog, last) : undefined } catch { /* every file is measured */ }
-      writeProgress('metrics')()
-      const unmeasured = await fillMetrics(db, store, prior, undefined, patchedFiles, writeProgress('metrics')).finally(() => prior?.close())
+      const unmeasured = await fillMetrics(db, store, prior, undefined, patchedFiles, (done, total) => progress({ phase: 'metrics', done, total })).finally(() => prior?.close())
       if (unmeasured.length) log('warning', 'metrics process failed; these files keep not_available metrics', { count: unmeasured.length, paths: unmeasured.slice(0, 20) })
       // Stale mentions need both snapshots' body hashes to pair a rename (FR823). A previous snapshot that cannot be opened has none to report.
       const previous = mentions.unmatched.length ? catalog.currentSnapshot(repo.id) : undefined
