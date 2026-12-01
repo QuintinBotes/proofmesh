@@ -14,7 +14,7 @@ import { openSnapshot } from '../meshstore/snapshot.js'
 import { checkBoundaries } from './boundaries.js'
 import { parsePolicy, policyFile, type Policy } from './boundary-policy.js'
 import { globs, type Practice, practiceSites, repositoryDefinitions, repositoryFile, starter } from './practices.js'
-import { cuttable, hasObservations, joinRuntime, NO_OBSERVATIONS } from './runtime-practices.js'
+import { cuttable, hasObservations, joinRuntime, NO_OBSERVATIONS, type Runtime } from './runtime-practices.js'
 import { isTestPath } from './tests.js'
 
 type Rule = { id: string; title?: string; kind: 'practice' | 'boundary' | 'data-ownership'; practice?: string; boundary?: string; tables?: string[]; owner?: string; scope?: { repositories?: string[]; paths?: string[] }; source: { ref: string; date: string } }
@@ -39,6 +39,29 @@ function readStandards(repo: RepositoryRow): { rules: Rule[]; hash: string } | u
   const valid = validator('standards/0.1.schema.json')
   if (!valid(value)) invalid(`${repo.name}: ${STANDARDS}: ${valid.errors![0]!.instancePath || '(root)'} ${valid.errors![0]!.message}`)
   return { rules: (value as { standards: Rule[] }).standards, hash: sha256(text) }
+}
+
+type Gaps = NonNullable<CheckConformanceData['gaps']>
+type Verdict = Gaps['rows'][number]['static']
+type Y = 'yes' | 'no' | 'unknown'
+type GapFilter = { declared?: Y; static?: Y; observed?: Y; hot?: boolean }
+const AXES = ['declared', 'static', 'observed'] as const
+const tally = (rows: Array<Gaps['rows'][number]>, axis: (typeof AXES)[number]) => ({ yes: rows.filter((r) => r[axis].verdict === 'yes').length, no: rows.filter((r) => r[axis].verdict === 'no').length, unknown: rows.filter((r) => r[axis].verdict === 'unknown').length })
+
+/** One row per practice site, the three verdicts side by side: required (the rule's scope), covered (the code), exercised (the imported calls). */
+function gapRows(rule: Rule, by: string, repo: RepositoryRow, seen: ReturnType<typeof practiceSites>['sites'], runtime: Runtime | undefined, per: Map<string, { calls: number; hot: boolean }>): Gaps['rows'] {
+  const known = !!runtime?.observed && runtime.enough
+  return seen.map((s): Gaps['rows'][number] => {
+    const required = matches(rule.scope?.paths, s.path), o = per.get(`${s.path}|${s.in}|${s.site}`)
+    const declared: Verdict = { verdict: required ? 'yes' : 'no', detail: required ? `${rule.id} requires ${rule.practice}` : `${rule.id} does not scope ${s.path}`, evidence: { kind: 'standard', ref: `${by}:${STANDARDS}#${rule.id} (${rule.source.ref})`, evidence_id: null } }
+    const stat: Verdict = { verdict: s.coverage === 'covered' ? 'yes' : s.coverage === 'uncovered' ? 'no' : 'unknown', evidence: { kind: s.basis, ref: `${s.path}:${s.line}`, evidence_id: s.evidence_id },
+      detail: s.covered_by ? `covered by ${s.covered_by.pattern} at ${s.covered_by.path}:${s.covered_by.line}` : s.reason ?? `no ${rule.practice} cover` }
+    const seenRun = known && o
+    const observed = { verdict: seenRun ? (o.calls > 0 ? 'yes' : 'no') : 'unknown', calls: seenRun ? o.calls : null, hot: seenRun ? o.hot : null,
+      detail: seenRun ? `${o.calls} observed call${o.calls === 1 ? '' : 's'}${o.hot ? ', among the hottest sites' : ''}` : runtime?.note ?? NO_OBSERVATIONS,
+      evidence: seenRun ? { kind: 'runtime' as const, ref: `${runtime.sources.join(',')} ${runtime.window!.from}/${runtime.window!.to}`, evidence_id: null } : { kind: 'none' as const, ref: repo.name, evidence_id: null } } as Gaps['rows'][number]['observed']
+    return { rule: rule.id, service: repo.name, repository_id: repo.id, site: { path: s.path, line: s.line, in: s.in, site: s.site }, declared, static: stat, observed }
+  })
 }
 
 type Context = { repo: RepositoryRow; practice?: Practice; policy?: Policy; owner?: string; includeTests: boolean; deadline: number }
@@ -123,6 +146,9 @@ export function checkConformance(dataDir: string, input: Record<string, unknown>
     }
     const observed = hasObservations(catalog)
     if (chosen.some((r) => r.rule.kind === 'practice')) limitations.push(observed ? 'A practice rule also reports, per repository, what imported runtime call observations say of its sites (configured but never seen to run, unprotected and hot), with the window and call count; traces are sampled, so too little evidence is unknown.' : NO_OBSERVATIONS)
+    const wantGaps = input.gaps !== undefined, filter = (input.gaps ?? {}) as GapFilter, everyRow: Gaps['rows'] = [], groups: Gaps['groups'] = []
+    if (wantGaps && !chosen.some((r) => r.rule.kind === 'practice')) limitations.push('gaps joins practice rules only; no practice rule is checked, so there are no rows.')
+    else if (wantGaps) limitations.push('gaps covers practice rules only. declared is yes where the rule requires the practice at that path and no where its scope leaves the site out; static is the site\'s cover; observed is whether imported call observations reached the site (hot: among the runtime_hot most-called), unknown below runtime_min_calls. A site with no observed calls may still run: traces are sampled.')
     const byRule = new Map<string, Row[]>(chosen.map(({ rule }) => [rule.id, []]))
     for (const repo of repos) {
       const applicable = chosen.map((r) => r.rule).filter((r) => inScope(r, repo))
@@ -145,19 +171,27 @@ export function checkConformance(dataDir: string, input: Record<string, unknown>
         for (const rule of applicable) {
           const c: Context = { repo, policy, owner: owners.get(rule.id), includeTests, deadline,
             practice: rule.practice ? own.get(repo.id)!.find((p) => p.name === rule.practice) ?? starter().find((p) => p.name === rule.practice) : undefined }
-          let seen: Parameters<typeof joinRuntime>[3] = []
+          let seen: ReturnType<typeof practiceSites>['sites'] = []
           const sites = evaluate(rule, c, db, (s) => { seen = s })
           if (!sites) {
             limitations.push(`${repo.name} defines no boundary rule ${rule.boundary}, so rule ${rule.id} is unknown there.`)
             byRule.get(rule.id)!.push({ ...base, status: 'no_rule', snapshot_id: snapshot.id, commit: commitOf(db), since: null, totals: { ...count([]), compliant: null }, sites: [], sites_omitted: 0 })
             continue
           }
+          const per = new Map<string, { calls: number; hot: boolean }>()
+          const runtime = observed && rule.kind === 'practice' ? joinRuntime(catalog, repo, db, seen, input, applied.max_rows, wantGaps ? (s, calls, hot) => { per.set(`${s.path}|${s.in}|${s.site}`, { calls, hot }) } : undefined) : undefined
+          if (wantGaps && rule.kind === 'practice') {
+            const all = gapRows(rule, rules.find((r) => r.rule.id === rule.id)!.by, repo, seen, runtime, per)
+            const hit = all.filter((r) => AXES.every((a) => filter[a] === undefined || r[a].verdict === filter[a]) && (filter.hot === undefined || r.observed.hot === filter.hot))
+            groups.push({ rule: rule.id, repository_id: repo.id, name: repo.name, sites: all.length, declared: tally(all, 'declared'), static: tally(all, 'static'), observed: tally(all, 'observed'), matched: hit.length, complete: !all.some((r) => r.static.verdict === 'unknown' || r.observed.verdict === 'unknown') })
+            everyRow.push(...hit)
+          }
           const earlier = previous ? new Set(evaluate(rule, c, previous)?.filter((s) => s.verdict === 'violating').map((s) => s.key)) : undefined
           const listed = sites.map(({ key, ...s }): Site => ({ ...s, new: s.verdict === 'violating' && earlier ? !earlier.has(key) : null }))
           listed.sort((a, b) => RANK[a.verdict] - RANK[b.verdict] || (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line))
           byRule.get(rule.id)!.push({ ...base, status: 'checked', snapshot_id: snapshot.id, commit: commitOf(db), since: prior && previous ? { snapshot_id: prior.id, commit: commitOf(previous) } : null,
             totals: { ...count(listed), compliant: rule.kind === 'boundary' ? null : count(listed).compliant }, sites: listed.slice(0, applied.max_rows), sites_omitted: Math.max(0, listed.length - applied.max_rows),
-            ...(observed && rule.kind === 'practice' ? { runtime: joinRuntime(catalog, repo, db, seen, input, applied.max_rows) } : {}) })
+            ...(runtime ? { runtime } : {}) })
         }
       } finally { db.close(); previous?.close() }
     }
@@ -167,8 +201,15 @@ export function checkConformance(dataDir: string, input: Record<string, unknown>
     })
     const out: RuleRow[] = chosen.map(({ rule, by }) => ({ id: rule.id, title: rule.title ?? null, kind: rule.kind, source: rule.source, defined_in: by, totals: sum(byRule.get(rule.id)!, rule.kind), repositories: byRule.get(rule.id)! }))
     const all = sum(out)
-    const data: CheckConformanceData = { standards, totals: { rules: out.length, violating: all.violating, unknown: all.unknown, new_violations: all.new_violations }, rules: out }
     const stop = new Set<'max_rows' | 'max_bytes'>()
+    const data: CheckConformanceData = { standards, totals: { rules: out.length, violating: all.violating, unknown: all.unknown, new_violations: all.new_violations }, rules: out }
+    if (wantGaps) {
+      const sum3 = (axis: (typeof AXES)[number]) => ({ yes: groups.reduce((n, g) => n + g[axis].yes, 0), no: groups.reduce((n, g) => n + g[axis].no, 0), unknown: groups.reduce((n, g) => n + g[axis].unknown, 0) })
+      data.gaps = { filter: { declared: filter.declared ?? null, static: filter.static ?? null, observed: filter.observed ?? null, hot: filter.hot ?? null },
+        totals: { sites: groups.reduce((n, g) => n + g.sites, 0), declared: sum3('declared'), static: sum3('static'), observed: sum3('observed'), matched: everyRow.length, complete: groups.every((g) => g.complete) },
+        groups, rows: everyRow.slice(0, applied.max_rows), rows_omitted: Math.max(0, everyRow.length - applied.max_rows) }
+      if (data.gaps!.rows_omitted) stop.add('max_rows')
+    }
     if (out.some((r) => r.repositories.some((x) => x.sites_omitted))) stop.add('max_rows')
     const build = (): Envelope => ({
       schema_version: ENVELOPE_VERSION, query_id: queryId(), tool: 'check_conformance', snapshot: null, freshness: { mode: 'snapshot', status: 'catalog' }, coverage: null, data: data as never, evidence_ids: [],
@@ -184,9 +225,9 @@ export function checkConformance(dataDir: string, input: Record<string, unknown>
     let answer = build()
     while (size(answer) > applied.max_bytes) {
       const longest = rows.reduce((a, r) => (r.sites.length > a.sites.length ? r : a), rows[0]!)
-      const spare = rows.flatMap((r) => cuttable(r.runtime)).reduce<unknown[]>((a, l) => (l.length > a.length ? l : a), [])
+      const spare = [...rows.flatMap((r) => cuttable(r.runtime)), ...(data.gaps ? [data.gaps.rows] : [])].reduce<unknown[]>((a, l) => (l.length > a.length ? l : a), [])
       if (!longest?.sites.length && !spare.length) break
-      if (spare.length > (longest?.sites.length ?? 0)) spare.pop(); else { longest!.sites.pop(); longest!.sites_omitted++ }
+      if (spare.length > (longest?.sites.length ?? 0)) { spare.pop(); if (spare === data.gaps?.rows) data.gaps.rows_omitted++ } else { longest!.sites.pop(); longest!.sites_omitted++ }
       stop.add('max_bytes')
       answer = build()
     }

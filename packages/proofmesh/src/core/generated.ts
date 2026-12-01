@@ -623,6 +623,164 @@ note: string
 }
 }[]
 }[]
+/**
+ * Present with the gaps input: the three-way report over practice sites. totals and groups count every site (the denominator); rows are those matching the filter.
+ */
+gaps?: {
+filter: {
+declared: ("yes" | "no" | "unknown" | null)
+static: ("yes" | "no" | "unknown" | null)
+observed: ("yes" | "no" | "unknown" | null)
+hot: (boolean | null)
+}
+totals: {
+/**
+ * Practice sites checked: the denominator of every count.
+ */
+sites: number
+declared: {
+yes: number
+no: number
+/**
+ * Sites this verdict could not be given for: a no is a no only among the sites minus these.
+ */
+unknown: number
+}
+static: {
+yes: number
+no: number
+/**
+ * Sites this verdict could not be given for: a no is a no only among the sites minus these.
+ */
+unknown: number
+}
+observed: {
+yes: number
+no: number
+/**
+ * Sites this verdict could not be given for: a no is a no only among the sites minus these.
+ */
+unknown: number
+}
+/**
+ * Rows matching the filter, before max_rows.
+ */
+matched: number
+/**
+ * false when any site has an unknown static or observed verdict: an absence is then not coverage-complete.
+ */
+complete: boolean
+}
+/**
+ * Per rule and repository.
+ */
+groups: {
+rule: string
+repository_id: string
+name: string
+sites: number
+declared: {
+yes: number
+no: number
+/**
+ * Sites this verdict could not be given for: a no is a no only among the sites minus these.
+ */
+unknown: number
+}
+static: {
+yes: number
+no: number
+/**
+ * Sites this verdict could not be given for: a no is a no only among the sites minus these.
+ */
+unknown: number
+}
+observed: {
+yes: number
+no: number
+/**
+ * Sites this verdict could not be given for: a no is a no only among the sites minus these.
+ */
+unknown: number
+}
+matched: number
+complete: boolean
+}[]
+/**
+ * By rule, repository, then path and line.
+ */
+rows: {
+rule: string
+/**
+ * The repository name.
+ */
+service: string
+repository_id: string
+site: {
+path: string
+line: number
+in: string
+site: string
+}
+declared: {
+verdict: ("yes" | "no" | "unknown")
+detail: string
+evidence: {
+/**
+ * standard: the declaring rule; observed or inferred: the static site by its basis; runtime: imported call observations; none: nothing to point at.
+ */
+kind: ("standard" | "observed" | "inferred" | "runtime" | "none")
+/**
+ * The rule (repository:file#id (source ref)), the file:line of the site, or the observation sources and window.
+ */
+ref: string
+/**
+ * Readable with read_evidence for a static site; null otherwise.
+ */
+evidence_id: (string | null)
+}
+}
+static: {
+verdict: ("yes" | "no" | "unknown")
+detail: string
+evidence: {
+/**
+ * standard: the declaring rule; observed or inferred: the static site by its basis; runtime: imported call observations; none: nothing to point at.
+ */
+kind: ("standard" | "observed" | "inferred" | "runtime" | "none")
+/**
+ * The rule (repository:file#id (source ref)), the file:line of the site, or the observation sources and window.
+ */
+ref: string
+/**
+ * Readable with read_evidence for a static site; null otherwise.
+ */
+evidence_id: (string | null)
+}
+}
+observed: {
+verdict: ("yes" | "no" | "unknown")
+detail: string
+evidence: {
+/**
+ * standard: the declaring rule; observed or inferred: the static site by its basis; runtime: imported call observations; none: nothing to point at.
+ */
+kind: ("standard" | "observed" | "inferred" | "runtime" | "none")
+/**
+ * The rule (repository:file#id (source ref)), the file:line of the site, or the observation sources and window.
+ */
+ref: string
+/**
+ * Readable with read_evidence for a static site; null otherwise.
+ */
+evidence_id: (string | null)
+}
+calls: (number | null)
+hot: (boolean | null)
+}
+}[]
+rows_omitted: number
+}
 }
 
 /**
@@ -653,6 +811,27 @@ runtime_min_calls?: number
  * How many of the most-called sites count as hot.
  */
 runtime_hot?: number
+/**
+ * Add `gaps`: one row per practice site with three verdicts side by side (declared by a rule, static cover, observed in imported runtime calls), each yes, no or unknown with its evidence. The fields filter the rows (all must hold); {} lists every site. Required, uncovered and hot: {declared:'yes', static:'no', hot:true}. Covered but never seen to run: {static:'yes', observed:'no'}. Totals and groups count every site, not only the matching rows.
+ */
+gaps?: {
+/**
+ * yes: a rule requires the practice at this site's path; no: its scope leaves the site out.
+ */
+declared?: ("yes" | "no" | "unknown")
+/**
+ * yes: the site is covered; no: uncovered; unknown: found by name only or arguments unread.
+ */
+static?: ("yes" | "no" | "unknown")
+/**
+ * yes: imported calls reached the site; no: enough observation and none did; unknown: too little evidence (below runtime_min_calls) or none.
+ */
+observed?: ("yes" | "no" | "unknown")
+/**
+ * true: among the runtime_hot most-called sites; false: observed, not among them. Never matches an unknown observation.
+ */
+hot?: boolean
+}
 limits?: {
 timeout_ms?: number
 max_rows?: number
