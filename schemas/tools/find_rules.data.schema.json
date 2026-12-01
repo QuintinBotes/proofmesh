@@ -1,0 +1,206 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tools/find_rules.data.schema.json",
+  "title": "find_rules data",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "rules",
+    "totals"
+  ],
+  "properties": {
+    "rules": {
+      "type": "array",
+      "description": "By path, then line. basis is always inferred.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "enforcement",
+          "basis",
+          "language",
+          "path",
+          "line",
+          "end_line",
+          "text",
+          "target",
+          "area",
+          "symbol"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "validator",
+              "guard",
+              "threshold",
+              "state"
+            ]
+          },
+          "enforcement": {
+            "enum": [
+              "throw",
+              "return",
+              "branch",
+              "attribute",
+              "fluent",
+              "decorator",
+              "schema"
+            ],
+            "description": "throw or return: an if that ends in one. branch: a condition on a named constant or enum member that enforces nothing by itself. attribute (C#), fluent (FluentValidation RuleFor), decorator (class-validator, pydantic validators) and schema (zod, pydantic Field and constrained types) are declared constraints."
+          },
+          "basis": {
+            "const": "inferred"
+          },
+          "language": {
+            "enum": [
+              "csharp",
+              "typescript",
+              "python"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The enforcing line: the if, the attribute, the decorator, or the start of the validator chain."
+          },
+          "end_line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "The enforcing code on one line, the condition of an if (its body left out), cut at 120 characters."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The member or field a declared validator constrains; null for a guard."
+          },
+          "area": {
+            "type": "string"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "key",
+                  "kind",
+                  "name",
+                  "qualified_name"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "qualified_name": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The symbol the rule guards: the innermost one that holds the enforcing code whole."
+          }
+        }
+      }
+    },
+    "totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rules",
+        "files_scanned",
+        "by_kind",
+        "by_language",
+        "by_area"
+      ],
+      "properties": {
+        "rules": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Every rule that matches, not only this page."
+        },
+        "files_scanned": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "by_kind": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "validator",
+            "guard",
+            "threshold",
+            "state"
+          ],
+          "properties": {
+            "validator": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "guard": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "threshold": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "state": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "by_language": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "by_area": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "count"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

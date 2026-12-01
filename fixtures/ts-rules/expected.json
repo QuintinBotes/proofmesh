@@ -1,0 +1,95 @@
+{
+  "language": "typescript",
+  "rules": [
+    {
+      "path": "src/orders.ts",
+      "line": 9,
+      "kind": "validator",
+      "symbol": "src/orders:OrderDto.email"
+    },
+    {
+      "path": "src/orders.ts",
+      "line": 12,
+      "kind": "validator",
+      "symbol": "src/orders:OrderDto.nickname"
+    },
+    {
+      "path": "src/orders.ts",
+      "line": 15,
+      "kind": "validator",
+      "symbol": "src/orders:OrderDto.quantity"
+    },
+    {
+      "path": "src/orders.ts",
+      "line": 23,
+      "kind": "validator",
+      "symbol": "src/orders:OrderSchema"
+    },
+    {
+      "path": "src/orders.ts",
+      "line": 24,
+      "kind": "validator",
+      "symbol": "src/orders:OrderSchema"
+    },
+    {
+      "path": "src/orders.ts",
+      "line": 30,
+      "kind": "threshold",
+      "symbol": "src/orders:place"
+    },
+    {
+      "path": "src/orders.ts",
+      "line": 31,
+      "kind": "threshold",
+      "symbol": "src/orders:place"
+    },
+    {
+      "path": "src/orders.ts",
+      "line": 32,
+      "kind": "state",
+      "symbol": "src/orders:place"
+    },
+    {
+      "path": "src/orders.ts",
+      "line": 33,
+      "kind": "guard",
+      "symbol": "src/orders:place"
+    },
+    {
+      "path": "src/orders.ts",
+      "line": 35,
+      "kind": "threshold",
+      "symbol": "src/orders:place"
+    },
+    {
+      "path": "src/orders.ts",
+      "line": 38,
+      "kind": "state",
+      "symbol": "src/orders:place"
+    },
+    {
+      "path": "src/orders.ts",
+      "line": 44,
+      "kind": "state",
+      "symbol": "src/orders:place"
+    }
+  ],
+  "missed": [
+    {
+      "path": "src/orders.ts",
+      "line": 44,
+      "kind": "state",
+      "why": "a switch case on an enum member is not read"
+    }
+  ],
+  "false_positives": [
+    {
+      "path": "src/orders.ts",
+      "line": 50,
+      "kind": "threshold",
+      "why": "the base case of a recursion compares with a number, and enforces no business rule"
+    }
+  ],
+  "precision": 0.92,
+  "recall": 0.92
+}

@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "find_rules.input.schema.json",
+  "title": "find_rules input",
+  "description": "Business-rule candidates found without a model (FR5300): a guard that throws or returns on a condition, a comparison with a number, a named constant or an enum member (threshold, state), and a declared validator (DataAnnotations, FluentValidation, class-validator, zod, pydantic). Each row cites the line that enforces the rule and the symbol it guards, and is inferred: the shape of the code, never run, so a candidate to confirm. Lists by symbol (subject_id), file or directory (path) or area, with totals by kind, language and area. C#, TypeScript, JavaScript and Python; test and generated code are left out unless asked. Read-only, over the snapshot's captured content, not the working tree. Lean over MCP: one `<guarded symbol> <path>:<line> <kind> <enforcement> target=<field> \"<line>\" inferred` row per rule; pages with a cursor, and completion.total counts every rule.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "repository_id": {
+      "type": "string",
+      "pattern": "^repo_[0-9a-z]+$",
+      "description": "Optional when exactly one repository is registered."
+    },
+    "snapshot_id": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^snap_[0-9a-z]+$"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Null pins the current published snapshot."
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_rows": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_depth": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "freshness": {
+      "enum": [
+        "snapshot",
+        "strict"
+      ],
+      "description": "snapshot (default) answers from the published snapshot. strict first checks that the working tree is exactly what the snapshot was built from; if not, it starts an index and refuses with STALE_INPUT naming the changed files."
+    },
+    "envelope": {
+      "enum": [
+        "full",
+        "compact",
+        "lean"
+      ],
+      "description": "lean, the MCP default, is plain text. A header `# <tool> · <n> rows · <snapshot> current` (stale when the snapshot is older than the repository's current one), one `<name> <path>:<line>` row per result, then `# ` lines for the limitations of this answer and `# more: cursor <c>` when a next page exists. The line is the call, import or reference site for relationship, impact and path rows and the declaration for symbol rows; tags follow: in or out when both directions are asked, depth=<n>, dispatch, external, candidate, ambiguous, unresolved:<reason>, and the relationship type when the query mixes types. A name or path with a space, quote or # is quoted as JSON. compact: the JSON envelope without the snapshot-wide parts an earlier answer gave (coverage, unresolved reasons, standing limitations). full: the whole JSON envelope. Ask for compact or full for ids, evidence and totals."
+    },
+    "cursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "description": "The next_cursor of the previous page. It continues the same query on the same snapshot; it expires after an hour."
+    },
+    "subject_id": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^(sym|file|ext)_[0-9a-z]+$"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "path"
+          ],
+          "description": "A symbol by name and file, in place of its id.",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The name a lean row shows (BudgetLedger.consume), or the plain name (consume); it must name one symbol in the file."
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The repository-relative path of the file that declares the symbol."
+            }
+          }
+        }
+      ],
+      "description": "Only the rules inside this symbol: a class lists the rules of its members. Or { name, path }: the symbol of that name in that file; an ambiguous name is refused with the candidates. A module symbol answers for its file. Give subject_id or path."
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A file, or a directory and everything under it, by repository-relative path. Give subject_id or path."
+    },
+    "area": {
+      "type": "string",
+      "minLength": 1,
+      "description": "An area as workspace_status and analyze_impact name one: the first three directories of a file, such as src/Shop.Api/Orders, or (root)."
+    },
+    "kinds": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "validator",
+          "guard",
+          "threshold",
+          "state"
+        ]
+      },
+      "description": "validator: a declared constraint. guard: a condition that throws or returns, comparing nothing named. threshold: a comparison with a number or a named constant. state: a comparison with an enum member or a string, or membership in a set of them. Default: all four."
+    },
+    "language": {
+      "enum": [
+        "csharp",
+        "typescript",
+        "python"
+      ],
+      "description": "Only this language. JavaScript is read as TypeScript."
+    },
+    "include_tests": {
+      "type": "boolean",
+      "description": "Default false: test code is left out, and a limitation says so."
+    },
+    "include_generated": {
+      "type": "boolean",
+      "description": "Default false: files the generated-code policy flags are left out, and a limitation says how many (FR299)."
+    }
+  }
+}
