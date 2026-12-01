@@ -122,6 +122,28 @@ directory grew 161–224 MB per rebuild. Compare times as the median of several 
 
 Where it goes: the adapter's program creation, declaration and per-file analysis is about 40% of a quiet run, and it runs before anything is written, one stage after another, on one thread. Writing the facts (relationships, grouped imports, documentation comments, relationship sites, body hashes, metrics, search terms and indexes) is a quarter, validation, sealing and the Terrain layout the rest. Memory is within the 400 MB target (largest process 367 MB). The 3 s target is not met: a quiet run is about 10 s on this machine, and the stages that would have to shrink to reach 3 s (the adapter's own work, then the serial write) cannot be parallel inside the current design without holding more of the result in memory. Changes tried and not kept, because the five-run medians did not separate from the noise: one catalog commit per progress report instead of two, and one directory creation per directory in capture.
 
+### What overlaps now (2026-12-01, #624, FR3700 to FR3702)
+
+The metrics process starts once every file has its status and is sent up to 8 MB of source text ahead of its answers, so it counts while the index writes documentation comments, relationship sites and body hashes; the fact cache's objects are fsynced from the end of analysis instead of at the seal; search terms work out each distinct token's terms once per fill; body hashes trim line ends without a regular expression. Same fixture, five runs of each build interleaved (A B, B A, ...) in one session on a machine loaded by other work (load average 51 to 98), so whole-index times swing by 2 times between neighbouring runs: compare the stages these changes touch, and the host's CPU per stage (`process.cpuUsage()` around each stage, measured for this table only), which load moves far less. Every run sealed the same snapshot (`snap_8be327147984ec15ec6c5aca`) and the same `sqlite3 .dump` digest.
+
+| Stage | Before, median ms [range] | After, median ms [range] |
+|---|---|---|
+| write: metrics | 3,069 [1,811-3,848] | 1,503 [930-2,658] |
+| write: body hashes | 1,322 [776-1,710] | 893 [571-1,455] |
+| write: search terms | 1,859 [754-2,891] | 1,370 [761-1,952] |
+| write: file status (now also reads the spans and starts metrics) | 12 [8-46] | 241 [120-382] |
+| seal: replay facts (now only waits on fsyncs already running) | 1,128 [808-2,582] | 430 [13-720] |
+| seal (all four stages) | 2,012 [1,060-3,341] | 835 [573-3,978] |
+| host CPU, write: search terms | 479 [441-529] | 339 [326-350] |
+| host CPU, write: body hashes | 313 [309-344] | 216 [209-243] |
+| host CPU, seal: replay facts | 155 [105-170] | 23 [14-120] |
+| host CPU, whole index | 8,018 [7,668-8,830] | 7,802 [7,338-8,652] |
+| total wall of the stages | 57,449 [31,578-64,199] | 55,875 [50,517-70,297] |
+| cpu seconds, process tree | 17.9 [17.2-18.6] | 17.9 [17.4-18.7] |
+| peak resident set, largest process (MiB) | 364 [363-374] | 363 [359-373] |
+
+Tried and not kept: asking the TypeScript adapter for its next 20-file piece while the host parses, caches and writes the last one. It shortened `analyze typescript` (15.1 s to 12.5 s median in a loaded A/B, with the adapter's own analysis unchanged) and sealed the same snapshot, but with no idle gap between requests the adapter's heap grows further before V8 collects it: its peak went from 346 to 379 MiB to 381 to 399 MiB in the index, and to 389 to 413 MiB when driven directly at full speed (four pieces ahead: 410 to 446 MiB). That is past the 400 MB ceiling, and V8 flags (`--max-semi-space-size=2`, `--heap-growing-percent=15`, `--optimize-for-size`) and smaller reply writes did not bring it back.
+
 ## Results after #40 (2026-11-20)
 
 Q5 and Q6 asked by path through MCP only: `get_relationships` with `path`, `direction: in`, `types: [imports]`, and
