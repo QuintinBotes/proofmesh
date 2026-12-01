@@ -1275,7 +1275,8 @@
       "packages/proofmesh/test/adapter-failure.test.ts"
     ],
     "FR263": [
-      "packages/proofmesh/test/adapter-failure.test.ts"
+      "packages/proofmesh/test/adapter-failure.test.ts",
+      "packages/proofmesh/test/typescript-initialize-progress.test.ts"
     ],
     "FR264": [
       "packages/proofmesh/test/adapter-failure.test.ts"
@@ -2013,15 +2014,18 @@
       "packages/proofmesh/test/constrained.test.ts"
     ],
     "FR1080": [
+      "packages/proofmesh/test/snapshot-replay-binding.test.ts",
       "packages/proofmesh/test/snapshot-transfer.test.ts"
     ],
     "FR3014": [
+      "packages/proofmesh/test/snapshot-replay-binding.test.ts",
       "packages/proofmesh/test/snapshot-transfer.test.ts"
     ],
     "FR3015": [
       "packages/proofmesh/test/snapshot-transfer.test.ts"
     ],
     "FR1081": [
+      "packages/proofmesh/test/snapshot-replay-binding.test.ts",
       "packages/proofmesh/test/snapshot-transfer.test.ts"
     ],
     "FR1082": [
@@ -2212,7 +2216,8 @@
       "packages/proofmesh/test/fast-rebuild.test.ts"
     ],
     "FR3040": [
-      "packages/proofmesh/test/snapshot-delta.test.ts"
+      "packages/proofmesh/test/snapshot-delta.test.ts",
+      "packages/proofmesh/test/ownership.test.ts"
     ],
     "FR3041": [
       "packages/proofmesh/test/snapshot-delta.test.ts"

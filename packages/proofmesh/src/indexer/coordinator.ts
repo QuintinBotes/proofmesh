@@ -10,7 +10,7 @@ import type { AnalyzeResponse, InitializeResponse } from '../core/generated.js'
 import { Catalog, type SnapshotRow } from '../meshstore/catalog.js'
 import { acquireIndexLock, type HeldLock } from '../meshstore/index-lock.js'
 import { changedKeys, trackChanges } from '../meshstore/delta.js'
-import { cloneStagingStore, createStagingStore, deferIndexes, faultPoint, FORMAT_VERSION, metaValue, openSnapshot, openStagingStore, restoreIndexes, sealAndPublish, sealedPath, stagingDir } from '../meshstore/snapshot.js'
+import { capturedFileHashes, cloneStagingStore, createStagingStore, deferIndexes, faultPoint, FORMAT_VERSION, metaValue, openSnapshot, openStagingStore, restoreIndexes, sealAndPublish, sealedPath, stagingDir } from '../meshstore/snapshot.js'
 import { CAPS, computeSummary } from '../query/summary.js'
 import { fillAggregates } from '../query/overview.js'
 import { readSql } from '../core/schemas.js'
@@ -36,7 +36,7 @@ import { ffiCensus, FFI_PRODUCER, FFI_SEAMS_VERSION, linkFfi } from './seams-ffi
 import { moduleCycles } from './module-cycles.js'
 import { DOC_LINKS_VERSION, isDoc, resolveMentions, scanDoc, staleMentions, type Mention, type Stale } from './doc-links.js'
 import { DOC_COMMENTS_VERSION, fillDocComments, type DocRef } from './doc-comments.js'
-import { envFile, envRows, ENV_VARS_VERSION, envCandidate, isEnvDefiner, redactValues, READ_LANGUAGES, type EnvRow } from './env-vars.js'
+import { envFile, envRows, reads, ENV_VARS_VERSION, envCandidate, isEnvDefiner, redactValues, READ_LANGUAGES, type EnvRow } from './env-vars.js'
 
 export type IndexResult = {
   snapshotId: string
@@ -367,6 +367,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           identity, paths: discovered.map((d) => d.path), hashes: new Map(captured.map((c) => [c.path, c.hash])),
           docs: Object.fromEntries(docs.map((d) => [d.path, d.hash])), envFiles: Object.fromEntries(envFiles.map((e) => [e.path, e.hash])),
           runs: runs.map((r) => ({ id: r.spec.id, sources: r.sources.map((s) => s.path), keys: r.keys! })), cached: (key) => cache!.has(key),
+          readsEnv: (p) => { const c = captured.find((x) => x.path === p); return !!c?.language && READ_LANGUAGES.has(c.language) && reads(c.path, c.language, store.read(c.hash)?.toString('utf8') ?? '').length > 0 },
         })
         if (typeof plan === 'string') log('debug', 'snapshot not patched', { reason: plan })
         else if (plan) { patch = { base, ...plan, side: side! }; log('debug', 'patching snapshot', { from: base.id, files: plan.files.size }) }
@@ -780,7 +781,10 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const partialResult: IndexResult['partial'] = partial.size ? { adapters: [...partial.keys()].sort(), missing, files: runs.filter((r) => partial.has(r.spec.id)).reduce((n, r) => n + r.sources.length, 0) } : undefined
       if (partialResult) db.prepare("insert into meta (key, value) values ('partial', ?)").run(canonicalJson({ ...partialResult, paths: [...partial.values()].flatMap((p) => p.paths).sort().slice(0, 20), reason: [...partial].map(([a, p]) => `${a}: ${p.reason}`).join('; ') }))
       progress({ phase: 'seal', done: 0, total: 0 })
-      const portable = runs.filter(r => r !== late && !r.unstartable && !r.initFailure && !r.dead).flatMap(r => cache!.snapshotRows(r.spec.id, r.keys!, hashOf))
+      // Failed results can be reused locally even when the sealed file row has no content hash to bind their facts to.
+      const sealedHashes = capturedFileHashes(db)
+      const portable = runs.filter(r => r !== late && !r.unstartable && !r.initFailure && !r.dead)
+        .flatMap(r => cache!.snapshotRows(r.spec.id, r.keys!, hashOf).filter(row => sealedHashes.get(row.path) === row.content))
       db.prepare("insert into meta (key, value) values ('replay_facts', ?)").run(canonicalJson(portable))
       await Promise.all([durable, cache.flush()])
       await sealAndPublish(catalog, db, stagingFile, snapshotId, repo.id, keepCurrent, patch && { base: patch.base.id, keys: changedKeys(db) })
