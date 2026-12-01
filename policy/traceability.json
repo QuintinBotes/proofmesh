@@ -2798,6 +2798,9 @@
     "FR3232": [
       "packages/proofmesh/test/csharp.component-property.test.ts"
     ],
+    "FR3240": [
+      "packages/proofmesh/test/xrepo-nuget.test.ts"
+    ],
     "FR2140": [
       "packages/proofmesh/test/completeness-report.test.ts"
     ],
@@ -3240,6 +3243,21 @@
     ],
     "FR2196": [
       "packages/proofmesh/test/query-observations.test.ts"
+    ],
+    "FR2205": [
+      "packages/proofmesh/test/query-observations-otel.test.ts"
+    ],
+    "FR2206": [
+      "packages/proofmesh/test/query-observations-otel.test.ts"
+    ],
+    "FR2207": [
+      "packages/proofmesh/test/query-observations-otel.test.ts"
+    ],
+    "FR2208": [
+      "packages/proofmesh/test/query-observations-otel.test.ts"
+    ],
+    "FR2209": [
+      "packages/proofmesh/test/query-observations-otel.test.ts"
     ],
     "FR2340": [
       "packages/proofmesh/test/doc-comments.test.ts"

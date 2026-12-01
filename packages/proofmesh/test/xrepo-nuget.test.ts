@@ -148,4 +148,10 @@ describe('#621 FR905 FR906 C# sites into a NuGet package another workspace membe
     expect((env.data.relationships as Rel[]).map((r) => [r.other.qualified_name, r.basis])).toEqual([['App.Leg.Length', 'inferred'], ['App.Trip.Total', 'inferred']])
     expect(env.limitations).toContain('lib sets the package id or version with MSBuild properties that could not be evaluated (BuildNumber); links into it from app are inferred')
   }, 600000)
+
+  it('FR3240 a consumer version written with a property that cannot be evaluated is a limitation naming it, and the rows are still there, inferred', () => {
+    const env = distanceRows('1.2.0', { app: { 'App/App.csproj': app('<PackageReference Include="Acme.Shared" Version="$(SharedVersion)" />') } })
+    expect((env.data.relationships as Rel[]).map((r) => [r.other.qualified_name, r.basis])).toEqual([['App.Leg.Length', 'inferred'], ['App.Trip.Total', 'inferred']])
+    expect(env.limitations).toContain('app sets its version of the package lib builds with MSBuild properties that could not be evaluated (SharedVersion); its links into lib are inferred')
+  }, 600000)
 })
