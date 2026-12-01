@@ -11,7 +11,7 @@ import { ProofmeshError } from '../core/errors.js'
 import { check, readSql, SNAPSHOT_EXPORT_VERSION } from '../core/schemas.js'
 import { Catalog, noSnapshot, type ImportedSnapshot } from './catalog.js'
 import { acquireIndexLock } from './index-lock.js'
-import { FORMAT_VERSION, fsyncPath, openSnapshot, sealedPath, snapshotFile } from './snapshot.js'
+import { capturedFileHashes, FORMAT_VERSION, fsyncPath, openSnapshot, sealedPath, snapshotFile } from './snapshot.js'
 import { EvidenceStore } from '../evidence/store.js'
 import { changes, workingTree } from '../indexer/freshness.js'
 import { gitInfo } from '../indexer/discovery.js'
@@ -37,7 +37,7 @@ const corrupt = (message: string) => refuse('corrupt', `the file is corrupt: ${m
 
 /** The files a snapshot read content from, path to hash: indexed and failed files that kept a hash, and the docs it read mentions from. */
 function capturedFiles(db: Database.Database): Map<string, string> {
-  const out = new Map((db.prepare("select path, content_hash from file where disposition in ('indexed', 'failed') and content_hash is not null order by path").all() as Array<{ path: string; content_hash: string }>).map((f) => [f.path, f.content_hash]))
+  const out = capturedFileHashes(db)
   const docs = db.prepare("select value from meta where key = 'doc_links'").get() as { value: string } | undefined
   for (const [p, h] of Object.entries(docs ? (JSON.parse(docs.value) as { docs: Record<string, string> }).docs : {})) {
     // A doc is never also a file row of another content; an import would otherwise check one hash and answer from the other.
@@ -243,9 +243,17 @@ export async function importSnapshot(dataDir: string, repositoryIdOrPath: string
     const adapterIds = new Set(m.adapters.map(a => a.id))
     const bindings = new Set<string>()
     for (const row of replay) {
-      if (!row || !adapterIds.has(row.adapter) || !files.has(row.path) || files.get(row.path) !== row.content || typeof row.input !== 'string' || !OBJECT_HASH.test(row.input) || typeof row.object !== 'string' || !OBJECT_HASH.test(row.object)) throw corrupt('invalid replay binding')
-      const binding = JSON.stringify([row.adapter, row.path])
-      if (bindings.has(binding)) throw corrupt('duplicate replay binding')
+      const adapter = typeof row?.adapter === 'string' ? row.adapter : null
+      const file = typeof row?.path === 'string' ? row.path : null
+      const binding = JSON.stringify([adapter, file])
+      const invalid = (reason: string) => corrupt(`invalid replay binding ${binding} (${reason})`)
+      if (!row || !adapterIds.has(row.adapter)) throw invalid('adapter is absent from the manifest')
+      const content = files.get(row.path)
+      if (content === undefined) throw invalid('path is absent from the manifest')
+      if (content !== row.content) throw invalid('content hash differs from the manifest')
+      if (typeof row.input !== 'string' || !OBJECT_HASH.test(row.input)) throw invalid('input hash is not a sha256')
+      if (typeof row.object !== 'string' || !OBJECT_HASH.test(row.object)) throw invalid('object hash is not a sha256')
+      if (bindings.has(binding)) throw corrupt(`duplicate replay binding ${binding}`)
       bindings.add(binding)
       expected.add(row.object)
       const paths = factPaths.get(row.object)

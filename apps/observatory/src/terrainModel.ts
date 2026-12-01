@@ -13,6 +13,8 @@ export const LABEL_PX = 26
 export const HATCH_SHARE = 0.04
 /** At most this many bundles are drawn between areas at rest, plus every inferred one (FR1402). */
 export const DRAWN_BUNDLES = 12
+/** Bound the number of curves submitted to the renderer when zoom reveals a dense area (#515). */
+export const DRAWN_SYMBOL_LINKS = 2048
 export const SYMBOL = '#aab4c8', MATCH = '#ffd36e'
 export const STROKE = { observed: '#7fd4ff', inferred: '#c79bff' } as const
 /** An area's colour as red, green and blue in 0 to 1 (k is its index, largest area first): golden-angle hues keep neighbours apart, and colour only tells areas apart, never carries a meaning (FR057). */
@@ -96,6 +98,28 @@ export function drawnStrokes(pairs: Pair[], hover: number | null): Stroke[] {
     const touched = hover !== null && (p.from === hover || p.to === hover)
     if (p.observed && (strongest.has(p) || touched)) out.push({ pair: p, basis: 'observed', count: p.observed })
     if (p.inferred) out.push({ pair: p, basis: 'inferred', count: p.inferred })
+  }
+  return out
+}
+
+/** Link offsets in payload order. Keep the lit symbol's links first in the budget, then sample the rest evenly. */
+export function drawnSymbolLinks(links: Uint32Array, shown: (i: number) => boolean, focus = -1): number[] {
+  const counts = [0, 0]
+  for (let j = 0; j < links.length; j += 2) {
+    const a = links[j]!, b = links[j + 1]!
+    if (shown(a) && shown(b)) counts[Number(a === focus || b === focus)]!++
+  }
+  const lit = Math.min(counts[1]!, DRAWN_SYMBOL_LINKS)
+  const quota = [Math.min(counts[0]!, DRAWN_SYMBOL_LINKS - lit), lit]
+  const progress = [0, 0], out: number[] = []
+  for (let j = 0; j < links.length; j += 2) {
+    const a = links[j]!, b = links[j + 1]!
+    if (!shown(a) || !shown(b)) continue
+    const group = Number(a === focus || b === focus)
+    progress[group]! += quota[group]!
+    if (progress[group]! < counts[group]!) continue
+    progress[group]! -= counts[group]!
+    out.push(j)
   }
   return out
 }

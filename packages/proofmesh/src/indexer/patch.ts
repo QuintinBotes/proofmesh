@@ -57,6 +57,8 @@ export function planPatch(prev: Database.Database, a: {
   envFiles: Record<string, string>
   runs: Array<{ id: string; sources: string[]; keys: Map<string, string> }>
   cached: (key: string) => boolean
+  /** Whether a source file's text reads an environment variable. */
+  readsEnv: (path: string) => boolean
 }): { files: Set<string>; meta: Map<string, string>; same: Map<string, string> } | string {
   const meta = new Map(prev.prepare('select key, value from meta').raw().all() as Array<[string, string]>)
   const bare = (identity: Record<string, unknown>) => canonicalJson({ ...identity, manifest_hash: null })
@@ -83,6 +85,9 @@ export function planPatch(prev: Database.Database, a: {
     if (now !== undefined && now !== r.content_hash && !files.has(r.path)) return `${r.path} changed`
   }
   if (!files.size) return 'no file is analysed again'
+  // Environment variables are kept as the copy holds them (FR3045), so a file that reads or read one is known to need a whole build now, not after the adapters have analysed it.
+  const wasRead = prev.prepare("select 1 from evidence e join file f on f.id = e.file_id where e.extractor = 'env-vars' and f.path = ?")
+  for (const p of files) if (a.readsEnv(p) || wasRead.get(p)) return `${p} reads an environment variable`
   const content = new Map(rows.map((r) => [r.path, r.content_hash]))
   const same = new Map(replay.filter((r) => r.adapter === PATCHED_ADAPTER && files.has(r.path) && content.get(r.path) === a.hashes.get(r.path)).map((r) => [r.path, r.object]))
   return { files, meta, same }

@@ -1389,7 +1389,7 @@ envelope?: ("full" | "compact")
 export interface FindSymbolsData {
 symbols: {
 id: string
-kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service")
+kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service" | "resource" | "output" | "module_call" | "image" | "workload")
 name: string
 qualified_name: string
 path: string
@@ -1477,7 +1477,7 @@ max_bytes?: number
 max_depth?: number
 }
 text?: string
-kinds?: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service")[]
+kinds?: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service" | "resource" | "output" | "module_call" | "image" | "workload")[]
 /**
  * The next_cursor of the previous page. It continues the same query on the same snapshot; it expires after an hour.
  */
@@ -1658,7 +1658,7 @@ current: boolean
 }
 
 /**
- * Tests that statically reach the given symbols or files, each with how the graph knows (call, transitive_call, dispatch, reference, import_only) and its chain, strongest evidence first. Observed coverage is reported separately and only when coverage data has been imported. Test code is recognised by path and project naming, not by test framework attributes, and every symbol in it counts as a test; tests reaching the code only through unresolved calls, reflection or configuration are missed.
+ * Tests that statically reach the given symbols or files, each with how the graph knows (call, transitive_call, dispatch, reference, import_only) and its chain, strongest evidence first. Imported coverage is reported separately. Test code is recognised by path and project naming, and every symbol in it counts as a test; tests reaching it only through unresolved calls, reflection or configuration are missed.
  */
 export interface FindTestsInput {
 /**
@@ -3701,7 +3701,7 @@ envelope?: ("full" | "compact" | "lean")
 export interface GetSymbolData {
 symbol: {
 id: string
-kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service")
+kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service" | "resource" | "output" | "module_call" | "image" | "workload")
 name: string
 qualified_name: string
 path: string
@@ -3900,7 +3900,7 @@ envelope?: ("full" | "compact" | "lean")
 export interface GetSymbolCardData {
 symbol: {
 id: string
-kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service")
+kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service" | "resource" | "output" | "module_call" | "image" | "workload")
 name: string
 qualified_name: string
 path: string
@@ -5664,7 +5664,7 @@ envelope?: ("full" | "compact")
 export interface SearchConceptsData {
 symbols: {
 id: string
-kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service")
+kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service" | "resource" | "output" | "module_call" | "image" | "workload")
 name: string
 qualified_name: string
 path: string
@@ -5752,7 +5752,7 @@ text: string
 /**
  * Only symbols of these kinds; files are ranked all the same.
  */
-kinds?: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service")[]
+kinds?: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service" | "resource" | "output" | "module_call" | "image" | "workload")[]
 /**
  * Only symbols and files under this path prefix.
  */
