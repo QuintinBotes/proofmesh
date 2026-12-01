@@ -4052,6 +4052,21 @@
     "FR7204": [
       "packages/proofmesh/test/kinds-and-more.test.ts"
     ],
+    "FR7700": [
+      "packages/proofmesh/test/workspace-imports.test.ts"
+    ],
+    "FR7701": [
+      "packages/proofmesh/test/workspace-imports.test.ts"
+    ],
+    "FR7702": [
+      "packages/proofmesh/test/workspace-imports.test.ts"
+    ],
+    "FR7703": [
+      "packages/proofmesh/test/workspace-imports.test.ts"
+    ],
+    "FR7704": [
+      "packages/proofmesh/test/workspace-imports.test.ts"
+    ],
     "FR7600": [
       "packages/proofmesh/test/csharp.answers.test.ts"
     ],
@@ -4108,6 +4123,23 @@
     ],
     "FR7502": [
       "packages/proofmesh/test/index-stalls.test.ts"
+    ],
+    "FR7650": [
+      "adapters/csharp/test/EfCoreSitesTests.cs",
+      "packages/proofmesh/test/ef-set-wrapper.test.ts"
+    ],
+    "FR7651": [
+      "adapters/csharp/test/EfCoreSitesTests.cs"
+    ],
+    "FR7652": [
+      "packages/proofmesh/test/ef-set-wrapper.test.ts"
+    ],
+    "FR7653": [
+      "adapters/csharp/test/EfCoreSitesTests.cs",
+      "packages/proofmesh/test/ef-set-wrapper.test.ts"
+    ],
+    "FR7654": [
+      "packages/proofmesh/test/ef-set-wrapper.test.ts"
     ],
     "FR6100": [
       "packages/proofmesh/test/efcore-sites.test.ts",

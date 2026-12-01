@@ -11,11 +11,11 @@ const write = (repo: string, files: Record<string, string>) => { for (const [f, 
 // FR7732: both behaviours here are traced and have a changelog line.
 // #719: a test caller does not hide an unresolved call that names the symbol.
 describe('FR7730 find_unused keeps a test-called symbol with an unresolved named call as possibly_used', () => {
-  it('lists isNotFound (a spec calls it, an uninstalled workspace import names it) as possibly_used and a spec-only helper as reachable_only_by test', async () => {
+  it('lists isNotFound (a spec calls it, a workspace import whose dist is not built names it) as possibly_used and a spec-only helper as reachable_only_by test', async () => {
     const repo = tmpDir('pm-unused-test-')
     write(repo, {
       'package.json': '{"name":"root","private":true,"workspaces":["packages/*"]}\n',
-      'packages/errors/package.json': '{"name":"@lib/errors","main":"src/index.ts"}\n',
+      'packages/errors/package.json': '{"name":"@lib/errors","main":"dist/index.js"}\n',
       'packages/errors/src/index.ts': "export * from './notFoundError';\n",
       'packages/errors/src/notFoundError.ts': 'export function isNotFound(e: unknown): boolean { return e instanceof Error; }\nexport function onlyTested(): number { return 1; }\n',
       'packages/errors/src/notFoundError.spec.ts': "import { isNotFound, onlyTested } from './notFoundError';\ntest('a', () => { isNotFound(1); onlyTested(); });\n",
