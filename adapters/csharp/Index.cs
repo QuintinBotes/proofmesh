@@ -154,6 +154,8 @@ public sealed class DeclarationIndex
     private void Register(SemanticModel? model, SyntaxTree tree, SyntaxNode declNode, string kind, SyntaxNode rangeNode, List<FactSymbol> list, string path)
     {
         var symbol = model?.GetDeclaredSymbol(declNode);
+        // The parts of a partial type are one symbol (#530): a later part maps to the first, so uses and members meet in one place.
+        if (symbol is INamedTypeSymbol && bySymbol.TryGetValue(symbol, out var firstPart)) { byNode[declNode] = firstPart; return; }
         var name = symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } ctor ? ctor.ContainingType.Name : symbol?.Name ?? NameOf(declNode);
         var qualified = symbol is null ? name : Qualified(symbol);
         var range = RangeOf(tree, rangeNode.Span);

@@ -40,6 +40,23 @@ public class AdapterUnitTests
     }
 
     [Fact]
+    public void The_parts_of_a_partial_class_are_one_symbol_that_holds_the_members_of_every_part()
+    {
+        var sources = new Dictionary<string, string> { ["A.cs"] = "namespace Demo { public partial class Ctx { public void One() {} } }", ["B.cs"] = "namespace Demo { public partial class Ctx { public void Two() {} } }", ["Program.cs"] = "namespace Demo { class P { void M() { var c = new Ctx(); c.One(); c.Two(); } } }" };
+        var trees = sources.Select(kv => CSharpSyntaxTree.ParseText(kv.Value, path: kv.Key)).ToList();
+        var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create("t", trees, [Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
+        var index = new DeclarationIndex();
+        foreach (var tree in trees) index.AddTree(tree, tree.FilePath, Encoding.UTF8.GetBytes(sources[tree.FilePath]));
+        foreach (var tree in trees) index.IndexDeclarations(compilation.GetSemanticModel(tree), tree);
+
+        var ctx = index.SymbolsByPath.Values.SelectMany(l => l).Where(s => s.Kind == "class" && s.QualifiedName == "Demo.Ctx").ToList();
+        var partTwo = trees.Single(t => t.FilePath == "B.cs").GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>().Single();
+
+        Assert.Single(ctx);
+        Assert.Equal(ctx[0].LocalId, index.OwnerOf(partTwo.Members[0]));
+    }
+
+    [Fact]
     public void Project_files_are_read_statically_with_inherited_and_central_settings()
     {
         var files = new Dictionary<string, string>
