@@ -127,6 +127,8 @@ export function resolveRust(m: Model, rels: Rel[]): Map<Rel, Rel> {
     }
   }
 
+  /** The `use` names being followed through their modules, which bounds a chain of re-exports that loops. */
+  let reexports = 0
   /** Where a path leads from a module. A `use` name is followed once, so a path never loops through its own declarations. */
   const follow = (from: Scope, segs: string[], viaUse = false): Place => {
     const [first, ...rest] = segs
@@ -153,11 +155,24 @@ export function resolveRust(m: Model, rels: Rel[]): Map<Rel, Rel> {
     for (const seg of rest) {
       // Past a type or a crate the caller does not declare, a path leads nowhere further the rules can follow.
       if (!place || !('module' in place)) return place && 'undeclared' in place ? place : undefined
-      place = seg === 'self' ? place : seg === 'super' ? follow(place.module, ['super'], true) : child(place.module, seg) ?? typeIn(place.module, seg)
+      // A name the module has only through its own `use` (`super::Bucket`, where `use crate::Bucket` brought it) leads where that `use` does.
+      const reexport = (mod: Scope) => { const u = (uses.get(key(mod)) ?? []).find((x) => !x.glob && !x.local && x.name === seg); if (!u || reexports >= 8) return undefined; reexports++; try { return follow(mod, u.segs, true) } finally { reexports-- } }
+      place = seg === 'self' ? place : seg === 'super' ? follow(place.module, ['super'], true) : child(place.module, seg) ?? typeIn(place.module, seg) ?? reexport(place.module)
     }
     return place
   }
-  const typeIn = (sc: Scope, name: string): Place => { const t = itemsIn(sc, name, 'type'); return t.length === 1 ? { type: t[0]! } : undefined }
+  const resolving = new Set<string>()
+  const typeIn = (sc: Scope, name: string): Place => {
+    const t = itemsIn(sc, name, 'type')
+    // Two declarations of one name in a module are `cfg` alternatives of one type, in one file: either names it.
+    if (t.length) return { type: t[0]! }
+    // A type the module re-exports (`pub use crate::map::IndexMap;`) is the one the re-export leads to; a re-export that leads back here leads nowhere.
+    const again = reexported(sc, name), at = `${key(sc)}\u0000${name}`
+    if (!again || resolving.has(at)) return undefined
+    resolving.add(at)
+    try { return follow(again.scope, again.segs, true) } finally { resolving.delete(at) }
+  }
+  const reexported = (sc: Scope, name: string) => (uses.get(key(sc)) ?? []).find((u) => !u.glob && !u.local && u.name === name && /^\s*pub\b/.test(text(u.rel.site.path, u.rel.site.range.start_byte, u.rel.site.range.end_byte)))
   /** A child module of a module: an inline `mod x { }` in its file, else the file of `mod x;`. */
   const child = (sc: Scope, name: string): Place => {
     const inline = `${prefix(sc)}${name}`
@@ -168,13 +183,19 @@ export function resolveRust(m: Model, rels: Rel[]): Map<Rel, Rel> {
   }
   type At = { found: Sym[] } | { hidden: Sym[] } | { undeclared: Project } | undefined
   /** The functions (or types) a path names, visible from a module, or why there are none. */
-  const itemAt = (from: Scope, segs: string[], name: string, kind: 'fn' | 'type' = 'fn'): At => {
+  const itemAt = (from: Scope, segs: string[], name: string, kind: 'fn' | 'type' = 'fn', reexports = 0): At => {
     const place = follow(from, segs)
     if (!place) return undefined
     if ('undeclared' in place) return place
     const all = 'module' in place ? itemsIn(place.module, name, kind) : kind === 'fn' ? methodsOf(place.type, name) : []
     const found = all.filter((s) => visible(s, from))
-    return found.length ? { found } : all.length ? { hidden: all } : undefined
+    if (found.length) return { found }
+    // A module that declares no such item may re-export it (`pub use crate::map::IndexMap;`): the item is where the re-export leads.
+    const again = !all.length && 'module' in place && reexports < 8
+      ? reexported(place.module, name)
+      : undefined
+    if (again) return itemAt(again.scope, again.segs.slice(0, -1), again.segs.at(-1)!, kind, reexports + 1)
+    return all.length ? { hidden: all } : undefined
   }
   /** A bare name: the module's own item, else the one a `use` names, else the ones glob `use`s bring (a glob never hides an item). */
   const lookup = (scope: Scope, name: string, kind: 'fn' | 'type'): { at: At; rule: string } | undefined => {
@@ -245,7 +266,8 @@ export function resolveRust(m: Model, rels: Rel[]): Map<Rel, Rel> {
     if (rel.type !== 'calls') continue
     const callee = rel.detail?.callee
     if (!callee || !site) continue
-    const form = callForm(text(file, rel.site.range.start_byte, rel.site.range.end_byte), callee)
+    // A path handed on as a value (`.map(Bucket::refs)`) names its function as a path call does.
+    const form = rel.detail?.form === 'value' ? { form: 'path' as const, before: rel.detail.qualifier ?? '' } : callForm(text(file, rel.site.range.start_byte, rel.site.range.end_byte), callee)
     if (!form) continue
     const scope = scopeOf(site)
     if (form.form === 'member') {

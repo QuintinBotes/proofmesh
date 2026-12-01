@@ -104,9 +104,8 @@ describe('FR174 FR175 issue 16 scenario 3: Java binds a name through its imports
     expect(called).toMatchObject({ resolution: 'candidate', rule: 'java_same_class', candidates: ['b.Order.order@java/b/src/main/java/b/Order.java'] })
   }, 240000)
 
-  it('FR174 a variable of the name of a type hides the type: Util.format("x") on a local named Util is not a static call on the import, and binds to nothing', () => {
-    expect(actual('java/b/src/main/java/b/Use.java:20', 'format')).toMatchObject({ resolution: 'unresolved', reason: 'outside_capability' })
-    expect(actual('java/b/src/main/java/b/Use.java:20', 'format')!.candidates).toBeUndefined()
+  it('FR174 a variable of the name of a type hides the type: Util.format("x") on a local named Util is no static call on the import, but a call on the type the local is declared as', () => {
+    expect(actual('java/b/src/main/java/b/Use.java:20', 'format')).toMatchObject({ resolution: 'candidate', rule: 'java_declared_type', candidates: ['b.Util.format@java/b/src/main/java/b/Util.java'] })
     expect(actual('java/b/src/main/java/b/Use.java:8', 'format')).toMatchObject({ resolution: 'candidate', rule: 'java_import' })
   }, 240000)
 
@@ -269,7 +268,7 @@ describe('FR179 languages.md states the rules, one row per rule the tier applies
   it('FR179 every rule the fixtures show is named in docs/proofmesh/languages.md, and so is the cap and the cycle warning', () => {
     const doc = fs.readFileSync(path.join(ROOT, 'docs', 'proofmesh', 'languages.md'), 'utf8')
     const rules = new Set(all().flatMap((f) => (f.rule ? [f.rule] : [])))
-    expect(rules.size).toBe(38)
+    expect(rules.size).toBe(39)
     for (const rule of rules) expect(doc, rule).toContain(`\`${rule}\``)
     expect(doc).toContain('`module_cycles`')
     expect(doc).toContain('`detail.more`')
@@ -648,6 +647,23 @@ describe('FR880 FR882 FR885 FR887 FR888 FR889 review of the Kotlin, PHP and Ruby
     expect(callsOf(dataDir)).toEqual([
       ['app/Models/User.php:20', 'notify', 'unresolved', undefined, []],
       ['app/Models/User.php:29', 'notify', 'candidate', 'php_same_class', ['App.Models.Base.notify@app/Models/User.php']],
+    ])
+  }, 240000)
+
+  it('FR3055 PHP: a call on a typed property or a typed parameter binds to the methods of the declared class or interface; a union type, a scalar and a method the type lacks bind nothing', async () => {
+    const { dataDir } = await indexedRepo({
+      'app/Resolver.php': '<?php\nnamespace App;\n\ninterface Resolver\n{\n    public function resolve($x);\n}\n\ninterface Advanced extends Resolver\n{\n    public function resolveRoute($x);\n}\n',
+      'app/Host.php': "<?php\nnamespace App;\n\nclass Base\n{\n    protected Resolver $inherited;\n}\n\nclass Host extends Base\n{\n    protected Resolver $resolver;\n    private Resolver|Advanced $either;\n\n    public function __construct(private Resolver $promoted, Resolver $plain, string $text)\n    {\n        $this->resolver = $plain;\n    }\n\n    public function go(Resolver $param, string $text)\n    {\n        $this->resolver->resolve(1);\n        $this->promoted->resolve(2);\n        $this->inherited->resolve(3);\n        $param->resolve(4);\n        $this->either->resolve(5);\n        $text->resolve(6);\n        $this->resolver->resolveRoute(7);\n        $this->unknown->resolve(8);\n    }\n}\n",
+    })
+    expect(callsOf(dataDir).filter((c) => c[1] === 'resolve' || c[1] === 'resolveRoute')).toEqual([
+      ['app/Host.php:21', 'resolve', 'candidate', 'php_declared_type', ['App.Resolver.resolve@app/Resolver.php']],
+      ['app/Host.php:22', 'resolve', 'candidate', 'php_declared_type', ['App.Resolver.resolve@app/Resolver.php']],
+      ['app/Host.php:23', 'resolve', 'candidate', 'php_declared_type', ['App.Resolver.resolve@app/Resolver.php']],
+      ['app/Host.php:24', 'resolve', 'candidate', 'php_declared_type', ['App.Resolver.resolve@app/Resolver.php']],
+      ['app/Host.php:25', 'resolve', 'unresolved', undefined, []],
+      ['app/Host.php:26', 'resolve', 'unresolved', undefined, []],
+      ['app/Host.php:27', 'resolveRoute', 'unresolved', undefined, []],
+      ['app/Host.php:28', 'resolve', 'unresolved', undefined, []],
     ])
   }, 240000)
 

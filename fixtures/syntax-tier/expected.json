@@ -109,6 +109,15 @@
       "signature": null
     },
     {
+      "kind": "constructor",
+      "qualified_name": "Main.Main",
+      "lines": [
+        1,
+        1
+      ],
+      "signature": null
+    },
+    {
       "kind": "method",
       "qualified_name": "Main.run",
       "lines": [

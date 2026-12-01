@@ -260,8 +260,11 @@
       "at": "java/b/src/main/java/b/Use.java:20",
       "type": "calls",
       "name": "format",
-      "resolution": "unresolved",
-      "reason": "outside_capability"
+      "resolution": "candidate",
+      "rule": "java_declared_type",
+      "candidates": [
+        "b.Util.format@java/b/src/main/java/b/Util.java"
+      ]
     },
     {
       "at": "java/c/src/main/java/c/M.java:7",
@@ -1045,6 +1048,13 @@
       "at": "ruby/lib/shop/cart.rb:1",
       "type": "calls",
       "name": "require_relative",
+      "resolution": "unresolved",
+      "reason": "outside_capability"
+    },
+    {
+      "at": "ruby/lib/shop/cart.rb:8",
+      "type": "calls",
+      "name": "new",
       "resolution": "unresolved",
       "reason": "outside_capability"
     },

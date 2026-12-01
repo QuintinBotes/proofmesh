@@ -12,6 +12,7 @@ import { prismaFacts } from './prisma.js'
 import { migrationOf, ranger, schemaFacts, sqlOps } from './schema.js'
 import { isFramework, readSfc, virtualText } from './sfc.js'
 import { callFacts } from './scope.js'
+import { rubyBareCalls } from './ruby-scope.js'
 import { gtestName, isRubySpec, rubyBlocks, scanRepository, testRoles, unitDependencies, withoutCycles } from './tests.js'
 
 import { luaBindings } from './lua.js'
@@ -20,7 +21,7 @@ import { goLiteralInitializer, goMethodResult } from './go-scope.js'
 import { zigCalls } from './zig.js'
 import { elixirCall } from './elixir.js'
 
-const VERSION = '0.5.0'
+const VERSION = '0.5.1'
 const SYNTAX_LANGUAGES = Object.keys(manifest).filter((l) => l !== 'hcl')
 // Tags kinds this tier keeps; variables, fields and properties are mostly locals and parameters, so they are left out. Proofmesh's
 // own queries name a property declared in a type's body `member`, and a database table or view `table`.
@@ -103,6 +104,8 @@ const GENERIC_TYPES = new Set(['class_declaration', 'struct_declaration', 'inter
 // A Dart string names a package:test block by its content.
 const dartString = (n: Node) => n.text.replace(/^r?('''|"""|'|")([\s\S]*)\1$/, '$2')
 const typeName = (lang: string, def: Node, name: Node) => {
+  // An `attr_reader :x` names the method after its symbol, without the colon.
+  if (name.type === 'simple_symbol') return name.text.slice(1)
   if (lang === 'dart' && name.type === 'string_literal') return dartString(name)
   if (lang === 'zig' && def.type === 'test_declaration') return `test.${name.text}`
   if (lang === 'lua') {
@@ -196,7 +199,7 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
     const role = (r: string) => m.captures.find((c) => c.name === r)?.node
     // A Java or PHP `new T()` is a call of T, and the only reference.class the tags query matches on an object creation (a superclass is the other).
     const created = role('reference.class')?.type === 'object_creation_expression' ? role('reference.class') : undefined
-    const ref = role('reference.call') ?? created
+    const ref = role('reference.call') ?? created ?? role('reference.value')
     // An import statement, and a supertype a type names, need no @name: the module and the supertype are their own captures.
     const statement = role('import')
     if (statement) {
@@ -237,7 +240,7 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
       if (kind === 'table' && (!parts || symbols.some((s) => s.kind === 'table' && s.qualified_name === parts.join('.')))) continue
       const body = lang === 'dart' && def.node.nextNamedSibling?.type === 'function_body' ? def.node.nextNamedSibling : undefined
       defs.push({ id, node: def.node, qualified: typeName(lang, def.node, name), ...(body ? { body } : {}) })
-      symbols.push({ local_id: id, path: file, kind, name: parts?.at(-1) ?? (lang === 'dart' && name.type === 'string_literal' ? dartString(name) : name.text), qualified_name: parts?.join('.') ?? '', range: range(def.node, body), signature: null })
+      symbols.push({ local_id: id, path: file, kind, name: parts?.at(-1) ?? (lang === 'dart' && name.type === 'string_literal' ? dartString(name) : name.type === 'simple_symbol' ? name.text.slice(1) : name.text), qualified_name: parts?.join('.') ?? '', range: range(def.node, body), signature: null })
     } else if (ref) {
       const callee = lastName(name)
       const [first, last] = name.startIndex <= ref.startIndex ? [name, ref] : [ref, name]
@@ -255,6 +258,19 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
     }
     else if (role('local')) locals.push({ node: role('local')!.parent!, name: name.text.toLowerCase() })
   }
+  // A Java class or enum that declares no constructor has the default one the compiler adds: a compiler declares it at the type's name, so this tier does too.
+  if (lang === 'java') {
+    const own = (type: Node) => type.descendantsOfType('constructor_declaration').some((c) => { let p = c.parent; while (p && !/^(class|enum|record|interface)_declaration$|^object_creation_expression$/.test(p.type)) p = p.parent; return p?.equals(type) })
+    for (const d of [...defs]) {
+      const name = d.node.childForFieldName('name')
+      if (!name || (d.node.type !== 'class_declaration' && d.node.type !== 'enum_declaration') || own(d.node)) continue
+      const id = `${localPrefix}#${name.startIndex}`
+      defs.push({ id, node: name, qualified: name.text })
+      symbols.push({ local_id: id, path: file, kind: 'constructor', name: name.text, qualified_name: '', range: range(name), signature: null })
+    }
+  }
+  // A Ruby call with no receiver, arguments or parentheses reads as an identifier: it is a call where no variable of that name is in scope.
+  if (lang === 'ruby' && !tree.rootNode.hasError) for (const n of rubyBareCalls(tree.rootNode)) calls.push({ name: n.text, site: range(n), node: n, at: range(n), facts: {} })
   // A Go composite literal `T{}` constructs a T: for the SCIP importer only, it is a call site at the type's name (FR168, FR530).
   if (callees && lang === 'go') for (const lit of tree.rootNode.descendantsOfType('composite_literal')) {
     let type = lit.childForFieldName('type')

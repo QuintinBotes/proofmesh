@@ -86,11 +86,14 @@
           ]
         },
         "imports": {
-          "rows": [],
-          "not_at_tier": [
+          "rows": [
             {
               "role": "report",
-              "reason": "languages.md (constrained name matching in Kotlin, PHP and Ruby, FR882): a Kotlin import names a declaration, not a file: `import shapes.Circle` and `import shapes.total` are candidates of the class and the function, so no row points at the file"
+              "row": "src/main/kotlin/report/Report.kt:3 candidate inferred"
+            },
+            {
+              "extra": "languages.md (constrained name matching in Kotlin, PHP and Ruby, FR882, FR3060): a Kotlin import names a declaration, not a file, so `import shapes.total` is a candidate of the function, and the importers of the file that declares it are the sites naming any symbol in it",
+              "row": "src/main/kotlin/report/Report.kt:4 candidate inferred"
             }
           ]
         },

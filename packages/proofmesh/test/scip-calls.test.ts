@@ -185,8 +185,9 @@ describe('FR161 FR162 FR163 FR169 calls, inheritance and imports from a SCIP ind
     for (const args of [['init'], ['repo', 'add', plain], ['index', plain]]) expect(cli(['--data-dir', p, ...args]).status).toBe(0)
     const without = keys(p), withIndex = keys(d)
     // Everything the syntax tier declares keeps its key and hash; the index adds only the fields it defines that the syntax tier leaves out.
+    // The one exception is the default constructor of a Java class, which only the syntax tier declares (at the class's name): an index imports the class there.
     expect(without.length).toBeGreaterThan(8)
-    for (const row of without) expect(withIndex).toContainEqual(row)
+    for (const row of without.filter((r) => r.kind !== 'constructor')) expect(withIndex).toContainEqual(row)
     expect(repo).toBeTruthy()
   }, 240000)
 })
@@ -297,9 +298,11 @@ describe('FR166 FR167 FR168 FR170 edge cases of the join between call sites and 
     expect(calls.filter((r) => String(r[0]).startsWith('com.shop.Factory'))).toEqual([['com.shop.Factory.make', 'resolved', 'com.shop.Circle.<init>', 5], ['com.shop.Factory.report', 'resolved', 'com.shop.Report', 9]])
     // Go: `cart.Cart{}` constructs a Cart, which has no constructor symbol: a call to the type, beside the call to its method.
     expect(calls.filter((r) => r[0] === 'api/handler:Handle' && r[3] === 10)).toEqual([['api/handler:Handle', 'resolved', 'cart/cart:Cart', 10], ['api/handler:Handle', 'resolved', 'cart/cart:Cart.Checkout', 10]])
-    // The type name in a literal is a call, so it is no references row as well.
-    expect(edges(d, 'references').filter((r) => r[2] === 'cart/cart:Cart' && r[4] === 10)).toEqual([])
-    expect(edges(d, 'references').filter((r) => r[2] === 'com.shop.Report' && r[4] === 9)).toEqual([])
+    // The type name in a literal or in `new T()` with no constructor symbol also uses the type, so it is a references row beside the call (FR3054).
+    expect(edges(d, 'references').filter((r) => r[2] === 'cart/cart:Cart' && r[4] === 10).map((r) => r[1])).toEqual(['resolved'])
+    expect(edges(d, 'references').filter((r) => r[2] === 'com.shop.Report' && r[4] === 9).map((r) => r[1])).toEqual(['resolved'])
+    // A call to a constructor symbol is of that symbol, not a use of the type.
+    expect(edges(d, 'references').filter((r) => r[2] === 'com.shop.Circle' && r[4] === 5)).toEqual([])
   }, 240000)
 
   it('FR170 a file in a language the syntax tier lacks keeps its references, and reports its calls and imports unsupported', () => {
@@ -395,6 +398,22 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
     expect(r.relationships).toEqual([])
     expect(r.diagnostics.map((x) => x.message).join('\n')).toMatch(/changed after the adapter read it/)
   }, 240000)
+})
+
+describe('FR3061 issue 597: an import of a Go package links every file that declares in it', () => {
+  it('FR3061 api/handler.go imports pricing, so it imports pricing.go and the second file of the package, whose package definition names only one of them; each file has the importers', () => {
+    const { d } = named('scip-calls', (repo) => {
+      const X = 'pricing/extra.go'
+      const docs = fixtureIndex(repo), { at, block } = place(repo)
+      const discount = `${GO}\`example.com/shop/pricing\`/Discount().`
+      docs.push({ path: X, language: 'go', typed: true, occurrences: [{ symbol: S.pkgPricing, range: at(X, 'package pricing', 'pricing'), def: true }, { symbol: discount, range: at(X, 'func Discount', 'Discount'), enclosing: block(X, 'func Discount'), def: true }], symbols: [{ symbol: discount, kind: 17 }] })
+      return docs
+    }, (repo) => fs.writeFileSync(path.join(repo, 'pricing', 'extra.go'), 'package pricing\n\nfunc Discount(total int) int {\n\treturn total\n}\n'))
+    expect(imports(d, 'api/handler.go').filter((r) => r[0] === 5).map((r) => [r[1], r[2]]).sort()).toEqual([['resolved', 'pricing/extra.go'], ['resolved', 'pricing/pricing.go']])
+    const importers = (file: string) => (tool(d, 'get_relationships', { path: file, direction: 'in', types: ['imports'] }).data.relationships as Array<{ other: { path: string } }>).map((r) => r.other.path).sort()
+    expect(importers('pricing/extra.go')).toEqual(['api/handler.go', 'cart/cart.go'])
+    expect(importers('pricing/pricing.go')).toEqual(['api/handler.go', 'cart/cart.go'])
+  })
 })
 
 /** Runs the SCIP adapter as the host does, and returns its answer to one analyze. `isolated` runs a copy of it where the syntax tier cannot be found. */
