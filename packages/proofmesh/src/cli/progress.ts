@@ -52,3 +52,24 @@ export function progressReporter(write: (line: string) => void, intervalMs = 500
     stop() { clearInterval(timer); close(); latest = undefined; return phases },
   }
 }
+
+/**
+ * Milliseconds per stage of one index, in the order the stages first ran: a phase, its adapter and the stage an adapter or the
+ * writer names within it (`initialize typescript: Loading TypeScript projects`, `write: relationships`). A stage that comes back adds up.
+ */
+export function stageTimer(): { update: (p: Progress) => void; stop: () => Array<{ stage: string; ms: number }> } {
+  const totals = new Map<string, number>()
+  let current: string | undefined, since = 0
+  const close = () => { if (current !== undefined) totals.set(current, (totals.get(current) ?? 0) + performance.now() - since) }
+  return {
+    update(p) {
+      const key = `${phaseLabel(p)}${p.stage ? `: ${p.stage}` : ''}`
+      if (key === current) return
+      close()
+      current = key
+      since = performance.now()
+      if (!totals.has(key)) totals.set(key, 0)
+    },
+    stop() { close(); current = undefined; return [...totals].map(([stage, ms]) => ({ stage, ms: Math.round(ms) })) },
+  }
+}

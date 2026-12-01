@@ -51,7 +51,7 @@ import { registerBoundaries, runBoundaryCheck } from './boundaries.js'
 import { runConventions } from './conventions.js'
 import { runClients } from './clients.js'
 import { weakestCapability, type CensusRow } from '../indexer/census.js'
-import { countLabel, duration, phaseLabel, progressReporter } from './progress.js'
+import { countLabel, duration, phaseLabel, progressReporter, stageTimer } from './progress.js'
 
 export const VERSION = '0.1.0'
 const SNAPSHOT_USAGE = 'usage: proofmesh snapshot pin <id> | snapshot unpin <id> | snapshot export <repository> [--snapshot <id>] --out <file> [--include-source] | snapshot import <repository> <file>'
@@ -110,7 +110,7 @@ Usage: proofmesh [--data-dir DIR] <command>
   snapshot export <repository> [--snapshot <id>] --out <file> [--include-source]   write a snapshot built here, with a manifest of its commit, adapters and file hashes, and optional source
   snapshot import <repository> <file>   start from a snapshot built elsewhere for the same commit: verified against its hashes, the adapters here and the working tree, refused when anything does not match, and never over a snapshot the repository has
   mcp-config [--client claude-code|codex] [--scope project|user] [--write .mcp.json]   print the client registration
-  index <repository-id or path> [--rev <commit-ish>] [--no-wait] [--allow-partial]   capture, analyse, seal, and publish a snapshot; --rev indexes a commit without touching the working tree; one index per repository at a time: a second waits, or with --no-wait exits INDEX_IN_PROGRESS; progress on stderr
+  index <repository-id or path> [--rev <commit-ish>] [--no-wait] [--allow-partial] [--timings]   capture, analyse, seal, and publish a snapshot; --timings prints the milliseconds each stage took; --rev indexes a commit without touching the working tree; one index per repository at a time: a second waits, or with --no-wait exits INDEX_IN_PROGRESS; progress on stderr
   watch <repository> [--interval S] [--quiet-ms MS] [--poll]   keep the snapshot current; --poll ignores file notifications
   cquery add|deps|status <repository>   import and query a configured Bazel graph
   generates add|status <repository>   import and inspect a generated-source mapping
@@ -584,8 +584,8 @@ export async function main(argv: string[]): Promise<number> {
       }
       case 'index': {
         const opts = [...rest]
-        const jobFlag = take(opts, '--job'), rev = take(opts, '--rev'), keepCurrent = has(opts, '--keep-current'), noWait = has(opts, '--no-wait'), allowPartial = has(opts, '--allow-partial')
-        if (!opts[0]) throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh index <repository-id or path> [--rev <commit-ish> [--keep-current]] [--no-wait] [--allow-partial]')
+        const jobFlag = take(opts, '--job'), rev = take(opts, '--rev'), keepCurrent = has(opts, '--keep-current'), noWait = has(opts, '--no-wait'), allowPartial = has(opts, '--allow-partial'), timings = has(opts, '--timings')
+        if (!opts[0]) throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh index <repository-id or path> [--rev <commit-ish> [--keep-current]] [--no-wait] [--allow-partial] [--timings]')
         const jobs = Catalog.open(dataDir)
         let jobId: string
         // Every index is a job row, so status and get_job see it; one the MCP server spawned names its row with --job.
@@ -615,6 +615,7 @@ export async function main(argv: string[]): Promise<number> {
           jobs.updateJob(jobId, { progress_at: new Date().toISOString(), adapter_progress: JSON.stringify(live ? { [live.adapter]: live } : {}) })
         }
         const report = progressReporter((line) => process.stderr.write(`${line}\n`), testMs('PROOFMESH_TEST_PROGRESS_INTERVAL_MS', 50, 60000), recordAdapters)
+        const stages = stageTimer()
         let started = false, phase = '', beat = 0
         const plan: Record<string, { mode: string; analyse: number; reuse: number }> = {}
         // A finished job keeps counts that mean something: the files indexed, not the last phase's zero.
@@ -640,6 +641,7 @@ export async function main(argv: string[]): Promise<number> {
             started = true
             phase = label
             report.update(p)
+            stages.update(p)
             recordAdapters()
           }, undefined, rev, keepCurrent && !!rev, {
             wait: !noWait, allowPartial, onNotice: (line) => process.stderr.write(`${line}\n`),
@@ -656,7 +658,7 @@ export async function main(argv: string[]): Promise<number> {
           jobs.close()
           throw e
         }
-        const phases = report.stop()
+        const phases = report.stop(), staged = stages.stop()
         const repoId = jobs.repository(opts[0]).id, trusted = !!jobs.activeTrust(repoId)
         jobs.close()
         for (const f of r.fallbacks ?? []) console.log(`adapter ${f.adapter} could not analyse ${f.files} file${f.files === 1 ? '' : 's'}, so the syntax tier read them: ${f.reason}`)
@@ -673,6 +675,11 @@ export async function main(argv: string[]): Promise<number> {
         console.log(`index host heap ${heapLimitMb()} MB`)
         const budgets = Object.entries(r.adapterBudgets)
         if (budgets.length) console.log(`adapter memory budget ${budgets.map(([id, b]) => `${id} ${b.mb} MB (${b.source === 'setting' ? 'set' : 'half of this machine\'s memory, 8 to 32 GB'})`).join(', ')}`)
+        if (timings) {
+          console.log(`timings in milliseconds\n${staged.map((s) => `  ${s.stage} ${s.ms}`).join('\n')}\n  total ${staged.reduce((n, s) => n + s.ms, 0)}`)
+          // Inside the initialize and analyze stages above: what an adapter timed of its own work, where it reports any.
+          for (const [id, own] of Object.entries(r.adapterPhaseMs)) console.log(`adapter ${id} phases in milliseconds, within the stages above\n${Object.entries(own).map(([name, ms]) => `  ${name} ${ms}`).join('\n')}`)
+        }
         console.log(`phases ${phases.map((p) => `${p.phase} ${duration(p.ms)}`).join(', ')} (job ${jobId})`)
         for (const m of r.memoryRestarts ?? []) console.log(m.at_load
           ? `adapter ${m.adapter} needed ${m.peak_rss_mb ?? 'unknown'} MB to load the project, over its memory budget of ${m.budget_mb} MB: its ${m.files} file${m.files === 1 ? '' : 's'} failed with memory_budget, with no restart, since a smaller batch cannot shrink the load. Raise the budget: proofmesh repo config <repository> --adapter ${m.adapter} --memory-mb <MB above ${m.peak_rss_mb ?? m.budget_mb}>`
