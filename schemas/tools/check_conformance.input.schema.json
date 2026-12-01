@@ -26,6 +26,18 @@
       "default": false,
       "description": "Count sites in test code too."
     },
+    "runtime_min_calls": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 100,
+      "description": "Observed calls a repository needs before runtime verdicts are given; fewer, and they are unknown."
+    },
+    "runtime_hot": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 5,
+      "description": "How many of the most-called sites count as hot."
+    },
     "limits": {
       "type": "object",
       "additionalProperties": false,
