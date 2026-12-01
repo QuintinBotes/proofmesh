@@ -3762,6 +3762,12 @@ to: string
 queries: number
 imported_by: string
 imported_at: string
+servers: string[]
+dealloc: (null | number)
+overflow: (null | {
+calls: number
+total_ms: number
+})
 }[]
 tables: {
 name: string
@@ -3778,7 +3784,7 @@ tables: string[]
 columns: string[]
 selected: (null | string[])
 source: string
-format: ("otlp-json" | "pg-stat-statements" | "slow-log")
+format: ("otlp-json" | "pg-stat-statements" | "mysql-digest" | "slow-log")
 window: {
 from: string
 to: string
@@ -3799,11 +3805,17 @@ qualified_name: string
 path: string
 line: number
 /**
- * span: the database span carried code attributes. parent_span: the nearest named ancestor span did. shape: a select naming exactly the columns of one TypeORM load (inferred).
+ * span: the database span carried code attributes. parent_span: the nearest named ancestor span did. comment: a sqlcommenter comment in the statement named the route or controller and action. shape: a select naming exactly the columns of one TypeORM load (inferred).
  */
-evidence: ("span" | "parent_span" | "shape")
+evidence: ("span" | "parent_span" | "comment" | "shape")
 }
 candidates?: string[]
+summary: (null | string)
+procedure: (null | string)
+tags: {
+[k: string]: string
+}
+truncated: boolean
 }[]
 /**
  * Observed queries with no code site; candidates names the static loads that matched equally when the match was ambiguous.
@@ -3819,7 +3831,7 @@ tables: string[]
 columns: string[]
 selected: (null | string[])
 source: string
-format: ("otlp-json" | "pg-stat-statements" | "slow-log")
+format: ("otlp-json" | "pg-stat-statements" | "mysql-digest" | "slow-log")
 window: {
 from: string
 to: string
@@ -3840,11 +3852,17 @@ qualified_name: string
 path: string
 line: number
 /**
- * span: the database span carried code attributes. parent_span: the nearest named ancestor span did. shape: a select naming exactly the columns of one TypeORM load (inferred).
+ * span: the database span carried code attributes. parent_span: the nearest named ancestor span did. comment: a sqlcommenter comment in the statement named the route or controller and action. shape: a select naming exactly the columns of one TypeORM load (inferred).
  */
-evidence: ("span" | "parent_span" | "shape")
+evidence: ("span" | "parent_span" | "comment" | "shape")
 }
 candidates?: string[]
+summary: (null | string)
+procedure: (null | string)
+tags: {
+[k: string]: string
+}
+truncated: boolean
 }[]
 sites: {
 symbol_id: (null | string)
@@ -3872,7 +3890,7 @@ tables: string[]
 columns: string[]
 selected: (null | string[])
 source: string
-format: ("otlp-json" | "pg-stat-statements" | "slow-log")
+format: ("otlp-json" | "pg-stat-statements" | "mysql-digest" | "slow-log")
 window: {
 from: string
 to: string
@@ -3893,11 +3911,17 @@ qualified_name: string
 path: string
 line: number
 /**
- * span: the database span carried code attributes. parent_span: the nearest named ancestor span did. shape: a select naming exactly the columns of one TypeORM load (inferred).
+ * span: the database span carried code attributes. parent_span: the nearest named ancestor span did. comment: a sqlcommenter comment in the statement named the route or controller and action. shape: a select naming exactly the columns of one TypeORM load (inferred).
  */
-evidence: ("span" | "parent_span" | "shape")
+evidence: ("span" | "parent_span" | "comment" | "shape")
 }
 candidates?: string[]
+summary: (null | string)
+procedure: (null | string)
+tags: {
+[k: string]: string
+}
+truncated: boolean
 }[]
 }
 
