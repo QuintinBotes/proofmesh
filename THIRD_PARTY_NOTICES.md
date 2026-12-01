@@ -34,7 +34,7 @@ Production dependencies of the Proofmesh packages, with their licenses as declar
 | cookie | 0.7.2 | MIT |
 | cookie-signature | 1.2.2 | MIT |
 | cors | 2.8.6 | MIT |
-| cross-spawn | 7.0.6 | MIT |
+| cross-spawn | 7.1.2 | MIT |
 | d3-array | 3.2.5 | ISC |
 | d3-color | 3.1.1 | ISC |
 | d3-dispatch | 3.0.2 | ISC |
