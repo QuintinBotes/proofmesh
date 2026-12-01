@@ -36,3 +36,30 @@ export function shape(normalised: string): Shape {
   const list = /^select (?:distinct )?(.*?) from /.exec(normalised)?.[1]
   return { op, tables, columns: columnsOf(normalised), selected: !list || list.includes('*') ? null : columnsOf(list) }
 }
+
+const COMMENTER = new Set(['controller', 'action', 'route', 'framework', 'application', 'db_driver'])
+const PAIR = /([^=,\s]+)='((?:[^'\\]|\\.)*)'/g
+const decode = (s: string) => { try { return decodeURIComponent(s.replace(/\\'/g, "'")) } catch { return s } }
+
+/** The tags of a trailing sqlcommenter comment, `key='value',...` in a block comment (#608); an ordinary comment gives none. Only keys that name code are kept: traceparent and other per-request values would split one query into many. */
+export function sqlcommenter(sql: string): Record<string, string> {
+  const body = /\/\*((?:[^*]|\*(?!\/))*)\*\/\s*;?\s*$/.exec(sql)?.[1]
+  if (!body) return {}
+  const pairs = [...body.matchAll(PAIR)]
+  if (!pairs.length || body.replace(PAIR, '').replace(/[,\s]/g, '')) return {}
+  return Object.fromEntries(pairs.flatMap((m) => (COMMENTER.has(decode(m[1]!)) ? [[decode(m[1]!), decode(m[2]!).slice(0, 200)]] : [])))
+}
+
+/** The code site a sqlcommenter comment names: `controller#action`, else its route. */
+export const commentSite = (tags: Record<string, string>): string | null => (tags.controller && tags.action ? `${tags.controller}#${tags.action}` : tags.route ?? null)
+
+/** True when the text was cut off: it ends in an ellipsis, or a quote, comment or parenthesis is still open. A cut statement names fewer tables and columns than the query uses. */
+export function truncated(sql: string): boolean {
+  if (/(?:\.\.\.|…)\s*$/.test(sql) || /\/\*(?![\s\S]*\*\/)/.test(sql)) return true
+  let depth = 0
+  for (const [t] of sql.matchAll(TOKEN)) {
+    if (t === "'" || t === '"') return true
+    depth += t === '(' ? 1 : t === ')' ? -1 : 0
+  }
+  return depth > 0
+}

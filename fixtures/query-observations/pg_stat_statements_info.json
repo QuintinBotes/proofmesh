@@ -1,0 +1,9 @@
+{
+ "server": "replica-1",
+ "dealloc": 7,
+ "rows": [
+  { "queryid": "111", "query": "SELECT id FROM product WHERE stock > $1", "calls": 4, "total_exec_time": 8.0, "min_exec_time": 1.0, "max_exec_time": 3.0 },
+  { "queryid": "222", "query": "select id from product where stock > $1 /*controller='X'*/", "calls": 6, "total_exec_time": 12.0, "min_exec_time": 0.5, "max_exec_time": 4.0 },
+  { "queryid": "333", "query": "SELECT id, name FROM product WHERE name IN ($1, $2, $3, $4, $5...", "calls": 2, "total_exec_time": 2.0 }
+ ]
+}

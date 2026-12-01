@@ -21,7 +21,10 @@
           "window",
           "queries",
           "imported_by",
-          "imported_at"
+          "imported_at",
+          "servers",
+          "dealloc",
+          "overflow"
         ],
         "properties": {
           "source": {
@@ -54,6 +57,45 @@
           },
           "imported_at": {
             "type": "string"
+          },
+          "servers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dealloc": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "overflow": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "calls",
+                  "total_ms"
+                ],
+                "properties": {
+                  "calls": {
+                    "type": "number"
+                  },
+                  "total_ms": {
+                    "type": "number"
+                  }
+                }
+              }
+            ]
           }
         }
       }
@@ -111,6 +153,10 @@
                 "p50_ms",
                 "p95_ms",
                 "p99_ms",
+                "summary",
+                "procedure",
+                "tags",
+                "truncated",
                 "stale"
               ],
               "properties": {
@@ -156,6 +202,7 @@
                   "enum": [
                     "otlp-json",
                     "pg-stat-statements",
+                    "mysql-digest",
                     "slow-log"
                   ]
                 },
@@ -274,9 +321,10 @@
                       "enum": [
                         "span",
                         "parent_span",
+                        "comment",
                         "shape"
                       ],
-                      "description": "span: the database span carried code attributes. parent_span: the nearest named ancestor span did. shape: a select naming exactly the columns of one TypeORM load (inferred)."
+                      "description": "span: the database span carried code attributes. parent_span: the nearest named ancestor span did. comment: a sqlcommenter comment in the statement named the route or controller and action. shape: a select naming exactly the columns of one TypeORM load (inferred)."
                     }
                   }
                 },
@@ -285,6 +333,35 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "summary": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "procedure": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "tags": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "truncated": {
+                  "type": "boolean"
                 }
               }
             }
@@ -312,6 +389,10 @@
                 "p50_ms",
                 "p95_ms",
                 "p99_ms",
+                "summary",
+                "procedure",
+                "tags",
+                "truncated",
                 "stale"
               ],
               "properties": {
@@ -357,6 +438,7 @@
                   "enum": [
                     "otlp-json",
                     "pg-stat-statements",
+                    "mysql-digest",
                     "slow-log"
                   ]
                 },
@@ -475,9 +557,10 @@
                       "enum": [
                         "span",
                         "parent_span",
+                        "comment",
                         "shape"
                       ],
-                      "description": "span: the database span carried code attributes. parent_span: the nearest named ancestor span did. shape: a select naming exactly the columns of one TypeORM load (inferred)."
+                      "description": "span: the database span carried code attributes. parent_span: the nearest named ancestor span did. comment: a sqlcommenter comment in the statement named the route or controller and action. shape: a select naming exactly the columns of one TypeORM load (inferred)."
                     }
                   }
                 },
@@ -486,6 +569,35 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "summary": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "procedure": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "tags": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "truncated": {
+                  "type": "boolean"
                 }
               }
             },
@@ -580,6 +692,10 @@
           "p50_ms",
           "p95_ms",
           "p99_ms",
+          "summary",
+          "procedure",
+          "tags",
+          "truncated",
           "stale"
         ],
         "properties": {
@@ -625,6 +741,7 @@
             "enum": [
               "otlp-json",
               "pg-stat-statements",
+              "mysql-digest",
               "slow-log"
             ]
           },
@@ -743,9 +860,10 @@
                 "enum": [
                   "span",
                   "parent_span",
+                  "comment",
                   "shape"
                 ],
-                "description": "span: the database span carried code attributes. parent_span: the nearest named ancestor span did. shape: a select naming exactly the columns of one TypeORM load (inferred)."
+                "description": "span: the database span carried code attributes. parent_span: the nearest named ancestor span did. comment: a sqlcommenter comment in the statement named the route or controller and action. shape: a select naming exactly the columns of one TypeORM load (inferred)."
               }
             }
           },
@@ -754,6 +872,35 @@
             "items": {
               "type": "string"
             }
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "procedure": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "tags": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "truncated": {
+            "type": "boolean"
           }
         }
       },
