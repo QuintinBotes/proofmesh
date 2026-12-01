@@ -1571,6 +1571,21 @@ From #248 option A, after #434 measured the gap. The extension is `packages/proo
 - FR3113: MUST, in `proofmesh workspace link`, resolve a `calls_service` name or a service registry entry that the map declares to the declaring service's repository at confidence 1 before and in place of name matching (a name two services declare being a candidate), record the service ids in the link's detail, and seal another link file when the map changes.
 - FR3114: MUST key a declared service in the entity export by its canonical id, its declared workloads by that id in place of the repository name, and a resolved service link's end by the service id.
 - FR3115: MUST trace FR3110 to FR3114 in `policy/traceability.json` to the tests that check them.
+- FR3300: MUST, with `proofmesh index <repository> --timings`, print after the index's summary a `timings in milliseconds` block of one line per stage, `<phase> [<adapter>][: <stage>] <ms>`, in the order the stages first ran, each stage once with the time of every visit added, and a last line `total` that is their sum (#624).
+- FR3301: MUST NOT print that block without `--timings`, and MUST NOT change the index, its snapshot or its job row because of it.
+- FR3302: MUST name in the block discover, capture, prepare, initialize and analyze for each adapter, each stage the write names (relationships, grouped imports, documentation comments, relationship sites, body hashes, metrics, search terms, database indexes), each stage check names (validate, aggregates, analyze, summary and census) and each stage seal names (replay facts, publish, patch record, cache prune), and the terrain payload the command builds for the Observatory once the snapshot is published.
+- FR3303: MUST also print, for an adapter that reports them, a block `adapter <id> phases in milliseconds, within the stages above` of the stages the adapter timed itself, sent as `phase <name> <ms> ms` debug log lines that the host adds up by name; an adapter that sends none prints no block and is not an error.
+- FR3304: MUST trace FR3300 to FR3303 in `policy/traceability.json` to the tests that check them, and MUST NOT let an index optimisation change a snapshot's facts: the facts digests before and after agree on the benchmark repository.
+
+
+### Stable entity ids that survive renames (#591)
+
+From #591. The entity export's keys follow SCIP's scheme, package, version and descriptor shape, and carry a rename or move across a key change.
+
+- FR3500: MUST document the grammar of an entity id, `<scheme>:<package>:<descriptor>` (scheme the entity kind, package the repository name or, for a declared service and its workloads, the service's canonical id, descriptor the entity's name), with its version (snapshot and commit) held in the record beside the id and never in it (docs/proofmesh/operations.md).
+- FR3501: MUST give an entity the same id on every export of one commit, however many times it is indexed.
+- FR3502: MUST, with `--since`, give an entity record `renamed_from` (the earlier key) and the earlier key's `removed` record `renamed_to` (the new key) when `compare_snapshots` would pair the two as renamed or moved with a different key: an area whose files (two or more) all keep their content under a new name, or an endpoint, channel, table, env var or workload whose declaration keeps its normalised content (at least 10 tokens, one on each side) under a new name; any other pair is never guessed.
+- FR3503: MUST trace FR3500 to FR3502 in `policy/traceability.json` to the tests that check them.
 
 ### C# calls through a component property, and Type.Member names (#641, #642)
 

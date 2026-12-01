@@ -133,4 +133,43 @@ describe('FR3100 FR3101 FR3102 FR3103 FR3104 FR3105 FR3106 versioned entity expo
     expect(run('stale.jsonl', '--format', 'entities').status).toBe(0)
     expect(lines(path.join(out, 'stale.jsonl'))[0]).toMatchObject({ stale: true, commit: ihead!.commit })
   }, 240000)
+
+  it('FR3500 FR3501 FR3502 FR3503 keeps an entity id across a re-index of one commit; a rename or move under --since links the new key to the old with renamed_from, and the old key is removed with renamed_to, pinned across two commits', async () => {
+    const repo = tmpDir('pm-ids-git-')
+    fs.mkdirSync(path.join(repo, 'src/billing'), { recursive: true })
+    fs.writeFileSync(path.join(repo, 'tsconfig.json'), tsconfig)
+    fs.writeFileSync(path.join(repo, 'src/app.ts'), app())
+    fs.writeFileSync(path.join(repo, 'src/billing/invoice.ts'), 'export const invoice = (n: number) => n * 2\n')
+    fs.writeFileSync(path.join(repo, 'src/billing/tax.ts'), 'export const tax = (n: number) => n / 5\n')
+    git(repo, 'init', '-q')
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-qm', 'one')
+    const { dataDir, repoId, snapshotId } = await indexedDataDir(repo)
+    const out = tmpDir('pm-ids-')
+    const run = (name: string, ...flags: string[]) => expect(cli(['--data-dir', dataDir, 'export', repoId, '--format', 'entities', '--out', path.join(out, name), ...flags]).status).toBe(0)
+    const ids = (f: string) => lines(path.join(out, f)).filter((r) => r.record === 'entity' && r.kind !== 'summary').map((r) => `${r.key}=${r.digest}`).sort()
+    run('one.jsonl')
+    const name = lines(path.join(out, 'one.jsonl'))[0]!.repository as string
+    expect(ids('one.jsonl').some((x) => x.startsWith(`area:${name}:src/billing=`))).toBe(true)
+
+    // The same commit indexed again: the same ids and digests, and no rename.
+    await indexRepository(dataDir, repoId)
+    run('again.jsonl')
+    expect(ids('again.jsonl')).toEqual(ids('one.jsonl'))
+    expect(lines(path.join(out, 'again.jsonl')).some((r) => r.renamed_from)).toBe(false)
+
+    // A second commit moves the directory unchanged: the endpoint keeps its id, the area has a new one that names the old.
+    git(repo, 'mv', 'src/billing', 'src/payments')
+    git(repo, 'commit', '-qm', 'two')
+    expect((await indexRepository(dataDir, repoId)).snapshotId).not.toBe(snapshotId)
+    run('two.jsonl', '--since', path.join(out, 'one.jsonl'))
+    const inc = lines(path.join(out, 'two.jsonl')).slice(1).filter((r) => r.kind !== 'summary' && r.record !== 'closed')
+    expect(inc.map((r) => `${r.record}:${r.key}`).sort()).toEqual([`entity:area:${name}:src/payments`, `removed:area:${name}:src/billing`])
+    expect(inc.find((r) => r.record === 'entity')).toMatchObject({ renamed_from: `area:${name}:src/billing` })
+    expect(inc.find((r) => r.record === 'removed')).toMatchObject({ renamed_to: `area:${name}:src/payments` })
+    run('full2.jsonl')
+    expect(ids('full2.jsonl').filter((x) => x.startsWith(`endpoint:${name}:GET users/{id}=`))).toEqual(ids('one.jsonl').filter((x) => x.startsWith(`endpoint:${name}:GET users/{id}=`)))
+    // A full export has no earlier side to compare, so it names no rename.
+    expect(lines(path.join(out, 'full2.jsonl')).some((r) => r.renamed_from)).toBe(false)
+  }, 240000)
 })

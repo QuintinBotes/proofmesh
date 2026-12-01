@@ -243,6 +243,9 @@ function buildProjects(): void {
   const projectProgress = () => progress('Loading TypeScript projects')
   const declarationProgress = () => progress('Indexing TypeScript declarations')
   const outlineProgress = () => progress('Reading TypeScript outlines')
+  // What each stage of the build cost, for `proofmesh index --timings`: a debug log line the host adds up by name.
+  let lapAt = performance.now()
+  const lap = (name: string) => { const now = performance.now(); send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `phase ${name} ${Math.round(now - lapAt)} ms` } }); lapAt = now }
   process.chdir(workspace)
   const parseHost = { ...ts.sys, ...compilerReads() }
   const configs = files.map((f) => f.path).filter((p) => /^(tsconfig|jsconfig)\.json$/.test(path.posix.basename(p)))
@@ -260,6 +263,7 @@ function buildProjects(): void {
     progress('Preparing TypeScript projects')
     if (f.language === 'typescript' || f.language === 'javascript' || isFramework(f.language)) owned.set(nearest(f.path), [...(owned.get(nearest(f.path)) ?? []), f.path])
   }
+  lap('read sources')
   for (const [config, mine] of [...owned].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     projectProgress()
     let options = { ...DEFAULT_OPTIONS }
@@ -276,8 +280,10 @@ function buildProjects(): void {
     projects.push(project)
     for (const p of mine) projectOf.set(p, project)
   }
+  lap('create programs')
   externalInputs = packageInputs(() => progress('Reading TypeScript package inputs'))
   for (const f of files.filter((f) => /\.prisma$/i.test(f.path)).sort((a, b) => (a.path < b.path ? -1 : 1))) readPrismaSchema(fs.readFileSync(path.join(workspace, f.path), 'utf8'))
+  lap('package inputs')
   for (const [p, project] of projectOf) {
     declarationProgress()
     const sf = project.program.getSourceFile(path.join(workspace, p))
@@ -285,8 +291,10 @@ function buildProjects(): void {
     use(project)
     indexDeclarations(sf)
   }
+  lap('declarations')
   indexRoutes(declarationProgress)
   indexResolvers(declarationProgress)
+  lap('routes and resolvers')
   const digest = createHash('sha256').update(JSON.stringify(files.map((f) => f.path).sort()))
   const global = createHash('sha256').update(JSON.stringify(files.map((f) => f.path).sort()))
   const outlines = new Map<TS.SourceFile, string>(), shapes = new Map<TS.SourceFile, Shape>()
@@ -306,6 +314,7 @@ function buildProjects(): void {
     }
   })
   outlineDigest = digest.digest('hex')
+  lap('outlines')
   unitKeys.clear()
   if (!bounded) return
   // Each file's unit is keyed by what it can read of the workspace files it imports, directly or through others, and by the outlines of
@@ -370,6 +379,7 @@ function buildProjects(): void {
     }
     unitKeys.set(p, createHash('sha256').update(globalDigest).update(JSON.stringify(symbolsByFile.get(p) ?? [])).update(closure).digest('hex'))
   }
+  lap('cache units')
 }
 
 /** How a file imports another: by the names it spells, re-exporting all of it (`export *`), or as one object whose every export it can read. */
@@ -2043,7 +2053,9 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       send({ jsonrpc: '2.0', id: req.id, result: { symbols: [], relationships: [], file_results: [], diagnostics: [] } })
     } else if (req.method === 'analyze') {
       // The reply is one line written a megabyte at a time, from the result's JSON text (analyze), after the whole result is made.
+      const started = performance.now()
       const pieces = analyze(req.params.paths)
+      send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `phase analyze ${Math.round(performance.now() - started)} ms` } })
       let chunk = `{"jsonrpc":"2.0","id":${JSON.stringify(req.id)},"result":`
       for (const p of pieces) { chunk += p; if (chunk.length >= 1 << 20) { process.stdout.write(chunk); chunk = '' } }
       process.stdout.write(`${chunk}}\n`)
