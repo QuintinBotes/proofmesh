@@ -55,7 +55,7 @@ public sealed class EntityFramework : IExtractor
                         var arguments = attribute.ArgumentList?.Arguments ?? default;
                         var name = arguments.FirstOrDefault(a => a.NameEquals is null) is { } first ? model.GetConstantValue(first.Expression).Value as string : null;
                         var schema = arguments.FirstOrDefault(a => a.NameEquals?.Name.Identifier.Text == "Schema") is { } s ? model.GetConstantValue(s.Expression).Value as string : null;
-                        Map(context, entityId, attribute, name, schema, "Table");
+                        Map(context, entityId, attribute, name, schema, "Table", entity: (ITypeSymbol)entity);
                         break;
                     }
                     case InvocationExpressionSyntax invocation when model.GetSymbolInfo(invocation).Symbol is IMethodSymbol method && IsEf(method.ContainingNamespace):
@@ -81,7 +81,7 @@ public sealed class EntityFramework : IExtractor
                             var schemaArgument = arguments.FirstOrDefault(a => a.NameColon?.Name.Identifier.Text is "schema" or "schemaName") ?? (arguments.Count > 1 && arguments[1].NameColon is null ? arguments[1] : null);
                             var name = nameArgument is null ? null : model.GetConstantValue(nameArgument.Expression).Value as string;
                             var schema = schemaArgument is null ? null : model.GetConstantValue(schemaArgument.Expression).Value as string;
-                            Map(context, mappedId, invocation, name, schema, "ToTable");
+                            Map(context, mappedId, invocation, name, schema, "ToTable", entity: mapped);
                         }
                         break;
                 }
@@ -95,7 +95,7 @@ public sealed class EntityFramework : IExtractor
         foreach (var c in conventions.Where(c => !explicitlyMapped.Contains(Key(c.Entity))).OrderBy(c => c.Property is null))
         {
             if (!seen.Add(Key(c.Entity))) continue;
-            if (!c.Ef6) Map(c.Context, c.EntityId, c.Site, c.PropertyName, null, c.Rule);
+            if (!c.Ef6) Map(c.Context, c.EntityId, c.Site, c.PropertyName, null, c.Rule, entity: c.Entity);
             else if (BaseTypes(c.DbContext).Select(Key).FirstOrDefault(customConventionContexts.Contains) is { } configured)
             {
                 if (lightweight.GetValueOrDefault(configured) is { } n && (n.AppliesTo is null || BaseTypes(c.Entity).Select(Key).Contains(n.AppliesTo)))
@@ -103,12 +103,12 @@ public sealed class EntityFramework : IExtractor
                     var notes = new List<string>();
                     if (n.Helper is not null) notes.Add($"the convention names the table after {n.Helper}(type).Name, taken here as the entity's own name; {n.Helper} may map a type to another, such as a base type");
                     if (n.SchemaUnknown is not null) notes.Add($"the schema comes from {n.SchemaUnknown}, which is not a compile-time constant");
-                    Map(c.Context, c.EntityId, c.Site, n.Prefix + c.Entity.Name + n.Suffix, n.Schema, "custom_convention", notes.Count > 0 ? string.Join("; ", notes) : null);
+                    Map(c.Context, c.EntityId, c.Site, n.Prefix + c.Entity.Name + n.Suffix, n.Schema, "custom_convention", notes.Count > 0 ? string.Join("; ", notes) : null, c.Entity);
                 }
                 else c.Context.Unresolved("maps_to", c.EntityId, c.Site, "outside_capability", Rule("custom_convention", "a convention the DbContext registers may name the table at runtime"));
             }
-            else if (BaseTypes(c.DbContext).Select(Key).Any(unpluralizedContexts.Contains)) Map(c.Context, c.EntityId, c.Site, c.Entity.Name, null, c.Rule);
-            else Map(c.Context, c.EntityId, c.Site, Pluralize(c.Entity.Name), null, c.Rule, "EF6 pluralizes the entity name; the plural is inferred by a simple rule, so an irregular noun may differ");
+            else if (BaseTypes(c.DbContext).Select(Key).Any(unpluralizedContexts.Contains)) Map(c.Context, c.EntityId, c.Site, c.Entity.Name, null, c.Rule, entity: c.Entity);
+            else Map(c.Context, c.EntityId, c.Site, Pluralize(c.Entity.Name), null, c.Rule, "EF6 pluralizes the entity name; the plural is inferred by a simple rule, so an irregular noun may differ", c.Entity);
         }
     }
 
@@ -172,7 +172,7 @@ public sealed class EntityFramework : IExtractor
         : name.EndsWith("s", StringComparison.Ordinal) || name.EndsWith("x", StringComparison.Ordinal) || name.EndsWith("z", StringComparison.Ordinal) || name.EndsWith("ch", StringComparison.Ordinal) || name.EndsWith("sh", StringComparison.Ordinal) ? name + "es"
         : name + "s";
 
-    private static void Map(ExtractionContext context, string entityId, SyntaxNode site, string? name, string? schema, string rule, string? inferred = null)
+    private static void Map(ExtractionContext context, string entityId, SyntaxNode site, string? name, string? schema, string rule, string? inferred = null, ITypeSymbol? entity = null)
     {
         if (name is null)
         {
@@ -182,7 +182,40 @@ public sealed class EntityFramework : IExtractor
         var table = context.Declare("table", schema is null ? name : $"{schema}.{name}", site, name);
         var detail = Rule(rule);
         if (inferred is not null) detail["inferred"] = inferred;
+        if (entity is not null) detail["columns"] = Columns(context, entity);
         context.Relate("maps_to", entityId, site, table, detail);
+    }
+
+    /// <summary>
+    /// The columns of an entity as a JSON object of property name to column name, base class first (#612): each public readable property that is not
+    /// [NotMapped], not a collection and not another class the repository declares (a navigation), named by [Column("name")] when it has one. Read from the
+    /// attributes' syntax, so it needs no package. A column renamed in fluent configuration (HasColumnName) keeps its property name.
+    /// </summary>
+    private static string Columns(ExtractionContext context, ITypeSymbol entity)
+    {
+        var columns = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var type in BaseTypes(entity).Reverse())
+            foreach (var property in type.GetMembers().OfType<IPropertySymbol>().Where(p => !p.IsStatic && !p.IsIndexer && p.GetMethod is not null && Scalar(context, p.Type)))
+            {
+                var attributes = property.DeclaringSyntaxReferences.Select(r => r.GetSyntax()).OfType<PropertyDeclarationSyntax>().SelectMany(d => d.AttributeLists).SelectMany(l => l.Attributes)
+                    .GroupBy(a => a.Name.ToString().Split('.')[^1].Replace("Attribute", ""), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+                if (!attributes.ContainsKey("NotMapped")) columns[property.Name] = attributes.GetValueOrDefault("Column")?.ArgumentList?.Arguments.FirstOrDefault() is { Expression: LiteralExpressionSyntax { Token.Value: string named } } ? named : property.Name;
+            }
+        return System.Text.Json.JsonSerializer.Serialize(columns);
+    }
+
+    private static bool Scalar(ExtractionContext context, ITypeSymbol type)
+    {
+        if (type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T) type = ((INamedTypeSymbol)type).TypeArguments[0];
+        return type switch
+        {
+            IArrayTypeSymbol array => array.ElementType.SpecialType == SpecialType.System_Byte,
+            { SpecialType: SpecialType.System_String } => true,
+            { TypeKind: TypeKind.Enum } => true,
+            // A generic type that does not bind (a missing package) over an entity is a collection of entities.
+            IErrorTypeSymbol and INamedTypeSymbol unbound => !unbound.TypeArguments.Any(t => context.LocalIdOf(t) is not null),
+            _ => !type.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) && context.LocalIdOf(type) is null,
+        };
     }
 
     /// <summary>True for an EF6 DbSet, false for an EF Core one, null for anything else.</summary>

@@ -3,6 +3,8 @@
 // resolved `references` the adapter recorded. A wide entity loaded whole and barely read is over-fetching.
 // Column sites beyond that (#612, FR4000 to FR4009): the same loads for Prisma Client and SQLAlchemy (their reads are not tracked), the
 // writes of all three, and the columns of raw SQL, which `sql-parse.ts` parses.
+// Entity Framework (#612, #668): the C# adapter reads the sites with Roslyn and hands them over as `references` of rule `efcore_site`; the columns of an entity are in the
+// `maps_to` detail. Those are read here, not matched from source.
 import type Database from 'better-sqlite3'
 import type { EvidenceStore } from '../evidence/store.js'
 import { balanced, prismaFound, pyRawFound, sqlalchemyFound, tsRawFound, typeormWriteFound, type Entity, type Found, type Orm, type RawSql, type WriteKind } from './column-sites.js'
@@ -12,7 +14,7 @@ export type OrmLoad = {
   symbol_id: string; qualified_name: string; path: string; line: number
   orm: Orm; table: string | null; entity: string; call: string; select: string[] | null
   loaded: string[]; read: string[]; used_in_query: string[]; unread: string[]; returned: boolean; over_fetch: boolean; reads_tracked: boolean
-  /** The call sits inside a loop or an iteration callback of its function (#613; Prisma and SQLAlchemy too, #668). EF Core loads are not listed. */
+  /** The call sits inside a loop or an iteration callback of its function (#613; Prisma, SQLAlchemy and Entity Framework too, #668). */
   in_loop: boolean
   /** The call loads many rows (find, findBy, getMany, findMany, `.all()`) with no take or limit (#613, #668). */
   unbounded: boolean
@@ -20,7 +22,9 @@ export type OrmLoad = {
 type Site = { symbol_id: string; qualified_name: string; path: string; line: number }
 /** A written column the snapshot declares by DDL or a migration (#609): the column symbol. A column it does not declare is keyed by its table and name alone. */
 export type ColumnSymbol = { column: string; symbol_id: string }
-export type ColumnWrite = Site & { orm: Orm; table: string | null; entity: string; call: string; kind: WriteKind; columns: string[]; column_symbols: ColumnSymbol[] }
+export type ColumnWrite = Site & { orm: Orm; table: string | null; entity: string; call: string; kind: WriteKind; columns: string[]; column_symbols: ColumnSymbol[]
+  /** The write reaches the database from this function: false for an Entity Framework Add, Update or Remove in a function that never calls SaveChanges, whose caller saves it (#612). */
+  saved: boolean }
 export type RawQuery = Site & { api: string; op: string | null; tables: string[]; columns: Array<SqlColumn & { symbol_id?: string }>; resolved: boolean; reason: 'dynamic' | 'unparsed' | null }
 type Fn = { id: string; qualified_name: string; path: string; file_id: string; hash: string | null; start_byte: number; end_byte: number; start_line: number }
 
@@ -98,15 +102,16 @@ function selected(call: string, args: string, chain: string): string[] | null {
   return object ? names(object[1]!, /(\w+)\s*:\s*true/g) : array ? names(array[1]!, /['"](\w+)['"]/g) : null
 }
 
-type Cls = { id: string; name: string; qualified_name: string; path: string; file_id: string; hash: string | null; start_byte: number; end_byte: number; table: string | null }
-const ormOf = (path: string): Orm => (path.endsWith('.prisma') ? 'prisma' : path.endsWith('.py') ? 'sqlalchemy' : 'typeorm')
+type Cls = { id: string; name: string; qualified_name: string; path: string; file_id: string; hash: string | null; start_byte: number; end_byte: number; table: string | null; maps: string | null }
+const ormOf = (path: string): Orm => (path.endsWith('.prisma') ? 'prisma' : path.endsWith('.py') ? 'sqlalchemy' : path.endsWith('.cs') ? 'efcore' : 'typeorm')
 const PRISMA_FIELD = /^\s*(\w+)\s+(\w+)(?:\?|\[\])?([^\n]*)/
 const PY_COLUMN = /^[ \t]+(\w+)\s*(?::[^=\n]+)?=\s*(?:\w+\.)*(?:Column|mapped_column)\(([^\n]*)/gm
 const escapeLike = (x: string) => x.replace(/[\\%_]/g, (c) => `\\${c}`)
 
 export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entity?: string; pathPrefix?: string }): { loads: OrmLoad[]; writes: ColumnWrite[]; raw: RawQuery[]; entities: number; unresolved_sql: number } {
   const classes = db.prepare(`select s.id, s.name, s.qualified_name, f.path, s.file_id, f.content_hash as hash, s.start_byte, s.end_byte,
-    (select t.qualified_name from edge e join symbol t on t.id = e.dst where e.src = s.id and e.type = 'maps_to' and e.resolution = 'resolved' limit 1) as "table"
+    (select t.qualified_name from edge e join symbol t on t.id = e.dst where e.src = s.id and e.type = 'maps_to' and e.resolution = 'resolved' limit 1) as "table",
+    (select a.detail from edge e join assertion a on a.id = e.assertion_id where e.src = s.id and e.type = 'maps_to' and e.resolution = 'resolved' limit 1) as maps
     from symbol s join file f on f.id = s.file_id where s.id in (select src from edge where type = 'maps_to' and resolution = 'resolved')`).all() as Cls[]
   const subclasses = db.prepare("select e.src from edge e where e.dst = ? and e.type = 'inherits' and e.resolution = 'resolved'")
   const classById = db.prepare('select s.id, s.name, s.qualified_name, f.path, s.file_id, f.content_hash as hash, s.start_byte, s.end_byte from symbol s join file f on f.id = s.file_id where s.id = ?')
@@ -132,6 +137,12 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
   for (const c of classes) {
     const orm = ormOf(c.path), entity: Entity = { id: c.id, name: c.name, qualified_name: c.qualified_name, orm, table: c.table, columns: [] }
     entities.push(entity)
+    if (orm === 'efcore') {
+      // The adapter lists each mapped property with its column name: { "Total": "total_amount" }.
+      const listed = c.maps ? (JSON.parse(c.maps) as { columns?: string }).columns : undefined
+      entity.columns = Object.entries(listed ? (JSON.parse(listed) as Record<string, string>) : {}).map(([field, column]) => ({ field, column }))
+      continue
+    }
     if (orm === 'prisma') {
       entity.columns = textOf(c).split('\n').slice(1).flatMap((line) => {
         const m = PRISMA_FIELD.exec(line.replace(/\/\/.*$/, ''))
@@ -243,7 +254,7 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
           loaded: (select ?? f.entity.columns.map((c) => c.field)).map((x) => colName(f.entity, x)), read: [], used_in_query: f.used.map((x) => colName(f.entity, x)), unread: [],
           returned: returnedAt(f.index), over_fetch: false, reads_tracked: false, in_loop: loops.some(([a, b]) => f.index >= a && f.index < b), unbounded: f.unbounded ?? false,
         })
-      } else writes.push({ ...where(f.index), orm: f.entity.orm, table: f.entity.table, entity: f.entity.qualified_name, call: f.call, kind: f.write, columns: f.fields.map((x) => colName(f.entity, x)), column_symbols: [] })
+      } else writes.push({ ...where(f.index), orm: f.entity.orm, table: f.entity.table, entity: f.entity.qualified_name, call: f.call, kind: f.write, columns: f.fields.map((x) => colName(f.entity, x)), column_symbols: [], saved: true })
     }
     // A TypeORM property assigned in a function that saves: the resolved writes of the entity's columns.
     if (typeScript && typeormByName.size && /\.save\s*\(/.test(text)) {
@@ -259,7 +270,7 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
         const site = `${siteOf(first)}:assign:${e.id}`
         if (claimed.has(site)) continue
         claimed.add(site)
-        writes.push({ ...where(first), orm: 'typeorm', table: e.table, entity: e.qualified_name, call: 'save', kind: 'assign', columns: [...names].map((n) => colName(e, n)), column_symbols: [] })
+        writes.push({ ...where(first), orm: 'typeorm', table: e.table, entity: e.qualified_name, call: 'save', kind: 'assign', columns: [...names].map((n) => colName(e, n)), column_symbols: [], saved: true })
       }
     }
     for (const r of typeScript ? tsRawFound(text, whole) : python ? pyRawFound(text) : []) {
@@ -269,6 +280,7 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
       raw.push({ ...where(r.index), api: r.api, op: r.op, tables: r.tables, columns: r.columns, resolved: r.resolved, reason: r.reason })
     }
   }
+  efcoreSites(db, store, entities, o, loads, writes)
   // Column symbols are `table.column` fields that a DDL file or migration declares; a table is matched ignoring case, and by its unqualified name only when that is unambiguous.
   const declared = new Map<string, string[]>()
   for (const r of db.prepare("select id, qualified_name from symbol where kind = 'field' and signature like 'column%'").all() as Array<{ id: string; qualified_name: string }>) {
@@ -286,4 +298,32 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
   for (const r of raw) r.columns = r.columns.map((c) => { const symbol_id = columnSymbol(c.table, c.column); return symbol_id ? { ...c, symbol_id } : c })
   const order = <T extends Site>(a: T, b: T) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line)
   return { loads: loads.sort(order), writes: writes.sort(order), raw: raw.sort(order), entities: classes.length, unresolved_sql: raw.filter((r) => !r.resolved).length }
+}
+
+type EfSite = { detail: string; target: string; byte: number; id: string; qualified_name: string; path: string; hash: string | null }
+
+/** Entity Framework loads and writes the C# adapter recorded (#612, #668): sites of mapped entities only, with the member names it read turned into column names. */
+function efcoreSites(db: Database.Database, store: EvidenceStore, entities: Entity[], o: { entity?: string; pathPrefix?: string }, loads: OrmLoad[], writes: ColumnWrite[]): void {
+  const byId = new Map(entities.filter((e) => e.orm === 'efcore').map((e) => [e.id, e]))
+  if (!byId.size) return
+  const rows = db.prepare(`select a.detail, a.target_id as target, a.site_byte as byte, s.id, s.qualified_name, f.path, f.content_hash as hash
+    from assertion a join symbol s on s.id = a.source_id join file f on f.id = s.file_id
+    where a.type = 'references' and a.origin = 'framework_adapter' and a.resolution = 'resolved' and a.source_kind = 'symbol' and json_extract(a.detail, '$.rule') = 'efcore_site' and f.path like ? escape '\\'`).all(`${escapeLike(o.pathPrefix ?? '')}%`) as EfSite[]
+  const texts = new Map<string, Buffer>()
+  const names = (e: Entity, fields: string[]) => e.columns.filter((c) => fields.includes(c.field)).map((c) => c.column)
+  const list = (v: string | undefined) => (v ? (JSON.parse(v) as string[]) : [])
+  for (const r of rows) {
+    const entity = byId.get(r.target)
+    if (!entity || (o.entity && entity.qualified_name !== o.entity)) continue
+    const d = JSON.parse(r.detail) as Record<string, string>
+    const buffer = r.hash ? (texts.get(r.hash) ?? (texts.set(r.hash, store.read(r.hash) ?? Buffer.alloc(0)), texts.get(r.hash)!)) : Buffer.alloc(0)
+    const site = { symbol_id: r.id, qualified_name: r.qualified_name, path: r.path, line: 1 + (buffer.subarray(0, r.byte).toString('utf8').match(/\n/g)?.length ?? 0) }
+    if (d.site === 'load') {
+      const select = d.select ? names(entity, list(d.select)) : null
+      loads.push({
+        ...site, orm: 'efcore', table: entity.table, entity: entity.qualified_name, call: d.call!, select, loaded: select ?? entity.columns.map((c) => c.column), read: [], used_in_query: names(entity, list(d.used)), unread: [],
+        returned: d.returned === 'true', over_fetch: false, reads_tracked: false, in_loop: d.in_loop === 'true', unbounded: d.unbounded === 'true',
+      })
+    } else writes.push({ ...site, orm: 'efcore', table: entity.table, entity: entity.qualified_name, call: d.call!, kind: d.kind as WriteKind, columns: names(entity, list(d.columns)), column_symbols: [], saved: d.saved === 'true' })
+  }
 }

@@ -56,7 +56,8 @@
             "enum": [
               "typeorm",
               "prisma",
-              "sqlalchemy"
+              "sqlalchemy",
+              "efcore"
             ],
             "description": "The ORM the entity belongs to."
           },
@@ -127,22 +128,22 @@
           },
           "reads_tracked": {
             "type": "boolean",
-            "description": "The function's reads of the loaded entity are resolved: true for TypeORM. False for Prisma and SQLAlchemy, whose read, unread and over_fetch are then not judged."
+            "description": "The function's reads of the loaded entity are resolved: true for TypeORM. False for Prisma, SQLAlchemy and Entity Framework, whose read, unread and over_fetch are then not judged."
           },
           "in_loop": {
             "type": "boolean",
-            "description": "The call sits inside a loop or an iteration callback of its function (inferred from source by pattern). TypeORM, Prisma and SQLAlchemy; Entity Framework Core loads are not listed."
+            "description": "The call sits inside a loop or an iteration callback of its function (TypeORM, Prisma and SQLAlchemy: inferred from source by pattern; Entity Framework: read from the syntax tree by the C# adapter)."
           },
           "unbounded": {
             "type": "boolean",
-            "description": "The call loads many rows (TypeORM find, findBy, getMany; Prisma findMany; SQLAlchemy .all()) with no take or limit."
+            "description": "The call loads many rows (TypeORM find, findBy, getMany; Prisma findMany; SQLAlchemy .all(); Entity Framework ToList, ToArray or a foreach over a query) with no take or limit."
           }
         }
       }
     },
     "entities": {
       "type": "integer",
-      "description": "Mapped entity classes (TypeORM, Prisma, SQLAlchemy) the calls were matched against."
+      "description": "Mapped entity classes (TypeORM, Prisma, SQLAlchemy, Entity Framework) the calls were matched against."
     },
     "writes": {
       "type": "array",
@@ -161,7 +162,8 @@
           "call",
           "kind",
           "columns",
-          "column_symbols"
+          "column_symbols",
+          "saved"
         ],
         "properties": {
           "symbol_id": {
@@ -185,7 +187,8 @@
             "enum": [
               "typeorm",
               "prisma",
-              "sqlalchemy"
+              "sqlalchemy",
+              "efcore"
             ],
             "description": "The ORM the entity belongs to."
           },
@@ -211,9 +214,10 @@
               "update",
               "upsert",
               "save",
-              "assign"
+              "assign",
+              "delete"
             ],
-            "description": "assign is a property assigned in a function that also saves."
+            "description": "assign is a property assigned in a function that also saves. delete is an Entity Framework Remove or ExecuteDelete, which names no column."
           },
           "columns": {
             "type": "array",
@@ -221,6 +225,10 @@
               "type": "string"
             },
             "description": "Column names written, as the database names them."
+          },
+          "saved": {
+            "type": "boolean",
+            "description": "The write reaches the database from this function. False for an Entity Framework Add, Update or Remove in a function that never calls SaveChanges: its caller saves it."
           },
           "column_symbols": {
             "type": "array",

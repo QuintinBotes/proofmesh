@@ -4366,7 +4366,7 @@ path: string
 /**
  * The ORM the entity belongs to.
  */
-orm: ("typeorm" | "prisma" | "sqlalchemy")
+orm: ("typeorm" | "prisma" | "sqlalchemy" | "efcore")
 /**
  * The table the entity maps to, by its qualified name; null when none resolved. With the column name it is the key a column symbol will compose with.
  */
@@ -4412,20 +4412,20 @@ returned: boolean
  */
 over_fetch: boolean
 /**
- * The function's reads of the loaded entity are resolved: true for TypeORM. False for Prisma and SQLAlchemy, whose read, unread and over_fetch are then not judged.
+ * The function's reads of the loaded entity are resolved: true for TypeORM. False for Prisma, SQLAlchemy and Entity Framework, whose read, unread and over_fetch are then not judged.
  */
 reads_tracked: boolean
 /**
- * The call sits inside a loop or an iteration callback of its function (inferred from source by pattern). TypeORM, Prisma and SQLAlchemy; Entity Framework Core loads are not listed.
+ * The call sits inside a loop or an iteration callback of its function (TypeORM, Prisma and SQLAlchemy: inferred from source by pattern; Entity Framework: read from the syntax tree by the C# adapter).
  */
 in_loop: boolean
 /**
- * The call loads many rows (TypeORM find, findBy, getMany; Prisma findMany; SQLAlchemy .all()) with no take or limit.
+ * The call loads many rows (TypeORM find, findBy, getMany; Prisma findMany; SQLAlchemy .all(); Entity Framework ToList, ToArray or a foreach over a query) with no take or limit.
  */
 unbounded: boolean
 }[]
 /**
- * Mapped entity classes (TypeORM, Prisma, SQLAlchemy) the calls were matched against.
+ * Mapped entity classes (TypeORM, Prisma, SQLAlchemy, Entity Framework) the calls were matched against.
  */
 entities: number
 /**
@@ -4443,7 +4443,7 @@ line: number
 /**
  * The ORM the entity belongs to.
  */
-orm: ("typeorm" | "prisma" | "sqlalchemy")
+orm: ("typeorm" | "prisma" | "sqlalchemy" | "efcore")
 /**
  * The table the entity maps to, by its qualified name; null when none resolved. With the column name it is the key a column symbol will compose with.
  */
@@ -4457,13 +4457,17 @@ entity: string
  */
 call: string
 /**
- * assign is a property assigned in a function that also saves.
+ * assign is a property assigned in a function that also saves. delete is an Entity Framework Remove or ExecuteDelete, which names no column.
  */
-kind: ("insert" | "update" | "upsert" | "save" | "assign")
+kind: ("insert" | "update" | "upsert" | "save" | "assign" | "delete")
 /**
  * Column names written, as the database names them.
  */
 columns: string[]
+/**
+ * The write reaches the database from this function. False for an Entity Framework Add, Update or Remove in a function that never calls SaveChanges: its caller saves it.
+ */
+saved: boolean
 /**
  * The written columns that DDL or a migration in the snapshot declares, each with its column symbol; a column not listed is keyed by table and column name alone.
  */
