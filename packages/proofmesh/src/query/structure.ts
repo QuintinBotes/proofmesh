@@ -242,7 +242,10 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
     if (!found.length && c.kind === 'class' && c.path.endsWith('.cs') && /\bstatic\b/.test(modifiers({ name: c.name, evidence_id }))) found = memberUsers(c.id)
     if (!found.some((u) => !u.test || o.includeTests)) found = [...found, ...(dispatched.all(c.id) as Array<{ dst: string }>).flatMap((d) => callers.all(d.dst) as Array<{ src: string; test: number }>)]
     if (found.some((u) => !u.test || o.includeTests)) continue
-    if (found.length) rows.push({ ...c, group: 'reachable_only_by', by: 'test' })
+    // A test caller does not rule out production code calling it through a site that did not resolve (#719).
+    const sites = found.length ? (candidateSites.get(c.id) as { n: number }).n + (byName.get(c.name) ?? 0) : 0
+    if (sites) rows.push({ ...c, group: 'possibly_used', sites })
+    else if (found.length) rows.push({ ...c, group: 'reachable_only_by', by: 'test' })
     else if (framework.get(c.id, c.id, ...FRAMEWORK_TYPES)) rows.push({ ...c, group: 'reachable_only_by', by: 'framework' })
     else if (pub.has(c.path) && (/\bexport\b/.test(modifiers({ name: c.name, evidence_id })) || exportList(evidence_id).has(c.name))) rows.push({ ...c, group: 'reachable_only_by', by: 'public_export' })
     else {
