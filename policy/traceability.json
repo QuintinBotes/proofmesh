@@ -3015,6 +3015,21 @@
     "FR3153": [
       "packages/proofmesh/test/go-benchmark.test.ts"
     ],
+    "FR3070": [
+      "packages/proofmesh/test/syntax-bench-gaps.test.ts"
+    ],
+    "FR3071": [
+      "packages/proofmesh/test/syntax-bench-gaps.test.ts"
+    ],
+    "FR3072": [
+      "packages/proofmesh/test/syntax-bench-gaps.test.ts"
+    ],
+    "FR3073": [
+      "packages/proofmesh/test/syntax-bench-gaps.test.ts"
+    ],
+    "FR3074": [
+      "packages/proofmesh/test/syntax-bench-gaps.test.ts"
+    ],
     "FR3019": [
       "packages/proofmesh/test/constrained.test.ts"
     ],

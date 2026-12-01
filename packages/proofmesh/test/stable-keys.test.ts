@@ -53,7 +53,7 @@ const name = (repo: string, d: string) => {
 }
 
 const GO_KEYS = ['go/cart.go#go/cart#module', 'go/cart.go#go/cart:Cart#struct', 'go/cart.go#go/cart:Cart.Add#method', 'go/cart.go#go/cart:Cart.Checkout#method', 'go/cart.go#go/cart:New#function']
-const JAVA_KEYS = ['java/Shop.java#com.acme.Shop#class', 'java/Shop.java#com.acme.Shop.add(String)#method', 'java/Shop.java#com.acme.Shop.add(int)#method', 'java/Shop.java#java/Shop#module']
+const JAVA_KEYS = ['java/Shop.java#com.acme.Shop#class', 'java/Shop.java#com.acme.Shop.Shop#constructor', 'java/Shop.java#com.acme.Shop.add(String)#method', 'java/Shop.java#com.acme.Shop.add(int)#method', 'java/Shop.java#java/Shop#module']
 
 describe('FR146 every tier names a declaration by the qualified name of its language, and FR147 a snapshot never seals two equal keys', () => {
   it('scenario 1: the syntax tier gives Go, Java, Rust, Python and C declarations the names of the table, all keys unique', () => {
@@ -105,13 +105,15 @@ describe('FR148 the SCIP importer names a definition as the syntax tier names it
     ids(d, repo, ['index', repo])
     const before = rows(d, 'go/cart.go', 'java/Shop.java')
     expect(keys(before)).toEqual([...GO_KEYS, ...JAVA_KEYS].sort())
-    expect(before.every((r) => r.body_hash !== null)).toBe(true)
+    // A default constructor is no more than its name, which has no body hash.
+    expect(before.filter((r) => r.kind !== 'constructor').every((r) => r.body_hash !== null)).toBe(true)
     name(repo, d)
     index(d, repo)
     const after = rows(d, 'go/cart.go', 'java/Shop.java')
     expect(after.map((r) => r.producer)).toEqual(Array(after.length).fill('scip'))
-    expect(after.map((r) => [r.stable_key, r.body_hash])).toEqual(before.map((r) => [r.stable_key, r.body_hash]))
-    expect(after.every((r) => /^[0-9a-f]{64}$/.test(r.body_hash ?? ''))).toBe(true)
+    // The default constructor is the syntax tier's own: an index defines it at the class's name, where the class's definition already is, and imports the class.
+    expect(after.map((r) => [r.stable_key, r.body_hash])).toEqual(before.filter((r) => r.kind !== 'constructor').map((r) => [r.stable_key, r.body_hash]))
+    expect(after.filter((r) => r.kind !== 'constructor').every((r) => /^[0-9a-f]{64}$/.test(r.body_hash ?? ''))).toBe(true)
   }, 240000)
 
   it('scenario 3: editing go/cart.go returns it to the syntax tier (scip_stale) with every key unchanged', () => {
@@ -248,7 +250,7 @@ describe('FR146 parameter types are read as the declaration writes them', () => 
       'k.kt': 'class K {\n    fun f(a: Int = 3) {}\n    fun f(a: String) {}\n}\n',
       'g.go': 'package g\n\nfunc init(a, b int) {}\n\nfunc init() {}\n',
     })
-    expect(names(d, 'V.java')).toEqual(['V', 'V.add(int...)', 'V.add(String)'])
+    expect(names(d, 'V.java')).toEqual(['V', 'V.V', 'V.add(int...)', 'V.add(String)'])
     expect(names(d, 'q.cpp')).toEqual(['q:f(const char*)', 'q:f(char*)'])
     expect(names(d, 'k.kt')).toEqual(['K', 'K.f(Int)', 'K.f(String)'])
     expect(names(d, 'g.go')).toEqual(['g:init(int,int)', 'g:init()'])

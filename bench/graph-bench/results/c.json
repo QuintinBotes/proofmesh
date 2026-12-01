@@ -42,11 +42,11 @@
      "class": "dependents"
     },
     "Q7": {
-     "hits": 0,
-     "reported": 5,
+     "hits": 1,
+     "reported": 6,
      "expected": 66,
-     "precision": 0.0,
-     "recall": 0.0,
+     "precision": 0.16666666666666666,
+     "recall": 0.015151515151515152,
      "class": "callers3"
     },
     "Q8": {
@@ -89,11 +89,11 @@
      "class": "callers3"
     },
     "Q7c": {
-     "hits": 0,
-     "reported": 5,
+     "hits": 1,
+     "reported": 6,
      "expected": 60,
-     "precision": 0.0,
-     "recall": 0.0,
+     "precision": 0.16666666666666666,
+     "recall": 0.016666666666666666,
      "class": "callers3"
     },
     "Qtb": {
@@ -114,171 +114,17 @@
     }
    },
    "symbols": {
-    "hits": 339,
-    "reported": 464,
+    "hits": 358,
+    "reported": 358,
     "expected": 358,
-    "precision": 0.7306034482758621,
-    "recall": 0.946927374301676,
-    "missing": [
-     [
-      "test.c",
-      259
-     ],
-     [
-      "tests/cjson_add.c",
-      425
-     ],
-     [
-      "tests/compare_tests.c",
-      192
-     ],
-     [
-      "tests/minify_tests.c",
-      161
-     ],
-     [
-      "tests/misc_tests.c",
-      752
-     ],
-     [
-      "tests/parse_array.c",
-      156
-     ],
-     [
-      "tests/parse_examples.c",
-      280
-     ],
-     [
-      "tests/parse_hex4.c",
-      67
-     ],
-     [
-      "tests/parse_number.c",
-      99
-     ],
-     [
-      "tests/parse_object.c",
-      165
-     ],
-     [
-      "tests/parse_string.c",
-      122
-     ],
-     [
-      "tests/parse_value.c",
-      99
-     ],
-     [
-      "tests/parse_with_opts.c",
-      100
-     ],
-     [
-      "tests/print_array.c",
-      90
-     ],
-     [
-      "tests/print_number.c",
-      112
-     ],
-     [
-      "tests/print_object.c",
-      91
-     ],
-     [
-      "tests/print_string.c",
-      68
-     ],
-     [
-      "tests/print_value.c",
-      93
-     ],
-     [
-      "tests/readme_examples.c",
-      249
-     ]
-    ],
-    "extra": [
-     [
-      "cJSON.c",
-      165
-     ],
-     [
-      "cJSON.c",
-      169
-     ],
-     [
-      "cJSON.c",
-      173
-     ],
-     [
-      "cJSON.h",
-      141
-     ],
-     [
-      "cJSON.h",
-      144
-     ],
-     [
-      "cJSON.h",
-      148
-     ],
-     [
-      "cJSON.h",
-      149
-     ],
-     [
-      "cJSON.h",
-      152
-     ],
-     [
-      "cJSON.h",
-      153
-     ],
-     [
-      "cJSON.h",
-      156
-     ],
-     [
-      "cJSON.h",
-      158
-     ],
-     [
-      "cJSON.h",
-      160
-     ],
-     [
-      "cJSON.h",
-      163
-     ],
-     [
-      "cJSON.h",
-      165
-     ],
-     [
-      "cJSON.h",
-      168
-     ],
-     [
-      "cJSON.h",
-      170
-     ],
-     [
-      "cJSON.h",
-      172
-     ],
-     [
-      "cJSON.h",
-      173
-     ],
-     [
-      "cJSON.h",
-      174
-     ],
-     [
-      "cJSON.h",
-      176
-     ]
-    ]
+    "precision": 1.0,
+    "recall": 1.0,
+    "missing": [],
+    "extra": [],
+    "not_scored": {
+     "not_compiled": 14,
+     "declarations_without_body": 111
+    }
    },
    "cross_module_edges": 0
   },
@@ -309,11 +155,11 @@
      "class": "dependents"
     },
     "Q7": {
-     "hits": 0,
-     "reported": 5,
+     "hits": 1,
+     "reported": 6,
      "expected": 66,
-     "precision": 0.0,
-     "recall": 0.0,
+     "precision": 0.16666666666666666,
+     "recall": 0.015151515151515152,
      "class": "callers3"
     },
     "Q8": {
@@ -325,9 +171,9 @@
     },
     "Q9": {
      "hits": 19,
-     "reported": 20,
+     "reported": 19,
      "expected": 19,
-     "precision": 0.95,
+     "precision": 1.0,
      "recall": 1.0,
      "class": "type_users"
     },
@@ -356,11 +202,11 @@
      "class": "callers3"
     },
     "Q7c": {
-     "hits": 0,
-     "reported": 5,
+     "hits": 1,
+     "reported": 6,
      "expected": 60,
-     "precision": 0.0,
-     "recall": 0.0,
+     "precision": 0.16666666666666666,
+     "recall": 0.016666666666666666,
      "class": "callers3"
     },
     "Qtb": {

@@ -296,6 +296,7 @@
     "visibility": "transitive",
     "drop_symbols": "`@",
     "package": "sinatra@4.1.1",
+    "index_env": { "PROOFMESH_ADAPTER_MEMORY_MB": "512" },
     "env": {},
     "offline_env": {},
     "tools": {

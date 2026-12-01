@@ -32,24 +32,41 @@
       "calls": {
         "find_symbols": {
           "rows": [
-            { "role": "Circle.area", "row": "shapes.Circle.area src/main/java/shapes/Circle.java:10 method" },
-            { "role": "Shape.area", "row": "shapes.Shape.area src/main/java/shapes/Shape.java:4 method" },
-            { "role": "Square.area", "row": "shapes.Square.area src/main/java/shapes/Square.java:10 method" },
-            { "role": "circleArea", "row": "shapes.Shapes.circleArea src/main/java/shapes/Shapes.java:12 method" }
+            {
+              "role": "Circle.area",
+              "row": "shapes.Circle.area src/main/java/shapes/Circle.java:10 method"
+            },
+            {
+              "role": "Shape.area",
+              "row": "shapes.Shape.area src/main/java/shapes/Shape.java:4 method"
+            },
+            {
+              "role": "Square.area",
+              "row": "shapes.Square.area src/main/java/shapes/Square.java:10 method"
+            },
+            {
+              "role": "circleArea",
+              "row": "shapes.Shapes.circleArea src/main/java/shapes/Shapes.java:12 method"
+            }
           ]
         },
         "implements": {
           "rows": [
-            { "role": "Circle", "row": "shapes.Circle src/main/java/shapes/Circle.java:3 candidate inferred" },
-            { "role": "Square", "row": "shapes.Square src/main/java/shapes/Square.java:3 candidate inferred" }
+            {
+              "role": "Circle",
+              "row": "shapes.Circle src/main/java/shapes/Circle.java:3 candidate inferred"
+            },
+            {
+              "role": "Square",
+              "row": "shapes.Square src/main/java/shapes/Square.java:3 candidate inferred"
+            }
           ]
         },
         "calls_shape_area": {
-          "rows": [],
-          "not_at_tier": [
+          "rows": [
             {
               "role": "total",
-              "reason": "languages.md (constrained name matching): a call whose receiver is a variable, a field, a call result or any other expression has a type the tier does not know, and binds to nothing"
+              "row": "shapes.Shapes.total src/main/java/shapes/Shapes.java:7 candidate inferred"
             }
           ]
         },
@@ -68,7 +85,10 @@
         },
         "imports": {
           "rows": [
-            { "role": "report", "row": "src/main/java/report/Report.java:4 candidate inferred" }
+            {
+              "role": "report",
+              "row": "src/main/java/report/Report.java:4 candidate inferred"
+            }
           ]
         },
         "impact": {
@@ -94,23 +114,25 @@
         },
         "find_tests": {
           "rows": [
-            { "role": "totalOfTwo", "row": "shapes.ShapesTest.totalOfTwo src/test/java/shapes/ShapesTest.java:8 depth=1 inferred" }
+            {
+              "role": "totalOfTwo",
+              "row": "shapes.ShapesTest.totalOfTwo src/test/java/shapes/ShapesTest.java:8 depth=1 inferred"
+            }
           ]
         },
         "trace_paths": {
-          "rows": [],
-          "not_at_tier": [
+          "rows": [
             {
               "role": "totalOfTwo",
-              "reason": "the path is broken at total, whose call of area has a variable as receiver"
+              "row": "shapes.ShapesTest.totalOfTwo src/test/java/shapes/ShapesTest.java:8 inferred"
             },
             {
               "role": "total",
-              "reason": "languages.md (constrained name matching): a call whose receiver is a variable, a field, a call result or any other expression has a type the tier does not know, and binds to nothing"
+              "row": "shapes.Shapes.total src/main/java/shapes/Shapes.java:7 inferred"
             },
             {
               "role": "Shape.area",
-              "reason": "the walk never reaches it"
+              "row": "shapes.Shape.area src/main/java/shapes/Shape.java:4"
             }
           ]
         }

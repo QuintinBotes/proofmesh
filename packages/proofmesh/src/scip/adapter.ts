@@ -171,9 +171,10 @@ async function initialize(params: { workspace: string; repository_root?: string;
       const named = o.range ? range(o.range) : undefined
       let r = parsed && parsed.descriptors.length ? range(o.enclosing ?? o.range!) : undefined
       if (!parsed || !r || !o.range || !named) continue
-      // The narrowest declaration of that name which holds the name's own span.
-      const name = parsed.descriptors.filter((x) => x.suffix !== '[' && x.suffix !== '(').at(-1)!.name
-      const decl = (parsedBy.get(p) ?? []).filter((x) => x.kind !== 'module' && x.name === name && x.range.start_byte <= named.start_byte && named.end_byte <= x.range.end_byte)
+      // The narrowest declaration of that name which holds the name's own span. A type is never a constructor: a Java class with no constructor of its
+      // own has the default one, which the syntax tier declares at the class's name, the same span.
+      const last = parsed.descriptors.filter((x) => x.suffix !== '[' && x.suffix !== '(').at(-1)!, name = last.name
+      const decl = (parsedBy.get(p) ?? []).filter((x) => x.kind !== 'module' && x.name === name && !(x.kind === 'constructor' && last.suffix === '#') && x.range.start_byte <= named.start_byte && named.end_byte <= x.range.end_byte)
         .sort((a, b) => (a.range.end_byte - a.range.start_byte) - (b.range.end_byte - b.range.start_byte))[0]
       if (decl) r = decl.range
       else if (!o.enclosing && !narrow.get(p)) narrow.set(p, 'declaration_not_found')

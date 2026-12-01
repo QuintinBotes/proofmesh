@@ -3,6 +3,8 @@ implementers (Q4), importers (Q5), dependents (Q6), callers to 3 hops (Q7), call
 points (Q12) and tests that reach a symbol (Qt)."""
 
 from collections import Counter, defaultdict
+import bisect
+from contextlib import closing
 import csv
 import hashlib
 import json
@@ -10,6 +12,7 @@ import os
 from pathlib import Path
 import posixpath
 import random
+import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -17,7 +20,7 @@ import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # runpy does not, and the scorer's tests load this file by path
-from scip_truth import CALLABLE, Facts, derive  # noqa: E402
+from scip_truth import CALLABLE, Facts, derive, positions  # noqa: E402
 SAMPLE = 30  # rows per language handed to the owner for a spot check
 SEED = 9
 
@@ -81,8 +84,8 @@ def declared(facts, row):
     return row["path"], lines[0] if lines else row["start_line"]
 
 
-def grade_class(cls, expected, answer, facts, documents, tier):
-    """Score one answer. Items are files, or declarations as (path, line)."""
+def grade_class(cls, expected, answer, facts, documents, tier, home=None):
+    """Score one answer. Items are files, or declarations as (path, line). `home` is the file declaring the target."""
     if cls == "callers":
         for row in answer["rows"]:
             row["other"]["start_line"] = declared(facts, row["other"])[1]
@@ -95,9 +98,13 @@ def grade_class(cls, expected, answer, facts, documents, tier):
         return {**base, "found": bool(hops), "valid": valid, "hops": len(hops) - 1 if hops else None, "shortest": expected["shortest"]}
     symbolic = cls in ("implementers", "callers3", "tests")
     rows = [r for r in answer["rows"] if r["path"] in documents]
+    outside = len(answer["rows"]) - len(rows)
+    if cls == "type_users":
+        # The truth lists the files that use a type other than the one declaring it, and from a compiler's index only observed uses: a doc-comment link is no use of it.
+        rows = [r for r in rows if r["path"] != home and (tier == "syntax" or r.get("basis") in (None, "observed"))]
     got = Counter(declared(facts, r) if symbolic else r["path"] for r in rows)
     got = Counter({k: 1 for k in got})
-    return {**compare(Counter(expected["items"]), got), **base, "outside_rows": len(answer["rows"]) - len(rows),
+    return {**compare(Counter(expected["items"]), got), **base, "outside_rows": outside,
             "basis": dict(Counter(r["basis"] for r in rows if "basis" in r))}
 
 
@@ -162,32 +169,67 @@ def cross_module(edges, visibility="import"):
     return crossing
 
 
+def declarations(facts):
+    """Every place the compiler declares a callable: each definition occurrence, not each symbol's first. A producer gives one symbol to several
+    definitions (`def magic` in many RSpec blocks, a trait method in several `impl` blocks), and each of them is a declaration a syntax tier can find."""
+    return {(path, positions(span)[0][0] + 1) for _, path, _, symbol, roles, span, _ in facts.sites if roles & 1 and facts.kind.get(symbol) in CALLABLE}
+
+
+def symbol_scope(rows, source, facts, documents):
+    """The syntax tier's callable symbols as (path, line) of the compiler's declaration, and what was left out of the comparison.
+    A row is (path, name, start_line, end_line, start_byte, end_byte), `source(path)` the file's bytes. The compiler declares a callable at
+    its name, and a symbol's span also holds the annotations and modifiers before it, so the symbol is matched to the first declaration inside its span.
+    Four things the tier names are no callable a compiler defines, so they are not scored as false symbols: a named example block (`it "does x" do`,
+    whose name is no identifier) that the compiler does not declare (Sorbet makes a Minitest spec's `it` a method, not an RSpec example), a declaration with no body (a C prototype: `;` follows it), a `macro_rules!` item, and code the compiler never
+    analysed (a `#if`, `#[cfg]` or feature branch that the build leaves out): the index holds no occurrence of any symbol inside its span."""
+    got, left = set(), Counter()
+    lines = defaultdict(list)  # path -> lines of the callables the compiler declares
+    for path, line in declarations(facts):
+        lines[path].append(line)
+    occurrences = defaultdict(list)  # path -> lines the index has an occurrence on
+    for _, path, _, _, _, span, _ in facts.sites:
+        occurrences[path].append(positions(span)[0][0] + 1)
+    for n in occurrences.values():
+        n.sort()
+    for path, name, first, last, start, end in rows:
+        if path not in documents:
+            continue
+        text = source(path)
+        at = bisect.bisect_left(occurrences[path], first)
+        if at == len(occurrences[path]) or occurrences[path][at] > last:
+            left["not_compiled"] += 1
+        elif any(c.isspace() for c in name) and not any(first <= n <= last for n in lines[path]):
+            left["named_examples"] += 1
+        elif text[end:end + 64].lstrip()[:1] == b";":
+            left["declarations_without_body"] += 1
+        elif text[start:start + 12] == b"macro_rules!":
+            left["macro_rules"] += 1
+        else:
+            got.add((path, min((n for n in lines[path] if first <= n <= last), default=first)))
+    return got, dict(left)
+
+
 def syntax_structure(repo, env, facts, documents, visibility="import"):
-    """The syntax tier's symbol recall and precision against the compiler's callables, and its edges across modules (`cross_module`)."""
+    """The syntax tier's symbol recall and precision against the compiler's callables (`symbol_scope`), and its edges across modules (`cross_module`)."""
     with TemporaryDirectory() as tmp:
         subprocess.run([HERE / "pm", "export", repo, "--format", "csv", "--out", str(Path(tmp) / "x")], check=True, env=env, stdout=sys.stderr)
-        nodes = list(csv.DictReader(open(Path(tmp) / "x" / "nodes.csv", newline="")))
         edges = list(csv.DictReader(open(Path(tmp) / "x" / "edges.csv", newline="")))
-    got = {(n["path"], int(n["line"])) for n in nodes if n["entity"] == "symbol" and n["kind"] in SYMBOL_KINDS and n["path"] in documents}
-    if facts.profile.get("declarations") == "all":
-        # A compiler declares a C# method at its name and the tier's symbol begins at its attributes, so each declaration is matched to the
-        # callable symbol whose span holds it; a symbol the compiler shares between same-named types is one declaration per site.
-        want = {d for s, k in facts.kind.items() if k in CALLABLE for d in facts.def_sites[s] if d[0] in documents}
-        with TemporaryDirectory() as tmp:
-            asked = Path(tmp) / "locations.json"
-            asked.write_text(json.dumps([f"{p}:{n}" for p, n in sorted(want)]))
-            spans = json.loads(subprocess.check_output(["node", HERE / "spans.mjs", env["PM_DATA_DIR"], repo, asked], env=env))
-        found = {d: spans.get(f"{d[0]}:{d[1]}") for d in want}
-        matched = {d: (d[0], found[d]["start_line"]) for d in want if found[d] and found[d]["kind"] in SYMBOL_KINDS}
-        hits, covered = len(set(matched.values()) & got), len(matched)
-        want_missing, extra = sorted(want - set(matched))[:20], sorted(got - set(matched.values()))[:20]
-    else:
-        want = {facts.defs[s] for s, k in facts.kind.items() if k in CALLABLE and s in facts.defs and facts.defs[s][0] in documents}
-        hits = covered = len(got & want)
-        want_missing, extra = sorted(want - got)[:20], sorted(got - want)[:20]
+    snapshot = max(Path(env["PM_DATA_DIR"], "snapshots").glob("*.db"), key=lambda f: f.stat().st_mtime)
+    with closing(sqlite3.connect(f"file:{snapshot}?mode=ro", uri=True)) as db:
+        rows = db.execute("select f.path, s.name, s.start_line, s.end_line, s.start_byte, s.end_byte from symbol s join file f on f.id = s.file_id "
+                          f"where s.kind in ({','.join('?' * len(SYMBOL_KINDS))})", sorted(SYMBOL_KINDS)).fetchall()
+    files = {}
+
+    def source(path):
+        if path not in files:
+            files[path] = (Path(repo) / path).read_bytes()
+        return files[path]
+    got, left_out = symbol_scope(rows, source, facts, documents)
+    want = {d for d in declarations(facts) if d[0] in documents}
+    hits = len(got & want)
     crossing = cross_module(edges, visibility)
-    return {"symbols": {"hits": hits, "reported": len(got), "expected": len(want), "precision": hits / len(got) if got else None, "recall": covered / len(want) if want else None,
-                        "missing": want_missing, "extra": extra},
+    return {"symbols": {"hits": hits, "reported": len(got), "expected": len(want), "precision": hits / len(got) if got else None, "recall": hits / len(want) if want else None,
+                        "missing": sorted(want - got)[:20], "extra": sorted(got - want)[:20], "not_scored": left_out},
             "cross_module_edges": len(crossing), "cross_module_examples": sorted(crossing)[:20]}
 
 
@@ -316,7 +358,7 @@ def score(cfg, cache, output, produce, language):
             build = index(repo, env)
             (work / "asked.json").write_text(json.dumps(asked))
             answers = json.loads(subprocess.check_output(["node", HERE / "ask.mjs", data, repo, data.name, work / "asked.json"], env=env))
-            report["tiers"][tier] = {**build, **(syntax_structure(repo, env, compiled, documents, cfg.get("visibility", "import")) if tier == "syntax" else {}), "questions": {q: grade_class(asked[q]["class"], e, answers[q], compiled, documents, tier) for q, e in expected.items()}}
+            report["tiers"][tier] = {**build, **(syntax_structure(repo, env, compiled, documents, cfg.get("visibility", "import")) if tier == "syntax" else {}), "questions": {q: grade_class(asked[q]["class"], e, answers[q], compiled, documents, tier, asked[q]["path"]) for q, e in expected.items()}}
         report["by_class"] = {}
         for tier, result in report["tiers"].items():
             totals = report["by_class"][tier] = {}
