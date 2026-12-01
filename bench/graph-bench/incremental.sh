@@ -17,7 +17,9 @@ timed() { # label, command...
   case "$label" in
     graphify-*) disk="graphify-out $(du -sh graphify-out | cut -f1)" ;;
     # Growth of the data directory by this rebuild, in KiB and as a share of the cold data directory (FR4400 asks under 5% of the cold snapshot).
-    *) now_kb=$(du -sk "$DATA" | cut -f1); disk="data dir $((now_kb / 1024)) MiB, +$(( (now_kb - ${PREV_KB:-$now_kb}) / 1024 )) MiB"; [ -n "${COLD_KB:-}" ] && disk="$disk ($(( (now_kb - PREV_KB) * 1000 / COLD_KB / 10 )).$(( (now_kb - PREV_KB) * 1000 / COLD_KB % 10 ))% of the cold data directory)"; PREV_KB=$now_kb ;;
+    *) now_kb=$(du -sk "$DATA" | cut -f1)
+       disk=$(awk -v now="$now_kb" -v prev="$PREV_KB" -v cold="$COLD_KB" 'BEGIN { printf "data dir %d MiB, %+d MiB (%+.1f%% of the cold data directory)", now / 1024, (now - prev) / 1024, (now - prev) * 100 / cold }')
+       PREV_KB=$now_kb ;;
   esac
   echo "$label $((t1 - t0)) ms, $disk" | tee -a "$OUT"
 }
