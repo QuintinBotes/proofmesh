@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { check } from '../../../packages/proofmesh/src/core/schemas.js'
-import { gate, hopText, markCounts, marksOf, parseRange, rangeText, reviewRows, rowTitle, rowWords, summaryText, type Completeness } from '../src/changeModel'
+import { gate, hopText, markCounts, marksOf, parseRange, rangeText, reviewRows, rowTitle, rowWords, ruleTitle, ruleWords, summaryText, type Completeness, type RuleChange } from '../src/changeModel'
 import type { Terrain } from '../src/terrainModel'
 import { caveatLines, CONTAINMENT } from '../src/exporting'
 
@@ -72,5 +72,20 @@ describe('FR1810 Change review reads impact_completeness and decides no status o
     expect(lines).toContain('scope: change a..b at depth 1: 3 changed symbols; 6 dependents: 1 changed, 1 tested, 4 neither; gate failing: 4 dependents neither changed nor tested')
     expect(lines).toContain(`limit: ${recorded.limitations[0]}`)
     expect(lines.at(-1)).toBe(CONTAINMENT)
+  })
+
+  it('FR5603 the rules a change touches are read from the answer as it gives them: valid against the contract, each in words with its base line, guarded symbol and what head holds', () => {
+    const rule = { kind: 'threshold', enforcement: 'throw', basis: 'inferred', language: 'typescript', path: 'src/orders.ts', line: 30, end_line: 30, text: 'if (quantity <= 0)', target: null, area: 'src', symbol: { key: 'k', kind: 'function', name: 'place', qualified_name: 'src/orders:place' } }
+    const rules: RuleChange[] = [
+      { ...rule, change: 'edited', head: { path: 'src/orders/place.ts', line: 31, end_line: 31, text: 'if (quantity < 0)' } },
+      { ...rule, change: 'removed', kind: 'guard', line: 33, end_line: 33, text: "if (order.customer.trim() === '')", head: null },
+    ] as RuleChange[]
+    expect(check('tools/impact_completeness.data.schema.json', { ...data, rules })).toBeUndefined()
+    expect(rules.map((r) => `${ruleTitle(r)} | ${ruleWords(r)}`)).toEqual([
+      'threshold throw src/orders.ts:30 in src/orders:place | edited, inferred: if (quantity <= 0) → if (quantity < 0) at src/orders/place.ts:31',
+      "guard throw src/orders.ts:33 in src/orders:place | removed, inferred: if (order.customer.trim() === '')",
+    ])
+    // An answer asked without include_rules has no rules, and the review treats that as none touched.
+    expect((data as Completeness).rules).toBeUndefined()
   })
 })

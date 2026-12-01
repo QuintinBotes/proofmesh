@@ -1,5 +1,6 @@
 import { areaOf } from './galaxy.js'
 import { findRules, type RuleKind, type RuleRow } from './rules.js'
+import { ruleChanges, type RuleChange } from './rule-changes.js'
 import { runtimeCalls, absenceNote } from '../observations/calls.js'
 import { callGraph, runtimeDependents } from './runtime-calls.js'
 import { noRules, parsePolicy, policyFile, type Policy } from './boundary-policy.js'
@@ -1407,13 +1408,15 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       }
       const duplicates = input.include_duplicates === true ? unchangedTwins(baseDb, ctx.store, new Set(touched.map((c) => c.sym.stable_key)), page) : undefined
       const co = input.include_cochanges === true ? cochangesOf(root, base, baseDb, diff) : null
+      // The rules the diff edits or removes, once for the whole answer, so only its first page reads them (#606).
+      const rules = input.include_rules === true && ctx.page.offset === 0 ? ruleChanges({ db: baseDb, generated: generatedPaths(baseDb) }, { db: headDb, generated: generatedPaths(headDb) }, ctx.store, diff, { deadline: ctx.started + ctx.limits.timeout_ms }) : null
       // Changed symbols no test reaches whose metric is at least the threshold, most first (FR2304).
       const threshold = input.threshold as { metric: Metric; min: number } | undefined
       const untested = all.filter((c) => c.change !== 'deleted' && c.status === 'neither'), values = threshold ? metricsOf(headDb, untested.map((c) => c.id)) : new Map<string, Metrics>()
       const over = threshold && { ...threshold, symbols: untested.flatMap((c) => { const value = values.get(c.id)?.[threshold.metric]; return typeof value === 'number' && value >= threshold.min ? [{ key: c.key, name: c.name, path: c.path, line: c.line, value }] : [] })
         .sort((a, b) => b.value - a.value || cmp(a.path, b.path) || a.line - b.line || cmp(a.name, b.name)) }
       return {
-        data: { ...sides, pending: [], changed: page, totals, ...(duplicates ? { duplicates } : {}), ...(co ? { cochange: co.rows.slice(0, ctx.limits.max_rows) } : {}), ...(over ? { over_threshold: { ...over, symbols: over.symbols.slice(0, ctx.limits.max_rows) } } : {}) },
+        data: { ...sides, pending: [], changed: page, totals, ...(duplicates ? { duplicates } : {}), ...(co ? { cochange: co.rows.slice(0, ctx.limits.max_rows) } : {}), ...(rules ? { rules: rules.rows.slice(0, ctx.limits.max_rows) } : {}), ...(over ? { over_threshold: { ...over, symbols: over.symbols.slice(0, ctx.limits.max_rows) } } : {}) },
         stop_reasons: all.length > end ? ['max_rows'] : [], more: all.length > end, shrink: 'changed',
         prune: duplicates ? (data) => {
           const visible = new Set((data.changed as Changed[]).map((row) => row.key))
@@ -1433,9 +1436,14 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
             'Tested means a test executes it by a call, a chain of calls or dispatch, as find_tests finds it; test code is recognised by file convention, project naming and symbol roles.',
           ]),
           ...(co?.notes ?? []),
+          ...(rules ? [
+            `rules lists the ${rules.total} business-rule candidate${rules.total === 1 ? '' : 's'} (find_rules) of the base snapshot whose enforcing lines the diff edits (head holds the same rule) or removes, every one inferred from the shape of the code and never run${rules.total > ctx.limits.max_rows ? `, the first ${ctx.limits.max_rows} shown` : ''}; a rule the diff adds is not listed, and test code and generated files are left out.`,
+            ...(rules.stopped ? [`The rule scan stopped at timeout_ms ${ctx.limits.timeout_ms}; rules in the files not read are not listed.`] : []),
+            ...(rules.skipped.too_large + rules.skipped.over_budget ? [`${rules.skipped.too_large + rules.skipped.over_budget} changed file${rules.skipped.too_large + rules.skipped.over_budget === 1 ? ' was' : 's were'} too large to read for rules.`] : []),
+          ] : []),
           ...(over ? [hasMetrics(headDb) ? `over_threshold lists the ${over.symbols.length} added or modified symbol${over.symbols.length === 1 ? '' : 's'} no test reaches with ${over.metric} at least ${over.min}${over.symbols.length > ctx.limits.max_rows ? `, the first ${ctx.limits.max_rows} shown` : ''}; a symbol whose metric is not_available is never listed.` : METRICS_BEFORE] : []),
         ],
-        lean: (data) => [...completenessRows(data.changed as Changed[]), ...((data.duplicates as typeof duplicates) ?? []).flatMap((g) => g.symbols.map((s) => leanRow(s.name, s.path, s.line, ['unchanged_twin', `of=${quote(g.changed_key)}`]))), ...((data.cochange as CochangeRow[] | undefined) ?? []).map((c) => `cochange ${leanPartner(c)} ${c.status} (with ${quote(c.of)})`), ...((data.over_threshold as typeof over)?.symbols ?? []).map((x) => leanRow(x.name, x.path, x.line, ['over_threshold', `${over!.metric}=${x.value}`]))],
+        lean: (data) => [...completenessRows(data.changed as Changed[]), ...((data.duplicates as typeof duplicates) ?? []).flatMap((g) => g.symbols.map((s) => leanRow(s.name, s.path, s.line, ['unchanged_twin', `of=${quote(g.changed_key)}`]))), ...((data.cochange as CochangeRow[] | undefined) ?? []).map((c) => `cochange ${leanPartner(c)} ${c.status} (with ${quote(c.of)})`), ...((data.over_threshold as typeof over)?.symbols ?? []).map((x) => leanRow(x.name, x.path, x.line, ['over_threshold', `${over!.metric}=${x.value}`])), ...((data.rules as RuleChange[] | undefined) ?? []).map((x) => leanRow(x.symbol ? leanName({ ...x.symbol, path: x.path }) : null, x.path, x.line, ['rule', x.change, x.kind, x.enforcement, quote(visible(x.text)), 'inferred']))],
       }
     } finally {
       for (const db of new Set([baseDb, headDb])) if (db !== ctx.db) db.close()

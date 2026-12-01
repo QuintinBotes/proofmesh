@@ -304,6 +304,9 @@ kbd { font: 11px ui-monospace, Menlo, monospace; padding: 0 5px; border: 1px sol
 .change-rows button[aria-pressed="true"] { background: rgba(127, 212, 255, 0.14); }
 .change-rows li[data-status="neither"] .words { color: var(--bad); }
 .change-rows .words { opacity: 0.85; }
+.change-rules { list-style: none; padding: 0; margin: 4px 0; max-height: 20vh; overflow-y: auto; font-size: 12px; }
+.change-rules li { padding: 3px 4px; overflow-wrap: anywhere; }
+.change-rules li[data-change="removed"] .words { color: var(--bad); }
 .change-chain { margin: 4px 0 8px; padding-left: 20px; font-size: 12px; }
 .change-tests { padding-left: 16px; font-size: 12px; }
 

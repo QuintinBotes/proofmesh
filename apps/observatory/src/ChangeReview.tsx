@@ -2,7 +2,7 @@
 // impact_completeness, with each row's chain from the same answer and its tests from find_tests. It decides no status itself.
 import { useState } from 'react'
 import { callTool, fetchGalaxy, galaxyPoints, loadWholeGalaxy } from './api'
-import { gate, hopText, MARK_WORDS, markAt, markCounts, marksOf, reviewRows, rowTitle, rowWords, sideText, summaryText, type Completeness, type Mark, type MarkKind, type Range, type Row } from './changeModel'
+import { gate, hopText, ruleTitle, ruleWords, MARK_WORDS, markAt, markCounts, marksOf, reviewRows, rowTitle, rowWords, sideText, summaryText, type Completeness, type Mark, type MarkKind, type Range, type Row } from './changeModel'
 import type { GalaxyData } from './galaxyData'
 import { terrainOf, type Terrain, type View } from './terrainModel'
 import { visible } from './visible'
@@ -17,7 +17,7 @@ type Reach = { name: string; path: string; line: number; evidence: string; depth
  * Terrain and, when a symbol was deleted, the base's, and where each row's key sits on them.
  */
 export async function loadReview(range: Range, depth: number, onPending: (text: string) => void): Promise<Review> {
-  const input = { base: range.base, ...(range.head ? { head: range.head } : {}), depth, limits: { max_rows: 1000 } }
+  const input = { base: range.base, ...(range.head ? { head: range.head } : {}), depth, include_rules: true, limits: { max_rows: 1000 } }
   let env = await callTool('impact_completeness', input)
   while (env.data.pending.length) {
     const p = env.data.pending[0]
@@ -119,6 +119,20 @@ export function ChangeControls({ review, range, depth, pending, open, onReview, 
             ))}
           </ul>
           {review.unplaced > 0 && <p className="dim" role="note">{plural(review.unplaced, 'row')} {review.unplaced === 1 ? 'has' : 'have'} no place on the map; the list holds {review.unplaced === 1 ? 'it' : 'them'}.</p>}
+        </section>
+      )}
+      {review && (
+        <section aria-label="Rules touched">
+          <h2>{plural(review.data.rules?.length ?? 0, 'rule')} touched</h2>
+          {review.data.rules?.length ? (
+            <ul className="change-rules">
+              {review.data.rules.map((r, i) => (
+                <li key={i} data-change={r.change} title={visible(`${ruleTitle(r)} ${ruleWords(r)}`)}>
+                  <span className="name">{visible(ruleTitle(r))}</span> <span className="words">{visible(ruleWords(r))}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="dim">The change edits or removes no line a business-rule candidate rests on (inferred from the code, never run).</p>}
         </section>
       )}
       {review && (
