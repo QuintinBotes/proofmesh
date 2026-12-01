@@ -2717,22 +2717,22 @@
     "FR3106": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
-    "FR3240": [
+    "FR3260": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
-    "FR3241": [
+    "FR3261": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
-    "FR3242": [
+    "FR3262": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
-    "FR3243": [
+    "FR3263": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
-    "FR3244": [
+    "FR3264": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
-    "FR3245": [
+    "FR3265": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
     "FR3110": [
@@ -2803,6 +2803,9 @@
     ],
     "FR3232": [
       "packages/proofmesh/test/csharp.component-property.test.ts"
+    ],
+    "FR3240": [
+      "packages/proofmesh/test/xrepo-nuget.test.ts"
     ],
     "FR2140": [
       "packages/proofmesh/test/completeness-report.test.ts"

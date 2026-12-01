@@ -135,7 +135,7 @@ describe('FR3100 FR3101 FR3102 FR3103 FR3104 FR3105 FR3106 versioned entity expo
   }, 240000)
 })
 
-describe('FR3240 FR3241 FR3242 FR3243 FR3244 export redaction: which repositories and kinds leave the machine', () => {
+describe('FR3260 FR3261 FR3262 FR3263 FR3264 export redaction: which repositories and kinds leave the machine', () => {
   async function shop() {
     const a = await indexedRepo({ 'tsconfig.json': tsconfig, 'src/app.ts': app() })
     const bRepo = tmpDir('pm-redact-b-')
@@ -157,7 +157,7 @@ describe('FR3240 FR3241 FR3242 FR3243 FR3244 export redaction: which repositorie
     return { a, b, name, run, bytes, read, allow }
   }
 
-  it('FR3241 the default is counts only: a denied repository\'s names and paths are absent from the bytes; FR3243 the export lists what it withheld', async () => {
+  it('FR3261 the default is counts only: a denied repository\'s names and paths are absent from the bytes; FR3263 the export lists what it withheld', async () => {
     const { a, name, run, bytes, read } = await shop()
     for (const format of ['entities', 'utopia']) {
       const r = run(`d.${format}`, format)
@@ -176,7 +176,7 @@ describe('FR3240 FR3241 FR3242 FR3243 FR3244 export redaction: which repositorie
     expect(JSON.parse(u.s[0][4])).toMatchObject({ kinds: { endpoint: 1, link: 1 } })
   }, 240000)
 
-  it('FR3240 FR3242 the allowlist file lets chosen kinds of chosen repositories out; a link needs both of its repositories', async () => {
+  it('FR3260 FR3262 the allowlist file lets chosen kinds of chosen repositories out; a link needs both of its repositories', async () => {
     const { b, name, run, bytes, read, allow } = await shop()
     allow(`schema_version: "0.1"\nrepositories: [${name}]\nkinds: [endpoint, link]\n`)
     expect(run('one.jsonl', 'entities').status).toBe(0)
@@ -198,7 +198,7 @@ describe('FR3240 FR3241 FR3242 FR3243 FR3244 export redaction: which repositorie
     expect(run('bad.jsonl', 'entities').status).not.toBe(0)
   }, 240000)
 
-  it('FR3244 FR3245 --include-names exports names and paths without a file, and is refused beside one', async () => {
+  it('FR3264 FR3265 --include-names exports names and paths without a file, and is refused beside one', async () => {
     const { name, run, bytes, allow } = await shop()
     expect(run('all.jsonl', 'entities', '--include-names').status).toBe(0)
     expect(bytes('all.jsonl')).toContain(`endpoint:${name}:GET users/{id}`)
