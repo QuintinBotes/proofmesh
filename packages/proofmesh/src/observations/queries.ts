@@ -94,7 +94,7 @@ function otlp(file: string, spanLimit = 5_000_000): Read {
 }
 
 /** Fields of CSV text: quoted fields may hold commas, quotes (doubled) and line breaks. */
-function csv(text: string): string[][] {
+export function csv(text: string): string[][] {
   const rows: string[][] = []
   let row: string[] = [], field = '', quoted = false
   for (let i = 0; i < text.length; i++) {

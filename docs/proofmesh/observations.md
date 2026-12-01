@@ -111,3 +111,19 @@ proofmesh observe import-queries shop mysql_digest.json --format mysql-digest --
 - Rows are fingerprinted by normalised text, never by `queryid`, which differs across servers, roles and versions.
 
 `get_query_observations({table?})` (profile `extra`) answers per table: the observed `queries` with counts and latency, each with its code `site` and how it was linked (`span`, `parent_span`, or `shape`, an inference when a select names exactly the columns of one static TypeORM load), the `observed_only` queries with no code site found (with `candidates` when several loads matched alike), and the static `sites` that query the table (TypeORM loads, and code referencing the table or its `DbSet`), each `observed`, `stale` or `static_only`. Queries that name no table are in `no_table`. `static_only` and `observed_only` are limits of the imported windows, not findings that code is dead or that a query cannot run.
+
+## Deployment events (#592, FR4300 to FR4309)
+
+A fact holds in production from deploy time, not commit time, so a window of observations is joined to the commit that was live during it. Import the deploys from a file you provide; nothing is fetched.
+
+```bash
+proofmesh observe import-deploys shop-workspace deploys.json
+proofmesh observe import-deploys shop deploys.csv --source ci-deploys
+```
+
+- The file is a JSON array of `{service, env, commit, deployed_at}`, an object with `deployments` (and optionally `source`), or CSV with the header `service,env,commit,deployed_at` (`schemas/deploys/0.1.schema.json`; `commit` is 7 to 64 hex digits, `deployed_at` an RFC 3339 date-time with an offset). An invalid file is refused with nothing stored. Importing the same source again replaces its events.
+- The argument is a workspace or a repository. Each event's `service` goes through the service identity map (`.proofmesh/services.yaml`, above) to the repository that declares it, by the service id, its name, a workload, a telemetry name or an alias. A name the map does not give exactly once is listed and not stored. In a single repository with no map in scope, a service named like the repository is that repository's.
+- `get_query_observations` gives each import window a `deployed` section, and the `runtime` section of `find_practice` and `check_conformance` gives one for the span of its observations: per service and environment, the deploy live when the window opened and each deploy inside it, with `matches_snapshot` (whether it is the commit the static facts were read from). `known` is false, and `note` says so, when no imported deploy precedes the window or none is imported at all: the static sites may then describe code that was not running. A deploy inside the window means the observations mix more than one commit.
+- The entities and utopia exports add `environments` to each summary fact, beside its commit time (`valid_from` is still the commit time): per service and environment, `valid_from` (when the fact's commit was deployed) and `valid_to` (the next deploy of another commit, `null` while it is live). A rollback is a second entry. `[]` means deploys are imported and this commit was never deployed; `null` means none are imported. In utopia they are the qualifiers `deployed:<service>:<env>` as `from/to`. Environments and deploy times leave only under the allowlist's `deployment` kind for a listed repository (`operations.md`); otherwise they are counted under `withheld.kinds.deployment`. An increment (`--since`) compares the environments of the two snapshots' commits against the deploys imported now.
+- A deploy event says what went live and when, not that it ran or that every instance took it: a staged rollout or a canary is one event per environment you give. Catalog migration 0032.
+

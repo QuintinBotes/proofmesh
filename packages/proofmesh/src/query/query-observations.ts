@@ -4,6 +4,7 @@
 import type Database from 'better-sqlite3'
 import type { EvidenceStore } from '../evidence/store.js'
 import type { Catalog, QueryRow } from '../meshstore/catalog.js'
+import { liveDuring, snapshotCommit, type Live } from '../observations/deploys.js'
 import { findTables, type Table } from './table-reach.js'
 import { ormLoads } from './orm-loads.js'
 
@@ -84,11 +85,12 @@ export function queryObservations(db: Database.Database, store: EvidenceStore, c
     return { name, symbol_id: symbols[0]?.id ?? null, in_snapshot: symbols.length > 0, queries: linked, observed_only: unlinked, sites }
   })
   const windows = new Map(catalog.queryWindows(repositoryId).map((w) => [JSON.stringify([w.source, w.window_from, w.window_to]), w]))
-  const imports = new Map<string, { source: string; format: string; window: { from: string; to: string }; servers: string[]; dealloc: number | null; overflow: { calls: number; total_ms: number } | null; queries: number; imported_by: string; imported_at: string }>()
+  const events = catalog.deployments(repositoryId), commit = snapshotCommit(db)
+  const imports = new Map<string, { source: string; format: string; window: { from: string; to: string }; deployed: Live; servers: string[]; dealloc: number | null; overflow: { calls: number; total_ms: number } | null; queries: number; imported_by: string; imported_at: string }>()
   for (const r of rows) {
     const k = JSON.stringify([r.source, r.window_from, r.window_to]), g = imports.get(k)
     if (g) g.queries++
-    else imports.set(k, { source: r.source, format: r.format, window: { from: r.window_from, to: r.window_to }, servers: windows.get(k)?.servers ?? [], dealloc: windows.get(k)?.dealloc ?? null, overflow: windows.get(k)?.overflow ?? null, queries: 1, imported_by: r.imported_by, imported_at: r.imported_at })
+    else imports.set(k, { source: r.source, format: r.format, window: { from: r.window_from, to: r.window_to }, deployed: liveDuring(events, { from: r.window_from, to: r.window_to }, commit), servers: windows.get(k)?.servers ?? [], dealloc: windows.get(k)?.dealloc ?? null, overflow: windows.get(k)?.overflow ?? null, queries: 1, imported_by: r.imported_by, imported_at: r.imported_at })
   }
   const noTable = wanted ? [] : rows.filter((r) => !r.tables.length).map(present)
   return { imports: [...imports.values()], tables, no_table: noTable }
