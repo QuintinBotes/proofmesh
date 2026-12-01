@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pii/0.1.schema.json",
+  "title": "PII rules",
+  "description": "Which columns hold personal data: the attributes or decorators that declare it, and the column-name rules that infer it. Every key is optional; without this file the defaults apply (the EF Core attributes PersonalData and ProtectedPersonalData, and name rules for email, phone, ssn, iban, date_of_birth, name, address, passport and ip_address). Values are never read.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version"],
+  "properties": {
+    "schema_version": { "const": "0.1" },
+    "annotations": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }, "description": "Attribute or decorator names that mark a member as personal data, in addition to PersonalData and ProtectedPersonalData: Sensitive matches [Sensitive], [SensitiveAttribute] and @Sensitive(). A tag from one is declared." },
+    "names": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tag", "pattern"],
+        "properties": {
+          "tag": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "pattern": { "type": "string", "minLength": 1, "maxLength": 200, "description": "A regular expression matched as whole words against the snake_case column name (DateOfBirth is date_of_birth). A tag from a name rule is inferred." }
+        }
+      },
+      "description": "Name rules in addition to the defaults."
+    },
+    "defaults": { "type": "boolean", "description": "False drops the built-in name rules, leaving only the ones listed in names. The two default annotations stay. Default: true." },
+    "ignore": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Column names (compared as snake_case) that no name rule tags, such as email_template. A declared annotation still tags them." }
+  }
+}

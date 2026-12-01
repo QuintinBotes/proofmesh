@@ -1,0 +1,32 @@
+{
+  "schema_version": "0.2",
+  "source": "sample instrumented run, property access capture",
+  "window": {
+    "from": "2026-11-01T00:00:00Z",
+    "to": "2026-11-08T00:00:00Z"
+  },
+  "counts": [
+    {
+      "subject": {
+        "kind": "endpoint",
+        "name": "GET api/customers/{id}/exists"
+      },
+      "metric": "requests",
+      "value": 120
+    }
+  ],
+  "property_reads": [
+    {
+      "endpoint": "GET api/customers/{id}/exists",
+      "entity": "Shop.Data.Customer",
+      "property": "Id",
+      "reads": 120
+    },
+    {
+      "endpoint": "GET api/customers/{id}/exists",
+      "entity": "Shop.Data.Customer",
+      "property": "PhoneNumber",
+      "reads": 3
+    }
+  ]
+}
