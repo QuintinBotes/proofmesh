@@ -3920,7 +3920,7 @@ line: number
 }[]
 }
 /**
- * Only on findings of rules n_plus_one and unbounded_query: inferred when the code is read by pattern, observed when only an imported trace saw the site.
+ * Only on findings of rules n_plus_one, unbounded_query, transaction_boundary and external_call_in_transaction: inferred when the code is read by pattern, observed when only an imported trace saw the site.
  */
 evidence?: ("inferred" | "observed")
 /**
@@ -3964,6 +3964,45 @@ basis: ("declared" | "inferred")
 via: string[]
 evidence: ("resolved" | "inferred" | "observed")
 }[]
+}
+/**
+ * Only on findings of rules transaction_boundary and external_call_in_transaction (#616): the openers of the function (the one holding the call, for external_call_in_transaction), and the external call.
+ */
+transaction?: {
+opens: {
+/**
+ * What opens it: transaction(), $transaction(), startTransaction(), BeginTransaction, TransactionScope, SaveChanges, BEGIN, begin(), atomic(), or a decorator or attribute.
+ */
+api: string
+/**
+ * unit_of_work for a bare ORM save, which holds nothing but itself; transaction for the rest.
+ */
+kind: ("unit_of_work" | "transaction")
+line: number
+/**
+ * The lines inside the transaction: its callback, its begin to its commit (or the end of the function), or the whole function.
+ */
+scope: {
+from_line: number
+to_line: number
+}
+}[]
+call?: {
+kind: ("http" | "message" | "service")
+/**
+ * The endpoint (VERB path), channel or service the call reaches.
+ */
+target: string
+path: string
+/**
+ * The external call's own site; the finding's line is where the call in scope starts.
+ */
+line: number
+/**
+ * The callees from the transaction's function to the function that makes the call; empty when the call is made in scope.
+ */
+via: string[]
+}
 }
 }[]
 imports: {
@@ -6390,6 +6429,88 @@ evidence: ("resolved" | "inferred" | "observed")
  * A limit stopped the search for endpoints, so the list is a lower bound.
  */
 horizon: boolean
+}
+/**
+ * Query plans and index usage imported with observe import-plans and import-index-usage (#615): sequential and index scans per statement fingerprint, the status of each sequential scan against the indexes the schema declares (a candidate, not advice), the per-index counters with unused indexes, and the table's own counters.
+ */
+access?: {
+scans: {
+fingerprint: string
+/**
+ * The normalised statement: literals are never stored.
+ */
+statement: string
+node: ("seq_scan" | "index_scan")
+index?: {
+name: string
+symbol_id: (string | null)
+}
+/**
+ * Column names the scan's filter used, with the column symbol the schema declares when one does.
+ */
+columns: {
+name: string
+symbol_id: (string | null)
+}[]
+plans: number
+rows_removed: number
+duration_ms: number
+source: string
+window: {
+from: string
+to: string
+}
+server: (string | null)
+/**
+ * Calls of the same fingerprint in imported query rows (#583).
+ */
+observed_calls: number
+sites: {
+symbol_key: string
+qualified_name: string
+path: string
+line: number
+}[]
+/**
+ * Sequential scans only. candidate_no_covering_index: no index of the schema leads with a filter column; a candidate, not advice.
+ */
+status?: ("candidate_no_covering_index" | "covering_index_exists" | "schema_unknown" | "no_filter")
+covering?: {
+name: string
+symbol_id: (string | null)
+}[]
+}[]
+index_usage: {
+index: {
+name: string
+symbol_id: (string | null)
+}
+columns: (string[] | null)
+unique: (boolean | null)
+scans: number
+tuples_read: (number | null)
+tuples_fetched: (number | null)
+unused: boolean
+enforces_constraint: (boolean | null)
+source: string
+window: {
+from: string
+to: string
+}
+server: (string | null)
+}[]
+table_usage: {
+seq_scans: (number | null)
+seq_tuples_read: (number | null)
+index_scans: number
+live_tuples: (number | null)
+source: string
+window: {
+from: string
+to: string
+}
+server: (string | null)
+}[]
 }
 }[]
 stopped_by: ("max_depth" | "node_budget" | null)

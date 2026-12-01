@@ -11,6 +11,8 @@ import { readSql } from '../core/schemas.js'
 import type { Finding, Unattached } from '../sarif/read.js'
 import type { End, ResolvedCall } from '../observations/calls.js'
 import type { QueryImport } from '../observations/queries.js'
+import type { PlanImport, PlanScan } from '../observations/plans.js'
+import type { UsageImport, UsageRow } from '../observations/index-usage.js'
 import type { Unmatched } from '../coverage/read.js'
 
 export type RepositoryRow = { id: string; root: string; name: string; created_at: string }
@@ -528,6 +530,40 @@ export class Catalog {
     return (this.db.prepare('select * from observation_resilience where repository_id = ? order by source, window_from, window_to, kind, component, label').all(repositoryId) as Array<Record<string, unknown>>).map((r) => ({
       repository_id: r.repository_id as string, kind: r.kind as 'breaker' | 'retry', component: r.component as string, label: r.label as string, service: r.service as string | null, calls: r.calls as number, fired: r.fired as number, opened: r.opened === 1,
       source: r.source as string, window: { from: r.window_from as string, to: r.window_to as string } }))
+  }
+
+  /** Replaces the plan rows of one source, window and server (#615); returns rows written and replaced. */
+  importPlans(repositoryId: string, p: PlanImport, by: string): { written: number; replaced: number } {
+    return this.db.transaction(() => {
+      const server = p.servers[0] ?? ''
+      const replaced = this.db.prepare('delete from observation_plan where repository_id=? and source=? and window_from=? and window_to=? and server=?').run(repositoryId, p.source, p.window.from, p.window.to, server).changes
+      const insert = this.db.prepare('insert into observation_plan values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      for (const x of p.scans) insert.run(repositoryId, p.source, p.window.from, p.window.to, server, x.fingerprint, x.statement, x.table, x.node, x.index, JSON.stringify(x.columns), x.plans, x.rows_removed, x.duration_ms, by, now())
+      return { written: p.scans.length, replaced }
+    })()
+  }
+
+  plans(repositoryId: string): Array<PlanScan & { source: string; window: { from: string; to: string }; server: string }> {
+    return (this.db.prepare('select * from observation_plan where repository_id = ? order by source, window_from, window_to, server, fingerprint, table_name, node, index_name').all(repositoryId) as Array<Record<string, unknown>>).map((r) => ({
+      fingerprint: r.fingerprint as string, statement: r.statement as string, table: r.table_name as string, node: r.node as PlanScan['node'], index: r.index_name as string, columns: JSON.parse(r.filter_columns as string),
+      plans: r.plans as number, rows_removed: r.rows_removed as number, duration_ms: r.duration_ms as number, source: r.source as string, window: { from: r.window_from as string, to: r.window_to as string }, server: r.server as string }))
+  }
+
+  /** Replaces the index-usage rows of one source, window and server (#615). */
+  importIndexUsage(repositoryId: string, u: UsageImport, by: string): { written: number; replaced: number } {
+    return this.db.transaction(() => {
+      const server = u.servers[0] ?? ''
+      const replaced = this.db.prepare('delete from observation_index_usage where repository_id=? and source=? and window_from=? and window_to=? and server=?').run(repositoryId, u.source, u.window.from, u.window.to, server).changes
+      const insert = this.db.prepare('insert into observation_index_usage values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      for (const x of u.rows) insert.run(repositoryId, u.source, u.window.from, u.window.to, server, x.table, x.index, x.scans, x.tuples_read, x.tuples_fetched, x.seq_scans, x.seq_tuples_read, x.live_tuples, by, now())
+      return { written: u.rows.length, replaced }
+    })()
+  }
+
+  indexUsage(repositoryId: string): Array<UsageRow & { source: string; window: { from: string; to: string }; server: string }> {
+    return (this.db.prepare('select * from observation_index_usage where repository_id = ? order by source, window_from, window_to, server, table_name, index_name').all(repositoryId) as Array<Record<string, unknown>>).map((r) => ({
+      table: r.table_name as string, index: r.index_name as string, scans: r.scans as number, tuples_read: r.tuples_read as number | null, tuples_fetched: r.tuples_fetched as number | null, seq_scans: r.seq_scans as number | null,
+      seq_tuples_read: r.seq_tuples_read as number | null, live_tuples: r.live_tuples as number | null, source: r.source as string, window: { from: r.window_from as string, to: r.window_to as string }, server: r.server as string }))
   }
 
   /** Replaces a source's deployment events of each named repository, as one transaction (#592). Returns the rows written and replaced. */

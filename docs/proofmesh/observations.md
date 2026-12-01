@@ -142,6 +142,22 @@ A query in a loop is the commonest way a page becomes slow, and it is visible fr
 
 `get_query_observations` carries them as `patterns`, and `get_findings` lists the same sites as findings of import `proofmesh`. Each query row also has `repeats` (`runs`, `max_run`) when it had such a run. An observed unbounded query is not detected: spans carry no row counts.
 
+## Query plans and index usage (#615, FR5500 to FR5509)
+
+Import the plans the database chose and the counters it kept, from files you provide. Nothing is fetched and nothing connects.
+
+```sh
+proofmesh observe import-plans shop postgres.log --server pg-primary
+proofmesh observe import-index-usage shop pg_stat_user_indexes.csv --format pg-stat --server pg-primary
+proofmesh observe import-index-usage shop pg_stat_user_tables.json --format pg-stat --source tables
+proofmesh observe import-index-usage shop unused.json --format mysql-unused-indexes --server mysql-1
+```
+
+- `import-plans` reads a PostgreSQL `auto_explain` log in the text or JSON format (and a file of `EXPLAIN (FORMAT JSON)` documents with `Query Text`). Per statement fingerprint (the same `q_<16 hex>` as the query imports) and table it keeps the sequential scans, and the index scans with their index name, as the number of plans, the rows the filter removed, the summed statement duration and the column names the filter used. The filter and the statement's literals are never stored: the statement is kept only as the normalised text of the query import. Entries need `log_analyze` for the removed rows; without it they are 0.
+- `import-index-usage --format pg-stat` reads `pg_stat_user_indexes` rows (`relname`, `indexrelname`, `idx_scan`, `idx_tup_read`, `idx_tup_fetch`) and `pg_stat_user_tables` rows (`relname`, `seq_scan`, `seq_tup_read`, `idx_scan`, `n_live_tup`) as a JSON array, `{"rows": [...]}` with optional `server` and `stats_reset` (the window's start), or CSV. `--format mysql-unused-indexes` reads `sys.schema_unused_indexes` rows. Counters run from the last statistics reset and differ per server, so each import records its server and window; the same source, window and server replaces the earlier rows.
+- `get_table_reach` rows with an import carry `access`: `scans` (each with the filter columns and their column symbols, the index symbol for an index scan, and the calls and code sites of imported query rows with the same fingerprint), `index_usage` (scans, `unused` when there was none in the window, `enforces_constraint` when the schema declares the index unique or primary, its columns and index symbol) and `table_usage`.
+- A sequential scan with a filter has a `status`. `candidate_no_covering_index`: the schema section declares the table's indexes and none leads with a filter column. `covering_index_exists`: one does, and the planner scanned anyway. `schema_unknown`: no DDL or migration declares the table. A candidate is not advice: the scan may be right for a small table or a filter that keeps most rows, an index that DDL files do not show may exist, and an expression or partial index is not matched. An unused index may enforce a constraint or serve a query outside the window.
+
 ## Deployment events (#592, FR4300 to FR4309)
 
 A fact holds in production from deploy time, not commit time, so a window of observations is joined to the commit that was live during it. Import the deploys from a file you provide; nothing is fetched.

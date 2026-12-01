@@ -457,7 +457,7 @@
               "inferred",
               "observed"
             ],
-            "description": "Only on findings of rules n_plus_one and unbounded_query: inferred when the code is read by pattern, observed when only an imported trace saw the site."
+            "description": "Only on findings of rules n_plus_one, unbounded_query, transaction_boundary and external_call_in_transaction: inferred when the code is read by pattern, observed when only an imported trace saw the site."
           },
           "verdict": {
             "enum": [
@@ -608,6 +608,104 @@
                         "observed"
                       ]
                     }
+                  }
+                }
+              }
+            }
+          },
+          "transaction": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "opens"
+            ],
+            "description": "Only on findings of rules transaction_boundary and external_call_in_transaction (#616): the openers of the function (the one holding the call, for external_call_in_transaction), and the external call.",
+            "properties": {
+              "opens": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "api",
+                    "kind",
+                    "line",
+                    "scope"
+                  ],
+                  "properties": {
+                    "api": {
+                      "type": "string",
+                      "description": "What opens it: transaction(), $transaction(), startTransaction(), BeginTransaction, TransactionScope, SaveChanges, BEGIN, begin(), atomic(), or a decorator or attribute."
+                    },
+                    "kind": {
+                      "enum": [
+                        "unit_of_work",
+                        "transaction"
+                      ],
+                      "description": "unit_of_work for a bare ORM save, which holds nothing but itself; transaction for the rest."
+                    },
+                    "line": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "scope": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "from_line",
+                        "to_line"
+                      ],
+                      "properties": {
+                        "from_line": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "to_line": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      },
+                      "description": "The lines inside the transaction: its callback, its begin to its commit (or the end of the function), or the whole function."
+                    }
+                  }
+                }
+              },
+              "call": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "target",
+                  "path",
+                  "line",
+                  "via"
+                ],
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "http",
+                      "message",
+                      "service"
+                    ]
+                  },
+                  "target": {
+                    "type": "string",
+                    "description": "The endpoint (VERB path), channel or service the call reaches."
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "line": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The external call's own site; the finding's line is where the call in scope starts."
+                  },
+                  "via": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The callees from the transaction's function to the function that makes the call; empty when the call is made in scope."
                   }
                 }
               }

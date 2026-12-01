@@ -41,6 +41,7 @@ import { coverageOf, type Coverage } from './coverage.js'
 import { gitInfo } from '../indexer/discovery.js'
 import { findTables, tableReach } from './table-reach.js'
 import { tableSchema } from './table-schema.js'
+import { planAccess } from './plan-access.js'
 import { MIGRATION_NOTE, migrationFindings } from './migration-safety.js'
 import { searchSources } from './sources.js'
 import { planRename, publicEntry } from './rename.js'
@@ -58,6 +59,7 @@ import { Definitions } from './definition-at.js'
 import { innermost } from './symbol-at.js'
 import { findingDetails, attachFindings, findingCounts, type Attached } from './findings.js'
 import { patternFinding, queryPatterns } from './query-patterns.js'
+import { transactionBoundaries, transactionFindings } from './transactions.js'
 import { loadPiiRules, piiColumns, piiFindings, piiOfSymbol, piiReaders } from './pii.js'
 import { ormLoads } from './orm-loads.js'
 import { queryObservations } from './query-observations.js'
@@ -87,6 +89,7 @@ import path from 'node:path'
 
 /** What a table's `schema` is and is not (#609). */
 const PII_NOTE = 'pii: a column is tagged from an annotation on its entity member (declared) or from its name (inferred), never from its values; .proofmesh/pii.yaml adds annotations and name rules. Endpoints are those whose resolved paths read the tagged member, those an imported run saw read it, and those running a load that is returned whole or selects the column, or raw SQL that names it; a column the ORM does not map to a member, a rename by [Column] or HasColumnName, reflection and serialization of a whole entity are not seen.'
+const ACCESS_NOTE = 'access: scans come from an auto_explain log and usage from a statistics export a person imported (observe import-plans, import-index-usage), for the windows and servers they name, and say nothing outside them. candidate_no_covering_index is a candidate to look at, not advice: the planner may be right (a small table, a filter that keeps most rows), the schema section shows only the indexes DDL and migration files declare, and an expression or partial index may serve a filter column. An unused index had no scan in its window and may enforce a constraint or serve a rarer query.'
 const SCHEMA_NOTE ='schema: columns, indexes, keys and triggers come from DDL and migration files (SQL, Flyway, Alembic, EF Core) read without running them, folded in migration order; a statement or call the readers do not know, a value that is not a literal, and anything a script does conditionally or procedurally is missed, so the schema can differ from the live database. The ORM comparison is by member name and inferred.'
 export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_definitions_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters', 'export_graph', 'check_boundaries', 'get_advisories', 'get_orm_loads', 'find_hotspots', 'get_history', 'find_practice', 'get_query_observations', 'check_conformance', 'query_set', 'find_rules'] as const
 export type ToolName = (typeof TOOLS)[number]
@@ -1719,7 +1722,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const migration = migrationFindings(ctx.db, ctx.store, ctx.catalog, ctx.repo.id)
     const own = queryPatterns(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, { maxDepth: ctx.limits.max_depth }).map(patternFinding)
     const personal = piiFindings(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, ctx.snapshot.id, loadPiiRules(ctx.repo.root, ctx.repo.name), ctx.limits.max_depth, ctx.limits.max_rows)
-    const all = [...attachFindings(ctx.db, imports), ...migration.findings, ...own, ...personal]
+    const transactional = transactionFindings(transactionBoundaries(ctx.db, ctx.store, { maxDepth: ctx.limits.max_depth }))
+    const all = [...attachFindings(ctx.db, imports), ...migration.findings, ...own, ...personal, ...transactional]
       .filter((f) => (!ids.size && !paths.size) || paths.has(f.path) || (f.symbol !== null && ids.has(f.symbol.id)))
       .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) || (a.line ?? 0) - (b.line ?? 0) || (a.import < b.import ? -1 : a.import > b.import ? 1 : 0))
     const stale = all.filter((f) => f.stale).length
@@ -1734,6 +1738,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         ...(own.length ? ['Findings from import proofmesh are Proofmesh\'s own, not SARIF: static ones (evidence inferred) read a loop or a missing take or limit from source by pattern, in TypeORM code an endpoint or job reaches through resolved calls; observed ones are five or more sequential spans of one statement under one parent span in an imported trace. verdict says which side saw the site; neither proves the other absent.'] : []),
         imports.length ? 'Findings are what the analysers named in each SARIF file reported when it was produced; Proofmesh runs no analyser and checks none of them.' : 'No SARIF file is imported for this repository; proofmesh sarif add <repository> <file.sarif> imports one.',
         ...(personal.length ? [`Findings of rule pii_exposure are Proofmesh's own (tool "proofmesh pii", import "proofmesh"): one per endpoint and table that reads a tagged column. ${PII_NOTE}`] : []),
+        ...(transactional.length ? ['Findings of tool "proofmesh transactions" are Proofmesh\'s own and import "proofmesh" (evidence inferred): transaction_boundary marks a function that opens a transaction (an ORM unit of work, a transaction callback, a begin and its commit, an explicit BEGIN, a @Transactional decorator or attribute), found in source by pattern; external_call_in_transaction is an outbound HTTP, message or service fact whose site lies in that transaction\'s scope, or that a resolved call in the scope reaches (transaction.call.via names the callees). A save alone is a unit of work with nothing inside it, and a class-level decorator is not read.'] : []),
         ...(migration.findings.length ? [`Findings of tool "proofmesh migration-safety" are Proofmesh's own and import "proofmesh". ${MIGRATION_NOTE}`] : []),
         ...migration.unavailable.map((w) => `The link file of workspace ${w} could not be opened, so its shared tables are not weighed in the migration safety findings.`),
         ...(stale ? [`${stale} finding${stale === 1 ? ' is' : 's are'} in a file changed since its SARIF file was imported, so ${stale === 1 ? 'its line' : 'their lines'} may have moved (stale: sarif_stale:<name>); import a new SARIF file to refresh ${stale === 1 ? 'it' : 'them'}.`] : []),
@@ -2375,10 +2380,13 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       const { readers, horizon } = piiReaders(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, ctx.snapshot.id, t, columns, ctx.limits.max_depth, ctx.limits.max_rows)
       return [[t.id, { columns, endpoints: readers, horizon }] as const]
     }))
+    // Plans and index usage an import brought, set beside the schema (#615).
+    const access = new Map(tables.flatMap((t) => { const a = planAccess(ctx.db, ctx.catalog, ctx.repo.id, t, schemas.get(t.id)); return a ? [[t.id, a] as const] : [] }))
     const tagged = (id: string, name: string) => pii.get(id)?.columns.find((c) => c.column.toLowerCase().replace(/_/g, '') === name.toLowerCase().replace(/_/g, ''))
     const data = reached.map(({ stopped_by, ...t }) => ({
       ...t,
       ...(pii.get(t.id) ? { pii: pii.get(t.id)! } : {}),
+      ...(access.get(t.id) ? { access: access.get(t.id)! } : {}),
       observed: observed.filter((o) => o.subject_name === t.qualified_name || o.subject_name === t.name).map((o) => ({ source: o.source, window: { from: o.window_from, to: o.window_to }, metric: o.metric, value: o.value })),
       // Observed reads of the mapped entities' properties, per endpoint, with the property symbol when the snapshot has one.
       property_reads: ctx.catalog.propertyReads(ctx.repo.id, t.entities.map((e) => e.qualified_name)).map((r) => propertyReadRow(r, propertyOf)),
@@ -2394,9 +2402,10 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(data.some((t) => t.property_reads.length) ? [PROPERTY_READS_NOTE] : []),
       ...(data.some((t) => 'schema' in t) ? [SCHEMA_NOTE] : []),
       ...(pii.size ? [PII_NOTE] : []),
+      ...(access.size ? [ACCESS_NOTE] : []),
       ...(safety.findings.length && data.some((t) => (t.schema?.timeline ?? []).some((e) => e.findings)) ? [`A timeline entry with findings breaks a migration safety rule (get_findings lists each with its readers). ${MIGRATION_NOTE}`] : []),
     ]
-    return { data: { tables: data, stopped_by: stopped }, stop_reasons: [...(stopped === 'max_depth' ? ['max_depth' as const] : []), ...(reached.some((t) => t.horizon && t.stopped_by !== 'max_depth') ? ['max_rows' as const] : [])], limitations, shrink: ['tables[].property_reads', 'tables[].pii.endpoints', 'tables[].reach', 'tables[].accessors', 'tables[].entities', 'tables[].symbols', 'tables[].schema.timeline'] }
+    return { data: { tables: data, stopped_by: stopped }, stop_reasons: [...(stopped === 'max_depth' ? ['max_depth' as const] : []), ...(reached.some((t) => t.horizon && t.stopped_by !== 'max_depth') ? ['max_rows' as const] : [])], limitations, shrink: ['tables[].access.scans', 'tables[].property_reads', 'tables[].pii.endpoints', 'tables[].reach', 'tables[].accessors', 'tables[].entities', 'tables[].symbols', 'tables[].schema.timeline'] }
   },
 
   get_property_reads(ctx, input) {
