@@ -87,6 +87,24 @@ The converter pairs spans by trace and parent span ID across exported resources 
 
 `get_relationships` lists observed calls with their source and window. Set `include_observed` on `trace_paths`, `analyze_impact` or `find_tests` to follow them. Changed endpoint files in the selected snapshot mark calls stale. An unobserved call may still occur.
 
+### Sampling rate (#593, FR4605)
+
+Traces are sampled, so a site with no observed call may still run. Say what share of traces the export kept with `proofmesh observe import shop calls.json --sample-rate 0.1` (above 0 and at most 1). `find_practice` and `check_conformance` then report it as `runtime.sample_rate` beside the window and call count of every "never fires" and "unprotected hot path" claim, with the calls it implies were made. With several imports the lowest rate is shown, and one with no rate leaves it `null`: Proofmesh never assumes a rate. Below `runtime_min_calls` observed calls (default 100) the verdict is `unknown`, never `no`.
+
+## Resilience metrics (#593, FR4600 to FR4607)
+
+A breaker that never tripped is not a breaker that never ran, and traces cannot tell them apart. Import the metrics:
+
+```sh
+proofmesh observe import-metrics shop metrics.prom --format prometheus [--from T --to T] [--source NAME]
+proofmesh observe import-metrics shop metrics.json --format otlp-metrics
+```
+
+- Read: Resilience4j `resilience4j.circuitbreaker.calls`, `.not.permitted.calls` and `.state`, and `resilience4j.retry.calls` (with `successful_with_retry` and `failed_with_retry` counted as retried); Polly and Microsoft.Extensions.Resilience `resilience.polly.strategy.events` (`OnCircuitOpened`, `OnCircuitHalfOpened`, `OnCircuitClosed`, `OnRetry`, `ExecutionRejected`) and `resilience.polly.pipeline.duration`. Prometheus names with `_total`, `_count` and `_seconds` suffixes read as their dotted OpenTelemetry names.
+- The window is the data points' (OTLP start and time, Prometheus timestamps), or `--from` and `--to`, else the file's date. Counters run from the process start, which a snapshot does not say: give `--from` when you know it.
+- A service label (the resource's `service.name` and `service.namespace`, or a `service_name`, `service`, `application` or `app` label) is mapped to a service only by an exact declaration in the identity map above. A component of a declared service is stored under that service's repository; an undeclared label stays with the repository you named, claimed for no service, and is listed. Nothing is matched by similarity.
+- `runtime.resilience` gives `breaker_never_trips` and `retry_never_retries`: `no` when anything fired or a breaker was seen open, `yes` only with `runtime_min_calls` calls through the components and nothing fired, `unknown` otherwise. A snapshot of the state gauge shows only the state at that moment. Polly emits no metric for a strategy that never fired, so Polly metrics can show that a protection fired and never that it did not. A metric names no code site, so this does not say which site ran.
+
 ## Database query observations (#583, FR2190 to FR2196)
 
 Import what the database actually ran, from files you provide. Nothing is fetched and nothing connects.
