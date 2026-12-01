@@ -66,11 +66,11 @@ export function analyzeImpact(db: Database.Database, snapshotId: string, subject
     // A member the walk already reached (an interface member that is itself the subject) is not upward: its implementers are dependents.
     const upward = new Set<string>()
     const follow = (rows: Array<{ dst: string; inferred: number }>) => rows.filter((r) => { if (r.inferred) sawInferred = true; return !(observedOnly && r.inferred) }).map((r) => r.dst)
-    const peers = (id: string): string[] => {
+    const peers = (id: string, members = true): string[] => {
       const out: string[] = []
       if (TYPE_KINDS.has(kindOf.get(id) ?? '')) {
-        out.push(...(membersOf.get(id) ?? []))
-        for (const dst of follow(above.all(id) as Array<{ dst: string; inferred: number }>)) for (const m of membersOf.get(dst) ?? []) { if (!depthOf.has(m)) upward.add(m); out.push(m) }
+        if (members) out.push(...(membersOf.get(id) ?? []))
+        if (members) for (const dst of follow(above.all(id) as Array<{ dst: string; inferred: number }>)) for (const m of membersOf.get(dst) ?? []) { if (!depthOf.has(m)) upward.add(m); out.push(m) }
       } else for (const dst of follow(overrides.all(id) as Array<{ dst: string; inferred: number }>)) { if (!depthOf.has(dst)) upward.add(dst); out.push(dst) }
       if (files) out.push(...(db.prepare("select id from symbol where file_id = ? and kind = 'module' union select file_id from symbol where id = ? and kind = 'module'").all(id, id) as Array<{ id: string }>).map((r) => r.id))
       return out
@@ -78,7 +78,8 @@ export function analyzeImpact(db: Database.Database, snapshotId: string, subject
     const depthOf = new Map<string, number>()
     /** The assertion that first reached each node. */
     const via = new Map<string, string>()
-    const reach = (id: string, depth: number, into: string[], assertion?: string) => {
+    // A type that only names the reached node (a parameter of its primary constructor) is a dependent on its own, not through every member (#718).
+    const reach = (id: string, depth: number, into: string[], assertion?: string, members = true) => {
       // A node already reached at this depth by dispatch alone takes the edge's label, so overrides is not hidden by which came first.
       if (assertion && (!depthOf.has(id) || (depthOf.get(id) === depth && !via.has(id)))) via.set(id, assertion)
       const queue = [id]
@@ -87,7 +88,7 @@ export function analyzeImpact(db: Database.Database, snapshotId: string, subject
         if (depthOf.has(n)) continue
         depthOf.set(n, depth)
         into.push(n)
-        queue.push(...peers(n))
+        queue.push(...peers(n, members || n !== id))
       }
     }
     let frontier: string[] = []
@@ -109,7 +110,7 @@ export function analyzeImpact(db: Database.Database, snapshotId: string, subject
         for (const r of rows) {
           if (r.dst && upward.has(r.dst) && (r.type === 'implements' || r.type === 'overrides')) continue
           if (r.inferred) sawInferred = true
-          if (!(observedOnly && r.inferred)) reach(r.src, depth, next, r.assertion_id)
+          if (!(observedOnly && r.inferred)) reach(r.src, depth, next, r.assertion_id, r.type !== 'references')
           // Checked per row, so a hub with thousands of callers cannot overshoot the budget within one level (FR210).
           if (depthOf.size > budget) break
         }
