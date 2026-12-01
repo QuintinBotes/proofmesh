@@ -1877,7 +1877,7 @@ reason?: string
 evidence_id: string
 covered_by?: {
 pattern: string
-within: ("symbol" | "file" | "repository")
+within: ("call" | "symbol" | "file" | "repository")
 basis: ("observed" | "inferred")
 path: string
 line: number

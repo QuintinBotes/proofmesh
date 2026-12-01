@@ -47,5 +47,17 @@ namespace Bench
         {
             return await _http.GetStringAsync(url);
         }
+
+        public async Task<string> ClientTimeout(string url)
+        {
+            var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            return await http.GetStringAsync(url);
+        }
+
+        public async Task<string> InfiniteTimeout(string url)
+        {
+            var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+            return await http.GetStringAsync(url);
+        }
     }
 }
