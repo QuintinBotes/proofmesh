@@ -620,11 +620,14 @@ const docTag = (doc?: { summary?: string; lines?: string[] }) => (doc?.lines ? [
 const symbolRow = (s: Pick<SymbolRow, 'id' | 'kind' | 'name' | 'qualified_name' | 'path' | 'start_line'> & { notebook_cell?: CellAddress }, ids = false) =>
   leanRow(leanName(s), s.path, s.start_line, [s.kind, ...cellLabel(s.notebook_cell), ...(ids ? [`id=${s.id}`] : [])])
 
-/** The symbol a `{ name, path }` names: its lean name, else its plain name, unique in that file (FR100). */
+/** Whether a symbol's lean name ends in the dotted `name`, at a dot: C# lean names are fully qualified, and `Type.Member` or `Namespace.Type.Member` names the same member (FR3221). */
+const endsWithName = (s: SymbolRow, name: string) => name.includes('.') && leanName(s).endsWith(`.${name}`)
+
+/** The symbol a `{ name, path }` names: its lean name, else its plain name, else the dotted tail of its lean name, unique in that file (FR100, FR3221). */
 function symbolNamed(db: Database.Database, named: { name: string; path: string }): string {
   const inFile = db.prepare(`${SYMBOL_SQL} where f.path = ? order by s.start_line, s.start_byte, s.qualified_name, s.kind, s.id`).all(named.path) as SymbolRow[]
   const exact = inFile.filter((s) => leanName(s) === named.name)
-  const hits = exact.length ? exact : inFile.filter((s) => s.name === named.name)
+  const hits = exact.length ? exact : inFile.some((s) => s.name === named.name) ? inFile.filter((s) => s.name === named.name) : inFile.filter((s) => endsWithName(s, named.name))
   if (hits.length === 1) return hits[0]!.id
   if (!hits.length) throw new ProofmeshError('NOT_FOUND', `no symbol named ${named.name} in ${named.path}${inFile.length ? '' : ' (no symbols in that file)'}`)
   const candidates = hits.map((s) => symbolRow(s, true))
@@ -637,7 +640,7 @@ const visible = (t: string) => t.replace(/[\u0000-\u001f\u007f-\u009f\u200E\u200
 function symbolByName(db: Database.Database, name: string): string {
   const rows = db.prepare(`${SYMBOL_SQL} where s.name = ? and s.kind <> 'module' order by f.path, s.start_line, s.id`).all(name.slice(name.lastIndexOf('.') + 1)) as SymbolRow[]
   const exact = rows.filter((s) => leanName(s) === name)
-  const hits = exact.length ? exact : rows.filter((s) => s.name === name)
+  const hits = exact.length ? exact : rows.some((s) => s.name === name) ? rows.filter((s) => s.name === name) : rows.filter((s) => endsWithName(s, name))
   if (hits.length === 1) return hits[0]!.id
   if (!hits.length) throw new ProofmeshError('NOT_FOUND', `no symbol named ${name} in this snapshot`)
   const candidates = hits.slice(0, 10).map((s) => symbolRow(s, true))
@@ -2378,6 +2381,9 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const limitations = [
       'Observed in an imported window, not load derived from code: a query that is absent ran in no imported file, or was not seen, and may still run. Nothing is fetched.',
       'Tables and columns are read from the statement text by pattern, not parsed: a comma join, a CTE name or a computed select item is not understood. Percentiles are of the spans or log entries in the file; a pg_stat_statements export has none.',
+      ...(r.imports.some((i) => i.dealloc || i.overflow) ? [`A source dropped statements: ${r.imports.flatMap((i) => [...(i.dealloc ? [`${i.source} evicted ${i.dealloc} pg_stat_statements entries (dealloc)`] : []), ...(i.overflow ? [`${i.source} counted ${i.overflow.calls} calls under no MySQL digest`] : [])]).join('; ')}. A query missing from those imports may have run.`] : []),
+      ...(all.some((q) => q.truncated) ? ['Truncated rows had their text cut off in the source: their tables and columns may be incomplete, and the same query in full text is a different fingerprint.'] : []),
+      ...(r.imports.some((i) => !i.servers.length) ? ['Some imports record no server: statistics are per server and replicas differ, so those windows cannot be compared with another server\'s.'] : []),
       ...(r.imports.length ? [] : ['No query import exists for this repository: tables, queries and sites come only from `proofmesh observe import-queries`.']),
       ...(r.tables.some((t) => t.observed_only.length) ? ['observed_only queries have no code site: no span named the code and no single static ORM query has the same columns. A code path outside the indexed languages or an ORM Proofmesh does not read looks the same.'] : []),
       ...(r.tables.some((t) => t.sites.some((s) => s.status === 'static_only')) ? ['static_only sites are code that queries the table and matched no observed query in any imported window; they may well run, and a linked query is matched only from a span code attribute or a TypeORM load shape.'] : []),

@@ -2717,22 +2717,22 @@
     "FR3106": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
-    "FR3230": [
+    "FR3240": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
-    "FR3231": [
+    "FR3241": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
-    "FR3232": [
+    "FR3242": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
-    "FR3233": [
+    "FR3243": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
-    "FR3234": [
+    "FR3244": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
-    "FR3235": [
+    "FR3245": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
     "FR3110": [
@@ -2794,6 +2794,15 @@
     ],
     "FR3224": [
       "packages/proofmesh/test/runtime-practices.test.ts"
+    ],
+    "FR3230": [
+      "packages/proofmesh/test/csharp.component-property.test.ts"
+    ],
+    "FR3231": [
+      "packages/proofmesh/test/csharp.component-property.test.ts"
+    ],
+    "FR3232": [
+      "packages/proofmesh/test/csharp.component-property.test.ts"
     ],
     "FR2140": [
       "packages/proofmesh/test/completeness-report.test.ts"
@@ -3237,6 +3246,21 @@
     ],
     "FR2196": [
       "packages/proofmesh/test/query-observations.test.ts"
+    ],
+    "FR2205": [
+      "packages/proofmesh/test/query-observations-otel.test.ts"
+    ],
+    "FR2206": [
+      "packages/proofmesh/test/query-observations-otel.test.ts"
+    ],
+    "FR2207": [
+      "packages/proofmesh/test/query-observations-otel.test.ts"
+    ],
+    "FR2208": [
+      "packages/proofmesh/test/query-observations-otel.test.ts"
+    ],
+    "FR2209": [
+      "packages/proofmesh/test/query-observations-otel.test.ts"
     ],
     "FR2340": [
       "packages/proofmesh/test/doc-comments.test.ts"
