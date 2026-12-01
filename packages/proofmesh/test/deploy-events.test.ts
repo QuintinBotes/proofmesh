@@ -39,7 +39,7 @@ const queryImports = () => {
 const exported = (name: string, ...flags: string[]) => { const out = path.join(tmpDir(), name); ok('export', ids.orders!, '--out', out, '--format', 'entities', ...flags); return lines(out) }
 const tables = (rows: Array<Record<string, any>>) => rows.find((r) => r.kind === 'summary' && r.name === 'tables')!
 
-describe('FR4300 FR4301 FR4302 FR4303 FR4304 FR4305 FR4306 FR4307 FR4308 imported deployment events (fixtures/deploy-events)', () => {
+describe('FR4300 FR4301 FR4302 FR4303 FR4304 FR4305 FR4306 FR4307 FR4308 FR4309 imported deployment events (fixtures/deploy-events)', () => {
   beforeAll(async () => {
     d = tmpDir(); initDataDir(d)
     for (const [name, fixture] of [['orders', fixtureRepo('ts-orm-load')], ['gateway', path.join(fixtureRepo('practices'), '..', 'gateway')]] as const) {
