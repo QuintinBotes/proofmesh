@@ -1838,6 +1838,7 @@ commit: (string | null)
 definition: {
 source: ("repository" | "starter")
 hash: string
+detector_version: string
 }
 unanalysed_files: number
 totals: {
@@ -6171,7 +6172,7 @@ generated?: boolean
 key?: string
 }[]
 /**
- * True when a limit stopped the search, so the reach is a lower bound.
+ * True when a depth or node limit stopped the search, so the reach may be incomplete. Rows left for a cursor do not set it.
  */
 horizon: boolean
 /**
@@ -6430,12 +6431,97 @@ evidence: ("resolved" | "inferred" | "observed")
  */
 horizon: boolean
 }
+/**
+ * Query plans and index usage imported with observe import-plans and import-index-usage (#615): sequential and index scans per statement fingerprint, the status of each sequential scan against the indexes the schema declares (a candidate, not advice), the per-index counters with unused indexes, and the table's own counters.
+ */
+access?: {
+scans: {
+fingerprint: string
+/**
+ * The normalised statement: literals are never stored.
+ */
+statement: string
+node: ("seq_scan" | "index_scan")
+index?: {
+name: string
+symbol_id: (string | null)
+}
+/**
+ * Column names the scan's filter used, with the column symbol the schema declares when one does.
+ */
+columns: {
+name: string
+symbol_id: (string | null)
 }[]
-stopped_by: ("max_depth" | "node_budget" | null)
+plans: number
+rows_removed: number
+duration_ms: number
+source: string
+window: {
+from: string
+to: string
+}
+server: (string | null)
+/**
+ * Calls of the same fingerprint in imported query rows (#583).
+ */
+observed_calls: number
+sites: {
+symbol_key: string
+qualified_name: string
+path: string
+line: number
+}[]
+/**
+ * Sequential scans only. candidate_no_covering_index: no index of the schema leads with a filter column; a candidate, not advice.
+ */
+status?: ("candidate_no_covering_index" | "covering_index_exists" | "schema_unknown" | "no_filter")
+covering?: {
+name: string
+symbol_id: (string | null)
+}[]
+}[]
+index_usage: {
+index: {
+name: string
+symbol_id: (string | null)
+}
+columns: (string[] | null)
+unique: (boolean | null)
+scans: number
+tuples_read: (number | null)
+tuples_fetched: (number | null)
+unused: boolean
+enforces_constraint: (boolean | null)
+source: string
+window: {
+from: string
+to: string
+}
+server: (string | null)
+}[]
+table_usage: {
+seq_scans: (number | null)
+seq_tuples_read: (number | null)
+index_scans: number
+live_tuples: (number | null)
+source: string
+window: {
+from: string
+to: string
+}
+server: (string | null)
+}[]
+}
+}[]
+/**
+ * What ended this answer: max_rows when reach rows are left for completion.next_cursor, otherwise the limit that stopped the search (max_depth, node_budget), or null when nothing did.
+ */
+stopped_by: ("max_rows" | "max_depth" | "node_budget" | null)
 }
 
 /**
- * Which endpoints and jobs statically reach a database table, as a lower bound labelled 'static reach, not load' (A9), with any imported runtime observations beside it (A30).
+ * Which endpoints and jobs statically reach a database table, labelled 'static reach, not load' (A9), with any imported runtime observations beside it (A30). Reach flows from access to the table: a read or write through an EF DbSet property (the code that references it, and the components and callers above it) or through a query on the table; a mapped entity that has a DbSet is not reached by code that only names its type, calls its members or walks a navigation property. Rows with basis observed are a lower bound; a row with basis inferred rests on a name match and may not reach the table, and the answer says so. Pages with a cursor over the reach rows; completion.total counts every row.
  */
 export interface GetTableReachInput {
 /**
@@ -6456,6 +6542,10 @@ max_rows?: number
 max_bytes?: number
 max_depth?: number
 }
+/**
+ * The next_cursor of the previous page. It continues the same query on the same snapshot over the reach rows; it expires after an hour.
+ */
+cursor?: string
 /**
  * snapshot (default) answers from the published snapshot. strict first checks that the working tree is exactly what the snapshot was built from; if not, it starts an index and refuses with STALE_INPUT naming the changed files.
  */

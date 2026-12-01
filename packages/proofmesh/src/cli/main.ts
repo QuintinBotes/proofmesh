@@ -16,6 +16,7 @@ import { runAdvisories } from './advisories.js'
 import { gitOptions, sameRepository } from '../indexer/discovery.js'
 import { runWorkspaceLink } from './workspace-link.js'
 import { runServices } from './services.js'
+import { runDocs } from './docs.js'
 import { sha256File } from '../core/hash.js'
 import { normalizedDump, openSnapshot } from '../meshstore/snapshot.js'
 import { indexRepository, testMs } from '../indexer/coordinator.js'
@@ -92,9 +93,12 @@ Usage: proofmesh [--data-dir DIR] <command>
   observe import <repository> <file.json> [--sample-rate R] | observe list <repository> | observe validate <file.json>   import runtime observations (schemas/observations/0.4) to show beside static reach
   observe import-metrics <repository> <file> --format otlp-metrics|prometheus [--source NAME] [--from T --to T]   import Resilience4j or Polly breaker and retry metrics, mapped to services by the identity map; nothing is fetched
   observe import-queries <repository> <file> --format otlp-json|pg-stat-statements|mysql-digest|slow-log [--source NAME] [--server NAME] [--from T --to T]   import database query observations from a trace export, a pg_stat_statements or MySQL digest export or a slow-query log, linked to tables and code; nothing is fetched
+  observe import-plans <repository> <file> [--source NAME] [--server NAME] [--from T --to T]   import a PostgreSQL auto_explain log (text or JSON): sequential scans per statement fingerprint, filter columns only, never a literal; nothing is fetched
+  observe import-index-usage <repository> <file> --format pg-stat|mysql-unused-indexes [--source NAME] [--server NAME] [--from T --to T]   import a pg_stat_user_indexes or pg_stat_user_tables export (JSON or CSV) or MySQL sys.schema_unused_indexes rows, shown in get_table_reach's access section
   observe import-deploys <workspace | repository> <file.json | file.csv> [--source NAME]   import (service, env, commit, deployed_at) deployment events, mapped through the service identity map; nothing is fetched
   observe import <repository> <report> --format lcov|cobertura|jacoco|go-cover [--source NAME] [--test NAME] [--strip-prefix P]   import a coverage report a test run wrote, to show beside static test reach; Proofmesh runs no test (observe validate takes --format too)
   discover --anchor <repository> [--org ORG] [--limit N] [--json]   rank related GitHub repositories by this one's evidence, through read-only gh queries
+  docs <repository> --out <dir>   render the architecture and API of the current snapshot as Markdown (architecture.md, api.md), every line cited at file:line, gaps listed as limits; no model, local files
   deps suggest <repository> [--org ORG] [--limit N] [--json]   the source repositories of the dependencies and services outside the workspace, read offline from metadata on disk (node_modules, the NuGet, Cargo and Maven caches, site-packages), ranked by the sites that reach them; services come from the service identity map or an org (inferred)
   deps decline <repository> <owner/repo>   stop suggesting one
   deps add <owner/repo> --into <dir> [--from <repository>] [--workspace NAME]   gh repo clone with your own credentials, register, index, add to the workspace and re-link; the only command that clones a suggestion
@@ -451,6 +455,7 @@ export async function main(argv: string[]): Promise<number> {
         console.log(json ? JSON.stringify(env, null, 2) : env.text)
         return 0
       }
+      case 'docs': return runDocs(dataDir, rest, take)
       case 'discover': return runDiscover(dataDir, rest, take, has)
       case 'tests': return runTests(dataDir, rest, take, has)
       case 'completeness': return runCompleteness(dataDir, rest, take, has)

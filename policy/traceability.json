@@ -3815,6 +3815,36 @@
     "FR5005": [
       "packages/proofmesh/test/deps-suggest.test.ts"
     ],
+    "FR5500": [
+      "packages/proofmesh/test/query-plans.test.ts"
+    ],
+    "FR5501": [
+      "packages/proofmesh/test/query-plans.test.ts"
+    ],
+    "FR5502": [
+      "packages/proofmesh/test/query-plans.test.ts"
+    ],
+    "FR5503": [
+      "packages/proofmesh/test/query-plans.test.ts"
+    ],
+    "FR5504": [
+      "packages/proofmesh/test/query-plans.test.ts"
+    ],
+    "FR5505": [
+      "packages/proofmesh/test/query-plans.test.ts"
+    ],
+    "FR5506": [
+      "packages/proofmesh/test/query-plans.test.ts"
+    ],
+    "FR5507": [
+      "packages/proofmesh/test/query-plans.test.ts"
+    ],
+    "FR5508": [
+      "packages/proofmesh/test/query-plans.test.ts"
+    ],
+    "FR5509": [
+      "packages/proofmesh/test/query-plans.test.ts"
+    ],
     "FR5300": [
       "packages/proofmesh/test/business-rules.test.ts"
     ],
@@ -3860,6 +3890,66 @@
     ],
     "FR5803": [
       "packages/proofmesh/test/patch-validate.test.ts"
+    ],
+    "FR5900": [
+      "packages/proofmesh/test/table-reach.navigation.test.ts"
+    ],
+    "FR5901": [
+      "packages/proofmesh/test/table-reach.navigation.test.ts"
+    ],
+    "FR5902": [
+      "packages/proofmesh/test/table-reach.navigation.test.ts"
+    ],
+    "FR5903": [
+      "packages/proofmesh/test/table-reach.navigation.test.ts"
+    ],
+    "FR5904": [
+      "packages/proofmesh/test/table-reach.navigation.test.ts"
+    ],
+    "FR5905": [
+      "packages/proofmesh/test/table-reach.navigation.test.ts"
+    ],
+    "FR5700": [
+      "packages/proofmesh/test/docs.test.ts"
+    ],
+    "FR5701": [
+      "packages/proofmesh/test/docs.test.ts"
+    ],
+    "FR5702": [
+      "packages/proofmesh/test/docs.test.ts"
+    ],
+    "FR5703": [
+      "packages/proofmesh/test/docs.test.ts"
+    ],
+    "FR5704": [
+      "packages/proofmesh/test/docs.test.ts"
+    ],
+    "FR5705": [
+      "packages/proofmesh/test/docs.test.ts"
+    ],
+    "FR5706": [
+      "packages/proofmesh/test/docs.test.ts"
+    ],
+    "FR5707": [
+      "packages/proofmesh/test/docs.test.ts"
+    ],
+    "FR6000": [
+      "packages/proofmesh/test/practice-benchmark.test.ts"
+    ],
+    "FR6001": [
+      "packages/proofmesh/test/practice-benchmark.test.ts"
+    ],
+    "FR6002": [
+      "packages/proofmesh/test/practice-benchmark.test.ts"
+    ],
+    "FR6003": [
+      "packages/proofmesh/test/practice-benchmark.test.ts"
+    ],
+    "FR6004": [
+      "packages/proofmesh/test/practice-benchmark.test.ts"
+    ],
+    "FR6005": [
+      "packages/proofmesh/test/practice-benchmark.test.ts"
     ]
   },
   "manual": {

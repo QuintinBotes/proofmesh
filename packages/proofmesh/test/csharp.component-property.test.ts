@@ -32,7 +32,7 @@ describe('FR3230 C# call through a component property of a receiver that has no 
 
   it('puts the endpoints that call the component in the reach of the table the component touches', () => {
     const r = tool(d, 'get_table_reach', { table: 'Invoices' }).data as { tables: Array<{ reach: Array<{ kind: string; qualified_name: string }> }> }
-    expect(r.tables[0]!.reach.filter((x) => x.kind === 'endpoint').map((x) => x.qualified_name).sort()).toEqual(['POST api/Invoices/create', 'POST api/Invoices/run', 'POST api/Invoices/typed'])
+    expect(r.tables[0]!.reach.filter((x) => x.kind === 'endpoint').map((x) => x.qualified_name).sort()).toEqual(['POST api/Invoices/create', 'POST api/Invoices/remove', 'POST api/Invoices/run', 'POST api/Invoices/typed'])
   })
 })
 

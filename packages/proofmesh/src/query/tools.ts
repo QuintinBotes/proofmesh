@@ -41,6 +41,7 @@ import { coverageOf, type Coverage } from './coverage.js'
 import { gitInfo } from '../indexer/discovery.js'
 import { findTables, tableReach } from './table-reach.js'
 import { tableSchema } from './table-schema.js'
+import { planAccess } from './plan-access.js'
 import { MIGRATION_NOTE, migrationFindings } from './migration-safety.js'
 import { searchSources } from './sources.js'
 import { planRename, publicEntry } from './rename.js'
@@ -88,6 +89,7 @@ import path from 'node:path'
 
 /** What a table's `schema` is and is not (#609). */
 const PII_NOTE = 'pii: a column is tagged from an annotation on its entity member (declared) or from its name (inferred), never from its values; .proofmesh/pii.yaml adds annotations and name rules. Endpoints are those whose resolved paths read the tagged member, those an imported run saw read it, and those running a load that is returned whole or selects the column, or raw SQL that names it; a column the ORM does not map to a member, a rename by [Column] or HasColumnName, reflection and serialization of a whole entity are not seen.'
+const ACCESS_NOTE = 'access: scans come from an auto_explain log and usage from a statistics export a person imported (observe import-plans, import-index-usage), for the windows and servers they name, and say nothing outside them. candidate_no_covering_index is a candidate to look at, not advice: the planner may be right (a small table, a filter that keeps most rows), the schema section shows only the indexes DDL and migration files declare, and an expression or partial index may serve a filter column. An unused index had no scan in its window and may enforce a constraint or serve a rarer query.'
 const SCHEMA_NOTE ='schema: columns, indexes, keys and triggers come from DDL and migration files (SQL, Flyway, Alembic, EF Core) read without running them, folded in migration order; a statement or call the readers do not know, a value that is not a literal, and anything a script does conditionally or procedurally is missed, so the schema can differ from the live database. The ORM comparison is by member name and inferred.'
 export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_definitions_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters', 'export_graph', 'check_boundaries', 'get_advisories', 'get_orm_loads', 'find_hotspots', 'get_history', 'find_practice', 'get_query_observations', 'check_conformance', 'query_set', 'find_rules'] as const
 export type ToolName = (typeof TOOLS)[number]
@@ -206,7 +208,7 @@ type Partial = {
 }
 
 /** Tools whose shrink list has a total order and honours ctx.page.offset, so a cursor continues it with no omission or duplicate. */
-const PAGED = new Set<ToolName>(['get_symbols_at', 'get_definitions_at', 'find_symbols', 'get_relationships', 'search_sources', 'workspace_status', 'find_tests', 'impact_completeness', 'find_unused', 'find_cycles', 'find_entry_points', 'get_context_map', 'search_structure', 'find_duplicates', 'find_clusters', 'check_boundaries', 'find_hotspots', 'get_history', 'find_rules'])
+const PAGED = new Set<ToolName>(['get_symbols_at', 'get_definitions_at', 'find_symbols', 'get_relationships', 'search_sources', 'workspace_status', 'find_tests', 'impact_completeness', 'find_unused', 'find_cycles', 'find_entry_points', 'get_context_map', 'search_structure', 'find_duplicates', 'find_clusters', 'check_boundaries', 'find_hotspots', 'get_history', 'find_rules', 'get_table_reach'])
 /** Tools that answer over a workspace's link file rather than one repository snapshot (A28). None yet in this file; get_ecosystem joins at integration. */
 export const WORKSPACE_SCOPED = new Set<ToolName>(['find_practice', 'query_set', 'check_conformance'])
 
@@ -518,7 +520,7 @@ function envelope(ctx: Ctx, tool: ToolName, requested: Limits | undefined, r: Pa
   const finish = (): Answer => {
     // A page continues only from a whole, ordered prefix: never after a timeout, and never from an empty page, unless the
     // tool computed the continuation itself from whole units.
-    const shown = keys.length ? (listAt(keys[0]!)?.length ?? 0) : 0
+    const shown = keys.length ? listsAt(keys[0]!).reduce((n, l) => n + l.length, 0) : 0
     const next_cursor = PAGED.has(tool) && (r.next_offset != null || (r.next_offset === undefined && cut && shown > 0 && !stop.has('timeout')))
       ? sealCursor(ctx.dataDir, { tool, repo: ctx.snapshot.repository_id, snap: ctx.snapshot.id, query: ctx.page.query, offset: r.next_offset ?? ctx.page.offset + shown })
       : null
@@ -2365,7 +2367,12 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       const known = (ctx.db.prepare("select count(*) as n from symbol where kind = 'table'").get() as { n: number }).n
       throw new ProofmeshError('NOT_FOUND', `no table named ${String(input.table)} in snapshot ${ctx.snapshot.id} (${known} tables known; tables come from the EF Core, EF6, SQLAlchemy, Django, TypeORM and Prisma rules, from SQL table and view declarations, and from installed extensions, see "proofmesh extension list"${known ? '' : '; this snapshot has none, so the repository may need an extension for its data layer'})`, { tables_known: known })
     }
-    const reached = tables.map((t) => tableReach(ctx.db, ctx.snapshot.id, t, ctx.limits.max_depth, ctx.limits.max_rows))
+    // The whole reach is found and ordered, then paged: a cursor continues it, so max_rows cuts a page and never the search (#662).
+    const reached = tables.map((t) => tableReach(ctx.db, ctx.snapshot.id, t, ctx.limits.max_depth, Number.MAX_SAFE_INTEGER))
+    const total = reached.reduce((n, t) => n + t.reach.length, 0), end = ctx.page.offset + ctx.limits.max_rows, more = total > end
+    const lowerBound = !reached.some((t) => t.reach.some((x) => x.basis === 'inferred'))
+    let before = 0
+    for (const t of reached) { const from = before; before += t.reach.length; t.reach = t.reach.slice(Math.max(0, ctx.page.offset - from), Math.max(0, end - from)) }
     const observed = ctx.catalog.observations(ctx.repo.id, 'table')
     const safety = migrationFindings(ctx.db, ctx.store, ctx.catalog, ctx.repo.id)
     const schemas = new Map(tables.map((t) => [t.id, tableSchema(ctx.db, t, safety.timeline.get(t.qualified_name.toLowerCase()))] as const))
@@ -2378,28 +2385,36 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       const { readers, horizon } = piiReaders(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, ctx.snapshot.id, t, columns, ctx.limits.max_depth, ctx.limits.max_rows)
       return [[t.id, { columns, endpoints: readers, horizon }] as const]
     }))
+    // Plans and index usage an import brought, set beside the schema (#615).
+    const access = new Map(tables.flatMap((t) => { const a = planAccess(ctx.db, ctx.catalog, ctx.repo.id, t, schemas.get(t.id)); return a ? [[t.id, a] as const] : [] }))
     const tagged = (id: string, name: string) => pii.get(id)?.columns.find((c) => c.column.toLowerCase().replace(/_/g, '') === name.toLowerCase().replace(/_/g, ''))
     const data = reached.map(({ stopped_by, ...t }) => ({
       ...t,
       ...(pii.get(t.id) ? { pii: pii.get(t.id)! } : {}),
+      ...(access.get(t.id) ? { access: access.get(t.id)! } : {}),
       observed: observed.filter((o) => o.subject_name === t.qualified_name || o.subject_name === t.name).map((o) => ({ source: o.source, window: { from: o.window_from, to: o.window_to }, metric: o.metric, value: o.value })),
       // Observed reads of the mapped entities' properties, per endpoint, with the property symbol when the snapshot has one.
       property_reads: ctx.catalog.propertyReads(ctx.repo.id, t.entities.map((e) => e.qualified_name)).map((r) => propertyReadRow(r, propertyOf)),
       // What DDL and migration files declare for the table, folded in migration order, with the mapped entities compared (#609); absent when none does.
       ...(schemas.get(t.id) ? { schema: { ...schemas.get(t.id)!, columns: schemas.get(t.id)!.columns.map((c) => { const p = tagged(t.id, c.name); return p ? { ...c, pii: { tags: p.tags, basis: p.basis } } : c }) } } : {}),
     }))
-    const stopped = reached.map((t) => t.stopped_by).find((x) => x) ?? null
+    const searchStopped = reached.map((t) => t.stopped_by).find((x) => x) ?? null
+    // What ended this answer: the page, when rows were left for a cursor, else the search's own limit.
+    const stopped = more ? 'max_rows' as const : searchStopped
     const limitations = [
       'static reach, not load',
       'Static reach only: code that reaches the table through unresolved calls, raw SQL, reflection, or configuration is missed.',
-      ...(reached.some((t) => t.horizon) ? ['A limit stopped the search; the reach is a lower bound.'] : []),
+      ...(reached.some((t) => t.horizon) ? [lowerBound ? 'A limit stopped the search; the reach is a lower bound.' : 'A limit stopped the search, so the reach is incomplete.'] : []),
+      // A name-matched row may not reach the table, so with one the list is neither a lower nor an upper bound.
+      ...(lowerBound ? [] : ['Rows with basis inferred rest on a name match, not a resolved call chain, so they may not reach the table: the reach is a lower bound only for its observed rows.']),
       ...(data.some((t) => t.observed.length) ? ['observed in window, not load from code: observation counts come from a metrics file a person imported, not from the code.'] : []),
       ...(data.some((t) => t.property_reads.length) ? [PROPERTY_READS_NOTE] : []),
       ...(data.some((t) => 'schema' in t) ? [SCHEMA_NOTE] : []),
       ...(pii.size ? [PII_NOTE] : []),
+      ...(access.size ? [ACCESS_NOTE] : []),
       ...(safety.findings.length && data.some((t) => (t.schema?.timeline ?? []).some((e) => e.findings)) ? [`A timeline entry with findings breaks a migration safety rule (get_findings lists each with its readers). ${MIGRATION_NOTE}`] : []),
     ]
-    return { data: { tables: data, stopped_by: stopped }, stop_reasons: [...(stopped === 'max_depth' ? ['max_depth' as const] : []), ...(reached.some((t) => t.horizon && t.stopped_by !== 'max_depth') ? ['max_rows' as const] : [])], limitations, shrink: ['tables[].property_reads', 'tables[].pii.endpoints', 'tables[].reach', 'tables[].accessors', 'tables[].entities', 'tables[].symbols', 'tables[].schema.timeline'] }
+    return { data: { tables: data, stopped_by: stopped }, total, more, stop_reasons: [...(more || searchStopped === 'node_budget' ? ['max_rows' as const] : []), ...(searchStopped === 'max_depth' ? ['max_depth' as const] : [])], limitations, shrink: ['tables[].reach', 'tables[].access.scans', 'tables[].property_reads', 'tables[].pii.endpoints', 'tables[].accessors', 'tables[].entities', 'tables[].symbols', 'tables[].schema.timeline'] }
   },
 
   get_property_reads(ctx, input) {

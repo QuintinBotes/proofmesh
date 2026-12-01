@@ -1,0 +1,19 @@
+{
+  "language": "typescript",
+  "truth": {
+    "circuit-breaker": ["src/breaker.ts:6"],
+    "retry": ["src/retry-annotation.ts:6", "src/retry-config.ts:6", "src/retry-wrapped.ts:4"],
+    "timeout": ["src/timeout.ts:2", "src/timeout-option.ts:3"],
+    "bulkhead": ["src/bulkhead.ts:6", "src/bulkhead-limit.ts:6"]
+  },
+  "missed": {
+    "timeout": ["src/timeout-option.ts:3"]
+  },
+  "false_positives": {},
+  "floor": {
+    "circuit-breaker": { "precision": 1, "recall": 1 },
+    "retry": { "precision": 1, "recall": 1 },
+    "timeout": { "precision": 1, "recall": 0.5 },
+    "bulkhead": { "precision": 1, "recall": 1 }
+  }
+}

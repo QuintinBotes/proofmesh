@@ -1,0 +1,17 @@
+{
+  "language": "csharp",
+  "truth": {
+    "circuit-breaker": ["Library.cs:18"],
+    "retry": ["Library.cs:24"],
+    "timeout": ["Library.cs:30", "Library.cs:37"],
+    "bulkhead": ["Library.cs:43"]
+  },
+  "missed": {},
+  "false_positives": {},
+  "floor": {
+    "circuit-breaker": { "precision": 1, "recall": 1 },
+    "retry": { "precision": 1, "recall": 1 },
+    "timeout": { "precision": 1, "recall": 1 },
+    "bulkhead": { "precision": 1, "recall": 1 }
+  }
+}

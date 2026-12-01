@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "get_table_reach.input.schema.json",
   "title": "get_table_reach input",
-  "description": "Which endpoints and jobs statically reach a database table, as a lower bound labelled 'static reach, not load' (A9), with any imported runtime observations beside it (A30).",
+  "description": "Which endpoints and jobs statically reach a database table, labelled 'static reach, not load' (A9), with any imported runtime observations beside it (A30). Reach flows from access to the table: a read or write through an EF DbSet property (the code that references it, and the components and callers above it) or through a query on the table; a mapped entity that has a DbSet is not reached by code that only names its type, calls its members or walks a navigation property. Rows with basis observed are a lower bound; a row with basis inferred rests on a name match and may not reach the table, and the answer says so. Pages with a cursor over the reach rows; completion.total counts every row.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -52,6 +52,12 @@
           "minimum": 1
         }
       }
+    },
+    "cursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "description": "The next_cursor of the previous page. It continues the same query on the same snapshot over the reach rows; it expires after an hour."
     },
     "freshness": {
       "enum": [

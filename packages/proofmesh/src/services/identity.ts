@@ -22,7 +22,7 @@ const invalid = (message: string): never => { throw new ProofmeshError('INVALID_
 const lower = (s: string) => s.toLowerCase()
 
 /** The text of a repository's services.yaml as its snapshot kept it; none is undefined. A file the indexer did not keep (over its size limit, a link) is refused, never read from the tree. */
-function snapshotText(catalog: Catalog, repo: RepositoryRow, snapshot: SnapshotRow): string | undefined {
+export function snapshotText(catalog: Catalog, repo: RepositoryRow, snapshot: SnapshotRow): string | undefined {
   const db = openSnapshot(catalog, snapshot)
   let row: { disposition: string; disposition_detail: string | null; content_hash: string | null } | undefined
   try { row = db.prepare('select disposition, disposition_detail, content_hash from file where path = ?').get(FILE) as typeof row } finally { db.close() }

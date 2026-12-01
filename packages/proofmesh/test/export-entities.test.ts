@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { indexRepository } from '../src/indexer/coordinator.js'
 import { Catalog } from '../src/meshstore/catalog.js'
 import { openSnapshot } from '../src/meshstore/snapshot.js'
+import { PRACTICE_DETECTOR_VERSION } from '../src/query/practices.js'
 import { cli, indexedDataDir, indexedRepo, tmpDir } from './helpers.js'
 import { writeLinkFile } from './helpers-links.js'
 
@@ -99,7 +100,11 @@ describe('FR3100 FR3101 FR3102 FR3103 FR3104 FR3105 FR3106 versioned entity expo
     expect(run('full.jsonl', '--format', 'entities').status).toBe(0)
     const [head, ...full] = lines(path.join(out, 'full.jsonl'))
     const name = head!.repository as string
-    const facts = Object.fromEntries(full.filter((r) => r.kind === 'summary').map((r) => [r.name, r]))
+    const practiceFacts = full.filter((r) => r.kind === 'summary' && r.fact.detector_version)
+    const facts = Object.fromEntries(full.filter((r) => r.kind === 'summary' && !r.fact.detector_version).map((r) => [r.name, r]))
+    // FR6004: a practice fact (its sites and the covered ones) carries the detector version, and the version is part of its id.
+    expect(practiceFacts.map((r) => r.name).sort()).toEqual(['bulkhead', 'circuit_breaker', 'idempotency', 'retry', 'timeout'].flatMap((p) => [`${p}_covered`, `${p}_sites`]).sort())
+    for (const r of practiceFacts) expect(r.fact).toMatchObject({ detector_version: PRACTICE_DETECTOR_VERSION, tool_version: head!.tool_version, value: 0 })
     expect(Object.keys(facts).sort()).toEqual(['channels_consumed', 'channels_published', 'endpoints_exposed', 'tables'])
     expect(facts.endpoints_exposed).toMatchObject({ key: `summary:${name}:endpoints_exposed`, commit: head!.commit, commit_time: head!.commit_time, valid_from: head!.commit_time, valid_to: null, supersedes: null, fact: { value: 1, tool_version: head!.tool_version } })
     expect(facts.endpoints_exposed.fact.fact_id).toMatch(/^[0-9a-f]{64}$/)
@@ -120,7 +125,7 @@ describe('FR3100 FR3101 FR3102 FR3103 FR3104 FR3105 FR3106 versioned entity expo
     const next = inc.find((r) => r.record === 'entity' && r.key.endsWith(':endpoints_exposed'))!
     expect(next).toMatchObject({ fact: { value: 2 }, supersedes: facts.endpoints_exposed.fact.fact_id, valid_from: ihead!.commit_time })
     expect(closed).toMatchObject({ fact_id: facts.endpoints_exposed.fact.fact_id, superseded_by: next.fact.fact_id, valid_to: ihead!.commit_time })
-    expect(inc.filter((r) => r.record === 'closed')).toHaveLength(4)
+    expect(inc.filter((r) => r.record === 'closed')).toHaveLength(14) // the four counts and the ten practice facts
     expect(run('u.jsonl', '--format', 'utopia', '--since', path.join(out, 'full.jsonl')).status).toBe(0)
     const u = lines(path.join(out, 'u.jsonl')).find((b) => b.external_id === next.key)!
     expect(u.s[0].slice(1, 5)).toEqual([`repository:${name}`, 'endpoints exposed', null, '2'])
@@ -209,7 +214,7 @@ describe('FR3260 FR3261 FR3262 FR3263 FR3264 export redaction: which repositorie
     const [head, ...records] = read('d.entities')
     expect(head).toMatchObject({ repository: a.repoId, withheld: { kinds: { area: 2, endpoint: 1, env_var: 1, link: 1 } } })
     expect(head!.withheld.repositories).toContain(a.repoId)
-    expect(records.map((r) => r.kind).sort()).toEqual(['repository', 'summary', 'summary', 'summary', 'summary'])
+    expect(records.map((r) => r.kind).sort()).toEqual(['repository', ...Array(14).fill('summary')])
     expect(records.find((r) => r.name === 'endpoints_exposed')).toMatchObject({ key: `summary:${a.repoId}:endpoints_exposed`, fact: { value: 1 } })
     const u = read('d.utopia').find((b) => b.external_id === `withheld:${a.repoId}`)!
     expect(JSON.parse(u.s[0][4])).toMatchObject({ kinds: { endpoint: 1, link: 1 } })

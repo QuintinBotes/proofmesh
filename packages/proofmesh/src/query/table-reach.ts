@@ -57,30 +57,36 @@ export function tableReach(db: Database.Database, snapshotId: string, table: Tab
       if (!known || known.depth > depth || (known.depth === depth && known.basis === 'inferred' && basis === 'observed')) reach.set(hit.id, { id: hit.id, kind: hit.kind, qualified_name: hit.qualified_name, name: hit.name, path: hit.path, depth, basis })
     }
   }
-  const r = analyzeImpact(db, snapshotId, ids, [...IMPACT_TYPES], maxDepth, maxRows, keep)
-  add(r.dependents, 0)
-  const mapped = db.prepare(`select distinct s.id, s.qualified_name from edge e join symbol s on s.id = e.src where e.type = 'maps_to' and e.resolution = 'resolved' and e.dst in (${among}) order by s.qualified_name`).all(...ids) as Array<{ id: string; qualified_name: string }>
+  const mapped = db.prepare(`select s.id, s.qualified_name, min(${inferredSql()}) as inferred from edge e join assertion a on a.id = e.assertion_id join symbol s on s.id = e.src where e.type = 'maps_to' and e.resolution = 'resolved' and e.dst in (${among}) group by s.id order by s.qualified_name`).all(...ids) as Array<{ id: string; qualified_name: string; inferred: number }>
   // Table-per-hierarchy: a type that inherits a mapped entity, directly or through others, shares its table.
-  const entities: TableReach['entities'] = mapped.map((e) => ({ ...e, via: 'maps_to' as const }))
+  const entities: TableReach['entities'] = mapped.map((e) => ({ id: e.id, qualified_name: e.qualified_name, via: 'maps_to' as const }))
   const subtypes = db.prepare("select s.id, s.qualified_name from edge e join symbol s on s.id = e.src where e.type = 'inherits' and e.resolution = 'resolved' and e.dst = ? order by s.qualified_name")
   const seen = new Set(mapped.map((e) => e.id))
   for (let i = 0; i < entities.length; i++) for (const sub of subtypes.all(entities[i]!.id) as Array<{ id: string; qualified_name: string }>) if (!seen.has(sub.id)) { seen.add(sub.id); entities.push({ ...sub, via: 'inherits' }) }
   // Code reading a DbSet property of a mapped entity queries the table, so its readers reach it one hop further than the property.
-  const names = new Set(mapped.map((e) => e.qualified_name.slice(e.qualified_name.lastIndexOf('.') + 1)))
+  const nameOf = (qn: string) => qn.slice(qn.lastIndexOf('.') + 1)
+  const setOf = (signature: string) => /I?DbSet<(?:[\w.]*\.)?(\w+)>/.exec(signature)?.[1]
   const accessors = (db.prepare("select id, qualified_name, signature from symbol where kind = 'property' and signature like '%DbSet<%'").all() as Array<{ id: string; qualified_name: string; signature: string }>)
-    .filter((p) => names.has(/I?DbSet<(?:[\w.]*\.)?(\w+)>/.exec(p.signature)?.[1] ?? ''))
+    .filter((p) => entities.some((e) => nameOf(e.qualified_name) === setOf(p.signature)))
+  // An entity with a DbSet is reached only through it (#662): code that merely names the entity type, calls its members or walks a navigation
+  // property to it does not query its table. An entity with no DbSet property has no access to follow, so its type's users stand for it.
+  const typeUsers = mapped.filter((e) => !accessors.some((p) => setOf(p.signature) === nameOf(e.qualified_name))).map((e) => e.id)
+  const r = !mapped.length || typeUsers.length ? analyzeImpact(db, snapshotId, mapped.length ? typeUsers : ids, [...IMPACT_TYPES], mapped.length ? Math.max(0, maxDepth - 1) : maxDepth, maxRows, keep) : undefined
+  // The mapping hop is no longer in the walk, so its label is passed on: inferred when every mapping of the entities walked is.
+  if (r) add(r.dependents, mapped.length ? 1 : 0, mapped.length > 0 && mapped.filter((e) => typeUsers.includes(e.id)).every((e) => e.inferred === 1))
   const readers = accessors.length ? db.prepare(`select distinct a.source_id as id, a.target_id, ${inferredSql()} as inferred from assertion a where a.type = 'references' and a.resolution = 'resolved' and a.target_id in (${accessors.map(() => '?').join(',')})`).all(...accessors.map((a) => a.id)) as Array<{ id: string; target_id: string; inferred: number }> : []
-  if (readers.length) add(analyzeImpact(db, snapshotId, [...new Set(readers.map((x) => x.id))], [...IMPACT_TYPES], Math.max(0, maxDepth - 1), maxRows, keep).dependents, 2, readers.every((x) => x.inferred === 1))
+  const read = readers.length ? analyzeImpact(db, snapshotId, [...new Set(readers.map((x) => x.id))], [...IMPACT_TYPES], Math.max(0, maxDepth - 1), maxRows, keep) : undefined
+  if (read) add(read.dependents, 2, readers.every((x) => x.inferred === 1))
   // Code that references the table itself, such as a Prisma Client model access (A36), reaches it one hop further than that code.
   const referrerRows = db.prepare(`select distinct a.source_id as id, ${inferredSql()} as inferred from assertion a where a.type = 'references' and a.resolution = 'resolved' and a.target_id in (${among})`).all(...ids) as Array<{ id: string; inferred: number }>
   const referrers = [...new Set(referrerRows.map((x) => x.id))]
   const direct = referrers.length ? analyzeImpact(db, snapshotId, referrers, [...IMPACT_TYPES], Math.max(0, maxDepth - 1), maxRows, keep) : undefined
   if (direct) add(direct.dependents, 1, referrerRows.every((x) => x.inferred === 1))
-  const stopped = r.stopped_by ?? direct?.stopped_by ?? null
+  const stopped = r?.stopped_by ?? read?.stopped_by ?? direct?.stopped_by ?? null
   return {
     ...shown, ...(symbols.length > 1 ? { symbols } : {}), entities, stopped_by: stopped,
-    horizon: stopped !== null || r.totals.dependents > maxRows || (direct?.totals.dependents ?? 0) > maxRows,
+    horizon: stopped !== null,
     accessors: accessors.map((a) => ({ id: a.id, qualified_name: a.qualified_name, readers: new Set(readers.filter((x) => x.target_id === a.id).map((x) => x.id)).size })),
-    reach: [...reach.values()].sort((a, b) => a.depth - b.depth || (a.qualified_name < b.qualified_name ? -1 : 1)),
+    reach: [...reach.values()].sort((a, b) => a.depth - b.depth || (a.qualified_name < b.qualified_name ? -1 : a.qualified_name > b.qualified_name ? 1 : a.id < b.id ? -1 : 1)),
   }
 }
