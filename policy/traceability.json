@@ -3347,6 +3347,30 @@
     ],
     "FR2204": [
       "packages/proofmesh/test/description-bench.test.ts"
+    ],
+    "FR3600": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR3601": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR3602": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR3603": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR3604": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR3605": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR3606": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR3607": [
+      "packages/proofmesh/test/schema-facts.test.ts"
     ]
   },
   "manual": {

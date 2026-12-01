@@ -38,6 +38,7 @@ import { changedSymbols, complete, touched, completenessRows, diffLines, inTestC
 import { coverageOf, type Coverage } from './coverage.js'
 import { gitInfo } from '../indexer/discovery.js'
 import { findTables, tableReach } from './table-reach.js'
+import { tableSchema } from './table-schema.js'
 import { searchSources } from './sources.js'
 import { planRename, publicEntry } from './rename.js'
 import { planMove } from './move.js'
@@ -79,6 +80,8 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
+/** What a table's `schema` is and is not (#609). */
+const SCHEMA_NOTE = 'schema: columns, indexes, keys and triggers come from DDL and migration files (SQL, Flyway, Alembic, EF Core) read without running them, folded in migration order; a statement or call the readers do not know, a value that is not a literal, and anything a script does conditionally or procedurally is missed, so the schema can differ from the live database. The ORM comparison is by member name and inferred.'
 export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_definitions_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters', 'export_graph', 'check_boundaries', 'get_advisories', 'get_orm_loads', 'find_hotspots', 'get_history', 'find_practice', 'get_query_observations', 'check_conformance', 'query_set'] as const
 export type ToolName = (typeof TOOLS)[number]
 /** The query tools whose results are code locations: they answer in the lean envelope on request, and by default over MCP (FR099). */
@@ -2304,12 +2307,15 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     }
     const reached = tables.map((t) => tableReach(ctx.db, ctx.snapshot.id, t, ctx.limits.max_depth, ctx.limits.max_rows))
     const observed = ctx.catalog.observations(ctx.repo.id, 'table')
+    const schemas = new Map(tables.map((t) => [t.id, tableSchema(ctx.db, t)] as const))
     const propertyOf = ctx.db.prepare("select id from symbol where kind in ('property', 'field') and qualified_name = ?")
     const data = reached.map(({ stopped_by, ...t }) => ({
       ...t,
       observed: observed.filter((o) => o.subject_name === t.qualified_name || o.subject_name === t.name).map((o) => ({ source: o.source, window: { from: o.window_from, to: o.window_to }, metric: o.metric, value: o.value })),
       // Observed reads of the mapped entities' properties, per endpoint, with the property symbol when the snapshot has one.
       property_reads: ctx.catalog.propertyReads(ctx.repo.id, t.entities.map((e) => e.qualified_name)).map((r) => propertyReadRow(r, propertyOf)),
+      // What DDL and migration files declare for the table, folded in migration order, with the mapped entities compared (#609); absent when none does.
+      ...(schemas.get(t.id) ? { schema: schemas.get(t.id)! } : {}),
     }))
     const stopped = reached.map((t) => t.stopped_by).find((x) => x) ?? null
     const limitations = [
@@ -2318,8 +2324,9 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(reached.some((t) => t.horizon) ? ['A limit stopped the search; the reach is a lower bound.'] : []),
       ...(data.some((t) => t.observed.length) ? ['observed in window, not load from code: observation counts come from a metrics file a person imported, not from the code.'] : []),
       ...(data.some((t) => t.property_reads.length) ? [PROPERTY_READS_NOTE] : []),
+      ...(data.some((t) => 'schema' in t) ? [SCHEMA_NOTE] : []),
     ]
-    return { data: { tables: data, stopped_by: stopped }, stop_reasons: [...(stopped === 'max_depth' ? ['max_depth' as const] : []), ...(reached.some((t) => t.horizon && t.stopped_by !== 'max_depth') ? ['max_rows' as const] : [])], limitations, shrink: ['tables[].property_reads', 'tables[].reach', 'tables[].accessors', 'tables[].entities', 'tables[].symbols'] }
+    return { data: { tables: data, stopped_by: stopped }, stop_reasons: [...(stopped === 'max_depth' ? ['max_depth' as const] : []), ...(reached.some((t) => t.horizon && t.stopped_by !== 'max_depth') ? ['max_rows' as const] : [])], limitations, shrink: ['tables[].property_reads', 'tables[].reach', 'tables[].accessors', 'tables[].entities', 'tables[].symbols', 'tables[].schema.timeline'] }
   },
 
   get_property_reads(ctx, input) {

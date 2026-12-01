@@ -1,0 +1,1235 @@
+{
+ "symbols": [
+  {
+   "kind": "table",
+   "qualified_name": "legacy.audit_log",
+   "signature": null,
+   "path": "db/legacy.sql",
+   "line": 3
+  },
+  {
+   "kind": "field",
+   "qualified_name": "legacy.audit_log.id",
+   "signature": "column INT not null",
+   "path": "db/legacy.sql",
+   "line": 4
+  },
+  {
+   "kind": "field",
+   "qualified_name": "legacy.audit_log.payload",
+   "signature": "column TEXT",
+   "path": "db/legacy.sql",
+   "line": 5
+  },
+  {
+   "kind": "field",
+   "qualified_name": "legacy.audit_log.created",
+   "signature": "column DATETIME not null",
+   "path": "db/legacy.sql",
+   "line": 6
+  },
+  {
+   "kind": "property",
+   "qualified_name": "legacy.audit_log.primary_key",
+   "signature": "primary key (id)",
+   "path": "db/legacy.sql",
+   "line": 7
+  },
+  {
+   "kind": "property",
+   "qualified_name": "legacy.audit_log.uq_audit_created",
+   "signature": "unique index (created)",
+   "path": "db/legacy.sql",
+   "line": 8
+  },
+  {
+   "kind": "property",
+   "qualified_name": "legacy.audit_log.ix_audit_payload",
+   "signature": "index (payload)",
+   "path": "db/legacy.sql",
+   "line": 9
+  },
+  {
+   "kind": "field",
+   "qualified_name": "legacy.audit_log.actor",
+   "signature": "column VARCHAR(40)",
+   "path": "db/legacy.sql",
+   "line": 13
+  },
+  {
+   "kind": "function",
+   "qualified_name": "legacy.audit_log.trg_audit_stamp",
+   "signature": "trigger before insert on legacy.audit_log",
+   "path": "db/legacy.sql",
+   "line": 15
+  },
+  {
+   "kind": "table",
+   "qualified_name": "legacy.scratch_a",
+   "signature": null,
+   "path": "db/legacy.sql",
+   "line": 21
+  },
+  {
+   "kind": "field",
+   "qualified_name": "legacy.scratch_a.id",
+   "signature": "column INT",
+   "path": "db/legacy.sql",
+   "line": 21
+  },
+  {
+   "kind": "table",
+   "qualified_name": "legacy.scratch_b",
+   "signature": null,
+   "path": "db/legacy.sql",
+   "line": 22
+  },
+  {
+   "kind": "field",
+   "qualified_name": "legacy.scratch_b.id",
+   "signature": "column INT",
+   "path": "db/legacy.sql",
+   "line": 22
+  },
+  {
+   "kind": "table",
+   "qualified_name": "order_summary",
+   "signature": null,
+   "path": "db/migration/R__order_summary.sql",
+   "line": 1
+  },
+  {
+   "kind": "table",
+   "qualified_name": "accounts",
+   "signature": null,
+   "path": "db/migration/V1__create_orders.sql",
+   "line": 1
+  },
+  {
+   "kind": "field",
+   "qualified_name": "accounts.id",
+   "signature": "column BIGINT not null primary key",
+   "path": "db/migration/V1__create_orders.sql",
+   "line": 2
+  },
+  {
+   "kind": "field",
+   "qualified_name": "accounts.name",
+   "signature": "column VARCHAR(80) not null",
+   "path": "db/migration/V1__create_orders.sql",
+   "line": 3
+  },
+  {
+   "kind": "table",
+   "qualified_name": "orders",
+   "signature": null,
+   "path": "db/migration/V1__create_orders.sql",
+   "line": 6
+  },
+  {
+   "kind": "field",
+   "qualified_name": "orders.id",
+   "signature": "column BIGINT not null primary key",
+   "path": "db/migration/V1__create_orders.sql",
+   "line": 7
+  },
+  {
+   "kind": "field",
+   "qualified_name": "orders.customer_id",
+   "signature": "column BIGINT not null",
+   "path": "db/migration/V1__create_orders.sql",
+   "line": 8
+  },
+  {
+   "kind": "field",
+   "qualified_name": "orders.note",
+   "signature": "column TEXT",
+   "path": "db/migration/V1__create_orders.sql",
+   "line": 9
+  },
+  {
+   "kind": "field",
+   "qualified_name": "orders.created_at",
+   "signature": "column TIMESTAMP not null",
+   "path": "db/migration/V1__create_orders.sql",
+   "line": 10
+  },
+  {
+   "kind": "property",
+   "qualified_name": "orders.ix_orders_customer",
+   "signature": "index (customer_id)",
+   "path": "db/migration/V1__create_orders.sql",
+   "line": 13
+  },
+  {
+   "kind": "field",
+   "qualified_name": "orders.status",
+   "signature": "column VARCHAR(16) not null",
+   "path": "db/migration/V2__order_status.sql",
+   "line": 1
+  },
+  {
+   "kind": "property",
+   "qualified_name": "orders.fk_orders_customer",
+   "signature": "foreign key (customer_id) references accounts (id)",
+   "path": "db/migration/V2__order_status.sql",
+   "line": 2
+  },
+  {
+   "kind": "function",
+   "qualified_name": "orders.trg_orders_touch",
+   "signature": "trigger before update on orders",
+   "path": "db/migration/V3__order_touch.sql",
+   "line": 1
+  },
+  {
+   "kind": "field",
+   "qualified_name": "Invoices.Memo",
+   "signature": "column VARCHAR(100)",
+   "path": "db/migration/V4__invoice_memo.sql",
+   "line": 2
+  },
+  {
+   "kind": "table",
+   "qualified_name": "dbo.Widgets",
+   "signature": null,
+   "path": "db/mssql.sql",
+   "line": 2
+  },
+  {
+   "kind": "field",
+   "qualified_name": "dbo.Widgets.Id",
+   "signature": "column INT not null",
+   "path": "db/mssql.sql",
+   "line": 3
+  },
+  {
+   "kind": "field",
+   "qualified_name": "dbo.Widgets.Name",
+   "signature": "column NVARCHAR(50)",
+   "path": "db/mssql.sql",
+   "line": 4
+  },
+  {
+   "kind": "field",
+   "qualified_name": "dbo.Widgets.Colour",
+   "signature": "column NVARCHAR(20)",
+   "path": "db/mssql.sql",
+   "line": 7
+  },
+  {
+   "kind": "table",
+   "qualified_name": "reporting.daily_totals",
+   "signature": null,
+   "path": "db/schema.sql",
+   "line": 2
+  },
+  {
+   "kind": "field",
+   "qualified_name": "reporting.daily_totals.day",
+   "signature": "column DATE not null",
+   "path": "db/schema.sql",
+   "line": 3
+  },
+  {
+   "kind": "field",
+   "qualified_name": "reporting.daily_totals.total",
+   "signature": "column NUMERIC(12, 2) not null",
+   "path": "db/schema.sql",
+   "line": 4
+  },
+  {
+   "kind": "field",
+   "qualified_name": "reporting.daily_totals.region",
+   "signature": "column VARCHAR(8)",
+   "path": "db/schema.sql",
+   "line": 5
+  },
+  {
+   "kind": "property",
+   "qualified_name": "reporting.daily_totals.primary_key",
+   "signature": "primary key (day, region)",
+   "path": "db/schema.sql",
+   "line": 6
+  },
+  {
+   "kind": "property",
+   "qualified_name": "reporting.daily_totals.ix_daily_totals_region",
+   "signature": "index (region)",
+   "path": "db/schema.sql",
+   "line": 9
+  },
+  {
+   "kind": "table",
+   "qualified_name": "reporting.recent_totals",
+   "signature": null,
+   "path": "db/schema.sql",
+   "line": 11
+  },
+  {
+   "kind": "function",
+   "qualified_name": "reporting.daily_totals.trg_totals_audit",
+   "signature": "trigger after insert on reporting.daily_totals",
+   "path": "db/schema.sql",
+   "line": 18
+  },
+  {
+   "kind": "table",
+   "qualified_name": "shipments",
+   "signature": null,
+   "path": "service/alembic/versions/1a2b_create_shipments.py",
+   "line": 10
+  },
+  {
+   "kind": "field",
+   "qualified_name": "shipments.id",
+   "signature": "column Integer() not null",
+   "path": "service/alembic/versions/1a2b_create_shipments.py",
+   "line": 12
+  },
+  {
+   "kind": "field",
+   "qualified_name": "shipments.order_id",
+   "signature": "column Integer() not null",
+   "path": "service/alembic/versions/1a2b_create_shipments.py",
+   "line": 13
+  },
+  {
+   "kind": "property",
+   "qualified_name": "shipments.fk_shipments_order_id",
+   "signature": "foreign key (order_id) references orders (id)",
+   "path": "service/alembic/versions/1a2b_create_shipments.py",
+   "line": 13
+  },
+  {
+   "kind": "field",
+   "qualified_name": "shipments.carrier",
+   "signature": "column String(length=40)",
+   "path": "service/alembic/versions/1a2b_create_shipments.py",
+   "line": 14
+  },
+  {
+   "kind": "property",
+   "qualified_name": "shipments.primary_key",
+   "signature": "primary key (id)",
+   "path": "service/alembic/versions/1a2b_create_shipments.py",
+   "line": 15
+  },
+  {
+   "kind": "property",
+   "qualified_name": "shipments.ix_shipments_order",
+   "signature": "index (order_id)",
+   "path": "service/alembic/versions/1a2b_create_shipments.py",
+   "line": 17
+  },
+  {
+   "kind": "field",
+   "qualified_name": "shipments.tracking",
+   "signature": "column String(length=64)",
+   "path": "service/alembic/versions/aaa_add_tracking.py",
+   "line": 11
+  },
+  {
+   "kind": "table",
+   "qualified_name": "Warehouses",
+   "signature": null,
+   "path": "src/Billing/BillingContext.cs",
+   "line": 38
+  },
+  {
+   "kind": "table",
+   "qualified_name": "Customers",
+   "signature": null,
+   "path": "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+   "line": 10
+  },
+  {
+   "kind": "field",
+   "qualified_name": "Customers.Id",
+   "signature": "column int not null",
+   "path": "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+   "line": 14
+  },
+  {
+   "kind": "field",
+   "qualified_name": "Customers.Name",
+   "signature": "column nvarchar(80) not null",
+   "path": "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+   "line": 15
+  },
+  {
+   "kind": "property",
+   "qualified_name": "Customers.PK_Customers",
+   "signature": "primary key (Id)",
+   "path": "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+   "line": 19
+  },
+  {
+   "kind": "table",
+   "qualified_name": "Invoices",
+   "signature": null,
+   "path": "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+   "line": 22
+  },
+  {
+   "kind": "field",
+   "qualified_name": "Invoices.Id",
+   "signature": "column int not null",
+   "path": "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+   "line": 26
+  },
+  {
+   "kind": "field",
+   "qualified_name": "Invoices.Number",
+   "signature": "column nvarchar(20) not null",
+   "path": "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+   "line": 27
+  },
+  {
+   "kind": "field",
+   "qualified_name": "Invoices.Total",
+   "signature": "column decimal(12,2) not null",
+   "path": "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+   "line": 28
+  },
+  {
+   "kind": "field",
+   "qualified_name": "Invoices.CustomerId",
+   "signature": "column int not null",
+   "path": "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+   "line": 29
+  },
+  {
+   "kind": "property",
+   "qualified_name": "Invoices.PK_Invoices",
+   "signature": "primary key (Id)",
+   "path": "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+   "line": 33
+  },
+  {
+   "kind": "property",
+   "qualified_name": "Invoices.FK_Invoices_Customers_CustomerId",
+   "signature": "foreign key (CustomerId) references Customers (Id)",
+   "path": "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+   "line": 34
+  },
+  {
+   "kind": "property",
+   "qualified_name": "Invoices.IX_Invoices_Number",
+   "signature": "unique index (Number)",
+   "path": "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+   "line": 41
+  },
+  {
+   "kind": "field",
+   "qualified_name": "Invoices.DueDate",
+   "signature": "column datetime2",
+   "path": "src/Billing/Migrations/20240201000000_AddInvoiceDue.cs",
+   "line": 11
+  }
+ ],
+ "tables": {
+  "orders": {
+   "kind": "table",
+   "order": "by_version",
+   "columns": [
+    [
+     "id",
+     "BIGINT",
+     false,
+     true
+    ],
+    [
+     "customer_id",
+     "BIGINT",
+     false,
+     false
+    ],
+    [
+     "placed_at",
+     "TIMESTAMP",
+     false,
+     false
+    ],
+    [
+     "status",
+     "VARCHAR(16)",
+     false,
+     false
+    ]
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "indexes": [
+    [
+     "ix_orders_customer",
+     [
+      "customer_id"
+     ],
+     false
+    ]
+   ],
+   "foreign_keys": [
+    [
+     "fk_orders_customer",
+     [
+      "customer_id"
+     ],
+     "accounts",
+     [
+      "id"
+     ]
+    ]
+   ],
+   "triggers": [
+    [
+     "trg_orders_touch",
+     "before update"
+    ]
+   ],
+   "timeline": [
+    [
+     "create_table",
+     "db/migration/V1__create_orders.sql",
+     6,
+     null
+    ],
+    [
+     "add_column",
+     "db/migration/V1__create_orders.sql",
+     7,
+     "id"
+    ],
+    [
+     "add_column",
+     "db/migration/V1__create_orders.sql",
+     8,
+     "customer_id"
+    ],
+    [
+     "add_column",
+     "db/migration/V1__create_orders.sql",
+     9,
+     "note"
+    ],
+    [
+     "add_column",
+     "db/migration/V1__create_orders.sql",
+     10,
+     "created_at"
+    ],
+    [
+     "create_index",
+     "db/migration/V1__create_orders.sql",
+     13,
+     "ix_orders_customer"
+    ],
+    [
+     "add_column",
+     "db/migration/V2__order_status.sql",
+     1,
+     "status"
+    ],
+    [
+     "add_foreign_key",
+     "db/migration/V2__order_status.sql",
+     2,
+     "fk_orders_customer"
+    ],
+    [
+     "create_trigger",
+     "db/migration/V3__order_touch.sql",
+     1,
+     "trg_orders_touch"
+    ],
+    [
+     "drop_column",
+     "db/migration/V10__drop_note.sql",
+     1,
+     "note"
+    ],
+    [
+     "rename_column",
+     "db/migration/V10__drop_note.sql",
+     2,
+     "created_at"
+    ]
+   ],
+   "orm": []
+  },
+  "Invoices": {
+   "kind": "table",
+   "order": "mixed_sources",
+   "columns": [
+    [
+     "Memo",
+     "VARCHAR(100)",
+     true,
+     false
+    ],
+    [
+     "Id",
+     "int",
+     false,
+     true
+    ],
+    [
+     "Number",
+     "nvarchar(32)",
+     false,
+     false
+    ],
+    [
+     "Total",
+     "decimal(12,2)",
+     false,
+     false
+    ],
+    [
+     "CustomerId",
+     "int",
+     false,
+     false
+    ],
+    [
+     "DueDate",
+     "datetime2",
+     true,
+     false
+    ]
+   ],
+   "primary_key": [
+    "Id"
+   ],
+   "indexes": [
+    [
+     "IX_Invoices_Number",
+     [
+      "Number"
+     ],
+     true
+    ]
+   ],
+   "foreign_keys": [
+    [
+     "FK_Invoices_Customers_CustomerId",
+     [
+      "CustomerId"
+     ],
+     "Customers",
+     [
+      "Id"
+     ]
+    ]
+   ],
+   "triggers": [],
+   "timeline": [
+    [
+     "add_column",
+     "db/migration/V4__invoice_memo.sql",
+     2,
+     "Memo"
+    ],
+    [
+     "create_table",
+     "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+     22,
+     null
+    ],
+    [
+     "add_column",
+     "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+     26,
+     "Id"
+    ],
+    [
+     "add_column",
+     "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+     27,
+     "Number"
+    ],
+    [
+     "add_column",
+     "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+     28,
+     "Total"
+    ],
+    [
+     "add_column",
+     "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+     29,
+     "CustomerId"
+    ],
+    [
+     "add_primary_key",
+     "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+     33,
+     "PK_Invoices"
+    ],
+    [
+     "add_foreign_key",
+     "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+     34,
+     "FK_Invoices_Customers_CustomerId"
+    ],
+    [
+     "create_index",
+     "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+     41,
+     "IX_Invoices_Number"
+    ],
+    [
+     "add_column",
+     "src/Billing/Migrations/20240201000000_AddInvoiceDue.cs",
+     11,
+     "DueDate"
+    ],
+    [
+     "alter_column",
+     "src/Billing/Migrations/20240201000000_AddInvoiceDue.cs",
+     17,
+     "Number"
+    ]
+   ],
+   "orm": [
+    {
+     "entity": "Billing.Invoice",
+     "compared": true,
+     "entity_only": [
+      "Notes"
+     ],
+     "table_only": [
+      "Memo",
+      "DueDate"
+     ]
+    }
+   ]
+  },
+  "shipments": {
+   "kind": "table",
+   "order": "by_version",
+   "columns": [
+    [
+     "id",
+     "Integer()",
+     false,
+     true
+    ],
+    [
+     "order_id",
+     "Integer()",
+     false,
+     false
+    ],
+    [
+     "carrier",
+     "String(length=40)",
+     false,
+     false
+    ],
+    [
+     "tracking",
+     "String(length=64)",
+     true,
+     false
+    ]
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "indexes": [],
+   "foreign_keys": [
+    [
+     null,
+     [
+      "order_id"
+     ],
+     "orders",
+     [
+      "id"
+     ]
+    ]
+   ],
+   "triggers": [],
+   "timeline": [
+    [
+     "create_table",
+     "service/alembic/versions/1a2b_create_shipments.py",
+     10,
+     null
+    ],
+    [
+     "add_column",
+     "service/alembic/versions/1a2b_create_shipments.py",
+     12,
+     "id"
+    ],
+    [
+     "add_column",
+     "service/alembic/versions/1a2b_create_shipments.py",
+     13,
+     "order_id"
+    ],
+    [
+     "add_foreign_key",
+     "service/alembic/versions/1a2b_create_shipments.py",
+     13,
+     null
+    ],
+    [
+     "add_column",
+     "service/alembic/versions/1a2b_create_shipments.py",
+     14,
+     "carrier"
+    ],
+    [
+     "add_primary_key",
+     "service/alembic/versions/1a2b_create_shipments.py",
+     15,
+     null
+    ],
+    [
+     "create_index",
+     "service/alembic/versions/1a2b_create_shipments.py",
+     17,
+     "ix_shipments_order"
+    ],
+    [
+     "add_column",
+     "service/alembic/versions/aaa_add_tracking.py",
+     11,
+     "tracking"
+    ],
+    [
+     "alter_column",
+     "service/alembic/versions/aaa_add_tracking.py",
+     12,
+     "carrier"
+    ],
+    [
+     "drop_index",
+     "service/alembic/versions/aaa_add_tracking.py",
+     13,
+     "ix_shipments_order"
+    ]
+   ],
+   "orm": []
+  },
+  "reporting.daily_totals": {
+   "kind": "table",
+   "order": "by_version",
+   "columns": [
+    [
+     "day",
+     "DATE",
+     false,
+     true
+    ],
+    [
+     "total",
+     "NUMERIC(12, 2)",
+     false,
+     false
+    ],
+    [
+     "region",
+     "VARCHAR(8)",
+     false,
+     true
+    ]
+   ],
+   "primary_key": [
+    "day",
+    "region"
+   ],
+   "indexes": [
+    [
+     "ix_daily_totals_region",
+     [
+      "region"
+     ],
+     false
+    ]
+   ],
+   "foreign_keys": [],
+   "triggers": [
+    [
+     "trg_totals_audit",
+     "after insert"
+    ]
+   ],
+   "timeline": [
+    [
+     "create_table",
+     "db/schema.sql",
+     2,
+     null
+    ],
+    [
+     "add_column",
+     "db/schema.sql",
+     3,
+     "day"
+    ],
+    [
+     "add_column",
+     "db/schema.sql",
+     4,
+     "total"
+    ],
+    [
+     "add_column",
+     "db/schema.sql",
+     5,
+     "region"
+    ],
+    [
+     "add_primary_key",
+     "db/schema.sql",
+     6,
+     null
+    ],
+    [
+     "create_index",
+     "db/schema.sql",
+     9,
+     "ix_daily_totals_region"
+    ],
+    [
+     "create_trigger",
+     "db/schema.sql",
+     18,
+     "trg_totals_audit"
+    ]
+   ],
+   "orm": []
+  },
+  "accounts": {
+   "kind": "table",
+   "order": "by_version",
+   "columns": [
+    [
+     "id",
+     "BIGINT",
+     false,
+     true
+    ],
+    [
+     "name",
+     "VARCHAR(80)",
+     false,
+     false
+    ]
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "indexes": [],
+   "foreign_keys": [],
+   "triggers": [],
+   "timeline": [
+    [
+     "create_table",
+     "db/migration/V1__create_orders.sql",
+     1,
+     null
+    ],
+    [
+     "add_column",
+     "db/migration/V1__create_orders.sql",
+     2,
+     "id"
+    ],
+    [
+     "add_column",
+     "db/migration/V1__create_orders.sql",
+     3,
+     "name"
+    ]
+   ],
+   "orm": []
+  },
+  "Customers": {
+   "kind": "table",
+   "order": "by_version",
+   "columns": [
+    [
+     "Id",
+     "int",
+     false,
+     true
+    ],
+    [
+     "Name",
+     "nvarchar(80)",
+     false,
+     false
+    ]
+   ],
+   "primary_key": [
+    "Id"
+   ],
+   "indexes": [],
+   "foreign_keys": [],
+   "triggers": [],
+   "timeline": [
+    [
+     "create_table",
+     "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+     10,
+     null
+    ],
+    [
+     "add_column",
+     "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+     14,
+     "Id"
+    ],
+    [
+     "add_column",
+     "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+     15,
+     "Name"
+    ],
+    [
+     "add_primary_key",
+     "src/Billing/Migrations/20240101000000_CreateInvoices.cs",
+     19,
+     "PK_Customers"
+    ]
+   ],
+   "orm": [
+    {
+     "entity": "Billing.Customer",
+     "compared": true,
+     "entity_only": [],
+     "table_only": []
+    }
+   ]
+  },
+  "order_summary": {
+   "kind": "view",
+   "order": "by_version",
+   "columns": [],
+   "primary_key": null,
+   "indexes": [],
+   "foreign_keys": [],
+   "triggers": [],
+   "timeline": [
+    [
+     "create_view",
+     "db/migration/R__order_summary.sql",
+     1,
+     null
+    ]
+   ],
+   "orm": []
+  },
+  "legacy.audit_log": {
+   "kind": "table",
+   "order": "by_version",
+   "columns": [
+    [
+     "id",
+     "INT",
+     false,
+     true
+    ],
+    [
+     "body",
+     "MEDIUMTEXT",
+     false,
+     false
+    ],
+    [
+     "actor",
+     "VARCHAR(40)",
+     true,
+     false
+    ]
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "indexes": [
+    [
+     "uq_audit_created",
+     [
+      "created"
+     ],
+     true
+    ],
+    [
+     "ix_audit_payload",
+     [
+      "payload"
+     ],
+     false
+    ]
+   ],
+   "foreign_keys": [],
+   "triggers": [
+    [
+     "trg_audit_stamp",
+     "before insert"
+    ]
+   ],
+   "timeline": [
+    [
+     "create_table",
+     "db/legacy.sql",
+     3,
+     null
+    ],
+    [
+     "add_column",
+     "db/legacy.sql",
+     4,
+     "id"
+    ],
+    [
+     "add_column",
+     "db/legacy.sql",
+     5,
+     "payload"
+    ],
+    [
+     "add_column",
+     "db/legacy.sql",
+     6,
+     "created"
+    ],
+    [
+     "add_primary_key",
+     "db/legacy.sql",
+     7,
+     null
+    ],
+    [
+     "create_index",
+     "db/legacy.sql",
+     8,
+     "uq_audit_created"
+    ],
+    [
+     "create_index",
+     "db/legacy.sql",
+     9,
+     "ix_audit_payload"
+    ],
+    [
+     "alter_column",
+     "db/legacy.sql",
+     12,
+     "payload"
+    ],
+    [
+     "add_column",
+     "db/legacy.sql",
+     13,
+     "actor"
+    ],
+    [
+     "drop_column",
+     "db/legacy.sql",
+     13,
+     "created"
+    ],
+    [
+     "create_trigger",
+     "db/legacy.sql",
+     15,
+     "trg_audit_stamp"
+    ]
+   ],
+   "orm": []
+  },
+  "legacy.scratch_a": {
+   "kind": "table",
+   "order": "by_version",
+   "dropped": true,
+   "columns": [],
+   "primary_key": null,
+   "indexes": [],
+   "foreign_keys": [],
+   "triggers": [],
+   "timeline": [
+    [
+     "create_table",
+     "db/legacy.sql",
+     21,
+     null
+    ],
+    [
+     "add_column",
+     "db/legacy.sql",
+     21,
+     "id"
+    ],
+    [
+     "drop_table",
+     "db/legacy.sql",
+     23,
+     null
+    ]
+   ],
+   "orm": []
+  },
+  "dbo.Widgets": {
+   "kind": "table",
+   "order": "by_version",
+   "columns": [
+    [
+     "Id",
+     "INT",
+     false,
+     false
+    ],
+    [
+     "Name",
+     "NVARCHAR(50)",
+     true,
+     false
+    ],
+    [
+     "Colour",
+     "NVARCHAR(20)",
+     true,
+     false
+    ]
+   ],
+   "primary_key": null,
+   "indexes": [],
+   "foreign_keys": [],
+   "triggers": [],
+   "timeline": [
+    [
+     "create_table",
+     "db/mssql.sql",
+     2,
+     null
+    ],
+    [
+     "add_column",
+     "db/mssql.sql",
+     3,
+     "Id"
+    ],
+    [
+     "add_column",
+     "db/mssql.sql",
+     4,
+     "Name"
+    ],
+    [
+     "add_column",
+     "db/mssql.sql",
+     7,
+     "Colour"
+    ]
+   ],
+   "orm": []
+  }
+ }
+}

@@ -9,6 +9,7 @@ import { Parser, Query, type Node, type Tree } from 'web-tree-sitter'
 import { byteOffsets, grammarsDir, language, lastLine, manifest, parser, send, toolchain, type Range } from './common.js'
 import { readNotebook, type NotebookCell } from './notebook.js'
 import { prismaFacts } from './prisma.js'
+import { migrationOf, ranger, schemaFacts, sqlOps } from './schema.js'
 import { isFramework, readSfc, virtualText } from './sfc.js'
 import { callFacts } from './scope.js'
 import { gtestName, isRubySpec, rubyBlocks, scanRepository, testRoles, unitDependencies, withoutCycles } from './tests.js'
@@ -19,7 +20,7 @@ import { goLiteralInitializer, goMethodResult } from './go-scope.js'
 import { zigCalls } from './zig.js'
 import { elixirCall } from './elixir.js'
 
-const VERSION = '0.4.9'
+const VERSION = '0.5.0'
 const SYNTAX_LANGUAGES = Object.keys(manifest).filter((l) => l !== 'hcl')
 // Tags kinds this tier keeps; variables, fields and properties are mostly locals and parameters, so they are left out. Proofmesh's
 // own queries name a property declared in a type's body `member`, and a database table or view `table`.
@@ -365,6 +366,18 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
     const key = (s: Record<string, unknown>) => String(t.parts.length > 1 ? s.qualified_name : s.name).toLowerCase()
     const declared = symbols.find((s) => s.kind === 'table' && key(s) === t.parts.join('.').toLowerCase())
     relationships.push({ type: 'references', origin: 'syntax', source: { symbol: enclosing(t.name) }, site: { path: file, range: range(t.name) }, ...(declared ? { resolution: 'candidate', candidates: [declared.local_id] } : { resolution: 'unresolved', reason: 'outside_capability' }), detail: { name: t.parts.join('.') } })
+  }
+  // Schema facts (#609): columns, indexes, keys, triggers and the ordered changes a DDL or migration file makes; a table the grammar missed is declared here.
+  if (lang === 'sql' && !cell) {
+    const migration = migrationOf(file)
+    if (!migration.skip) {
+      const ops = sqlOps(text), tableOf = (qn: string) => symbols.find((s) => s.kind === 'table' && String(s.qualified_name).toLowerCase() === qn.toLowerCase())?.local_id as string | undefined
+      const sql = ranger(text)
+      for (const op of ops) if ((op.op === 'create_table' || op.op === 'create_view') && !tableOf(op.table)) symbols.push({ local_id: `${localPrefix}#table#${op.table}`, path: file, kind: 'table', name: op.table.split('.').at(-1), qualified_name: op.table, range: sql(op.at), signature: null })
+      const facts = schemaFacts(ops, { file, source: 'sql', range: sql, ...(migration.version ? { version: migration.version } : {}), localId: (kind, name) => `${localPrefix}#${kind}#${name}` })
+      symbols.push(...facts.symbols)
+      relationships.push(...facts.relationships)
+    }
   }
   // Imports and references are partial wherever the language names any: this tier resolves neither.
   const named = (capture: string, found: number) => (!query.captureNames.includes(capture) ? 'unsupported' : found ? 'partial' : 'complete')

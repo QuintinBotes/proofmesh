@@ -5092,6 +5092,107 @@ generated?: boolean
  * The stable_key of the table (FR280): the key every tool takes as `key`, unique in the snapshot and the same in every tier. Absent when the id is no symbol, such as a file.
  */
 key?: string
+/**
+ * Present when DDL or a migration declares the table (#609): its columns, indexes, keys and triggers as the changes leave them, the ordered changes, and the mapped entities compared with the result.
+ */
+schema?: {
+kind: ("table" | "view")
+/**
+ * Present when the last change to the table in migration order drops it.
+ */
+dropped?: true
+columns: {
+name: string
+/**
+ * The type as the DDL or migration wrote it.
+ */
+type: string
+/**
+ * Null when the declaration does not say.
+ */
+nullable: (boolean | null)
+primary_key?: true
+path: string
+line: number
+}[]
+primary_key?: {
+name: (string | null)
+columns: string[]
+path: string
+line: number
+}
+indexes: {
+name: string
+columns: string[]
+unique: boolean
+path: string
+line: number
+}[]
+foreign_keys: {
+name: (string | null)
+columns: string[]
+ref_table: string
+ref_columns: string[]
+path: string
+line: number
+}[]
+triggers: {
+name: string
+timing: string
+path: string
+line: number
+}[]
+/**
+ * Every change to the table in the order applied: unversioned DDL first, then versioned migrations by version (an Alembic revision by its distance from the root of its chain), then Flyway repeatable scripts; within a file, source order.
+ */
+timeline: {
+n: number
+op: ("create_table" | "drop_table" | "rename_table" | "create_view" | "drop_view" | "add_column" | "drop_column" | "rename_column" | "alter_column" | "create_index" | "drop_index" | "add_foreign_key" | "add_primary_key" | "drop_constraint" | "create_trigger" | "drop_trigger")
+source: ("sql" | "alembic" | "ef")
+version?: string
+revision?: string
+column?: string
+to?: string
+type?: string
+name?: string
+columns?: string[]
+ref_table?: string
+path: string
+line: number
+}[]
+/**
+ * The entities mapped to the table, compared with the folded columns by member name. Inferred: see `note`.
+ */
+orm: {
+id: string
+qualified_name: string
+/**
+ * False when the snapshot declares no member symbols for the entity.
+ */
+compared: boolean
+/**
+ * Members with no column.
+ */
+entity_only: {
+member: string
+path: string
+line: number
+}[]
+/**
+ * Columns with no member.
+ */
+table_only: {
+column: string
+path: string
+line: number
+}[]
+note: string
+}[]
+/**
+ * mixed_sources: the changes come from more than one tool, whose versions have no order between them.
+ */
+order: ("by_version" | "mixed_sources")
+}
 }[]
 stopped_by: ("max_depth" | "node_budget" | null)
 }
