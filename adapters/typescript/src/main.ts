@@ -61,7 +61,11 @@ const unitKeys = new Map<string, string>()
  * Two ids named alike are told apart by the order they are made in, which only an outline change moves.
  */
 const named = new Map<string, number>()
-const unique = (id: string) => { const n = (named.get(id) ?? 0) + 1; named.set(id, n); return n === 1 ? id : `${id}~${n}` }
+const unique = (id: string, counts = named) => {
+  const n = (counts.get(id) ?? 0) + 1
+  counts.set(id, n)
+  return n === 1 ? id : `${id}~${n}`
+}
 /**
  * Names that may denote a repository class, interface, enum, type alias, variable, function or method: their own, and the names default
  * imports and renaming imports or exports give; only an identifier with one of these names can reference one, and the checker decides whether it does.
@@ -692,7 +696,8 @@ function indexDeclarations(sf: TS.SourceFile): void {
       if (ts.isFunctionLike(node) && node.type === child) parts.unshift('<return>')
       const known = qualifiedNames.get(node)
       if (known) { scope = known; break }
-      if (ts.isParameter(node) || ts.isVariableDeclaration(node)) parts.unshift(node.name.getText(sf))
+      // A binding pattern has no stable name: its source text would key the symbol on destructuring order.
+      if ((ts.isParameter(node) || ts.isVariableDeclaration(node)) && ts.isIdentifier(node.name)) parts.unshift(node.name.text)
     }
     const stem = [scope, ...parts].join('.')
     const n = (inlineCounts.get(stem) ?? 0) + 1
@@ -700,6 +705,7 @@ function indexDeclarations(sf: TS.SourceFile): void {
     add(member, 'property', member.name.text, n === 1 ? stem : `${stem}~${n}`, null, { start: member.name.getStart(sf), end: member.end })
   }
   const navigation: NavigationDeclaration[] = []
+  const navigationCounts = new Map<string, number>()
   function registerNavigation(n: TS.Node) {
     const local = declLocal.get(keyOf(n))
     const token = (n as TS.NamedDeclaration).name
@@ -716,7 +722,8 @@ function indexDeclarations(sf: TS.SourceFile): void {
     if (!anchor || (!ts.isIndexSignatureDeclaration(n) && !ts.isIdentifier(anchor) && !ts.isStringLiteralLike(anchor))) return
     const name = ts.isIndexSignatureDeclaration(n) ? n.parameters.map(p => p.getText(sf)).join(', ') : anchor.getText(sf)
     const ordinal = overloadOrdinals.get(keyOf(n))
-    const key = local ? JSON.stringify([local, ordinal ?? null]) : unique(JSON.stringify([p, owner(n), kind, name]))
+    // Repeated implementations share a symbol and have no overload ordinal. Keep each declaration addressable.
+    const key = unique(JSON.stringify(local ? [local, ordinal ?? null] : [p, owner(n), kind, name]), navigationCounts)
     navigationKeys.set(keyOf(n), key)
     navigation.push({ key, kind, name, range: range(sf, anchor.getStart(sf), anchor.end), ...(local ? { symbol: local } : {}) })
   }
