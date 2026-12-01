@@ -4011,6 +4011,24 @@
     "FR6604": [
       "packages/proofmesh/test/constrained.test.ts"
     ],
+    "FR6800": [
+      "packages/proofmesh/test/rust-imports.test.ts"
+    ],
+    "FR6801": [
+      "packages/proofmesh/test/rust-imports.test.ts"
+    ],
+    "FR6802": [
+      "packages/proofmesh/test/rust-imports.test.ts"
+    ],
+    "FR6803": [
+      "packages/proofmesh/test/rust-imports.test.ts"
+    ],
+    "FR6804": [
+      "packages/proofmesh/test/rust-imports.test.ts"
+    ],
+    "FR6805": [
+      "packages/proofmesh/test/constrained.test.ts"
+    ],
     "FR6000": [
       "packages/proofmesh/test/practice-benchmark.test.ts"
     ],

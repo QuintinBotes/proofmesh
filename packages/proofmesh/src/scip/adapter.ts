@@ -6,10 +6,12 @@ import readline from 'node:readline'
 import { syntaxSymbols, type Spans, type SyntaxFile } from './syntax-spans.js'
 import { DEFINITION, readDocument, type ScipOccurrence, type ScipRange, type ScipSymbol } from './decode.js'
 import { phpHeir } from './php-heritage.js'
+import { rustHeir } from './rust-heritage.js'
 import { loadIndexes, type RoutedDocument } from './load.js'
 
 // 0.3.0: a Go composite literal is a call site (FR530), so facts an older version cached are not reused.
-const VERSION = '0.3.0'
+// 0.4.0: a Rust `use` imports every file of the names it holds, and an `impl Trait for Type` is an implementation (FR6800, FR6802).
+const VERSION = '0.4.0'
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Definition = { local_id: string; path: string; qualified: string; kind?: string; range: Range; named: Range; occurrence: ScipOccurrence; info?: ScipSymbol }
 
@@ -287,7 +289,9 @@ async function analyse(p: string, facts: Spans) {
     if (!best) { unresolvedImports++; relationships.push({ ...base, origin: 'syntax', resolution: 'unresolved', reason: 'import_unresolved', ...(st.detail ? { detail: { ...(st.detail.module ? { module: st.detail.module } : {}), ...(st.detail.alias ? { alias: st.detail.alias } : {}) } } : {}) }); continue }
     // A name the index defines is one file; a package an import names is every file that declares in it, one row each, because an import links files and a package is a directory (a package symbol is also defined, in one of its files).
     const named = definitions.get(best.o.symbol)?.path, declaring = [...(packageFiles.get(packageKey(best.parsed.pkg, best.parsed.descriptors)) ?? [])].sort()
-    const files = best.parsed.descriptors.at(-1)!.suffix === '/' && declaring.length ? declaring : named ? [named] : declaring.slice(0, 1)
+    // A Rust `use` lists several names and walks through modules (`use crate::{IndexMap, IndexSet}`, `use crate::map::MutableKeys`): each one the index defines is a file the statement imports.
+    const every = p.endsWith('.rs') ? [...new Set(inside.flatMap(([o]) => definitions.get(o.symbol)?.path ?? []).filter((f) => f !== p))].sort() : []
+    const files = every.length ? every : best.parsed.descriptors.at(-1)!.suffix === '/' && declaring.length ? declaring : named ? [named] : declaring.slice(0, 1)
     if (files.length) for (const file of files) relationships.push({ ...base, origin: 'semantic_resolver', resolution: 'resolved', target: { file } })
     else relationships.push({ ...base, origin: 'semantic_resolver', ...(elsewhere.has(best.o.symbol) || elsewherePackages.has(packageKey(best.parsed.pkg, best.parsed.descriptors)) ? { resolution: 'unresolved', reason: 'outside_capability', detail: { module: dotted(best.parsed.descriptors) } }
       : { resolution: 'resolved_external', target: { external: { module: externalModule(best.parsed), name: dotted(best.parsed.descriptors) } } }) })
@@ -307,6 +311,8 @@ async function analyse(p: string, facts: Spans) {
     }
   }
   let skipped = 0
+  let sorted: Array<Range & { symbol: string }> | undefined
+  const ordered = () => sorted ??= [...sited].map(([o, r]) => ({ symbol: o.symbol, ...r })).sort((a, b) => a.start_byte - b.start_byte)
   for (const o of doc.occurrences) {
     if (o.roles & DEFINITION || consumed.has(o)) continue
     const parsed = parseSymbol(o.symbol), site = sited.get(o)
@@ -320,6 +326,10 @@ async function analyse(p: string, facts: Spans) {
       const resolved = resolution(o.symbol, parsed, target)
       relationships.push({ type: (target ? kindOfDefinition(target) : KINDS[externalKinds.get(o.symbol) ?? 0]) === 'interface' ? 'implements' : 'inherits', origin: 'semantic_resolver', source: { symbol: heir }, site: { path: p, range: site }, ...resolved })
     }
+    // rust-analyzer records none either: a trait named in an `impl Trait for Type` header is implemented by the type the index defines after `for`.
+    const rustHeirSymbol = p.endsWith('.rs') && o.symbol.endsWith('#') ? rustHeir(text, site, ordered()) : undefined
+    const rustOwner = rustHeirSymbol ? definitions.get(rustHeirSymbol) : undefined
+    if (rustOwner && rustOwner.local_id !== target?.local_id) relationships.push({ type: 'implements', origin: 'semantic_resolver', source: { symbol: rustOwner.local_id }, site: { path: p, range: site }, ...resolution(o.symbol, parsed, target) })
     relationships.push({ type: 'references', origin: 'semantic_resolver', source: { symbol: source }, site: { path: p, range: site }, ...resolution(o.symbol, parsed, target) })
   }
   // A file the syntax tier did not answer in time is partial, so a later run can read it again; one it never could read is unsupported.

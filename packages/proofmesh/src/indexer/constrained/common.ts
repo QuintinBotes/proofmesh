@@ -14,8 +14,8 @@ export type Model = {
   symbols: Sym[]
   /** The module of a file in an ecosystem, if the build graph put it in one. */
   projectOf: (file: string, eco: Array<Project['eco']>) => Project | undefined
-  /** A module sees itself and the modules it declares a direct, resolved dependency on for the file's sources (FR172): a test-scope dependency only for test sources, a runtime one for none. Files in no module see each other. */
-  sees: (from: Project | undefined, to: Project | undefined, file: string) => boolean
+  /** A module sees itself and the modules it declares a direct, resolved dependency on for the file's sources (FR172): a test-scope dependency only for test sources (a path the ecosystem names, or `test` set by a rule that reads the code), a runtime one for none. Files in no module see each other. */
+  sees: (from: Project | undefined, to: Project | undefined, file: string, test?: boolean) => boolean
   /** Whether a module declares any dependency of this name, in any scope, inside the repository or not. */
   declares: (from: Project | undefined, name: string) => boolean
   read: (file: string) => Buffer | undefined

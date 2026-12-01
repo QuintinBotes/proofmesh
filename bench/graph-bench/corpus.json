@@ -475,6 +475,7 @@
     "image": "rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94",
     "platform": "linux/amd64",
     "producer": "rust-analyzer",
+  "crate": "indexmap",
     "suffix": ".rs",
     "visibility": "project",
     "env": {},
@@ -494,7 +495,8 @@
     },
     "truth": {
       "test": "(^|/)tests(/|\\.rs$)",
-      "imports": "rust"
+      "imports": "rust",
+      "implementations": "rustdoc"
     },
     "questions": {
       "Q1": {
@@ -510,7 +512,8 @@
         "symbol": "rust-analyzer cargo indexmap 2.2.6 map/impl#[`IndexMap<K, V, S>`][Entries]as_entries()."
       },
       "Q4": {
-        "unmeasured": "rust-analyzer 1.100.0 records no implementation relationship, so a compiler truth for implementers does not exist"
+        "class": "implementers",
+        "symbol": "rust-analyzer cargo indexmap 2.2.6 Entries#"
       },
       "Q5": {
         "class": "importers",
