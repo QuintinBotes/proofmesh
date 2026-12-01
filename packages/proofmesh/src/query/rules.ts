@@ -32,7 +32,7 @@ export type RulesResult = {
 const extension = (p: string) => { const name = p.slice(p.lastIndexOf('/') + 1), dot = name.lastIndexOf('.'); return dot > 0 ? name.slice(dot + 1).toLowerCase() : '' }
 
 export function findRules(db: Database.Database, store: EvidenceStore, o: {
-  path?: string; symbol?: { id: string; path: string; kind: string; start_byte: number; end_byte: number }; area?: string; kinds?: RuleKind[]; language?: string
+  path?: string; paths?: Set<string>; symbol?: { id: string; path: string; kind: string; start_byte: number; end_byte: number }; area?: string; kinds?: RuleKind[]; language?: string
   generated: Set<string>; includeTests: boolean; includeGenerated: boolean; offset: number; maxRows: number; deadline: number
 }): RulesResult {
   const result: RulesResult = { rules: [], total: 0, stopped: null, totals: { rules: 0, files_scanned: 0, by_kind: { validator: 0, guard: 0, threshold: 0, state: 0 }, by_language: {}, by_area: [] }, skipped: { too_large: 0, over_budget: 0 } }
@@ -45,6 +45,7 @@ export function findRules(db: Database.Database, store: EvidenceStore, o: {
     if (!lang || (o.language && REPORTED(lang) !== o.language)) continue
     if (prefix && f.path !== prefix && !f.path.startsWith(`${prefix}/`)) continue
     if (o.symbol && f.path !== o.symbol.path) continue
+    if (o.paths && !o.paths.has(f.path)) continue
     if (o.area && areaOf(f.path) !== o.area) continue
     if (!o.includeGenerated && o.generated.has(f.path)) continue
     const content = store.read(f.content_hash)

@@ -1814,3 +1814,13 @@ From #605. `find_rules` (`packages/proofmesh/src/query/rules.ts`, `adapters/synt
 - FR5303: MUST let `find_rules` list rules by symbol (`subject_id`, a class listing its members), file or directory (`path`), `area`, `kinds` and `language`, leave test code and generated files out unless asked, and answer with totals of every matching rule by kind, language and area, paging with `limits.max_rows` and a cursor, bounding the scan by `timeout_ms` and saying in a limitation what it left out.
 - FR5304: MUST measure precision and recall per language on a labelled fixture (`fixtures/cs-rules`, `fixtures/ts-rules`, `fixtures/py-rules`, each `expected.json` listing the labelled rules, the rules the reader misses and the lines it reports that enforce none), in a test that fails when either moves.
 - FR5305: MUST give each of FR5300 to FR5304 an entry in `policy/traceability.json` and a line here.
+
+### Changes that touch a rule (#606)
+
+From #606. `impact_completeness` with `include_rules` (`packages/proofmesh/src/query/rule-changes.ts`) and the Observatory Change review report the business-rule candidates a base..head range edits or removes.
+
+- FR5600: MUST, in an `impact_completeness` answer asked with `include_rules: true` (default false, no other field changing, in the `extra` profile with no change to `core`), list in `rules` each business-rule candidate of the base snapshot (as `find_rules` reads it, test code and generated files left out) whose enforcing lines hold a line the diff edited or removed, as `edited` when the head snapshot holds the same rule (same kind, enforcement, target and guarded symbol, even in a renamed file) and `removed` otherwise, each labelled `inferred` with its base path, `line`, `end_line`, `text`, guarded symbol and, when edited, where the rule is in head.
+- FR5601: MUST NOT list a rule the diff leaves alone, a rule the diff adds, or a line that only moved, and MUST order the rules by path then line.
+- FR5602: MUST read the rules once for the whole answer (its first page only), bound the scan by `timeout_ms`, answer with the rules as a lean row each (`rule edited|removed <kind> <enforcement> "<text>" inferred`), and say in a limitation what it left out and that every rule is inferred and never run.
+- FR5603: MUST have the Observatory Diff view's Change review (`?change=<base>..<head>`) ask for `include_rules` and list the rules the change touches, each with its kind, enforcement, base line, guarded symbol, whether it was edited or removed, and its text before and, when edited, after, labelled inferred; with none, it MUST say so.
+- FR5604: MUST give each of FR5600 to FR5603 an entry in `policy/traceability.json` and a line here.
