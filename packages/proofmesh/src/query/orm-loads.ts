@@ -12,6 +12,10 @@ export type OrmLoad = {
   symbol_id: string; qualified_name: string; path: string; line: number
   orm: Orm; table: string | null; entity: string; call: string; select: string[] | null
   loaded: string[]; read: string[]; used_in_query: string[]; unread: string[]; returned: boolean; over_fetch: boolean; reads_tracked: boolean
+  /** The call sits inside a loop or an iteration callback of its function; TypeORM only, false for the other ORMs (#613). */
+  in_loop: boolean
+  /** The call loads many rows (find, findBy, getMany) with no take or limit; TypeORM only (#613). */
+  unbounded: boolean
 }
 type Site = { symbol_id: string; qualified_name: string; path: string; line: number }
 /** A written column the snapshot declares by DDL or a migration (#609): the column symbol. A column it does not declare is keyed by its table and name alone. */
@@ -25,6 +29,35 @@ const COLUMN = /@(?:Primary(?:Generated)?Column|Column|(?:Create|Update|Delete)D
 const CALL = /(?:\b(\w+)|getRepository\(\s*(\w+)\s*\))\s*\.\s*(find\w*|createQueryBuilder)\s*\(/g
 // A query builder only loads rows at one of these; `.select('p.id')` narrows it.
 const TERMINAL = /\.(?:getMany|getOne|getManyAndCount|getOneOrFail)\s*\(/
+
+/** The text from the `open` bracket at `at` to its match, or to the end when unbalanced. */
+function block(text: string, at: number): string {
+  const close = text[at] === '{' ? '}' : ')'
+  let depth = 0
+  for (let i = at; i < text.length; i++) {
+    if (text[i] === text[at]) depth++
+    else if (text[i] === close && --depth === 0) return text.slice(at, i + 1)
+  }
+  return text.slice(at)
+}
+const LOOP = /\b(?:for|while)\s*(?:await\s*)?\(|\bdo\s*\{|\.(?:forEach|map|flatMap|filter|reduce|some|every)\s*\(/g
+
+/** Character ranges of a function body that run more than once: a loop's header and body, or the callback of an iteration method. Shortcut: a bracket inside a string can end a range early. */
+function loopRanges(text: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = []
+  for (const m of text.matchAll(LOOP)) {
+    const open = m.index + m[0].length - 1
+    let end = open + block(text, open).length
+    if (!/^\.|^do/.test(m[0])) {
+      // for (...) { body } or a single statement.
+      const next = /\S/.exec(text.slice(end))
+      if (next && text[end + next.index] === '{') end += next.index + block(text, end + next.index).length
+      else if (next) end += Math.max(0, text.slice(end).search(/;|\n/)) + 1
+    }
+    ranges.push([m.index, end])
+  }
+  return ranges
+}
 
 const names = (s: string, re: RegExp) => [...s.matchAll(re)].map((m) => m[1]!)
 
@@ -136,6 +169,7 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
     const typeScript = /\.[cm]?[jt]sx?$/.test(fn.path), python = fn.path.endsWith('.py')
     // A repository field is a name annotated `Repository<Entity>` anywhere in the file, such as a constructor parameter property.
     const repos = new Map([...whole.matchAll(/(\w+)\s*:\s*Repository<\s*(\w+)\s*>/g)].map((m) => [m[1]!, m[2]!]))
+    const loops = typeScript ? loopRanges(text) : []
     for (const m of text.matchAll(CALL)) {
       const site = siteOf(m.index)
       if (claimed.has(site)) continue
@@ -160,10 +194,12 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
         else if (d.access === 'read') read.add(r.name)
       }
       const returned = returnedAt(m.index)
+      // Many rows and no bound: find, findBy and findAndCount without `take`, a query builder ending in getMany without take or limit.
+      const unbounded = call === 'createQueryBuilder' ? /getMany/.test(after.slice(end)) && !/\.(?:take|limit)\s*\(/.test(chain) : !/^findOne/.test(call) && !/\btake\s*:/.test(args)
       const unread = loaded.filter((c) => !read.has(c))
       loads.push({
         ...where(m.index), orm: 'typeorm', table: entity.table, entity: entity.qualified_name, call, select,
-        loaded, read: loaded.filter((c) => read.has(c)), used_in_query: columns.filter((c) => inQuery.has(c)), unread, returned, over_fetch: !returned && unread.length > 0, reads_tracked: true,
+        loaded, read: loaded.filter((c) => read.has(c)), used_in_query: columns.filter((c) => inQuery.has(c)), unread, returned, over_fetch: !returned && unread.length > 0, reads_tracked: true, in_loop: loops.some(([a, b]) => m.index >= a && m.index < b), unbounded,
       })
     }
     const found: Found[] = [
@@ -180,7 +216,7 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
         loads.push({
           ...where(f.index), orm: f.entity.orm, table: f.entity.table, entity: f.entity.qualified_name, call: f.call, select: select && select.map((x) => colName(f.entity, x)),
           loaded: (select ?? f.entity.columns.map((c) => c.field)).map((x) => colName(f.entity, x)), read: [], used_in_query: f.used.map((x) => colName(f.entity, x)), unread: [],
-          returned: returnedAt(f.index), over_fetch: false, reads_tracked: false,
+          returned: returnedAt(f.index), over_fetch: false, reads_tracked: false, in_loop: false, unbounded: false,
         })
       } else writes.push({ ...where(f.index), orm: f.entity.orm, table: f.entity.table, entity: f.entity.qualified_name, call: f.call, kind: f.write, columns: f.fields.map((x) => colName(f.entity, x)), column_symbols: [] })
     }

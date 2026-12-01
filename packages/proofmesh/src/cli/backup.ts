@@ -12,7 +12,8 @@ function walk(dir: string, rel = ''): string[] {
   return fs.readdirSync(path.join(dir, rel), { withFileTypes: true }).flatMap((e) => {
     const r = rel ? `${rel}/${e.name}` : e.name
     if (!rel && SKIP.has(e.name)) return []
-    if (r === 'objects/tmp') return []
+    // Rebuilt snapshot copies of a running process (FR4404): temporary, and gone before a restore could read them.
+    if (r === 'objects/tmp' || r === 'cache/materialised') return []
     return e.isDirectory() ? walk(dir, r) : [r]
   })
 }

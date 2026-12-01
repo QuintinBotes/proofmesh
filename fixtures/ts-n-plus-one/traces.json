@@ -1,0 +1,448 @@
+{
+ "resourceSpans": [
+  {
+   "scopeSpans": [
+    {
+     "spans": [
+      {
+       "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "spanId": "0000000000000001",
+       "name": "totalsByCustomer",
+       "startTimeUnixNano": "1767225600000000000",
+       "endTimeUnixNano": "1767225600019000000",
+       "attributes": [
+        {
+         "key": "code.filepath",
+         "value": {
+          "stringValue": "src/orders.service.ts"
+         }
+        },
+        {
+         "key": "code.function",
+         "value": {
+          "stringValue": "totalsByCustomer"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "spanId": "0000000000000002",
+       "parentSpanId": "0000000000000001",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600001000000",
+       "endTimeUnixNano": "1767225600003000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" WHERE \"customerId\" = $1"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "spanId": "0000000000000003",
+       "parentSpanId": "0000000000000001",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600004000000",
+       "endTimeUnixNano": "1767225600006000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" WHERE \"customerId\" = $1"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "spanId": "0000000000000004",
+       "parentSpanId": "0000000000000001",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600007000000",
+       "endTimeUnixNano": "1767225600009000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" WHERE \"customerId\" = $1"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "spanId": "0000000000000005",
+       "parentSpanId": "0000000000000001",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600010000000",
+       "endTimeUnixNano": "1767225600012000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" WHERE \"customerId\" = $1"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "spanId": "0000000000000006",
+       "parentSpanId": "0000000000000001",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600013000000",
+       "endTimeUnixNano": "1767225600015000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" WHERE \"customerId\" = $1"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "spanId": "0000000000000007",
+       "parentSpanId": "0000000000000001",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600016000000",
+       "endTimeUnixNano": "1767225600018000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" WHERE \"customerId\" = $1"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "spanId": "0000000000000008",
+       "name": "build",
+       "startTimeUnixNano": "1767225600100000000",
+       "endTimeUnixNano": "1767225600122000000",
+       "attributes": [
+        {
+         "key": "code.filepath",
+         "value": {
+          "stringValue": "src/report.ts"
+         }
+        },
+        {
+         "key": "code.function",
+         "value": {
+          "stringValue": "build"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "spanId": "0000000000000009",
+       "parentSpanId": "0000000000000008",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600101000000",
+       "endTimeUnixNano": "1767225600103000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" WHERE \"id\" = $1 LIMIT 1"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "spanId": "000000000000000a",
+       "parentSpanId": "0000000000000008",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600104000000",
+       "endTimeUnixNano": "1767225600106000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" WHERE \"id\" = $1 LIMIT 1"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "spanId": "000000000000000b",
+       "parentSpanId": "0000000000000008",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600107000000",
+       "endTimeUnixNano": "1767225600109000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" WHERE \"id\" = $1 LIMIT 1"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "spanId": "000000000000000c",
+       "parentSpanId": "0000000000000008",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600110000000",
+       "endTimeUnixNano": "1767225600112000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" WHERE \"id\" = $1 LIMIT 1"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "spanId": "000000000000000d",
+       "parentSpanId": "0000000000000008",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600113000000",
+       "endTimeUnixNano": "1767225600115000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" WHERE \"id\" = $1 LIMIT 1"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "spanId": "000000000000000e",
+       "parentSpanId": "0000000000000008",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600116000000",
+       "endTimeUnixNano": "1767225600118000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" WHERE \"id\" = $1 LIMIT 1"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "spanId": "000000000000000f",
+       "parentSpanId": "0000000000000008",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600119000000",
+       "endTimeUnixNano": "1767225600121000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" WHERE \"id\" = $1 LIMIT 1"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "cccccccccccccccccccccccccccccccc",
+       "spanId": "0000000000000010",
+       "name": "page",
+       "startTimeUnixNano": "1767225600200000000",
+       "endTimeUnixNano": "1767225600213000000",
+       "attributes": [
+        {
+         "key": "code.filepath",
+         "value": {
+          "stringValue": "src/orders.service.ts"
+         }
+        },
+        {
+         "key": "code.function",
+         "value": {
+          "stringValue": "page"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "cccccccccccccccccccccccccccccccc",
+       "spanId": "0000000000000011",
+       "parentSpanId": "0000000000000010",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600201000000",
+       "endTimeUnixNano": "1767225600203000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" LIMIT 20"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "cccccccccccccccccccccccccccccccc",
+       "spanId": "0000000000000012",
+       "parentSpanId": "0000000000000010",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600204000000",
+       "endTimeUnixNano": "1767225600206000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" LIMIT 20"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "cccccccccccccccccccccccccccccccc",
+       "spanId": "0000000000000013",
+       "parentSpanId": "0000000000000010",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600207000000",
+       "endTimeUnixNano": "1767225600209000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" LIMIT 20"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "cccccccccccccccccccccccccccccccc",
+       "spanId": "0000000000000014",
+       "parentSpanId": "0000000000000010",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600210000000",
+       "endTimeUnixNano": "1767225600212000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" LIMIT 20"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "dddddddddddddddddddddddddddddddd",
+       "spanId": "0000000000000015",
+       "name": "totalsOf",
+       "startTimeUnixNano": "1767225600300000000",
+       "endTimeUnixNano": "1767225600316000000",
+       "attributes": [
+        {
+         "key": "code.filepath",
+         "value": {
+          "stringValue": "src/orders.service.ts"
+         }
+        },
+        {
+         "key": "code.function",
+         "value": {
+          "stringValue": "totalsOf"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "dddddddddddddddddddddddddddddddd",
+       "spanId": "0000000000000016",
+       "parentSpanId": "0000000000000015",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600301000000",
+       "endTimeUnixNano": "1767225600311000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" WHERE \"id\" = $1 LIMIT 1"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "dddddddddddddddddddddddddddddddd",
+       "spanId": "0000000000000017",
+       "parentSpanId": "0000000000000015",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600302000000",
+       "endTimeUnixNano": "1767225600312000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" WHERE \"id\" = $1 LIMIT 1"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "dddddddddddddddddddddddddddddddd",
+       "spanId": "0000000000000018",
+       "parentSpanId": "0000000000000015",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600303000000",
+       "endTimeUnixNano": "1767225600313000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" WHERE \"id\" = $1 LIMIT 1"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "dddddddddddddddddddddddddddddddd",
+       "spanId": "0000000000000019",
+       "parentSpanId": "0000000000000015",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600304000000",
+       "endTimeUnixNano": "1767225600314000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" WHERE \"id\" = $1 LIMIT 1"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "dddddddddddddddddddddddddddddddd",
+       "spanId": "000000000000001a",
+       "parentSpanId": "0000000000000015",
+       "name": "SELECT",
+       "startTimeUnixNano": "1767225600305000000",
+       "endTimeUnixNano": "1767225600315000000",
+       "attributes": [
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "SELECT \"id\", \"customerId\", \"total\" FROM \"orders\" WHERE \"id\" = $1 LIMIT 1"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
