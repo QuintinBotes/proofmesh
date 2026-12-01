@@ -20,7 +20,7 @@ const dump = (dataDir: string, snapshotId: string) => {
   return result.stdout
 }
 
-describe('FR3050 A16 C# compilation inputs and incremental snapshots', () => {
+describe('FR3053 A16 C# compilation inputs and incremental snapshots', () => {
   it('replays peer and dependent project facts after a trailing comment and patches the same rows a clean index seals', async () => {
     const { repo, dataDir } = await indexedRepo(repoFiles)
     const before = withSnapshot(dataDir, replayFacts)

@@ -74,8 +74,10 @@ describe('A7 A28 cross-repository links sealed in a workspace link file', () => 
     expect(sorted(links(d, id).rows.filter((r) => r.target_repository === 'server' && r.confidence === 1))).toEqual(sorted([
       exact('app/client:Shop.order', 'GET api/orders/{order_id}'),
       exact('app/client:Shop.place', 'POST api/orders/add'),
-      exact('app/client:Shop.ping', 'GET health'),
     ]))
+    // #529: a generic path such as /health matches on the path alone, so it is a candidate, never a resolved link.
+    const ping = links(d, id).rows.find((r) => r.source === 'app/client:Shop.ping')!
+    expect([ping.resolution, ping.reason, ping.target]).toEqual(['candidate', 'ambiguous', null])
   }, 300000)
 
   it('a link file that no longer matches its recorded digest is refused', () => {

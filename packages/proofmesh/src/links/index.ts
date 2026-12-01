@@ -290,6 +290,9 @@ function packageSymbolLinks(m: Member, members: Member[], packages: Map<Member, 
   return links
 }
 
+/** Paths every service declares, so a path match across repositories says nothing about a dependency. */
+const GENERIC_ROUTE = /^(?:api\/)?(?:v\d+\/)?(?:health|healthz|healthcheck|health-check|livez?|readyz?|ready|metrics|version|ping|status)(?:\/(?:live|ready|liveness|readiness))?$/
+
 /** A route as `VERB path`, lower-cased, trimmed of slashes, with each `{param}` a wildcard segment. */
 export function route(qualified: string): { verb: string; segments: string[] } {
   const [verb = '', ...rest] = qualified.split(' ')
@@ -349,7 +352,9 @@ function matchAll(members: Member[], store: EvidenceStore): Link[] {
     for (const f of q<Fact>(m.db, "select a.id as assertion_id, a.source_id, t.qualified_name as name from assertion a join symbol t on t.id = a.target_id where a.type = 'dispatches_to' and t.kind = 'endpoint' and json_extract(a.detail, '$.direction') = 'outbound'")) {
       if (own.some((e) => routeScore(f.name, e.qualified_name) === 1)) continue
       const scored = others(m).flatMap((o) => exposed.get(o)!.map((e) => ({ repository_id: o.repository_id, symbol_id: e.id, confidence: routeScore(f.name, e.qualified_name) })).filter((t) => t.confidence > 0))
-      links.push({ type: 'calls_endpoint', rule: 'http_route', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets: bestOf(scored) })
+      // A well-known generic path (health, ready, metrics) is on every service: a path match alone is a candidate, never a resolved link.
+      const generic = scored.length > 0 && GENERIC_ROUTE.test(route(f.name).segments.join('/'))
+      links.push({ type: 'calls_endpoint', rule: 'http_route', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets: bestOf(scored), ...(generic ? { ambiguous: true, detail: { generic_route: true } } : {}) })
     }
     // messaging: a channel a member publishes to, to the same channel another member consumes.
     const ownConsumed = new Set(q<Sym>(m.db, "select t.qualified_name from assertion a join symbol t on t.id = a.target_id where a.type = 'consumes' and t.kind = 'channel'").map((s) => s.qualified_name))
