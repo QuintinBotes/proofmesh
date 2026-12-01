@@ -4052,6 +4052,21 @@
     "FR7204": [
       "packages/proofmesh/test/kinds-and-more.test.ts"
     ],
+    "FR7600": [
+      "packages/proofmesh/test/csharp.answers.test.ts"
+    ],
+    "FR7601": [
+      "packages/proofmesh/test/csharp.answers.test.ts"
+    ],
+    "FR7602": [
+      "packages/proofmesh/test/csharp.answers.test.ts"
+    ],
+    "FR7603": [
+      "packages/proofmesh/test/csharp.answers.test.ts"
+    ],
+    "FR7604": [
+      "packages/proofmesh/test/csharp.answers.test.ts"
+    ],
     "FR7730": [
       "packages/proofmesh/test/unused-and-test-routes.test.ts"
     ],
