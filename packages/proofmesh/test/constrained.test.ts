@@ -104,9 +104,8 @@ describe('FR174 FR175 issue 16 scenario 3: Java binds a name through its imports
     expect(called).toMatchObject({ resolution: 'candidate', rule: 'java_same_class', candidates: ['b.Order.order@java/b/src/main/java/b/Order.java'] })
   }, 240000)
 
-  it('FR174 a variable of the name of a type hides the type: Util.format("x") on a local named Util is not a static call on the import, and binds to nothing', () => {
-    expect(actual('java/b/src/main/java/b/Use.java:20', 'format')).toMatchObject({ resolution: 'unresolved', reason: 'outside_capability' })
-    expect(actual('java/b/src/main/java/b/Use.java:20', 'format')!.candidates).toBeUndefined()
+  it('FR174 a variable of the name of a type hides the type: Util.format("x") on a local named Util is no static call on the import, but a call on the type the local is declared as', () => {
+    expect(actual('java/b/src/main/java/b/Use.java:20', 'format')).toMatchObject({ resolution: 'candidate', rule: 'java_declared_type', candidates: ['b.Util.format@java/b/src/main/java/b/Util.java'] })
     expect(actual('java/b/src/main/java/b/Use.java:8', 'format')).toMatchObject({ resolution: 'candidate', rule: 'java_import' })
   }, 240000)
 
@@ -269,7 +268,7 @@ describe('FR179 languages.md states the rules, one row per rule the tier applies
   it('FR179 every rule the fixtures show is named in docs/proofmesh/languages.md, and so is the cap and the cycle warning', () => {
     const doc = fs.readFileSync(path.join(ROOT, 'docs', 'proofmesh', 'languages.md'), 'utf8')
     const rules = new Set(all().flatMap((f) => (f.rule ? [f.rule] : [])))
-    expect(rules.size).toBe(38)
+    expect(rules.size).toBe(39)
     for (const rule of rules) expect(doc, rule).toContain(`\`${rule}\``)
     expect(doc).toContain('`module_cycles`')
     expect(doc).toContain('`detail.more`')

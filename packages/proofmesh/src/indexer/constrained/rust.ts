@@ -127,6 +127,8 @@ export function resolveRust(m: Model, rels: Rel[]): Map<Rel, Rel> {
     }
   }
 
+  /** The `use` names being followed through their modules, which bounds a chain of re-exports that loops. */
+  let reexports = 0
   /** Where a path leads from a module. A `use` name is followed once, so a path never loops through its own declarations. */
   const follow = (from: Scope, segs: string[], viaUse = false): Place => {
     const [first, ...rest] = segs
@@ -153,7 +155,9 @@ export function resolveRust(m: Model, rels: Rel[]): Map<Rel, Rel> {
     for (const seg of rest) {
       // Past a type or a crate the caller does not declare, a path leads nowhere further the rules can follow.
       if (!place || !('module' in place)) return place && 'undeclared' in place ? place : undefined
-      place = seg === 'self' ? place : seg === 'super' ? follow(place.module, ['super'], true) : child(place.module, seg) ?? typeIn(place.module, seg)
+      // A name the module has only through its own `use` (`super::Bucket`, where `use crate::Bucket` brought it) leads where that `use` does.
+      const reexport = (mod: Scope) => { const u = (uses.get(key(mod)) ?? []).find((x) => !x.glob && !x.local && x.name === seg); if (!u || reexports >= 8) return undefined; reexports++; try { return follow(mod, u.segs, true) } finally { reexports-- } }
+      place = seg === 'self' ? place : seg === 'super' ? follow(place.module, ['super'], true) : child(place.module, seg) ?? typeIn(place.module, seg) ?? reexport(place.module)
     }
     return place
   }
@@ -245,7 +249,8 @@ export function resolveRust(m: Model, rels: Rel[]): Map<Rel, Rel> {
     if (rel.type !== 'calls') continue
     const callee = rel.detail?.callee
     if (!callee || !site) continue
-    const form = callForm(text(file, rel.site.range.start_byte, rel.site.range.end_byte), callee)
+    // A path handed on as a value (`.map(Bucket::refs)`) names its function as a path call does.
+    const form = rel.detail?.form === 'value' ? { form: 'path' as const, before: rel.detail.qualifier ?? '' } : callForm(text(file, rel.site.range.start_byte, rel.site.range.end_byte), callee)
     if (!form) continue
     const scope = scopeOf(site)
     if (form.form === 'member') {

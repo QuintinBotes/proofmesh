@@ -63,11 +63,11 @@ export function resolveC(m: Model, rels: Rel[]): Map<Rel, Rel> {
     return before.slice(Math.max(before.lastIndexOf(';'), before.lastIndexOf('}'), before.lastIndexOf('{'), before.lastIndexOf('\n#')) + 1)
   }
   const isStatic = (s: Sym) => /\bstatic\b/.test(head(s))
-  /** A function's symbol spans its declarator: it is a definition when a body follows it before any `;`. */
+  /** A function's symbol spans its declarator: it is a definition when a body follows it before any `;`. One that spans its body (a name the grammar read as a type) holds the brace itself. */
   const defined = new Map<Sym, boolean>()
   const defines = (s: Sym) => {
     let d = defined.get(s)
-    if (d === undefined) { const b = m.read(s.path), brace = b ? b.indexOf('{', s.end) : -1, semi = b ? b.indexOf(';', s.end) : -1; defined.set(s, (d = brace >= 0 && (semi < 0 || brace < semi))) }
+    if (d === undefined) { const b = m.read(s.path), brace = b ? b.indexOf('{', s.end) : -1, semi = b ? b.indexOf(';', s.end) : -1; defined.set(s, (d = !!b?.subarray(s.start, s.end).includes('{') || (brace >= 0 && (semi < 0 || brace < semi)))) }
     return d
   }
   const opens = new Map<string, boolean>()

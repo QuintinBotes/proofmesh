@@ -3,7 +3,8 @@
 // the files it requires, directly or through each other. A constant is looked up through the lexical nesting of modules and classes
 // around the site, innermost first, then at the top level. `C.new` binds the class `C`; `C.f` and `C::f` the singleton methods of `C`
 // (`def self.f`); a bare call or `self.f` the methods of the enclosing class or module, singleton or instance as the site is, then its
-// superclass and the modules it includes; a bare call with no such method a top-level `def`. A file of a gem the requiring gem does
+// superclass and the modules it includes; a bare call with no such method a top-level `def`; a call on a variable last assigned `C.new` the
+// instance methods of `C` (a constant written `Name = Other::Path` stands for the path). A file of a gem the requiring gem does
 // not depend on is never a candidate. A call on any other receiver binds to nothing.
 import path from 'node:path'
 import { bind, group, undeclared, type Model, type Rel, type Sym } from './common.js'
@@ -91,9 +92,16 @@ export function resolveRuby(m: Model, rels: Rel[]): Map<Rel, Rel> {
 
   /** The modules and classes of a constant path (`Shop.Cart`) that a file reaches. */
   const defined = (from: string, constant: string) => (named.get(constant) ?? []).filter((s) => NAMESPACES.has(s.kind) && reach(from).has(s.path))
+  // shortcut: an alias is a line `Name = Other::Path` of the file the constant is used in, wherever it is written there; no scope check, no reassignment.
+  const aliases = new Map<string, Map<string, string>>()
+  const aliasOf = (from: string, name: string) => {
+    let known = aliases.get(from)
+    if (!known) { known = new Map(); for (const x of text(from, 0, Number.MAX_SAFE_INTEGER).matchAll(/^[ \t]*([A-Z]\w*)[ \t]*=[ \t]*((?:::)?[A-Z]\w*(?:::[A-Z]\w*)*)[ \t]*(?:#.*)?$/gm)) known.set(x[1]!, x[2]!); aliases.set(from, known) }
+    return known.get(name)
+  }
   /** A constant as written (`Cart`, `Shop::Cart`, `::Cart`) from a byte of a file: through the lexical nesting there, innermost first, then the
    * ancestors of the innermost class the repository holds, then the top level. */
-  const resolveConst = (from: string, at: number, written: string, ancestors = true): string | undefined => {
+  const resolveConst = (from: string, at: number, written: string, ancestors = true, depth = 0): string | undefined => {
     const [first, ...rest] = written.replace(/^::/, '').split('::')
     let base: string | undefined
     if (!written.startsWith('::')) for (const n of around(from, at)) if (defined(from, `${pathOf(n)}.${first}`).length) { base = `${pathOf(n)}.${first}`; break }
@@ -102,7 +110,9 @@ export function resolveRuby(m: Model, rels: Rel[]): Map<Rel, Rel> {
     if (!base && ancestors && inner && !written.startsWith('::')) base = viaAncestors(from, pathOf(inner), first!)
     base ??= defined(from, first!).length ? first : undefined
     const full = base && [base, ...rest].join('.')
-    return full && defined(from, full).length ? full : undefined
+    if (full && defined(from, full).length) return full
+    const target = depth < 4 && !written.startsWith('::') ? aliasOf(from, first!) : undefined
+    return target ? resolveConst(from, at, [target, ...rest].join('::'), ancestors, depth + 1) : undefined
   }
 
   // Superclasses and included modules, from the heritage rows; one no rule finds makes a lookup through it incomplete.
@@ -169,6 +179,12 @@ export function resolveRuby(m: Model, rels: Rel[]): Map<Rel, Rel> {
       if (!owner) continue
       const found = callee === 'new' ? defined(file, owner).filter((s) => s.kind === 'class') : methodsOf(file, owner, callee, true).found
       if (found.length) out.set(rel, bind(rel, ranked(found), 'ruby_constant', { ambiguous: callee !== 'new' && !methodsOf(file, owner, callee, true).complete }))
+      continue
+    }
+    // A call on a variable last assigned `C.new` binds the instance methods of C.
+    if (rel.detail?.receiver_type) {
+      const owner = resolveConst(file, rel.site.range.start_byte, rel.detail.receiver_type), r = owner ? methodsOf(file, owner, callee, false) : undefined
+      if (r?.found.length) out.set(rel, bind(rel, ranked(r.found), r.inherited ? 'ruby_inherited' : 'ruby_new_receiver', { ambiguous: !r.complete }))
       continue
     }
     const self = new RegExp(`^self\\s*\\.\\s*${escape(callee)}(?![\\w?!=])`).test(written)

@@ -336,14 +336,44 @@ Each run now also scores the syntax tier's symbols and cross-module edges, the t
 | Language | Symbols found / expected | Symbol recall | Symbol precision | Edges across modules |
 |---|---|---|---|---|
 | go | 566 / 566 | 100.0% | 100.0% (566 of 566) | 0 |
-| java | 776 / 924 | 84.0% | 95.6% (776 of 812) | 1269 |
+| java | 923 / 924 | 99.9% | 100.0% (923 of 923) | 1620 |
 | python | 1185 / 1203 | 98.5% | 95.5% (1185 of 1241) | 0 |
-| ruby | 1540 / 1570 | 98.1% | 70.8% (1540 of 2176) | 79 |
-| c | 339 / 340 | 99.7% | 73.1% (339 of 464) | 486 |
-| rust | 726 / 760 | 95.5% | 95.9% (726 of 757) | 32 |
+| ruby | 1586 / 1596 | 99.4% | 98.9% (1586 of 1604) | 147 |
+| c | 358 / 358 | 100.0% | 100.0% (358 of 358) | 486 |
+| rust | 735 / 769 | 95.6% | 99.1% (735 of 742) | 11 |
 | php | 705 / 705 | 100.0% | 99.6% (705 of 708) | 22 |
 | csharp | 308 / 436 | 70.6% | 66.1% (308 of 466) | 7 |
 
-The bar is recall 95% and precision 98% with no edge across modules. Only Go passes the symbol figures; PHP passes them at 100% and 99.6% and has 22 cross-module edges. No `syntax` tier qualifies, because Q5 (import recall 95%) also fails for each, and none is marked `supported`. Examples of the symbols each side lacks are in `symbols.missing` and `symbols.extra` (the first 20) of every committed result.
+The bar is recall 95% and precision 98% with no edge across modules. Go, Java, C, Ruby and Rust pass the symbol figures (the last section says what changed and what the count leaves out); PHP passes them at 100% and 99.6% and has 22 cross-module edges. No `syntax` tier qualifies, because Q5 (import recall 95%) and the cross-module count also fail for each, and none is marked `supported`. Examples of the symbols each side lacks are in `symbols.missing` and `symbols.extra` (the first 20) of every committed result.
 
-Each language's 30-row spot-check sample is `reviewed/<language>-sample.json` (`agree` records the owner's check). The owner spot-checked all eight samples on 30 Nov 2026: 238 of 240 rows agreed, and the 2 wrong ones were fixed in this PR. C Q7b listed `main` in `test.c` as a 3-hop caller of `parse_value`, because every test's `main` shares one scip-clang symbol (the corpus now sets `scope_redefined`, which scopes a symbol defined in several files to each). PHP Q12 listed `Slim/Routing/Route.php` as imported by nothing, because scip-php emits no occurrences for some test files, so a top-level `use` in any tracked PHP file now counts as an import. Both truths were regenerated (identical across two runs) and rescored; `results/c.json` and `results/php.json` are updated. The reviewed samples keep the rows the owner saw. `pnpm check:languages` reads `results/<language>.json`, the committed copy of a run's `summary.json`, against the bars in `docs/proofmesh/languages.md`; no tier is `supported` yet.
+Each language's 30-row spot-check sample is `reviewed/<language>-sample.json` (`agree` records the owner's check). The owner spot-checked all eight samples on 30 Nov 2026: 238 of 240 rows agreed, and the 2 wrong ones were fixed in this PR. C Q7b listed `main` in `test.c` as a 3-hop caller of `parse_value`, because every test's `main` shares one scip-clang symbol (the corpus now sets `scope_redefined`, which scopes a symbol defined in several files to each). PHP Q12 listed `Slim/Routing/Route.php` as imported by nothing, because scip-php emits no occurrences for some test files, so a top-level `use` in any tracked PHP file now counts as an import. Both truths were regenerated (identical across two runs) and rescored; `results/c.json` and `results/php.json` are updated. The reviewed samples keep the rows the owner saw. `pnpm check:languages` reads `results/<language>.json`, the committed copy of a run's `summary.json`, against the bars in `docs/proofmesh/languages.md`; Java's SCIP tier is the only one `supported`.
+
+### Java, Rust, Ruby and C: symbol and caller gaps closed (#617 to #620)
+
+Precision / recall, before to after:
+
+| Question | Java syntax | Rust syntax | Rust SCIP | Ruby syntax | Ruby SCIP | C syntax |
+|---|---|---|---|---|---|---|
+| symbols | 95.6% / 84.0% to 100% / 99.9% | 95.9% / 95.5% to 99.1% / 95.6% | | 70.8% / 98.1% to 98.9% / 99.4% | | 73.1% / 94.7% to 100% / 100% |
+| Q2 instance-method callers | 100% / 10% to 90.9% / 100% | 0 rows to 100% / 75.0% | 100% / 25.0% to 100% / 100% | 0 rows to 100% / 87.5% | 100% / 100% | |
+| Q3 base-method callers | 50% / 20% to 83.3% / 100% | 100% / 93.3% | 100% / 100% | 0 rows to 100% / 100% | 0 rows to 100% / 100% | |
+| Q9 files using a type | 0 rows | 66.7% / 40% to 75% / 40% | 83.3% / 100% to 100% / 100% | 0 rows | 96% / 100% to 100% / 100% | 0 rows |
+| Q8 call path | not valid | not found | valid | not found | none to valid (4 hops) | valid |
+
+The Java SCIP tier was 100% on Q1 to Q6 and Q8 and 95% precision on Q9, and is 100% on all of them, so `java` `scip` is `supported` in `docs/proofmesh/languages.md`. No other row changes, because no other tier passes every bar: Rust's SCIP Q5 is 56.2% and its Q4 is unmeasured, Ruby's Q4 to Q6 are unmeasured, C's SCIP Q9 is 100% but its Q2 to Q4 are not applicable and its Q7 is 1.5%, and every syntax tier still fails Q5 and the cross-module count. Facts SHA-256 and truth are unchanged for all four languages. Cross-module edges rose for Java (1269 to 1620) and Ruby (79 to 147) because more calls now bind, and fell for Rust (32 to 11); they are not the target of this change.
+
+What was wrong, language by language:
+
+- Java: the tags query named no constructor, so 41 explicit ones were missing, and scip-java also declares the default constructor a class or enum without one has, at its name (52 more); both are symbols now, the default one with no body hash and no documentation. Annotation type elements (25) are methods. A call on a variable whose declaration writes its type (`NameAllocator x`, a parameter, a field, `this.field`) binds the methods of that type (`java_declared_type`); `var`, lambda and varargs variables, arrays and fields of a supertype still bind nothing. The SCIP importer matched a class definition to the narrowest declaration of its name, which is now the default constructor, so it never matches a type to a constructor.
+- Rust: 9 of the 12 callers of `Bucket::refs` pass it as a value (`.map(Bucket::refs)`). A path in an argument list whose last name is lowercase is a call site (FR167 already treats a method value as the call), and a name a module has only through its own `use` is followed. The 3 callers left in the syntax tier take `Bucket` from a slice pattern or a call result.
+- Ruby: an identifier that no variable in scope names is a call (`options[:x]`, all 41 sites of Q3), `attr_*` declare methods, `autoload :Base, 'rack/protection/base'` is a require, and `stream = Stream.new; stream.each` binds through `Stream = Sinatra::Helpers::Stream`. `run-lang.sh ruby` had failed before this change: `attr_reader :app, :options` puts two symbols on one line and the question harness found its target by line, so it picked `app`; `ask.mjs` now picks the symbol of the compiler's name. Ruby's SCIP tier also sat at the 256 MB adapter budget (254 MiB) and more call sites tip it over, so the Ruby corpus sets `PROOFMESH_ADAPTER_MEMORY_MB` to 512.
+- C: with a macro between the return type and the name (`int CJSON_CDECL main(void)`) the grammar reads `main` as a type, so 19 `main`s were missing.
+
+How symbols are scored now (`symbol_scope` in `go_callers.py`; `symbols.not_scored` in each result counts what is left out):
+
+- The truth is every definition occurrence of a callable in the index, not the first of each symbol: a producer gives one symbol to `def magic` defined in many RSpec blocks, and to a trait method named in several `impl` blocks.
+- A syntax symbol is matched to the first declaration inside its span, as the caller questions already are, since a method's span also holds the `@Override` before it (36 Java methods were one false and one missing symbol).
+- Left out, because the compiler cannot be compared with them: a declaration with no body (111 C prototypes, which the resolver needs and the compiler records as references), a `macro_rules!` item (7), a named example block that the compiler does not declare (477 RSpec examples; Sorbet does make a Minitest spec's `it` a method, and those are scored), and code with no compiler occurrence in its span (14 C functions under `#if` branches the build leaves out, 8 Rust functions under `#[cfg(feature)]`, 89 Ruby).
+- Q9 scores observed rows other than the declaring file's, as the truth lists the files that use a type other than the one declaring it: a doc-comment link is an inferred row, not a use.
+
+Still short: Rust's functions inside the `quickcheck! { }` macro (34, which rust-analyzer expands) keep Rust's symbol recall at 95.6%, 5 symbols above the bar; Ruby's `it { }` and `example do` blocks with no description (18 symbols) are unmatched.
