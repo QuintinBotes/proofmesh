@@ -49,6 +49,7 @@ import { runGraphExport } from './graph-export.js'
 import { runMcpConfig } from './mcp-config.js'
 import { registerBoundaries, runBoundaryCheck } from './boundaries.js'
 import { runConventions } from './conventions.js'
+import { runClients } from './clients.js'
 import { weakestCapability, type CensusRow } from '../indexer/census.js'
 import { countLabel, duration, phaseLabel, progressReporter } from './progress.js'
 
@@ -68,6 +69,7 @@ Usage: proofmesh [--data-dir DIR] <command>
   repo boundaries <repo> [<file> | --clear]   register or print architecture rules
   check <repo> [--since BASE] [--observed-only] [--baseline FILE | --write-baseline FILE] [--json]
   repo conventions <repo> [<file> | --clear]   job bases, flag keys and team enums only the repository can name (data, runs nothing)
+  repo clients <repo> [<file.yaml> | --clear]   register in-house HTTP and messaging wrappers, as the repository's .proofmesh/clients.yaml does (data, runs nothing)
   extension add <file> [--adapter csharp]   install a rules extension for every repository (runs its code)
   extension add packages/proofmesh-embeddings/index.mjs --adapter embeddings   install the optional local embedding search (downloads a 23 MB model once, here)
   extension list | extension remove <file> [--adapter csharp]
@@ -499,6 +501,10 @@ export async function main(argv: string[]): Promise<number> {
         if (rest[0] === 'conventions') {
           const catalog = Catalog.open(dataDir)
           try { return runConventions(catalog, rest.slice(1)) } finally { catalog.close() }
+        }
+        if (rest[0] === 'clients') {
+          const catalog = Catalog.open(dataDir)
+          try { return runClients(catalog, rest.slice(1)) } finally { catalog.close() }
         }
         if (rest[0] === 'list') {
           const catalog = Catalog.open(dataDir)

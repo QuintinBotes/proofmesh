@@ -4,7 +4,7 @@
 export interface Envelope {
 schema_version: "0.1"
 query_id: string
-tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_definitions_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters" | "export_graph" | "check_boundaries" | "get_advisories" | "get_orm_loads" | "get_query_observations" | "find_hotspots" | "get_history" | "find_practice" | "query_set")
+tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_definitions_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters" | "export_graph" | "check_boundaries" | "get_advisories" | "get_orm_loads" | "get_query_observations" | "find_hotspots" | "get_history" | "find_practice" | "check_conformance" | "query_set")
 /**
  * The sealed snapshot or link file that answered; null for a catalog tool, which answers from the list of registered repositories.
  */
@@ -434,6 +434,138 @@ cursor?: string
 from?: string
 to?: string
 observed_only?: boolean
+}
+
+export interface CheckConformanceData {
+/**
+ * The standards files read.
+ */
+standards: {
+repository: string
+path: string
+hash: string
+}[]
+totals: {
+rules: number
+violating: number
+unknown: number
+new_violations: number
+}
+rules: {
+id: string
+title: (string | null)
+kind: ("practice" | "boundary" | "data-ownership")
+source: {
+ref: string
+date: string
+}
+/**
+ * The repository holding the standards file.
+ */
+defined_in: string
+totals: {
+/**
+ * Null for a boundary rule: the relationships that obey it are not enumerated.
+ */
+compliant: (number | null)
+violating: number
+/**
+ * Sites the tier cannot decide: an inferred match, or a practice whose arguments are not read.
+ */
+unknown: number
+/**
+ * Violating sites absent from the previous snapshot's violations. 0 when there is no previous snapshot.
+ */
+new_violations: number
+}
+repositories: {
+repository_id: string
+name: string
+/**
+ * no_snapshot: nothing is known. no_rule: a boundary rule the repository's boundary rules do not define.
+ */
+status: ("checked" | "no_snapshot" | "no_rule")
+snapshot_id: (string | null)
+commit: (string | null)
+/**
+ * The previous published snapshot the violations are compared with; null when there is none.
+ */
+since: (null | {
+snapshot_id: string
+commit: (string | null)
+})
+totals: {
+/**
+ * Null for a boundary rule: the relationships that obey it are not enumerated.
+ */
+compliant: (number | null)
+violating: number
+/**
+ * Sites the tier cannot decide: an inferred match, or a practice whose arguments are not read.
+ */
+unknown: number
+/**
+ * Violating sites absent from the previous snapshot's violations. 0 when there is no previous snapshot.
+ */
+new_violations: number
+}
+/**
+ * Violating first, then unknown, then compliant, by path and line.
+ */
+sites: {
+path: string
+line: number
+/**
+ * The function, relationship or table the verdict is about.
+ */
+subject: string
+verdict: ("compliant" | "violating" | "unknown")
+basis: ("observed" | "inferred")
+/**
+ * Why: the cover found, the missing cover, the dependency, or the owner.
+ */
+detail: string
+evidence_id: string
+/**
+ * For a violating site, whether the previous snapshot had no such violation; null when there is no previous snapshot or the site is not violating.
+ */
+new: (boolean | null)
+}[]
+sites_omitted: number
+}[]
+}[]
+}
+
+/**
+ * Check the standards a workspace's repositories declare in .proofmesh/standards.yaml (a practice, a boundary or a data-ownership rule, with its scope and source) against their current snapshots: per rule and repository, the compliant, violating and unknown sites with file:line evidence, and the violations that are new since the repository's previous snapshot.
+ */
+export interface CheckConformanceInput {
+/**
+ * Check the members of this workspace. Neither workspace nor repository_id: every registered repository.
+ */
+workspace?: string
+/**
+ * Check this repository only.
+ */
+repository_id?: string
+/**
+ * Check only the rule with this id.
+ */
+rule?: string
+/**
+ * Count sites in test code too.
+ */
+include_tests?: boolean
+limits?: {
+timeout_ms?: number
+max_rows?: number
+max_bytes?: number
+max_depth?: number
+}
+/**
+ * compact leaves out the snapshot-wide parts of the envelope (unresolved reasons, standing limitations) that an earlier answer from the same snapshot already gave; query-specific limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ */
+envelope?: ("full" | "compact")
 }
 
 export type Metric = (number | "not_available")

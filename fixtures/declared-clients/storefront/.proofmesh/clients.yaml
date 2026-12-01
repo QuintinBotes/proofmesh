@@ -1,0 +1,58 @@
+schema_version: "0.1"
+clients:
+  # AcmeHttp.Send("billing", "/v1/invoices"): a POST to a service by name.
+  - name: acme-http-send
+    kind: http
+    match: { type: Acme.Http.AcmeHttp, method: Send }
+    service: { arg: 0 }
+    path: { arg: 1 }
+    verb: POST
+
+  # AcmeHttp.Call("billing", "GET", $"/v1/invoices/{id}"): the verb and path are arguments; a hole in the path is a {param} segment.
+  - name: acme-http-call
+    kind: http
+    match: { type: Acme.Http.AcmeHttp, method: Call }
+    service: { arg: service }
+    path: { arg: path }
+    verb: { arg: verb }
+
+  # AcmeHttp.Get(configuration["Services:Billing:Url"], "/v1/statements"): the service is the second segment of the configuration key.
+  - name: acme-http-get
+    kind: http
+    match: { type: Acme.Http.AcmeHttp, method: Get }
+    service: { arg: 0, config: true, capture: "^Services:([^:]+):" }
+    path: { arg: 1 }
+    verb: GET
+
+  # Every call through the Refit interface IBillingApi goes to the billing service.
+  - name: billing-refit
+    kind: http
+    match: { type: Storefront.IBillingApi }
+    service: billing
+
+  # PublishAsync<OrderPlaced>(...): the channel is the topic the event type's Topic attribute names.
+  - name: bus-publish
+    kind: publish
+    match: { type: Acme.Eventing.IEventBus, method: PublishAsync }
+    transport: kafka
+    channel: { type_argument: 0, via: { attribute: Acme.Eventing.TopicAttribute } }
+
+  # PublishWithMetadataAsync<StockLow>(...): the channel is the second argument of the event type's static Topic metadata.
+  - name: bus-publish-metadata
+    kind: publish
+    match: { type: Acme.Eventing.IEventBus, method: PublishWithMetadataAsync }
+    transport: kafka
+    channel: { type_argument: 0, via: { member: Topic, argument: 1 } }
+
+  # PublishRawAsync($"{env}.stock-reserved", ...): the environment prefix is dropped, so every environment publishes the same channel.
+  - name: bus-publish-raw
+    kind: publish
+    match: { type: Acme.Eventing.IEventBus, method: PublishRawAsync }
+    transport: kafka
+    channel: { arg: 0, unknown_prefix: true }
+
+  # ConsumeAsync<PaymentCaptured>(...): the channel is the event type's name, as a shared contract package names it for both sides.
+  - name: bus-consume
+    kind: consume
+    match: { type: Acme.Eventing.IEventBus, method: ConsumeAsync }
+    channel: { type_argument: 0 }
