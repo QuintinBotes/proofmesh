@@ -3305,11 +3305,11 @@ envelope?: ("full" | "compact")
 export interface GetFindingsData {
 findings: {
 /**
- * The name the SARIF file was imported under.
+ * The name the SARIF file was imported under; "proofmesh" for a finding Proofmesh itself made (migration safety, #611).
  */
 import: string
 /**
- * The run's tool and version, as the SARIF file names them.
+ * The run's tool and version, as the SARIF file names them; "proofmesh migration-safety" for a migration safety finding.
  */
 tool: string
 rule: string
@@ -3342,7 +3342,7 @@ name: string
 qualified_name: string
 })
 /**
- * sarif_stale:<import> when the file's content in this snapshot is not what it was when the SARIF file was imported; null otherwise.
+ * sarif_stale:<import> when the file's content in this snapshot is not what it was when the SARIF file was imported; null otherwise, and always null for a finding Proofmesh made.
  */
 stale: (string | null)
 code_flow?: {
@@ -3365,7 +3365,77 @@ line_truncated: boolean
 }[]
 }
 /**
- * Only on findings of import proofmesh: inferred when the code is read by pattern, observed when only an imported trace saw the site.
+ * Only on a migration safety finding (tool "proofmesh migration-safety", rules non_concurrent_index, drop_column, rename_column, add_not_null, type_change, backfill_in_ddl_transaction): the change, the table, and what raises its level.
+ */
+migration?: {
+table: string
+/**
+ * The change's position in the table's schema timeline in get_table_reach.
+ */
+n: number
+op: string
+/**
+ * sql, alembic or ef.
+ */
+source: string
+version?: string
+revision?: string
+column?: string
+to?: string
+type?: string
+name?: string
+severity: {
+/**
+ * The rule's own level; each reason in raised_by lifts the finding's level one step, to error at most.
+ */
+base: ("note" | "warning" | "error")
+raised_by: ("shared" | "hot")[]
+}
+/**
+ * Present when a sealed workspace link file says another repository reaches the table (#610).
+ */
+shared?: {
+workspaces: string[]
+/**
+ * The other repositories that reach the table.
+ */
+repositories: string[]
+basis: ("observed" | "inferred")
+}
+/**
+ * Present when the imported query statements that name the table add up to 1000 calls or more (#608).
+ */
+hot?: {
+calls: number
+queries: number
+}
+/**
+ * For a dropped or renamed column: code that references a property of an entity mapped to the table whose name matches the column, with the use (read, write or read write). At most 20.
+ */
+readers: {
+symbol_id: string
+qualified_name: string
+path: string
+line: number
+use: string
+}[]
+readers_total: number
+/**
+ * For a dropped or renamed column: imported query statements on the table that name it.
+ */
+observed_queries: {
+fingerprint: string
+calls: number
+statement: string
+site: (null | {
+qualified_name: string
+path: string
+line: number
+})
+}[]
+}
+/**
+ * Only on findings of rules n_plus_one and unbounded_query: inferred when the code is read by pattern, observed when only an imported trace saw the site.
  */
 evidence?: ("inferred" | "observed")
 /**
@@ -3408,7 +3478,7 @@ total: number
 }
 
 /**
- * Findings that data-flow and other analysers (CodeQL, Opengrep, ...) wrote as SARIF and a person imported with proofmesh sarif add, each with its tool, rule, level, message, path:line and the innermost symbol at that line; stale (sarif_stale:<name>) when its file changed since the import. Proofmesh runs no analyser. analyze_impact and find_tests rows carry findings=<n>.
+ * Findings that data-flow and other analysers (CodeQL, Opengrep, ...) wrote as SARIF and a person imported with proofmesh sarif add, each with its tool, rule, level, message, path:line and the innermost symbol at that line; stale (sarif_stale:<name>) when its file changed since the import. Proofmesh runs no analyser, but adds its own migration safety findings (tool "proofmesh migration-safety", #611): a non-concurrent index, a column drop or rename, an added NOT NULL, a type change or a backfill in the DDL transaction, each with the code that still reads the column and a level raised when the table is shared or hot. analyze_impact and find_tests rows carry findings=<n>.
  */
 export interface GetFindingsInput {
 repository_id?: string
@@ -5621,7 +5691,7 @@ line: number
  */
 timeline: {
 n: number
-op: ("create_table" | "drop_table" | "rename_table" | "create_view" | "drop_view" | "add_column" | "drop_column" | "rename_column" | "alter_column" | "create_index" | "drop_index" | "add_foreign_key" | "add_primary_key" | "drop_constraint" | "create_trigger" | "drop_trigger")
+op: ("create_table" | "drop_table" | "rename_table" | "create_view" | "drop_view" | "add_column" | "drop_column" | "rename_column" | "alter_column" | "create_index" | "drop_index" | "add_foreign_key" | "add_primary_key" | "drop_constraint" | "create_trigger" | "drop_trigger" | "backfill")
 source: ("sql" | "alembic" | "ef")
 version?: string
 revision?: string
@@ -5633,6 +5703,17 @@ columns?: string[]
 ref_table?: string
 path: string
 line: number
+/**
+ * For a backfill: the statement that rewrites the rows.
+ */
+statement?: ("update" | "delete" | "insert")
+/**
+ * The migration safety rules this change breaks (#611) with each one's level, raised when the table is shared or hot; get_findings lists them with their readers.
+ */
+findings?: {
+rule: ("non_concurrent_index" | "drop_column" | "rename_column" | "add_not_null" | "type_change" | "backfill_in_ddl_transaction")
+level: ("note" | "warning" | "error")
+}[]
 }[]
 /**
  * The entities mapped to the table, compared with the folded columns by member name. Inferred: see `note`.

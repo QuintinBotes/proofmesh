@@ -18,7 +18,7 @@ describe('FR4100 to FR4109 N+1 and unbounded-query findings, static and observed
   const findings = () => {
     const env = tool(dataDir, 'get_findings', {})
     expect(check('tools/get_findings.data.schema.json', env.data), JSON.stringify(env.data)).toBeUndefined()
-    return (env.data as unknown as { findings: Finding[]; total: number }).findings.filter((f) => f.import === 'proofmesh')
+    return (env.data as unknown as { findings: Finding[]; total: number }).findings.filter((f) => ['n_plus_one', 'unbounded_query'].includes(f.rule))
   }
   const BOTH = ['n_plus_one totalsByCustomer both', 'unbounded_query totalsByCustomer static_only', 'n_plus_one totalsOf static_only', 'unbounded_query list static_only']
   const row = (s: Site) => `${s.kind} ${s.qualified_name.split(/[:.]/).pop()} ${s.verdict}`
@@ -68,6 +68,6 @@ describe('FR4100 to FR4109 N+1 and unbounded-query findings, static and observed
   it('FR4108 a repository with no ORM loads and no repeated spans has no pattern findings', async () => {
     const other = await indexedDataDir(fixtureRepo('ts-invoicing'))
     expect((tool(other.dataDir, 'get_query_observations', {}).data as unknown as { patterns: Site[] }).patterns).toEqual([])
-    expect((tool(other.dataDir, 'get_findings', {}).data.findings as Finding[]).filter((f) => f.import === 'proofmesh')).toEqual([])
+    expect((tool(other.dataDir, 'get_findings', {}).data.findings as Finding[]).filter((f) => ['n_plus_one', 'unbounded_query'].includes(f.rule))).toEqual([])
   })
 })

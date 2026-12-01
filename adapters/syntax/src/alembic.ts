@@ -48,7 +48,8 @@ function column(table: string, node: Node, ops: Op[]): void {
   const typeNode = args.positional.slice(1).find((a): a is Node => typeof a !== 'string' && !(a.type === 'call' && /^(ForeignKey|Identity|Computed|Sequence|CheckConstraint|Index)$/.test(calleeOf(a).name)))
   const reference = args.positional.slice(1).map(callNode).find((c) => c && calleeOf(c).name === 'ForeignKey')
   const primary = isTrue(args.keyword.get('primary_key'))
-  ops.push({ op: 'add_column', table, column: name, type: typeNode ? typeText(typeNode) : '', nullable: args.keyword.has('nullable') ? isTrue(args.keyword.get('nullable')) : !primary, ...(primary ? { primary_key: true } : {}), at: span(call) })
+  const filled = args.keyword.has('server_default') || isTrue(args.keyword.get('autoincrement')) || args.positional.slice(1).some((a) => { const c = callNode(a); return !!c && /^(Identity|Sequence|Computed)$/.test(calleeOf(c).name) })
+  ops.push({ op: 'add_column', table, column: name, type: typeNode ? typeText(typeNode) : '', nullable: args.keyword.has('nullable') ? isTrue(args.keyword.get('nullable')) : !primary, ...(filled ? { default: true } : {}), ...(primary ? { primary_key: true } : {}), at: span(call) })
   const target = reference && str(argsOf(reference).positional[0])
   if (target) { const [t, c] = splitReference(target); ops.push({ op: 'add_foreign_key', table, columns: [name], ref_table: t, ref_columns: c ? [c] : [], at: span(reference!) }) }
   if (isTrue(args.keyword.get('unique'))) ops.push({ op: 'create_index', table, name: `${table.split('.').at(-1)}_${name}_key`, columns: [name], unique: true, at: span(args.keyword.get('unique')!) })
@@ -94,7 +95,7 @@ function operation(name: string, args: Args, at: [number, number], ops: Op[]): v
     }
     case 'create_index': {
       const index = str(args.positional[0]), t = str(named(args, 1, 'table_name')), cols = strs(named(args, 2, 'columns'))
-      if (index && t && cols) ops.push({ op: 'create_index', table: qualified(t), name: index, columns: cols, ...(isTrue(args.keyword.get('unique')) ? { unique: true } : {}), at })
+      if (index && t && cols) ops.push({ op: 'create_index', table: qualified(t), name: index, columns: cols, ...(isTrue(args.keyword.get('unique')) ? { unique: true } : {}), ...(isTrue(args.keyword.get('postgresql_concurrently')) ? { concurrent: true } : {}), at })
       return
     }
     case 'drop_index': { const index = str(args.positional[0]), t = str(named(args, 1, 'table_name')); if (index) ops.push({ op: 'drop_index', table: t ? qualified(t) : '', name: index, at }); return }
