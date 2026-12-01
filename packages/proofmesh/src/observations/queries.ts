@@ -189,7 +189,7 @@ function stats(file: string, format: keyof typeof STATS): Read {
   return { window: { from: mtime, to: mtime }, skipped, queries: [...merged.values()], servers: typeof info.server === 'string' ? [info.server] : [], dealloc, overflow }
 }
 
-const STAMP = /^(\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(?:\.\d+)?(?: ?(?:Z|UTC|[+-]\d\d(?::?\d\d)?))?)/
+export const STAMP = /^(\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(?:\.\d+)?(?: ?(?:Z|UTC|[+-]\d\d(?::?\d\d)?))?)/
 const ENTRY = /(?:LOG|DEBUG\d?|INFO|NOTICE):\s+duration: ([\d.]+) ms\s+(?:statement|(?:execute|parse|bind) [^:]*):\s?(.*)$/
 
 function slowLog(file: string): Read {

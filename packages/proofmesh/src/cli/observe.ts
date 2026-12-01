@@ -6,6 +6,8 @@ import { readDeploys } from '../observations/deploys.js'
 import { loadServiceMap, mapTelemetry, servicesNamed, type Observed } from '../services/identity.js'
 import { telemetryNames } from '../observations/services.js'
 import { QUERY_FORMATS, readQueries, type QueryFormat } from '../observations/queries.js'
+import { readPlans } from '../observations/plans.js'
+import { readIndexUsage, USAGE_FORMATS, type UsageFormat } from '../observations/index-usage.js'
 import { mapComponents, METRIC_FORMATS, readMetrics, type MetricFormat } from '../observations/resilience.js'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -122,6 +124,28 @@ function importQueries(catalog: Catalog, repository: string, file: string, forma
   return 0
 }
 
+/** proofmesh observe import-plans <repository> <file> (FR5500 to FR5503): an auto_explain log (text or JSON) read for the scans of each fingerprinted statement; filter text and literals are not stored. */
+function importPlans(catalog: Catalog, repository: string, file: string, flags: { source?: string; from?: string; to?: string; server?: string }): number {
+  const repo = catalog.repository(repository)
+  const p = readPlans(file, flags)
+  const r = catalog.importPlans(repo.id, p, os.userInfo().username)
+  const seq = p.scans.filter((x) => x.node === 'seq_scan').length
+  console.log(`${plural(r.written, 'scan row')} imported for ${repo.name} from ${p.source} (auto_explain), window ${p.window.from} to ${p.window.to}${r.replaced ? `, replacing ${r.replaced}` : ''}; ${plural(p.plans, 'plan')} read, ${seq} sequential, ${p.skipped} skipped${p.servers.length ? `, server ${p.servers[0]}` : ', no server recorded'}`)
+  console.log('A plan shows what the planner chose for one execution. A sequential scan is not a fault, and "no index covers the filter" is a candidate to look at, never advice.')
+  return 0
+}
+
+/** proofmesh observe import-index-usage <repository> <file> --format pg-stat|mysql-unused-indexes (FR5504 to FR5506). */
+function importIndexUsage(catalog: Catalog, repository: string, file: string, format: UsageFormat, flags: { source?: string; from?: string; to?: string; server?: string }): number {
+  const repo = catalog.repository(repository)
+  const u = readIndexUsage(file, format, flags)
+  const r = catalog.importIndexUsage(repo.id, u, os.userInfo().username)
+  const indexes = u.rows.filter((x) => x.index)
+  console.log(`${plural(r.written, 'usage row')} imported for ${repo.name} from ${u.source} (${format}), window ${u.window.from} to ${u.window.to}${r.replaced ? `, replacing ${r.replaced}` : ''}; ${indexes.length} indexes, ${indexes.filter((x) => x.scans === 0).length} never scanned${u.servers.length ? `, server ${u.servers[0]}` : ', no server recorded'}`)
+  console.log('Counters run from the last statistics reset, per server (a replica has its own). An index never scanned in the window may enforce a constraint or serve a rarer query.')
+  return 0
+}
+
 /** proofmesh observe import-metrics <repository> <file> --format otlp-metrics|prometheus (FR4600 to FR4603): breaker and retry components, each mapped to a service only by an exact declaration of the identity map. */
 function importMetrics(catalog: Catalog, repository: string, file: string, format: MetricFormat, flags: { source?: string; from?: string; to?: string }): number {
   const repo = catalog.repository(repository)
@@ -169,6 +193,14 @@ export function observe(catalog: Catalog, opts: string[], take: (args: string[],
   const format = take(opts, '--format'), source = take(opts, '--source'), server = take(opts, '--server'), test = take(opts, '--test'), strip = take(opts, '--strip-prefix'), from = take(opts, '--from'), to = take(opts, '--to'), rate = take(opts, '--sample-rate')
   if (rate !== undefined && !(Number(rate) > 0 && Number(rate) <= 1)) throw new ProofmeshError('INVALID_ARGUMENT', `--sample-rate takes a fraction above 0 and at most 1 (the share of traces kept); got ${rate}`)
   if (opts[0] === 'import-deploys' && opts[1] && opts[2]) return importDeploys(catalog, opts[1], path.resolve(opts[2]), { source })
+  if (opts[0] === 'import-plans' && opts[1] && opts[2]) {
+    if (format !== undefined && format !== 'auto-explain') throw new ProofmeshError('INVALID_ARGUMENT', `--format takes auto-explain (text or JSON, detected); got ${format}`)
+    return importPlans(catalog, opts[1], path.resolve(opts[2]), { source, from, to, server })
+  }
+  if (opts[0] === 'import-index-usage' && opts[1] && opts[2]) {
+    if (!(USAGE_FORMATS as readonly string[]).includes(format ?? '')) throw new ProofmeshError('INVALID_ARGUMENT', `--format takes ${USAGE_FORMATS.join(', ')}; got ${format}`)
+    return importIndexUsage(catalog, opts[1], path.resolve(opts[2]), format as UsageFormat, { source, from, to, server })
+  }
   if (opts[0] === 'import-metrics' && opts[1] && opts[2]) {
     if (!(METRIC_FORMATS as readonly string[]).includes(format ?? '')) throw new ProofmeshError('INVALID_ARGUMENT', `--format takes ${METRIC_FORMATS.join(', ')}; got ${format}`)
     return importMetrics(catalog, opts[1], path.resolve(opts[2]), format as MetricFormat, { source, from, to })
@@ -210,7 +242,7 @@ export function observe(catalog: Catalog, opts: string[], take: (args: string[],
   if (opts[0] === 'list' && opts[1]) {
     const repo = catalog.repository(opts[1])
     const groups = new Map<string, { count: number; by: string; at: string }>()
-    for (const o of [...catalog.observations(repo.id), ...catalog.allPropertyReads(repo.id), ...(catalog.db.prepare('select source,window_from,window_to,imported_by,imported_at from observation_call where repository_id=? union all select source,window_from,window_to,imported_by,imported_at from observation_query where repository_id=? union all select source,window_from,window_to,imported_by,imported_at from observation_resilience where repository_id=?').all(repo.id, repo.id, repo.id) as ReturnType<Catalog['observations']>)]) {
+    for (const o of [...catalog.observations(repo.id), ...catalog.allPropertyReads(repo.id), ...(catalog.db.prepare('select source,window_from,window_to,imported_by,imported_at from observation_call where repository_id=? union all select source,window_from,window_to,imported_by,imported_at from observation_query where repository_id=? union all select source,window_from,window_to,imported_by,imported_at from observation_resilience where repository_id=? union all select source,window_from,window_to,imported_by,imported_at from observation_plan where repository_id=? union all select source,window_from,window_to,imported_by,imported_at from observation_index_usage where repository_id=?').all(repo.id, repo.id, repo.id, repo.id, repo.id) as ReturnType<Catalog['observations']>)]) {
       const k = `${o.source}  ${o.window_from} to ${o.window_to}`
       const g = groups.get(k) ?? { count: 0, by: o.imported_by, at: o.imported_at }
       g.count++; groups.set(k, g)
@@ -221,5 +253,5 @@ export function observe(catalog: Catalog, opts: string[], take: (args: string[],
     for (const c of coverage) console.log(`${c.source}  ${c.format}  ${c.path}  ${plural(Object.keys(c.files).length, 'file')} matched, ${c.unmatched.length} not matched  by ${c.imported_by} at ${c.imported_at}`)
     return 0
   }
-  throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh observe import <repository> <file.json> [--sample-rate R] | observe import-metrics <repository> <file> --format otlp-metrics|prometheus [--source NAME] [--from T --to T] | observe import <repository> <report> --format lcov|cobertura|jacoco|go-cover [--source NAME] [--test NAME] [--strip-prefix P] | observe import-queries <repository> <file> --format otlp-json|pg-stat-statements|mysql-digest|slow-log [--source NAME] [--server NAME] [--from T --to T] | observe import-deploys <workspace | repository> <file.json | file.csv> [--source NAME] | observe list <repository> | observe validate <file.json> | observe validate <report> --format F')
+  throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh observe import <repository> <file.json> [--sample-rate R] | observe import-metrics <repository> <file> --format otlp-metrics|prometheus [--source NAME] [--from T --to T] | observe import <repository> <report> --format lcov|cobertura|jacoco|go-cover [--source NAME] [--test NAME] [--strip-prefix P] | observe import-queries <repository> <file> --format otlp-json|pg-stat-statements|mysql-digest|slow-log [--source NAME] [--server NAME] [--from T --to T] | observe import-plans <repository> <file> [--source NAME] [--server NAME] [--from T --to T] | observe import-index-usage <repository> <file> --format pg-stat|mysql-unused-indexes [--source NAME] [--server NAME] [--from T --to T] | observe import-deploys <workspace | repository> <file.json | file.csv> [--source NAME] | observe list <repository> | observe validate <file.json> | observe validate <report> --format F')
 }

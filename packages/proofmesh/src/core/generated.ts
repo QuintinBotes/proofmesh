@@ -6430,6 +6430,88 @@ evidence: ("resolved" | "inferred" | "observed")
  */
 horizon: boolean
 }
+/**
+ * Query plans and index usage imported with observe import-plans and import-index-usage (#615): sequential and index scans per statement fingerprint, the status of each sequential scan against the indexes the schema declares (a candidate, not advice), the per-index counters with unused indexes, and the table's own counters.
+ */
+access?: {
+scans: {
+fingerprint: string
+/**
+ * The normalised statement: literals are never stored.
+ */
+statement: string
+node: ("seq_scan" | "index_scan")
+index?: {
+name: string
+symbol_id: (string | null)
+}
+/**
+ * Column names the scan's filter used, with the column symbol the schema declares when one does.
+ */
+columns: {
+name: string
+symbol_id: (string | null)
+}[]
+plans: number
+rows_removed: number
+duration_ms: number
+source: string
+window: {
+from: string
+to: string
+}
+server: (string | null)
+/**
+ * Calls of the same fingerprint in imported query rows (#583).
+ */
+observed_calls: number
+sites: {
+symbol_key: string
+qualified_name: string
+path: string
+line: number
+}[]
+/**
+ * Sequential scans only. candidate_no_covering_index: no index of the schema leads with a filter column; a candidate, not advice.
+ */
+status?: ("candidate_no_covering_index" | "covering_index_exists" | "schema_unknown" | "no_filter")
+covering?: {
+name: string
+symbol_id: (string | null)
+}[]
+}[]
+index_usage: {
+index: {
+name: string
+symbol_id: (string | null)
+}
+columns: (string[] | null)
+unique: (boolean | null)
+scans: number
+tuples_read: (number | null)
+tuples_fetched: (number | null)
+unused: boolean
+enforces_constraint: (boolean | null)
+source: string
+window: {
+from: string
+to: string
+}
+server: (string | null)
+}[]
+table_usage: {
+seq_scans: (number | null)
+seq_tuples_read: (number | null)
+index_scans: number
+live_tuples: (number | null)
+source: string
+window: {
+from: string
+to: string
+}
+server: (string | null)
+}[]
+}
 }[]
 stopped_by: ("max_depth" | "node_budget" | null)
 }
