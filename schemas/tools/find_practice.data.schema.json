@@ -261,6 +261,7 @@
               "window",
               "sources",
               "sample_rate",
+              "deployed",
               "calls",
               "stale_calls",
               "enough",
@@ -308,6 +309,110 @@
                   "null"
                 ],
                 "description": "Null: imported observations do not record a sampling rate."
+              },
+              "deployed": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": false,
+                "required": [
+                  "imported",
+                  "known",
+                  "window",
+                  "snapshot_commit",
+                  "environments",
+                  "note"
+                ],
+                "description": "The commit each service and environment ran during the observation window, from imported deployment events (`observe import-deploys`): the deploy live when the window opened, then each deploy inside it. `known` is false, and `note` says so, when no imported deploy precedes the window: the static facts may then describe code that was not running.",
+                "properties": {
+                  "imported": {
+                    "type": "boolean",
+                    "description": "false when no deployment event is imported for this repository."
+                  },
+                  "known": {
+                    "type": "boolean",
+                    "description": "true when some environment has a deploy at or before the window opened."
+                  },
+                  "window": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "from",
+                      "to"
+                    ],
+                    "properties": {
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "snapshot_commit": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The commit the snapshot was cut from."
+                  },
+                  "environments": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "service",
+                        "env",
+                        "unknown_before",
+                        "commits"
+                      ],
+                      "properties": {
+                        "service": {
+                          "type": "string"
+                        },
+                        "env": {
+                          "type": "string"
+                        },
+                        "unknown_before": {
+                          "type": "boolean",
+                          "description": "No imported deploy precedes the window, so the commit live when it opened is unknown."
+                        },
+                        "commits": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "commit",
+                              "deployed_at",
+                              "matches_snapshot"
+                            ],
+                            "properties": {
+                              "commit": {
+                                "type": "string"
+                              },
+                              "deployed_at": {
+                                "type": "string"
+                              },
+                              "matches_snapshot": {
+                                "type": [
+                                  "boolean",
+                                  "null"
+                                ],
+                                "description": "Whether this is the snapshot commit; null when the snapshot has no commit."
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                }
               },
               "calls": {
                 "type": "integer",

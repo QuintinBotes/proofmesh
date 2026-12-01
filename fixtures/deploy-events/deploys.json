@@ -1,0 +1,11 @@
+{
+  "schema_version": "0.1",
+  "source": "ci-deploys",
+  "deployments": [
+    { "service": "orders", "env": "prod", "commit": "1111111111111111111111111111111111111111", "deployed_at": "2026-01-01T09:00:00Z" },
+    { "service": "orders", "env": "staging", "commit": "2222222222222222222222222222222222222222", "deployed_at": "2026-01-05T09:00:00Z" },
+    { "service": "orders", "env": "prod", "commit": "2222222222222222222222222222222222222222", "deployed_at": "2026-01-10T09:00:00Z" },
+    { "service": "orders", "env": "prod", "commit": "1111111111111111111111111111111111111111", "deployed_at": "2026-01-12T09:00:00Z" },
+    { "service": "ledger", "env": "prod", "commit": "1111111111111111111111111111111111111111", "deployed_at": "2026-01-01T09:00:00Z" }
+  ]
+}

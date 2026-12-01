@@ -3620,6 +3620,36 @@
     "FR3607": [
       "packages/proofmesh/test/schema-facts.test.ts"
     ],
+    "FR4300": [
+      "packages/proofmesh/test/deploy-events.test.ts"
+    ],
+    "FR4301": [
+      "packages/proofmesh/test/deploy-events.test.ts"
+    ],
+    "FR4302": [
+      "packages/proofmesh/test/deploy-events.test.ts"
+    ],
+    "FR4303": [
+      "packages/proofmesh/test/deploy-events.test.ts"
+    ],
+    "FR4304": [
+      "packages/proofmesh/test/deploy-events.test.ts"
+    ],
+    "FR4305": [
+      "packages/proofmesh/test/deploy-events.test.ts"
+    ],
+    "FR4306": [
+      "packages/proofmesh/test/deploy-events.test.ts"
+    ],
+    "FR4307": [
+      "packages/proofmesh/test/deploy-events.test.ts"
+    ],
+    "FR4308": [
+      "packages/proofmesh/test/deploy-events.test.ts"
+    ],
+    "FR4309": [
+      "packages/proofmesh/test/deploy-events.test.ts"
+    ],
     "FR4200": [
       "packages/proofmesh/test/migration-safety.test.ts"
     ],

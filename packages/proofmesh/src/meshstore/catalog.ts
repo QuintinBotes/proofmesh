@@ -83,6 +83,9 @@ export type QueryRow = {
 /** What one source and window of query imports came from and could not show (#608). */
 export type QueryWindow = { source: string; window_from: string; window_to: string; servers: string[]; dealloc: number | null; overflow: { calls: number; total_ms: number } | null }
 
+/** One imported deployment of a service to an environment (#592): the commit and when it went live. */
+export type Deployment = { source: string; service: string; env: string; commit: string; deployed_at: string }
+
 /** An imported snapshot (FR1083): the origin its export recorded, and the files whose content differed from the working tree on import. */
 export type ImportedSnapshot = { snapshot_id: string; origin: { repository_id: string; repository_name: string; writer: string; exported_at: string }; imported_by: string; imported_at: string; stale: string[] }
 
@@ -505,6 +508,24 @@ export class Catalog {
     return (this.db.prepare('select * from observation_query where repository_id = ? order by source, window_from, window_to, fingerprint, site_key').all(repositoryId) as Array<Record<string, unknown>>).map((r) => ({
       ...r, tables: JSON.parse(r.tables as string), columns: JSON.parse(r.columns as string), selected: r.selected ? JSON.parse(r.selected as string) : null, site: r.site ? JSON.parse(r.site as string) : null, tags: JSON.parse(r.tags as string), truncated: r.truncated === 1,
     })) as QueryRow[]
+  }
+
+  /** Replaces a source's deployment events of each named repository, as one transaction (#592). Returns the rows written and replaced. */
+  importDeployments(source: string, byRepository: Map<string, Array<Omit<Deployment, 'source'>>>, by: string): { written: number; replaced: number } {
+    return this.db.transaction(() => {
+      let written = 0, replaced = 0
+      const insert = this.db.prepare('insert or ignore into deployment_event (repository_id, source, service, env, commit_sha, deployed_at, imported_by, imported_at) values (?,?,?,?,?,?,?,?)')
+      for (const [repositoryId, events] of byRepository) {
+        replaced += this.db.prepare('delete from deployment_event where repository_id = ? and source = ?').run(repositoryId, source).changes
+        for (const e of events) written += insert.run(repositoryId, source, e.service, e.env, e.commit.toLowerCase(), e.deployed_at, by, now()).changes
+      }
+      return { written, replaced }
+    })()
+  }
+
+  /** Every imported deployment event of a repository, every source. */
+  deployments(repositoryId: string): Deployment[] {
+    return this.db.prepare('select source, service, env, commit_sha as "commit", deployed_at from deployment_event where repository_id = ? order by service, env, deployed_at, commit_sha').all(repositoryId) as Deployment[]
   }
 
   /** The servers and dropped statistics of every query import window of a repository (#608). */
