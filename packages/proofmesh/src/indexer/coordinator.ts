@@ -19,7 +19,7 @@ import { effectiveCodeowners, ownerRule, OWNERSHIP_VERSION, parseCodeowners, typ
 import { EvidenceStore } from '../evidence/store.js'
 import { manifestHash, unstable } from './freshness.js'
 import { fillBodyHashes } from './body-hash.js'
-import { fillMetrics, METRICS_VERSION } from './metrics.js'
+import { type Measuring, METRICS_VERSION, startMetrics } from './metrics.js'
 import { fillTerms, TERMS_VERSION } from './terms.js'
 import { adapterBudget, AdapterBudgetError, AdapterProcess, AdapterProtocolError, PROTOCOL_VERSION } from './adapter-host.js'
 import { assemble, FactCache, fileKeys, replayFacts, splitByFile, type FileFacts, type ReplayFact } from './fact-cache.js'
@@ -393,6 +393,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     if (!resume && !patch) deferIndexes(db)
     if (patch) trackChanges(db)
     let analysed = false
+    let measuring: Measuring | undefined
     const reuse = { reused: 0, analysed: 0 }
     try {
       // Memoised: the writer asks for a file's id and size once per fact, millions of times on a large repository.
@@ -638,6 +639,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         if (run.process) { await run.process.sampleRss(); run.closing = run.process.shutdown() }
       }
       analysed = true
+      // Every fact object is written now: they are made durable while the stages below write, not when the seal waits on them (#624).
+      const factsDurable = cache.flush()
+      factsDurable.catch(() => {})
       // A file edited after capture would make the snapshot a mix of two trees, so it is not published (FR013).
       const moved = [...unstable(root, [...captured, ...docs]), ...envFiles.filter((e) => { try { return envFile(e.path, fs.readFileSync(path.join(root, e.path)))?.hash !== e.hash } catch { return true } }).map((e) => e.path)]
       if (moved.length) throw new ProofmeshError('UNSTABLE_WORKTREE', `${moved.length} file${moved.length === 1 ? '' : 's'} changed while indexing (${moved.slice(0, 3).join(', ')}); index again when the tree is quiet`, { detail: 'changed_during_capture', paths: moved.slice(0, 20) })
@@ -747,11 +751,18 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           else updateFile.run({ status: 'failed', detail: fr.detail ?? 'adapter_failure', hash: null, caps: capabilities({ ...fr.capabilities, ...flagOf(c) }, 'failed'), path: c.path })
         }
       })()
+      // Metrics of files unchanged since the current snapshot are taken from it; one that cannot be opened has none to give.
+      // A patch measures only the re-analysed files, and takes counts it can reuse from the snapshot it copied, which is whole.
+      // The spans are final once every file has its status: the metrics process counts them while the stages up to body hashes write (#624).
+      const patchedFiles = patch ? new Set(pFileIds) : undefined
+      const last = patch?.base ?? catalog.currentSnapshot(repo.id)
+      let prior: Database.Database | undefined
+      try { prior = last ? openSnapshot(catalog, last) : undefined } catch { /* every file is measured */ }
+      try { measuring = startMetrics(db, store, prior, undefined, patchedFiles) } finally { prior?.close() }
       // Each doc's inline code and links, matched by name to what the adapters declared (FR820); a generated doc names nothing (FR822).
       const docText = docs.flatMap((d) => { const b = store.read(d.hash); return b && isUtf8(b) && !d.generated ? [{ path: d.path, text: b.toString('utf8') }] : [] })
       // Each declaration's documentation comment, and the code names it links to, matched as a doc's are (FR2340, FR2346).
       const docComments: Producer = { id: 'doc-comments', version: DOC_COMMENTS_VERSION, mode: 'no_execution' }
-      const patchedFiles = patch ? new Set(pFileIds) : undefined
       const fresh = db.transaction(() => fillDocComments(db, store, (p, range) => writer.docEvidence(p, range, docComments), patchedFiles, writeProgress('documentation comments')))()
       // A patch reads the comments of the re-analysed files only; every other file's references are the ones its snapshot was sealed with.
       const refsByFile = new Map<string, DocRef[]>(patch ? Object.entries(patch.side.doc_refs).filter(([p]) => !patch!.files.has(p)) : [])
@@ -778,13 +789,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       db.transaction(() => writer.dropUnwritten(staleIds))()
       fillSites(db, writeProgress('relationship sites'), patch ? writer.written : undefined)
       const unreadable = fillBodyHashes(db, store, patchedFiles, writeProgress('body hashes'))
-      // Metrics of files unchanged since the current snapshot are taken from it; one that cannot be opened has none to give.
-      // A patch measures only the re-analysed files, and takes counts it can reuse from the snapshot it copied, which is whole.
-      const last = patch?.base ?? catalog.currentSnapshot(repo.id)
-      let prior: Database.Database | undefined
-      try { prior = last ? openSnapshot(catalog, last) : undefined } catch { /* every file is measured */ }
       writeProgress('metrics')()
-      const unmeasured = await fillMetrics(db, store, prior, undefined, patchedFiles, writeProgress('metrics')).finally(() => prior?.close())
+      const unmeasured = await measuring.finish(writeProgress('metrics'))
       if (unmeasured.length) log('warning', 'metrics process failed; these files keep not_available metrics', { count: unmeasured.length, paths: unmeasured.slice(0, 20) })
       // Stale mentions need both snapshots' body hashes to pair a rename (FR823). A previous snapshot that cannot be opened has none to report.
       const previous = mentions.unmatched.length ? catalog.currentSnapshot(repo.id) : undefined
@@ -836,7 +842,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const portable = runs.filter(r => r !== late && !r.unstartable && !r.initFailure && !r.dead)
         .flatMap(r => cache!.snapshotRows(r.spec.id, r.keys!, hashOf).filter(row => sealedHashes.get(row.path) === row.content))
       db.prepare("insert into meta (key, value) values ('replay_facts', ?)").run(canonicalJson(portable))
-      await Promise.all([durable, cache.flush()])
+      await Promise.all([durable, factsDurable])
       progress({ phase: 'seal', stage: 'publish', done: 0, total: 0 })
       await sealAndPublish(catalog, db, stagingFile, snapshotId, repo.id, keepCurrent, patch && { base: patch.base.id, keys: changedKeys(db) })
       progress({ phase: 'seal', stage: 'patch record', done: 0, total: 0 })
@@ -851,6 +857,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       if (db.open && !analysed && e instanceof ProofmeshError && e.details.failed_adapter) {
         try { const kept = (db.prepare('select count(*) as n from resume_batch where batch >= 0').get() as { n: number }).n; { e.details.batches_kept = kept; e.details.batches_total = runs.reduce((n, r) => n + Math.ceil(r.sources.length / BATCH()), 0) } } catch { /* a checkpoint that cannot be read is not reported */ }
       }
+      measuring?.stop()
       if (db.open) db.close()
       if (e instanceof NotPatchable) { if (analysed) e.reuse = reuse }
       else catalog.markFailed(snapshotId, storedMessage(e))
