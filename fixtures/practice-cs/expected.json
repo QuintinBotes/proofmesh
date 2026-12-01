@@ -3,7 +3,7 @@
   "truth": {
     "circuit-breaker": ["Library.cs:18"],
     "retry": ["Library.cs:24"],
-    "timeout": ["Library.cs:30", "Library.cs:37"],
+    "timeout": ["Library.cs:30", "Library.cs:37", "Library.cs:54"],
     "bulkhead": ["Library.cs:43"]
   },
   "missed": {},

@@ -226,6 +226,7 @@
                     },
                     "within": {
                       "enum": [
+                        "call",
                         "symbol",
                         "file",
                         "repository"

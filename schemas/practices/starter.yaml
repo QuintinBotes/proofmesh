@@ -46,9 +46,13 @@ practices:
       - name: Python retry on the function or in the file
         call: ["tenacity.*", "retry", "stop_after_attempt", "backoff.on_exception", "backoff.*", "urllib3.Retry", "urllib3.util.Retry", "Retry"]
         within: symbol
+      - name: Python transport or adapter with retries, unless it is 0, None or False
+        call: ["httpx.HTTPTransport", "httpx.AsyncHTTPTransport", "*HTTPAdapter"]
+        args: '\b(?:retries|max_retries)\s*=\s*(?!\s|0\b|None\b|False\b)'
+        within: symbol
   - name: timeout
     summary: "An outbound HTTP call has a timeout."
-    unseen: "A timeout passed as an argument or option (timeout: 5000, timeout=5) is not read at this tier, so a site with no other cover is unknown, not uncovered."
+    unseen: "A timeout set on a client built elsewhere (a shared session, a dependency injection registration) or by assigning a property (client.Timeout = ...) is not read at this tier, so a site with no other cover is unknown, not uncovered."
     sites:
       - name: outbound call, .NET HttpClient
         call: ["System.Net.Http.HttpClient.*Async", "System.Net.Http.HttpClient.Send", "System.Net.Http.Json.HttpClientJsonExtensions.*", "System.Net.Http.HttpClientJsonExtensions.*"]
@@ -68,6 +72,14 @@ practices:
         within: file
       - name: Python timeout context in the function
         call: ["asyncio.*timeout", "asyncio.*wait_for", "async_timeout.timeout", "httpx.Timeout", "stopit.*"]
+        within: symbol
+      - name: Timeout option given to the call (axios, got, requests, httpx), unless it is 0, None or undefined
+        call: ["axios.*", "got.*", "requests.*", "httpx.*"]
+        args: '\btimeout\s*(?::\s*(?!\s|0\b|undefined\b|null\b)|=\s*(?!\s|None\b|0\b)|[,}])'
+        within: call
+      - name: Timeout option given to the client built in the calling function (axios, got, httpx, HttpClient)
+        call: ["axios.create", "got.extend", "httpx.Client", "httpx.AsyncClient", "System.Net.Http.HttpClient..ctor"]
+        args: '\bTimeout\s*=\s*(?!\s|(?:System\.Threading\.)?Timeout\.Infinite)|\btimeout\s*(?::\s*(?!\s|0\b|undefined\b|null\b)|=\s*(?!\s|None\b|0\b)|[,}])'
         within: symbol
   - name: bulkhead
     summary: "An outbound HTTP call is capped in concurrency by a bulkhead, so a slow dependency cannot take every worker."

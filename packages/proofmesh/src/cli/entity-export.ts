@@ -82,7 +82,7 @@ function snapshotEntities(db: Database.Database, repo: RepositoryRow, snapshot: 
   // A repository's own practices.yaml overrides a starter of the same name; one that breaks its schema is find_practice's to report, so the starter stands here.
   let mineOwn: Practice[] = []
   try { mineOwn = repositoryDefinitions(repo) } catch { /* the starter stands */ }
-  const adopted = [...starter().filter((s) => !mineOwn.some((o) => o.name === s.name)), ...mineOwn].map((def) => ({ def, sites: practiceSites(db, def, false).sites }))
+  const adopted = [...starter().filter((s) => !mineOwn.some((o) => o.name === s.name)), ...mineOwn].map((def) => ({ def, sites: practiceSites(db, store, def, false).sites }))
   for (const set of sets) {
     const own = environments && set.service ? environments.filter((e) => e.service === set.service) : environments
     for (const [practice, f] of Object.entries(FACTS)) {
