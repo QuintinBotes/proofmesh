@@ -3673,6 +3673,27 @@
     ],
     "FR4207": [
       "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4900": [
+      "packages/proofmesh/test/service-map-snapshot.test.ts"
+    ],
+    "FR4901": [
+      "packages/proofmesh/test/service-map-snapshot.test.ts"
+    ],
+    "FR4902": [
+      "packages/proofmesh/test/service-map-snapshot.test.ts"
+    ],
+    "FR4903": [
+      "packages/proofmesh/test/service-map-snapshot.test.ts"
+    ],
+    "FR4904": [
+      "packages/proofmesh/test/service-map-snapshot.test.ts"
+    ],
+    "FR4905": [
+      "packages/proofmesh/test/service-map-snapshot.test.ts"
+    ],
+    "FR4906": [
+      "packages/proofmesh/test/service-map-snapshot.test.ts"
     ]
   },
   "manual": {
