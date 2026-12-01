@@ -4,7 +4,7 @@
 export interface Envelope {
 schema_version: "0.1"
 query_id: string
-tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_definitions_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters" | "export_graph" | "check_boundaries" | "get_advisories" | "get_orm_loads" | "get_query_observations" | "find_hotspots" | "get_history" | "find_practice" | "check_conformance" | "query_set")
+tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_definitions_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters" | "export_graph" | "check_boundaries" | "get_advisories" | "get_orm_loads" | "get_query_observations" | "find_hotspots" | "get_history" | "find_practice" | "check_conformance" | "query_set" | "find_rules")
 /**
  * The sealed snapshot or link file that answered; null for a catalog tool, which answers from the list of registered repositories.
  */
@@ -2293,6 +2293,137 @@ freshness?: ("snapshot" | "strict")
 envelope?: ("full" | "compact")
 }
 
+export interface FindRulesData {
+/**
+ * By path, then line. basis is always inferred.
+ */
+rules: {
+kind: ("validator" | "guard" | "threshold" | "state")
+/**
+ * throw or return: an if that ends in one. branch: a condition on a named constant or enum member that enforces nothing by itself. attribute (C#), fluent (FluentValidation RuleFor), decorator (class-validator, pydantic validators) and schema (zod, pydantic Field and constrained types) are declared constraints.
+ */
+enforcement: ("throw" | "return" | "branch" | "attribute" | "fluent" | "decorator" | "schema")
+basis: "inferred"
+language: ("csharp" | "typescript" | "python")
+path: string
+/**
+ * The enforcing line: the if, the attribute, the decorator, or the start of the validator chain.
+ */
+line: number
+end_line: number
+/**
+ * The enforcing code on one line, the condition of an if (its body left out), cut at 120 characters.
+ */
+text: string
+/**
+ * The member or field a declared validator constrains; null for a guard.
+ */
+target: (string | null)
+area: string
+/**
+ * The symbol the rule guards: the innermost one that holds the enforcing code whole.
+ */
+symbol: ({
+id: string
+key: string
+kind: string
+name: string
+qualified_name: string
+} | null)
+}[]
+totals: {
+/**
+ * Every rule that matches, not only this page.
+ */
+rules: number
+files_scanned: number
+by_kind: {
+validator: number
+guard: number
+threshold: number
+state: number
+}
+by_language: {
+[k: string]: number
+}
+by_area: {
+name: string
+count: number
+}[]
+}
+}
+
+/**
+ * Business-rule candidates found without a model (FR5300): a guard that throws or returns on a condition, a comparison with a number, a named constant or an enum member (threshold, state), and a declared validator (DataAnnotations, FluentValidation, class-validator, zod, pydantic). Each row cites the line that enforces the rule and the symbol it guards, and is inferred: the shape of the code, never run, so a candidate to confirm. Lists by symbol (subject_id), file or directory (path) or area, with totals by kind, language and area. C#, TypeScript, JavaScript and Python; test and generated code are left out unless asked. Read-only, over the snapshot's captured content, not the working tree. Lean over MCP: one `<guarded symbol> <path>:<line> <kind> <enforcement> target=<field> "<line>" inferred` row per rule; pages with a cursor, and completion.total counts every rule.
+ */
+export interface FindRulesInput {
+/**
+ * Optional when exactly one repository is registered.
+ */
+repository_id?: string
+/**
+ * Null pins the current published snapshot.
+ */
+snapshot_id?: (string | null)
+limits?: {
+timeout_ms?: number
+max_rows?: number
+max_bytes?: number
+max_depth?: number
+}
+/**
+ * snapshot (default) answers from the published snapshot. strict first checks that the working tree is exactly what the snapshot was built from; if not, it starts an index and refuses with STALE_INPUT naming the changed files.
+ */
+freshness?: ("snapshot" | "strict")
+/**
+ * lean, the MCP default, is plain text. A header `# <tool> · <n> rows · <snapshot> current` (stale when the snapshot is older than the repository's current one), one `<name> <path>:<line>` row per result, then `# ` lines for the limitations of this answer and `# more: cursor <c>` when a next page exists. The line is the call, import or reference site for relationship, impact and path rows and the declaration for symbol rows; tags follow: in or out when both directions are asked, depth=<n>, dispatch, external, candidate, ambiguous, unresolved:<reason>, and the relationship type when the query mixes types. A name or path with a space, quote or # is quoted as JSON. compact: the JSON envelope without the snapshot-wide parts an earlier answer gave (coverage, unresolved reasons, standing limitations). full: the whole JSON envelope. Ask for compact or full for ids, evidence and totals.
+ */
+envelope?: ("full" | "compact" | "lean")
+/**
+ * The next_cursor of the previous page. It continues the same query on the same snapshot; it expires after an hour.
+ */
+cursor?: string
+/**
+ * Only the rules inside this symbol: a class lists the rules of its members. Or { name, path }: the symbol of that name in that file; an ambiguous name is refused with the candidates. A module symbol answers for its file. Give subject_id or path.
+ */
+subject_id?: (string | {
+/**
+ * The name a lean row shows (BudgetLedger.consume), or the plain name (consume); it must name one symbol in the file.
+ */
+name: string
+/**
+ * The repository-relative path of the file that declares the symbol.
+ */
+path: string
+})
+/**
+ * A file, or a directory and everything under it, by repository-relative path. Give subject_id or path.
+ */
+path?: string
+/**
+ * An area as workspace_status and analyze_impact name one: the first three directories of a file, such as src/Shop.Api/Orders, or (root).
+ */
+area?: string
+/**
+ * validator: a declared constraint. guard: a condition that throws or returns, comparing nothing named. threshold: a comparison with a number or a named constant. state: a comparison with an enum member or a string, or membership in a set of them. Default: all four.
+ * 
+ * @minItems 1
+ */
+kinds?: [("validator" | "guard" | "threshold" | "state"), ...(("validator" | "guard" | "threshold" | "state"))[]]
+/**
+ * Only this language. JavaScript is read as TypeScript.
+ */
+language?: ("csharp" | "typescript" | "python")
+/**
+ * Default false: test code is left out, and a limitation says so.
+ */
+include_tests?: boolean
+/**
+ * Default false: files the generated-code policy flags are left out, and a limitation says how many (FR299).
+ */
+include_generated?: boolean
+}
+
 /**
  * Stale doc mentions by doc path and line (FR823).
  */
@@ -3764,7 +3895,7 @@ calls: number
 queries: number
 }
 /**
- * For a dropped or renamed column: code that references a property of an entity mapped to the table whose name matches the column, with the use (read, write or read write). At most 20.
+ * For a dropped or renamed column: code that references a property of an entity mapped to the table whose name matches the column, with the use the adapter recorded, or `load`, `write` or `raw_sql` for a function whose ORM call or raw statement names the column (#666). At most 20.
  */
 readers: {
 symbol_id: string

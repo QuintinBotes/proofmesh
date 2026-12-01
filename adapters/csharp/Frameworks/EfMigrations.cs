@@ -11,7 +11,7 @@ namespace Proofmesh.Adapter.CSharp;
 /// RenameTable) and each column or constraint a CreateTable declares is a change to a table, in the shape the SQL and Alembic readers give
 /// (<c>references</c> from the file, rule <c>migration</c>); a column, index, foreign key or primary key is also a symbol named <c>table.member</c>.
 /// Read from syntax, so it needs no EF package; a name that is not a string literal, a lambda or <c>new[] { ... }</c> of them is skipped. The migration's
-/// place in the order is the digits that begin its <c>[Migration("20240101000000_Name")]</c> id. <c>Sql(...)</c> and <c>Down</c> are not read.
+/// place in the order is the digits that begin its <c>[Migration("20240101000000_Name")]</c> id. <c>Sql(...)</c> and <c>Down</c> are not read. An index is concurrent when an <c>.Annotation("...:Online" or "...:CreatedConcurrently", true)</c> is chained to it, and an added column has a default when it names <c>defaultValue</c>, <c>defaultValueSql</c> or <c>computedColumnSql</c> or carries an identity annotation (#666).
 /// </summary>
 public sealed class EfMigrations : IExtractor
 {
@@ -128,7 +128,10 @@ public sealed class EfMigrations : IExtractor
             case "AddColumn" when name is not null && table is not null:
                 var type = Str(a.GetValueOrDefault("type")) ?? GenericType(call) ?? "";
                 var nullable = a.GetValueOrDefault("nullable") is LiteralExpressionSyntax lit ? lit.IsKind(SyntaxKind.TrueLiteralExpression) : (bool?)null;
-                AddColumn(emit, call, Qualified(table), name, type, nullable ?? false);
+                // A default, a computed column or a generated value fills the rows that exist (#666); `defaultValue: null` fills nothing.
+                var filled = new[] { "defaultValue", "defaultValueSql", "computedColumnSql" }.Any(k => a.TryGetValue(k, out var v) && !v.IsKind(SyntaxKind.NullLiteralExpression))
+                    || Annotations(call).Any(x => x.Contains("Identity", StringComparison.Ordinal) || x.Contains("ValueGenerationStrategy", StringComparison.Ordinal) || x.Contains("Autoincrement", StringComparison.Ordinal));
+                AddColumn(emit, call, Qualified(table), name, type, nullable ?? false, filled);
                 break;
             case "DropColumn" when name is not null && table is not null: emit.Op(call, "drop_column", Qualified(table), d => d["column"] = name); break;
             case "RenameColumn" when name is not null && table is not null && Str(a.GetValueOrDefault("newName")) is { } to: emit.Op(call, "rename_column", Qualified(table), d => { d["column"] = name; d["to"] = to; }); break;
@@ -141,7 +144,7 @@ public sealed class EfMigrations : IExtractor
                 });
                 break;
             case "CreateIndex" when name is not null && table is not null && Cols() is { } cols:
-                Index(emit, call, Qualified(table), name, cols, a.GetValueOrDefault("unique") is LiteralExpressionSyntax u && u.IsKind(SyntaxKind.TrueLiteralExpression));
+                Index(emit, call, Qualified(table), name, cols, a.GetValueOrDefault("unique") is LiteralExpressionSyntax u && u.IsKind(SyntaxKind.TrueLiteralExpression), Annotations(call, onlyTrue: true).Any(x => x.EndsWith(":Online", StringComparison.Ordinal) || x.EndsWith(":CreatedConcurrently", StringComparison.Ordinal)));
                 break;
             case "DropIndex" when name is not null && table is not null: emit.Op(call, "drop_index", Qualified(table), d => d["constraint"] = name); break;
             case "AddForeignKey" when name is not null && table is not null && Cols() is { } fk && Str(a.GetValueOrDefault("principalTable")) is { } principal:
@@ -152,15 +155,27 @@ public sealed class EfMigrations : IExtractor
         }
     }
 
-    private static void AddColumn(Emit emit, SyntaxNode at, string table, string column, string type, bool nullable)
+    /// <summary>The names of the <c>.Annotation("name", value)</c> calls chained onto a builder call (<c>SqlServer:Online</c>, <c>Npgsql:CreatedConcurrently</c>); with <paramref name="onlyTrue"/>, only those whose value is not the literal <c>false</c>.</summary>
+    private static IEnumerable<string> Annotations(InvocationExpressionSyntax call, bool onlyTrue = false)
     {
-        emit.Op(at, "add_column", table, d => { d["column"] = column; d["type"] = type; d["nullable"] = nullable ? "true" : "false"; });
+        SyntaxNode node = call;
+        while (node.Parent is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Annotation" } m && m.Parent is InvocationExpressionSyntax chained)
+        {
+            var args = chained.ArgumentList.Arguments;
+            if (args.Count > 0 && Str(args[0].Expression) is { } n && !(onlyTrue && args.Count > 1 && args[1].Expression.IsKind(SyntaxKind.FalseLiteralExpression))) yield return n;
+            node = chained;
+        }
+    }
+
+    private static void AddColumn(Emit emit, SyntaxNode at, string table, string column, string type, bool nullable, bool filled = false)
+    {
+        emit.Op(at, "add_column", table, d => { d["column"] = column; d["type"] = type; d["nullable"] = nullable ? "true" : "false"; if (filled) d["default"] = "true"; });
         emit.Symbol(at, "field", table, column, $"column {(type.Length > 0 ? type : "unknown")}{(nullable ? "" : " not null")}");
     }
 
-    private static void Index(Emit emit, SyntaxNode at, string table, string name, List<string> columns, bool unique)
+    private static void Index(Emit emit, SyntaxNode at, string table, string name, List<string> columns, bool unique, bool concurrent = false)
     {
-        emit.Op(at, "create_index", table, d => { d["constraint"] = name; d["columns"] = string.Join(", ", columns); if (unique) d["unique"] = "true"; });
+        emit.Op(at, "create_index", table, d => { d["constraint"] = name; d["columns"] = string.Join(", ", columns); if (unique) d["unique"] = "true"; if (concurrent) d["concurrent"] = "true"; });
         emit.Symbol(at, "property", table, name, $"{(unique ? "unique " : "")}index ({string.Join(", ", columns)})");
     }
 

@@ -1,0 +1,95 @@
+{
+  "language": "csharp",
+  "rules": [
+    {
+      "path": "src/Orders.cs",
+      "line": 16,
+      "kind": "validator",
+      "symbol": "Shop.Orders.OrderRequest.Customer"
+    },
+    {
+      "path": "src/Orders.cs",
+      "line": 19,
+      "kind": "validator",
+      "symbol": "Shop.Orders.OrderRequest.Quantity"
+    },
+    {
+      "path": "src/Orders.cs",
+      "line": 22,
+      "kind": "validator",
+      "symbol": "Shop.Orders.OrderRequest.Note"
+    },
+    {
+      "path": "src/Orders.cs",
+      "line": 34,
+      "kind": "threshold",
+      "symbol": "Shop.Orders.OrderService.Place"
+    },
+    {
+      "path": "src/Orders.cs",
+      "line": 35,
+      "kind": "threshold",
+      "symbol": "Shop.Orders.OrderService.Place"
+    },
+    {
+      "path": "src/Orders.cs",
+      "line": 36,
+      "kind": "state",
+      "symbol": "Shop.Orders.OrderService.Place"
+    },
+    {
+      "path": "src/Orders.cs",
+      "line": 37,
+      "kind": "guard",
+      "symbol": "Shop.Orders.OrderService.Place"
+    },
+    {
+      "path": "src/Orders.cs",
+      "line": 38,
+      "kind": "threshold",
+      "symbol": "Shop.Orders.OrderService.Place"
+    },
+    {
+      "path": "src/Orders.cs",
+      "line": 42,
+      "kind": "state",
+      "symbol": "Shop.Orders.OrderService.Place"
+    },
+    {
+      "path": "src/Orders.cs",
+      "line": 50,
+      "kind": "state",
+      "symbol": "Shop.Orders.OrderService.Place"
+    },
+    {
+      "path": "src/Orders.cs",
+      "line": 76,
+      "kind": "validator",
+      "symbol": "Shop.Orders.OrderValidator.OrderValidator"
+    },
+    {
+      "path": "src/Orders.cs",
+      "line": 77,
+      "kind": "validator",
+      "symbol": "Shop.Orders.OrderValidator.OrderValidator"
+    }
+  ],
+  "missed": [
+    {
+      "path": "src/Orders.cs",
+      "line": 50,
+      "kind": "state",
+      "why": "a switch case on an enum member is not read"
+    }
+  ],
+  "false_positives": [
+    {
+      "path": "src/Orders.cs",
+      "line": 57,
+      "kind": "threshold",
+      "why": "the base case of a recursion compares with a number, and enforces no business rule"
+    }
+  ],
+  "precision": 0.92,
+  "recall": 0.92
+}
