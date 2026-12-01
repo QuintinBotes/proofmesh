@@ -28,7 +28,22 @@ export function tokenTerms(token: string): string[] {
   return all.length > 1 ? [...words, all.join('')] : words
 }
 
-export const textTerms = (text: string): string[] => (text.match(TOKEN) ?? []).flatMap(tokenTerms)
+export const textTerms = (text: string, memo?: Map<string, string[]>): string[] => (text.match(TOKEN) ?? []).flatMap(memo ? (t) => memoised(t, memo) : tokenTerms)
+
+/**
+ * A repository spells the same identifiers on line after line: each token's terms are worked out once per fill (#624). The parity
+ * fixture's 4 MB of TypeScript has about 10,000 distinct tokens; the cap keeps the memo to a few MB on any repository.
+ */
+const MEMO_TOKENS = 50_000
+function memoised(token: string, memo: Map<string, string[]>): string[] {
+  let terms = memo.get(token)
+  if (!terms) {
+    // shortcut: cleared whole when full, not least-recently-used; a repository with more distinct tokens only re-derives some.
+    if (memo.size >= MEMO_TOKENS) memo.clear()
+    memo.set(token, terms = tokenTerms(token))
+  }
+  return terms
+}
 
 /** A query's terms: those of its text, and each run of two or three adjacent words joined, as the index holds a multi-word identifier (`lazy relation loader` also asks for `relationloader` and `lazyrelationloader`). */
 export function queryTerms(text: string): string[] {
@@ -40,11 +55,11 @@ export function queryTerms(text: string): string[] {
  * The terms of a file and the lines each occurs on, once per occurrence, ascending: identifiers, comments, docstrings and string
  * literals alike, as they are all words of the text. The path's own segments are terms on line 0.
  */
-export function fileTerms(filePath: string, text: string): Map<string, number[]> {
+export function fileTerms(filePath: string, text: string, memo?: Map<string, string[]>): Map<string, number[]> {
   const out = new Map<string, number[]>()
   const add = (t: string, line: number) => { const l = out.get(t); if (l) l.push(line); else out.set(t, [line]) }
-  for (const t of textTerms(filePath.replace(/\.[^./]*$/, ''))) add(t, 0)
-  text.split('\n').forEach((line, i) => { for (const t of textTerms(line)) add(t, i + 1) })
+  for (const t of textTerms(filePath.replace(/\.[^./]*$/, ''), memo)) add(t, 0)
+  text.split('\n').forEach((line, i) => { for (const t of textTerms(line, memo)) add(t, i + 1) })
   return out
 }
 
@@ -54,13 +69,14 @@ export function fillTerms(db: Database.Database, store: EvidenceStore, only?: Se
   progress?.(0, files.length)
   const term = db.prepare('insert into term (term, file_id, lines) values (?, ?, ?)')
   const length = db.prepare('insert into term_file (file_id, terms) values (?, ?)')
+  const memo = new Map<string, string[]>()
   db.transaction(() => {
     for (const [i, f] of files.entries()) {
       if (i > 0 && i % 100 === 0) progress?.(i, files.length)
       const content = store.read(f.content_hash)
       if (!content) continue
       let n = 0
-      for (const [t, lines] of fileTerms(f.path, content.toString('utf8'))) { term.run(t, f.id, lines.join(' ')); n += lines.length }
+      for (const [t, lines] of fileTerms(f.path, content.toString('utf8'), memo)) { term.run(t, f.id, lines.join(' ')); n += lines.length }
       length.run(f.id, n)
     }
   })()
