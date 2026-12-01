@@ -20,7 +20,7 @@ const KEYED: Partial<Record<ToolName, Array<[string, string, string]>>> = {
   find_hubs: [['hubs[]', 'id', 'key']],
   // A file child's key is its path; only a symbol child's is an id, and so only a file scope's links name symbols (FR440).
   get_overview: [['children[]', 'key', 'symbol_key'], ['links[]', 'from', 'from_key'], ['links[]', 'to', 'to_key']],
-  get_orm_loads: [['loads[]', 'symbol_id', 'symbol_key'], ['writes[]', 'symbol_id', 'symbol_key'], ['raw_sql[]', 'symbol_id', 'symbol_key']],
+  get_orm_loads: [['loads[]', 'symbol_id', 'symbol_key'], ['writes[]', 'symbol_id', 'symbol_key'], ['raw_sql[]', 'symbol_id', 'symbol_key'], ['writes[].column_symbols[]', 'symbol_id', 'symbol_key'], ['raw_sql[].columns[]', 'symbol_id', 'symbol_key']],
   get_property_reads: [['reads[]', 'symbol_id', 'symbol_key'], ['unread_mapped_properties[]', 'symbol_id', 'symbol_key'], ['static_reads[]', 'symbol_id', 'symbol_key']],
   get_table_reach: [['tables[]', 'id', 'key'], ['tables[].symbols[]', 'id', 'key'], ['tables[].entities[]', 'id', 'key'], ['tables[].reach[]', 'id', 'key'], ['tables[].accessors[]', 'id', 'key'], ['tables[].property_reads[]', 'symbol_id', 'symbol_key']],
 }

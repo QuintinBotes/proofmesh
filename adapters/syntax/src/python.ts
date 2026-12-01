@@ -9,9 +9,11 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { createRequire } from 'node:module'
 import { Parser, type Node } from 'web-tree-sitter'
+import { alembicFacts } from './alembic.js'
+import { ranger, schemaFacts } from './schema.js'
 import { byteOffsets, lastLine, parser, send, toolchain, type Range } from './common.js'
 
-const VERSION = '0.1.1'
+const VERSION = '0.2.0'
 type Sym = { local_id: string; path: string; kind: string; name: string; qualified_name: string; range: Range; signature: string | null; roles?: string[] }
 type Location = { uri?: string; targetUri?: string; range?: { start: { line: number; character: number } }; targetSelectionRange?: { start: { line: number; character: number } } }
 
@@ -737,6 +739,27 @@ async function tables(): Promise<{ symbols: Sym[]; relationships: unknown[] }> {
   return { symbols, relationships }
 }
 
+// ---- Migrations (#609): Alembic revisions, read as the schema changes the SQL reader reports ----
+async function migrations(): Promise<{ symbols: Sym[]; relationships: unknown[] }> {
+  const symbols: Sym[] = [], relationships: unknown[] = []
+  for (const file of [...pythonFiles].sort()) {
+    if (!/(^|\/)versions\//.test(file)) continue
+    const f = await readFacts(file), found = alembicFacts(f.tree.rootNode)
+    if (!found) continue
+    const tables = new Set<string>()
+    const range = ranger(f.text)
+    for (const op of found.ops) if (op.op === 'create_table' && !tables.has(op.table.toLowerCase())) {
+      const id = `fw#migration#table#${op.table}`
+      tables.add(op.table.toLowerCase())
+      symbols.push({ local_id: id, path: file, kind: 'table', name: op.table.split('.').at(-1)!, qualified_name: op.table, range: range(op.at), signature: null })
+    }
+    const out = schemaFacts(found.ops, { file, source: 'alembic', range, origin: 'framework_adapter', revision: found.revision, down: found.down, localId: (kind, name) => `fw#migration#${file}#${kind}#${name}` })
+    symbols.push(...(out.symbols as Sym[]))
+    relationships.push(...out.relationships)
+  }
+  return { symbols, relationships }
+}
+
 // ---- Entry points (A9, A7): FastAPI, Flask and Django routes and Celery tasks, in the shapes the ASP.NET Core and hosted-service rules give ----
 /** What routes or tasks hang off: an application, a router, a blueprint, a URLconf module, or a Celery app; `own` is its own prefix, null when not a literal. */
 type Container = { kind: 'fastapi' | 'router' | 'flask' | 'blueprint' | 'urls' | 'celery' | 'registry'; own: string | null; file: string }
@@ -1121,7 +1144,7 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     } else if (req.method === 'workspace') {
       // A mistake in the table or entry-point rules costs their facts, not the index.
       const out = { symbols: [] as unknown[], relationships: [] as unknown[], file_results: [], diagnostics: [] as unknown[] }
-      for (const [what, rules] of [['table mappings', tables], ['entry points', entryPoints]] as const) {
+      for (const [what, rules] of [['table mappings', tables], ['migrations', migrations], ['entry points', entryPoints]] as const) {
         const t = await waitingOnPyright(`the ${what}`, rules).catch((e: Error) => e)
         if (t instanceof Error) out.diagnostics.push({ level: 'error', message: `could not read ${what}: ${t.message}` })
         else { out.symbols.push(...t.symbols); out.relationships.push(...t.relationships) }

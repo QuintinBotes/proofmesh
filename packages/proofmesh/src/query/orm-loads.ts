@@ -14,8 +14,10 @@ export type OrmLoad = {
   loaded: string[]; read: string[]; used_in_query: string[]; unread: string[]; returned: boolean; over_fetch: boolean; reads_tracked: boolean
 }
 type Site = { symbol_id: string; qualified_name: string; path: string; line: number }
-export type ColumnWrite = Site & { orm: Orm; table: string | null; entity: string; call: string; kind: WriteKind; columns: string[] }
-export type RawQuery = Site & { api: string; op: string | null; tables: string[]; columns: SqlColumn[]; resolved: boolean; reason: 'dynamic' | 'unparsed' | null }
+/** A written column the snapshot declares by DDL or a migration (#609): the column symbol. A column it does not declare is keyed by its table and name alone. */
+export type ColumnSymbol = { column: string; symbol_id: string }
+export type ColumnWrite = Site & { orm: Orm; table: string | null; entity: string; call: string; kind: WriteKind; columns: string[]; column_symbols: ColumnSymbol[] }
+export type RawQuery = Site & { api: string; op: string | null; tables: string[]; columns: Array<SqlColumn & { symbol_id?: string }>; resolved: boolean; reason: 'dynamic' | 'unparsed' | null }
 type Fn = { id: string; qualified_name: string; path: string; file_id: string; hash: string | null; start_byte: number; end_byte: number; start_line: number }
 
 const COLUMN = /@(?:Primary(?:Generated)?Column|Column|(?:Create|Update|Delete)DateColumn|VersionColumn)\b/
@@ -180,7 +182,7 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
           loaded: (select ?? f.entity.columns.map((c) => c.field)).map((x) => colName(f.entity, x)), read: [], used_in_query: f.used.map((x) => colName(f.entity, x)), unread: [],
           returned: returnedAt(f.index), over_fetch: false, reads_tracked: false,
         })
-      } else writes.push({ ...where(f.index), orm: f.entity.orm, table: f.entity.table, entity: f.entity.qualified_name, call: f.call, kind: f.write, columns: f.fields.map((x) => colName(f.entity, x)) })
+      } else writes.push({ ...where(f.index), orm: f.entity.orm, table: f.entity.table, entity: f.entity.qualified_name, call: f.call, kind: f.write, columns: f.fields.map((x) => colName(f.entity, x)), column_symbols: [] })
     }
     // A TypeORM property assigned in a function that saves: the resolved writes of the entity's columns.
     if (typeScript && typeormByName.size && /\.save\s*\(/.test(text)) {
@@ -196,7 +198,7 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
         const site = `${siteOf(first)}:assign:${e.id}`
         if (claimed.has(site)) continue
         claimed.add(site)
-        writes.push({ ...where(first), orm: 'typeorm', table: e.table, entity: e.qualified_name, call: 'save', kind: 'assign', columns: [...names].map((n) => colName(e, n)) })
+        writes.push({ ...where(first), orm: 'typeorm', table: e.table, entity: e.qualified_name, call: 'save', kind: 'assign', columns: [...names].map((n) => colName(e, n)), column_symbols: [] })
       }
     }
     for (const r of typeScript ? tsRawFound(text, whole) : python ? pyRawFound(text) : []) {
@@ -206,6 +208,21 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
       raw.push({ ...where(r.index), api: r.api, op: r.op, tables: r.tables, columns: r.columns, resolved: r.resolved, reason: r.reason })
     }
   }
+  // Column symbols are `table.column` fields that a DDL file or migration declares; a table is matched ignoring case, and by its unqualified name only when that is unambiguous.
+  const declared = new Map<string, string[]>()
+  for (const r of db.prepare("select id, qualified_name from symbol where kind = 'field' and signature like 'column%'").all() as Array<{ id: string; qualified_name: string }>) {
+    const lc = r.qualified_name.toLowerCase(), short = lc.split('.').slice(-2).join('.')
+    for (const k of new Set([lc, short])) declared.set(k, [...(declared.get(k) ?? []), r.id])
+  }
+  const columnSymbol = (table: string | null, column: string): string | undefined => {
+    if (!table || column === '*') return undefined
+    const full = declared.get(`${table}.${column}`.toLowerCase())
+    if (full?.length === 1) return full[0]
+    const short = declared.get(`${table.split('.').pop()}.${column}`.toLowerCase())
+    return short?.length === 1 ? short[0] : undefined
+  }
+  for (const w of writes) w.column_symbols = w.columns.flatMap((column) => { const symbol_id = columnSymbol(w.table, column); return symbol_id ? [{ column, symbol_id }] : [] })
+  for (const r of raw) r.columns = r.columns.map((c) => { const symbol_id = columnSymbol(c.table, c.column); return symbol_id ? { ...c, symbol_id } : c })
   const order = <T extends Site>(a: T, b: T) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line)
   return { loads: loads.sort(order), writes: writes.sort(order), raw: raw.sort(order), entities: classes.length, unresolved_sql: raw.filter((r) => !r.resolved).length }
 }

@@ -1,13 +1,13 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import { expectedFor, fixtureRepo, indexedDataDir, tool } from './helpers.js'
+import { expectedFor, fixtureRepo, indexedDataDir, tool, withSnapshot } from './helpers.js'
 
 type Row = { symbol_id: string; symbol_key?: string; qualified_name: string; path: string; line: number }
 type Load = Row & { orm: string; table: string | null; entity: string; call: string; select: string[] | null; loaded: string[]; read: string[]; used_in_query: string[]; unread: string[]; returned: boolean; over_fetch: boolean; reads_tracked: boolean }
-type Write = Row & { orm: string; table: string | null; entity: string; call: string; kind: string; columns: string[] }
-type Raw = Row & { api: string; op: string | null; tables: string[]; columns: Array<{ table: string | null; column: string; access: 'read' | 'write' }>; resolved: boolean; reason: string | null }
+type Write = Row & { orm: string; table: string | null; entity: string; call: string; kind: string; columns: string[]; column_symbols: Array<{ column: string; symbol_id: string; symbol_key?: string }> }
+type Raw = Row & { api: string; op: string | null; tables: string[]; columns: Array<{ table: string | null; column: string; access: 'read' | 'write'; symbol_id?: string; symbol_key?: string }>; resolved: boolean; reason: string | null }
 type Answer = { data: { loads: Load[]; writes: Write[]; raw_sql: Raw[]; unresolved_sql: number; entities: number }; limitations: string[] }
 
-const strip = <T extends Row>({ symbol_id, symbol_key, ...r }: T) => r
+const strip = <T extends Row>({ symbol_id, symbol_key, ...r }: T) => { const { column_symbols, ...rest } = r as T & { column_symbols?: unknown }; return rest }
 const raws = (rows: Raw[]) => rows.map((r) => ({ ...strip(r), columns: r.columns.map((c) => `${c.table}.${c.column}:${c.access}`) }))
 
 describe.each([
@@ -64,5 +64,32 @@ describe('FR4003 FR4004 TypeORM writes keep the judgement of FR2172 for loads (f
     expect(typeorm.filter((w) => w.kind === 'assign').map((w) => [w.qualified_name.split('.').pop(), w.columns])).toEqual([['rename', ['email']]])
     expect(typeorm.find((w) => w.qualified_name.endsWith('.open'))).toMatchObject({ kind: 'save', columns: ['email', 'balance'] })
     expect(a.data.loads.filter((l) => l.orm === 'typeorm').every((l) => l.reads_tracked)).toBe(true)
+  }, 180000)
+})
+
+describe('FR4004 a written column links to the column symbol a schema file declares, and is keyed by table and name when none does (fixtures/ts-column-sites, db/schema.sql)', () => {
+  it('FR4004 writes list the declared columns with their symbols and leave an undeclared one out', async () => {
+    const { dataDir } = await indexedDataDir(fixtureRepo('ts-column-sites'))
+    const a = tool(dataDir, 'get_orm_loads', {}) as unknown as Answer
+    const linked = (name: string) => a.data.writes.find((w) => w.qualified_name.endsWith(name))!
+    const names = (ids: Array<{ symbol_id: string }>) => withSnapshot(dataDir, (db) => ids.map((i) => (db.prepare('select qualified_name, kind from symbol where id = ?').get(i.symbol_id) as { qualified_name: string; kind: string })))
+    expect(linked(':register').column_symbols.map((c) => c.column)).toEqual(['email', 'full_name'])
+    expect(names(linked(':register').column_symbols)).toEqual([{ qualified_name: 'customers.email', kind: 'field' }, { qualified_name: 'customers.full_name', kind: 'field' }])
+    expect(linked(':importOrders').columns).toEqual(['total', 'status', 'customer_id'])
+    expect(linked(':importOrders').column_symbols.map((c) => c.column)).toEqual(['total'])
+    expect(linked(':importOrders').column_symbols.every((c) => typeof c.symbol_key === 'string')).toBe(true)
+    // A TypeORM entity whose table no file declares has no column symbols, only its table and names.
+    expect(a.data.writes.filter((w) => w.table === 'account').every((w) => w.column_symbols.length === 0 && w.columns.length > 0)).toBe(true)
+  }, 180000)
+
+  it('FR4004 FR4005 a raw statement column carries its symbol_id where declared, and not where it is not', async () => {
+    const { dataDir } = await indexedDataDir(fixtureRepo('ts-column-sites'))
+    const a = tool(dataDir, 'get_orm_loads', {}) as unknown as Answer
+    const archive = a.data.raw_sql.find((r) => r.qualified_name.endsWith(':archive'))!
+    expect(archive.columns.map((c) => `${c.table}.${c.column}:${typeof c.symbol_id === 'string'}`)).toEqual(['orders.id:true', 'orders.status:false'])
+    const paid = a.data.raw_sql.find((r) => r.qualified_name.endsWith(':paid'))!
+    expect(paid.columns.filter((c) => c.symbol_id).map((c) => `${c.table}.${c.column}`)).toEqual(['customers.email', 'customers.id', 'orders.id', 'orders.total'])
+    expect(paid.columns.find((c) => c.table === 'orders' && c.column === 'customer_id')).not.toHaveProperty('symbol_id')
+    expect(archive.columns.find((c) => c.symbol_id)).toHaveProperty('symbol_key')
   }, 180000)
 })

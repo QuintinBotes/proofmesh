@@ -150,7 +150,8 @@
           "entity",
           "call",
           "kind",
-          "columns"
+          "columns",
+          "column_symbols"
         ],
         "properties": {
           "symbol_id": {
@@ -210,6 +211,29 @@
               "type": "string"
             },
             "description": "Column names written, as the database names them."
+          },
+          "column_symbols": {
+            "type": "array",
+            "description": "The written columns that DDL or a migration in the snapshot declares, each with its column symbol; a column not listed is keyed by table and column name alone.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "column",
+                "symbol_id"
+              ],
+              "properties": {
+                "column": {
+                  "type": "string"
+                },
+                "symbol_id": {
+                  "type": "string"
+                },
+                "symbol_key": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }
@@ -294,6 +318,13 @@
                     "read",
                     "write"
                   ]
+                },
+                "symbol_id": {
+                  "type": "string",
+                  "description": "The column symbol, when DDL or a migration in the snapshot declares the column."
+                },
+                "symbol_key": {
+                  "type": "string"
                 }
               }
             }
