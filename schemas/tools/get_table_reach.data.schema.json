@@ -329,6 +329,423 @@
           "key": {
             "type": "string",
             "description": "The stable_key of the table (FR280): the key every tool takes as `key`, unique in the snapshot and the same in every tier. Absent when the id is no symbol, such as a file."
+          },
+          "schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "columns",
+              "indexes",
+              "foreign_keys",
+              "triggers",
+              "timeline",
+              "orm",
+              "order"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "table",
+                  "view"
+                ]
+              },
+              "dropped": {
+                "const": true,
+                "description": "Present when the last change to the table in migration order drops it."
+              },
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "type",
+                    "nullable",
+                    "path",
+                    "line"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string",
+                      "description": "The type as the DDL or migration wrote it."
+                    },
+                    "nullable": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ],
+                      "description": "Null when the declaration does not say."
+                    },
+                    "primary_key": {
+                      "const": true
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              },
+              "primary_key": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "columns",
+                  "path",
+                  "line"
+                ],
+                "properties": {
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "columns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "line": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              },
+              "indexes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "columns",
+                    "unique",
+                    "path",
+                    "line"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "unique": {
+                      "type": "boolean"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              },
+              "foreign_keys": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "columns",
+                    "ref_table",
+                    "ref_columns",
+                    "path",
+                    "line"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "ref_table": {
+                      "type": "string"
+                    },
+                    "ref_columns": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              },
+              "triggers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "timing",
+                    "path",
+                    "line"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "timing": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              },
+              "timeline": {
+                "type": "array",
+                "description": "Every change to the table in the order applied: unversioned DDL first, then versioned migrations by version (an Alembic revision by its distance from the root of its chain), then Flyway repeatable scripts; within a file, source order.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "n",
+                    "op",
+                    "source",
+                    "path",
+                    "line"
+                  ],
+                  "properties": {
+                    "n": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "op": {
+                      "enum": [
+                        "create_table",
+                        "drop_table",
+                        "rename_table",
+                        "create_view",
+                        "drop_view",
+                        "add_column",
+                        "drop_column",
+                        "rename_column",
+                        "alter_column",
+                        "create_index",
+                        "drop_index",
+                        "add_foreign_key",
+                        "add_primary_key",
+                        "drop_constraint",
+                        "create_trigger",
+                        "drop_trigger",
+                        "backfill"
+                      ]
+                    },
+                    "source": {
+                      "enum": [
+                        "sql",
+                        "alembic",
+                        "ef"
+                      ]
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "revision": {
+                      "type": "string"
+                    },
+                    "column": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "ref_table": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "statement": {
+                      "type": "string",
+                      "enum": [
+                        "update",
+                        "delete",
+                        "insert"
+                      ],
+                      "description": "For a backfill: the statement that rewrites the rows."
+                    },
+                    "findings": {
+                      "type": "array",
+                      "description": "The migration safety rules this change breaks (#611) with each one's level, raised when the table is shared or hot; get_findings lists them with their readers.",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "rule",
+                          "level"
+                        ],
+                        "properties": {
+                          "rule": {
+                            "enum": [
+                              "non_concurrent_index",
+                              "drop_column",
+                              "rename_column",
+                              "add_not_null",
+                              "type_change",
+                              "backfill_in_ddl_transaction"
+                            ]
+                          },
+                          "level": {
+                            "enum": [
+                              "note",
+                              "warning",
+                              "error"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "orm": {
+                "type": "array",
+                "description": "The entities mapped to the table, compared with the folded columns by member name. Inferred: see `note`.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "qualified_name",
+                    "compared",
+                    "entity_only",
+                    "table_only",
+                    "note"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "qualified_name": {
+                      "type": "string"
+                    },
+                    "compared": {
+                      "type": "boolean",
+                      "description": "False when the snapshot declares no member symbols for the entity."
+                    },
+                    "entity_only": {
+                      "type": "array",
+                      "description": "Members with no column.",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "member",
+                          "path",
+                          "line"
+                        ],
+                        "properties": {
+                          "member": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "line": {
+                            "type": "integer",
+                            "minimum": 1
+                          }
+                        }
+                      }
+                    },
+                    "table_only": {
+                      "type": "array",
+                      "description": "Columns with no member.",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "column",
+                          "path",
+                          "line"
+                        ],
+                        "properties": {
+                          "column": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "line": {
+                            "type": "integer",
+                            "minimum": 1
+                          }
+                        }
+                      }
+                    },
+                    "note": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "order": {
+                "enum": [
+                  "by_version",
+                  "mixed_sources"
+                ],
+                "description": "mixed_sources: the changes come from more than one tool, whose versions have no order between them."
+              }
+            },
+            "description": "Present when DDL or a migration declares the table (#609): its columns, indexes, keys and triggers as the changes leave them, the ordered changes, and the mapped entities compared with the result."
           }
         }
       }

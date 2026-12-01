@@ -170,11 +170,48 @@ proofmesh export my-repo --format entities --workspace shop --since entities-1.j
 proofmesh export my-repo --format utopia --since entities-1.jsonl --out utopia-2.jsonl
 ```
 
+These commands export counts only until an allowlist says more (see Redaction below); the examples in this section describe what leaves once names and paths are allowed, for instance with `--include-names`.
+
 A knowledge graph that holds services, owners and decisions can link to implementation facts instead of copying them. `--format entities` writes JSON Lines: a header (snapshot, commit, commit time, link file, and what it was cut since) and one record per top-level entity: the repository, its areas (the first two directories), endpoints, channels, tables, env vars and deploy workloads. With `--workspace NAME`, each resolved cross-repository link (HTTP route and messaging matches among them) from the workspace's latest link file that touches the repository is a `link` record whose `from` and `to` are entity keys. Keys are `<kind>:<repository name>:<name>` and stay the same across snapshots. Every record carries its snapshot, commit, commit time (from `git show`, null when the commit is unknown) and a content digest, so a bitemporal graph can record the commit time as valid time and the time it loads the file as learned time.
 
 `--since` takes an earlier entities export (or a snapshot id) and writes only entities whose digest changed plus a `removed` record for each key that is gone. It recomputes the baseline from the retained snapshot, so it fails with an instruction to export in full when that snapshot has been collected. A file exported with `--since` can itself be the next baseline. Use a new output path each time; nothing is pushed anywhere.
 
 `--format utopia` writes the same entities as bodies for the `statements` source in Utopia's open extraction contract (`external_id` is the key, `doc_time` the commit time, `e` and `s` as the contract lays them out, `deleted: true` for a removal), one per line, each to be POSTed to `/api/v1/sources/{id}/statements` by you. The mapping follows Utopia's decision 0054 and has not been run against a live Utopia. Utopia stores no type or predicate id for a statement, so entity kinds travel as the contract's kind word and the type comes from its own alignment. Modules are exported as areas, and links whose candidates are ambiguous are not exported. Follow-up: mapping onto a named Utopia ontology, and a per-symbol feed.
+
+### Redaction: what leaves the machine
+
+Exported entities and summary facts reveal the structure of a private repository once they sit in a shared knowledge graph, so `--format entities` and `--format utopia` export **counts only** by default: the `repository` record and the four summary facts (counts, no names or paths), with the repository called by its opaque catalog id (`repo-...`) in every key and field. Nothing else leaves: no area, endpoint, channel, table, env var, workload, service or link.
+
+An allowlist in the exported repository's `.proofmesh/export.yaml` (`schemas/export/0.1.schema.json`, next to `practices.yaml`, `standards.yaml`, `services.yaml` and `clients.yaml`) chooses what does:
+
+```yaml
+schema_version: "0.1"
+repositories: [shop-api, shop-web]   # names or ids whose names and paths may leave; "*" is all. Default: none
+kinds: [endpoint, table, link]       # service, area, endpoint, channel, table, env_var, workload, link. Default: none
+```
+
+A record leaves with its name and path only when both its repository and its kind are listed; a repository that is not listed is still called by its id. A `link` needs both of its repositories listed (and `service` listed when an end is a declared service). `--include-names` is the explicit one-off alternative for a machine with no file: it allows every kind of every repository, and is refused beside a `.proofmesh/export.yaml`, which always decides. An invalid file stops the export.
+
+Every export says what it held back. The entities header has `withheld` (`kinds`: a count per kind, `repositories`: the ids of repositories whose names were not given); a utopia export adds one `withheld:<repository>` body whose statement value is the same JSON; and the command prints the total. `--since` compares against a baseline cut under the same allowlist, so a kind that is newly allowed arrives as new entities and one that is newly denied is not sent at all.
+
+`--format graphml|csv` and `bundle export` are not filtered: they are the explicit, per-repository dumps whose purpose is the names and paths (a graph tool on this machine, evidence for a reviewer), `bundle export` already withholds source without consent, and neither feeds a shared knowledge graph by itself.
+
+### Entity ids
+
+An id follows the shape of a SCIP symbol (scheme, package, version, descriptor) with the version taken out, because a version in the id would change it on every commit:
+
+| Part | In the entities export | Example |
+| --- | --- | --- |
+| scheme | the entity kind: `repository`, `service`, `area`, `endpoint`, `channel`, `table`, `env_var`, `workload`, `summary`, `link` | `endpoint` |
+| package | the repository name; a declared service and its workloads use the service's canonical id (`service:<namespace>/<name>`, #590) | `shop-api` |
+| version | not in the id: the record's `snapshot`, `commit` and `commit_time`, and its `digest` | |
+| descriptor | the entity's name as the snapshot records it: a route (`GET users/{id}`), a channel, a table, an env var, a workload, an area's first two directories | `GET users/{id}` |
+
+Read an id by splitting at the first two colons; a package that is a service id contains a colon of its own (`workload:service:shop/api:web`) and a descriptor may too. The symbol-level key (`stable_key`, #7) is a different id for a declaration inside a file; this export carries top-level entities only.
+
+An id is built from names alone, so it is the same on every export of one commit and across re-indexes of it, and an entity that did not change keeps its id and digest across commits. It changes only when its name does.
+
+With `--since`, an entity whose name changed is a new key and the old key is `removed`. The export links them when `compare_snapshots` would pair the two (same kind, one removed and one added, same normalised content, a different name or place): the new record has `renamed_from` (the old key) and the old key's `removed` record has `renamed_to` (the new key); in `--format utopia` the new body carries `renamed_from` among its qualifiers. A reader moves what it hung on the old id to the new one. What pairs: an area whose files (at least two) are all unchanged under a new name, and an endpoint, channel, table, env var or workload whose declaration is unchanged apart from its name and is at least 10 tokens long. Not paired, and left as a removal and an addition: an edited file in a renamed directory, a route whose path literal changed (it is part of the declaration's text), a declaration shorter than 10 tokens, and a name that has several candidates. A full export names no rename, since it has no earlier side. Links (`link:...`) and summaries are not followed through a rename.
 
 ### Summary facts
 

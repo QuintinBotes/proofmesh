@@ -26,12 +26,12 @@ export type Model = {
 /** The rows' own words, kept, plus what this pass adds. */
 const withDetail = (rel: Rel, extra: Record<string, string>): Rel['detail'] => ({ ...(rel.detail ?? {}), ...extra })
 
-/** The row, bound to its targets: one is a candidate, several are ambiguous with the first CAP of them. The rule is on the row, and the row reads as inferred through its resolution (FR171, FR188). */
-export function bind(rel: Rel, targets: Sym[], rule: string, how: { ambiguous?: boolean } = {}): Rel {
+/** The row, bound to its targets: one is a candidate, several are ambiguous with the first CAP of them (all of them with `all`, for a Go package import, whose files are one answer). The rule is on the row, and the row reads as inferred through its resolution (FR171, FR188). */
+export function bind(rel: Rel, targets: Sym[], rule: string, how: { ambiguous?: boolean; all?: boolean } = {}): Rel {
   const seen = [...new Map(targets.map((t) => [t.local_id, t])).values()]
   const { reason: _reason, ...rest } = rel
-  const detail = withDetail(rel, { rule, ...(seen.length > CAP ? { more: String(seen.length - CAP) } : {}) })
-  return { ...rest, resolution: seen.length === 1 && !how.ambiguous ? 'candidate' : 'ambiguous', candidates: seen.slice(0, CAP).map((t) => t.local_id), detail }
+  const cap = how.all ? seen.length : CAP, detail = withDetail(rel, { rule, ...(seen.length > cap ? { more: String(seen.length - cap) } : {}) })
+  return { ...rest, resolution: seen.length === 1 && !how.ambiguous ? 'candidate' : 'ambiguous', candidates: seen.slice(0, cap).map((t) => t.local_id), detail }
 }
 
 /** Adds a symbol to the list a map holds under a key. */

@@ -1,6 +1,6 @@
 // pnpm check:languages (FR218): every language docs/proofmesh/languages.md lists as supported for a tier has a section for that tier
 // in fixtures/rosetta/<language>/expected.json, every section accounts for each row of the contract, and the support table is the one
-// the expected files give. A benchmark row of the support table (FR3036) marked `supported` must also meet its bar in the latest committed
+// the expected files give. A benchmark row of the support table (FR3246) marked `supported` must also meet its bar in the latest committed
 // bench/graph-bench/results/<language>.json. Usage: node scripts/check-languages.mjs [root]
 import fs from 'node:fs'
 import path from 'node:path'
@@ -71,7 +71,7 @@ function floor(results, tier, q, min, lang, out) {
   }
 }
 
-/** FR3036: the bars of a tier marked supported in the benchmark table, read from the latest committed results. */
+/** FR3246: the bars of a tier marked supported in the benchmark table, read from the latest committed results. */
 export function benchmarkProblems(root) {
   const doc = fs.readFileSync(path.join(root, 'docs', 'proofmesh', 'languages.md'), 'utf8').split('\n')
   const head = doc.findIndex((l) => BENCH_HEAD.test(l))

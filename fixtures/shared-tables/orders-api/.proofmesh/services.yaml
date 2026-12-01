@@ -1,0 +1,9 @@
+schema_version: "0.1"
+services:
+  - id: service:shop/orders
+    repository: orders-api
+    path: src
+  - id: service:shop/reports
+    repository: reports
+  - id: service:shop/warehouse
+    repository: warehouse

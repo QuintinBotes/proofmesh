@@ -17,20 +17,20 @@ const standIn = (body: string) => { const f = path.join(tmpDir('pm-embeddings-')
 const install = (file: string) => { const c = Catalog.open(d); try { c.addExtension('embeddings', file, 'test') } finally { c.close() } }
 const remove = (file: string) => { const c = Catalog.open(d); try { c.removeExtension('embeddings', file) } finally { c.close() } }
 
-describe('FR2400 to FR2404 optional local embedding search as an extension (#435)', () => {
-  it('FR2400 the core package holds no model and no heavy dependency, and the extension is a package of its own', () => {
+describe('FR3241, FR3242 and FR2402 to FR2404 optional local embedding search as an extension (#435)', () => {
+  it('FR3241 the core package holds no model and no heavy dependency, and the extension is a package of its own', () => {
     const core = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages/proofmesh/package.json'), 'utf8'))
     expect(Object.keys({ ...core.dependencies, ...core.devDependencies }).filter((n) => /onnx|transformers|tensorflow|torch|tokenizers/.test(n))).toEqual([])
     const ext = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages/proofmesh-embeddings/package.json'), 'utf8'))
     expect(Object.keys(ext.dependencies)).toEqual(['@huggingface/tokenizers', 'onnxruntime-node'])
   })
 
-  it('FR2400 mode semantic is refused, naming the install command, while the extension is not installed; the default mode is unchanged', () => {
+  it('FR3241 mode semantic is refused, naming the install command, while the extension is not installed; the default mode is unchanged', () => {
     expect(() => ask()).toThrow(/embeddings extension, which is not installed: proofmesh extension add .*--adapter embeddings/)
     expect(tool(d, 'search_concepts', { text: 'add numbers', envelope: 'full' }).data.symbols).toBeTruthy()
   })
 
-  it('FR2401 FR2402 with the extension installed, rows are ranked by it, marked ranked_by embedding, and carry no relationship', () => {
+  it('FR3242 FR2402 with the extension installed, rows are ranked by it, marked ranked_by embedding, and carry no relationship', () => {
     const file = standIn(`
       import fs from 'node:fs'
       const [, , cmd] = process.argv

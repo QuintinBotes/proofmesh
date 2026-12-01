@@ -66,7 +66,7 @@ describe('FR3018 Go caller scores retain scoped occurrences, attribution and tie
   })
 })
 
-describe('FR3032 compiler truth for the graph question classes', () => {
+describe('FR3243 compiler truth for the graph question classes', () => {
   const scorer = path.join(ROOT, 'bench/graph-bench/scip_truth.py')
   const def = (file: string, name: string, line: number, end: number) => ['site', file, 0, name, 1, [line, 4, 9], [line, 0, end, 1]]
   const use = (file: string, name: string, line: number) => ['site', file, 0, name, 0, [line, 8, 12], null]
@@ -138,6 +138,18 @@ describe('FR3037 compiler truth for Python, Ruby, C and Rust from producers that
     expect(facts.filter((f) => f[0] === 'site').map((f) => f[3]).sort()).toEqual(['cxx . . $ `<file>/b.h`/', 'cxx . . $ f(1).'])
   })
 
+  it('FR3153 reads a Python class named in the base list of a header as implementing it, where scip-python wrote no relationship', () => {
+    const def = (name: string, line: number) => ['site', 'a.py', 0, name, 1, [line, 6, 7], null]
+    const ref = (name: string, line: number, col: number) => ['site', 'a.py', 0, name, 8, [line, col, col + 4], null]
+    const lines: Record<string, string> = { 'a.py:1': 'class Base:', 'a.py:2': 'class Kept(Base):', 'a.py:3': 'class Lost(', 'a.py:4': '    Other, Base,', 'a.py:5': '):', 'a.py:6': 'class Meta(metaclass=Base):', 'a.py:7': 'class Generic(Other[Base]):', 'a.py:8': 'class Other:' }
+    const rows = [def('P/Base#', 0), def('P/Kept#', 1), def('P/Lost#', 2), def('P/Meta#', 5), def('P/Generic#', 6), def('P/Other#', 7),
+      ref('P/Base#', 1, 11), ref('P/Other#', 3, 4), ref('P/Base#', 3, 11), ref('P/Base#', 5, 21), ref('P/Other#', 6, 14), ref('P/Base#', 6, 20),
+      ['relationship', 'a.py', 'P/Kept#', { symbol: 'P/Base#', is_implementation: true }]]
+    const out = py(`from scip_truth import Facts, derive\nlines = ${JSON.stringify(lines)}\nf = Facts(json.load(sys.stdin), {'a.py'}, lambda p, n: lines.get(f'{p}:{n}', ''), {'implements': 'python'})\nprint(json.dumps(sorted(derive(f, {'class': 'implementers', 'symbol': 'P/Base#'})['items'])))\n`, rows)
+    expect(out.status, out.stderr).toBe(0)
+    expect(JSON.parse(out.stdout)).toEqual([['a.py', 2], ['a.py', 3]])
+  })
+
   it('resolves imports to files for Python and Rust statements that span lines, and an #include for C, as the profile says', () => {
     const def = (file: string, name: string) => ['site', file, 0, name, 1, [0, 0, 1], null]
     const use = (file: string, name: string, line: number) => ['site', file, 0, name, 0, [line, 0, 1], null]
@@ -153,6 +165,22 @@ describe('FR3037 compiler truth for Python, Ruby, C and Rust from producers that
 
 describe('FR3038 C# truth extents and the syntax tier structure figures of every committed result', () => {
   const dir = path.join(ROOT, 'bench/graph-bench')
+  const py = (body: string, input: unknown = {}) => spawnSync('python3', ['-B', '-c', `import json, sys\nsys.path.insert(0, ${JSON.stringify(dir)})\n${body}`], { input: JSON.stringify(input), encoding: 'utf8' })
+  it('FR3062 a cross-module edge is a use of another module with no import of it; a transitive include, and a build project that holds both files, are declared', () => {
+    const edge = (type: string, path: string, line: number, target: string, extra: Record<string, string> = {}) => ({ type, path, line: String(line), source: `file:${path}`, target: `symbol:${target}#x`, candidate_keys: '[]', ...extra })
+    const edges = [
+      edge('imports', 'a.c', 1, 'b/b.h'), edge('imports', 'b/b.h', 1, 'c/c.h'), edge('calls', 'a.c', 5, 'c/c.c'), edge('calls', 'a.c', 6, 'd/d.c'),
+      { type: 'contains', path: 'pom.xml', line: '1', source: 'symbol:pom.xml#p#project', target: 'symbol:src/main/A.java#m#module', candidate_keys: '[]' },
+      { type: 'contains', path: 'pom.xml', line: '1', source: 'symbol:pom.xml#p#project', target: 'symbol:src/test/T.java#m#module', candidate_keys: '[]' },
+      edge('calls', 'src/test/T.java', 3, 'src/main/A.java'),
+    ]
+    const crossing = (visibility: string) => JSON.parse(py(`from go_callers import cross_module\nprint(json.dumps(cross_module(json.load(sys.stdin), ${JSON.stringify(visibility)})))`, edges).stdout)
+    // Imported b/ declares b/ only; c/c.c is reached through b.h's include only when the language is transitive.
+    expect(crossing('import')).toEqual([['a.c', 5, 'c/c.c'], ['a.c', 6, 'd/d.c'], ['src/test/T.java', 3, 'src/main/A.java']])
+    expect(crossing('transitive')).toEqual([['a.c', 6, 'd/d.c'], ['src/test/T.java', 3, 'src/main/A.java']])
+    expect(crossing('project')).toEqual([['a.c', 5, 'c/c.c'], ['a.c', 6, 'd/d.c']])
+  })
+
   it('prints the last line of a C# method body and of an expression-bodied member, ignoring braces in strings and comments', () => {
     const root = tmpDir('pm-extents-cs-')
     fs.writeFileSync(path.join(root, 'A.cs'), 'class A\n{\n    string s = "}";\n    void F(int x)\n    {\n        // }\n        if (x > 0) { x++; }\n    }\n    int G(int x) => x +\n        1;\n}\n')
@@ -168,5 +196,32 @@ describe('FR3038 C# truth extents and the syntax tier structure figures of every
       expect(r.tiers.syntax.cross_module_edges, l).toEqual(expect.any(Number))
       expect(JSON.parse(fs.readFileSync(path.join(dir, 'reviewed', `${l}-sample.json`), 'utf8')).rows, l).toHaveLength(30)
     }
+  })
+})
+
+describe('FR3406 the C# truth counts what scip-dotnet merges: same-named types, and the overloads a generic instance is reported on', () => {
+  const dir = path.join(ROOT, 'bench/graph-bench')
+  const py = (body: string, input: unknown) => spawnSync('python3', ['-B', '-c', `import json, sys\nsys.path.insert(0, ${JSON.stringify(dir)})\n${body}`], { input: JSON.stringify(input), encoding: 'utf8' })
+  const def = (file: string, name: string, line: number, end: number) => ['site', file, 0, name, 1, [line, 4, 9], [line, 0, end, 1]]
+  const use = (file: string, name: string, line: number) => ['site', file, 0, name, 0, [line, 8, 12], null]
+  const symbol = (file: string, name: string, kind: number) => ['symbol', file, name, kind, name]
+  // `T/Beh#` names the types of two namespaces that end in T: one symbol, declared in both files. `P#Publish().` has the calls of both overloads, `Publish(+1).` none.
+  const rows = [
+    symbol('a.cs', 'I#', 7), symbol('a.cs', 'T/Beh#', 7), symbol('b.cs', 'T/Beh#', 7), symbol('a.cs', 'P#Publish().', 26), symbol('a.cs', 'P#Publish(+1).', 26), symbol('a.cs', 'U#Run().', 26),
+    ['relationship', 'a.cs', 'T/Beh#', { symbol: 'I#', is_implementation: true }],
+    def('a.cs', 'I#', 0, 1), def('a.cs', 'T/Beh#', 3, 4), def('b.cs', 'T/Beh#', 5, 6), def('a.cs', 'P#Publish().', 8, 8), def('a.cs', 'P#Publish(+1).', 9, 9), def('a.cs', 'U#Run().', 11, 14),
+    use('a.cs', 'P#Publish().', 12), use('a.cs', 'P#Publish().', 13),
+  ]
+  const run = (profile: object) => py(`from scip_truth import Facts, derive\nfacts = Facts(json.load(sys.stdin), {'a.cs', 'b.cs'}, lambda p, n: '', ${JSON.stringify(profile)})\nprint(json.dumps({'implementers': sorted(derive(facts, {'class': 'implementers', 'symbol': 'I#'})['items']), 'callers': sorted(map(list, derive(facts, {'class': 'callers', 'symbol': 'P#Publish(+1).', 'overloads': ['P#Publish().']})['sites']))}))`, rows)
+
+  it('FR3406 each declaration of an implementing symbol is an implementer under declarations: all, and only its first one otherwise', () => {
+    const all = run({ declarations: 'all' }), first = run({})
+    expect(all.status, all.stderr).toBe(0)
+    expect(JSON.parse(all.stdout).implementers).toEqual([['a.cs', 4], ['b.cs', 6]])
+    expect(JSON.parse(first.stdout).implementers).toEqual([['a.cs', 4]])
+  })
+
+  it('FR3406 the callers of a method are those of every overload the question names, so calls the index put on the other overload still count', () => {
+    expect(JSON.parse(run({}).stdout).callers).toEqual([['a.cs', 12, 'a.cs', 13], ['a.cs', 12, 'a.cs', 14]])
   })
 })

@@ -27,19 +27,19 @@
      "class": "callers"
     },
     "Q2": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 7,
+     "reported": 7,
      "expected": 8,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 0.875,
      "class": "callers"
     },
     "Q3": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 27,
+     "reported": 27,
      "expected": 27,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
      "class": "callers"
     },
     "Q7": {
@@ -107,48 +107,12 @@
     }
    },
    "symbols": {
-    "hits": 1540,
-    "reported": 2176,
-    "expected": 1570,
-    "precision": 0.7077205882352942,
-    "recall": 0.9808917197452229,
+    "hits": 1586,
+    "reported": 1604,
+    "expected": 1596,
+    "precision": 0.9887780548628429,
+    "recall": 0.993734335839599,
     "missing": [
-     [
-      "lib/sinatra/base.rb",
-      95
-     ],
-     [
-      "lib/sinatra/base.rb",
-      96
-     ],
-     [
-      "lib/sinatra/base.rb",
-      138
-     ],
-     [
-      "lib/sinatra/base.rb",
-      746
-     ],
-     [
-      "lib/sinatra/base.rb",
-      980
-     ],
-     [
-      "lib/sinatra/base.rb",
-      981
-     ],
-     [
-      "lib/sinatra/base.rb",
-      1301
-     ],
-     [
-      "lib/sinatra/base.rb",
-      2117
-     ],
-     [
-      "rack-protection/lib/rack/protection/base.rb",
-      21
-     ],
      [
       "rack-protection/spec/support/spec_helpers.rb",
       7
@@ -158,126 +122,119 @@
       8
      ],
      [
-      "rack-protection/spec/support/spec_helpers.rb",
-      9
-     ],
-     [
-      "sinatra-contrib/lib/sinatra/cookies.rb",
-      60
-     ],
-     [
-      "sinatra-contrib/lib/sinatra/engine_tracking.rb",
-      9
-     ],
-     [
-      "sinatra-contrib/lib/sinatra/namespace.rb",
-      229
-     ],
-     [
-      "sinatra-contrib/lib/sinatra/reloader.rb",
-      172
-     ],
-     [
-      "sinatra-contrib/lib/sinatra/runner.rb",
-      103
-     ],
-     [
-      "sinatra-contrib/lib/sinatra/streaming.rb",
-      88
-     ],
-     [
-      "sinatra-contrib/lib/sinatra/test_helpers.rb",
-      20
-     ],
-     [
       "sinatra-contrib/lib/sinatra/test_helpers.rb",
       48
+     ],
+     [
+      "sinatra-contrib/lib/sinatra/test_helpers.rb",
+      91
+     ],
+     [
+      "sinatra-contrib/lib/sinatra/test_helpers.rb",
+      101
+     ],
+     [
+      "sinatra-contrib/lib/sinatra/test_helpers.rb",
+      110
+     ],
+     [
+      "test/helpers_test.rb",
+      603
+     ],
+     [
+      "test/helpers_test.rb",
+      1932
+     ],
+     [
+      "test/helpers_test.rb",
+      1933
+     ],
+     [
+      "test/templates_test.rb",
+      220
      ]
     ],
     "extra": [
      [
-      "lib/sinatra/base.rb",
-      267
+      "sinatra-contrib/spec/cookies_spec.rb",
+      173
      ],
      [
-      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
-      11
+      "sinatra-contrib/spec/cookies_spec.rb",
+      177
      ],
      [
-      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
-      15
+      "sinatra-contrib/spec/cookies_spec.rb",
+      181
      ],
      [
-      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
-      20
+      "sinatra-contrib/spec/cookies_spec.rb",
+      518
      ],
      [
-      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
-      25
+      "sinatra-contrib/spec/cookies_spec.rb",
+      618
      ],
      [
-      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
-      30
+      "sinatra-contrib/spec/cookies_spec.rb",
+      622
      ],
      [
-      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
-      35
+      "sinatra-contrib/spec/cookies_spec.rb",
+      623
      ],
      [
-      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
-      40
+      "sinatra-contrib/spec/cookies_spec.rb",
+      773
      ],
      [
-      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
-      45
+      "sinatra-contrib/spec/cookies_spec.rb",
+      774
      ],
      [
-      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
-      51
+      "sinatra-contrib/spec/cookies_spec.rb",
+      822
      ],
      [
-      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
-      57
+      "sinatra-contrib/spec/cookies_spec.rb",
+      826
      ],
      [
-      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
-      61
+      "test/readme_test.rb",
+      5
      ],
      [
-      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
-      71
+      "test/readme_test.rb",
+      12
      ],
      [
-      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
-      76
+      "test/readme_test.rb",
+      56
      ],
      [
-      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
-      88
+      "test/readme_test.rb",
+      72
      ],
      [
-      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
-      92
+      "test/readme_test.rb",
+      82
      ],
      [
-      "rack-protection/spec/lib/rack/protection/authenticity_token_spec.rb",
+      "test/readme_test.rb",
       102
      ],
      [
-      "rack-protection/spec/lib/rack/protection/base_spec.rb",
-      7
-     ],
-     [
-      "rack-protection/spec/lib/rack/protection/base_spec.rb",
-      13
-     ],
-     [
-      "rack-protection/spec/lib/rack/protection/base_spec.rb",
-      18
+      "test/readme_test.rb",
+      116
      ]
-    ]
+    ],
+    "not_scored": {
+     "named_examples": 557,
+     "not_compiled": 9,
+     "declarations_without_body": 2
+    }
    },
-   "cross_module_edges": 79
+   "cross_module_edges": 0
   },
   "SCIP fidelity": {
    "questions": {
@@ -298,11 +255,11 @@
      "class": "callers"
     },
     "Q3": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 27,
+     "reported": 27,
      "expected": 27,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
      "class": "callers"
     },
     "Q7": {
@@ -314,17 +271,17 @@
      "class": "callers3"
     },
     "Q8": {
-     "found": false,
-     "valid": false,
-     "hops": null,
+     "found": true,
+     "valid": true,
+     "hops": 4,
      "shortest": 4,
      "class": "path"
     },
     "Q9": {
      "hits": 24,
-     "reported": 25,
+     "reported": 24,
      "expected": 24,
-     "precision": 0.96,
+     "precision": 1.0,
      "recall": 1.0,
      "class": "type_users"
     },

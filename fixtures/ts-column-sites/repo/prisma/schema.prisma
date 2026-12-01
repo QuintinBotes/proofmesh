@@ -1,0 +1,28 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Customer {
+  id     Int     @id
+  email  String
+  name   String  @map("full_name")
+  notes  String
+  orders Order[]
+
+  @@map("customers")
+}
+
+model Order {
+  id         Int      @id
+  total      Decimal
+  status     String
+  customer   Customer @relation(fields: [customerId], references: [id])
+  customerId Int      @map("customer_id")
+
+  @@map("orders")
+}

@@ -2471,7 +2471,7 @@
       "packages/proofmesh/test/graph-bench-scoring.test.ts",
       "bench/graph-bench/lib.mjs"
     ],
-    "FR3036": [
+    "FR3245": [
       "packages/proofmesh/test/scip-calls.test.ts"
     ],
     "FR1810": [
@@ -2717,6 +2717,24 @@
     "FR3106": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
+    "FR3260": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3261": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3262": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3263": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3264": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3265": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
     "FR3110": [
       "packages/proofmesh/test/service-identity.test.ts"
     ],
@@ -2734,6 +2752,105 @@
     ],
     "FR3115": [
       "packages/proofmesh/test/service-identity.test.ts"
+    ],
+    "FR3800": [
+      "packages/proofmesh/test/shared-tables.test.ts"
+    ],
+    "FR3801": [
+      "packages/proofmesh/test/shared-tables.test.ts"
+    ],
+    "FR3802": [
+      "packages/proofmesh/test/shared-tables.test.ts"
+    ],
+    "FR3803": [
+      "packages/proofmesh/test/shared-tables.test.ts"
+    ],
+    "FR3804": [
+      "packages/proofmesh/test/shared-tables.test.ts"
+    ],
+    "FR3805": [
+      "packages/proofmesh/test/shared-tables.test.ts"
+    ],
+    "FR3806": [
+      "packages/proofmesh/test/shared-tables.test.ts"
+    ],
+    "FR3807": [
+      "packages/proofmesh/test/shared-tables.test.ts"
+    ],
+    "FR3054": [
+      "packages/proofmesh/test/scip-calls.test.ts"
+    ],
+    "FR3055": [
+      "packages/proofmesh/test/constrained.test.ts"
+    ],
+    "FR3060": [
+      "packages/proofmesh/test/importers.test.ts"
+    ],
+    "FR3061": [
+      "packages/proofmesh/test/scip-calls.test.ts"
+    ],
+    "FR3062": [
+      "packages/proofmesh/test/go-benchmark.test.ts"
+    ],
+    "FR3070": [
+      "packages/proofmesh/test/syntax-bench-gaps.test.ts"
+    ],
+    "FR3071": [
+      "packages/proofmesh/test/syntax-bench-gaps.test.ts"
+    ],
+    "FR3072": [
+      "packages/proofmesh/test/syntax-bench-gaps.test.ts"
+    ],
+    "FR3073": [
+      "packages/proofmesh/test/syntax-bench-gaps.test.ts"
+    ],
+    "FR3074": [
+      "packages/proofmesh/test/syntax-bench-gaps.test.ts"
+    ],
+    "FR3150": [
+      "packages/proofmesh/test/python-src-layout.test.ts"
+    ],
+    "FR3151": [
+      "packages/proofmesh/test/python-src-layout.test.ts"
+    ],
+    "FR3152": [
+      "packages/proofmesh/test/python-src-layout.test.ts"
+    ],
+    "FR3153": [
+      "packages/proofmesh/test/go-benchmark.test.ts"
+    ],
+    "FR3400": [
+      "packages/proofmesh/test/csharp-constrained.test.ts"
+    ],
+    "FR3401": [
+      "packages/proofmesh/test/csharp-constrained.test.ts"
+    ],
+    "FR3402": [
+      "packages/proofmesh/test/csharp-constrained.test.ts"
+    ],
+    "FR3403": [
+      "packages/proofmesh/test/csharp-constrained.test.ts"
+    ],
+    "FR3404": [
+      "packages/proofmesh/test/type-subject-dispatch.test.ts"
+    ],
+    "FR3405": [
+      "adapters/csharp/test/AdapterUnitTests.cs"
+    ],
+    "FR3406": [
+      "packages/proofmesh/test/go-benchmark.test.ts"
+    ],
+    "FR3500": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3501": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3502": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3503": [
+      "packages/proofmesh/test/export-entities.test.ts"
     ],
     "FR3200": [
       "packages/proofmesh/test/set-queries.test.ts"
@@ -2800,6 +2917,24 @@
     ],
     "FR3224": [
       "packages/proofmesh/test/runtime-practices.test.ts"
+    ],
+    "FR3900": [
+      "packages/proofmesh/test/three-way-gaps.test.ts"
+    ],
+    "FR3901": [
+      "packages/proofmesh/test/three-way-gaps.test.ts"
+    ],
+    "FR3902": [
+      "packages/proofmesh/test/three-way-gaps.test.ts"
+    ],
+    "FR3903": [
+      "packages/proofmesh/test/three-way-gaps.test.ts"
+    ],
+    "FR3904": [
+      "packages/proofmesh/test/three-way-gaps.test.ts"
+    ],
+    "FR3905": [
+      "packages/proofmesh/test/three-way-gaps.test.ts"
     ],
     "FR3230": [
       "packages/proofmesh/test/csharp.component-property.test.ts"
@@ -3054,14 +3189,17 @@
     "FR3018": [
       "packages/proofmesh/test/go-benchmark.test.ts"
     ],
-    "FR3032": [
+    "FR3243": [
       "packages/proofmesh/test/go-benchmark.test.ts"
     ],
-    "FR3033": [
+    "FR3244": [
       "packages/proofmesh/test/scip-calls.test.ts"
     ],
-    "FR3036": [
+    "FR3246": [
       "packages/proofmesh/test/rosetta.test.ts"
+    ],
+    "FR3247": [
+      "packages/proofmesh/test/traceability-policy.test.ts"
     ],
     "FR3037": [
       "packages/proofmesh/test/go-benchmark.test.ts",
@@ -3327,10 +3465,10 @@
     "FR2308": [
       "packages/proofmesh/test/metrics.test.ts"
     ],
-    "FR2400": [
+    "FR3241": [
       "packages/proofmesh/test/embeddings.test.ts"
     ],
-    "FR2401": [
+    "FR3242": [
       "packages/proofmesh/test/embeddings.test.ts"
     ],
     "FR2402": [
@@ -3356,6 +3494,80 @@
     ],
     "FR2204": [
       "packages/proofmesh/test/description-bench.test.ts"
+    ],
+    "FR4000": [
+      "packages/proofmesh/test/column-sites.test.ts"
+    ],
+    "FR4001": [
+      "packages/proofmesh/test/column-sites.test.ts"
+    ],
+    "FR4002": [
+      "packages/proofmesh/test/column-sites.test.ts"
+    ],
+    "FR4003": [
+      "packages/proofmesh/test/column-sites.test.ts"
+    ],
+    "FR4004": [
+      "packages/proofmesh/test/column-sites.test.ts"
+    ],
+    "FR4005": [
+      "packages/proofmesh/test/column-sites.test.ts",
+      "packages/proofmesh/test/sql-parse.test.ts"
+    ],
+    "FR4006": [
+      "packages/proofmesh/test/column-sites.test.ts",
+      "packages/proofmesh/test/sql-parse.test.ts"
+    ],
+    "FR4007": [
+      "packages/proofmesh/test/column-sites.test.ts"
+    ],
+    "FR3600": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR3601": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR3602": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR3603": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR3604": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR3605": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR3606": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR3607": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR4200": [
+      "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4201": [
+      "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4202": [
+      "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4203": [
+      "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4204": [
+      "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4205": [
+      "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4206": [
+      "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4207": [
+      "packages/proofmesh/test/migration-safety.test.ts"
     ]
   },
   "manual": {

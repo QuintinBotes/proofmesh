@@ -56,6 +56,32 @@ public class AdapterUnitTests
         Assert.Equal(ctx[0].LocalId, index.OwnerOf(partTwo.Members[0]));
     }
 
+    // FR3405: a base list's types are references; and compiler evidence for FR3406: Roslyn binds a generic instance to the generic overload.
+    [Fact]
+    public void A_base_list_names_a_reference_to_each_type_it_lists_and_a_call_of_a_generic_instance_binds_to_the_generic_overload()
+    {
+        var source = "namespace N { public interface IP { void Publish(object o); void Publish<T>(T o) where T : class; } public interface IM : IP { } public class M : IM { public void Publish(object o) {} public void Publish<T>(T o) where T : class {} } class U { void Run(IM m, object boxed) { m.Publish(new U()); m.Publish(boxed); } } }";
+        var tree = CSharpSyntaxTree.ParseText(source, path: "a.cs");
+        var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create("t", [tree], [Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
+        var index = new DeclarationIndex();
+        index.AddTree(tree, "a.cs", Encoding.UTF8.GetBytes(source));
+        index.IndexDeclarations(compilation.GetSemanticModel(tree), tree);
+
+        var rels = Extractor.Relationships(compilation.GetSemanticModel(tree), tree, index, false).Relationships;
+        var name = (FactRef? r) => index.SymbolsByPath["a.cs"].Single(s => s.LocalId == r?.Symbol).QualifiedName;
+
+        // IM extends IP and M implements IM: each is a reference as well as a heritage edge, so asking who uses the interface lists the type that extends it.
+        var references = rels.Where(r => r.Type == "references").Select(r => (name(r.Source), name(r.Target))).ToList();
+        Assert.Contains(("N.IM", "N.IP"), references);
+        Assert.Contains(("N.M", "N.IM"), references);
+        // Roslyn binds `Publish(new U())` to Publish<U> and `Publish(boxed)` to the object overload, which a compiler index may report as one method.
+        var calls = rels.Where(r => r.Type == "calls" && r.Source.Symbol is not null && name(r.Source) == "N.U.Run").OrderBy(r => r.Site.Range.StartByte).ToList();
+        var targets = calls.Where(r => r.Target?.Symbol is not null).Select(r => index.SymbolsByPath["a.cs"].Single(s => s.LocalId == r.Target!.Symbol)).Where(t => t.Name == "Publish").ToList();
+        Assert.Equal(2, targets.Count);
+        Assert.NotEqual(targets[0].LocalId, targets[1].LocalId);
+        Assert.All(targets, t => Assert.Equal("N.IP.Publish", t.QualifiedName));
+    }
+
     [Fact]
     public void Project_files_are_read_statically_with_inherited_and_central_settings()
     {
