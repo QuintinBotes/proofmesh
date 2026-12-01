@@ -366,7 +366,7 @@ Every syntax row says `inferred` and every SCIP row `observed`. Per target the s
 All four run on linux/amd64 offline, in containers capped at 2 GiB. The corpus file also pins licences (BSD-3-Clause, MIT, MIT, MIT from indexmap's `Apache-2.0 OR MIT`). What differs from Go and Java:
 
 - scip-python, scip-ruby and scip-clang give no symbol kind and no enclosing range. A callable is a symbol ending `).`; its body comes from the language's own parser run in the same container (`extents.py`: Python's `ast`, and a brace matcher for C that ignores comments, strings and preprocessor lines; `extents.rb`: Ruby's Prism). rust-analyzer gives both.
-- scip-python needs `src` on the search path for click's tests to resolve `import click`, so the run adds `pyrightconfig.json` with `extraPaths` to a copy of the checkout. Python has a semantic adapter, which ProofMesh never replaces with a SCIP index, so its second tier is Pyright (scored as accuracy, against scip-python's truth) and `PROOFMESH_PYRIGHT=off` gives the syntax tier.
+- scip-python needs `src` on the search path for click's tests to resolve `import click`, so the run adds `pyrightconfig.json` with `extraPaths` and `pythonPlatform` `All` to a copy of the checkout (#634: on Linux Pyright treats `assert sys.platform == "win32"` and the like as unreachable and gives no definition for the functions after it, so the 20 functions of click's Windows-only `_winconsole.py` were in no truth, though Python's own parser, `extents.py`, lists each). Python has a semantic adapter, which ProofMesh never replaces with a SCIP index, so its second tier is Pyright (scored as accuracy, against scip-python's truth) and `PROOFMESH_PYRIGHT=off` gives the syntax tier.
 - Some producers are not repeatable on their own: scip-clang names a system header's type after the translation unit that met it first and reports macros in some runs only, and scip-ruby reports an instance variable in some runs only. The corpus drops those symbols (`drop_symbols`, and for C references to symbols the index does not define), after which two runs agree.
 - Imports come from the index where it has them: a name resolved on a `use`, `mod`, `import` or `from` statement (statements that span lines included) and an `#include`. scip-ruby records nothing for `require`, so Q5, Q6 and Q12 are `unmeasured` for Ruby, and Q4 is `unmeasured` for Ruby and Rust, where the producer emits no implementation relationship. C has no methods, interfaces or dispatch: Q2 to Q4 are `n/a`.
 - Tests are `tests/` (Python, C and Rust; Rust's `tests.rs` unit-test modules too) and `test/` (Ruby).
@@ -375,21 +375,21 @@ Results (2026-11-30), precision / recall over all questions of a class, as for G
 
 | Class, precision / recall | Python syntax | Python Pyright | Ruby syntax | Ruby SCIP fidelity | C syntax | C SCIP fidelity | Rust syntax | Rust SCIP fidelity |
 |---|---|---|---|---|---|---|---|---|
-| callers (Q1 to Q3) | - / 0% | 97.9% / 98.7% | 100% / 97.7% | 100% / 100% | 98.8% / 100% | 98.8% / 98.8% | 100% / 88.6% | 100% / 100% |
-| implementers (Q4) | - / 0% | 100% / 100% | n/a | n/a | n/a | n/a | n/a | n/a |
+| callers (Q1 to Q3) | 97.9% / 98.3% | 97.9% / 98.7% | 100% / 97.7% | 100% / 100% | 98.8% / 100% | 98.8% / 98.8% | 100% / 88.6% | 100% / 100% |
+| implementers (Q4) | 100% / 100% | 100% / 100% | n/a | n/a | n/a | n/a | n/a | n/a |
 | importers (Q5) | 100% / 100% | 100% / 100% | n/a | n/a | 100% / 100% | 100% / 100% | 100% / 87.5% | 100% / 56.2% |
 | dependents (Q6) | 100% / 100% | 100% / 100% | n/a | n/a | 100% / 100% | 100% / 100% | 100% / 83.3% | 100% / 83.3% |
-| callers to 3 hops (Q7) | - / 0% | 91.9% / 98% | 100% / 63.6% | 100% / 90.9% | 11.8% / 1.1% | 12.5% / 1.1% | 97.9% / 41.1% | 100% / 99.1% |
+| callers to 3 hops (Q7) | 97.3% / 74.2% | 91.9% / 98% | 100% / 63.6% | 100% / 90.9% | 11.8% / 1.1% | 12.5% / 1.1% | 97.9% / 41.1% | 100% / 99.1% |
 | call path (Q8) | no valid path (shortest 7) | valid (shortest 7) | no valid path (shortest 4) | valid (shortest 4) | valid (shortest 3) | valid (shortest 3) | no valid path (shortest 7) | valid (shortest 7) |
-| type users (Q9) | 100% / 4.3% | 100% / 100% | - / 0% | 100% / 100% | - / 0% | 100% / 100% | 75% / 40% | 100% / 100% |
-| entry points (Q12) | 0% / 0% | 0% / 0% | n/a | n/a | 100% / 100% | 100% / 100% | 0% / - | n/a |
-| tests that reach (Qt) | - / 0% | 96.2% / 73.5% | - / 0% | 100% / 66.7% | 100% / 66.9% | 96.2% / 37.5% | 0% / 0% | 50% / 1.3% |
+| type users (Q9) | 100% / 100% | 100% / 100% | - / 0% | 100% / 100% | - / 0% | 100% / 100% | 75% / 40% | 100% / 100% |
+| entry points (Q12) | 0% / - | 0% / - | n/a | n/a | 100% / 100% | 100% / 100% | 0% / - | n/a |
+| tests that reach (Qt) | 100% / 44.1% | 96.2% / 73.5% | - / 0% | 100% / 66.7% | 100% / 66.9% | 96.2% / 37.5% | 0% / 0% | 50% / 1.3% |
 
 - A SCIP call is a call site the syntax tier found, resolved through the index, so the SCIP tier's caller recall is capped by the syntax tier's: Ruby 37% against 19%.
 - C's SCIP tier first reported its call sites at line 1 of the file (the module), so no caller matched (0 of 85; #437). scip-clang gives no enclosing range and the syntax tier spans a C function at its declarator, so a call in the body fell outside every definition. The importer now takes the caller from the function the syntax tier found the call in, and Q1 is 98.8% / 98.8%.
 - Python's Pyright tier recalled 10.5% of the callers of Q1 to Q3 and 18.6% of Q7, and Q8 had no valid path (#633). Pyright was given no `src` search path, so `import click` and `from click.utils import echo` (every test and example) resolved to nothing, and the file imports had the same blind spot; both now search `src/` when the repository has Python files in it, which took Q1 from 7.9% to 98.6% recall. Q5 and Q6 follow a name imported through a re-export (`from click import Option`, declared in `core.py`) to the declaring file, as the truth does. Q9 counts the uses a test makes of a class through a module alias (`click.Command`), an object created (`Command(...)`) and a re-export. Q8 needs the edge from `get_help_option` to the nested `show_help` it passes as `callback=`, which the truth counts and the adapter now records as a call with `detail.passed`.
 - The Q4 truth lacked `File(ParamType)` and `Path(ParamType)` (`types.py` lines 642 and 764): scip-python wrote no implementation relationship for those two classes, though its index references `ParamType#` at the base-list position of each header. The truth now also reads a class referenced in a `class Name(...)` base list as a base (the same repair as PHP's). Its expected implementers went from 12 to 14, the facts digest did not change, and ProofMesh's answer was right all along (14 rows).
-- Python's `precise` tier now meets every bar (Q1 97.7% / 98.6%, Q2 and Q3 100%, Q4 to Q6 100%, Q8 valid at 7 hops, Q9 95.8% / 100%) and is marked `supported`. Its `syntax` tier does not: Q1 to Q3 need name matching for Python (#634), the 95.5% symbol precision is scip-python leaving out overloaded and redefined functions, and Q9 needs type references.
+- Python's `precise` tier now meets every bar (Q1 97.7% / 98.6%, Q2 and Q3 100%, Q4 to Q6 100%, Q8 valid at 7 hops, Q9 95.8% / 100%) and is marked `supported`. Its `syntax` tier is marked `supported` too since #634 (below).
 - Importing a scip-ruby index failed on parameter symbols (`run().(lint)`): the importer made one symbol for the method and one for each parameter at the same span and the second collided with the first (`UNIQUE constraint failed: symbol.id`). A parameter is now treated as a type parameter is (FR3244).
 
 ### PHP and C# (#9)
@@ -436,14 +436,14 @@ Each run now also scores the syntax tier's symbols and cross-module edges, the t
 |---|---|---|---|---|
 | go | 566 / 566 | 100.0% | 100.0% (566 of 566) | 0 |
 | java | 923 / 924 | 99.9% | 100.0% (923 of 923) | 0 |
-| python | 1186 / 1204 | 98.5% | 95.9% (1186 of 1237) | 0 |
+| python | 1205 / 1224 | 98.4% | 99.1% (1205 of 1216) | 0 |
 | ruby | 1586 / 1596 | 99.4% | 98.9% (1586 of 1604) | 0 |
 | c | 358 / 358 | 100.0% | 100.0% (358 of 358) | 0 |
 | rust | 735 / 769 | 95.6% | 99.1% (735 of 742) | 0 |
 | php | 705 / 705 | 100.0% | 99.7% (705 of 707) | 0 |
 | csharp | 466 / 466 | 100.0% | 100.0% (466 of 466) | 497 |
 
-The bar is recall 95% and precision 98% with no edge across modules, import recall 95% (Q5) and the caller floors of Q1 to Q3. Go, Java, C, Ruby, PHP and C# pass the symbol figures; Rust's recall is 95.6% (above the bar) and Python's precision is 95.9% (below it: scip-python leaves out overloaded and redefined functions). After the module visibility of #597, every language but C# has no cross-module edge; C# has 497 because its imports are unresolved in the syntax tier, so no file imports what its new candidate calls and types reach, and its Q5 is 0. Python's syntax tier fails Q1 to Q3 (no name matching, #634) and Rust's fails Q5 (87.5%). So the `syntax` rows of Go, Java, C and PHP meet every bar and are `supported` in `docs/proofmesh/languages.md`; the others are `experimental`. Examples of the symbols each side lacks are in `symbols.missing` and `symbols.extra` (the first 20) of every committed result.
+The bar is recall 95% and precision 98% with no edge across modules, import recall 95% (Q5) and the caller floors of Q1 to Q3. Go, Java, Python, C, Ruby, PHP and C# pass the symbol figures; Rust's recall is 95.6% (above the bar). After the module visibility of #597, every language but C# has no cross-module edge; C# has 497 because its imports are unresolved in the syntax tier, so no file imports what its new candidate calls and types reach, and its Q5 is 0. Python's syntax tier fails Q1 to Q3 (no name matching, #634) and Rust's fails Q5 (87.5%). So the `syntax` rows of Go, Java, C and PHP meet every bar and are `supported` in `docs/proofmesh/languages.md`; the others are `experimental`. Examples of the symbols each side lacks are in `symbols.missing` and `symbols.extra` (the first 20) of every committed result.
 
 Each language's 30-row spot-check sample is `reviewed/<language>-sample.json` (`agree` records the owner's check). The owner spot-checked all eight samples on 30 Nov 2026: 238 of 240 rows agreed, and the 2 wrong ones were fixed in this PR. C Q7b listed `main` in `test.c` as a 3-hop caller of `parse_value`, because every test's `main` shares one scip-clang symbol (the corpus now sets `scope_redefined`, which scopes a symbol defined in several files to each). PHP Q12 listed `Slim/Routing/Route.php` as imported by nothing, because scip-php emits no occurrences for some test files, so a top-level `use` in any tracked PHP file now counts as an import. Both truths were regenerated (identical across two runs) and rescored; `results/c.json` and `results/php.json` are updated. The reviewed samples keep the rows the owner saw. `pnpm check:languages` reads `results/<language>.json`, the committed copy of a run's `summary.json`, against the bars in `docs/proofmesh/languages.md`; the `supported` rows are listed there.
 
@@ -515,3 +515,26 @@ A removal used to be refused (`patchSymbols`: 'the re-analysed files declare oth
 | remove the other | 29.4 s, whole build (load 28) | 13.5 s, patched (load 16) |
 
 Each patched snapshot's normalised dump digest equals a clean index's of the same tree in `snapshot-patch.test.ts` (a removed function other files call, a removed class member, a removed exported type other files import).
+
+### Python syntax tier (#634)
+
+With Pyright off every Python call was unresolved, no class use was recorded, and 51 of the 1,237 symbols had no compiler declaration. Precision / recall, before to after, on pallets/click 8.1.7 (truth scip-python 0.6.8, now run with `pythonPlatform` `All`; the pinned facts digest is `8322a19f...`, agreed by two independent runs):
+
+| Question | Before | After |
+|---|---|---|
+| symbols | 95.9% / 98.5% (1186 of 1237) | 99.1% / 98.4% (1205 of 1216) |
+| Q1 callers of `echo` | 0 rows | 97.7% / 98.6% (211 of 216, 214 expected) |
+| Q2 callers of `CliRunner.invoke` | 0 rows | 100% / 100% |
+| Q3 callers of `ParamType.to_info_dict` | 0 rows | 100% / 88.9% |
+| Q4 implementers of `ParamType` | 0 rows | 100% / 100% |
+| Q7 callers to 3 hops | 0 rows | 100% / 88.5% |
+| Q9 files using `ParamType` | 100% / 4.3% (1 of 23) | 100% / 100% (23 of 23) |
+| Q8 call path | not found | not found (shortest 7) |
+| cross-module edges | 0 | 0 |
+
+The Pyright tier is unchanged on every question the bar reads (Q12 expects one entry point fewer: `_winconsole.py` is now analysed and `_compat.py` imports it).
+
+- Root cause of the symbol precision. The 51 extra symbols were not wrong extents or kinds. 19 are in `_winconsole.py`: under Linux Pyright treats the `assert sys.platform == "win32"` at the top of the module as unreachable, so scip-python emits no definition for any function in it, though Python's `ast` lists each one. The other 32 are a name declared more than once in a scope, for which scip-python gives one definition, the first, and none for the rest: 21 are `@overload` stubs with the definition after them (`Context.lookup_default`, `invoke`, `get_default`, `BaseCommand.main`, `Group.command`, `group`, `decorators.command`, `group`, `get_current_context`), 11 are `if`/`else` and test-helper redefinitions. The two remedies: the truth takes `pythonPlatform` `All` (the 20 functions of the module become declared, 19 of them symbols the tier already had; no row of the truth was edited), and the syntax tier keeps one symbol for an overload set (the first stub's declaration, over the whole run, so a call in the implementation is the symbol's own and an edit to it changes the symbol's body hash). A redefinition in an `if` and its `else` stays two symbols, a real callable on each platform: 11 symbols, 0.9% of precision.
+- A pytest fixture is not bound. With the `runner` fixture of click's `conftest.py` (`return CliRunner()`) typed, Q2 returned 190 callers, 175 more than the truth's 15, because scip-python cannot know that an untyped test parameter is that fixture. They are real callers by pytest's rules and a compiler does not see them, so the tier leaves them out and Q2 is 100% / 100%; the receiver is bound where a constructor call or an annotation says its class.
+- The reviewed spot-check sample `reviewed/python-sample.json` is the one of the previous facts digest.
+

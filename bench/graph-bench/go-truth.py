@@ -159,9 +159,11 @@ def index_with_compiler(cache, work, mounts):
     name, _, version = GO.get("package", "").partition("@")
     copy = "mkdir -p /work/repo && cp -a /src/. /work/repo && cd /work/repo && "
     if LANG == "python":
-        # click uses the src layout: without src on the search path, `import click` in its tests resolves to nothing.
+        # click uses the src layout: without src on the search path, `import click` in its tests resolves to nothing. Pyright's platform is
+        # "All": on Linux it treats `assert sys.platform == "win32"` and `if sys.platform == ...` branches as unreachable and emits no
+        # definition for the functions in them, though they are declared (Python's own parser, extents.py, lists each one).
         extra, code = [(HERE / "extents.py", "/extents.py:ro")], (
-            copy + "echo '{\"extraPaths\":[\"src\"]}' > pyrightconfig.json && "
+            copy + "echo '{\"extraPaths\":[\"src\"],\"pythonPlatform\":\"All\"}' > pyrightconfig.json && "
             f"scip-python index . --project-name {name} --project-version {version} --output /out/index.scip --quiet >&2 && python3 /extents.py python /src > /out/extents.json")
     elif LANG == "ruby":
         extra, code = [(HERE / "extents.rb", "/extents.rb:ro")], (

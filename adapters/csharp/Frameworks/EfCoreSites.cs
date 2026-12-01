@@ -1,0 +1,294 @@
+using System.Text.Json;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using static Proofmesh.Adapter.CSharp.Frameworks;
+
+namespace Proofmesh.Adapter.CSharp;
+
+/// <summary>
+/// ORM sites of Entity Framework (#612, #668): a LINQ chain over a DbSet (or over an IQueryable a repository method or property returns) that ends in a
+/// materialising call or a foreach is a load; Add, Update, Remove, AddRange, ExecuteUpdate and ExecuteDelete on a DbSet or DbContext are writes, and a
+/// property assigned on a tracked entity in a method that calls SaveChanges is an <c>assign</c> write. Each is a resolved <c>references</c> from the
+/// enclosing declaration to the entity class (rule <c>efcore_site</c>); the columns are member names, mapped to column names by the query layer from the
+/// entity's <c>maps_to</c> detail. Chains are followed through locals and their reassignments, and through LINQ query syntax.
+/// A chain is read by call names, so it works when the EF package is missing and nothing binds, but the entity then has no <c>maps_to</c> (a DbSet that
+/// does not bind maps no table) and the query layer lists nothing for it. Not followed: a generic repository (<c>DbSet&lt;T&gt;</c>), a query handed
+/// through a parameter, <c>Include</c>d tables, a column named in fluent configuration, and calls made from a method a loop calls.
+/// </summary>
+public sealed class EfCoreSites : IExtractor
+{
+    public string Id => "efcore_sites";
+
+    private static readonly HashSet<string> Many = ["ToList", "ToListAsync", "ToArray", "ToArrayAsync", "ToDictionary", "ToDictionaryAsync", "ToHashSet", "ToHashSetAsync", "ToLookup", "AsEnumerable", "AsAsyncEnumerable"];
+    private static readonly HashSet<string> One = ["First", "FirstOrDefault", "FirstAsync", "FirstOrDefaultAsync", "Single", "SingleOrDefault", "SingleAsync", "SingleOrDefaultAsync", "Last", "LastOrDefault", "LastAsync", "LastOrDefaultAsync", "ElementAt", "ElementAtOrDefault", "Find", "FindAsync"];
+    private static readonly HashSet<string> Aggregate = ["Any", "AnyAsync", "All", "AllAsync", "Count", "CountAsync", "LongCount", "LongCountAsync", "Sum", "SumAsync", "Min", "MinAsync", "Max", "MaxAsync", "Average", "AverageAsync", "Contains", "ContainsAsync"];
+    private static readonly HashSet<string> Filters = ["Where", "OrderBy", "OrderByDescending", "ThenBy", "ThenByDescending"];
+    private static readonly HashSet<string> Passes = ["Include", "ThenInclude", "AsNoTracking", "AsNoTrackingWithIdentityResolution", "AsTracking", "AsSplitQuery", "AsSingleQuery", "IgnoreQueryFilters", "TagWith", "Skip", "Distinct", "Reverse", "AsQueryable"];
+    private static readonly HashSet<string> Iterations = ["ForEach", "ForEachAsync", "Select", "SelectMany", "Where", "Any", "All", "Aggregate"];
+
+    // shortcut: a write is attributed the member names assigned anywhere in its method, not only on the entity it passes; split by variable if methods write two shapes of one entity.
+    private static readonly Dictionary<string, string> Writes = new()
+    {
+        ["Add"] = "insert", ["AddAsync"] = "insert", ["AddRange"] = "insert", ["AddRangeAsync"] = "insert",
+        ["Update"] = "update", ["UpdateRange"] = "update", ["Remove"] = "delete", ["RemoveRange"] = "delete",
+    };
+
+    /// <summary>One link of a chain, in call order: the lambda parameter and bodies whose members it reads.</summary>
+    private sealed record Op(string Name, string? Param = null, IReadOnlyList<SyntaxNode>? Bodies = null);
+    private sealed record Chain(INamedTypeSymbol Entity, string Root, List<Op> Ops);
+
+    public void Extract(ExtractionContext context)
+    {
+        foreach (var tree in context.VisitTrees())
+        {
+            var model = context.Compilation.GetSemanticModel(tree, ignoreAccessibility: true);
+            foreach (var body in tree.GetRoot().DescendantNodes().Where(IsBody).Where(b => !b.Ancestors().Any(IsBody)))
+                new Reader(context, model, body).Run();
+        }
+    }
+
+    private static bool IsBody(SyntaxNode n) => n is BaseMethodDeclarationSyntax or AccessorDeclarationSyntax or { Parent: PropertyDeclarationSyntax or IndexerDeclarationSyntax, RawKind: (int)SyntaxKind.ArrowExpressionClause };
+
+    private sealed class Reader(ExtractionContext context, SemanticModel model, SyntaxNode body)
+    {
+        private readonly Dictionary<string, SortedSet<string>> all = new(), tracked = new();
+        private readonly Dictionary<string, SyntaxNode> firstTracked = new();
+        private readonly Dictionary<string, INamedTypeSymbol> entities = new();
+        private readonly HashSet<string> written = new(StringComparer.Ordinal);
+
+        public void Run()
+        {
+            var nodes = body.DescendantNodes().ToList();
+            var saves = nodes.OfType<InvocationExpressionSyntax>().Any(i => InvocationName(i) is "SaveChanges" or "SaveChangesAsync");
+            Assignments(nodes);
+            foreach (var node in nodes)
+            {
+                switch (node)
+                {
+                    case InvocationExpressionSyntax call: Invocation(call, saves); break;
+                    case ForEachStatementSyntax loop when Peel(loop.Expression) is { } chain: Load(loop.Expression, chain, "foreach"); break;
+                }
+            }
+            if (saves)
+                foreach (var (id, columns) in tracked.Where(t => !written.Contains(t.Key)))
+                    Emit(firstTracked[id], entities[id], "write", new() { ["call"] = "SaveChanges", ["kind"] = "assign", ["columns"] = Json(columns), ["saved"] = "true" });
+        }
+
+        /// <summary>Member names assigned in the body, by entity: object initializers and `x.P = v`; the second kind on a variable not created here is a tracked entity's.</summary>
+        private void Assignments(List<SyntaxNode> nodes)
+        {
+            foreach (var node in nodes)
+            {
+                if (node is BaseObjectCreationExpressionSyntax { Initializer: { } init } creation && LocalEntity(model.GetTypeInfo(creation).Type) is { } created)
+                    foreach (var a in init.Expressions.OfType<AssignmentExpressionSyntax>().Where(a => a.Left is IdentifierNameSyntax))
+                        Note(all, created, ((IdentifierNameSyntax)a.Left).Identifier.ValueText);
+                else if (node is AssignmentExpressionSyntax { Left: MemberAccessExpressionSyntax { Expression: not ThisExpressionSyntax } target } assign && EntityOf(target.Expression) is { } entity)
+                {
+                    var name = target.Name.Identifier.ValueText;
+                    Note(all, entity, name);
+                    if (!Fresh(target.Expression))
+                    {
+                        Note(tracked, entity, name);
+                        firstTracked.TryAdd(Id(entity), assign);
+                    }
+                }
+            }
+        }
+
+        private void Note(Dictionary<string, SortedSet<string>> into, INamedTypeSymbol entity, string name)
+        {
+            var id = Id(entity);
+            entities[id] = entity;
+            if (!into.TryGetValue(id, out var set)) into[id] = set = new(StringComparer.Ordinal);
+            set.Add(name);
+        }
+
+        private string Id(INamedTypeSymbol entity) => context.LocalIdOf(entity)!;
+
+        /// <summary>A variable declared with <c>new</c> in this body: its assignments fill an Add, they are not a tracked entity's.</summary>
+        private bool Fresh(ExpressionSyntax e) => model.GetSymbolInfo(e).Symbol is ILocalSymbol { DeclaringSyntaxReferences: [var r] } && r.GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: BaseObjectCreationExpressionSyntax };
+
+        private void Invocation(InvocationExpressionSyntax call, bool saves)
+        {
+            var name = InvocationName(call);
+            if (call.Expression is not MemberAccessExpressionSyntax access) return;
+            if ((Many.Contains(name) || One.Contains(name) || Aggregate.Contains(name)) && Peel(access.Expression) is { } chain)
+            {
+                chain.Ops.Add(Predicate(name, call));
+                Load(call, chain, name);
+            }
+            else if (Writes.TryGetValue(name, out var kind))
+            {
+                var entity = Peel(access.Expression) is { Ops.Count: 0 } root ? root.Entity
+                    : IsContext(model.GetTypeInfo(access.Expression).Type) && call.ArgumentList.Arguments.FirstOrDefault() is { } arg ? EntityOf(arg.Expression) ?? ElementEntity(arg.Expression) : null;
+                if (entity is not null) Write(call, entity, name, kind, saves, null);
+            }
+            else if (name is "ExecuteUpdate" or "ExecuteUpdateAsync" or "ExecuteDelete" or "ExecuteDeleteAsync" && Peel(access.Expression) is { } set)
+            {
+                var columns = call.DescendantNodes().OfType<InvocationExpressionSyntax>().Where(i => InvocationName(i) == "SetProperty" && i.ArgumentList.Arguments.FirstOrDefault()?.Expression is SimpleLambdaExpressionSyntax)
+                    .Select(i => (i.ArgumentList.Arguments[0].Expression as SimpleLambdaExpressionSyntax)!.Body).OfType<MemberAccessExpressionSyntax>().Select(m => m.Name.Identifier.ValueText);
+                Write(call, set.Entity, name, name.StartsWith("ExecuteUpdate", StringComparison.Ordinal) ? "update" : "delete", true, columns);
+            }
+        }
+
+        private void Write(SyntaxNode site, INamedTypeSymbol entity, string call, string kind, bool saves, IEnumerable<string>? columns)
+        {
+            written.Add(Id(entity));
+            var named = columns ?? (kind == "delete" ? [] : all.GetValueOrDefault(Id(entity)) ?? []);
+            Emit(site, entity, "write", new() { ["call"] = call, ["kind"] = kind, ["columns"] = Json(named), ["saved"] = saves ? "true" : "false" });
+        }
+
+        private void Load(SyntaxNode site, Chain chain, string call)
+        {
+            var (shaped, bounded, unknown, whole) = (false, false, false, true);
+            var select = new SortedSet<string>(StringComparer.Ordinal);
+            var used = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (var op in chain.Ops)
+            {
+                var (names, bare) = Members(op);
+                if (Filters.Contains(op.Name) || Aggregate.Contains(op.Name) || One.Contains(op.Name)) { if (!shaped) used.UnionWith(names); }
+                else if (op.Name == "Select") { if (!shaped) { (whole, shaped) = (bare, true); select.UnionWith(names); } }
+                else if (op.Name is "Take" or "TakeLast") bounded = true;
+                else if (!Passes.Contains(op.Name) && !Many.Contains(op.Name)) (unknown, shaped) = (true, true);
+            }
+            var detail = new Dictionary<string, string> { ["call"] = call, ["root"] = chain.Root };
+            if (!whole) detail["select"] = Json(select);
+            if (used.Count > 0) detail["used"] = Json(used);
+            if (Many.Contains(call) || call == "foreach") { if (!bounded && !unknown) detail["unbounded"] = "true"; }
+            if (InLoop(site)) detail["in_loop"] = "true";
+            if (Returned(site)) detail["returned"] = "true";
+            Emit(site, chain.Entity, "load", detail);
+        }
+
+        private void Emit(SyntaxNode site, INamedTypeSymbol entity, string kind, Dictionary<string, string> detail)
+        {
+            if (context.OwnerOf(site) is not { } owner || context.LocalIdOf(entity) is not { } id || InQuery(site)) return;
+            detail["rule"] = "efcore_site";
+            detail["site"] = kind;
+            context.Relate("references", owner, site, id, detail);
+        }
+
+        /// <summary>The members of the lambda parameter an op reads, and whether the parameter itself is used whole.</summary>
+        private static (List<string> Names, bool Bare) Members(Op op)
+        {
+            var names = new List<string>();
+            var bare = false;
+            foreach (var node in (op.Bodies ?? []).SelectMany(b => b.DescendantNodesAndSelf()))
+            {
+                if (node is not IdentifierNameSyntax id || id.Identifier.ValueText != op.Param) continue;
+                if (id.Parent is MemberAccessExpressionSyntax m && m.Expression == id) names.Add(m.Name.Identifier.ValueText);
+                else if (id.Parent is not MemberAccessExpressionSyntax { Name: var n } || n != id) bare = true;
+            }
+            return (names, bare);
+        }
+
+        /// <summary>A materialising call or an operator, with the lambda it takes.</summary>
+        private static Op Predicate(string name, InvocationExpressionSyntax call) =>
+            call.ArgumentList.Arguments.Select(a => a.Expression).OfType<LambdaExpressionSyntax>().FirstOrDefault() is { } lambda
+                ? new Op(name, lambda is SimpleLambdaExpressionSyntax s ? s.Parameter.Identifier.ValueText : (lambda as ParenthesizedLambdaExpressionSyntax)?.ParameterList.Parameters.FirstOrDefault()?.Identifier.ValueText, [lambda.Body])
+                : new Op(name);
+
+        /// <summary>The DbSet or queryable a chain starts at, with the operators applied to it, or null when the expression is not such a chain.</summary>
+        private Chain? Peel(ExpressionSyntax e, int depth = 0)
+        {
+            while (e is ParenthesizedExpressionSyntax or AwaitExpressionSyntax)
+                e = e is ParenthesizedExpressionSyntax p ? p.Expression : ((AwaitExpressionSyntax)e).Expression;
+            if (depth > 8) return null;
+            if (RootOf(e) is { } root) return new Chain(root.Entity, root.Name, []);
+            switch (e)
+            {
+                case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } call when !Many.Contains(InvocationName(call)) && !One.Contains(InvocationName(call)) && !Aggregate.Contains(InvocationName(call)):
+                    if (Peel(access.Expression, depth + 1) is not { } inner) return null;
+                    inner.Ops.Add(Predicate(InvocationName(call), call));
+                    return inner;
+                case QueryExpressionSyntax query when Peel(query.FromClause.Expression, depth + 1) is { } chain:
+                    var range = query.FromClause.Identifier.ValueText;
+                    foreach (var clause in query.Body.Clauses)
+                        chain.Ops.Add(clause switch
+                        {
+                            WhereClauseSyntax w => new Op("Where", range, [w.Condition]),
+                            OrderByClauseSyntax o => new Op("OrderBy", range, o.Orderings.Select(x => (SyntaxNode)x.Expression).ToList()),
+                            _ => new Op("?"),
+                        });
+                    chain.Ops.Add(query.Body.SelectOrGroup switch
+                    {
+                        SelectClauseSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: var v } } when v == range => new Op("AsQueryable"),
+                        SelectClauseSyntax s => new Op("Select", range, [s.Expression]),
+                        _ => new Op("GroupBy"),
+                    });
+                    if (query.Body.Continuation is not null) chain.Ops.Add(new Op("?"));
+                    return chain;
+                case IdentifierNameSyntax when model.GetSymbolInfo(e).Symbol is ILocalSymbol { DeclaringSyntaxReferences: [var r] } local && r.GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: { } init }:
+                    // A reassigned local contributes the operators of every value it takes, so a Take on one branch bounds the load.
+                    if (Peel(init, depth + 1) is not { } start) return null;
+                    foreach (var assign in body.DescendantNodes().OfType<AssignmentExpressionSyntax>().Where(a => a.Left is IdentifierNameSyntax && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(a.Left).Symbol, local)))
+                        if (Peel(assign.Right, depth + 1) is { } more) start.Ops.AddRange(more.Ops);
+                    return start;
+                default: return null;
+            }
+        }
+
+        /// <summary>An expression that is a DbSet, or an IQueryable a repository declares, with its entity: by type when it binds, else by name.</summary>
+        private (INamedTypeSymbol Entity, string Name)? RootOf(ExpressionSyntax e)
+        {
+            var type = model.GetTypeInfo(e).Type;
+            var name = e switch { MemberAccessExpressionSyntax m => m.Name.Identifier.ValueText, SimpleNameSyntax n => n.Identifier.ValueText, InvocationExpressionSyntax i => InvocationName(i), _ => "" };
+            if (type is INamedTypeSymbol { Name: "DbSet" or "IDbSet", TypeArguments: [var arg] } && LocalEntity(arg) is { } set) return (set, name);
+            // Without the package nothing binds: `db.Set<Order>()` names its entity in the call.
+            if (e is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name: GenericNameSyntax { Identifier.ValueText: "Set", TypeArgumentList.Arguments: [var typeArgument] } } } && LocalEntity(model.GetTypeInfo(typeArgument).Type) is { } named) return (named, "Set");
+            if (type is INamedTypeSymbol { Name: "IQueryable" or "IOrderedQueryable", TypeArguments: [var element] } && model.GetSymbolInfo(e).Symbol is { } symbol && context.LocalIdOf(symbol) is not null && LocalEntity(element) is { } queried)
+                return (queried, name);
+            return null;
+        }
+
+        /// <summary>The entity a value of this type is, when the repository declares the class.</summary>
+        private INamedTypeSymbol? LocalEntity(ITypeSymbol? type) => type is INamedTypeSymbol { TypeKind: TypeKind.Class } t && context.LocalIdOf(t) is not null ? t : null;
+
+        /// <summary>The entity an expression holds one row of: by its type, else the single row a chain over a DbSet loaded into a local.</summary>
+        private INamedTypeSymbol? EntityOf(ExpressionSyntax e)
+        {
+            if (LocalEntity(model.GetTypeInfo(e).Type) is { } typed) return typed;
+            if (e is IdentifierNameSyntax && model.GetSymbolInfo(e).Symbol is ILocalSymbol { DeclaringSyntaxReferences: [var r] } && r.GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: { } init })
+            {
+                while (init is ParenthesizedExpressionSyntax or AwaitExpressionSyntax)
+                    init = init is ParenthesizedExpressionSyntax p ? p.Expression : ((AwaitExpressionSyntax)init).Expression;
+                if (init is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } call && One.Contains(InvocationName(call)) && Peel(access.Expression) is { } chain && chain.Ops.All(o => o.Name != "Select")) return chain.Entity;
+            }
+            return null;
+        }
+
+        /// <summary>The entity of the items of a collection argument (<c>AddRange(list)</c>), when its element type binds.</summary>
+        private INamedTypeSymbol? ElementEntity(ExpressionSyntax e) => model.GetTypeInfo(e).Type is INamedTypeSymbol { TypeArguments: [var element] } ? LocalEntity(element) : null;
+
+        private static bool IsContext(ITypeSymbol? type) => BaseTypes(type).Any(t => t.Name is "DbContext");
+
+        /// <summary>Whether the site is inside a lambda of another query, which becomes part of that query's SQL and is not a statement of its own.</summary>
+        private bool InQuery(SyntaxNode site) =>
+            site.Ancestors().TakeWhile(n => n != body.Parent).Any(n => n is AnonymousFunctionExpressionSyntax && n.Parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax receiver } } && Peel(receiver.Expression) is not null);
+
+        /// <summary>Whether the site runs more than once in its method: inside a loop body, or a callback an iteration method takes (not the lambda of a query over a DbSet, which becomes SQL).</summary>
+        private bool InLoop(SyntaxNode site)
+        {
+            SyntaxNode child = site;
+            for (var n = site.Parent; n is not null && n != body.Parent; child = n, n = n.Parent)
+            {
+                if (n is ForStatementSyntax or WhileStatementSyntax or DoStatementSyntax or ForEachStatementSyntax && (n is not CommonForEachStatementSyntax f || f.Statement == child)) return true;
+                if (n is AnonymousFunctionExpressionSyntax && n.Parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax receiver } call } && Iterations.Contains(InvocationName(call)) && Peel(receiver.Expression) is null) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Whether the result is returned, directly or through the variable it is assigned to.</summary>
+        private bool Returned(SyntaxNode site)
+        {
+            SyntaxNode n = site;
+            while (n.Parent is ParenthesizedExpressionSyntax or AwaitExpressionSyntax) n = n.Parent;
+            if (n.Parent is ReturnStatementSyntax or ArrowExpressionClauseSyntax) return true;
+            return n.Parent is EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator }
+                && body.DescendantNodes().OfType<ReturnStatementSyntax>().Any(r => r.Expression is IdentifierNameSyntax id && id.Identifier.ValueText == declarator.Identifier.ValueText);
+        }
+
+        private static string Json(IEnumerable<string> names) => JsonSerializer.Serialize(names.Distinct(StringComparer.Ordinal));
+    }
+}
