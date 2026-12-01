@@ -4052,6 +4052,15 @@
     "FR7204": [
       "packages/proofmesh/test/kinds-and-more.test.ts"
     ],
+    "FR7730": [
+      "packages/proofmesh/test/unused-and-test-routes.test.ts"
+    ],
+    "FR7731": [
+      "packages/proofmesh/test/unused-and-test-routes.test.ts"
+    ],
+    "FR7732": [
+      "packages/proofmesh/test/unused-and-test-routes.test.ts"
+    ],
     "FR7500": [
       "packages/proofmesh/test/index-stalls.test.ts"
     ],
