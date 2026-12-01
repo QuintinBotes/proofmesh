@@ -89,7 +89,8 @@ Usage: proofmesh [--data-dir DIR] <command>
   services check <workspace | repository> [<otlp.json>...] [--json]   verify the declared service identity map (.proofmesh/services.yaml) and list the OTLP service names it cannot map, unknown_service and clashes; exits 1 on a bad declaration or clash
   workspace link <name>   seal the cross-repository link file of the workspace's current snapshots (A7, A28)
   observe convert --from otlp-json <file>   convert a local trace export to observations JSON
-  observe import <repository> <file.json> | observe list <repository> | observe validate <file.json>   import runtime observations (schemas/observations/0.4) to show beside static reach
+  observe import <repository> <file.json> [--sample-rate R] | observe list <repository> | observe validate <file.json>   import runtime observations (schemas/observations/0.4) to show beside static reach
+  observe import-metrics <repository> <file> --format otlp-metrics|prometheus [--source NAME] [--from T --to T]   import Resilience4j or Polly breaker and retry metrics, mapped to services by the identity map; nothing is fetched
   observe import-queries <repository> <file> --format otlp-json|pg-stat-statements|mysql-digest|slow-log [--source NAME] [--server NAME] [--from T --to T]   import database query observations from a trace export, a pg_stat_statements or MySQL digest export or a slow-query log, linked to tables and code; nothing is fetched
   observe import-deploys <workspace | repository> <file.json | file.csv> [--source NAME]   import (service, env, commit, deployed_at) deployment events, mapped through the service identity map; nothing is fetched
   observe import <repository> <report> --format lcov|cobertura|jacoco|go-cover [--source NAME] [--test NAME] [--strip-prefix P]   import a coverage report a test run wrote, to show beside static test reach; Proofmesh runs no test (observe validate takes --format too)
