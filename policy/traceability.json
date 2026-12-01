@@ -1916,6 +1916,9 @@
     "FR906": [
       "packages/proofmesh/test/xrepo-nuget.test.ts"
     ],
+    "FR907": [
+      "packages/proofmesh/test/xrepo-nuget.test.ts"
+    ],
     "FR940": [
       "packages/proofmesh/test/structure-tools.test.ts"
     ],

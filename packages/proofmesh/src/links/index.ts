@@ -230,28 +230,68 @@ export const PACKAGE_SYMBOL_TYPES = ['calls', 'inherits', 'implements', 'referen
 /** The ecosystems package_symbol reads: the adapter whose sites resolve into packages, and how its snapshot names an installed version. */
 const ECOSYSTEMS = { npm: { adapter: 'typescript', input: /^npm:(.+)\/([^/ ]+)$/ }, nuget: { adapter: 'csharp', input: /^nuget:([^/ ]+)\/([^/ ]+) sha512:/ } } as const
 type Ecosystem = keyof typeof ECOSYSTEMS
-type BuiltPackage = { ecosystem: Ecosystem; name: string; version: string | null; symbols: Map<string, string[]> }
+type BuiltPackage = { ecosystem: Ecosystem; name: string; id: string; version: string | null; unevaluated: string[]; symbols: Map<string, string[]> }
+
+/** Simple properties of the unconditioned property groups of an MSBuild file, by lower-cased name: the last in a file wins, and a name already set is kept unless `overwrite`. */
+function msbuildProperties(text: string, into: Map<string, string>, overwrite: boolean): void {
+  for (const g of text.matchAll(/<PropertyGroup(\s[^>]*)?>([\s\S]*?)<\/PropertyGroup>/g)) {
+    if (g[1]?.includes('Condition')) continue
+    for (const e of g[2]!.matchAll(/<([A-Za-z_][\w.]*)(\s[^>]*)?>([^<]*)<\/\1>/g)) if (!e[2]?.includes('Condition') && (overwrite || !into.has(e[1]!.toLowerCase()))) into.set(e[1]!.toLowerCase(), e[3]!.trim())
+  }
+}
+
+/** A value with its `$(Name)` references replaced from the properties; the names it could not replace (undefined, or a property function) are added to `missing`, and the value is then null. */
+function expand(value: string, props: Map<string, string>, missing: Set<string>): string | null {
+  let v = value
+  for (let i = 0; i < 8 && v.includes('$('); i++) v = v.replace(/\$\(([A-Za-z_][\w.]*)\)/g, (m, n: string) => props.get(n.toLowerCase()) ?? m)
+  for (const m of v.matchAll(/\$\(([^)]*)\)/g)) missing.add(m[1]!)
+  return v.includes('$(') ? null : v
+}
+
 /**
- * The packages a member builds (#28, #621): each `package.json` its snapshot declares a project for (npm), and each `.csproj` (NuGet, whose
- * package id is taken to be the project's assembly name), with the version its captured bytes name, and the symbols under that manifest's
- * directory by their name inside their file (`Point.norm` for `src/point:Point.norm`, which is how an installed declaration file names
- * them; a C# symbol's qualified name is the one its assembly's metadata gives).
+ * The packages a member builds (#28, #621): each `package.json` its snapshot declares a project for (npm), and each `.csproj` (NuGet), with
+ * the version its captured bytes name, and the symbols under that manifest's directory by their name inside their file (`Point.norm` for
+ * `src/point:Point.norm`, which is how an installed declaration file names them; a C# symbol's qualified name is the one its assembly's
+ * metadata gives). A project's package id is its `PackageId` (the assembly name when unset) and its version `PackageVersion`, `Version`, or
+ * `VersionPrefix` and `-VersionSuffix`, each read from the project and the Directory.Build.props files above it, with `$(Name)` references
+ * replaced. A name that cannot be replaced is listed in `unevaluated`, and every link into the package is inferred.
  */
-// shortcut: a project's `<PackageId>` is not read and `<Version>` is read as written (no `$(Property)`), so such a package is not matched; read them if they prove common.
+// shortcut: properties in conditioned groups or set by an imported file other than Directory.Build.props are not read; they count as unevaluated.
 function builtPackages(m: Member, store: EvidenceStore): BuiltPackage[] {
   const out: BuiltPackage[] = []
+  const buildProps = new Map(q<{ path: string; content_hash: string }>(m.db, "select path, content_hash from file where (path = 'Directory.Build.props' or path like '%/Directory.Build.props') and content_hash is not null").map((f) => [f.path, f.content_hash]))
   for (const p of q<{ name: string; path: string; content_hash: string }>(m.db, "select s.qualified_name as name, f.path, f.content_hash from symbol s join file f on f.id = s.file_id where s.kind in ('project', 'package') and (f.path = 'package.json' or f.path like '%/package.json' or f.path like '%.csproj') and f.content_hash is not null")) {
     const bytes = captured(store, p.content_hash, `manifest ${p.path} of ${m.name}`).toString('utf8')
     const ecosystem: Ecosystem = p.path.endsWith('.csproj') ? 'nuget' : 'npm'
-    let version: unknown = null
-    // A manifest that does not parse names no version, so every site into it is inferred.
-    try { version = ecosystem === 'npm' ? (JSON.parse(bytes) as { version?: unknown }).version : /<Version>\s*([^<\s]+)\s*<\/Version>/.exec(bytes)?.[1] } catch { version = null }
-    const dir = path.posix.dirname(p.path), symbols = new Map<string, string[]>()
+    const dir = path.posix.dirname(p.path)
+    let id = p.name, version: unknown = null
+    const unevaluated = new Set<string>()
+    if (ecosystem === 'npm') {
+      // A manifest that does not parse names no version, so every site into it is inferred.
+      try { version = (JSON.parse(bytes) as { version?: unknown }).version } catch { version = null }
+    } else {
+      const props = new Map<string, string>()
+      msbuildProperties(bytes, props, true)
+      for (let d = dir; ; d = path.posix.dirname(d)) {
+        const file = buildProps.get(d === '.' ? 'Directory.Build.props' : `${d}/Directory.Build.props`)
+        if (file) msbuildProperties(captured(store, file, `Directory.Build.props above ${p.path} of ${m.name}`).toString('utf8'), props, false)
+        if (d === '.') break
+      }
+      const get = (name: string) => (props.has(name.toLowerCase()) ? expand(props.get(name.toLowerCase())!, props, unevaluated) : undefined)
+      // An empty PackageId or version is no value, as in MSBuild's own defaults.
+      const given = (name: string) => { const v = get(name); return v === undefined ? undefined : v === null ? null : v || undefined }
+      const packageId = given('PackageId')
+      if (packageId) id = packageId
+      const packaged = given('PackageVersion'), direct = packaged !== undefined ? packaged : given('Version')
+      const prefix = given('VersionPrefix'), suffix = given('VersionSuffix')
+      version = direct !== undefined ? direct : prefix ? (suffix === null ? null : `${prefix}${suffix ? `-${suffix}` : ''}`) : null
+    }
+    const symbols = new Map<string, string[]>()
     for (const s of q<Sym>(m.db, "select s.id, s.qualified_name from symbol s join file f on f.id = s.file_id where s.kind not in ('module', 'project', 'package') and (? = '.' or f.path like ? || '/%') order by f.path, s.start_byte", dir, dir)) {
       const local = ecosystem === 'npm' ? s.qualified_name.slice(s.qualified_name.indexOf(':') + 1) : s.qualified_name
       symbols.set(local, [...(symbols.get(local) ?? []), s.id])
     }
-    out.push({ ecosystem, name: p.name, version: typeof version === 'string' ? version : null, symbols })
+    out.push({ ecosystem, name: p.name, id, version: typeof version === 'string' ? version : null, unevaluated: [...unevaluated].sort(), symbols })
   }
   return out
 }
@@ -281,18 +321,23 @@ function packageSymbolLinks(m: Member, members: Member[], packages: Map<Member, 
   for (const ecosystem of Object.keys(ECOSYSTEMS) as Ecosystem[]) {
     const mine = (o: Member) => packages.get(o)!.filter((p) => p.ecosystem === ecosystem)
     const own = new Set(mine(m).map((p) => p.name))
-    const installed = installedVersions(m, ecosystem)
+    // NuGet ids are case-insensitive.
+    const key = (id: string) => (ecosystem === 'nuget' ? id.toLowerCase() : id)
+    const installed = new Map([...installedVersions(m, ecosystem)].map(([id, v]) => [key(id), v]))
     for (const f of q<Fact & { type: string; module: string }>(m.db, `select a.id as assertion_id, a.source_id, a.type, x.module, x.name from assertion a join external_symbol x on x.id = a.target_id where a.resolution = 'resolved_external' and a.adapter = '${ECOSYSTEMS[ecosystem].adapter}' and a.source_kind = 'symbol' and a.type in (${types})`)) {
       if (own.has(f.module)) continue
       const builders = members.filter((o) => o !== m).flatMap((o) => mine(o).filter((p) => p.name === f.module).map((p) => ({ o, p })))
       if (!builders.length) continue
-      const versions = [...new Set(installed.get(f.module) ?? [])], used = versions.length === 1 ? versions[0]! : null
-      const targets = builders.flatMap(({ o, p }) => (p.symbols.get(f.name) ?? []).map((symbol_id) => ({ repository_id: o.repository_id, symbol_id, confidence: used !== null && used === p.version ? 1 : 0.8 })))
+      // The version installed is recorded under the package id, which for a project that sets PackageId is not the assembly name.
+      const versions = [...new Set(installed.get(key(builders[0]!.p.id)) ?? [])], used = versions.length === 1 ? versions[0]! : null
+      const exact = (p: BuiltPackage) => used !== null && used === p.version && !p.unevaluated.length
+      const targets = builders.flatMap(({ o, p }) => (p.symbols.get(f.name) ?? []).map((symbol_id) => ({ repository_id: o.repository_id, symbol_id, confidence: exact(p) ? 1 : 0.8 })))
       const built = builders.length === 1 ? builders[0]!.p.version : null
+      const unevaluated = builders.length === 1 ? builders[0]!.p.unevaluated : []
       const mismatch = builders.length === 1 && (used === null || used !== built)
       links.push({
         type: f.type, rule: 'package_symbol', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets, ambiguous: targets.length > 1,
-        detail: { package: f.module, name: f.name, installed: versions.length ? versions.join(', ') : null, built, ...(mismatch ? { inferred: 'version_mismatch' } : {}) },
+        detail: { package: f.module, name: f.name, installed: versions.length ? versions.join(', ') : null, built, ...(unevaluated.length ? { inferred: 'property_unevaluated', unevaluated: unevaluated.join(', ') } : mismatch ? { inferred: 'version_mismatch' } : {}) },
       })
     }
   }

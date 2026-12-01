@@ -72,7 +72,33 @@ public sealed class StaticProject
         }
         foreach (var (id, version, props) in InheritedPackages(dir, textByPath))
             if (!p.PackageReferences.Any(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase))) p.InheritedPackageReferences.Add((id, version, props));
+        // Properties as MSBuild would see them: the project over Directory.Build.props (nearest first) over Directory.Packages.props.
+        ReadProperties(root, p.Properties, overwrite: true);
+        for (var d = dir; ; d = System.IO.Path.GetDirectoryName(d)?.Replace('\\', '/') ?? "")
+        {
+            foreach (var name in new[] { "Directory.Build.props", "Directory.Packages.props" })
+                if (textByPath.TryGetValue(d.Length == 0 ? name : $"{d}/{name}", out var text))
+                    try { ReadProperties(XDocument.Parse(text).Root!, p.Properties, overwrite: false); } catch (System.Xml.XmlException) { }
+            if (d.Length == 0) break;
+        }
         return p;
+    }
+
+    /// <summary>The MSBuild properties the static reader has: simple properties of unconditioned property groups.</summary>
+    public Dictionary<string, string> Properties { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    private static void ReadProperties(XElement root, Dictionary<string, string> into, bool overwrite)
+    {
+        foreach (var e in root.Elements().Where(g => g.Name.LocalName == "PropertyGroup" && g.Attribute("Condition") is null).Elements().Where(e => e.Attribute("Condition") is null && !e.HasElements))
+            if (overwrite) into[e.Name.LocalName] = e.Value.Trim(); else into.TryAdd(e.Name.LocalName, e.Value.Trim());
+    }
+
+    /// <summary>A value with its `$(Name)` references replaced by the properties read, or null when one cannot be (an undefined property or a property function).</summary>
+    public string? Expand(string value)
+    {
+        for (var i = 0; i < 8 && value.Contains("$(", StringComparison.Ordinal); i++)
+            value = Regex.Replace(value, @"\$\(([A-Za-z_][\w.]*)\)", m => Properties.GetValueOrDefault(m.Groups[1].Value) ?? m.Value);
+        return value.Contains("$(", StringComparison.Ordinal) ? null : value;
     }
 
     /// <summary>
