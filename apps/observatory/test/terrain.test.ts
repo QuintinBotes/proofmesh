@@ -2,7 +2,7 @@ import zlib from 'node:zlib'
 import fc from 'fast-check'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { parseGalaxy, type GalaxyArea, type GalaxyData } from '../src/galaxyData'
-import { adjacency, areaAt, symbolsDrawn, areaCentre, cellRect, coverageOf, DRAWN_BUNDLES, drawnStrokes, FRAME, LABEL_PX, labels, terrainOf, type View } from '../src/terrainModel'
+import { adjacency, areaAt, symbolsDrawn, areaCentre, cellRect, coverageOf, DRAWN_BUNDLES, drawnStrokes, FRAME, LABEL_PX, labels, matchLook, terrainOf, type View } from '../src/terrainModel'
 import { groupsOf, MAX_GROUPS } from '../src/terrainGroups'
 import { galaxyFor } from '../../../packages/proofmesh/src/query/galaxy.js'
 import { layoutPositions, packCells, type LayoutCell } from '../../../packages/proofmesh/src/query/layout.js'
@@ -241,5 +241,16 @@ describe('#527 a large area is drawn as named groups, packed without overlap, un
     expect(groupsOf(big, t, fit(40000)).groups).toEqual([])
     expect([0, 1].map((k) => symbolsDrawn(small, terrainOf(small), fit(120), k))).toEqual([true, true])
     expect(groupsOf(small, terrainOf(small), fit(120)).groups).toEqual([])
+  })
+})
+
+describe('#525 a broad search draws its matches smaller and fainter, so they do not merge into masses', () => {
+  it('keeps full marks up to a hundred matches, then shrinks size and opacity as matches grow, never to nothing', () => {
+    expect(matchLook(1)).toEqual({ scale: 1.5, minPx: 9, maxPx: 30, alpha: 1 })
+    expect(matchLook(100)).toEqual({ scale: 1.5, minPx: 9, maxPx: 30, alpha: 1 })
+    const [a, b, c] = [matchLook(1600), matchLook(10821), matchLook(1e6)]
+    expect(a.minPx).toBeLessThan(9); expect(b.minPx).toBeLessThan(a.minPx); expect(c.minPx).toBeGreaterThanOrEqual(2.5)
+    expect(b.alpha).toBeLessThan(a.alpha); expect(c.alpha).toBeGreaterThanOrEqual(0.45)
+    expect(b.maxPx).toBeLessThan(10)
   })
 })
