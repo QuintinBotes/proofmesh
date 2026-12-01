@@ -327,7 +327,7 @@ export function schemaFacts(ops: Op[], e: Emit): { symbols: Fact[]; relationship
       ...(e.version ? { version: e.version } : {}), ...(e.down !== undefined ? { down: e.down } : {}), ...(e.revision ? { revision: e.revision } : {}),
     }
     relationships.push({
-      type: 'references', origin: e.origin ?? 'syntax', source: { file: e.file }, site: { path: e.file, range: e.range(op.at) },
+      type: 'references', origin: e.origin ?? 'framework_adapter', source: { file: e.file }, site: { path: e.file, range: e.range(op.at) },
       resolution: 'unresolved', reason: 'outside_capability',
       detail: { ...detail, name: op.table },
     })
