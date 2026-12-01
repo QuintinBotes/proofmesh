@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { Catalog } from '../src/meshstore/catalog.js'
 import { indexRepository } from '../src/indexer/coordinator.js'
 import { runTool } from '../src/query/tools.js'
@@ -30,6 +30,14 @@ describe('A34 #31 finding repositories over MCP when several are registered', ()
     }
   })
 
+  it('#556 list_repositories names no timeout in stop_reasons however long it took, since its answer is whole', () => {
+    let now = 0
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => (now += 1e7))
+    try {
+      expect(tool(d, 'list_repositories', {}).completion).toMatchObject({ truncated: false, stop_reasons: [], timed_out: false })
+    } finally { clock.mockRestore() }
+  })
+
   it('list_repositories needs no repository_id and names each one\'s current snapshot', () => {
     const env = tool(d, 'list_repositories', {})
     expect(env.snapshot).toBeNull()
@@ -40,6 +48,19 @@ describe('A34 #31 finding repositories over MCP when several are registered', ()
       expect(r.root_exists).toBe(true)
       expect(r.snapshot?.id).toMatch(/^snap_/)
     }
+  })
+
+  it('#555 list_repositories leaves out a registration whose root is gone and says so, unless include_missing is true', () => {
+    const gone = copyFixture()
+    const c = Catalog.open(d)
+    const goneId = c.addRepository(gone).id
+    c.close()
+    fs.rmSync(gone, { recursive: true, force: true })
+    const env = tool(d, 'list_repositories', {})
+    expect((env.data.repositories as Array<{ id: string }>).map((r) => r.id)).not.toContain(goneId)
+    expect(env.limitations.join('\n')).toContain('1 registered repositories whose root no longer exists are left out')
+    const all = tool(d, 'list_repositories', { include_missing: true }).data.repositories as Array<{ id: string; root_exists: boolean }>
+    expect(all.find((r) => r.id === goneId)?.root_exists).toBe(false)
   })
 
   it('list_queries answers without a repository: the tool catalog and every repository\'s records', () => {

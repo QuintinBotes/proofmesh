@@ -1,7 +1,7 @@
 // NFR005, #41: the Observatory benchmark. One command measures what a reader waits for, on a pinned fixture, in a pinned browser
 // and viewport, over several cold runs, and checks the medians against the published budgets (budgets.json). README.md says how.
 //
-// Usage: node bench/observatory/frames.mjs [--fixture typeorm|synthetic, default typeorm] [--nodes N] [--seed S] [--runs N] [--out out/obs.json]
+// Usage: node bench/observatory/frames.mjs [--mobile] [--fixture typeorm|synthetic, default typeorm] [--nodes N] [--seed S] [--runs N] [--out out/obs.json]
 //          [--budgets file] [--check] [--query text] [--palette-query text] [--inject-task-ms N] [--headed]
 //        node bench/observatory/frames.mjs --data-dir <dir> [--workspace W --repository R] ...   (an indexed data directory as it is)
 // Writes <out>.json and <out>.md, and prints the Markdown. --check exits 1 when a median misses its budget.
@@ -34,7 +34,10 @@ if (!(fixtureName === 'typeorm' || fixtureName === 'synthetic' || dataDirArg) ||
   console.error('usage: node bench/observatory/frames.mjs [--fixture typeorm|synthetic, default typeorm] [--nodes N] [--seed S] [--runs N] [--out file.json] [--budgets file] [--check] [--inject-task-ms N] [--headed]\n       node bench/observatory/frames.mjs --data-dir <dir> [--workspace W --repository R] [...]')
   process.exit(2)
 }
-const VIEWPORT = { width: 1400, height: 900 }
+// --mobile (#565): an iPhone-sized touch viewport and the CPU slowed 4x; the budgets are the same.
+const MOBILE = args.includes('--mobile')
+const VIEWPORT = MOBILE ? { width: 390, height: 844 } : { width: 1400, height: 900 }
+const DEVICE = MOBILE ? { isMobile: true, hasTouch: true } : {}
 const GPU_ARGS = ['--ignore-gpu-blocklist', '--enable-gpu']
 const log = (s) => console.error(`observatory-bench: ${s}`)
 const fail = (s) => { console.error(`observatory-bench: ${s}`); process.exit(1) }
@@ -207,13 +210,14 @@ async function coldRun(i, { keepFor } = {}) {
   const v = await startView()
   const server = await chromium.launchServer({ headless, args: GPU_ARGS, ...(exe ? { executablePath: exe } : {}) })
   const browser = await chromium.connect(server.wsEndpoint())
-  const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 })
+  const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, ...DEVICE })
   await context.addInitScript(observePage, INJECT)
   const page = await context.newPage()
   // A page error means the view is broken; stop at once rather than wait out a timeout.
   page.on('pageerror', (e) => { console.error(`page error: ${e.message}`); server.close().finally(() => process.exit(1)) })
   const cdp = await context.newCDPSession(page)
   await cdp.send('Performance.enable')
+  if (MOBILE) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
   const finishLoadBytes = collectLoadBytes(page, v.origin)
   log(`cold run ${i}${i === 0 ? ' (first, reported apart)' : ''}`)
   await page.goto(v.url)

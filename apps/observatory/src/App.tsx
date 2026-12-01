@@ -151,11 +151,15 @@ export function App() {
   // A link to a snapshot no longer published, and the one offered instead (FR1765).
   const [gone, setGone] = useState<{ id: string; nearest: string | null } | null>(null)
   const [palette, setPalette] = useState(false)
+  // Below 900 px the sidebar is a sheet opened from the header, and the legend a line opened on tap (#565).
+  const [drawer, setDrawer] = useState(false)
+  const [legendOpen, setLegendOpen] = useState(false)
   // The commands with a single key, as of the last render, for the key handler below.
   const keyed = useRef<Command[]>([])
   useEffect(() => {
     // Control+K or ⌘K opens the palette from anywhere; '/', '?' and the single keys only where typing is not text (FR1140, FR1144).
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawer(false)
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette(true); return }
       if (e.metaKey || e.ctrlKey || e.altKey || (e.target as Element | null)?.closest?.('input, textarea, select, [contenteditable], [role=dialog]')) return
       const command = e.key === '/' || e.key === '?' ? { run: () => setPalette(true) } : keyed.current.find((c) => c.key === e.key)
@@ -575,7 +579,8 @@ export function App() {
     setLoading(true)
     try { await loadFocus(await pointCard(index)) } catch (e) { report(e) } finally { setLoading(false) }
   }, [loadFocus, pointCard, report])
-  const openView = (m: Mode) => setMode(m)
+  // The workspace is chosen in the sidebar, a sheet on a phone, so it opens for the choice (#565).
+  const openView = (m: Mode) => { setMode(m); if (m === 'ecosystem' && !workspace && window.matchMedia('(max-width: 899px)').matches) setDrawer(true) }
   /** Brings a file's cell into view in the Terrain, or its nearest directory's when it holds no symbol and so has no cell (FR1404). */
   const openFile = (path: string) => {
     setMode('terrain')
@@ -622,7 +627,7 @@ export function App() {
 
   const cov = status?.coverage
   return (
-    <div className="app">
+    <div className="app" data-drawer={drawer ? 'open' : 'closed'}>
       <header className="top">
         <div className="brand"><span className="mark" aria-hidden="true">◎</span> PROOFMESH <span className="dim">OBSERVATORY</span></div>
         <div className="tabs" role="tablist" aria-label="Mode">
@@ -630,9 +635,11 @@ export function App() {
         </div>
         <input id="search" className="search" type="search" aria-label="Search" value={query} placeholder="Search names, namespaces, areas…" autoComplete="off" spellCheck={false}
           onChange={(e) => search(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') search(query) }} />
+        <button type="button" className="mobile-only find-btn" onClick={() => setPalette(true)}>Find</button>
+        <button type="button" className="mobile-only controls-btn" aria-expanded={drawer} onClick={() => setDrawer((d) => !d)}>Controls</button>
         {status && (
           <div className="crumbs">
-            <b>{visible(status.data.repository.name)}</b> · {new Date(status.snapshot.published_at).toLocaleDateString()} · {status.snapshot.analysis_mode === 'no_execution' ? 'no execution' : 'trusted build'}
+            <b>{visible(status.data.repository.name)}</b><span className="crumb-rest"> · {new Date(status.snapshot.published_at).toLocaleDateString()} · {status.snapshot.analysis_mode === 'no_execution' ? 'no execution' : 'trusted build'}</span>
             <span className="snap" title={status.snapshot.id}>{status.snapshot.id.slice(0, 13)}</span>
           </div>
         )}
@@ -650,7 +657,9 @@ export function App() {
         </div>
       )}
       {error && <div className="error" role="alert">{error}</div>}
+      {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
       <aside className="left" aria-label="Controls">
+        <div className="sheet-head"><b>Controls</b><button type="button" aria-label="Close controls" onClick={() => setDrawer(false)}>×</button></div>
         {snapshots.length > 1 && status && <TimeStrip snapshots={snapshots} shown={shownId} onGo={goTo} step={step && shownMarks ? { base: step.data.base.snapshot_id, counts: stepCounts(step.data), truncated: step.truncated, marks: shownMarks } : null} />}
         {mode === 'ecosystem' && (
           <section aria-label="Workspace">
@@ -671,7 +680,7 @@ export function App() {
                 <ul className="legend-areas">
                   {legend.shown.map(({ index: i, name, count }) => (
                     <li key={name}>
-                      <button type="button" aria-pressed={galaxyArea === i} onClick={() => { setQuery(''); setGalaxyArea(galaxyArea === i ? null : i) }} onMouseEnter={() => setHoverArea(i)} onMouseLeave={() => setHoverArea(null)} onFocus={() => setHoverArea(i)} onBlur={() => setHoverArea(null)}>
+                      <button type="button" aria-pressed={galaxyArea === i} onClick={() => { setQuery(''); setGalaxyArea(galaxyArea === i ? null : i); setDrawer(false) }} onMouseEnter={() => setHoverArea(i)} onMouseLeave={() => setHoverArea(null)} onFocus={() => setHoverArea(i)} onBlur={() => setHoverArea(null)}>
                         <span className="name" title={name}>{visible(name)}</span><span className="count">{count.toLocaleString('en')}</span>
                       </button>
                     </li>
@@ -684,7 +693,7 @@ export function App() {
                 <ul className="legend-bundles">
                   {drawnPairs.map((p) => (
                     <li key={`${p.from}>${p.to}`}>
-                      <button type="button" aria-pressed={bundle?.pair === p} title={pairText(galaxy, p)} onClick={() => void openBundle(p)}>
+                      <button type="button" aria-pressed={bundle?.pair === p} title={pairText(galaxy, p)} onClick={() => { void openBundle(p); setDrawer(false) }}>
                         <span className="name">{visible(areaLabels(galaxy.areas)[p.from]!)} → {visible(areaLabels(galaxy.areas)[p.to]!)}</span>
                         <span className="count">{p.observed ? <span className="basis observed">{p.observed.toLocaleString('en')} observed</span> : null}{p.inferred ? <span className="basis inferred">{p.inferred.toLocaleString('en')} inferred</span> : null}</span>
                       </button>
@@ -744,6 +753,13 @@ export function App() {
           </details>
         )}
       </aside>
+      {/* The sidebar is a sheet below 900 px, so the focus is also named above the lens, where it can be read and acted on (#565). */}
+      {mode === 'explore' && focus && (
+        <section className="focus-strip" aria-label="Focus">
+          <div className="focus-text"><span className="dim">{focus.kind}</span> <b>{visible(focus.qualified_name)}</b><div className="dim">{visible(focus.path)}:{focus.start_line}</div></div>
+          <button type="button" onClick={() => setDrawer(true)}>Trace a path</button>
+        </section>
+      )}
       <main className="center" aria-label="Trace" data-loading={loading}>
         {/* Diff is a table of its own, so the graph-or-table switch has nothing to switch there. */}
         {mode !== 'diff' && (
@@ -967,7 +983,8 @@ export function App() {
           {evidence.focusId && <button type="button" onClick={() => void loadFocus(evidence.focusId!)}>Explore from here</button>}
         </aside>
       )}
-      <section className="legend" aria-label="Legend">
+      <section className="legend" aria-label="Legend" data-open={legendOpen}>
+        <button type="button" className="legend-toggle" aria-expanded={legendOpen} onClick={() => setLegendOpen((o) => !o)}>Legend{exportable ? ' and export' : ''}<span aria-hidden="true">{legendOpen ? '▾' : '▴'}</span></button>
         {mode === 'terrain' && <div className="dim">Each cluster is an area, in a colour that only tells areas apart; linked symbols are pulled together. Zoom in to read names, the busiest first; point at or click a symbol to light its neighbours. Lines between clusters are bundles of relationships, the arrowhead at the area called: solid is observed, dashed is inferred; the twelve strongest and every inferred one are drawn, with every bundle of the area under the pointer. Hatching marks an area with over 4% of its calls unresolved; a dashed ghost cell holds files the graph cannot analyse. Click a bundle to list its relationships.</div>}
         {mode === 'ecosystem' && <div className="dim">Each node is a repository, sized by its symbols; a label ending “newer snapshot exists” was linked from a snapshot that is no longer its current one. Lines are links between repositories, thicker for more; an amber line has candidates only. Short amber stubs are client facts that matched nothing in the workspace. Click a repository to see its links and colour the others by their relation to it; open it from there.
           <div>{(Object.keys(RELATION_COLOURS) as Relation[]).map((r) => <span key={r}><span className="sw" style={{ background: RELATION_COLOURS[r] }} /> {RELATION_WORDS[r]} </span>)}</div></div>}

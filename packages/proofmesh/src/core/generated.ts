@@ -4999,13 +4999,17 @@ ref: (string | null)
 }
 
 /**
- * The registered repositories, with the id every other tool takes as repository_id, the root, whether the root still exists, the current snapshot and its commit. Needs no repository_id: call it first when several repositories are registered.
+ * The registered repositories, with the repository_id other tools take, the root, whether the root exists, the current snapshot and commit. Needs no repository_id: call it first when several are registered.
  */
 export interface ListRepositoriesInput {
 /**
  * compact leaves out the snapshot-wide parts of the envelope (unresolved reasons, standing limitations) that an earlier answer from the same snapshot already gave; query-specific limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
+/**
+ * Also list registrations whose root is gone (default: counted only).
+ */
+include_missing?: boolean
 }
 
 export interface ListSnapshotsData {
