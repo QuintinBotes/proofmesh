@@ -206,6 +206,8 @@ export const SYMBOL_LABEL_PX = 14
 
 export type Label = { key: string; kind: 'area' | 'file' | 'symbol'; text: string; title: string; left: number; top: number; width: number; height: number; index: number; /** A symbol's label: where its point is on screen. */ at?: [number, number]; /** The box is centred on its left plus half its width, and drawn so. */ centred: boolean }
 const CHAR_PX = 7, LINE_PX = 16
+/** The gap kept round an area's label, in pixels, so neighbours' labels do not touch. */
+const AREA_GAP_X = 6, AREA_GAP_Y = 4
 export type LabelOptions = { max?: number; /** The filter chip is up, at the top middle. */ chip?: boolean; /** Cells to name by their own text, such as the file the palette opened. */ cells?: number[]; /** The symbols to name first, such as the one the pointer rests on and its neighbours. */ pinned?: number[]; /** The drawn symbols, busiest first; asked for only when symbols are far enough apart to be named. */ hubs?: Uint32Array | (() => Uint32Array) }
 
 /**
@@ -219,7 +221,9 @@ export function labels(d: GalaxyData, t: Terrain, v: View, o: LabelOptions = {})
   // The controls over the map keep their ground: the Graph and Table switch, the zoom buttons and the filter chip.
   const blocked = [{ left: 8, top: 8, width: 150, height: 48 }, { left: v.width - 60, top: 8, width: 56, height: 140 }, ...(o.chip ? [{ left: v.width / 2 - 190, top: 8, width: 380, height: 48 }] : [])]
   const clash = (l: Rect, q: Rect) => l.left < q.left + q.width && q.left < l.left + l.width && l.top < q.top + q.height && q.top < l.top + l.height
-  const free = (l: Label) => !placed.some((q) => clash(l, q)) && !blocked.some((q) => clash(l, q))
+  // Area labels keep a gap round them (#517): they are bold and have a halo, so boxes that merely touch read as overlapping.
+  const padded = (l: Label): Rect => (l.kind === 'area' ? { left: l.left - AREA_GAP_X, top: l.top - AREA_GAP_Y, width: l.width + 2 * AREA_GAP_X, height: l.height + 2 * AREA_GAP_Y } : l)
+  const free = (l: Label) => !placed.some((q) => clash(padded(l), q)) && !blocked.some((q) => clash(l, q))
   const onScreen = (r: Rect) => r.left < v.width && r.top < v.height && r.left + r.width > 0 && r.top + r.height > 0
   d.areas.forEach((a, k) => {
     const c = t.areaCell[k]!
