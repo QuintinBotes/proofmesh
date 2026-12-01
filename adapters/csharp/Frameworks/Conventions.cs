@@ -102,7 +102,7 @@ public sealed class Conventions(JsonNode config) : IExtractor
     };
 
     /// <summary>A configured type name, matched by its qualified name with or without type parameters.</summary>
-    private static bool Matches(ITypeSymbol type, string configured) =>
+    internal static bool Matches(ITypeSymbol type, string configured) =>
         DeclarationIndex.Qualified(type.OriginalDefinition) is var qualified && (qualified == configured || Generic.Replace(qualified, "") == Generic.Replace(configured, ""));
 
     private static readonly Regex Generic = new("<.*>$", RegexOptions.CultureInvariant);

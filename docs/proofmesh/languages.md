@@ -312,6 +312,82 @@ Each environment variable is one `env_var` symbol, named as written (case-sensit
 - Not read: Compose `env_file` (the file it names is read as a definer when it is committed), structured configuration keys (`appsettings.json`, Spring properties, .NET `configuration["Section:Key"]`), names built at run time beyond one wrapper level, and C# Pulumi dictionaries.
 - The fixture is `fixtures/env-vars`.
 
+## Declared clients: in-house HTTP and messaging wrappers (FR3120 to FR3125)
+
+A company often wraps HTTP and messaging in its own library: `AcmeHttp.Send("billing", "/v1/invoices")`, `bus.PublishAsync<OrderPlaced>()`, with base URLs from configuration and topic names computed by a helper. The built-in rules (Refit, Confluent.Kafka, `fetch`, axios, `AddHttpClient`) do not know such a wrapper, so its calls stay unresolved boundaries and `workspace link` has nothing to link. A clients file names the wrapper, and each call to it becomes the facts a built-in client makes.
+
+The file is `.proofmesh/clients.yaml` in the repository, validated by `schemas/clients/0.1.schema.json`. It is data: reading it runs nothing. To share one file across a workspace, register it for each member with `proofmesh repo clients <repository> <file.yaml>` (`--clear` removes it, no file prints it); a rule of the repository's own file replaces a registered rule of the same name. The rules go to the C# and TypeScript adapters (TypeScript covers JavaScript) in their configuration, so they are part of snapshot identity: editing the file indexes again, and a file that is invalid is refused before the index starts.
+
+A client has a `name`, a `kind` and a `match`:
+
+- `kind: http` makes `calls_service` from a `service` and `dispatches_to` an outbound endpoint from a `path` (with an optional `verb`, `ANY` without one). A scheme, host and query are dropped from the path. Either alone is enough.
+- `kind: publish` and `kind: consume` make `publishes` and `consumes` a `channel`. An optional `transport` prefixes it as `<transport>:<channel>`, as the built-in Kafka rule does (`kafka:orders.placed`), so only the same transport matches.
+- `match.type` is the type that declares the wrapper: qualified in C# (type parameters ignored), a class, interface, namespace or object name in TypeScript. A call through a type that derives from or implements it matches. `match.method` is the method name; with only `type`, every method of the type matches, which is how `IBillingApi → service billing` is declared.
+
+A value (`service`, `path`, `verb`, `channel`) is a string constant, or an object with exactly one source:
+
+| Source | Reads |
+|---|---|
+| `const` | the string |
+| `arg` | the argument at this position, as the method declares its parameters, or for this parameter name; a compile-time constant (a C# `const`, a TypeScript `const` of a literal type) |
+| `type_argument` | the generic type argument at this position: the type's simple name, so a contract package's event type name is the channel on both sides |
+| `argument_type` | the static type of the argument at this position: its simple name |
+
+and optional modifiers: `via` (with a type source: `attribute` of the type, a C# attribute or TypeScript decorator, by `argument` position or `property`; or a static `member` of the type, a constant or one created with `new X(a, b)` whose `argument` is the value), `config: true` (with `arg`: the argument reads a configuration key, an indexer, `GetValue`, `GetSection`, `config.get('k')` or `process.env.NAME`, and the key is the value), `unknown_prefix: true` (with `arg`: everything up to the last non-constant part of an interpolated string or concatenation is an environment prefix and is dropped) and `capture` (a regular expression; its first group, else the whole match, is the value, which takes a service out of `Services:Billing:Url` or strips `^(dev|prod)\.`).
+
+Every fact records the declaring rule: `detail.rule` is `declared:<name>`, and the link made from it carries `declared_by` in its detail. The facts are the ones the built-in rules make, so `workspace link` matches them with the same rules (`http_route`, `service_name`, `messaging`) and a call that matched nothing is an `unresolved` link, a boundary.
+
+A declared value that is not a compile-time constant is never guessed. The call becomes an unresolved relationship, reason `outside_capability`, on the calling code, with `detail.why` naming the value; `workspace_status` counts it with the other unresolved sites. A path built with interpolation keeps its constant text and each hole becomes a `{param}` segment (`/v1/invoices/{id}` written `$"/v1/invoices/{id}"`), so a literal segment must still match literally. A call whose declaring method does not resolve (a package not restored, an `any`) matches no rule.
+
+A worked example, from `fixtures/declared-clients/storefront/.proofmesh/clients.yaml`:
+
+```yaml
+schema_version: "0.1"
+clients:
+  # AcmeHttp.Send("billing", "/v1/invoices"): a POST to a service by name.
+  - name: acme-http-send
+    kind: http
+    match: { type: Acme.Http.AcmeHttp, method: Send }
+    service: { arg: 0 }
+    path: { arg: 1 }
+    verb: POST
+  # AcmeHttp.Get(configuration["Services:Billing:Url"], "/v1/statements"): the service is a part of the configuration key.
+  - name: acme-http-get
+    kind: http
+    match: { type: Acme.Http.AcmeHttp, method: Get }
+    service: { arg: 0, config: true, capture: "^Services:([^:]+):" }
+    path: { arg: 1 }
+    verb: GET
+  # Every call through the Refit interface IBillingApi goes to the billing service.
+  - name: billing-refit
+    kind: http
+    match: { type: Storefront.IBillingApi }
+    service: billing
+  # PublishAsync<OrderPlaced>(...): the topic the event type's [Topic("orders.placed")] attribute names.
+  - name: bus-publish
+    kind: publish
+    match: { type: Acme.Eventing.IEventBus, method: PublishAsync }
+    transport: kafka
+    channel: { type_argument: 0, via: { attribute: Acme.Eventing.TopicAttribute } }
+  # PublishRawAsync($"{env}.stock-reserved", ...): the environment prefix is dropped, so every environment is one channel.
+  - name: bus-publish-raw
+    kind: publish
+    match: { type: Acme.Eventing.IEventBus, method: PublishRawAsync }
+    transport: kafka
+    channel: { arg: 0, unknown_prefix: true }
+  # ConsumeAsync<PaymentCaptured>(...): the event type's name, which the publishing repository's contract package shares.
+  - name: bus-consume
+    kind: consume
+    match: { type: Acme.Eventing.IEventBus, method: ConsumeAsync }
+    channel: { type_argument: 0 }
+```
+
+With the TypeScript repository `billing` (`fixtures/declared-clients/billing`) declaring `acmeHttp.send`, `bus.subscribe` and the rest the same way, `workspace link` makes `calls_endpoint` from `Checkout.Invoice` to `POST v1/invoices` and `GET v1/invoices/{id}` in `billing`, `calls_service` from the three call forms to `billing`, and `messages` from `kafka:orders.placed` to the consumer that reads the topic from its event type's static `topic`. The call `AcmeHttp.Send(serviceName, ...)` is an unresolved `calls_service`, and `PublishRawAsync(Helpers.GetTopicName(env, "inventory", null))` an unresolved `publishes`: a topic a helper computes is not a constant. Declare it as `arg` only when the call passes a constant, or declare the event type's attribute or static member the helper reads.
+
+Refit: an interface method with a Refit verb attribute is already an outbound endpoint (`rule` `refit`; its path is relative to the client's base address, which is not read). Its service is known from the registration when `AddRefitClient<T>(httpClientName: "billing-service")` passes a constant name: each call to a method of `T` is a `calls_service` of that name from the calling code (rule `refit_client_name`), and a name that is not a constant is unresolved on the registering code. A base address from configuration is not read; declare the interface in the clients file as above instead.
+
+Not read: a client built with `new`, a method group or delegate passed rather than called, a wrapper called through a dynamic receiver, arguments of a call the declaring method of which does not resolve, and any language other than C# and TypeScript or JavaScript (a Python or Java wrapper stays an unresolved call). `arg` counts the parameters of the declared method, so the `this` parameter of an extension method is argument 0.
+
 ## Schema-first contracts: protobuf, gRPC and GraphQL (FR400 to FR405)
 
 A protobuf RPC or a GraphQL root field is where services in different languages meet. The contract is read as symbols, and the code that implements it and the code that calls it are linked to it, labelled inferred.

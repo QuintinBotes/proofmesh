@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "clients/0.1.schema.json",
+  "title": "Declared clients",
+  "description": "Declares in-house HTTP and messaging wrappers, so each call to one becomes the same facts a built-in client or messaging rule makes: a call to a service or an endpoint, or a publish to or consume of a channel. A call whose declared argument is not a constant is counted unresolved, never guessed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "clients"],
+  "properties": {
+    "schema_version": { "const": "0.1" },
+    "clients": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/client" }
+    }
+  },
+  "$defs": {
+    "client": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "kind", "match"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$", "description": "Recorded as `declared:<name>` in the rule of every fact and link the declaration makes." },
+        "kind": { "enum": ["http", "publish", "consume"] },
+        "match": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "type": { "type": "string", "minLength": 1, "description": "The type that declares the wrapper: qualified in C# (type parameters ignored), the class, interface, namespace or object name in TypeScript. A call through a subtype or implementation of it matches. Without `method`, every method of the type." },
+            "method": { "type": "string", "minLength": 1, "description": "The method or function name. Without `type`, any method of that name." }
+          }
+        },
+        "service": { "$ref": "#/$defs/value", "description": "http only: the service the call goes to; makes a calls_service fact." },
+        "path": { "$ref": "#/$defs/value", "description": "http only: the path, relative or absolute (a scheme, host and query are dropped); makes a dispatches_to endpoint fact." },
+        "verb": { "$ref": "#/$defs/value", "description": "http only: the HTTP verb; ANY when not declared." },
+        "channel": { "$ref": "#/$defs/value", "description": "publish and consume only: the channel." },
+        "transport": { "type": "string", "minLength": 1, "description": "publish and consume only: prefixes the channel as `<transport>:<channel>`, as the built-in Kafka rule does, so only the same transport matches." }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "http" } } },
+          "then": { "anyOf": [{ "required": ["service"] }, { "required": ["path"] }], "not": { "anyOf": [{ "required": ["channel"] }, { "required": ["transport"] }] } },
+          "else": { "required": ["channel"], "not": { "anyOf": [{ "required": ["service"] }, { "required": ["path"] }, { "required": ["verb"] }] } }
+        }
+      ]
+    },
+    "value": {
+      "description": "Where a value comes from: a constant string, or an object that names the argument, generic type argument or argument type it is read from.",
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "const": { "type": "string", "minLength": 1 },
+            "arg": { "oneOf": [{ "type": "integer", "minimum": 0 }, { "type": "string", "minLength": 1 }], "description": "The argument at this position (as the method declares its parameters), or the one for this parameter name. Must be a compile-time constant, unless `config` or `unknown_prefix` says otherwise." },
+            "type_argument": { "type": "integer", "minimum": 0, "description": "The generic type argument at this position; the value is the type's simple name, or what `via` reads from it." },
+            "argument_type": { "type": "integer", "minimum": 0, "description": "The static type of the argument at this position; the value is the type's simple name, or what `via` reads from it." },
+            "config": { "type": "boolean", "description": "With `arg`: the argument reads a configuration key (an indexer, GetValue, GetSection, `config.get`, `process.env.NAME`), and the key is the value. Combine with `capture` to take the service out of a key such as `Services:Billing:Url`." },
+            "unknown_prefix": { "type": "boolean", "description": "With `arg`: everything up to the last non-constant part of an interpolated string or concatenation is an environment prefix; the constant rest, without leading separators, is the value. Nothing constant after it is unresolved." },
+            "via": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "With `type_argument` or `argument_type`: read the value from the type, not its name.",
+              "oneOf": [{ "required": ["attribute"] }, { "required": ["member"] }],
+              "properties": {
+                "attribute": { "type": "string", "minLength": 1, "description": "An attribute (C#) or decorator (TypeScript) on the type; qualified, or simple (an `Attribute` suffix is optional)." },
+                "member": { "type": "string", "minLength": 1, "description": "A static member of the type: a constant, or one initialised with `new X(...)`, whose argument `argument` is the value." },
+                "argument": { "type": "integer", "minimum": 0, "description": "The positional argument of the attribute, or of the object created for the member. Default 0." },
+                "property": { "type": "string", "minLength": 1, "description": "A named argument of the attribute instead (C# `Name = \"x\"`, or a property of an object literal)." }
+              }
+            },
+            "capture": { "type": "string", "minLength": 1, "description": "A regular expression applied to the value. Its first group, or else the whole match, is the value; a value it does not match is unresolved. Strips an environment prefix, or takes a service out of a config key." }
+          },
+          "oneOf": [{ "required": ["const"] }, { "required": ["arg"] }, { "required": ["type_argument"] }, { "required": ["argument_type"] }],
+          "dependentSchemas": {
+            "via": { "anyOf": [{ "required": ["type_argument"] }, { "required": ["argument_type"] }] },
+            "config": { "required": ["arg"] },
+            "unknown_prefix": { "required": ["arg"] }
+          }
+        }
+      ]
+    }
+  }
+}

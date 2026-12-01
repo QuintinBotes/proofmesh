@@ -1,0 +1,42 @@
+schema_version: "0.1"
+clients:
+  # acmeHttp.send('storefront', 'POST', '/v1/orders'): a service, a verb and a path, all arguments.
+  - name: acme-http-send
+    kind: http
+    match: { type: acmeHttp, method: send }
+    service: { arg: service }
+    verb: { arg: 1 }
+    path: { arg: path }
+
+  # bus.publish<PaymentCaptured>(...): the channel is the event type's name.
+  - name: bus-publish
+    kind: publish
+    match: { type: EventBus, method: publish }
+    channel: { type_argument: 0 }
+
+  # bus.emit<InvoiceIssued>(...): the channel is the topic the event type's Topic decorator names.
+  - name: bus-emit
+    kind: publish
+    match: { type: EventBus, method: emit }
+    channel: { type_argument: 0, via: { attribute: Topic } }
+
+  # bus.publishTo(`${env}-ledger`, ...): the leading environment part is dropped.
+  - name: bus-publish-to
+    kind: publish
+    match: { type: EventBus, method: publishTo }
+    transport: kafka
+    channel: { arg: 0, unknown_prefix: true }
+
+  # bus.subscribe<OrderPlaced>(...): the channel is the static topic property of the event type.
+  - name: bus-subscribe
+    kind: consume
+    match: { type: EventBus, method: subscribe }
+    transport: kafka
+    channel: { type_argument: 0, via: { member: topic } }
+
+  # bus.subscribeTo('stock-low', ...): the channel is the first argument; an environment part before it is dropped.
+  - name: bus-subscribe-to
+    kind: consume
+    match: { type: EventBus, method: subscribeTo }
+    transport: kafka
+    channel: { arg: 0, unknown_prefix: true }

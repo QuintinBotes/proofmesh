@@ -2838,6 +2838,24 @@
     "FR2506": [
       "packages/proofmesh/test/practices.test.ts"
     ],
+    "FR3120": [
+      "packages/proofmesh/test/declared-clients.test.ts"
+    ],
+    "FR3121": [
+      "packages/proofmesh/test/declared-clients.test.ts"
+    ],
+    "FR3122": [
+      "packages/proofmesh/test/declared-clients.test.ts"
+    ],
+    "FR3123": [
+      "packages/proofmesh/test/declared-clients.test.ts"
+    ],
+    "FR3124": [
+      "packages/proofmesh/test/declared-clients.test.ts"
+    ],
+    "FR3125": [
+      "packages/proofmesh/test/declared-clients.test.ts"
+    ],
     "FR2510": [
       "packages/proofmesh/test/standards.test.ts"
     ],

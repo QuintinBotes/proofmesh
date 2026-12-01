@@ -13,7 +13,7 @@ import { loadServiceMap, servicesNamed, type Service, type ServiceMap } from '..
 
 export const LINK_FORMAT_VERSION = '0.3'
 /** Each rule's version, and the link format's, join the link file's identity: a changed rule or format seals a new file. */
-export const RULES = { http_route: '3', messaging: '1', package: '1', service_name: '2', service_registry: '2', cloud_deploy: '1', cloud_messaging: '1', package_symbol: '1' } as const
+export const RULES = { http_route: '4', messaging: '2', package: '1', service_name: '3', service_registry: '2', cloud_deploy: '1', cloud_messaging: '1', package_symbol: '1' } as const
 export const linkPath = (dataDir: string, id: string) => path.join(dataDir, 'links', `${id}.db`)
 
 type Member = { repository_id: string; snapshot_id: string; name: string; db: Database.Database; registry?: Registry }
@@ -334,7 +334,10 @@ export function serviceMatches(service: string, repositoryName: string): boolean
 }
 
 const q = <T>(db: Database.Database, sql: string, ...params: unknown[]) => db.prepare(sql).all(...params) as T[]
-type Fact = { assertion_id: string; source_id: string; name: string }
+type Fact = { assertion_id: string; source_id: string; name: string; rule?: string | null }
+/** The declaring rule of a fact a declared client made (#622), cited on its link as `declared_by`. */
+const declaredBy = (f: Fact) => (f.rule?.startsWith('declared:') ? { declared_by: f.rule.slice('declared:'.length) } : {})
+const withDetail = (detail: Record<string, unknown>) => (Object.keys(detail).length ? { detail } : {})
 type Sym = { id: string; qualified_name: string }
 
 /** The link rules over the members: each outbound fact of one member against what the other members declare. */
@@ -357,19 +360,19 @@ function matchAll(members: Member[], store: EvidenceStore, services?: ServiceMap
   for (const m of members) {
     // http_route: an outbound HTTP client fact to an endpoint another member exposes.
     const own = exposed.get(m)!
-    for (const f of q<Fact>(m.db, "select a.id as assertion_id, a.source_id, t.qualified_name as name from assertion a join symbol t on t.id = a.target_id where a.type = 'dispatches_to' and t.kind = 'endpoint' and json_extract(a.detail, '$.direction') = 'outbound'")) {
+    for (const f of q<Fact>(m.db, "select a.id as assertion_id, a.source_id, t.qualified_name as name, json_extract(a.detail, '$.rule') as rule from assertion a join symbol t on t.id = a.target_id where a.type = 'dispatches_to' and t.kind = 'endpoint' and json_extract(a.detail, '$.direction') = 'outbound'")) {
       if (own.some((e) => routeScore(f.name, e.qualified_name) === 1)) continue
       const scored = others(m).flatMap((o) => exposed.get(o)!.map((e) => ({ repository_id: o.repository_id, symbol_id: e.id, confidence: routeScore(f.name, e.qualified_name) })).filter((t) => t.confidence > 0))
       // A well-known generic path (health, ready, metrics) is on every service: a path match alone is a candidate, never a resolved link.
       const generic = scored.length > 0 && GENERIC_ROUTE.test(route(f.name).segments.join('/'))
-      links.push({ type: 'calls_endpoint', rule: 'http_route', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets: bestOf(scored), ...(generic ? { ambiguous: true, detail: { generic_route: true } } : {}) })
+      links.push({ type: 'calls_endpoint', rule: 'http_route', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets: bestOf(scored), ...(generic ? { ambiguous: true } : {}), ...withDetail({ ...declaredBy(f), ...(generic ? { generic_route: true } : {}) }) })
     }
     // messaging: a channel a member publishes to, to the same channel another member consumes.
     const ownConsumed = new Set(q<Sym>(m.db, "select t.qualified_name from assertion a join symbol t on t.id = a.target_id where a.type = 'consumes' and t.kind = 'channel'").map((s) => s.qualified_name))
-    for (const f of q<Fact & { channel_id: string }>(m.db, "select min(a.id) as assertion_id, t.id as channel_id, t.id as source_id, t.qualified_name as name from assertion a join symbol t on t.id = a.target_id where a.type = 'publishes' and t.kind = 'channel' group by t.id")) {
+    for (const f of q<Fact & { channel_id: string }>(m.db, "select min(a.id) as assertion_id, json_extract(a.detail, '$.rule') as rule, t.id as channel_id, t.id as source_id, t.qualified_name as name from assertion a join symbol t on t.id = a.target_id where a.type = 'publishes' and t.kind = 'channel' group by t.id")) {
       if (ownConsumed.has(f.name)) continue
       const scored = others(m).flatMap((o) => q<Sym>(o.db, "select distinct t.id, t.qualified_name from assertion a join symbol t on t.id = a.target_id where a.type = 'consumes' and t.kind = 'channel' and t.qualified_name = ?", f.name).map((c) => ({ repository_id: o.repository_id, symbol_id: c.id, confidence: 1 })))
-      links.push({ type: 'messages', rule: 'messaging', source_repository_id: m.repository_id, source_symbol_id: f.channel_id, source_assertion_id: f.assertion_id, targets: scored })
+      links.push({ type: 'messages', rule: 'messaging', source_repository_id: m.repository_id, source_symbol_id: f.channel_id, source_assertion_id: f.assertion_id, targets: scored, ...withDetail(declaredBy(f)) })
     }
     // package: a package reference to the member project that builds that package.
     const ownProjects = projects.get(m)!
@@ -379,17 +382,17 @@ function matchAll(members: Member[], store: EvidenceStore, services?: ServiceMap
       links.push({ type: 'depends_on_package', rule: 'package', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets: scored })
     }
     // service_name: a named downstream service to the member repository that is that service.
-    for (const f of q<Fact>(m.db, "select a.id as assertion_id, a.source_id, t.qualified_name as name from assertion a join symbol t on t.id = a.target_id where a.type = 'calls_service' and t.kind = 'service'")) {
+    for (const f of q<Fact>(m.db, "select a.id as assertion_id, a.source_id, t.qualified_name as name, json_extract(a.detail, '$.rule') as rule from assertion a join symbol t on t.id = a.target_id where a.type = 'calls_service' and t.kind = 'service'")) {
       // A declared name is resolved through the service map; only a name the map does not declare falls back to matching by name (#590).
       const declared = declaredServices(services, f.name)
       if (declared.length) {
         const repos = [...new Set(declared.map((s) => s.repository))], targets = members.filter((o) => repos.includes(o.name)).map((o) => ({ repository_id: o.repository_id, symbol_id: null, confidence: 1 }))
-        if (!targets.some((t) => t.repository_id === m.repository_id)) links.push({ type: 'calls_service', rule: 'service_name', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets, ambiguous: declared.length > 1, detail: { services: declared.map((s) => s.id) } })
+        if (!targets.some((t) => t.repository_id === m.repository_id)) links.push({ type: 'calls_service', rule: 'service_name', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets, ambiguous: declared.length > 1, detail: { ...declaredBy(f), services: declared.map((s) => s.id) } })
         continue
       }
       if (serviceMatches(f.name, m.name)) continue
       const scored = others(m).filter((o) => serviceMatches(f.name, o.name)).map((o) => ({ repository_id: o.repository_id, symbol_id: null, confidence: 0.7 }))
-      links.push({ type: 'calls_service', rule: 'service_name', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets: scored })
+      links.push({ type: 'calls_service', rule: 'service_name', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets: scored, ...withDetail(declaredBy(f)) })
     }
     // A resource that names its own member is declared where it is deployed or used, which needs no link (A35); one that names nothing in the
     // workspace is no boundary either, since infrastructure names much that no member is.

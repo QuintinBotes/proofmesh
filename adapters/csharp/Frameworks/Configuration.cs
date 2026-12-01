@@ -20,7 +20,7 @@ public sealed class Configuration : IExtractor
     private static readonly HashSet<string> Reads = ["GetSection", "GetRequiredSection", "GetValue", "GetConnectionString"];
 
     /// <summary>A read: the construct and the full key, null when not a constant.</summary>
-    private sealed record Key(string Rule, string? Path);
+    internal sealed record Key(string Rule, string? Path);
 
     public void Extract(ExtractionContext context)
     {
@@ -46,7 +46,7 @@ public sealed class Configuration : IExtractor
         }
     }
 
-    private static Key? Read(SemanticModel model, ExpressionSyntax node)
+    internal static Key? Read(SemanticModel model, ExpressionSyntax node)
     {
         switch (model.GetOperation(node))
         {

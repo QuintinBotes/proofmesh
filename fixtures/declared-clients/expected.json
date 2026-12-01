@@ -1,0 +1,471 @@
+{
+  "facts": {
+    "storefront": [
+      {
+        "type": "calls_service",
+        "from": "Storefront.Checkout.Invoice",
+        "to": "billing",
+        "resolution": "resolved",
+        "rule": "declared:acme-http-send"
+      },
+      {
+        "type": "calls_service",
+        "from": "Storefront.Checkout.Invoice",
+        "to": "billing",
+        "resolution": "resolved",
+        "rule": "declared:acme-http-call"
+      },
+      {
+        "type": "calls_service",
+        "from": "Storefront.Checkout.Invoice",
+        "to": "billing",
+        "resolution": "resolved",
+        "rule": "declared:acme-http-call"
+      },
+      {
+        "type": "calls_service",
+        "from": "Storefront.Checkout.Invoice",
+        "to": "Billing",
+        "resolution": "resolved",
+        "rule": "declared:acme-http-get"
+      },
+      {
+        "type": "calls_service",
+        "from": "Storefront.Checkout.Invoice",
+        "to": null,
+        "resolution": "unresolved",
+        "rule": "declared:acme-http-send",
+        "why": "the service is not known: it is not a compile-time constant"
+      },
+      {
+        "type": "calls_service",
+        "from": "Storefront.Checkout.Invoice",
+        "to": "billing",
+        "resolution": "resolved",
+        "rule": "declared:billing-refit"
+      },
+      {
+        "type": "calls_service",
+        "from": "Storefront.Checkout.Invoice",
+        "to": "ledger-service",
+        "resolution": "resolved",
+        "rule": "refit_client_name"
+      },
+      {
+        "type": "calls_service",
+        "from": "Storefront.Wiring.RegisterByVariable",
+        "to": null,
+        "resolution": "unresolved",
+        "rule": "refit_client_name",
+        "why": "the client name is not a compile-time constant"
+      },
+      {
+        "type": "consumes",
+        "from": "Storefront.Checkout.Listen",
+        "to": "PaymentCaptured",
+        "resolution": "resolved",
+        "rule": "declared:bus-consume"
+      },
+      {
+        "type": "dispatches_to",
+        "from": "Storefront.Checkout.Invoice",
+        "to": "POST v1/invoices",
+        "resolution": "resolved",
+        "rule": "declared:acme-http-send"
+      },
+      {
+        "type": "dispatches_to",
+        "from": "Storefront.Checkout.Invoice",
+        "to": "GET v1/invoices/{param}",
+        "resolution": "resolved",
+        "rule": "declared:acme-http-call"
+      },
+      {
+        "type": "dispatches_to",
+        "from": "Storefront.Checkout.Invoice",
+        "to": "GET v1/statements",
+        "resolution": "resolved",
+        "rule": "declared:acme-http-get"
+      },
+      {
+        "type": "dispatches_to",
+        "from": "Storefront.Checkout.Invoice",
+        "to": "POST v1/unknown-service",
+        "resolution": "resolved",
+        "rule": "declared:acme-http-send"
+      },
+      {
+        "type": "dispatches_to",
+        "from": "Storefront.Checkout.Invoice",
+        "to": null,
+        "resolution": "unresolved",
+        "rule": "declared:acme-http-call",
+        "why": "the verb is not known: it is not a compile-time constant"
+      },
+      {
+        "type": "dispatches_to",
+        "from": "Storefront.IBillingApi.Refund",
+        "to": "POST v1/refunds",
+        "resolution": "resolved",
+        "rule": "refit"
+      },
+      {
+        "type": "dispatches_to",
+        "from": "Storefront.ILedgerApi.GetBalance",
+        "to": "GET v1/balances/{id}",
+        "resolution": "resolved",
+        "rule": "refit"
+      },
+      {
+        "type": "publishes",
+        "from": "Storefront.Checkout.Announce",
+        "to": "kafka:orders.placed",
+        "resolution": "resolved",
+        "rule": "declared:bus-publish"
+      },
+      {
+        "type": "publishes",
+        "from": "Storefront.Checkout.Announce",
+        "to": "kafka:stock-low",
+        "resolution": "resolved",
+        "rule": "declared:bus-publish-metadata"
+      },
+      {
+        "type": "publishes",
+        "from": "Storefront.Checkout.Announce",
+        "to": "kafka:stock-reserved",
+        "resolution": "resolved",
+        "rule": "declared:bus-publish-raw"
+      },
+      {
+        "type": "publishes",
+        "from": "Storefront.Checkout.Announce",
+        "to": null,
+        "resolution": "unresolved",
+        "rule": "declared:bus-publish-raw",
+        "why": "the channel is not known: it is not a compile-time constant"
+      }
+    ],
+    "billing": [
+      {
+        "type": "calls_service",
+        "from": "src/server:capture",
+        "to": "storefront",
+        "resolution": "resolved",
+        "rule": "declared:acme-http-send"
+      },
+      {
+        "type": "calls_service",
+        "from": "src/server:capture",
+        "to": "storefront",
+        "resolution": "resolved",
+        "rule": "declared:acme-http-send"
+      },
+      {
+        "type": "calls_service",
+        "from": "src/server:capture",
+        "to": null,
+        "resolution": "unresolved",
+        "rule": "declared:acme-http-send",
+        "why": "the service is not known: it is not a compile-time constant"
+      },
+      {
+        "type": "calls_service",
+        "from": "src/server:capture",
+        "to": null,
+        "resolution": "unresolved",
+        "rule": "declared:acme-http-send",
+        "why": "the service is not known: it is not a compile-time constant"
+      },
+      {
+        "type": "consumes",
+        "from": "src/server",
+        "to": "kafka:orders.placed",
+        "resolution": "resolved",
+        "rule": "declared:bus-subscribe"
+      },
+      {
+        "type": "consumes",
+        "from": "src/server",
+        "to": "kafka:stock-reserved",
+        "resolution": "resolved",
+        "rule": "declared:bus-subscribe-to"
+      },
+      {
+        "type": "consumes",
+        "from": "src/server",
+        "to": "kafka:stock-low",
+        "resolution": "resolved",
+        "rule": "declared:bus-subscribe-to"
+      },
+      {
+        "type": "dispatches_to",
+        "from": "src/server:capture",
+        "to": "POST v1/orders",
+        "resolution": "resolved",
+        "rule": "declared:acme-http-send"
+      },
+      {
+        "type": "dispatches_to",
+        "from": "src/server:capture",
+        "to": "GET v1/orders/{param}",
+        "resolution": "resolved",
+        "rule": "declared:acme-http-send"
+      },
+      {
+        "type": "dispatches_to",
+        "from": "src/server:capture",
+        "to": "GET v1/catalog",
+        "resolution": "resolved",
+        "rule": "declared:acme-http-send"
+      },
+      {
+        "type": "dispatches_to",
+        "from": "src/server:capture",
+        "to": "GET v1/unknown-service",
+        "resolution": "resolved",
+        "rule": "declared:acme-http-send"
+      },
+      {
+        "type": "publishes",
+        "from": "src/server:capture",
+        "to": "PaymentCaptured",
+        "resolution": "resolved",
+        "rule": "declared:bus-publish"
+      },
+      {
+        "type": "publishes",
+        "from": "src/server:capture",
+        "to": "billing.invoice-issued",
+        "resolution": "resolved",
+        "rule": "declared:bus-emit"
+      },
+      {
+        "type": "publishes",
+        "from": "src/server:capture",
+        "to": "kafka:ledger",
+        "resolution": "resolved",
+        "rule": "declared:bus-publish-to"
+      }
+    ]
+  },
+  "unresolved": 6,
+  "links": [
+    {
+      "type": "calls_endpoint",
+      "rule": "http_route",
+      "declared_by": "acme-http-send",
+      "source_repository": "storefront",
+      "source": "Storefront.Checkout.Invoice",
+      "target_repository": "billing",
+      "resolution": "resolved"
+    },
+    {
+      "type": "calls_endpoint",
+      "rule": "http_route",
+      "declared_by": "acme-http-call",
+      "source_repository": "storefront",
+      "source": "Storefront.Checkout.Invoice",
+      "target_repository": "billing",
+      "resolution": "resolved"
+    },
+    {
+      "type": "calls_endpoint",
+      "rule": "http_route",
+      "declared_by": "acme-http-get",
+      "source_repository": "storefront",
+      "source": "Storefront.Checkout.Invoice",
+      "target_repository": "billing",
+      "resolution": "resolved"
+    },
+    {
+      "type": "calls_endpoint",
+      "rule": "http_route",
+      "declared_by": "acme-http-send",
+      "source_repository": "storefront",
+      "source": "Storefront.Checkout.Invoice",
+      "target_repository": null,
+      "resolution": "unresolved"
+    },
+    {
+      "type": "calls_endpoint",
+      "rule": "http_route",
+      "declared_by": null,
+      "source_repository": "storefront",
+      "source": "Storefront.IBillingApi.Refund",
+      "target_repository": "billing",
+      "resolution": "resolved"
+    },
+    {
+      "type": "calls_endpoint",
+      "rule": "http_route",
+      "declared_by": null,
+      "source_repository": "storefront",
+      "source": "Storefront.ILedgerApi.GetBalance",
+      "target_repository": null,
+      "resolution": "unresolved"
+    },
+    {
+      "type": "calls_endpoint",
+      "rule": "http_route",
+      "declared_by": "acme-http-send",
+      "source_repository": "billing",
+      "source": "src/server:capture",
+      "target_repository": null,
+      "resolution": "unresolved"
+    },
+    {
+      "type": "calls_endpoint",
+      "rule": "http_route",
+      "declared_by": "acme-http-send",
+      "source_repository": "billing",
+      "source": "src/server:capture",
+      "target_repository": null,
+      "resolution": "unresolved"
+    },
+    {
+      "type": "calls_endpoint",
+      "rule": "http_route",
+      "declared_by": "acme-http-send",
+      "source_repository": "billing",
+      "source": "src/server:capture",
+      "target_repository": null,
+      "resolution": "unresolved"
+    },
+    {
+      "type": "calls_endpoint",
+      "rule": "http_route",
+      "declared_by": "acme-http-send",
+      "source_repository": "billing",
+      "source": "src/server:capture",
+      "target_repository": null,
+      "resolution": "unresolved"
+    },
+    {
+      "type": "calls_service",
+      "rule": "service_name",
+      "declared_by": "acme-http-send",
+      "source_repository": "storefront",
+      "source": "Storefront.Checkout.Invoice",
+      "target_repository": "billing",
+      "resolution": "resolved"
+    },
+    {
+      "type": "calls_service",
+      "rule": "service_name",
+      "declared_by": "acme-http-call",
+      "source_repository": "storefront",
+      "source": "Storefront.Checkout.Invoice",
+      "target_repository": "billing",
+      "resolution": "resolved"
+    },
+    {
+      "type": "calls_service",
+      "rule": "service_name",
+      "declared_by": "acme-http-call",
+      "source_repository": "storefront",
+      "source": "Storefront.Checkout.Invoice",
+      "target_repository": "billing",
+      "resolution": "resolved"
+    },
+    {
+      "type": "calls_service",
+      "rule": "service_name",
+      "declared_by": "acme-http-get",
+      "source_repository": "storefront",
+      "source": "Storefront.Checkout.Invoice",
+      "target_repository": "billing",
+      "resolution": "resolved"
+    },
+    {
+      "type": "calls_service",
+      "rule": "service_name",
+      "declared_by": "billing-refit",
+      "source_repository": "storefront",
+      "source": "Storefront.Checkout.Invoice",
+      "target_repository": "billing",
+      "resolution": "resolved"
+    },
+    {
+      "type": "calls_service",
+      "rule": "service_name",
+      "declared_by": null,
+      "source_repository": "storefront",
+      "source": "Storefront.Checkout.Invoice",
+      "target_repository": null,
+      "resolution": "unresolved"
+    },
+    {
+      "type": "calls_service",
+      "rule": "service_name",
+      "declared_by": "acme-http-send",
+      "source_repository": "billing",
+      "source": "src/server:capture",
+      "target_repository": "storefront",
+      "resolution": "resolved"
+    },
+    {
+      "type": "calls_service",
+      "rule": "service_name",
+      "declared_by": "acme-http-send",
+      "source_repository": "billing",
+      "source": "src/server:capture",
+      "target_repository": "storefront",
+      "resolution": "resolved"
+    },
+    {
+      "type": "messages",
+      "rule": "messaging",
+      "declared_by": "bus-publish",
+      "source_repository": "storefront",
+      "source": "kafka:orders.placed",
+      "target_repository": "billing",
+      "resolution": "resolved"
+    },
+    {
+      "type": "messages",
+      "rule": "messaging",
+      "declared_by": "bus-publish-metadata",
+      "source_repository": "storefront",
+      "source": "kafka:stock-low",
+      "target_repository": "billing",
+      "resolution": "resolved"
+    },
+    {
+      "type": "messages",
+      "rule": "messaging",
+      "declared_by": "bus-publish-raw",
+      "source_repository": "storefront",
+      "source": "kafka:stock-reserved",
+      "target_repository": "billing",
+      "resolution": "resolved"
+    },
+    {
+      "type": "messages",
+      "rule": "messaging",
+      "declared_by": "bus-publish",
+      "source_repository": "billing",
+      "source": "PaymentCaptured",
+      "target_repository": "storefront",
+      "resolution": "resolved"
+    },
+    {
+      "type": "messages",
+      "rule": "messaging",
+      "declared_by": "bus-emit",
+      "source_repository": "billing",
+      "source": "billing.invoice-issued",
+      "target_repository": null,
+      "resolution": "unresolved"
+    },
+    {
+      "type": "messages",
+      "rule": "messaging",
+      "declared_by": "bus-publish-to",
+      "source_repository": "billing",
+      "source": "kafka:ledger",
+      "target_repository": null,
+      "resolution": "unresolved"
+    }
+  ]
+}

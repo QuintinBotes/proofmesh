@@ -35,6 +35,7 @@ import { type EndpointSym, linkHttp, SEAMS_VERSION } from './seams-http.js'
 import { isContract, linkSchemas, SCHEMA_SEAMS_VERSION } from './seams-schema.js'
 import { ffiCensus, FFI_PRODUCER, FFI_SEAMS_VERSION, linkFfi } from './seams-ffi.js'
 import { moduleCycles } from './module-cycles.js'
+import { CLIENT_ADAPTERS, clientsFor } from './clients.js'
 import { DOC_LINKS_VERSION, isDoc, resolveMentions, scanDoc, staleMentions, type Mention, type Stale } from './doc-links.js'
 import { DOC_COMMENTS_VERSION, fillDocComments, type DocRef } from './doc-comments.js'
 import { envFile, envRows, reads, ENV_VARS_VERSION, envCandidate, isEnvDefiner, redactValues, READ_LANGUAGES, type EnvRow } from './env-vars.js'
@@ -216,7 +217,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     // The budget is a setting of the host, not an input of the adapter's facts, so it stays out of the configuration the adapter and the cache keys see.
     for (const run of runs) {
       const { adapter_memory_mb: setting, ...config } = catalog.adapterConfig(repo.id, run.spec.id)
-      run.config = config
+      // Declared clients (#622): the rules registered for the repository and those of its own file join the configuration, and so snapshot identity.
+      const clients = CLIENT_ADAPTERS.includes(run.spec.id) ? clientsFor(root, repo.name, config.clients) : []
+      run.config = clients.length ? { ...config, clients } : config
       const budget = adapterBudget({ adapter_memory_mb: setting })
       run.budgetMb = budget.mb
       run.budgetSource = budget.source
