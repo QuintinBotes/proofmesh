@@ -33,11 +33,11 @@ using var heartbeat = new Timer(_ =>
     if (current.Busy) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"working: {current.Message}" } });
 }, null, 10000, 10000);
 
-const string AdapterVersion = "0.1.1";
+const string AdapterVersion = "0.1.2";
 CapturedWorkspace? workspace = null;
 string mode = "no_execution";
 var extensionPaths = new List<string>();
-JsonNode? conventions = null;
+JsonNode? conventions = null, clients = null;
 var index = new DeclarationIndex();
 var treeByPath = new Dictionary<string, SyntaxTree>();
 var projectOf = new Dictionary<SyntaxTree, LoadedProject>();
@@ -69,7 +69,7 @@ async Task EnsureLoadedAsync()
             InitializeProgress("declarations", projectOf.Count, treeByPath.Count);
         }
     Extractor.ProjectFacts(projects, workspace!, index, pendingProjectFacts);
-    var extractors = Frameworks.BuiltIn(conventions).Concat(ExtensionLoader.Load(extensionPaths, loadDiagnostics)).ToList();
+    var extractors = Frameworks.BuiltIn(conventions, clients).Concat(ExtensionLoader.Load(extensionPaths, loadDiagnostics)).ToList();
     var declared = new HashSet<string>(StringComparer.Ordinal);
     var registry = new ServiceRegistry();
     var dispatches = new DispatchRegistry();
@@ -175,6 +175,7 @@ while (await stdin.ReadLineAsync() is { } line)
                 workspace = new CapturedWorkspace(root, files.Where(f => f.Language == "csharp").Select(f => f.Path).ToList(), configText);
                 extensionPaths = p["config"]?["extensions"]?.AsArray().Select(x => x!.GetValue<string>()).ToList() ?? [];
                 conventions = p["config"]?["conventions"]?.DeepClone();
+                clients = p["config"]?["clients"]?.DeepClone();
                 var toolchain = new Dictionary<string, string> { ["roslyn"] = roslynVersion ?? "unknown", ["dotnet"] = Environment.Version.ToString() };
                 if (Toolchain.PackDirectory("Microsoft.NETCore.App.Ref") is { } core) toolchain["netcore_ref"] = Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(core))!)!;
                 // The adapter's own build is part of snapshot identity, so changed rules never reuse a snapshot built by older ones.

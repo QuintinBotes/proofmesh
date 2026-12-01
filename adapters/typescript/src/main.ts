@@ -6,10 +6,11 @@ import path from 'node:path'
 import readline from 'node:readline'
 import type * as TS from 'typescript'
 import { graphqlDocument } from '../../syntax/src/contracts.js'
+import { declaredFacts, type ClientRule } from './declared-clients.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.21'
+const VERSION = '0.2.22'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
@@ -18,6 +19,8 @@ let workspace = ''
 /** The repository itself, read only for installed packages under node_modules: external inputs (A2), never sources. */
 let repoRoot = ''
 let capturedOnly = false
+/** The in-house HTTP and messaging wrappers the repository declares (#622). */
+let clientRules: ClientRule[] = []
 let externalInputs: string[] = []
 let files: Array<{ path: string; language: string }> = []
 /** One program per project configuration; `program` and `checker` are those of the project whose file is being read. */
@@ -1928,6 +1931,15 @@ function analyze(paths: string[]) {
             if (!endpoints.has(local)) { endpoints.add(local); clientEndpoints.push({ local_id: local, path: p, kind: 'endpoint', name: client.endpoint.split(' ')[1]!, qualified_name: client.endpoint, range: r, signature: null }) }
             relationships.push({ type: 'dispatches_to', origin: 'framework_adapter', source: { symbol: from }, site: { path: p, range: r }, resolution: 'resolved', target: { symbol: local }, detail: { direction: 'outbound', rule: client.rule, ...(client.prefixUnknown ? { prefix_unknown: 'true' } : {}) } })
           }
+          if (clientRules.length && ts.isCallExpression(node)) {
+            const r = range(sf, node.getStart(sf), node.getEnd()), site = { path: p, range: r }
+            for (const d of declaredFacts(ts, checker, clientRules, node)) {
+              if (!d.symbol) { relationships.push({ type: d.type, origin: 'framework_adapter', source: { symbol: from }, site, resolution: 'unresolved', reason: 'outside_capability', detail: { rule: d.rule, why: d.why! } }); continue }
+              const local = `${p}#${d.symbol.kind}#${d.symbol.qualified}`
+              if (!endpoints.has(local)) { endpoints.add(local); clientEndpoints.push({ local_id: local, path: p, kind: d.symbol.kind, name: d.symbol.name, qualified_name: d.symbol.qualified, range: r, signature: null }) }
+              relationships.push({ type: d.type, origin: 'framework_adapter', source: { symbol: from }, site, resolution: 'resolved', target: { symbol: local }, detail: { ...(d.type === 'dispatches_to' ? { direction: 'outbound' } : {}), rule: d.rule } })
+            }
+          }
           const hook = ts.isCallExpression(node) ? hookFact(node) : undefined
           if (hook) relationships.push({ origin: 'framework_adapter', source: { symbol: from }, site: { path: p, range: range(sf, node.getStart(sf), node.getEnd()) }, ...hook })
           const prisma = ts.isCallExpression(node) ? prismaFact(node, p, sf) : undefined
@@ -2014,6 +2026,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     if (req.method === 'initialize') {
       workspace = req.params.workspace
       capturedOnly = req.params.config?.captured_only === true
+      clientRules = Array.isArray(req.params.config?.clients) ? req.params.config.clients : []
       repoRoot = capturedOnly ? '' : req.params.repository_root ?? ''
       files = req.params.files
       // Built now, not at the first analyze, so the manifest lists exactly the packages the analysis reads.

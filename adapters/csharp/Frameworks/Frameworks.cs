@@ -9,8 +9,9 @@ namespace Proofmesh.Adapter.CSharp;
 /// </summary>
 public static class Frameworks
 {
-    public static IEnumerable<IExtractor> BuiltIn(System.Text.Json.Nodes.JsonNode? conventions = null) =>
-        [new EntityFramework(), new DependencyInjection(), new AspNetCore(), new RefitClients(), new MediatR(), new HostedServices(), new Configuration(), new Kafka(), new PulumiResources(), new HttpClientNames(), .. conventions is null ? [] : new IExtractor[] { new Conventions(conventions) }];
+    public static IEnumerable<IExtractor> BuiltIn(System.Text.Json.Nodes.JsonNode? conventions = null, System.Text.Json.Nodes.JsonNode? clients = null) =>
+        [new EntityFramework(), new DependencyInjection(), new AspNetCore(), new RefitClients(), new MediatR(), new HostedServices(), new Configuration(), new Kafka(), new PulumiResources(), new HttpClientNames(),
+            .. conventions is null ? [] : new IExtractor[] { new Conventions(conventions) }, .. clients is null ? [] : new IExtractor[] { new DeclaredClients(clients) }];
 
     internal static string Namespace(ISymbol symbol) => symbol.ContainingNamespace?.ToDisplayString() ?? "";
     internal static bool InNamespace(ISymbol symbol, string ns) => Namespace(symbol) is var s && (s == ns || s.StartsWith(ns + ".", StringComparison.Ordinal));

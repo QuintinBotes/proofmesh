@@ -6,6 +6,7 @@ import path from 'node:path'
 import type Database from 'better-sqlite3'
 import { parse } from 'yaml'
 import { ProofmeshError } from '../core/errors.js'
+import { readRootFile } from '../core/root-file.js'
 import type { Envelope, FindPracticeData, Limits } from '../core/generated.js'
 import { queryId, sha256 } from '../core/hash.js'
 import { applyLimits } from '../core/limits.js'
@@ -41,15 +42,8 @@ const starter = () => (starters ??= definitions(fs.readFileSync(path.join(schema
 
 /** The repository's own .proofmesh/practices.yaml, which must stay inside its root; none is no practices. */
 function repositoryDefinitions(repo: RepositoryRow): Practice[] {
-  try {
-    const real = fs.realpathSync(path.join(repo.root, DEFINITIONS))
-    if (path.relative(fs.realpathSync(repo.root), real).split(path.sep)[0] === '..') invalid(`${repo.name}: ${DEFINITIONS} points outside the registered root`)
-    if (fs.statSync(real).size > 1048576) invalid(`${repo.name}: ${DEFINITIONS} is over 1 MiB`)
-    return definitions(fs.readFileSync(real, 'utf8'), `${repo.name}: ${DEFINITIONS}`)
-  } catch (e) {
-    if (['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '')) return []
-    throw e
-  }
+  const text = readRootFile(repo.root, DEFINITIONS, repo.name)
+  return text === undefined ? [] : definitions(text, `${repo.name}: ${DEFINITIONS}`)
 }
 
 const globs = (patterns: string[]) => patterns.map((g) => new RegExp(`^${g.replace(/[.+^${}()|[\]\\?]/g, '\\$&').replace(/\*/g, '.*')}$`))

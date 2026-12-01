@@ -1,12 +1,15 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 using static Proofmesh.Adapter.CSharp.Frameworks;
 
 namespace Proofmesh.Adapter.CSharp;
 
 /// <summary>
 /// Refit outbound HTTP: an interface method with a Refit verb attribute dispatches to the endpoint its path names, without the query
-/// string. The path is relative to the client's base address, which the rule does not read.
+/// string. The path is relative to the client's base address, which the rule does not read. A client registered with
+/// <c>AddRefitClient&lt;T&gt;(httpClientName: "orders")</c> names the service its calls go to: each call to a method of T calls that service,
+/// from the code that makes it. A name that is not a compile-time constant stays unresolved on the registering code.
 /// </summary>
 public sealed class RefitClients : IExtractor
 {
@@ -18,11 +21,18 @@ public sealed class RefitClients : IExtractor
         ["PatchAttribute"] = "PATCH", ["HeadAttribute"] = "HEAD", ["OptionsAttribute"] = "OPTIONS",
     };
 
+    /// <summary>The service each Refit interface is registered under, by qualified name.</summary>
+    // shortcut: an interface registered under two names keeps the last; key by project if a repository does that.
+    private readonly Dictionary<string, string> services = [];
+    private readonly List<(ExtractionContext Context, string Caller, SyntaxNode Site, string Interface)> calls = [];
+
     public void Extract(ExtractionContext context)
     {
         foreach (var tree in context.VisitTrees())
         {
             var model = context.Compilation.GetSemanticModel(tree, ignoreAccessibility: true);
+            foreach (var invocation in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
+                NamedClient(context, model, invocation);
             foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>())
             {
                 if (declaration is not { Parent: InterfaceDeclarationSyntax, AttributeLists.Count: > 0 } || model.GetDeclaredSymbol(declaration) is not { } method || context.LocalIdOf(method) is not { } methodId) continue;
@@ -36,5 +46,24 @@ public sealed class RefitClients : IExtractor
                 }
             }
         }
+    }
+
+    private void NamedClient(ExtractionContext context, SemanticModel model, InvocationExpressionSyntax invocation)
+    {
+        if (model.GetOperation(invocation) is not IInvocationOperation { TargetMethod: var method } operation || context.OwnerOf(invocation) is not { } caller) return;
+        if (method.Name == "AddRefitClient" && Namespace(method) == "Refit" && method.TypeArguments is [var client])
+        {
+            if (operation.Arguments.FirstOrDefault(a => a.Parameter is { Name: "httpClientName" })?.Value is not { } named || named.ConstantValue is { HasValue: true, Value: null }) return;
+            if (named.ConstantValue is { HasValue: true, Value: string name }) services[DeclarationIndex.Qualified(client)] = name;
+            else context.Unresolved("calls_service", caller, invocation, "outside_capability", Rule("refit_client_name", "the client name is not a compile-time constant"));
+        }
+        else if (method.ContainingType is { TypeKind: TypeKind.Interface } type && method.GetAttributes().Any(a => a.AttributeClass is { } c && Namespace(c) == "Refit" && Verbs.ContainsKey(c.Name)))
+            calls.Add((context, caller, invocation, DeclarationIndex.Qualified(type.OriginalDefinition)));
+    }
+
+    public void Finish()
+    {
+        foreach (var (context, caller, site, type) in calls)
+            if (services.TryGetValue(type, out var name)) context.Relate("calls_service", caller, site, context.Declare("service", name, site), Rule("refit_client_name"));
     }
 }
