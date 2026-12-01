@@ -3933,6 +3933,30 @@
     "FR5707": [
       "packages/proofmesh/test/docs.test.ts"
     ],
+    "FR6100": [
+      "packages/proofmesh/test/efcore-sites.test.ts",
+      "adapters/csharp/test/EfCoreSitesTests.cs"
+    ],
+    "FR6101": [
+      "packages/proofmesh/test/efcore-sites.test.ts"
+    ],
+    "FR6102": [
+      "packages/proofmesh/test/efcore-sites.test.ts",
+      "adapters/csharp/test/EfCoreSitesTests.cs"
+    ],
+    "FR6103": [
+      "packages/proofmesh/test/efcore-sites.test.ts"
+    ],
+    "FR6104": [
+      "packages/proofmesh/test/efcore-sites.test.ts"
+    ],
+    "FR6105": [
+      "packages/proofmesh/test/efcore-sites.test.ts",
+      "adapters/csharp/test/EfCoreSitesTests.cs"
+    ],
+    "FR6106": [
+      "packages/proofmesh/test/efcore-sites.test.ts"
+    ],
     "FR6000": [
       "packages/proofmesh/test/practice-benchmark.test.ts"
     ],
