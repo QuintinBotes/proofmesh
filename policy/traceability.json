@@ -4067,6 +4067,21 @@
     "FR7704": [
       "packages/proofmesh/test/workspace-imports.test.ts"
     ],
+    "FR7600": [
+      "packages/proofmesh/test/csharp.answers.test.ts"
+    ],
+    "FR7601": [
+      "packages/proofmesh/test/csharp.answers.test.ts"
+    ],
+    "FR7602": [
+      "packages/proofmesh/test/csharp.answers.test.ts"
+    ],
+    "FR7603": [
+      "packages/proofmesh/test/csharp.answers.test.ts"
+    ],
+    "FR7604": [
+      "packages/proofmesh/test/csharp.answers.test.ts"
+    ],
     "FR7730": [
       "packages/proofmesh/test/unused-and-test-routes.test.ts"
     ],
@@ -4084,6 +4099,23 @@
     ],
     "FR7502": [
       "packages/proofmesh/test/index-stalls.test.ts"
+    ],
+    "FR7650": [
+      "adapters/csharp/test/EfCoreSitesTests.cs",
+      "packages/proofmesh/test/ef-set-wrapper.test.ts"
+    ],
+    "FR7651": [
+      "adapters/csharp/test/EfCoreSitesTests.cs"
+    ],
+    "FR7652": [
+      "packages/proofmesh/test/ef-set-wrapper.test.ts"
+    ],
+    "FR7653": [
+      "adapters/csharp/test/EfCoreSitesTests.cs",
+      "packages/proofmesh/test/ef-set-wrapper.test.ts"
+    ],
+    "FR7654": [
+      "packages/proofmesh/test/ef-set-wrapper.test.ts"
     ],
     "FR6100": [
       "packages/proofmesh/test/efcore-sites.test.ts",

@@ -41,7 +41,7 @@ public static class Extractor
                     // A call that fails only because a name inside it does not bind is blamed on that name, not on the analysis.
                     var reason = r.Reason == "outside_capability" && detail is not null && detail.TryGetValue("compiler", out var compiler) && UnboundNameErrors.Any(compiler.StartsWith) ? unbound : r.Reason;
                     if (reason != r.Reason && reason == "dependency_missing" && blame is not null) foreach (var (k, v) in blame) detail![k] = v;
-                    rels.Add(new FactRelationship("calls", "semantic_resolver", FactRef.Sym(owner), new FactSite(path, index.RangeOf(tree, node.Span)), r.Resolution, r.Target, reason, r.Candidates, Detail: detail));
+                    rels.Add(new FactRelationship("calls", "semantic_resolver", FactRef.Sym(owner), new FactSite(path, index.RangeOf(tree, CallSpan(tree, node))), r.Resolution, r.Target, reason, r.Candidates, Detail: detail));
                     break;
                 }
                 case SimpleNameSyntax name when References.Of(model, name, index) is { } reference:
@@ -106,6 +106,15 @@ public static class Extractor
                         if (to != path && imported.Add(to))
                             rels.Add(new FactRelationship("imports", "semantic_resolver", FactRef.OfFile(path), new FactSite(path, index.RangeOf(tree, directive.Span)), "resolved", FactRef.OfFile(to)));
         return new FileFacts(rels, unresolved);
+    }
+
+    /// <summary>A call whose name is on a later line than the start of its receiver chain (`xs` then `.Flat()` on the next line) is cited from its own name, not from the chain's first line (#710).</summary>
+    private static Microsoft.CodeAnalysis.Text.TextSpan CallSpan(SyntaxTree tree, SyntaxNode node)
+    {
+        SimpleNameSyntax? name = node is InvocationExpressionSyntax { Expression: var callee } ? callee switch { MemberAccessExpressionSyntax a => a.Name, MemberBindingExpressionSyntax b => b.Name, _ => null } : null;
+        return name is not null && tree.GetLineSpan(name.Span).StartLinePosition.Line != tree.GetLineSpan(node.Span).StartLinePosition.Line
+            ? Microsoft.CodeAnalysis.Text.TextSpan.FromBounds(name.SpanStart, node.Span.End)
+            : node.Span;
     }
 
     /// <summary>
