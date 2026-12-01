@@ -1,0 +1,9 @@
+name: wf
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - &first
+        name: one
+        run: make one
+      - *first

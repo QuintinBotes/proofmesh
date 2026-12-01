@@ -1,0 +1,8 @@
+---
+services:
+  first:
+    image: example/first:1
+---
+services:
+  second:
+    image: example/second:1
