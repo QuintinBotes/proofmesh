@@ -1493,6 +1493,13 @@ From #588. A caller that holds X subjects must not loop X times N calls. The tes
 - FR3205: MUST report a subject a repository lacks as `not_found` and a repository with no published snapshot as `no_snapshot`, never as a count of zero.
 - FR3206: MUST provide `query_set` in the `extra` profile with capability `read`, as a workspace tool listed by `list_queries`, and trace each of FR3200 to FR3205 in `policy/traceability.json` and state it here (CONTRIBUTING.md).
 
+### Core tools/list headroom (#632)
+
+From #632. The core `tools/list` stood at 19,998 of FR420's 20,000 bytes, so no core tool could gain an input field. The test is in `packages/proofmesh/test/tool-profiles.test.ts`.
+
+- FR3210: MUST leave the core `tools/list` at least 1,000 bytes under the 20,000 bytes of FR420, asserted by a test that reports the headroom, so the next change to a core tool is not blocked by the budget. The budget stays 20,000.
+- FR3211: MUST make room by shortening descriptions, not by dropping fields: each core tool's listed description is its schema file's `description` and the listed input schema keeps every field, with the detail in the per-field descriptions that `--tools all` and `list_queries` give (FR420, FR421).
+
 ### Runtime observations joined to practices (#586)
 
 From #586. Where the practice sites meet the imported runtime call observations: a protection configured but never seen to run, and an unprotected site among the hottest. Reuses the imported calls, imports nothing. The tests are in `packages/proofmesh/test/runtime-practices.test.ts`, on `fixtures/practices`.

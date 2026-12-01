@@ -30,7 +30,14 @@ describe('FR420 the core tool profile is the default and its tools/list fits in 
     expect(tools.length).toBeLessThan(TOOLS.length)
   })
 
-  it('FR420 a core tool keeps its description and every field its input schema declares; only per-field prose is left out', async () => {
+  it('FR3210 the core tools/list leaves at least 1,000 bytes of headroom, so a core tool can gain a field', async () => {
+    const { tools } = await core.listTools()
+    const headroom = 20000 - Buffer.byteLength(JSON.stringify(tools))
+    console.log(`core tools/list headroom: ${headroom} bytes of 20000`)
+    expect(headroom).toBeGreaterThanOrEqual(1000)
+  })
+
+  it('FR420 FR3211 a core tool keeps its description and every field its input schema declares; only per-field prose is left out', async () => {
     const { tools } = await core.listTools()
     for (const t of tools) {
       const schema = loadSchema(`tools/${t.name}.input.schema.json`)

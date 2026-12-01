@@ -2756,6 +2756,12 @@
     "FR3206": [
       "packages/proofmesh/test/set-queries.test.ts"
     ],
+    "FR3210": [
+      "packages/proofmesh/test/tool-profiles.test.ts"
+    ],
+    "FR3211": [
+      "packages/proofmesh/test/tool-profiles.test.ts"
+    ],
     "FR3220": [
       "packages/proofmesh/test/runtime-practices.test.ts"
     ],
