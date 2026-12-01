@@ -27,7 +27,8 @@ export type KeyInputs = {
 
 /**
  * The cache key of each source file: the keys of every unit that lists it, where a unit's key covers its id, its files' contents, the
- * keys of the units it depends on, and the adapter's identity, configuration files and external inputs. The id lets an adapter name an
+ * keys of the units it depends on, and the adapter's identity, configuration files and external inputs. A unit fingerprint can
+ * replace the raw hashes for shared inputs; each member still keys its own raw content. The id lets an adapter name an
  * input that file contents cannot show, such as the set of module paths an import may resolve among. A file in no unit is keyed by every
  * source, so an adapter that declares no units reanalyses everything on any change.
  */
@@ -45,15 +46,20 @@ export function fileKeys(k: KeyInputs): Map<string, string> {
     if (!unit) throw new AdapterProtocolError(`unit ${id} is named as a dependency but not declared`)
     if (visiting.has(id)) throw new AdapterProtocolError(`units depend on each other in a cycle through ${id}`)
     visiting.add(id)
-    const key = sha256(canonicalJson({ global, id, files: contents(unit.files), depends_on: [...new Set(unit.depends_on ?? [])].sort().map((d) => keyOf(d, visiting)) }))
+    const files = unit.fingerprint === undefined ? contents(unit.files) : [...new Set(unit.files)].sort()
+    const key = sha256(canonicalJson({ global, id, files, fingerprint: unit.fingerprint, depends_on: [...new Set(unit.depends_on ?? [])].sort().map((d) => keyOf(d, visiting)) }))
     visiting.delete(id)
     unitKey.set(id, key)
     return key
   }
   const unitsOfFile = new Map<string, string[]>()
-  for (const u of k.units ?? []) for (const f of u.files) unitsOfFile.set(f, [...(unitsOfFile.get(f) ?? []), keyOf(u.id, new Set())])
+  const fingerprinted = new Set<string>()
+  for (const u of k.units ?? []) for (const f of u.files) {
+    if (u.fingerprint !== undefined) fingerprinted.add(f)
+    unitsOfFile.set(f, [...(unitsOfFile.get(f) ?? []), keyOf(u.id, new Set())])
+  }
   const whole = sha256(canonicalJson({ global, files: contents(k.sources) }))
-  return new Map(k.sources.map((p) => [p, sha256(canonicalJson({ path: p, units: [...(unitsOfFile.get(p) ?? [whole])].sort() }))]))
+  return new Map(k.sources.map((p) => [p, sha256(canonicalJson({ path: p, units: [...(unitsOfFile.get(p) ?? [whole])].sort(), content: fingerprinted.has(p) ? k.hashOf(p) : undefined }))]))
 }
 
 /** Splits an analyze answer by file; a fact for a file that was not asked about would be cached under the wrong key, so it is refused. */

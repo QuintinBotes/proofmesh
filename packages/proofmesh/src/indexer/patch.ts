@@ -1,4 +1,4 @@
-// Patching the newest snapshot (#31, #511): an incremental index copies the repository's newest sealed snapshot
+// Patching the newest snapshot (#31, #511, #513): an incremental index copies the repository's newest sealed snapshot
 // and rewrites only the rows those files reach, instead of writing every fact again. Each rule here says when that seals the rows a
 // clean index would; anything else, or a rule found broken once the files are analysed, builds the snapshot whole.
 import fs from 'node:fs'
@@ -45,7 +45,7 @@ export const goSource = (adapter: string, file: string): boolean => adapter === 
 
 /**
  * The files to re-analyse and rewrite when the snapshot `prev` can be patched into this index's, or why it cannot. It can when its
- * identity differs only in the manifest, it holds the same files in the same order, and only TypeScript or Go sources changed or need
+ * identity differs only in the manifest, it holds the same files in the same order, and only Go, C# or TypeScript sources changed or need
  * analysing again: a file whose content or cache key differs from the one `prev` replayed, or whose facts are no longer cached.
  * `same` holds, for each of those files whose content `prev` holds, the facts object it replayed: a file whose new facts are that
  * object again is written as `prev` holds it, as if replayed, however many files are analysed again.
@@ -56,12 +56,12 @@ export function planPatch(prev: Database.Database, a: {
   hashes: Map<string, string>
   docs: Record<string, string>
   envFiles: Record<string, string>
-  runs: Array<{ id: string; sources: string[]; keys: Map<string, string> }>
+  runs: Array<{ id: string; sources: string[]; keys: Map<string, string>; rekey?: (hashes: Map<string, string>) => Map<string, string> }>
   cached: (key: string) => boolean
   /** Whether a source file's text reads an environment variable. */
   readsEnv: (path: string) => boolean
   hasGoDigests?: boolean
-}): { files: Set<string>; meta: Map<string, string>; same: Map<string, string>; go: boolean; shared: Set<string> } | string {
+}): { adapter: string; files: Set<string>; meta: Map<string, string>; same: Map<string, string>; go: boolean; shared: Set<string> } | string {
   const meta = new Map(prev.prepare('select key, value from meta').raw().all() as Array<[string, string]>)
   const bare = (identity: Record<string, unknown>) => canonicalJson({ ...identity, manifest_hash: null })
   if (bare(JSON.parse(meta.get('identity') ?? '{}') as Record<string, unknown>) !== bare(a.identity)) return 'its identity differs beyond the manifest'
@@ -72,14 +72,24 @@ export function planPatch(prev: Database.Database, a: {
   if (canonicalJson((JSON.parse(meta.get('env_vars') ?? '{}') as { files?: unknown }).files ?? {}) !== canonicalJson(a.envFiles)) return 'an environment file changed'
   const replay = JSON.parse(meta.get('replay_facts') ?? '[]') as Array<{ adapter: string; path: string; input: string; object: string }>
   const replayed = new Map(replay.map((r) => [`${r.adapter}\n${r.path}`, r.input]))
+  const content = new Map(rows.flatMap((r) => r.content_hash === null ? [] : [[r.path, r.content_hash]]))
   const files = new Set<string>(), goFiles = new Set<string>()
+  let adapter: string | undefined
   for (const run of a.runs) {
+    let priorKeys: Map<string, string> | undefined
     for (const p of run.sources) {
       const key = run.keys.get(p)!
-      if (replayed.get(`${run.id}\n${p}`) === key && a.cached(key)) continue
-      if (run.id === PATCHED_ADAPTER) files.add(p)
-      else if (a.hasGoDigests && goSource(run.id, p)) goFiles.add(p)
-      else return `${run.id} analyses ${p} again`
+      const prior = replayed.get(`${run.id}\n${p}`)
+      if (prior === key && a.cached(key)) continue
+      if (a.hasGoDigests && goSource(run.id, p)) { goFiles.add(p); continue }
+      if (adapter && adapter !== run.id) return `${run.id} analyses ${p} again`
+      // For C#, a patch can change a file's own evidence while every compilation input stays the same.
+      if (run.id === 'csharp' && run.rekey) {
+        priorKeys ??= run.rekey(content)
+        if (prior === undefined || prior === key || prior !== priorKeys.get(p)) return `csharp compilation inputs changed or facts are missing for ${p}`
+      } else if (run.id !== PATCHED_ADAPTER) return `${run.id} analyses ${p} again`
+      adapter = run.id
+      files.add(p)
     }
   }
   for (const r of rows) {
@@ -88,13 +98,12 @@ export function planPatch(prev: Database.Database, a: {
     if (now !== undefined && r.content_hash === null) return `${r.path} was not indexed`
     if (now !== undefined && now !== r.content_hash && !files.has(r.path) && !goFiles.has(r.path)) return `${r.path} changed`
   }
-  if (goFiles.size && files.size) return 'Go and TypeScript both analyse files again'
+  if (goFiles.size && files.size) return 'Go and another adapter both analyse files again'
   if (!files.size && !goFiles.size) return 'no file is analysed again'
   // Environment variables are kept as the copy holds them (FR3045), so a file that reads or read one is known to need a whole build now, not after the adapters have analysed it.
   const wasRead = prev.prepare("select 1 from evidence e join file f on f.id = e.file_id where e.extractor = 'env-vars' and f.path = ?")
   for (const p of [...files, ...goFiles]) if (a.readsEnv(p) || wasRead.get(p)) return `${p} reads an environment variable`
-  const content = new Map(rows.map((r) => [r.path, r.content_hash]))
-  const same = new Map(replay.filter((r) => r.adapter === PATCHED_ADAPTER && files.has(r.path) && content.get(r.path) === a.hashes.get(r.path)).map((r) => [r.path, r.object]))
+  const same = new Map(replay.filter((r) => r.adapter === adapter && files.has(r.path) && content.get(r.path) === a.hashes.get(r.path)).map((r) => [r.path, r.object]))
   // Evidence IDs are content-derived. When two paths share bytes, a whole write decides
   // which path owns their common evidence by write order.
   const shared = new Set<string>()
@@ -109,7 +118,7 @@ export function planPatch(prev: Database.Database, a: {
       }
     }
   }
-  return { files: goFiles.size ? goFiles : files, meta, same, go: goFiles.size > 0, shared }
+  return { adapter: adapter ?? 'syntax', files: goFiles.size ? goFiles : files, meta, same, go: goFiles.size > 0, shared }
 }
 
 /** Rebinding can change an untouched caller even when its new target is outside the edited file. */

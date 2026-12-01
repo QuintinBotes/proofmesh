@@ -226,6 +226,7 @@
       "packages/proofmesh/test/incremental.test.ts"
     ],
     "A16": [
+      "packages/proofmesh/test/csharp-incremental.test.ts",
       "packages/proofmesh/test/fact-cache.test.ts",
       "packages/proofmesh/test/incremental.test.ts"
     ],
@@ -2249,6 +2250,9 @@
     ],
     "FR3050": [
       "packages/proofmesh/test/snapshot-patch.test.ts"
+    ],
+    "FR3053": [
+      "packages/proofmesh/test/csharp-incremental.test.ts"
     ],
     "FR3051": [
       "packages/proofmesh/test/fast-rebuild.test.ts"

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -28,6 +29,7 @@ var extensionPaths = new List<string>();
 JsonNode? conventions = null;
 var index = new DeclarationIndex();
 var treeByPath = new Dictionary<string, SyntaxTree>();
+var projectOf = new Dictionary<SyntaxTree, LoadedProject>();
 List<LoadedProject>? projects = null;
 var pendingProjectFacts = new AnalyzeResult();
 var loadDiagnostics = new List<Proofmesh.Adapter.CSharp.Diagnostic>();
@@ -46,6 +48,7 @@ async Task EnsureLoadedAsync()
         foreach (var tree in p.Trees)
         {
             Progress($"indexing declarations in {p.Name}");
+            projectOf.TryAdd(tree, p);
             index.IndexDeclarations(p.Compilation.GetSemanticModel(tree, ignoreAccessibility: true), tree);
         }
     Extractor.ProjectFacts(projects, workspace!, index, pendingProjectFacts);
@@ -71,7 +74,6 @@ async Task<AnalyzeResult> AnalyzeAsync(IReadOnlyList<string> paths)
 {
     await EnsureLoadedAsync();
     var result = new AnalyzeResult();
-    var projectOf = projects!.SelectMany(p => p.Trees.Select(t => (t, p))).GroupBy(x => x.t).ToDictionary(g => g.Key, g => g.First().p);
     foreach (var path in paths)
     {
         if (!treeByPath.TryGetValue(path, out var tree) || !projectOf.TryGetValue(tree, out var project))
@@ -107,7 +109,7 @@ async Task<AnalyzeResult> WorkspaceAsync()
 /// One unit per project: a file's facts come from its project's compilation, which reads the project's files and those of every project
 /// it references (the loader adds references transitively). Trusted builds load through MSBuild, where that mapping is not guaranteed.
 /// </summary>
-object[]? Units()
+object[]? Units(bool fingerprints)
 {
     // shortcut: trusted builds declare no units, so any change reanalyses every file; map MSBuild project references when that costs too much.
     if (mode == "trusted_build") return null;
@@ -117,6 +119,8 @@ object[]? Units()
         id = unitOf[p.Compilation],
         files = p.Trees.Select(index.PathOf).OfType<string>().Distinct().Order(StringComparer.Ordinal).ToArray(),
         depends_on = p.Compilation.References.OfType<CompilationReference>().Select(r => unitOf.GetValueOrDefault(r.Compilation)).OfType<string>().Distinct().Order(StringComparer.Ordinal).ToArray(),
+        fingerprint = fingerprints ? Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            p.Trees.Select(t => new { path = index.PathOf(t), input = index.CompilationInputOf(t) })))) : null,
     }).ToArray();
 }
 
@@ -156,7 +160,7 @@ while (await stdin.ReadLineAsync() is { } line)
                     capabilities = new Dictionary<string, bool> { ["syntax"] = true, ["symbols"] = true, ["imports"] = true, ["resolved_calls"] = true, ["references"] = true, ["framework"] = true },
                     external_inputs = externalInputs.ToArray(),
                     analysis_mode = mode,
-                    units = Units(),
+                    units = Units(p["config"]?["unit_fingerprints"]?.GetValue<bool>() == true),
                 } });
                 break;
             }
