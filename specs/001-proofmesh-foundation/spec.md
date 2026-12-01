@@ -1724,6 +1724,7 @@ From #613. N+1 and unbounded-query findings, read from the code and from importe
 - FR4107: MUST say in `get_query_observations` limitations that observed patterns exclude parallel spans and code no span names, and that `table` narrows `tables` and not `patterns`.
 - FR4108: MUST give a repository with no TypeORM entity and no repeated spans no pattern site and no finding of import `proofmesh`, and no ORM scan of its functions.
 - FR4109: MUST give each of FR4100 to FR4108 an entry in `policy/traceability.json` and a line here.
+
 - FR4500: MUST read PII rules from `.proofmesh/pii.yaml` of the repository, validated by `schemas/pii/0.1.schema.json` (`annotations`, `names` with a `tag` and a `pattern`, `defaults`, `ignore`), with defaults when there is no file: the attributes `PersonalData` and `ProtectedPersonalData`, and name rules for email, phone, ssn, iban, date_of_birth, name, address, passport and ip_address; and MUST refuse an invalid file, or a pattern that is not a regular expression, naming the file (#614).
 - FR4501: MUST tag an entity member as `declared` when an attribute or decorator among the configured annotations precedes its name (`[PersonalData]`, `[Key, ProtectedPersonalData]`, `[Sensitive]` or `[SensitiveAttribute]` named in the file, `@Pii()`), the tag being the annotation's name in snake_case.
 - FR4502: MUST tag a column or member as `inferred` when only a name rule matches the whole words of its snake_case name (`DateOfBirth` and `date_of_birth` alike; `dobson` and `phonetics` do not match), unless `ignore` names it, and MUST never read or sample a value: a tag is a function of the name and the declaration's text.
@@ -1746,3 +1747,15 @@ From #638, after the service identity map of #590. The map is a declared input t
 - FR4904: MUST give each service's facts the `environments` of the deploy events imported for that service only, `[]` when the service never ran the fact's commit and null when no event is imported, and keep the redaction of FR3260 to FR3264, so a service id and its environments leave only with the `service` and `deployment` kinds of a listed repository.
 - FR4905: MUST leave `.proofmesh/clients.yaml` as it is, part of snapshot identity through the adapter configuration, and `.proofmesh/export.yaml` read from the working tree when an export runs, so that an edit that withholds more takes effect at once; and document that `standards.yaml`, `practices.yaml` and `pii.yaml` are still read from the working tree at query time.
 - FR4906: MUST give each of FR4900 to FR4905 an entry in `policy/traceability.json` and a line here.
+
+### Performance regression gate (#629)
+
+From #629. `pnpm bench:perf` (`bench/perf/gate.mjs`, rules in `bench/perf/compare.mjs`, budgets in `bench/perf/budgets.json`) runs a fixed corpus of the TypeScript, C#, Python and syntax-tier fixtures and judges what an index costs. It is a separate step from `pnpm verify`, not part of it, because it takes minutes and refuses to judge on a busy machine.
+
+- FR4800: MUST index, three times, a corpus made of the `ts-invoicing`, `cs-orders`, `py-shop` and `syntax-tier` fixtures copied the number of times the budget file names, and record for each run the cold index time, the time of a rebuild after one file is edited, the peak resident memory of the CLI process tree, the data directory's size after the cold index and what the one-edit rebuild added to it.
+- FR4801: MUST fail (exit 1) when the median over the runs of any of those five measurements is more than 15% above its budget in `bench/perf/budgets.json`, MUST pass a measurement at or under that limit however much faster it is, and MUST NOT pass a measurement with no budget or no value.
+- FR4802: MUST record the 1-minute load average with each run, and MUST refuse to judge (exit 3, "machine too busy", neither pass nor fail) when the load at the start, or at the start or end of any run, is above 2 times the CPU count (`--max-load-per-cpu` changes the factor).
+- FR4803: MUST print each measurement's median, budget, limit and distance from budget, the load of each run, and on failure the stage timings of `proofmesh index --timings` for the median cold run.
+- FR4804: MUST change budgets only in a pull request that carries the measurement (medians and load) that justifies them.
+- FR4805: MUST keep the gate out of `pnpm verify` and document, in `bench/perf/README.md`, why and how often to run it.
+- FR4806: MUST give each of FR4800 to FR4805 an entry in `policy/traceability.json` and a line here.
