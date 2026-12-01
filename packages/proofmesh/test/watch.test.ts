@@ -18,6 +18,25 @@ function start(d: string, repo: string, args: string[]) {
   return { until, stop: () => new Promise((r) => { child.once('exit', r); child.kill('SIGTERM') }), output: () => out }
 }
 
+/** Whether this machine delivers a file notification at all: an overloaded fseventsd drops them (#711), which FR009 allows and this test cannot. */
+async function notifications(): Promise<boolean> {
+  const dir = fs.realpathSync(tmpDir())
+  let seen = 0
+  const w = fs.watch(dir, { recursive: true }, (_e, f) => { if (String(f).startsWith('probe')) seen++ })
+  try {
+    for (let i = 0; i < 3; i++) {
+      await new Promise((r) => setTimeout(r, 1000))
+      const before = seen
+      fs.writeFileSync(path.join(dir, `probe${i}`), 'x')
+      for (const end = Date.now() + 5000; seen === before && Date.now() < end;) await new Promise((r) => setTimeout(r, 100))
+      if (seen === before) return false
+    }
+    return true
+  } finally {
+    w.close()
+  }
+}
+
 const indexed = () => {
   const d = tmpDir(), repo = copyFixture()
   for (const args of [['init'], ['repo', 'add', repo], ['index', repo]]) expect(cli(['--data-dir', d, ...args]).status).toBe(0)
@@ -57,7 +76,8 @@ describe('FR009 the watcher keeps the snapshot current without depending on noti
     }
   }, 240000)
 
-  it('with a one-hour interval, a notification brings the check forward', async () => {
+  it('with a one-hour interval, a notification brings the check forward', async (ctx) => {
+    if (!(await notifications())) ctx.skip('fs.watch delivers no event on this machine now (#711)')
     const { d, repo, before } = indexed()
     const w = start(d, repo, ['--interval', '3600', '--quiet-ms', '300'])
     try {
