@@ -84,7 +84,8 @@
         "find_hotspots",
         "get_history",
         "find_practice",
-        "check_conformance"
+        "check_conformance",
+        "query_set"
       ]
     },
     "snapshot": {
