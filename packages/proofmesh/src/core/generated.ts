@@ -3920,7 +3920,7 @@ line: number
 }[]
 }
 /**
- * Only on findings of rules n_plus_one and unbounded_query: inferred when the code is read by pattern, observed when only an imported trace saw the site.
+ * Only on findings of rules n_plus_one, unbounded_query, transaction_boundary and external_call_in_transaction: inferred when the code is read by pattern, observed when only an imported trace saw the site.
  */
 evidence?: ("inferred" | "observed")
 /**
@@ -3964,6 +3964,45 @@ basis: ("declared" | "inferred")
 via: string[]
 evidence: ("resolved" | "inferred" | "observed")
 }[]
+}
+/**
+ * Only on findings of rules transaction_boundary and external_call_in_transaction (#616): the openers of the function (the one holding the call, for external_call_in_transaction), and the external call.
+ */
+transaction?: {
+opens: {
+/**
+ * What opens it: transaction(), $transaction(), startTransaction(), BeginTransaction, TransactionScope, SaveChanges, BEGIN, begin(), atomic(), or a decorator or attribute.
+ */
+api: string
+/**
+ * unit_of_work for a bare ORM save, which holds nothing but itself; transaction for the rest.
+ */
+kind: ("unit_of_work" | "transaction")
+line: number
+/**
+ * The lines inside the transaction: its callback, its begin to its commit (or the end of the function), or the whole function.
+ */
+scope: {
+from_line: number
+to_line: number
+}
+}[]
+call?: {
+kind: ("http" | "message" | "service")
+/**
+ * The endpoint (VERB path), channel or service the call reaches.
+ */
+target: string
+path: string
+/**
+ * The external call's own site; the finding's line is where the call in scope starts.
+ */
+line: number
+/**
+ * The callees from the transaction's function to the function that makes the call; empty when the call is made in scope.
+ */
+via: string[]
+}
 }
 }[]
 imports: {

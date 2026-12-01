@@ -58,6 +58,7 @@ import { Definitions } from './definition-at.js'
 import { innermost } from './symbol-at.js'
 import { findingDetails, attachFindings, findingCounts, type Attached } from './findings.js'
 import { patternFinding, queryPatterns } from './query-patterns.js'
+import { transactionBoundaries, transactionFindings } from './transactions.js'
 import { loadPiiRules, piiColumns, piiFindings, piiOfSymbol, piiReaders } from './pii.js'
 import { ormLoads } from './orm-loads.js'
 import { queryObservations } from './query-observations.js'
@@ -1719,7 +1720,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const migration = migrationFindings(ctx.db, ctx.store, ctx.catalog, ctx.repo.id)
     const own = queryPatterns(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, { maxDepth: ctx.limits.max_depth }).map(patternFinding)
     const personal = piiFindings(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, ctx.snapshot.id, loadPiiRules(ctx.repo.root, ctx.repo.name), ctx.limits.max_depth, ctx.limits.max_rows)
-    const all = [...attachFindings(ctx.db, imports), ...migration.findings, ...own, ...personal]
+    const transactional = transactionFindings(transactionBoundaries(ctx.db, ctx.store, { maxDepth: ctx.limits.max_depth }))
+    const all = [...attachFindings(ctx.db, imports), ...migration.findings, ...own, ...personal, ...transactional]
       .filter((f) => (!ids.size && !paths.size) || paths.has(f.path) || (f.symbol !== null && ids.has(f.symbol.id)))
       .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) || (a.line ?? 0) - (b.line ?? 0) || (a.import < b.import ? -1 : a.import > b.import ? 1 : 0))
     const stale = all.filter((f) => f.stale).length
@@ -1734,6 +1736,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         ...(own.length ? ['Findings from import proofmesh are Proofmesh\'s own, not SARIF: static ones (evidence inferred) read a loop or a missing take or limit from source by pattern, in TypeORM code an endpoint or job reaches through resolved calls; observed ones are five or more sequential spans of one statement under one parent span in an imported trace. verdict says which side saw the site; neither proves the other absent.'] : []),
         imports.length ? 'Findings are what the analysers named in each SARIF file reported when it was produced; Proofmesh runs no analyser and checks none of them.' : 'No SARIF file is imported for this repository; proofmesh sarif add <repository> <file.sarif> imports one.',
         ...(personal.length ? [`Findings of rule pii_exposure are Proofmesh's own (tool "proofmesh pii", import "proofmesh"): one per endpoint and table that reads a tagged column. ${PII_NOTE}`] : []),
+        ...(transactional.length ? ['Findings of tool "proofmesh transactions" are Proofmesh\'s own and import "proofmesh" (evidence inferred): transaction_boundary marks a function that opens a transaction (an ORM unit of work, a transaction callback, a begin and its commit, an explicit BEGIN, a @Transactional decorator or attribute), found in source by pattern; external_call_in_transaction is an outbound HTTP, message or service fact whose site lies in that transaction\'s scope, or that a resolved call in the scope reaches (transaction.call.via names the callees). A save alone is a unit of work with nothing inside it, and a class-level decorator is not read.'] : []),
         ...(migration.findings.length ? [`Findings of tool "proofmesh migration-safety" are Proofmesh's own and import "proofmesh". ${MIGRATION_NOTE}`] : []),
         ...migration.unavailable.map((w) => `The link file of workspace ${w} could not be opened, so its shared tables are not weighed in the migration safety findings.`),
         ...(stale ? [`${stale} finding${stale === 1 ? ' is' : 's are'} in a file changed since its SARIF file was imported, so ${stale === 1 ? 'its line' : 'their lines'} may have moved (stale: sarif_stale:<name>); import a new SARIF file to refresh ${stale === 1 ? 'it' : 'them'}.`] : []),

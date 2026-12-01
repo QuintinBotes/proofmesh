@@ -1,0 +1,8 @@
+schema_version: "0.1"
+clients:
+  # bus.publish("orders.placed", ...): the topic is the first argument.
+  - name: bus-publish
+    kind: publish
+    match: { type: Bus, method: publish }
+    transport: kafka
+    channel: { arg: 0 }
