@@ -99,17 +99,16 @@ const squash = (t: string) => lc(t).replace(/\s+/g, '')
 
 /**
  * The safety rules a change breaks (#611, after strong_migrations and Atlas lint), judged against the table as it stood before the change. A table
- * the same file creates is empty, so an index, a NOT NULL or a type on it locks nothing. Index concurrency and a column's default are not read from
- * EF Core migrations, so an index and an added column there are not judged.
+ * the same file creates is empty, so an index, a NOT NULL or a type on it locks nothing.
  */
 function broken(e: Ev, s: State): Rule[] {
   const fresh = s.events.some((x) => x.path === e.path && x.op === 'create_table')
   const col = s.columns.get(lc(e.column ?? ''))
   const out: Rule[] = []
-  if (e.op === 'create_index' && !e.concurrent && !fresh && e.source !== 'ef') out.push('non_concurrent_index')
+  if (e.op === 'create_index' && !e.concurrent && !fresh) out.push('non_concurrent_index')
   else if (e.op === 'drop_column') out.push('drop_column')
   else if (e.op === 'rename_column') out.push('rename_column')
-  else if (e.op === 'add_column' && e.nullable === false && !e.default && !e.primary_key && !fresh && e.source !== 'ef') out.push('add_not_null')
+  else if (e.op === 'add_column' && e.nullable === false && !e.default && !e.primary_key && !fresh) out.push('add_not_null')
   else if (e.op === 'alter_column') {
     if (e.to && lc(e.to) !== lc(e.column!)) out.push('rename_column')
     if (e.nullable === false && col?.nullable !== false && !fresh) out.push('add_not_null')
