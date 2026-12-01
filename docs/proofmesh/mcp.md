@@ -94,6 +94,10 @@ Cancellation has a limit. Queries run synchronously against SQLite, so the serve
 - A call that is already running finishes, or stops at its deadline (`timeout_ms`, at most 30 s), and its answer is sent. The cancellation arrives too late to stop it.
 - Over Streamable HTTP the server is stateless: each POST gets a fresh server, so a cancellation, which arrives in a POST of its own, cannot reach a call in flight. The call runs to its answer or its deadline.
 
+## Table schema in `get_table_reach` (#609; FR3604, FR3605)
+
+A table's row carries a `schema` when DDL or a migration declares it (SQL, Flyway, Alembic or EF Core migrations; see `languages.md`): the columns, indexes, primary key, foreign keys and triggers the changes leave, each with its file and line; the `timeline` of changes in the order they were applied (`order` is `mixed_sources` when more than one tool changed the table, whose versions have no order between them); and, per mapped entity, the members with no column (`entity_only`) and the columns with no member (`table_only`), inferred by name. The section is absent for a table only an ORM mapping declares. It is what the files say, read without running them, so it can differ from the live database.
+
 ## Relationship basis (FR181 to FR190)
 
 Every relationship row `get_relationships` answers, and every dependent, test and path hop reached through relationships, carries `basis`: `observed` when a compiler, an index or a declared configuration proves the relationship, `inferred` when a convention, a name match or a contract match suggests it. It is derived when the answer is built, not stored: a row is `inferred` when its resolution is `candidate` or `ambiguous`, its origin is `contract_match`, `documentation` or `model_hypothesis`, or its `detail.inferred` is set. `resolved_external` rows are observed. An unresolved boundary is no relationship and has no `basis`.

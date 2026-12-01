@@ -111,7 +111,7 @@ export const HOTSPOT_FILES = [
 /**
  * Symbol rows with level 'symbol': a commit counts for a symbol when its diff changes a line inside it. Every revision edits only the
  * *Revision line, so the functions count their first commit alone; commit 23 grows price and only shifts discount, which is not counted;
- * the rename (19) changes no line. schema.sql's table only ever had its first commit. Module symbols are the file rows.
+ * the rename (19) changes no line. schema.sql's table and its two columns (#609) only ever had their first commit. Module symbols are the file rows.
  */
 export const HOTSPOT_SYMBOLS = [
   { name: 'modelRevision', path: M, commits: 10 },
@@ -122,6 +122,8 @@ export const HOTSPOT_SYMBOLS = [
   { name: 'price', path: P, commits: 3 },
   { name: 'discount', path: P, commits: 2 },
   { name: 'utilRevision', path: U, commits: 2 },
+  { name: 'id', path: S, commits: 1 },
+  { name: 'kind', path: S, commits: 1 },
   { name: 'model', path: S, commits: 1 },
   { name: 'send', path: C, commits: 1 },
   { name: 'configRevision', path: G, commits: 1 },
