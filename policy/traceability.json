@@ -3214,6 +3214,21 @@
     "FR2196": [
       "packages/proofmesh/test/query-observations.test.ts"
     ],
+    "FR2205": [
+      "packages/proofmesh/test/query-observations-otel.test.ts"
+    ],
+    "FR2206": [
+      "packages/proofmesh/test/query-observations-otel.test.ts"
+    ],
+    "FR2207": [
+      "packages/proofmesh/test/query-observations-otel.test.ts"
+    ],
+    "FR2208": [
+      "packages/proofmesh/test/query-observations-otel.test.ts"
+    ],
+    "FR2209": [
+      "packages/proofmesh/test/query-observations-otel.test.ts"
+    ],
     "FR2340": [
       "packages/proofmesh/test/doc-comments.test.ts"
     ],

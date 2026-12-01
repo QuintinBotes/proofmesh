@@ -77,8 +77,11 @@ function migrate(db: Database.Database): void {
 export type QueryRow = {
   source: string; format: string; window_from: string; window_to: string; fingerprint: string; statement: string; op: string; tables: string[]; columns: string[]; selected: string[] | null
   calls: number; total_ms: number; mean_ms: number; min_ms: number | null; max_ms: number; p50_ms: number | null; p95_ms: number | null; p99_ms: number | null
-  site: End | null; site_evidence: 'span' | 'parent_span' | null; imported_by: string; imported_at: string
+  site: End | null; site_evidence: 'span' | 'parent_span' | 'comment' | null; imported_by: string; imported_at: string
+  summary: string | null; procedure: string | null; tags: Record<string, string>; truncated: boolean
 }
+/** What one source and window of query imports came from and could not show (#608). */
+export type QueryWindow = { source: string; window_from: string; window_to: string; servers: string[]; dealloc: number | null; overflow: { calls: number; total_ms: number } | null }
 
 /** An imported snapshot (FR1083): the origin its export recorded, and the files whose content differed from the working tree on import. */
 export type ImportedSnapshot = { snapshot_id: string; origin: { repository_id: string; repository_name: string; writer: string; exported_at: string }; imported_by: string; imported_at: string; stale: string[] }
@@ -479,18 +482,20 @@ export class Catalog {
   importQueries(repositoryId: string, q: QueryImport, sites: Map<string, End>, by: string): { written: number; replaced: number } {
     return this.db.transaction(() => {
       const replaced = this.db.prepare('delete from observation_query where repository_id = ? and source = ? and window_from = ? and window_to = ?').run(repositoryId, q.source, q.window.from, q.window.to).changes
-      const insert = this.db.prepare('insert into observation_query values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      this.db.prepare('delete from observation_query_window where repository_id = ? and source = ? and window_from = ? and window_to = ?').run(repositoryId, q.source, q.window.from, q.window.to)
+      this.db.prepare('insert into observation_query_window values (?,?,?,?,?,?,?,?)').run(repositoryId, q.source, q.window.from, q.window.to, JSON.stringify(q.servers), q.dealloc, q.overflow?.calls ?? null, q.overflow?.total_ms ?? null)
+      const insert = this.db.prepare('insert into observation_query (repository_id, source, format, window_from, window_to, fingerprint, site_key, statement, op, tables, columns, selected, calls, total_ms, mean_ms, min_ms, max_ms, p50_ms, p95_ms, p99_ms, site, site_evidence, imported_by, imported_at, summary, procedure, tags, truncated) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
       // Two spans' sites can resolve to one symbol, or both stay unresolved: their rows share a key, so they are summed and their percentiles, which cannot be merged, are dropped.
       const rows = new Map<string, { r: QueryImport['queries'][number]; site: End | null }>()
       for (const r of q.queries) {
         const site = (r.site && sites.get(r.site)) || null, k = r.fingerprint + '\0' + (site ? `${site.repository_id}:${site.stable_key}` : ''), had = rows.get(k)?.r
         if (!had) { rows.set(k, { r: { ...r }, site }); continue }
         had.calls += r.calls; had.total_ms += r.total_ms; had.mean_ms = had.total_ms / had.calls; had.max_ms = Math.max(had.max_ms, r.max_ms)
-        had.min_ms = had.min_ms === null || r.min_ms === null ? null : Math.min(had.min_ms, r.min_ms); had.p50_ms = had.p95_ms = had.p99_ms = null
+        had.truncated ||= r.truncated; had.min_ms = had.min_ms === null || r.min_ms === null ? null : Math.min(had.min_ms, r.min_ms); had.p50_ms = had.p95_ms = had.p99_ms = null
       }
       for (const { r, site } of rows.values())
         insert.run(repositoryId, q.source, q.format, q.window.from, q.window.to, r.fingerprint, site ? `${site.repository_id}:${site.stable_key}` : '', r.statement, r.op, JSON.stringify(r.tables), JSON.stringify(r.columns), r.selected && JSON.stringify(r.selected),
-          r.calls, r.total_ms, r.mean_ms, r.min_ms, r.max_ms, r.p50_ms, r.p95_ms, r.p99_ms, site && JSON.stringify(site), site ? (r.site_evidence ?? 'span') : null, by, now())
+          r.calls, r.total_ms, r.mean_ms, r.min_ms, r.max_ms, r.p50_ms, r.p95_ms, r.p99_ms, site && JSON.stringify(site), site ? (r.site_evidence ?? 'span') : null, by, now(), r.summary, r.procedure, JSON.stringify(r.tags), r.truncated ? 1 : 0)
       return { written: rows.size, replaced }
     })()
   }
@@ -498,8 +503,16 @@ export class Catalog {
   /** Every imported query row of a repository, every source and window. */
   queryRows(repositoryId: string): QueryRow[] {
     return (this.db.prepare('select * from observation_query where repository_id = ? order by source, window_from, window_to, fingerprint, site_key').all(repositoryId) as Array<Record<string, unknown>>).map((r) => ({
-      ...r, tables: JSON.parse(r.tables as string), columns: JSON.parse(r.columns as string), selected: r.selected ? JSON.parse(r.selected as string) : null, site: r.site ? JSON.parse(r.site as string) : null,
+      ...r, tables: JSON.parse(r.tables as string), columns: JSON.parse(r.columns as string), selected: r.selected ? JSON.parse(r.selected as string) : null, site: r.site ? JSON.parse(r.site as string) : null, tags: JSON.parse(r.tags as string), truncated: r.truncated === 1,
     })) as QueryRow[]
+  }
+
+  /** The servers and dropped statistics of every query import window of a repository (#608). */
+  queryWindows(repositoryId: string): QueryWindow[] {
+    return (this.db.prepare('select * from observation_query_window where repository_id = ? order by source, window_from, window_to').all(repositoryId) as Array<Record<string, unknown>>).map((r) => ({
+      source: r.source as string, window_from: r.window_from as string, window_to: r.window_to as string, servers: JSON.parse(r.servers as string), dealloc: r.dealloc as number | null,
+      overflow: r.overflow_calls === null ? null : { calls: r.overflow_calls as number, total_ms: r.overflow_total_ms as number },
+    }))
   }
 
   /** Observed property reads of the named entities, every source and window. */

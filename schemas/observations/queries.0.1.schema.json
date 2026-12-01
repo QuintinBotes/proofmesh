@@ -5,15 +5,46 @@
   "description": "What `proofmesh observe import-queries` reads from an OTLP trace, a pg_stat_statements export or a slow-query log, once each statement is fingerprinted. Every number is finite and non-negative; the file the person gave is untrusted and is checked against this before anything is stored.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["format", "source", "window", "queries"],
+  "required": [
+    "format",
+    "source",
+    "window",
+    "queries",
+    "servers",
+    "dealloc",
+    "overflow"
+  ],
   "properties": {
-    "format": { "enum": ["otlp-json", "pg-stat-statements", "slow-log"] },
-    "source": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "format": {
+      "enum": [
+        "otlp-json",
+        "pg-stat-statements",
+        "mysql-digest",
+        "slow-log"
+      ]
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
     "window": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["from", "to"],
-      "properties": { "from": { "type": "string", "format": "date-time" }, "to": { "type": "string", "format": "date-time" } }
+      "required": [
+        "from",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "to": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
     },
     "queries": {
       "type": "array",
@@ -21,26 +52,243 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["fingerprint", "statement", "op", "tables", "columns", "selected", "calls", "total_ms", "mean_ms", "min_ms", "max_ms", "p50_ms", "p95_ms", "p99_ms", "site"],
+        "required": [
+          "fingerprint",
+          "statement",
+          "op",
+          "tables",
+          "columns",
+          "selected",
+          "calls",
+          "total_ms",
+          "mean_ms",
+          "min_ms",
+          "max_ms",
+          "p50_ms",
+          "p95_ms",
+          "p99_ms",
+          "site",
+          "summary",
+          "procedure",
+          "tags",
+          "truncated"
+        ],
         "properties": {
-          "fingerprint": { "type": "string", "pattern": "^q_[0-9a-f]{16}$" },
-          "statement": { "type": "string", "minLength": 1, "maxLength": 65536, "description": "The normalised text: literals and parameters are `?`." },
-          "op": { "type": "string", "maxLength": 32 },
-          "tables": { "type": "array", "maxItems": 64, "items": { "type": "string", "maxLength": 200 } },
-          "columns": { "type": "array", "maxItems": 512, "items": { "type": "string", "maxLength": 200 } },
-          "selected": { "anyOf": [{ "type": "null" }, { "type": "array", "maxItems": 512, "items": { "type": "string", "maxLength": 200 } }] },
-          "calls": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
-          "total_ms": { "type": "number", "minimum": 0 },
-          "mean_ms": { "type": "number", "minimum": 0 },
-          "min_ms": { "anyOf": [{ "type": "null" }, { "type": "number", "minimum": 0 }] },
-          "max_ms": { "type": "number", "minimum": 0 },
-          "p50_ms": { "anyOf": [{ "type": "null" }, { "type": "number", "minimum": 0 }] },
-          "p95_ms": { "anyOf": [{ "type": "null" }, { "type": "number", "minimum": 0 }] },
-          "p99_ms": { "anyOf": [{ "type": "null" }, { "type": "number", "minimum": 0 }] },
-          "site": { "anyOf": [{ "type": "null" }, { "type": "string", "minLength": 1, "maxLength": 1000 }], "description": "The code site a span named, as `file#function` or `file:line`, resolved against the snapshot at import." },
-          "site_evidence": { "enum": ["span", "parent_span"] }
+          "fingerprint": {
+            "type": "string",
+            "pattern": "^q_[0-9a-f]{16}$"
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536,
+            "description": "The normalised text: literals and parameters are `?`."
+          },
+          "op": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "tables": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 512,
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          "selected": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "array",
+                "maxItems": 512,
+                "items": {
+                  "type": "string",
+                  "maxLength": 200
+                }
+              }
+            ]
+          },
+          "calls": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "total_ms": {
+            "type": "number",
+            "minimum": 0
+          },
+          "mean_ms": {
+            "type": "number",
+            "minimum": 0
+          },
+          "min_ms": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              }
+            ]
+          },
+          "max_ms": {
+            "type": "number",
+            "minimum": 0
+          },
+          "p50_ms": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              }
+            ]
+          },
+          "p95_ms": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              }
+            ]
+          },
+          "p99_ms": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              }
+            ]
+          },
+          "site": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              }
+            ],
+            "description": "The code site a span or a sqlcommenter comment named, as `file#function`, `file:line`, a route or `controller#action`, resolved against the snapshot at import."
+          },
+          "site_evidence": {
+            "enum": [
+              "span",
+              "parent_span",
+              "comment"
+            ]
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "maxLength": 200
+              }
+            ],
+            "description": "The normalised db.query.summary of the span."
+          },
+          "procedure": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "maxLength": 200
+              }
+            ],
+            "description": "db.stored_procedure.name."
+          },
+          "tags": {
+            "type": "object",
+            "maxProperties": 8,
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "The sqlcommenter tags that name code (controller, action, route, framework, application, db_driver). Never SQL text."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "The statement text was cut off in the source, so its tables and columns may be incomplete."
+          }
         }
       }
+    },
+    "servers": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 260
+      },
+      "description": "The database servers the window came from. Statistics are per server and replicas differ; empty when the file and the person gave none."
+    },
+    "dealloc": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      ],
+      "description": "pg_stat_statements entries evicted (pg_stat_statements_info.dealloc): statements that ran may be in no row."
+    },
+    "overflow": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "calls",
+            "total_ms"
+          ],
+          "properties": {
+            "calls": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "total_ms": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      ],
+      "description": "The calls MySQL counted in its row with no digest, once the digest table was full: statements that ran and are in no row."
     }
   }
 }
