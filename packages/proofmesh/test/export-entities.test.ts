@@ -31,7 +31,7 @@ describe('FR3100 FR3101 FR3102 FR3103 FR3104 FR3105 FR3106 versioned entity expo
     const { dataDir, repoId, snapshotId } = await indexedDataDir(repo)
     const first = { snapshotId }
     const out = tmpDir('pm-entities-')
-    const run = (name: string, ...flags: string[]) => cli(['--data-dir', dataDir, 'export', repoId, '--out', path.join(out, name), ...flags])
+    const run = (name: string, ...flags: string[]) => cli(['--data-dir', dataDir, 'export', repoId, '--out', path.join(out, name), '--include-names', ...flags])
     expect(run('full.jsonl', '--format', 'entities').status).toBe(0)
     const [head, ...full] = lines(path.join(out, 'full.jsonl'))
     expect(head).toMatchObject({ record: 'header', format: 'proofmesh.entities', snapshot: first.snapshotId, full: true })
@@ -77,10 +77,10 @@ describe('FR3100 FR3101 FR3102 FR3103 FR3104 FR3105 FR3106 versioned entity expo
       [{ type: 'calls_endpoint', rule: 'http_route', source: [b.id, symbolIn(a.dataDir, bSnap, "kind = 'function'")], target: [a.repoId, symbolIn(a.dataDir, a.snapshotId, "kind = 'endpoint'")], confidence: 1, resolution: 'resolved' }])
     const out = tmpDir('pm-entities-')
     const f = path.join(out, 'l.jsonl'), u = path.join(out, 'u.jsonl')
-    expect(cli(['--data-dir', a.dataDir, 'export', a.repoId, '--format', 'entities', '--workspace', 'shop', '--out', f]).status).toBe(0)
+    expect(cli(['--data-dir', a.dataDir, 'export', a.repoId, '--format', 'entities', '--workspace', 'shop', '--include-names', '--out', f]).status).toBe(0)
     const link = lines(f).find((r) => r.kind === 'link')!
     expect(link).toMatchObject({ type: 'calls_endpoint', rule: 'http_route', from: 'function:client:src/client:load', to: expect.stringContaining(':GET users/{id}') })
-    expect(cli(['--data-dir', a.dataDir, 'export', a.repoId, '--format', 'utopia', '--workspace', 'shop', '--out', u]).status).toBe(0)
+    expect(cli(['--data-dir', a.dataDir, 'export', a.repoId, '--format', 'utopia', '--workspace', 'shop', '--include-names', '--out', u]).status).toBe(0)
     expect(lines(u).find((x) => x.external_id === link.key)!.s[0].slice(1, 4)).toEqual([link.from, 'calls', link.to])
     expect(cli(['--data-dir', a.dataDir, 'export', a.repoId, '--format', 'entities', '--workspace', 'nope', '--out', path.join(out, 'x')]).status).not.toBe(0)
   }, 240000)
@@ -95,7 +95,7 @@ describe('FR3100 FR3101 FR3102 FR3103 FR3104 FR3105 FR3106 versioned entity expo
     git(repo, 'commit', '-qm', 'one')
     const { dataDir, repoId, snapshotId } = await indexedDataDir(repo)
     const out = tmpDir('pm-summary-')
-    const run = (name: string, ...flags: string[]) => cli(['--data-dir', dataDir, 'export', repoId, '--out', path.join(out, name), ...flags])
+    const run = (name: string, ...flags: string[]) => cli(['--data-dir', dataDir, 'export', repoId, '--out', path.join(out, name), '--include-names', ...flags])
     expect(run('full.jsonl', '--format', 'entities').status).toBe(0)
     const [head, ...full] = lines(path.join(out, 'full.jsonl'))
     const name = head!.repository as string
@@ -132,5 +132,77 @@ describe('FR3100 FR3101 FR3102 FR3103 FR3104 FR3105 FR3106 versioned entity expo
     git(repo, 'commit', '-qm', 'three')
     expect(run('stale.jsonl', '--format', 'entities').status).toBe(0)
     expect(lines(path.join(out, 'stale.jsonl'))[0]).toMatchObject({ stale: true, commit: ihead!.commit })
+  }, 240000)
+})
+
+describe('FR3230 FR3231 FR3232 FR3233 FR3234 export redaction: which repositories and kinds leave the machine', () => {
+  async function shop() {
+    const a = await indexedRepo({ 'tsconfig.json': tsconfig, 'src/app.ts': app() })
+    const bRepo = tmpDir('pm-redact-b-')
+    fs.mkdirSync(path.join(bRepo, 'src'))
+    fs.writeFileSync(path.join(bRepo, 'src/client.ts'), 'export function loadSecretLedger() { return fetch("/users/1") }\n')
+    const c = Catalog.open(a.dataDir)
+    const b = c.addRepository(bRepo, 'zeta-private-client')
+    c.addToWorkspace('shop', [a.repoId, b.id], 'test')
+    const name = c.repository(a.repoId).name
+    c.close()
+    const bSnap = (await indexRepository(a.dataDir, b.id)).snapshotId
+    writeLinkFile(a.dataDir, 'shop', [{ repository_id: a.repoId, snapshot_id: a.snapshotId, name }, { repository_id: b.id, snapshot_id: bSnap, name: 'zeta-private-client' }],
+      [{ type: 'calls_endpoint', rule: 'http_route', source: [b.id, symbolIn(a.dataDir, bSnap, "kind = 'function'")], target: [a.repoId, symbolIn(a.dataDir, a.snapshotId, "kind = 'endpoint'")], confidence: 1, resolution: 'resolved' }])
+    const out = tmpDir('pm-redact-')
+    const run = (file: string, format: string, ...flags: string[]) => cli(['--data-dir', a.dataDir, 'export', a.repoId, '--format', format, '--workspace', 'shop', '--out', path.join(out, file), ...flags])
+    const bytes = (file: string) => fs.readFileSync(path.join(out, file), 'utf8')
+    const read = (file: string) => lines(path.join(out, file))
+    const allow = (yaml: string) => { fs.mkdirSync(path.join(a.repo, '.proofmesh'), { recursive: true }); fs.writeFileSync(path.join(a.repo, '.proofmesh/export.yaml'), yaml) }
+    return { a, b, name, run, bytes, read, allow }
+  }
+
+  it('FR3231 the default is counts only: a denied repository\'s names and paths are absent from the bytes; FR3233 the export lists what it withheld', async () => {
+    const { a, name, run, bytes, read } = await shop()
+    for (const format of ['entities', 'utopia']) {
+      const r = run(`d.${format}`, format)
+      expect(r.status).toBe(0)
+      expect(r.stdout).toMatch(/withheld/)
+      const text = bytes(`d.${format}`)
+      for (const s of [name, 'zeta-private-client', 'src/app.ts', 'src/client', 'loadSecretLedger', 'users/{id}', 'API_KEY']) expect(text, s).not.toContain(s)
+      expect(text).toContain(a.repoId)
+    }
+    const [head, ...records] = read('d.entities')
+    expect(head).toMatchObject({ repository: a.repoId, withheld: { kinds: { area: 1, endpoint: 1, env_var: 1, link: 1 } } })
+    expect(head!.withheld.repositories).toContain(a.repoId)
+    expect(records.map((r) => r.kind).sort()).toEqual(['repository', 'summary', 'summary', 'summary', 'summary'])
+    expect(records.find((r) => r.name === 'endpoints_exposed')).toMatchObject({ key: `summary:${a.repoId}:endpoints_exposed`, fact: { value: 1 } })
+    const u = read('d.utopia').find((b) => b.external_id === `withheld:${a.repoId}`)!
+    expect(JSON.parse(u.s[0][4])).toMatchObject({ kinds: { endpoint: 1, link: 1 } })
+  }, 240000)
+
+  it('FR3230 FR3232 the allowlist file lets chosen kinds of chosen repositories out; a link needs both of its repositories', async () => {
+    const { b, name, run, bytes, read, allow } = await shop()
+    allow(`schema_version: "0.1"\nrepositories: [${name}]\nkinds: [endpoint, link]\n`)
+    expect(run('one.jsonl', 'entities').status).toBe(0)
+    const one = read('one.jsonl')
+    expect(one[0]).toMatchObject({ repository: name, withheld: { kinds: { area: 1, env_var: 1, link: 1 } } })
+    expect(one.find((r) => r.kind === 'endpoint')).toMatchObject({ key: `endpoint:${name}:GET users/{id}`, path: 'src/app.ts' })
+    expect(one.some((r) => r.kind === 'env_var' || r.kind === 'link')).toBe(false)
+    for (const s of ['zeta-private-client', 'src/client', 'loadSecretLedger', 'API_KEY']) expect(bytes('one.jsonl'), s).not.toContain(s)
+    expect(one[0]!.withheld.repositories).toEqual([b.id])
+
+    allow(`schema_version: "0.1"\nrepositories: ["${name}", "zeta-private-client"]\nkinds: [link]\n`)
+    expect(run('two.jsonl', 'entities').status).toBe(0)
+    const two = read('two.jsonl')
+    expect(two.find((r) => r.kind === 'link')).toMatchObject({ from: 'function:zeta-private-client:src/client:loadSecretLedger' })
+    expect(two.some((r) => r.kind === 'endpoint')).toBe(false)
+    expect(two[0]!.withheld.kinds).not.toHaveProperty('link')
+
+    allow('schema_version: "0.1"\nkinds: [passwords]\n')
+    expect(run('bad.jsonl', 'entities').status).not.toBe(0)
+  }, 240000)
+
+  it('FR3234 FR3235 --include-names exports names and paths without a file, and is refused beside one', async () => {
+    const { name, run, bytes, allow } = await shop()
+    expect(run('all.jsonl', 'entities', '--include-names').status).toBe(0)
+    expect(bytes('all.jsonl')).toContain(`endpoint:${name}:GET users/{id}`)
+    allow('schema_version: "0.1"\n')
+    expect(run('both.jsonl', 'entities', '--include-names').status).not.toBe(0)
   }, 240000)
 })

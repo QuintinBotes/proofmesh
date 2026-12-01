@@ -9,10 +9,13 @@ import { Catalog, type RepositoryRow, type SnapshotRow } from '../meshstore/cata
 import { openSnapshot } from '../meshstore/snapshot.js'
 import { terrainArea } from '../query/galaxy.js'
 import { loadServiceMap, type ServiceMap } from '../services/identity.js'
+import { label, may, named, type ExportPolicy, type Withheld } from './export-policy.js'
 
 // An incremental feed of top-level entities for an organisational knowledge graph (#587). Keys are
 // `<kind>:<repository name>:<name>` and do not change between snapshots; nothing is sent anywhere. A service the repositories' service map
 // declares (#590) is keyed by its canonical id, `service:<namespace>/<name>`, and its workloads by that id in place of the repository name.
+// Redaction (#596): the repository record and the summary facts are counts and always leave; any other entity leaves only when the allowlist names its repository and kind, and is
+// otherwise counted in `withheld`. A repository the allowlist does not name is called by its catalog id in every key.
 export type Fact = { practice: string; value: number; fact_id: string; definition_hash: string; tool_version: string; evidence: string }
 export type Entity = { key: string; kind: string; name: string; path: string | null; sites: number | null; from: string | null; to: string | null; rule: string | null; type: string | null; confidence: number | null; fact: Fact | null }
 type Stamp = { snapshot: string; commit: string | null; commit_time: string | null; link_file: string | null }
@@ -28,41 +31,43 @@ const FACTS: Record<string, { sql: string; kinds: string[] }> = {
   channels_consumed: { sql: "select count(distinct t.id) from assertion a join symbol t on t.id = a.target_id where a.type = 'consumes' and t.kind = 'channel'", kinds: ['channel'] },
 }
 
-function snapshotEntities(db: Database.Database, repo: RepositoryRow, snapshot: SnapshotRow, commit: string | null, toolVersion: string, services: ServiceMap): Map<string, Entity> {
+function snapshotEntities(db: Database.Database, repo: RepositoryRow, snapshot: SnapshotRow, commit: string | null, toolVersion: string, services: ServiceMap, p: ExportPolicy, w: Withheld): Map<string, Entity> {
   const out = new Map<string, Entity>()
   const add = (e: Partial<Entity> & Pick<Entity, 'key' | 'kind' | 'name'>) => out.set(e.key, { ...blank, ...e })
-  const name = repo.name
+  const name = label(p, repo)
+  const put = (e: Partial<Entity> & Pick<Entity, 'key' | 'kind' | 'name'>) => { if (may(p, repo, e.kind)) add(e); else w.kinds[e.kind] = (w.kinds[e.kind] ?? 0) + 1 }
   add({ key: `repository:${name}`, kind: 'repository', name })
-  const mine = services.services.filter((s) => s.repository === name)
-  for (const s of mine) add({ key: s.id, kind: 'service', name: s.id, path: s.path })
+  const declared = services.services.filter((s) => s.repository === repo.name)
+  const mine = may(p, repo, 'service') ? declared : []
+  for (const s of declared) put({ key: s.id, kind: 'service', name: s.id, path: s.path })
   const areas = new Set((db.prepare("select path from file where disposition = 'indexed'").pluck().all() as string[]).map(terrainArea))
-  for (const a of areas) add({ key: `area:${name}:${a}`, kind: 'area', name: a })
+  for (const a of areas) put({ key: `area:${name}:${a}`, kind: 'area', name: a })
   const sql = `select s.kind, s.qualified_name as name, min(f.path) as path, count(*) as sites from symbol s join file f on f.id = s.file_id
     where s.kind in (${KINDS.map(() => '?').join(',')}) group by s.kind, s.qualified_name`
-  for (const r of db.prepare(sql).all(...KINDS) as Array<{ kind: string; name: string; path: string; sites: number }>) add({ key: `${r.kind}:${(r.kind === 'workload' ? mine.find((s) => s.workloads.includes(r.name.split('/').pop()!))?.id : undefined) ?? name}:${r.name}`, kind: r.kind, name: r.name, path: r.path, sites: r.sites })
+  for (const r of db.prepare(sql).all(...KINDS) as Array<{ kind: string; name: string; path: string; sites: number }>) put({ key: `${r.kind}:${(r.kind === 'workload' ? mine.find((s) => s.workloads.includes(r.name.split('/').pop()!))?.id : undefined) ?? name}:${r.name}`, kind: r.kind, name: r.name, path: r.path, sites: r.sites })
   for (const [practice, f] of Object.entries(FACTS)) {
     const definition_hash = sha256(f.sql)
     const evidence = JSON.stringify({ tool: 'find_symbols', arguments: { repository_id: repo.id, snapshot_id: snapshot.id, kinds: f.kinds } })
-    const fact = { practice, value: db.prepare(f.sql).pluck().get() as number, fact_id: sha256(canonicalJson([repo.name, practice, commit, definition_hash, toolVersion])), definition_hash, tool_version: toolVersion, evidence }
-    add({ key: `summary:${repo.name}:${practice}`, kind: 'summary', name: practice, fact })
+    const fact = { practice, value: db.prepare(f.sql).pluck().get() as number, fact_id: sha256(canonicalJson([name, practice, commit, definition_hash, toolVersion])), definition_hash, tool_version: toolVersion, evidence }
+    add({ key: `summary:${name}:${practice}`, kind: 'summary', name: practice, fact })
   }
   return out
 }
 
-function linkEntities(catalog: Catalog, linkFileId: string, repo: RepositoryRow): Map<string, Entity> {
+function linkEntities(catalog: Catalog, linkFileId: string, repo: RepositoryRow, p: ExportPolicy, w: Withheld): Map<string, Entity> {
   const record = catalog.linkFile(linkFileId)
   if (!record) throw new ProofmeshError('SNAPSHOT_UNAVAILABLE', `link file ${linkFileId} is not in the catalog`)
   const links = openLinkFile(catalog, record)
-  const members = new Map<string, { db: Database.Database; name: string }>()
+  const members = new Map<string, { db: Database.Database; name: string; id: string }>()
   try {
     for (const m of links.prepare('select repository_id, snapshot_id, name from member').all() as Array<{ repository_id: string; snapshot_id: string; name: string }>) {
       const snapshot = catalog.snapshot(m.snapshot_id)
       if (!snapshot) throw new ProofmeshError('SNAPSHOT_UNAVAILABLE', `member snapshot ${m.snapshot_id} of link file ${linkFileId} is not in the catalog`)
-      members.set(m.repository_id, { db: openSnapshot(catalog, snapshot), name: m.name })
+      members.set(m.repository_id, { db: openSnapshot(catalog, snapshot), name: m.name, id: m.repository_id })
     }
     const keyOf = (repoId: string, symbolId: string) => {
       const m = members.get(repoId), s = m?.db.prepare('select kind, qualified_name as name from symbol where id = ?').get(symbolId) as { kind: string; name: string } | undefined
-      return s ? `${s.kind}:${m!.name}:${s.name}` : null
+      return s ? `${s.kind}:${label(p, m!)}:${s.name}` : null
     }
     const out = new Map<string, Entity>()
     for (const l of links.prepare("select * from link where resolution = 'resolved' and (source_repository_id = ? or target_repository_id = ?)").all(repo.id, repo.id) as Array<{ type: string; rule: string; source_repository_id: string; source_symbol_id: string; target_repository_id: string; target_symbol_id: string; confidence: number; detail: string | null }>) {
@@ -70,6 +75,13 @@ function linkEntities(catalog: Catalog, linkFileId: string, repo: RepositoryRow)
       const declared = (JSON.parse(l.detail ?? '{}').services ?? []) as string[]
       const from = keyOf(l.source_repository_id, l.source_symbol_id), to = keyOf(l.target_repository_id, l.target_symbol_id) ?? (declared.length === 1 ? declared[0]! : null)
       if (!from || !to) continue
+      // A link names both of its repositories, and a declared end names a service: each must be allowed, or the link is only counted.
+      const ends = [members.get(l.source_repository_id), members.get(l.target_repository_id)]
+      if (!p.kinds.includes('link') || !ends.every((m) => m && named(p, m)) || (to.startsWith('service:') && !p.kinds.includes('service'))) {
+        w.kinds.link = (w.kinds.link ?? 0) + 1
+        for (const m of ends) if (m && !named(p, m)) w.repositories.add(m.id)
+        continue
+      }
       const key = `link:${l.rule}:${l.type}:${from}->${to}`
       out.set(key, { ...blank, key, kind: 'link', name: key, from, to, rule: l.rule, type: l.type, confidence: l.confidence })
     }
@@ -88,13 +100,14 @@ function commitTime(root: string, commit: string | null): string | null {
 
 const digest = (e: Entity) => sha256(canonicalJson(e))
 
-function gather(catalog: Catalog, repo: RepositoryRow, snapshot: SnapshotRow, linkFile: string | null, toolVersion: string, services: ServiceMap) {
+function gather(catalog: Catalog, repo: RepositoryRow, snapshot: SnapshotRow, linkFile: string | null, toolVersion: string, services: ServiceMap, p: ExportPolicy, w: Withheld) {
   const db = openSnapshot(catalog, snapshot)
   try {
     const git = db.prepare("select value from meta where key = 'git'").pluck().get() as string | undefined
     const commit: string | null = JSON.parse(git ?? '{}').commit ?? null
-    const entities = snapshotEntities(db, repo, snapshot, commit, toolVersion, services)
-    if (linkFile) for (const [k, v] of linkEntities(catalog, linkFile, repo)) entities.set(k, v)
+    const entities = snapshotEntities(db, repo, snapshot, commit, toolVersion, services, p, w)
+    if (!named(p, repo)) w.repositories.add(repo.id)
+    if (linkFile) for (const [k, v] of linkEntities(catalog, linkFile, repo, p, w)) entities.set(k, v)
     return { entities, stamp: { snapshot: snapshot.id, commit, commit_time: commitTime(repo.root, commit), link_file: linkFile } as Stamp }
   } finally { db.close() }
 }
@@ -114,7 +127,8 @@ function utopia(e: Entity, repo: string, stamp: Stamp, removed: boolean, superse
   return { ...body, e: [[e.key, e.kind, true], [`repository:${repo}`, 'repository', true]], s: [[null, e.key, 'belongs to', `repository:${repo}`, null, quals, null, null]], n: [] }
 }
 
-export function exportEntities(catalog: Catalog, repo: RepositoryRow, snapshot: SnapshotRow, o: { format: string; out: string; version: string; workspace?: string; since?: string }) {
+export function exportEntities(catalog: Catalog, repo: RepositoryRow, snapshot: SnapshotRow, o: { format: string; out: string; version: string; policy: ExportPolicy; workspace?: string; since?: string }) {
+  const withheld: Withheld = { kinds: {}, repositories: new Set() }, rname = label(o.policy, repo)
   let linkFile: string | null = null
   if (o.workspace) {
     const ws = catalog.workspace(o.workspace)
@@ -124,7 +138,7 @@ export function exportEntities(catalog: Catalog, repo: RepositoryRow, snapshot: 
   }
   // The map is read from the working trees of the repositories in scope, so --since compares both sides against the same map.
   const services = loadServiceMap(o.workspace ? catalog.workspace(o.workspace).members.map((id) => catalog.repository(id)) : [repo])
-  const now = gather(catalog, repo, snapshot, linkFile, o.version, services)
+  const now = gather(catalog, repo, snapshot, linkFile, o.version, services, o.policy, withheld)
   let before: Map<string, Entity> | null = null
   let sinceStamp: { snapshot: string; link_file: string | null } | null = null
   if (o.since) {
@@ -134,20 +148,20 @@ export function exportEntities(catalog: Catalog, repo: RepositoryRow, snapshot: 
       let head: Record<string, unknown> = {}
       try { head = JSON.parse(fs.readFileSync(o.since, 'utf8').split('\n', 1)[0]!) } catch { /* rejected below */ }
       if (head.record !== 'header' || head.format !== 'proofmesh.entities') throw new ProofmeshError('INVALID_ARGUMENT', '--since must be an entities export (a utopia export has no header; name a snapshot id instead)')
-      if (head.repository !== repo.name) throw new ProofmeshError('INVALID_ARGUMENT', `--since was exported from ${String(head.repository)}, not ${repo.name}`)
+      if (head.repository !== rname) throw new ProofmeshError('INVALID_ARGUMENT', `--since was exported from ${String(head.repository)}, not ${rname}`)
       base = { snapshot: String(head.snapshot), link_file: (head.link_file as string | null) ?? null, tool_version: String(head.tool_version ?? o.version) }
     }
     const old = catalog.snapshot(base.snapshot)
     if (!old || old.repository_id !== repo.id) throw new ProofmeshError('NOT_FOUND', `snapshot ${base.snapshot} is not a retained snapshot of ${repo.name}; export in full instead`)
     // A link file that is gone or was not exported is compared as empty: its links are sent again, none removed.
     const baseLinks = linkFile && base.link_file && catalog.linkFile(base.link_file) ? base.link_file : null
-    before = gather(catalog, repo, old, baseLinks, base.tool_version, services).entities
+    before = gather(catalog, repo, old, baseLinks, base.tool_version, services, o.policy, { kinds: {}, repositories: new Set() }).entities
     sinceStamp = { snapshot: old.id, link_file: baseLinks }
   }
   // A fact is never recomputed against a newer tree: the header says whether the checked-out commit has moved past the snapshot's.
   const head = spawnSync('git', ['-C', repo.root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim() || null
   const lines: string[] = []
-  if (o.format === 'entities') lines.push(JSON.stringify({ record: 'header', format: 'proofmesh.entities', version: 1, repository: repo.name, workspace: o.workspace ?? null, tool_version: o.version, head_commit: head, stale: head !== now.stamp.commit, ...now.stamp, since: sinceStamp, full: !before }))
+  if (o.format === 'entities') lines.push(JSON.stringify({ record: 'header', format: 'proofmesh.entities', version: 1, repository: rname, workspace: o.workspace ?? null, tool_version: o.version, head_commit: head, stale: head !== now.stamp.commit, ...now.stamp, since: sinceStamp, full: !before, withheld: { kinds: withheld.kinds, repositories: [...withheld.repositories].sort() } }))
   const sorted = (m: Map<string, Entity>) => [...m.values()].sort((a, b) => (a.key < b.key ? -1 : 1))
   let upserts = 0, removals = 0
   for (const e of sorted(now.entities)) {
@@ -156,14 +170,19 @@ export function exportEntities(catalog: Catalog, repo: RepositoryRow, snapshot: 
     upserts++
     // A new commit, definition or tool version closes the prior fact and links the new one to it.
     const supersedes = e.fact && prior?.fact && prior.fact.fact_id !== e.fact.fact_id ? prior.fact.fact_id : null
-    if (supersedes && o.format === 'entities') lines.push(JSON.stringify({ record: 'closed', key: e.key, fact_id: supersedes, valid_to: now.stamp.commit_time, superseded_by: e.fact!.fact_id, repository: repo.name, snapshot: now.stamp.snapshot }))
+    if (supersedes && o.format === 'entities') lines.push(JSON.stringify({ record: 'closed', key: e.key, fact_id: supersedes, valid_to: now.stamp.commit_time, superseded_by: e.fact!.fact_id, repository: rname, snapshot: now.stamp.snapshot }))
     const validity = e.fact ? { valid_from: now.stamp.commit_time, valid_to: null, supersedes } : {}
-    lines.push(JSON.stringify(o.format === 'utopia' ? utopia(e, repo.name, now.stamp, false, supersedes) : { record: 'entity', ...e, ...validity, repository: repo.name, snapshot: now.stamp.snapshot, commit: now.stamp.commit, commit_time: now.stamp.commit_time, digest: digest(e) }))
+    lines.push(JSON.stringify(o.format === 'utopia' ? utopia(e, rname, now.stamp, false, supersedes) : { record: 'entity', ...e, ...validity, repository: rname, snapshot: now.stamp.snapshot, commit: now.stamp.commit, commit_time: now.stamp.commit_time, digest: digest(e) }))
   }
   for (const e of sorted(before ?? new Map())) {
     if (now.entities.has(e.key)) continue
     removals++
-    lines.push(JSON.stringify(o.format === 'utopia' ? utopia(e, repo.name, now.stamp, true) : { record: 'removed', key: e.key, kind: e.kind, repository: repo.name, snapshot: now.stamp.snapshot, commit: now.stamp.commit, commit_time: now.stamp.commit_time }))
+    lines.push(JSON.stringify(o.format === 'utopia' ? utopia(e, rname, now.stamp, true) : { record: 'removed', key: e.key, kind: e.kind, repository: rname, snapshot: now.stamp.snapshot, commit: now.stamp.commit, commit_time: now.stamp.commit_time }))
+  }
+  // Utopia has no header, so what was withheld travels as a statement of the repository.
+  if (o.format === 'utopia' && Object.keys(withheld.kinds).length) {
+    const key = `withheld:${rname}`, qualifiers = { snapshot: now.stamp.snapshot, ...(now.stamp.commit ? { commit: now.stamp.commit } : {}) }
+    lines.push(JSON.stringify({ external_id: key, ...(now.stamp.commit_time ? { doc_time: now.stamp.commit_time } : {}), e: [[`repository:${rname}`, 'repository', true]], s: [[null, `repository:${rname}`, 'withheld', null, JSON.stringify({ kinds: withheld.kinds, repositories: [...withheld.repositories].sort() }), qualifiers, null, null]], n: [] }))
   }
   // Claim the destination only once the file is complete; never replace another export.
   const stage = fs.mkdtempSync(path.join(path.dirname(path.resolve(o.out)), '.proofmesh-export-'))
@@ -171,5 +190,5 @@ export function exportEntities(catalog: Catalog, repo: RepositoryRow, snapshot: 
     fs.writeFileSync(path.join(stage, 'f'), lines.join('\n') + '\n', { mode: 0o600 })
     fs.linkSync(path.join(stage, 'f'), o.out)
   } finally { fs.rmSync(stage, { recursive: true, force: true }) }
-  return { upserts, removals }
+  return { upserts, removals, withheld: Object.values(withheld.kinds).reduce((a, b) => a + b, 0) }
 }
