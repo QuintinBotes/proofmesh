@@ -3590,7 +3590,7 @@ line: number
  * The operation the access names (a Prisma Client findMany or create); null when the snapshot does not record one.
  */
 operation: (string | null)
-role: ("reader" | "writer" | "unclassified")
+role: ("reader" | "writer" | "unclassified" | "migration")
 basis: ("observed" | "inferred")
 /**
  * The service the identity map (#590) names for the site's path, or null.
@@ -3610,7 +3610,7 @@ line: number
  * The operation the access names (a Prisma Client findMany or create); null when the snapshot does not record one.
  */
 operation: (string | null)
-role: ("reader" | "writer" | "unclassified")
+role: ("reader" | "writer" | "unclassified" | "migration")
 basis: ("observed" | "inferred")
 /**
  * The service the identity map (#590) names for the site's path, or null.
@@ -3633,7 +3633,30 @@ line: number
  * The operation the access names (a Prisma Client findMany or create); null when the snapshot does not record one.
  */
 operation: (string | null)
-role: ("reader" | "writer" | "unclassified")
+role: ("reader" | "writer" | "unclassified" | "migration")
+basis: ("observed" | "inferred")
+/**
+ * The service the identity map (#590) names for the site's path, or null.
+ */
+service: (string | null)
+}[]
+/**
+ * Files whose migrations alter the table (#659), one site each: operation lists its changes in order (create_table, add_column, create_index), line is the first. A migration names its table unresolved in its own file, so it is matched here by the table key.
+ */
+migrations: {
+symbol_id: string
+/**
+ * The stable_key of the site's symbol in its member snapshot (FR280).
+ */
+source_key: string
+qualified_name: string
+path: string
+line: number
+/**
+ * The operation the access names (a Prisma Client findMany or create), or a migration file's changes in order; null when the snapshot does not record one.
+ */
+operation: (string | null)
+role: ("reader" | "writer" | "unclassified" | "migration")
 basis: ("observed" | "inferred")
 /**
  * The service the identity map (#590) names for the site's path, or null.
@@ -3861,7 +3884,7 @@ table: string
 n: number
 op: string
 /**
- * sql, alembic or ef.
+ * sql, alembic, ef or rails.
  */
 source: string
 version?: string
@@ -6317,7 +6340,7 @@ line: number
 timeline: {
 n: number
 op: ("create_table" | "drop_table" | "rename_table" | "create_view" | "drop_view" | "add_column" | "drop_column" | "rename_column" | "alter_column" | "create_index" | "drop_index" | "add_foreign_key" | "add_primary_key" | "drop_constraint" | "create_trigger" | "drop_trigger" | "backfill")
-source: ("sql" | "alembic" | "ef")
+source: ("sql" | "alembic" | "ef" | "rails")
 version?: string
 revision?: string
 column?: string
@@ -6395,6 +6418,10 @@ sources: string[]
  * The entity member that maps to the column.
  */
 property?: {
+/**
+ * The stable_key of the symbol (FR280).
+ */
+key?: string
 id: string
 qualified_name: string
 path: string
@@ -6404,6 +6431,10 @@ line: number
  * The column symbol a DDL file or migration declares.
  */
 column_symbol?: {
+/**
+ * The stable_key of the symbol (FR280).
+ */
+key?: string
 id: string
 path: string
 line: number

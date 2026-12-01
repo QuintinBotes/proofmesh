@@ -6,7 +6,7 @@ import { inferredSql, type Basis } from '../query/basis.js'
 import type { ServiceMap } from '../services/identity.js'
 
 type Member = { repository_id: string; name: string; db: Database.Database }
-export type Role = 'reader' | 'writer' | 'unclassified'
+export type Role = 'reader' | 'writer' | 'unclassified' | 'migration'
 export type Identity = 'schema_qualified_name' | 'bare_name' | 'case_insensitive_name' | 'convention_name'
 export type Site = { source_symbol_id: string; source_key: string; qualified_name: string; path: string; line: number; operation: string; role: Role; basis: Basis; service: string | null }
 export type Holding = { repository_id: string; qualified_name: string; symbol_id: string; path: string; services: string[]; convention: boolean; sites: Site[] }
@@ -36,7 +36,7 @@ function tablesOf(m: Member): Map<string, Array<{ id: string; qualified_name: st
 }
 
 /** The code of one member that reaches the table symbols `ids`: references to them (a Prisma Client access names its operation), and readers of a DbSet property of a mapped entity. */
-function sitesOf(m: Member, ids: string[], map: ServiceMap | undefined): Site[] {
+function sitesOf(m: Member, ids: string[], map: ServiceMap | undefined, key: string): Site[] {
   const select = `select a.source_id as id, src.stable_key as source_key, src.qualified_name, f.path, src.start_line as line, ${inferredSql()} as inferred`
   const from = 'from assertion a join symbol src on src.id = a.source_id join file f on f.id = src.file_id'
   const direct = all<{ id: string; source_key: string; qualified_name: string; path: string; line: number; inferred: number; operation: string | null }>(m.db,
@@ -46,6 +46,14 @@ function sitesOf(m: Member, ids: string[], map: ServiceMap | undefined): Site[] 
   const viaSet = accessors.length ? all<typeof direct[number]>(m.db, `${select}, null as operation ${from} where a.type = 'references' and a.resolution = 'resolved' and a.source_kind = 'symbol' and a.target_id in (${marks(accessors)})`, ...accessors.map((a) => a.id)) : []
   // One site per symbol, role and operation; it is inferred only when every assertion behind it is.
   const sites = new Map<string, Site>()
+  // The files whose migrations alter the table (#659): a migration names its table, unresolved in the file's own graph, so it is matched here by the key every member's table has.
+  // Only a versioned migration or an Alembic revision is one: a baseline DDL file declares the table. One site per file: its changes in order as the operation, at its first one.
+  const altered = all<{ id: string; path: string; op: string; line: number }>(m.db,
+    `select f.id, f.path, json_extract(a.detail, '$.op') as op, min(e.start_line) as line from assertion a join file f on f.id = a.source_id join assertion_evidence ae on ae.assertion_id = a.id join evidence e on e.id = ae.evidence_id
+     where a.type = 'references' and a.source_kind = 'file' and json_extract(a.detail, '$.rule') = 'migration' and coalesce(json_extract(a.detail, '$.version'), json_extract(a.detail, '$.revision')) is not null and lower(json_extract(a.detail, '$.table')) = ? group by a.id order by f.path, e.start_byte`, key)
+  const files = new Map<string, { id: string; line: number; ops: string[] }>()
+  for (const r of altered) { const known = files.get(r.path) ?? files.set(r.path, { id: r.id, line: r.line, ops: [] }).get(r.path)!; known.line = Math.min(known.line, r.line); if (!known.ops.includes(r.op)) known.ops.push(r.op) }
+  for (const [file, f] of files) sites.set(`${f.id}\u0000migration`, { source_symbol_id: f.id, source_key: file, qualified_name: file, path: file, line: f.line, operation: f.ops.join(','), role: 'migration', basis: 'observed', service: serviceAt(map, m.name, file) })
   for (const r of [...direct, ...viaSet]) {
     const operation = r.operation ?? '', role = roleOf(operation), key = `${r.id}\u0000${role}\u0000${operation}`, known = sites.get(key)
     if (known) { if (!r.inferred) known.basis = 'observed'; continue }
@@ -72,7 +80,7 @@ export function sharedTables(members: Member[], services?: ServiceMap): SharedTa
       const ids = symbols.map((s) => s.id)
       // A table mapped only by a naming convention (Prisma without @@map) is the entity's name, not a declaration of the table.
       const mappings = all<{ inferred: number }>(m.db, `select ${inferredSql()} as inferred from assertion a where a.type = 'maps_to' and a.resolution = 'resolved' and a.target_id in (${marks(ids)})`, ...ids)
-      const sites = sitesOf(m, ids, services)
+      const sites = sitesOf(m, ids, services, key)
       const owners = [...new Set([...symbols.map((s) => serviceAt(services, m.name, s.path)), ...sites.map((s) => s.service)].filter((s): s is string => !!s))].sort()
       holdings.push({ repository_id: m.repository_id, qualified_name: symbols[0]!.qualified_name, symbol_id: symbols[0]!.id, path: symbols[0]!.path, services: owners, convention: mappings.length > 0 && mappings.every((x) => x.inferred === 1), sites })
     }
@@ -108,7 +116,7 @@ export function readSharedTables(links: Database.Database, only?: string) {
     ...t,
     repositories: (held.all(t.key) as Array<{ repository_id: string; qualified_name: string; symbol_id: string; path: string; services: string }>).map((h) => {
       const rows = (sites.all(t.key, h.repository_id) as Array<Omit<Site, 'operation' | 'source_symbol_id'> & { symbol_id: string; operation: string }>).map(({ operation, ...s }) => ({ ...s, operation: operation || null }))
-      return { ...h, services: JSON.parse(h.services) as string[], readers: rows.filter((s) => s.role === 'reader'), writers: rows.filter((s) => s.role === 'writer'), unclassified: rows.filter((s) => s.role === 'unclassified') }
+      return { ...h, services: JSON.parse(h.services) as string[], readers: rows.filter((s) => s.role === 'reader'), writers: rows.filter((s) => s.role === 'writer'), unclassified: rows.filter((s) => s.role === 'unclassified'), migrations: rows.filter((s) => s.role === 'migration') }
     }),
   }))
 }

@@ -210,14 +210,14 @@ describe('FR5200 FR5201 an EF Core migration is judged by the annotations and ar
     expect(all).toHaveLength(4)
   })
 
-  it('FR5204 a Rails migration (db/migrate/*.rb) is not read, so it yields no finding and no error; Rails stays under #659', async () => {
+  it('FR5204 FR6201 a Rails migration (db/migrate/*.rb), left to #659 by FR5204, is read now: a dropped column and a plain index on a table an earlier migration made are findings', async () => {
     const root = copy(path.join(SAMPLE, 'efcore'))
     fs.mkdirSync(path.join(root, 'db', 'migrate'), { recursive: true })
     fs.writeFileSync(path.join(root, 'db', 'migrate', '20240301000000_drop_note.rb'), 'class DropNote < ActiveRecord::Migration[7.1]\n  def change\n    remove_column :orders, :note\n    add_index :orders, :sku\n  end\nend\n')
     const { dataDir, repoId } = await indexedDataDir(root)
     const env = tool(dataDir, 'get_findings', { repository_id: repoId })
-    expect((env.data as unknown as { findings: Finding[] }).findings.filter((f) => f.path.endsWith('.rb'))).toEqual([])
-    expect((env.data as unknown as { findings: Finding[] }).findings).toHaveLength(all.length)
+    expect((env.data as unknown as { findings: Finding[] }).findings.filter((f) => f.path.endsWith('.rb')).map((f) => [f.line, f.rule])).toEqual([[3, 'drop_column'], [4, 'non_concurrent_index']])
+    expect((env.data as unknown as { findings: Finding[] }).findings).toHaveLength(all.length + 2)
   }, 240000)
 })
 
