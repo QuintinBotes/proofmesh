@@ -145,7 +145,7 @@ async function writeGraph(db: Database.Database, prefix: string, meta: Metadata,
   } finally { fs.rmSync(stage, { recursive: true, force: true }) }
 }
 
-export async function runGraphExport(dataDir: string, args: string[]) {
+export async function runGraphExport(dataDir: string, args: string[], version: string) {
   const [repository, ...flags] = args
   const options = new Map<string, string>()
   for (let i = 0; i < flags.length; i += 2) {
@@ -175,7 +175,7 @@ export async function runGraphExport(dataDir: string, args: string[]) {
       const snapshot = id ? catalog.snapshot(id) : catalog.currentSnapshot(repo.id)
       if (!snapshot) throw id ? new ProofmeshError('NOT_FOUND', `unknown snapshot ${id}`) : noSnapshot(catalog, repo.id)
       if (snapshot.repository_id !== repo.id) throw new ProofmeshError('INVALID_ARGUMENT', `snapshot ${id} belongs to a different repository`)
-      const n = exportEntities(catalog, repo, snapshot, { format, out, workspace: options.get('--workspace'), since: options.get('--since') })
+      const n = exportEntities(catalog, repo, snapshot, { format, out, version, workspace: options.get('--workspace'), since: options.get('--since') })
       console.log(`Exported ${snapshot.id} to ${out}: ${n.upserts} upserted, ${n.removals} removed`)
       return 0
     } finally { catalog.close() }
