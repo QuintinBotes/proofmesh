@@ -956,10 +956,21 @@ async function analyseWithPyright(file: string) {
   const isField = (n: Node, type: string, field: string) => n.parent?.type === type && !!n.parent.childForFieldName(field)?.equals(n)
   const inImport = (n: Node) => { for (let p = n.parent; p; p = p.parent) if (p.type === 'import_from_statement' || p.type === 'import_statement') return true; return false }
   const uses = f.tree.rootNode.descendantsOfType('identifier').filter((n) => asked.has(n.text) && !isField(n, 'call', 'function') && !isField(n, 'attribute', 'attribute') && !isField(n, 'class_definition', 'name') && !isField(n, 'function_definition', 'name') && !isField(n, 'keyword_argument', 'name') && !inImport(n))
+  // A name inside a string annotation or a typing.cast type is a use too. Pyright does not resolve names in every such string, so the name
+  // is resolved through the import or definition that binds it in this file, and the pseudo-node keeps the string's place as the use site.
+  const binder = (name: string) => f.tree.rootNode.descendantsOfType(['import_from_statement', 'class_definition', 'function_definition']).flatMap((d) => d.type === 'import_from_statement' ? d.childrenForFieldName('name').map((c) => (c.type === 'aliased_import' ? c.childForFieldName('alias')! : c)) : [d.childForFieldName('name')!]).find((n) => n.text === name)
+  const inString = (n: Node) => { for (let p = n.parent; p; p = p.parent) if (p.type === 'type') return true; const c = n.parent?.parent; return n.parent?.type === 'argument_list' && c?.type === 'call' && calleeName(c).text === 'cast' && n.parent.namedChild(0)?.equals(n) }
+  for (const str of f.tree.rootNode.descendantsOfType('string')) {
+    if (str.startPosition.row !== str.endPosition.row || str.namedChildren.some((c) => c.type === 'interpolation') || !inString(str)) continue
+    for (const m of str.text.matchAll(/(?<![\w.])[A-Za-z_]\w*/g)) {
+      const via = asked.has(m[0]) ? binder(m[0]) : undefined, column = str.startPosition.column + m.index!
+      if (via) uses.push({ text: m[0], parent: str.parent, via, startIndex: str.startIndex + m.index!, endIndex: str.startIndex + m.index! + m[0].length, startPosition: { row: str.startPosition.row, column }, endPosition: { row: str.startPosition.row, column: column + m[0].length } } as unknown as Node)
+    }
+  }
   const usedAs: Array<string | undefined> = []
   for (let i = 0; i < uses.length; i += 50) {
     usedAs.push(...await Promise.all(uses.slice(i, i + 50).map(async (n) => {
-      const ids = [...new Set(await Promise.all(((await definitionsOf(file, n)) ?? []).filter(inRepository).map(declaredAt)))]
+      const ids = [...new Set(await Promise.all(((await definitionsOf(file, (n as Node & { via?: Node }).via ?? n)) ?? []).filter(inRepository).map(declaredAt)))]
       return ids.length === 1 ? ids[0] : undefined
     })))
   }
