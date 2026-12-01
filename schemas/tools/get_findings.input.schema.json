@@ -64,5 +64,5 @@
       "description": "Include up to this many ordered analyzer-reported code-flow steps per finding, with individually verified source lines where available."
     }
   },
-  "description": "Findings that data-flow and other analysers (CodeQL, Opengrep, ...) wrote as SARIF and a person imported with proofmesh sarif add, each with its tool, rule, level, message, path:line and the innermost symbol at that line; stale (sarif_stale:<name>) when its file changed since the import. Proofmesh runs no analyser. analyze_impact and find_tests rows carry findings=<n>."
+  "description": "Findings that data-flow and other analysers (CodeQL, Opengrep, ...) wrote as SARIF and a person imported with proofmesh sarif add, each with its tool, rule, level, message, path:line and the innermost symbol at that line; stale (sarif_stale:<name>) when its file changed since the import. Proofmesh runs no analyser, but adds its own migration safety findings (tool \"proofmesh migration-safety\", #611): a non-concurrent index, a column drop or rename, an added NOT NULL, a type change or a backfill in the DDL transaction, each with the code that still reads the column and a level raised when the table is shared or hot. analyze_impact and find_tests rows carry findings=<n>."
 }

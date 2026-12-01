@@ -1,0 +1,2 @@
+ALTER TABLE product DROP COLUMN notes;
+ALTER TABLE product RENAME COLUMN sku TO code;

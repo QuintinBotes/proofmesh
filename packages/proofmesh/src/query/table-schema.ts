@@ -12,7 +12,7 @@ export type SchemaColumn = Where & { name: string; type: string; nullable: boole
 export type SchemaIndex = Where & { name: string; columns: string[]; unique: boolean }
 export type SchemaKey = Where & { name: string | null; columns: string[]; ref_table: string; ref_columns: string[] }
 export type SchemaTrigger = Where & { name: string; timing: string }
-export type TimelineEntry = Where & { n: number; op: string; source: string; version?: string; revision?: string; column?: string; to?: string; type?: string; name?: string; columns?: string[]; ref_table?: string }
+export type TimelineEntry = Where & { n: number; findings?: Array<{ rule: string; level: string }>; op: string; source: string; version?: string; revision?: string; column?: string; to?: string; type?: string; name?: string; columns?: string[]; ref_table?: string; statement?: string }
 export type OrmEntity = { id: string; qualified_name: string; compared: boolean; entity_only: Array<Where & { member: string }>; table_only: Array<Where & { column: string }>; note: string }
 export type TableSchema = {
   kind: 'table' | 'view'
@@ -25,13 +25,18 @@ export type TableSchema = {
   order: 'by_version' | 'mixed_sources'
 }
 
-type Ev = Where & {
+/** The migration-safety rules (#611) a change can break; see migration-safety.ts for what each means. */
+export type Rule = 'non_concurrent_index' | 'drop_column' | 'rename_column' | 'add_not_null' | 'type_change' | 'backfill_in_ddl_transaction'
+export type Ev = Where & {
   op: string; source: string; table: string; seq: number
   column?: string; to?: string; type?: string; nullable?: boolean; primary_key?: boolean; constraint?: string
   columns?: string[]; ref_table?: string; ref_columns?: string[]; unique?: boolean; timing?: string
   version?: string; down?: string; revision?: string
+  default?: boolean; concurrent?: boolean; statement?: string
+  /** The safety rules the change breaks, judged against the table as it stood before it. */
+  rules?: Rule[]
 }
-type State = {
+export type State = {
   name: string; view: boolean; dropped: boolean
   columns: Map<string, SchemaColumn>; indexes: Map<string, SchemaIndex>; keys: Map<string, SchemaKey>; triggers: Map<string, SchemaTrigger>
   primary?: TableSchema['primary_key']; events: Ev[]
@@ -59,7 +64,7 @@ function events(db: Database.Database): Ev[] {
       ...(d.column ? { column: d.column } : {}), ...(d.to ? { to: d.to } : {}), ...(d.type ? { type: d.type } : {}),
       ...(d.nullable ? { nullable: d.nullable === 'true' } : {}), ...(d.primary_key ? { primary_key: true } : {}), ...(d.constraint ? { constraint: d.constraint } : {}),
       ...(d.columns ? { columns: list(d.columns)! } : {}), ...(d.ref_table ? { ref_table: d.ref_table } : {}), ...(d.ref_columns !== undefined ? { ref_columns: list(d.ref_columns) ?? [] } : {}),
-      ...(d.unique ? { unique: true } : {}), ...(d.timing ? { timing: d.timing } : {}),
+      ...(d.unique ? { unique: true } : {}), ...(d.timing ? { timing: d.timing } : {}), ...(d.default ? { default: true } : {}), ...(d.concurrent ? { concurrent: true } : {}), ...(d.statement ? { statement: d.statement } : {}),
       ...(d.version ? { version: d.version } : {}), ...(d.down !== undefined ? { down: d.down } : {}), ...(d.revision ? { revision: d.revision } : {}),
     }
   })
@@ -90,15 +95,39 @@ function ordered(all: Ev[]): Ev[] {
 const rekey = <V>(m: Map<string, V>, from: string, to: string, value: V) => new Map([...m].map(([k, v]) => (k === from ? [to, value] : [k, v]) as [string, V]))
 const blank = (name: string, view = false): State => ({ name, view, dropped: false, columns: new Map(), indexes: new Map(), keys: new Map(), triggers: new Map(), events: [] })
 
+const squash = (t: string) => lc(t).replace(/\s+/g, '')
+
+/**
+ * The safety rules a change breaks (#611, after strong_migrations and Atlas lint), judged against the table as it stood before the change. A table
+ * the same file creates is empty, so an index, a NOT NULL or a type on it locks nothing. Index concurrency and a column's default are not read from
+ * EF Core migrations, so an index and an added column there are not judged.
+ */
+function broken(e: Ev, s: State): Rule[] {
+  const fresh = s.events.some((x) => x.path === e.path && x.op === 'create_table')
+  const col = s.columns.get(lc(e.column ?? ''))
+  const out: Rule[] = []
+  if (e.op === 'create_index' && !e.concurrent && !fresh && e.source !== 'ef') out.push('non_concurrent_index')
+  else if (e.op === 'drop_column') out.push('drop_column')
+  else if (e.op === 'rename_column') out.push('rename_column')
+  else if (e.op === 'add_column' && e.nullable === false && !e.default && !e.primary_key && !fresh && e.source !== 'ef') out.push('add_not_null')
+  else if (e.op === 'alter_column') {
+    if (e.to && lc(e.to) !== lc(e.column!)) out.push('rename_column')
+    if (e.nullable === false && col?.nullable !== false && !fresh) out.push('add_not_null')
+    if (e.type && !fresh && (!col || squash(col.type) !== squash(e.type))) out.push('type_change')
+  }
+  return out
+}
+
 function fold(db: Database.Database): Map<string, State> {
   const states = new Map<string, State>()
   const at = (e: Ev): Where => ({ path: e.path, line: e.line })
   const get = (name: string) => { const k = lc(name); let s = states.get(k); if (!s) { s = blank(name); states.set(k, s) } return s }
   for (const e of ordered(events(db))) {
     // DROP INDEX in Postgres names no table: the index is found by name.
-    const s = e.table === '' ? [...states.values()].find((x) => x.indexes.has(lc(e.constraint ?? '')) || x.triggers.has(lc(e.constraint ?? ''))) : get(e.table)
+    const s = e.table === '' ? [...states.values()].find((x) => x.indexes.has(lc(e.constraint ?? '')) || x.triggers.has(lc(e.constraint ?? ''))) : e.op === 'backfill' ? states.get(lc(e.table)) : get(e.table)
     if (!s) continue
-    s.events.push(e)
+    const rules = broken(e, s)
+    s.events.push(rules.length ? { ...e, rules } : e)
     const key = lc(e.column ?? '')
     switch (e.op) {
       // A table created again without a drop in between (two tools declaring it, or `IF NOT EXISTS`) keeps what it has.
@@ -129,6 +158,13 @@ function fold(db: Database.Database): Map<string, State> {
       case 'drop_trigger': s.triggers.delete(lc(e.constraint!)); break
     }
   }
+  // A backfill in a migration that also changes the table's structure runs inside the transaction the migration's DDL holds its locks in.
+  for (const s of states.values()) {
+    for (const [i, e] of s.events.entries()) {
+      if (e.op !== 'backfill' || !(e.version !== undefined || e.revision)) continue
+      if (s.events.some((x) => x.path === e.path && !['backfill', 'create_table', 'create_view'].includes(x.op))) s.events[i] = { ...e, rules: ['backfill_in_ddl_transaction'] }
+    }
+  }
   return states
 }
 
@@ -157,11 +193,16 @@ function compare(db: Database.Database, table: Table, state: State): OrmEntity[]
   })
 }
 
-/** The folded schema of a table, or undefined when no DDL or migration declares it. */
-export function tableSchema(db: Database.Database, table: Table): TableSchema | undefined {
+/** Every table's folded state by lower-cased name, for the safety findings (#611). */
+export function schemaStates(db: Database.Database): Map<string, State> {
   let states = cache.get(db)
   if (!states) { states = fold(db); cache.set(db, states) }
-  const s = states.get(lc(table.qualified_name))
+  return states
+}
+
+/** The folded schema of a table, or undefined when no DDL or migration declares it. `findings` are the safety findings by timeline position. */
+export function tableSchema(db: Database.Database, table: Table, findings?: Map<number, Array<{ rule: string; level: string }>>): TableSchema | undefined {
+  const s = schemaStates(db).get(lc(table.qualified_name))
   if (!s || !s.events.length) return undefined
   const sources = new Set(s.events.map((e) => e.source))
   return {
@@ -170,8 +211,9 @@ export function tableSchema(db: Database.Database, table: Table): TableSchema | 
     indexes: [...s.indexes.values()], foreign_keys: [...s.keys.values()], triggers: [...s.triggers.values()],
     timeline: s.events.map((e, i) => ({
       n: i + 1, op: e.op, source: e.source, path: e.path, line: e.line,
+      ...(findings?.get(i + 1) ? { findings: findings.get(i + 1)! } : {}),
       ...(e.version ? { version: e.version } : {}), ...(e.revision ? { revision: e.revision } : {}), ...(e.column ? { column: e.column } : {}), ...(e.to ? { to: e.to } : {}), ...(e.type ? { type: e.type } : {}),
-      ...(e.constraint ? { name: e.constraint } : {}), ...(e.columns ? { columns: e.columns } : {}), ...(e.ref_table ? { ref_table: e.ref_table } : {}),
+      ...(e.constraint ? { name: e.constraint } : {}), ...(e.columns ? { columns: e.columns } : {}), ...(e.ref_table ? { ref_table: e.ref_table } : {}), ...(e.statement ? { statement: e.statement } : {}),
     })),
     orm: s.dropped ? [] : compare(db, table, s),
     order: sources.size > 1 ? 'mixed_sources' : 'by_version',
