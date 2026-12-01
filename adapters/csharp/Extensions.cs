@@ -60,6 +60,17 @@ public sealed class ExtractionContext(Compilation compilation, ProjectFacts proj
     public Compilation Compilation { get; } = compilation;
     public ProjectFacts Project { get; } = project;
     public IReadOnlyList<SyntaxTree> Trees { get; } = trees;
+    internal Action<int>? TreeFinished { get; set; }
+
+    internal IEnumerable<SyntaxTree> VisitTrees()
+    {
+        for (var i = 0; i < Trees.Count; i++)
+        {
+            yield return Trees[i];
+            TreeFinished?.Invoke(i + 1);
+        }
+    }
+
     /// <summary>The local ID of a symbol declared in an indexed file, else null.</summary>
     public string? LocalIdOf(ISymbol symbol) => index.LocalIdOf(symbol);
     public string? PathOf(SyntaxTree tree) => index.PathOf(tree);

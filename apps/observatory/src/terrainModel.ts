@@ -1,7 +1,7 @@
 // The Terrain's model (FR1400 to FR1407): which cell each area is, the bundles between areas, and what a given zoom draws and
 // labels. Pure, no DOM, so it is testable; Terrain.tsx draws what it returns. The layout is a force layout clustered by area (#451):
 // an area's cell is the box of its symbols, and its hull is the soft outline Terrain.tsx draws round them.
-import { areaFog, areaLabel, shortName, type GalaxyArea, type GalaxyData } from './galaxyData'
+import { areaFog, areaLabels, shortName, type GalaxyArea, type GalaxyData } from './galaxyData'
 import { MIN_SITES } from './share'
 import { plural } from './plural'
 import type { Group, GroupSet } from './terrainGroups'
@@ -14,6 +14,8 @@ export const LABEL_PX = 26
 export const HATCH_SHARE = 0.04
 /** At most this many bundles are drawn between areas at rest, plus every inferred one (FR1402). */
 export const DRAWN_BUNDLES = 12
+/** Bound the number of curves submitted to the renderer when zoom reveals a dense area (#515). */
+export const DRAWN_SYMBOL_LINKS = 2048
 export const SYMBOL = '#aab4c8', MATCH = '#ffd36e'
 export const STROKE = { observed: '#7fd4ff', inferred: '#c79bff' } as const
 /** An area's colour as red, green and blue in 0 to 1 (k is its index, largest area first): golden-angle hues keep neighbours apart, and colour only tells areas apart, never carries a meaning (FR057). */
@@ -101,6 +103,28 @@ export function drawnStrokes(pairs: Pair[], hover: number | null): Stroke[] {
   return out
 }
 
+/** Link offsets in payload order. Keep the lit symbol's links first in the budget, then sample the rest evenly. */
+export function drawnSymbolLinks(links: Uint32Array, shown: (i: number) => boolean, focus = -1): number[] {
+  const counts = [0, 0]
+  for (let j = 0; j < links.length; j += 2) {
+    const a = links[j]!, b = links[j + 1]!
+    if (shown(a) && shown(b)) counts[Number(a === focus || b === focus)]!++
+  }
+  const lit = Math.min(counts[1]!, DRAWN_SYMBOL_LINKS)
+  const quota = [Math.min(counts[0]!, DRAWN_SYMBOL_LINKS - lit), lit]
+  const progress = [0, 0], out: number[] = []
+  for (let j = 0; j < links.length; j += 2) {
+    const a = links[j]!, b = links[j + 1]!
+    if (!shown(a) || !shown(b)) continue
+    const group = Number(a === focus || b === focus)
+    progress[group]! += quota[group]!
+    if (progress[group]! < counts[group]!) continue
+    progress[group]! -= counts[group]!
+    out.push(j)
+  }
+  return out
+}
+
 /** A bundle in words, with its direction and each basis's count, for its tooltip and its row in the lists (FR057). */
 export function pairText(d: GalaxyData, p: Pair): string {
   const counts = [p.observed ? `${p.observed.toLocaleString('en')} observed` : '', p.inferred ? `${p.inferred.toLocaleString('en')} inferred` : ''].filter(Boolean).join(', ')
@@ -183,6 +207,8 @@ export const SYMBOL_LABEL_PX = 14
 
 export type Label = { key: string; kind: 'area' | 'file' | 'symbol' | 'group' | 'frame'; text: string; /** A group's count, in smaller type under or after its name. */ sub?: string; title: string; left: number; top: number; width: number; height: number; index: number; /** A symbol's label: where its point is on screen. */ at?: [number, number]; /** The box is centred on its left plus half its width, and drawn so. */ centred: boolean }
 const CHAR_PX = 7, LINE_PX = 16
+/** The gap kept round an area's label, in pixels, so neighbours' labels do not touch. */
+const AREA_GAP_X = 6, AREA_GAP_Y = 4
 export type LabelOptions = { max?: number; /** The filter chip is up, at the top middle. */ chip?: boolean; /** Cells to name by their own text, such as the file the palette opened. */ cells?: number[]; /** The symbols to name first, such as the one the pointer rests on and its neighbours. */ pinned?: number[]; /** The groups a large area is drawn as, named by their folder or file; the area's own name moves to its edge. */ groups?: GroupSet; /** The drawn symbols, busiest first; asked for only when symbols are far enough apart to be named. */ hubs?: Uint32Array | (() => Uint32Array) }
 
 /**
@@ -196,14 +222,16 @@ export function labels(d: GalaxyData, t: Terrain, v: View, o: LabelOptions = {})
   // The controls over the map keep their ground: the Graph and Table switch, the zoom buttons and the filter chip.
   const blocked = [{ left: 8, top: 8, width: 150, height: 48 }, { left: v.width - 60, top: 8, width: 56, height: 140 }, ...(o.chip ? [{ left: v.width / 2 - 190, top: 8, width: 380, height: 48 }] : [])]
   const clash = (l: Rect, q: Rect) => l.left < q.left + q.width && q.left < l.left + l.width && l.top < q.top + q.height && q.top < l.top + l.height
-  const free = (l: Label) => !placed.some((q) => clash(l, q)) && !blocked.some((q) => clash(l, q))
+  // Area labels keep a gap round them (#517): they are bold and have a halo, so boxes that merely touch read as overlapping.
+  const padded = (l: Label): Rect => (l.kind === 'area' ? { left: l.left - AREA_GAP_X, top: l.top - AREA_GAP_Y, width: l.width + 2 * AREA_GAP_X, height: l.height + 2 * AREA_GAP_Y } : l)
+  const free = (l: Label) => !placed.some((q) => clash(padded(l), q)) && !blocked.some((q) => clash(l, q))
   const onScreen = (r: Rect) => r.left < v.width && r.top < v.height && r.left + r.width > 0 && r.top + r.height > 0
   d.areas.forEach((a, k) => {
     const c = t.areaCell[k]!
     if (c < 0) return
     const r = cellRect(d, v, c)
     if (r.width < LABEL_PX || r.height < LABEL_PX || !onScreen(r)) return
-    const text = `${areaLabel(a.name).replace(/ /g, ' ')} ${a.count.toLocaleString('en')}`, width = text.length * CHAR_PX + 8
+    const text = `${areaLabels(d.areas)[k]!.replace(/ /g, ' ')} ${a.count.toLocaleString('en')}`, width = text.length * CHAR_PX + 8
     const [lx, ly] = areaCentre(d, t, k)
     // The middle of the hull, pulled into view while some of the hull is in view, so a name stays beside the code being read.
     const inL = Math.max(r.left, 0), inR = Math.min(r.left + r.width, v.width), inT = Math.max(r.top, 0), inB = Math.min(r.top + r.height, v.height)

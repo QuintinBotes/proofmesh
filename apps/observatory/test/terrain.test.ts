@@ -173,11 +173,11 @@ function uneven(): GalaxyData {
   let seed = 7
   const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296)
   const items: Array<{ path: string; name: string; line: number; byte: number }> = []
-  const byFile: number[][] = []
+  const byFile: number[][] = [], paths: string[] = []
   for (const [dir, files, mean] of dirs) for (let f = 0; f < files; f++) {
     const n = Math.max(1, Math.round(mean * Math.exp((rnd() - 0.5) * 1.6))), at: number[] = []
     for (let s2 = 0; s2 < n; s2++) { at.push(items.length); items.push({ path: `big/src/${dir}/f${f}.ts`, name: `big/src/${dir}/f${f}:sym${s2}`, line: s2 + 1, byte: s2 }) }
-    byFile.push(at)
+    byFile.push(at); paths.push(`big/src/${dir}/f${f}.ts`)
   }
   const links: number[] = []
   for (const at of byFile) for (const a of at) if (rnd() < 0.6) { const other = byFile[Math.floor(rnd() * byFile.length)]!; links.push(a, other[Math.floor(rnd() * other.length)]!) }
@@ -188,7 +188,7 @@ function uneven(): GalaxyData {
   for (let i = 0; i < items.length; i++) { x0 = Math.min(x0, positions[i * 2]!); x1 = Math.max(x1, positions[i * 2]!); y0 = Math.min(y0, positions[i * 2 + 1]!); y1 = Math.max(y1, positions[i * 2 + 1]!) }
   return {
     snapshotId: 's', n: items.length, links: Uint32Array.from(links), degree: new Uint32Array(items.length), area: new Uint16Array(items.length), kind: new Uint8Array(items.length),
-    positions, kinds: ['method'], areas: [{ name: 'big/src', count: items.length, files: { ...none, indexed: byFile.length }, calls: { sites: 100, unresolved: 1 }, gaps: [] }], names: items.map((x) => x.name), files: [],
+    positions, kinds: ['method'], areas: [{ name: 'big/src', count: items.length, files: { ...none, indexed: byFile.length }, calls: { sites: 100, unresolved: 1 }, gaps: [] }], names: items.map((x) => x.name), files: paths, fileAt: Uint32Array.from(items, (_, i) => byFile.findIndex((at) => at.includes(i))),
     cells: { rects: packed.rects, parent: packed.parent, count: packed.count, names: new TextDecoder().decode(packed.cellNames).split('\n') }, bundles: [], relTypes: ['calls'],
     hulls: [Uint16Array.of(x0, y0, x1, y0, x1, y1, x0, y1)],
   }
@@ -219,6 +219,12 @@ describe('#527 a large area is drawn as named groups, packed without overlap, un
     const set = groupsOf(big, t, fit(1000, 20))
     expect(set.bundles.length).toBeGreaterThan(0)
     expect(set.bundles.every((b) => b.from !== b.to && b.count > 0 && set.groups[b.from] && set.groups[b.to])).toBe(true)
+    // Exact: each bundle's count is the links between the files of its two groups, by each symbol's file.
+    const groupOfSymbol = (i: number) => set.groups.findIndex((g) => big.cells.names[g.cell] === undefined ? false : terrainOf(big).paths[g.cell] === big.files[big.fileAt![i]!] || big.files[big.fileAt![i]!]!.startsWith(`${terrainOf(big).paths[g.cell]}/`))
+    const b = set.bundles[0]!
+    let n = 0
+    for (let j = 0; j < big.links.length; j += 2) { const x = groupOfSymbol(big.links[j]!), y = groupOfSymbol(big.links[j + 1]!); if ((x === b.from && y === b.to) || (x === b.to && y === b.from)) n++ }
+    expect(b.count).toBe(n)
   })
   it('the labels name the groups by folder or file, never overlap, and the area is named at its edge', () => {
     const v = fit(1000, 20), set = groupsOf(big, t, v), ls = labels(big, t, v, { groups: set })

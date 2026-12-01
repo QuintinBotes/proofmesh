@@ -10,6 +10,8 @@ export type GalaxyData = {
   /** x, y per symbol, 0 to 65535 within the map's square frame, computed with the snapshot (FR1220). */
   positions: Uint16Array
   kinds: string[]; areas: GalaxyArea[]; names: string[]; files: string[]
+  /** Each symbol's file, an index into files (4294967295: none), so a group of files knows its symbols. */
+  fileAt?: Uint32Array
   /** The layout's cells, parents first (FR1401): x, y, width and height per cell in the frame's 0 to 65536, its parent (-1 for the root), symbols and path segment ('' for the root and for a directory's own files beside its subdirectories). */
   cells: { rects: Uint16Array; parent: Int32Array; count: Uint32Array; names: string[] }
   /** Each area's hull (#451): x, y per vertex in the frame's 0 to 65535, convex, empty for an area with no symbols. */
@@ -73,6 +75,7 @@ export function parseGalaxy(buf: ArrayBuffer, withNames = true): GalaxyData {
     names: h.nodes && withNames ? new TextDecoder().decode(new Uint8Array(buf, base + h.offsets.names, h.names_bytes)).split('\n') : [],
     cells: cellsOf(buf, base, h, h.cells, h.cell_names_bytes),
     bundles: h.bundles, relTypes: h.relationship_types, hulls: [],
+    fileAt: h.offsets.file === undefined ? undefined : new Uint32Array(buf, base + h.offsets.file, h.nodes),
   }
 }
 
@@ -89,9 +92,12 @@ export function parseOverview(buf: ArrayBuffer): GalaxyData {
   return {
     snapshotId: h.snapshot_id, n: h.nodes, kinds: h.kinds, areas: h.areas, files: [], links: new Uint32Array(0),
     degree: new Uint32Array(h.nodes), area: new Uint16Array(h.nodes), kind: new Uint8Array(h.nodes), positions: new Uint16Array(h.nodes * 2), names: new Array(h.nodes).fill(''),
-    cells: cellsOf(buf, base, h, h.cells, h.bytes.cell_names), bundles: h.bundles, relTypes: h.relationship_types, areaCells: Int32Array.from(h.area_cells), lowered: [], hulls: hullsOf(new Uint16Array(buf, base + h.offsets.hulls, h.bytes.hulls / 2)),
+    cells: cellsOf(buf, base, h, h.cells, h.bytes.cell_names), bundles: h.bundles, relTypes: h.relationship_types, areaCells: Int32Array.from(h.area_cells), lowered: [], fileAt: new Uint32Array(h.nodes).fill(NO_FILE), hulls: hullsOf(new Uint16Array(buf, base + h.offsets.hulls, h.bytes.hulls / 2)),
   }
 }
+
+/** A symbol with no file among the area's, in fileAt. */
+export const NO_FILE = 0xffffffff
 
 /** Undoes the server's front-coding (#425): each name is the first `shared` units of the one before, then its own text. */
 export function unfront(shared: Uint8Array, tails: string[]): string[] {
@@ -100,12 +106,14 @@ export function unfront(shared: Uint8Array, tails: string[]): string[] {
 }
 
 /** One area's payload: its symbols, the cells inside it (their parents local, -1 for the area's own cell) and its files. */
-export type AreaChunk = { area: number; degree: Uint32Array; links: Uint32Array; kind: Uint8Array; positions: Uint16Array; names: string[]; lowered: LoweredNames | null; files: string[]; cells: GalaxyData['cells'] }
+export type AreaChunk = { area: number; degree: Uint32Array; links: Uint32Array; kind: Uint8Array; positions: Uint16Array; names: string[]; lowered: LoweredNames | null; files: string[]; /** Each symbol's file, an index into files (NO_FILE: none). */ fileOf: Uint32Array; cells: GalaxyData['cells'] }
 export function parseArea(buf: ArrayBuffer, lower = true): AreaChunk {
   const { h, base } = header(buf)
   const names = h.nodes ? unfront(new Uint8Array(buf, base + h.offsets.shared, h.nodes), new TextDecoder().decode(new Uint8Array(buf, base + h.offsets.names, h.bytes.names)).split('\n')) : []
+  const files = h.file_count ? unfront(new Uint8Array(buf, base + h.offsets.file_shared, h.file_count), new TextDecoder().decode(new Uint8Array(buf, base + h.offsets.file_names, h.bytes.file_names)).split('\n')) : []
+  const held = h.file_wide ? new Uint32Array(buf, base + h.offsets.file, h.nodes) : new Uint16Array(buf, base + h.offsets.file, h.nodes)
   return {
-    area: h.area, names, lowered: lower && names.length ? lowerNames(names) : null, files: h.files, links: new Uint32Array(buf, base + h.offsets.links, h.bytes.links / 4),
+    area: h.area, names, lowered: lower && names.length ? lowerNames(names) : null, files, fileOf: Uint32Array.from(held, (i) => (i === (h.file_wide ? 0xffffffff : 0xffff) ? NO_FILE : i)), links: new Uint32Array(buf, base + h.offsets.links, h.bytes.links / 4),
     degree: new Uint32Array(buf, base + h.offsets.degree, h.nodes), kind: new Uint8Array(buf, base + h.offsets.kind, h.nodes), positions: new Uint16Array(buf, base + h.offsets.positions, h.nodes * 2),
     cells: cellsOf(buf, base, h, h.cells, h.bytes.cell_names),
   }
@@ -117,6 +125,7 @@ export function mergeArea(d: GalaxyData, c: AreaChunk): void {
   for (let k = 0; k < c.area; k++) start += d.areas[k]!.count
   d.degree.set(c.degree, start); d.kind.set(c.kind, start); d.positions.set(c.positions, start * 2); d.area.fill(c.area, start, start + c.names.length)
   c.names.forEach((n, j) => { d.names[start + j] = n })
+  if (d.fileAt) c.fileOf.forEach((f, j) => { d.fileAt![start + j] = f === NO_FILE ? NO_FILE : d.files.length + f })
   d.files = d.files.concat(c.files)
   if (c.links.length) { const links = new Uint32Array(d.links.length + c.links.length); links.set(d.links); links.set(c.links, d.links.length); d.links = links }
   if (d.lowered) d.lowered[c.area] = c.lowered ?? undefined
@@ -224,9 +233,25 @@ export function legendAreas(d: GalaxyData, matches: number[], limit: number): { 
 }
 
 const GENERIC = new Set(['src', 'lib', 'source', 'sources', 'app', 'main', 'test', 'tests'])
-/** An area's label: its last directory, with its parent when that directory is a generic name such as src (B20). */
-export function areaLabel(area: string): string {
-  const parts = area.split('/')
-  const last = parts.pop() ?? area
-  return GENERIC.has(last) && parts.length ? `${parts.pop()}/${last}` : last
+/**
+ * An area's label: its last directory, with its parent when that directory is a generic name such as src (B20). Given the areas that share
+ * its last directory, it is the shortest path suffix none of them shares, so app/models and spec/models do not both read "models" (#516).
+ */
+export function areaLabel(area: string, same: readonly string[] = []): string {
+  const parts = area.split('/'), tail = (p: string[], k: number) => p.slice(-k).join('/')
+  let n = GENERIC.has(parts[parts.length - 1]!) && parts.length > 1 ? 2 : 1
+  while (n < parts.length && same.some((o) => o !== area && tail(o.split('/'), n) === tail(parts, n))) n++
+  return tail(parts, n)
+}
+const labelled = new WeakMap<readonly GalaxyArea[], string[]>()
+/** Each area's label, unique among the areas where the path allows; made once per list of areas. */
+export function areaLabels(areas: readonly GalaxyArea[]): string[] {
+  let held = labelled.get(areas)
+  if (!held) {
+    const last = (n: string) => n.slice(n.lastIndexOf('/') + 1), byLast = new Map<string, string[]>()
+    for (const { name } of areas) byLast.set(last(name), [...(byLast.get(last(name)) ?? []), name])
+    held = areas.map(({ name }) => areaLabel(name, byLast.get(last(name))))
+    labelled.set(areas, held)
+  }
+  return held
 }

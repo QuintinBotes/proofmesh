@@ -132,7 +132,7 @@ public static class NoExecutionLoader
     private const string CoreUsings = "global using global::System; global using global::System.Collections.Generic; global using global::System.IO; global using global::System.Linq; global using global::System.Net.Http; global using global::System.Threading; global using global::System.Threading.Tasks;";
     private const string WebUsings = " global using global::System.Net.Http.Json; global using global::Microsoft.AspNetCore.Builder; global using global::Microsoft.AspNetCore.Hosting; global using global::Microsoft.AspNetCore.Http; global using global::Microsoft.AspNetCore.Routing; global using global::Microsoft.Extensions.Configuration; global using global::Microsoft.Extensions.DependencyInjection; global using global::Microsoft.Extensions.Hosting; global using global::Microsoft.Extensions.Logging;";
 
-    public static List<LoadedProject> Load(CapturedWorkspace ws, DeclarationIndex index, Dictionary<string, SyntaxTree> treeByPath, List<Diagnostic> diagnostics, Action<string> progress, SortedSet<string> inputs)
+    public static List<LoadedProject> Load(CapturedWorkspace ws, DeclarationIndex index, Dictionary<string, SyntaxTree> treeByPath, List<Diagnostic> diagnostics, Action<string> progress, SortedSet<string> inputs, Action? treeLoaded = null)
     {
         var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var unevaluated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -146,8 +146,15 @@ public static class NoExecutionLoader
         var aspnet = MetadataFrom(Toolchain.PackDirectory("Microsoft.AspNetCore.App.Ref"));
         if (core.Count == 0) diagnostics.Add(new Diagnostic("warning", "Microsoft.NETCore.App.Ref 10.x was not found; framework calls stay unresolved"));
 
-        var byDirLength = projects.OrderByDescending(p => p.Directory.Length).ToList();
-        StaticProject? OwnerOf(string file) => byDirLength.FirstOrDefault(p => p.Directory.Length == 0 || file.StartsWith(p.Directory + "/", StringComparison.Ordinal));
+        var byDirectory = new Dictionary<string, StaticProject>(StringComparer.Ordinal);
+        foreach (var p in projects) byDirectory.TryAdd(p.Directory, p);
+        StaticProject? OwnerOf(string file)
+        {
+            for (var slash = file.LastIndexOf('/'); slash > 0; slash = file.LastIndexOf('/', slash - 1))
+                if (byDirectory.TryGetValue(file[..slash], out var owner)) return owner;
+            return byDirectory.GetValueOrDefault("");
+        }
+        var byPath = projects.ToDictionary(p => p.Path, StringComparer.Ordinal);
         var members = projects.ToDictionary(p => p.Path, _ => new List<string>());
         var loose = new List<string>();
         foreach (var f in ws.SourceFiles)
@@ -158,10 +165,11 @@ public static class NoExecutionLoader
         }
         foreach (var p in projects)
         {
+            var included = p.CompileIncludes.Count == 0 ? null : members[p.Path].ToHashSet(StringComparer.Ordinal);
             foreach (var include in p.CompileIncludes)
             {
                 var regex = Glob(StaticProject.Normalize(System.IO.Path.Combine(p.Directory, include)));
-                members[p.Path].AddRange(ws.SourceFiles.Where(f => regex.IsMatch(f) && !members[p.Path].Contains(f)));
+                members[p.Path].AddRange(ws.SourceFiles.Where(f => regex.IsMatch(f) && included!.Add(f)));
             }
             foreach (var remove in p.CompileRemoves)
             {
@@ -213,12 +221,12 @@ public static class NoExecutionLoader
             }
             foreach (var r in p.ProjectReferences)
             {
-                var dep = projects.FirstOrDefault(x => x.Path == r);
+                var dep = byPath.GetValueOrDefault(r);
                 // MSBuild flows project and package references transitively, so a project sees everything its references see.
                 // shortcut: PrivateAssets="all" packages flow here too; honour it if a wrongly bound type ever shows up in a parity check.
                 if (dep is not null && Build(dep) is { } built) { refs.Add(built.Compilation.ToMetadataReference()); refs.AddRange(built.Compilation.References); dependenciesMissing |= built.DependenciesMissing; lacking.UnionWith(built.MissingPackages ?? []); }
             }
-            var trees = members[p.Path].Select(f => Tree(ws, f, index, treeByPath)).ToList();
+            var trees = members[p.Path].Select(f => Tree(ws, f, index, treeByPath, treeLoaded)).ToList();
             var all = new List<SyntaxTree>(trees);
             if (GlobalUsings(p) is { Length: > 0 } usings) all.Add(CSharpSyntaxTree.ParseText(usings, Parse));
             // One assembly per name, as a build's conflict resolution leaves: the reference packs come first, then the project's own
@@ -233,7 +241,7 @@ public static class NoExecutionLoader
         if (unevaluated.Count > 0) diagnostics.Add(new Diagnostic("warning", $"{unevaluated.Count} package references are written with MSBuild properties ({string.Join(", ", unevaluated.Order(StringComparer.OrdinalIgnoreCase).Take(3))}{(unevaluated.Count > 3 ? ", …" : "")}) that the static reader cannot evaluate; they are recorded as unevaluated inputs and add no references"));
         if (loose.Count > 0)
         {
-            var trees = loose.Select(f => Tree(ws, f, index, treeByPath)).ToList();
+            var trees = loose.Select(f => Tree(ws, f, index, treeByPath, treeLoaded)).ToList();
             result.Add(new LoadedProject("(loose files)", "", "", CSharpCompilation.Create("loose", trees, core, Options), trees, null, DependenciesMissing: false));
         }
         return result;
@@ -247,13 +255,14 @@ public static class NoExecutionLoader
     private static List<MetadataReference> MetadataFrom(string? dir) =>
         dir is null ? [] : System.IO.Directory.GetFiles(dir, "*.dll").Select(d => (MetadataReference)MetadataReference.CreateFromFile(d)).ToList();
 
-    private static SyntaxTree Tree(CapturedWorkspace ws, string rel, DeclarationIndex index, Dictionary<string, SyntaxTree> treeByPath)
+    private static SyntaxTree Tree(CapturedWorkspace ws, string rel, DeclarationIndex index, Dictionary<string, SyntaxTree> treeByPath, Action? treeLoaded)
     {
         if (treeByPath.TryGetValue(rel, out var existing)) return existing;
         var bytes = File.ReadAllBytes(System.IO.Path.Combine(ws.Root, rel));
         var tree = CSharpSyntaxTree.ParseText(SourceText.From(bytes, bytes.Length, Encoding.UTF8, canBeEmbedded: false), Parse, System.IO.Path.Combine(ws.Root, rel));
-        index.AddTree(tree, rel, bytes);
+        index.AddTree(tree, rel, bytes, fingerprint: true);
         treeByPath[rel] = tree;
+        treeLoaded?.Invoke();
         return tree;
     }
 
@@ -264,7 +273,7 @@ public static class NoExecutionLoader
 /// <summary>Trusted-build mode, only under a trust grant: restore and MSBuild evaluation run in the staging copy, never in the repository.</summary>
 public static class TrustedLoader
 {
-    public static async Task<List<LoadedProject>> LoadAsync(CapturedWorkspace ws, DeclarationIndex index, Dictionary<string, SyntaxTree> treeByPath, List<Diagnostic> diagnostics, Action<string> progress)
+    public static async Task<List<LoadedProject>> LoadAsync(CapturedWorkspace ws, DeclarationIndex index, Dictionary<string, SyntaxTree> treeByPath, List<Diagnostic> diagnostics, Action<string> progress, Action? treeLoaded = null)
     {
         var entries = ws.ConfigText.Keys.Where(p => !p.Contains('/') && (p.EndsWith(".sln") || p.EndsWith(".slnx"))).ToList();
         if (entries.Count == 0) entries = ws.ConfigText.Keys.Where(p => p.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)).ToList();
@@ -302,6 +311,7 @@ public static class TrustedLoader
                 index.AddTree(tree, path, File.ReadAllBytes(tree.FilePath));
                 treeByPath[path] = tree;
                 trees.Add(tree);
+                treeLoaded?.Invoke();
             }
             var dir = System.IO.Path.GetDirectoryName(rel)!.Replace('\\', '/');
             result.Add(new LoadedProject(project.AssemblyName, rel, dir, compilation, trees, StaticProject.Read(ws.Root, rel, ws.ConfigText), restoreFailed));

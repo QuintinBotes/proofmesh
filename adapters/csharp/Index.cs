@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -9,7 +10,7 @@ namespace Proofmesh.Adapter.CSharp;
 /// <summary>Every indexed file and declaration: paths, byte ranges, and the local IDs relationships point at.</summary>
 public sealed class DeclarationIndex
 {
-    private sealed record FileEntry(string Path, int Bom, int[] ByteAt, int LineCount);
+    private sealed record FileEntry(string Path, int Bom, int[] ByteAt, int LineCount, string? CompilationInput);
 
     private readonly Dictionary<SyntaxTree, FileEntry> files = [];
     private readonly Dictionary<ISymbol, string> bySymbol = new(SymbolEqualityComparer.Default);
@@ -17,14 +18,31 @@ public sealed class DeclarationIndex
     private readonly Dictionary<string, List<FactSymbol>> symbolsByPath = [];
     private readonly Dictionary<string, string> moduleByPath = [];
     private readonly HashSet<SyntaxTree> indexed = [];
+    private readonly Dictionary<Compilation, Dictionary<INamespaceSymbol, string[]>> namespaceImports = [];
 
     public IReadOnlyDictionary<string, List<FactSymbol>> SymbolsByPath => symbolsByPath;
     private readonly Dictionary<string, string> pathById = [];
     public string? PathOfId(string id) => pathById.GetValueOrDefault(id);
     public string? ModuleOf(string path) => moduleByPath.GetValueOrDefault(path);
     public bool Has(SyntaxTree tree) => files.ContainsKey(tree);
+    internal string? CompilationInputOf(SyntaxTree tree) => files[tree].CompilationInput;
 
-    public void AddTree(SyntaxTree tree, string path, byte[] bytes)
+    // Namespace membership and symbol binding can differ between compilations, even for the same linked file.
+    internal IReadOnlyList<string> NamespacePaths(Compilation compilation, INamespaceSymbol ns)
+    {
+        if (!namespaceImports.TryGetValue(compilation, out var byNamespace))
+            namespaceImports.Add(compilation, byNamespace = new(SymbolEqualityComparer.Default));
+        if (!byNamespace.TryGetValue(ns, out var paths))
+        {
+            paths = ns.GetTypeMembers().Select(LocalIdOf).OfType<string>().Select(PathOfId).OfType<string>().Distinct().ToArray();
+            byNamespace.Add(ns, paths);
+        }
+        return paths;
+    }
+
+    public void AddTree(SyntaxTree tree, string path, byte[] bytes) => AddTree(tree, path, bytes, fingerprint: false);
+
+    internal void AddTree(SyntaxTree tree, string path, byte[] bytes, bool fingerprint)
     {
         var text = tree.GetText().ToString();
         var bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
@@ -42,7 +60,27 @@ public sealed class DeclarationIndex
         map[text.Length] = b;
         var lines = tree.GetText().Lines.Count;
         if (text.EndsWith('\n')) lines--;
-        files[tree] = new FileEntry(path, bom, map, Math.Max(1, lines));
+        string? input = null;
+        if (fingerprint)
+        {
+            var root = (CompilationUnitSyntax)tree.GetRoot();
+            var end = root.ContainsDiagnostics ? text.Length : CompilationInputEnd(root);
+            input = Convert.ToHexStringLower(SHA256.HashData(bytes.AsSpan(0, map[end])));
+        }
+        files[tree] = new FileEntry(path, bom, map, Math.Max(1, lines), input);
+    }
+
+    // Keep every byte through the last token or significant trivia. Positions of declarations,
+    // directives, documentation and any syntax recovery can affect other files' facts.
+    private static int CompilationInputEnd(CompilationUnitSyntax root)
+    {
+        var last = root.GetLastToken();
+        var end = last.Span.End;
+        foreach (var trivia in last.TrailingTrivia.Concat(root.EndOfFileToken.LeadingTrivia))
+            if (trivia.Kind() is not (SyntaxKind.WhitespaceTrivia or SyntaxKind.EndOfLineTrivia
+                or SyntaxKind.SingleLineCommentTrivia or SyntaxKind.MultiLineCommentTrivia))
+                end = trivia.Span.End;
+        return end;
     }
 
     public string? PathOf(SyntaxTree tree) => files.TryGetValue(tree, out var f) ? f.Path : null;
@@ -81,6 +119,7 @@ public sealed class DeclarationIndex
     public void IndexDeclarations(SemanticModel? model, SyntaxTree tree)
     {
         if (!indexed.Add(tree)) return;
+        namespaceImports.Clear();
         var path = files[tree].Path;
         var list = symbolsByPath.TryGetValue(path, out var existing) ? existing : symbolsByPath[path] = [];
         var root = tree.GetRoot();
@@ -154,6 +193,8 @@ public sealed class DeclarationIndex
     private void Register(SemanticModel? model, SyntaxTree tree, SyntaxNode declNode, string kind, SyntaxNode rangeNode, List<FactSymbol> list, string path)
     {
         var symbol = model?.GetDeclaredSymbol(declNode);
+        // The parts of a partial type are one symbol (#530): a later part maps to the first, so uses and members meet in one place.
+        if (symbol is INamedTypeSymbol && bySymbol.TryGetValue(symbol, out var firstPart)) { byNode[declNode] = firstPart; return; }
         var name = symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } ctor ? ctor.ContainingType.Name : symbol?.Name ?? NameOf(declNode);
         var qualified = symbol is null ? name : Qualified(symbol);
         var range = RangeOf(tree, rangeNode.Span);

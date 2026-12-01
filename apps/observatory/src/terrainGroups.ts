@@ -103,29 +103,12 @@ function build(d: GalaxyData, t: Terrain, k: number): Tree | null {
     tr.head[i] = hd
     squarify(ks.map((c) => tr.count[c]!), tr.x[i]! + m, tr.y[i]! + m + hd, tr.w[i]! - 2 * m, tr.h[i]! - 2 * m - hd, (j, x, y, w, h) => { const c = ks[j]!; tr.x[c] = x; tr.y[c] = y; tr.w[c] = w; tr.h[c] = h })
   }
-  // The links within the area, between the files holding their ends: a symbol is in the smallest file box that holds its point.
-  const N = 48
-  const leafBoxes = tr.cell.map((_, i) => i).filter((i) => !tr.kids[i]!.length)
-  const r = d.cells.rects, c0 = r[root * 4]!, c1 = r[root * 4 + 1]!, cw = Math.max(1, r[root * 4 + 2]!), ch = Math.max(1, r[root * 4 + 3]!)
-  const grid: number[][] = Array.from({ length: N * N }, () => [])
-  const cellOf = (i: number) => tr.cell[i]!
-  for (const i of leafBoxes) {
-    const c = cellOf(i), x0 = Math.floor(((r[c * 4]! - c0) / cw) * N), x1 = Math.floor(((r[c * 4]! + r[c * 4 + 2]! - c0) / cw) * N), y0 = Math.floor(((r[c * 4 + 1]! - c1) / ch) * N), y1 = Math.floor(((r[c * 4 + 1]! + r[c * 4 + 3]! - c1) / ch) * N)
-    for (let gy = Math.max(0, y0); gy <= Math.min(N - 1, y1); gy++) for (let gx = Math.max(0, x0); gx <= Math.min(N - 1, x1); gx++) grid[gy * N + gx]!.push(i)
-  }
-  const seen = new Map<number, number>()
-  const leafOf = (s: number): number => {
-    let q = seen.get(s)
-    if (q !== undefined) return q
-    const px = d.positions[s * 2]!, py = d.positions[s * 2 + 1]!
-    const gx = Math.min(N - 1, Math.max(0, Math.floor(((px - c0) / cw) * N))), gy = Math.min(N - 1, Math.max(0, Math.floor(((py - c1) / ch) * N)))
-    let best = -1, size = Infinity
-    for (const i of grid[gy * N + gx]!) {
-      const c = cellOf(i)
-      if (px >= r[c * 4]! && px <= r[c * 4]! + r[c * 4 + 2]! && py >= r[c * 4 + 1]! && py <= r[c * 4 + 1]! + r[c * 4 + 3]! && r[c * 4 + 2]! * r[c * 4 + 3]! < size) { best = i; size = r[c * 4 + 2]! * r[c * 4 + 3]! }
-    }
-    seen.set(s, (q = best >= 0 ? tr.lo[best]! : -1))
-    return q
+  // The links within the area, between the files holding their ends: the payload names each symbol's file, and a file is the leaf at its path.
+  const leafAt = new Map<string, number>()
+  tr.cell.forEach((c, i) => { if (!tr.kids[i]!.length) leafAt.set(t.paths[c]!, tr.lo[i]!) })
+  const leafOf = (sym: number): number => {
+    const f = d.fileAt?.[sym]
+    return f === undefined || f === 0xffffffff ? -1 : (leafAt.get(d.files[f]!) ?? -1)
   }
   const byPair = new Map<number, number>()
   for (let j = 0; j < d.links.length; j += 2) {

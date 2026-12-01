@@ -31,11 +31,11 @@ export type GalaxyHeader = {
   /** The layout's cells (FR1401), parents first: each one's box, parent (-1 for the root), symbols and path segment. */
   cells: number
   hull_values: number
-  offsets: { links: number; degree: number; area: number; kind: number; positions: number; names: number; cell_rects: number; cell_parent: number; cell_count: number; cell_names: number; hulls: number }; names_bytes: number; cell_names_bytes: number
+  offsets: { links: number; degree: number; area: number; kind: number; positions: number; names: number; cell_rects: number; cell_parent: number; cell_count: number; cell_names: number; hulls: number; file: number }; names_bytes: number; cell_names_bytes: number
 }
 
-/** Format 4 added each symbol's position (FR1221); format 5 areas of two directories, the cells and the bundles (FR1401, FR1402); format 6 the strips that hold a file's place when its directory gains a file (FR2621); format 7 keeps symbol strips stable inside a resizing file (FR3010); format 8 lists the symbols area by area, so an area's symbols are one run (#424); format 9 lists each area's symbols by name, so the names the Terrain reads share prefixes (#425); format 10 places the symbols by a force layout clustered by area, sets each cell to the box of its symbols and adds each area's hull (#451). Bump it when a section or the layout changes, so cached payloads are rebuilt. */
-export const GALAXY_FORMAT = 10
+/** Format 4 added each symbol's position (FR1221); format 5 areas of two directories, the cells and the bundles (FR1401, FR1402); format 6 the strips that hold a file's place when its directory gains a file (FR2621); format 7 keeps symbol strips stable inside a resizing file (FR3010); format 8 lists the symbols area by area, so an area's symbols are one run (#424); format 9 lists each area's symbols by name, so the names the Terrain reads share prefixes (#425); format 11 adds each symbol's file, an index into files, for the Terrain's groups (#527); format 10 places the symbols by a force layout clustered by area, sets each cell to the box of its symbols and adds each area's hull (#451). Bump it when a section or the layout changes, so cached payloads are rebuilt. */
+export const GALAXY_FORMAT = 11
 const memo = new Map<string, { gz: Buffer; ids: string[] }>()
 
 export function areaOf(path: string, depth = 3): string {
@@ -187,16 +187,20 @@ export function galaxyFor(dataDir: string, opts: Scope = {}): { gz: Buffer; ids:
       const positions = forceLayout({ area, names: rows.map((r) => r.qualified_name), areas: areas.length, areaNames: areas.map((a) => a.name), files: rows.map((r) => r.path), links: pairs, bundles })
       fitCells(cells, items, positions)
       const hulls = areaHulls(area, areas.length, positions)
+      // Each symbol's file as an index into the analysed files (4294967295 for a file not among them), so the Terrain's groups know which file holds each symbol.
+      const files = db.prepare("select path from file where disposition = 'indexed' order by path").pluck().all() as string[]
+      const fileAt = new Map(files.map((f, i) => [f, i]))
+      const fileOf = Uint32Array.from(rows, (r) => fileAt.get(r.path) ?? 0xffffffff)
       const { rects, parent, count, cellNames } = packCells(cells)
-      const sections = [Buffer.from(new Uint32Array(pairs).buffer), Buffer.from(degree.buffer), Buffer.from(area.buffer), Buffer.from(kind.buffer), Buffer.from(positions.buffer), names, Buffer.from(rects.buffer), Buffer.from(parent.buffer), Buffer.from(count.buffer), Buffer.from(cellNames), Buffer.from(hulls.buffer)]
+      const sections = [Buffer.from(new Uint32Array(pairs).buffer), Buffer.from(degree.buffer), Buffer.from(area.buffer), Buffer.from(kind.buffer), Buffer.from(positions.buffer), names, Buffer.from(rects.buffer), Buffer.from(parent.buffer), Buffer.from(count.buffer), Buffer.from(cellNames), Buffer.from(hulls.buffer), Buffer.from(fileOf.buffer)]
       const offsets: number[] = []
       let at = 0
       for (const s of sections) { offsets.push(at); at += s.length; at += (4 - (at % 4)) % 4 }
       const header: GalaxyHeader = {
         format: GALAXY_FORMAT, snapshot_id: snapshot.id, nodes: n, links: pairs.length / 2, areas, kinds, names_bytes: names.length,
-        files: db.prepare("select path from file where disposition = 'indexed' order by path").pluck().all() as string[],
+        files,
         bundles, relationship_types: types, cells: cells.length, cell_names_bytes: cellNames.length, hull_values: hulls.length,
-        offsets: { links: offsets[0]!, degree: offsets[1]!, area: offsets[2]!, kind: offsets[3]!, positions: offsets[4]!, names: offsets[5]!, cell_rects: offsets[6]!, cell_parent: offsets[7]!, cell_count: offsets[8]!, cell_names: offsets[9]!, hulls: offsets[10]! },
+        offsets: { links: offsets[0]!, degree: offsets[1]!, area: offsets[2]!, kind: offsets[3]!, positions: offsets[4]!, names: offsets[5]!, cell_rects: offsets[6]!, cell_parent: offsets[7]!, cell_count: offsets[8]!, cell_names: offsets[9]!, hulls: offsets[10]!, file: offsets[11]! },
       }
       const headerBytes = Buffer.from(JSON.stringify(header), 'utf8')
       const parts: Buffer[] = [Buffer.from(new Uint32Array([headerBytes.length]).buffer), headerBytes, Buffer.alloc((4 - ((4 + headerBytes.length) % 4)) % 4)]

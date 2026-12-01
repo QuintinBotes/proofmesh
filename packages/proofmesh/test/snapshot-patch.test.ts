@@ -4,7 +4,7 @@ import Database from 'better-sqlite3'
 import { describe, expect, it } from 'vitest'
 import { planPatch } from '../src/indexer/patch.js'
 import { diffFiles, readDelta } from '../src/meshstore/delta.js'
-import { cli, fixtureRepo, tmpDir, tool } from './helpers.js'
+import { cli, fixtureRepo, rows, tmpDir, tool, withSnapshot } from './helpers.js'
 
 // #31 FR3044 FR3045: an index that re-analyses a few TypeScript files patches a copy of the newest snapshot, and seals what a clean index does.
 const CURRENCY = 'packages/format/src/currency.ts'
@@ -19,7 +19,7 @@ const index = (d: string, repo: string) => {
   expect(r.status, r.stderr).toBe(0)
   const [, reused, of] = /reused the facts of (\d+) of (\d+) files/.exec(r.stdout) ?? []
   const wrote = r.stderr.split('\n').find((l) => l.includes('"msg":"patch writes the files whose facts changed"'))
-  return { id: /snapshot (snap_\w+) published/.exec(r.stdout)![1]!, patched: r.stderr.includes('"msg":"patching snapshot"'), whole: r.stderr.includes('"msg":"snapshot not patched; building it whole"'), reused: Number(reused), of: Number(of), wrote: wrote ? (JSON.parse(wrote) as { files: number }).files : undefined }
+  return { id: /snapshot (snap_\w+) published/.exec(r.stdout)![1]!, patched: r.stderr.includes('"msg":"patching snapshot"'), pipelines: (r.stderr.match(/\] discover/g) ?? []).length, whole: r.stderr.includes('"msg":"snapshot not patched; building it whole"'), reused: Number(reused), of: Number(of), wrote: wrote ? (JSON.parse(wrote) as { files: number }).files : undefined, writeTotal: Number(/\] write (?:relationships )?0\/(\d+)/.exec(r.stderr)?.[1]) }
 }
 const dump = (d: string, id: string) => { const r = cli(['--data-dir', d, 'debug', 'dump', '--normalized', id]); expect(r.status, r.stderr).toBe(0); return r.stdout }
 /** The ids of a table in row order, which a query that names no order reads them in. */
@@ -55,12 +55,49 @@ const sameAsClean = (repo: string, d: string, id: string) => {
   return clean
 }
 
+describe('FR3052 #511 Go syntax edits patch only affected graph facts', () => {
+  it('appends a function and rebinds an untouched caller without restaging unrelated facts', () => {
+    const repo = tmpDir('pm-go-patch-')
+    fs.writeFileSync(path.join(repo, 'go.mod'), 'module example.test/patch\n\ngo 1.22\n')
+    const edited = path.join(repo, 'a.go')
+    const initial = 'package patch\n\nfunc existing() {}\n'
+    fs.writeFileSync(edited, initial)
+    fs.writeFileSync(path.join(repo, 'b.go'), 'package patch\n\nfunc caller() { appended() }\n')
+    for (let i = 0; i < 16; i++) {
+      fs.writeFileSync(path.join(repo, `unrelated${i}.go`), `package patch\n\nfunc unrelated${i}() { existing() }\n`)
+    }
+    const data = fresh(repo)
+    const before = index(data, repo)
+    const call = () => withSnapshot(data, (db) => rows(db, 'calls').find((row) => row.path === 'b.go'))
+    expect(call()).toMatchObject({ resolution: 'unresolved', candidates: [] })
+
+    fs.appendFileSync(edited, '\nfunc appended() {}\n')
+    const after = index(data, repo)
+    expect([after.patched, after.whole, after.of - after.reused, after.wrote]).toEqual([true, false, 1, 1])
+    expect(after.writeTotal).toBeGreaterThan(0)
+    expect(after.writeTotal).toBeLessThan(before.writeTotal / 2)
+    // Split so the release leak scan does not read the key as an email address.
+    expect(call()).toMatchObject({ resolution: 'candidate', candidates: ['a:appended@' + 'a.go'] })
+    const clean = sameAsClean(repo, data, after.id)
+    for (const table of ['file', 'symbol', 'symbol_fts']) expect(order(data, after.id, table), table).toEqual(order(clean, after.id, table))
+
+    // Drop the declaration without reverting to a previously sealed tree.
+    fs.writeFileSync(edited, initial + '\nfunc replacement() {}\n')
+    const removed = index(data, repo)
+    expect([removed.patched, removed.whole, removed.wrote]).toEqual([true, false, 1])
+    expect(call()).toMatchObject({ resolution: 'unresolved', candidates: [] })
+    sameAsClean(repo, data, removed.id)
+    expect(dump(data, after.id)).toBe(dump(clean, after.id))
+  }, 300000)
+})
+
 describe('#31 an index of a few edited TypeScript files patches the newest snapshot', () => {
   it('FR3044 a body edit that moves a later declaration patches the snapshot, which equals a clean index row for row', () => {
     const { repo, d } = setup()
     edit(repo, (t) => t.replace('  return `${', '  // a longer body moves formatCents\n  const unused = 1;\n  return `${'))
     const first = index(d, repo)
-    expect([first.patched, first.whole, first.reused]).toEqual([true, false, first.of - 1])
+    // #505: the pipeline runs once, and the write is a patch.
+    expect([first.patched, first.whole, first.pipelines, first.reused]).toEqual([true, false, 1, first.of - 1])
     const clean = sameAsClean(repo, d, first.id)
     for (const table of ['file', 'symbol', 'symbol_fts']) expect(order(d, first.id, table), table).toEqual(order(clean, first.id, table))
     expect(answers(d, first.id)).toEqual(answers(clean, first.id))
@@ -85,6 +122,19 @@ describe('#31 an index of a few edited TypeScript files patches the newest snaps
     const clean = sameAsClean(repo, d, r.id)
     for (const table of ['file', 'symbol', 'symbol_fts']) expect(order(d, r.id, table), table).toEqual(order(clean, r.id, table))
     expect(answers(d, r.id)).toEqual(answers(clean, r.id))
+  }, 300000)
+
+  it('FR3045 #505 an edit to a file that reads an environment variable is known to need a whole build before any adapter starts, so the pipeline runs once', () => {
+    const { repo, d } = setup()
+    edit(repo, (t) => `${t}\nexport const home = process.env.HOME ?? "";\n`)
+    const r = index(d, repo)
+    expect([r.patched, r.whole, r.pipelines, r.reused]).toEqual([false, false, 1, r.of - 1])
+    sameAsClean(repo, d, r.id)
+    // The next edit finds the variable's read in the copy, and builds whole in one run again.
+    edit(repo, (t) => t.replace('process.env.HOME ?? ""', '"x"'))
+    const gone = index(d, repo)
+    expect([gone.patched, gone.pipelines]).toEqual([false, 1])
+    sameAsClean(repo, d, gone.id)
   }, 300000)
 
   it('FR3046 the snapshot a patch copied becomes the delta a whole diff makes, from the rows the patch wrote', () => {
@@ -137,7 +187,7 @@ describe('#31 an index of a few edited TypeScript files patches the newest snaps
     const ask = (stored: Record<string, unknown>) => {
       db.exec('delete from meta')
       db.prepare("insert into meta values ('identity', ?)").run(JSON.stringify(stored))
-      return planPatch(db, { identity, paths: [], hashes: new Map(), docs: {}, envFiles: {}, runs: [], cached: () => true })
+      return planPatch(db, { identity, paths: [], hashes: new Map(), docs: {}, envFiles: {}, runs: [], cached: () => true, readsEnv: () => false })
     }
     expect(ask({ ...identity, format_version: '0.18' })).toBe('its identity differs beyond the manifest')
     expect(ask({ ...identity, metrics: 0 })).toBe('its identity differs beyond the manifest')

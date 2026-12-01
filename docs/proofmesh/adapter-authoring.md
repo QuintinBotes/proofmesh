@@ -14,9 +14,11 @@ JSON-RPC 2.0, one JSON object per line. Requests and answers go over standard ou
 | `workspace` | core to adapter | Asked once per index, before any batch, and never cached: facts that span files, such as a dependency-injection container or a service registry. |
 | `analyze` | core to adapter | A batch of paths. The adapter answers with symbols, relationships, one file result per path, and diagnostics, for those paths only. |
 | `shutdown` | core to adapter | Answer it, then exit. |
-| `log` | adapter to core | A notification with a level and a message. |
+| `log` | adapter to core | A notification with a level and a message. During initialization it can include an `initialize` object with `stage`, `done` and `total` counters. |
 
 The adapter reads files from the workspace directory, which holds exactly the captured content, never from the live repository. It may read the external inputs it declares (installed packages, SDK reference assemblies) read-only, and names each in `external_inputs`, so their versions join snapshot identity.
+
+Initialization counters restart at zero for each stage. The C# adapter reports source files loaded, files whose declarations were indexed, and framework rule work completed. The core displays the counters and keeps them out of the snapshot.
 
 ## Versions (A22)
 
@@ -85,6 +87,8 @@ Each file result names the file, `ok` or `failed`, and what you could do for it,
 ## Units and incremental indexing (A16)
 
 An adapter may declare units in its `initialize` answer: groups of files whose per-file facts depend only on the group's id and files, the groups it depends on, the adapter's configuration files, its external inputs, and its identity. The core then reuses a file's cached facts while all of those are unchanged and asks you only about the rest. Put in the id anything else the facts depend on: the Python adapter adds a hash of every module path, because a new module can change what an import resolves to. Declare no units and any change reanalyses every file. Facts that depend on more than one unit belong in the `workspace` answer.
+
+When the host requests `config.unit_fingerprints`, a unit can provide a `fingerprint` in place of the raw hashes of its member files. The fingerprint must cover everything in those files that can affect another file’s facts, including declaration IDs. The core still keys each file by its own raw hash and includes unit membership, dependency keys, configuration and external inputs. In no-execution mode, C# fingerprints the source through its last token or significant trivia so trailing ordinary comments leave peer and dependent project facts reusable. An earlier edit can move a declaration’s byte offset, which is part of its local ID. C# keeps those earlier bytes, directives, documentation trivia and sources with parse diagnostics in the compilation fingerprint.
 
 ## What the core enforces
 

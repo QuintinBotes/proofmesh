@@ -3,7 +3,7 @@ import zlib from 'node:zlib'
 import fc from 'fast-check'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { buildIndex, LIMIT, searchIndex } from '../src/paletteIndex'
-import { areaFog, areaLabel, ghostAreas, legendAreas, matchIndices, mergeArea, parseArea, parseGalaxy, parseGalaxySliced, parseOverview, unfront, rankMatches, shortName, type GalaxyData } from '../src/galaxyData'
+import { areaFog, areaLabel, areaLabels, ghostAreas, legendAreas, matchIndices, mergeArea, parseArea, parseGalaxy, parseGalaxySliced, parseOverview, unfront, rankMatches, shortName, type GalaxyArea, type GalaxyData } from '../src/galaxyData'
 import { frontCode, terrainAreaPayload, terrainPayload } from '../../../packages/proofmesh/src/query/terrain-payload.js'
 import { terrainOf } from '../src/terrainModel'
 import { galaxyFor } from '../../../packages/proofmesh/src/query/galaxy.js'
@@ -25,6 +25,9 @@ describe('A11 the Galaxy payload: every symbol of the snapshot in one compact bi
     for (let k = 0; k < merged.areas.length; k++) mergeArea(merged, parseArea(await buf(terrainAreaPayload(d, gz, k))))
     expect(await terrainAreaPayload(d, gz, merged.areas.length)).toBeUndefined()
     for (const key of ['names', 'positions', 'degree', 'kind', 'area', 'areas', 'bundles', 'relTypes', 'kinds', 'snapshotId', 'n'] as const) expect(merged[key], key).toEqual(full[key])
+    // #527 each symbol's file is the same whole or by area, and every symbol of the sample has one.
+    expect(full.n).toBeGreaterThan(0)
+    for (let i = 0; i < full.n; i++) { expect(full.fileAt![i]).not.toBe(0xffffffff); expect(merged.files[merged.fileAt![i]!], String(i)).toBe(full.files[full.fileAt![i]!]) }
     expect(merged.files.sort()).toEqual(full.files)
     // Cells arrive in another order, so each is compared by its path, box and count.
     const cellSet = (g: GalaxyData) => { const t = terrainOf(g); return g.cells.names.map((n, c) => [t.paths[c], n, ...g.cells.rects.slice(c * 4, c * 4 + 4), g.cells.count[c]].join()).sort() }
@@ -94,9 +97,9 @@ describe('A11 the Galaxy payload: every symbol of the snapshot in one compact bi
 })
 
 describe('FR1220 FR1221 the payload carries every symbol\'s position, computed with the snapshot', () => {
-  it('B13 positions are 16 bits per axis in the map\'s frame, one place for each symbol, in format 10 (FR1220 FR1221 FR2621 FR3010 #451)', () => {
+  it('B13 positions are 16 bits per axis in the map\'s frame, one place for each symbol, in format 11 (FR1220 FR1221 FR2621 FR3010 #451)', () => {
     const raw = zlib.gunzipSync(galaxyFor(d).gz)
-    expect(JSON.parse(raw.subarray(4, 4 + raw.readUInt32LE(0)).toString('utf8')).format).toBe(10)
+    expect(JSON.parse(raw.subarray(4, 4 + raw.readUInt32LE(0)).toString('utf8')).format).toBe(11)
     const g = load()
     expect(g.positions).toHaveLength(g.n * 2)
     expect(new Set(Array.from({ length: g.n }, (_, i) => `${g.positions[i * 2]},${g.positions[i * 2 + 1]}`)).size).toBe(g.n)
@@ -128,7 +131,12 @@ describe('FR058 the area legend says when it lists only the largest areas', () =
 
 describe('B20 area labels say which area they are', () => {
   it('uses the last directory, with its parent when that directory is generic', () => {
-    expect(['src/widgets/Gears', 'packages/api/src', 'tools/lib', 'src', '(root)'].map(areaLabel)).toEqual(['Gears', 'api/src', 'tools/lib', 'src', '(root)'])
+    expect(['src/widgets/Gears', 'packages/api/src', 'tools/lib', 'src', '(root)'].map((a) => areaLabel(a))).toEqual(['Gears', 'api/src', 'tools/lib', 'src', '(root)'])
+  })
+  it('#516 areas that share a last directory are told apart by the shortest path suffix that differs', () => {
+    const areas = ['app/models', 'spec/models', 'app/controllers', 'spec/lib/models', 'a/src', 'b/src', 'saleor/tests', 'checkout'].map((name) => ({ name }) as GalaxyArea)
+    expect(areaLabels(areas)).toEqual(['app/models', 'spec/models', 'controllers', 'lib/models', 'a/src', 'b/src', 'saleor/tests', 'checkout'])
+    expect(new Set(areaLabels(areas)).size).toBe(areas.length)
   })
 })
 

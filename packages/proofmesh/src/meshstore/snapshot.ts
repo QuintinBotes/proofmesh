@@ -12,6 +12,11 @@ export const FORMAT_VERSION = '0.19'
 export const stagingDir = (dataDir: string, snapshotId: string) => path.join(dataDir, 'staging', snapshotId)
 export const sealedPath = (dataDir: string, snapshotId: string) => path.join(dataDir, 'snapshots', `${snapshotId}.db`)
 
+/** Files the snapshot retained with a content hash. */
+export function capturedFileHashes(db: Database.Database): Map<string, string> {
+  return new Map(db.prepare("select path, content_hash from file where disposition in ('indexed', 'failed') and content_hash is not null order by path").raw().all() as Array<[string, string]>)
+}
+
 export function createStagingStore(file: string): Database.Database {
   fs.rmSync(path.dirname(file), { recursive: true, force: true })
   fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -37,8 +42,13 @@ const deferred = (): string[] => readSql(`snapshot-format/${FORMAT_VERSION}.sql`
 export function deferIndexes(db: Database.Database): void {
   for (const sql of deferred()) db.exec(`drop index if exists ${/^CREATE INDEX (\w+)/.exec(sql)![1]}`)
 }
-export function restoreIndexes(db: Database.Database): void {
-  for (const sql of deferred()) db.exec(sql.replace('CREATE INDEX', 'CREATE INDEX IF NOT EXISTS'))
+export function restoreIndexes(db: Database.Database, progress?: (done: number, total: number) => void): void {
+  const indexes = deferred()
+  progress?.(0, indexes.length)
+  for (const [i, sql] of indexes.entries()) {
+    db.exec(sql.replace('CREATE INDEX', 'CREATE INDEX IF NOT EXISTS'))
+    progress?.(i + 1, indexes.length)
+  }
 }
 
 /** A staging file survives a crash of the indexing process with every committed batch intact, so an interrupted run can resume it. */

@@ -10,6 +10,8 @@ const HOST_MARKER = 'PROOFMESH_INDEX_HOST'
 /** What a child's environment keeps: the variables the index and its git and .NET children read, never the rest. */
 const KEEP = /^(PATH|HOME|USER|LOGNAME|TMPDIR|LANG|LC_.*|PROOFMESH_.*|DOTNET_.*|NUGET_.*|GIT_.*|XDG_.*|NODE_EXTRA_CA_CERTS|SSL_CERT_.*)$/
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
+const SIGNAL_EXIT_CODES = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129, SIGKILL: 137 }
+const SHUTDOWN_GRACE_MS = 5_000
 
 /** The old-space limit this process runs under, in MB: the flag it was started with, else what V8 reports. */
 export const heapLimitMb = (): number => {
@@ -41,7 +43,7 @@ export const hostNodeArgs = (mb: number): string[] => [...NODE_GC_FLAGS, `${FLAG
 /**
  * Runs this CLI again under `--max-old-space-size` from the machine rule and resolves with its exit code, and how it died when that was a
  * signal or a non-zero exit, or rejects with a named error when the child died of heap exhaustion. No shell, an allowlisted environment,
- * signals passed on; no timeout, because an index has no fixed length.
+ * signals passed on. The grace period applies only after a shutdown signal.
  */
 export function runUnderHeap(argv: string[]): Promise<{ code: number; died?: string }> {
   // A heap flag the person gave the outer process stands; it is passed on last, so it wins over the rule's.
@@ -51,18 +53,33 @@ export function runUnderHeap(argv: string[]): Promise<{ code: number; died?: str
     const env: NodeJS.ProcessEnv = {}
     for (const [k, v] of Object.entries(process.env)) if (KEEP.test(k)) env[k] = v
     env[HOST_MARKER] = '1'
-    const child = spawn(process.execPath, [...hostNodeArgs(mb), process.argv[1]!, ...argv], { stdio: ['inherit', 'inherit', 'pipe', 'ipc'], env })
+    const ownGroup = process.platform !== 'win32'
+    const child = spawn(process.execPath, [...hostNodeArgs(mb), process.argv[1]!, ...argv], { stdio: ['inherit', 'inherit', 'pipe', 'ipc'], env, detached: ownGroup })
     // stderr is passed through and scanned, since V8 names the exhaustion there, once, as it aborts, ahead of a long stack trace.
     let tail = '', exhausted = false
     child.stderr!.on('data', (c: Buffer) => { process.stderr.write(c); const seen = tail + c.toString('utf8'); exhausted ||= OUT_OF_HEAP.test(seen); tail = seen.slice(-64) })
-    const pass = (s: NodeJS.Signals) => child.kill(s)
+    let shutdown: NodeJS.Timeout | undefined
+    let forced: typeof SIGNALS[number] | undefined
+    const pass = (s: typeof SIGNALS[number]) => {
+      child.kill(s)
+      shutdown ??= setTimeout(() => {
+        forced = s
+        // A synchronous SQLite or file operation can keep the host from handling the signal.
+        // Kill its group so a metrics process cannot be left behind with the host.
+        if (ownGroup && child.pid) {
+          try { process.kill(-child.pid, 'SIGKILL') } catch { /* the group has exited */ }
+        } else child.kill('SIGKILL')
+      }, SHUTDOWN_GRACE_MS).unref()
+    }
     for (const s of SIGNALS) process.on(s, pass)
     child.on('error', reject)
     child.on('close', (code, signal) => {
+      clearTimeout(shutdown)
       for (const s of SIGNALS) process.off(s, pass)
-      if (exhausted && aborted(code, signal)) reject(hostOutOfMemory(mb))
+      if (forced && signal === 'SIGKILL') resolve({ code: SIGNAL_EXIT_CODES[forced], died: `did not stop after ${forced} and was killed by SIGKILL` })
+      else if (exhausted && aborted(code, signal)) reject(hostOutOfMemory(mb))
       else resolve({
-        code: code ?? (signal ? 128 + (({ SIGINT: 2, SIGTERM: 15, SIGHUP: 1, SIGKILL: 9 } as Record<string, number>)[signal] ?? 0) : 1),
+        code: code ?? (signal ? (SIGNAL_EXIT_CODES as Partial<Record<NodeJS.Signals, number>>)[signal] ?? 128 : 1),
         ...(signal ? { died: `was killed by signal ${signal}` } : code ? { died: `exited with code ${code}` } : {}),
       })
     })
