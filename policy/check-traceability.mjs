@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const root = process.argv[2] ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const t = JSON.parse(fs.readFileSync(path.join(root, 'policy', 'traceability.json'), 'utf8'))
 const problems = []
 for (const [id, files] of Object.entries(t.items)) {
@@ -18,6 +18,10 @@ for (const [id, files] of Object.entries(t.items)) {
 // success criterion must be traced to a test or a manual check, so a requirement nobody mapped fails here instead of passing silently.
 const spec = fs.readFileSync(path.join(root, 'specs', '001-proofmesh-foundation', 'spec.md'), 'utf8')
 const must = spec.split('\n').flatMap((l) => { const m = /^\s*[-*]?\s*\*{0,2}((?:FR|NFR)\d{3,4})\*{0,2}[:.\s]/.exec(l); return m && l.includes('MUST') ? [m[1]] : [] })
+// Two requirements sharing a number make every traceability row and test title that cites it ambiguous (#651).
+const defined = {}
+for (const l of spec.split('\n')) { const m = /^- (FR\d+):/.exec(l); if (m) defined[m[1]] = (defined[m[1]] ?? 0) + 1 }
+for (const [id, n] of Object.entries(defined)) if (n > 1) problems.push(`${id} is defined ${n} times in the spec`)
 const required = [...new Set([...must, ...Array.from({ length: 13 }, (_, i) => `A${i + 1}`), ...(spec.match(/\bSC0\d\d\b/g) ?? [])])]
 for (const id of required) if (!t.items[id] && !t.manual[id]) problems.push(`${id} is required but not traced to a test or a manual check`)
 if (problems.length) { console.error(problems.join('\n')); process.exit(1) }

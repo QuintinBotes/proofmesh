@@ -2471,7 +2471,7 @@
       "packages/proofmesh/test/graph-bench-scoring.test.ts",
       "bench/graph-bench/lib.mjs"
     ],
-    "FR3036": [
+    "FR3245": [
       "packages/proofmesh/test/scip-calls.test.ts"
     ],
     "FR1810": [
@@ -3057,14 +3057,17 @@
     "FR3018": [
       "packages/proofmesh/test/go-benchmark.test.ts"
     ],
-    "FR3032": [
+    "FR3243": [
       "packages/proofmesh/test/go-benchmark.test.ts"
     ],
-    "FR3033": [
+    "FR3244": [
       "packages/proofmesh/test/scip-calls.test.ts"
     ],
-    "FR3036": [
+    "FR3246": [
       "packages/proofmesh/test/rosetta.test.ts"
+    ],
+    "FR3247": [
+      "packages/proofmesh/test/traceability-policy.test.ts"
     ],
     "FR3037": [
       "packages/proofmesh/test/go-benchmark.test.ts",
@@ -3330,10 +3333,10 @@
     "FR2308": [
       "packages/proofmesh/test/metrics.test.ts"
     ],
-    "FR2400": [
+    "FR3241": [
       "packages/proofmesh/test/embeddings.test.ts"
     ],
-    "FR2401": [
+    "FR3242": [
       "packages/proofmesh/test/embeddings.test.ts"
     ],
     "FR2402": [
