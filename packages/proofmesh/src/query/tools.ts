@@ -25,6 +25,7 @@ import type { ModuleCycle } from '../indexer/module-cycles.js'
 import { overview } from './overview.js'
 import { getEcosystem } from './ecosystem.js'
 import { findPractice } from './practices.js'
+import { querySet } from './set.js'
 import { type Basis, basisOf, byBasis, inferredSql } from './basis.js'
 import { analyzeImpact, IMPACT_TYPES, structure, type Impact } from './impact.js'
 import { mismatchNotes, repoTag, withWorkspace, workspaceDependents, type Inbound, type Side, type Workspace, type WorkspaceDependent } from './workspace.js'
@@ -77,7 +78,7 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
-export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_definitions_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters', 'export_graph', 'check_boundaries', 'get_advisories', 'get_orm_loads', 'find_hotspots', 'get_history', 'find_practice', 'get_query_observations'] as const
+export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_definitions_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters', 'export_graph', 'check_boundaries', 'get_advisories', 'get_orm_loads', 'find_hotspots', 'get_history', 'find_practice', 'get_query_observations', 'query_set'] as const
 export type ToolName = (typeof TOOLS)[number]
 /** The query tools whose results are code locations: they answer in the lean envelope on request, and by default over MCP (FR099). */
 export const LEAN = new Set<string>(['find_symbols', 'search_concepts', 'get_symbol', 'get_symbols_at', 'get_definitions_at', 'get_relationships', 'trace_paths', 'analyze_impact', 'find_tests', 'get_session_trail', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'search_structure', 'query_graph', 'get_cochanges', 'find_duplicates', 'find_clusters', 'check_boundaries', 'find_hotspots', 'get_history'])
@@ -95,7 +96,7 @@ export const CAPABILITY: Record<ToolName, ListQueriesData['tools'][number]['capa
   verify_claim: 'read', request_index: 'management', get_job: 'read', get_claims: 'read', save_memory: 'management', get_table_reach: 'read',
   get_property_reads: 'read', get_external_usage: 'read', find_query_source: 'read', compare_snapshots: 'read', list_queries: 'read',
   get_ecosystem: 'read', prepare_verification: 'management', get_verification: 'read', impact_completeness: 'management', get_symbols_at: 'read', get_definitions_at: 'read', get_session_trail: 'read', find_stale_mentions: 'read',
-  find_unused: 'read', find_cycles: 'read', find_entry_points: 'read', find_hubs: 'read', get_context_map: 'read', plan_rename: 'read', plan_move: 'read', search_structure: 'read', search_concepts: 'read', get_symbol_card: 'read', query_graph: 'read', get_findings: 'read', get_cochanges: 'read', find_duplicates: 'read', find_clusters: 'read', export_graph: 'read', check_boundaries: 'read', get_advisories: 'read', get_orm_loads: 'read', find_hotspots: 'read', get_history: 'read', find_practice: 'read', get_query_observations: 'read',
+  find_unused: 'read', find_cycles: 'read', find_entry_points: 'read', find_hubs: 'read', get_context_map: 'read', plan_rename: 'read', plan_move: 'read', search_structure: 'read', search_concepts: 'read', get_symbol_card: 'read', query_graph: 'read', get_findings: 'read', get_cochanges: 'read', find_duplicates: 'read', find_clusters: 'read', export_graph: 'read', check_boundaries: 'read', get_advisories: 'read', get_orm_loads: 'read', find_hotspots: 'read', get_history: 'read', find_practice: 'read', get_query_observations: 'read', query_set: 'read',
 }
 
 /**
@@ -133,6 +134,8 @@ export const PROFILE: Record<ToolName, ListQueriesData['tools'][number]['profile
   get_history: 'extra',
   // Where a coding practice is adopted across a workspace's repositories (#584); a workspace tool, answered from the members' current snapshots.
   find_practice: 'extra',
+  // Many subjects across many repositories in one call, one aggregated row per subject and repository (#588); a tool of its own because core's tools/list has no room for the fields on the single-subject tools.
+  query_set: 'extra',
 }
 /** How a client loads the tools of another profile, said by list_queries, which lists them all (FR422). */
 const PROFILES_NOTE = 'Over MCP, proofmesh mcp lists the core profile; start it with --tools <profile[,profile]> (core, data, claims, extra) or --tools all to list the others. A tool outside the profiles it was started with answers INVALID_ARGUMENT naming its profile.'
@@ -190,7 +193,7 @@ type Partial = {
 /** Tools whose shrink list has a total order and honours ctx.page.offset, so a cursor continues it with no omission or duplicate. */
 const PAGED = new Set<ToolName>(['get_symbols_at', 'get_definitions_at', 'find_symbols', 'get_relationships', 'search_sources', 'workspace_status', 'find_tests', 'impact_completeness', 'find_unused', 'find_cycles', 'find_entry_points', 'get_context_map', 'search_structure', 'find_duplicates', 'find_clusters', 'check_boundaries', 'find_hotspots', 'get_history'])
 /** Tools that answer over a workspace's link file rather than one repository snapshot (A28). None yet in this file; get_ecosystem joins at integration. */
-export const WORKSPACE_SCOPED = new Set<ToolName>(['find_practice'])
+export const WORKSPACE_SCOPED = new Set<ToolName>(['find_practice', 'query_set'])
 
 /** Options a long-lived caller passes: the snapshots it already sent a full envelope for, which later answers send compact, and the MCP session's id. */
 export type ToolSession = { edit?: Envelope['edit']; fullSent: Set<string>; id?: string }
@@ -225,6 +228,7 @@ function answer(dataDir: string, tool: ToolName, input: Record<string, unknown>,
   // A workspace tool answers from a sealed link file and its member snapshots, not from one repository (A28).
   if (tool === 'get_ecosystem') return getEcosystem(dataDir, input)
   if (tool === 'find_practice') return findPractice(dataDir, input)
+  if (tool === 'query_set') return querySet(dataDir, input)
   // Catalog tools need no repository: they are how a caller finds one.
   if (tool === 'list_repositories' || tool === 'list_snapshots' || tool === 'list_workspaces' || tool === 'get_job' || (tool === 'list_queries' && !input.repository_id && !input.cursor)) {
     const catalog = Catalog.open(dataDir)
@@ -2405,6 +2409,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
   list_workspaces() { throw new ProofmeshError('INVALID_ARGUMENT', 'list_workspaces answers from the catalog, not a repository snapshot') },
   // Routed before a repository context exists; see getEcosystem.
   get_ecosystem() { throw new ProofmeshError('INVALID_ARGUMENT', 'get_ecosystem answers from a workspace link file, not a repository snapshot') },
+  query_set() { throw new ProofmeshError('INVALID_ARGUMENT', 'query_set answers from the current snapshots of several repositories, not one') },
   find_practice() { throw new ProofmeshError('INVALID_ARGUMENT', 'find_practice answers from the current snapshots of several repositories, not one') },
 
   get_overview(ctx, input) {

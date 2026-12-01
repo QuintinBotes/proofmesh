@@ -1455,6 +1455,18 @@ Each must produce a tested result or an explicit unsupported limitation, never s
 - FR2348: MUST state the attachment rules (directly above, past decorators and attributes; a Python docstring inside; a blank line detaches; a licence header never attaches) in `languages.md`, pinned by fixtures for TypeScript, C#, Python, Java, Go and Rust.
 - FR2349: MUST trace each of FR2340 to FR2348 in `policy/traceability.json` and state it here.
 
+### Set-based queries (#588)
+
+From #588. A caller that holds X subjects must not loop X times N calls. The tests are in `packages/proofmesh/test/set-queries.test.ts`, on `fixtures/practices`.
+
+- FR3200: MUST provide `query_set(tool, subjects, workspace | repository_ids, input, limits)`, which asks `get_relationships`, `analyze_impact`, `find_tests` or `find_practice` of every subject in every repository (of the workspace, those named, or every registered repository) in one call, answering one row per subject and repository with the single query's own totals as `count` and `counts`, the snapshot it answered from and its `query_id`; and MUST leave the single-subject tools' inputs and answers unchanged and core `tools/list` within 20,000 bytes.
+- FR3201: MUST give each answered row a `drill` that is the exact single-subject call, pinned to that snapshot, whose answer lists the detail rows, and the row's `next_cursor` where that tool pages; and MUST pass `input`, validated by the tool's own input schema, to each query.
+- FR3202: MUST accept practice names as the subjects of `find_practice`, each row holding that repository's totals for that practice.
+- FR3203: MUST refuse a malformed set whole (both `workspace` and `repository_ids`, an `input` field the set chooses, a subject the tool's schema refuses, an empty set), naming the subject.
+- FR3204: MUST hold `limits.max_rows`, `limits.max_bytes` and `limits.timeout_ms` on the set, listing in `not_reached` by repository the subjects it did not ask, saying the limit in `stop_reasons`, carrying up each query's own `stop_reasons`, with the totals counting every pair.
+- FR3205: MUST report a subject a repository lacks as `not_found` and a repository with no published snapshot as `no_snapshot`, never as a count of zero.
+- FR3206: MUST provide `query_set` in the `extra` profile with capability `read`, as a workspace tool listed by `list_queries`, and trace each of FR3200 to FR3205 in `policy/traceability.json` and state it here (CONTRIBUTING.md).
+
 ### Environment variables as symbols (#251)
 
 Who reads each environment variable and where the repository sets it, found by the core after the adapters over captured text and the symbols they declared, with no adapter protocol change. The read forms are listed in `docs/proofmesh/languages.md`. The tests are in `packages/proofmesh/test/env-vars.test.ts` over `fixtures/env-vars`.
