@@ -19,7 +19,7 @@ const index = (d: string, repo: string) => {
   expect(r.status, r.stderr).toBe(0)
   const [, reused, of] = /reused the facts of (\d+) of (\d+) files/.exec(r.stdout) ?? []
   const wrote = r.stderr.split('\n').find((l) => l.includes('"msg":"patch writes the files whose facts changed"'))
-  return { id: /snapshot (snap_\w+) published/.exec(r.stdout)![1]!, patched: r.stderr.includes('"msg":"patching snapshot"'), pipelines: (r.stderr.match(/\] discover/g) ?? []).length, whole: r.stderr.includes('"msg":"snapshot not patched; building it whole"'), reused: Number(reused), of: Number(of), wrote: wrote ? (JSON.parse(wrote) as { files: number }).files : undefined, writeTotal: Number(/\] write 0\/(\d+)/.exec(r.stderr)?.[1]) }
+  return { id: /snapshot (snap_\w+) published/.exec(r.stdout)![1]!, patched: r.stderr.includes('"msg":"patching snapshot"'), pipelines: (r.stderr.match(/\] discover/g) ?? []).length, whole: r.stderr.includes('"msg":"snapshot not patched; building it whole"'), reused: Number(reused), of: Number(of), wrote: wrote ? (JSON.parse(wrote) as { files: number }).files : undefined, writeTotal: Number(/\] write (?:relationships )?0\/(\d+)/.exec(r.stderr)?.[1]) }
 }
 const dump = (d: string, id: string) => { const r = cli(['--data-dir', d, 'debug', 'dump', '--normalized', id]); expect(r.status, r.stderr).toBe(0); return r.stdout }
 /** The ids of a table in row order, which a query that names no order reads them in. */
