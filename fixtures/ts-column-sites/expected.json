@@ -1,0 +1,281 @@
+{
+  "loads": [
+    {
+      "qualified_name": "src/account:AccountService.rename",
+      "path": "src/account.ts",
+      "line": 27,
+      "orm": "typeorm",
+      "table": "account",
+      "entity": "src/account:Account",
+      "call": "findOneBy",
+      "select": null,
+      "loaded": [
+        "id",
+        "email",
+        "balance"
+      ],
+      "read": [],
+      "used_in_query": [
+        "id"
+      ],
+      "unread": [
+        "id",
+        "email",
+        "balance"
+      ],
+      "returned": false,
+      "over_fetch": true,
+      "reads_tracked": true
+    },
+    {
+      "qualified_name": "src/customers:emails",
+      "path": "src/customers.ts",
+      "line": 6,
+      "orm": "prisma",
+      "table": "customers",
+      "entity": "prisma/schema:Customer",
+      "call": "findMany",
+      "select": [
+        "email"
+      ],
+      "loaded": [
+        "email"
+      ],
+      "read": [],
+      "used_in_query": [],
+      "unread": [],
+      "returned": true,
+      "over_fetch": false,
+      "reads_tracked": false
+    },
+    {
+      "qualified_name": "src/customers:nameOf",
+      "path": "src/customers.ts",
+      "line": 10,
+      "orm": "prisma",
+      "table": "customers",
+      "entity": "prisma/schema:Customer",
+      "call": "findUnique",
+      "select": null,
+      "loaded": [
+        "id",
+        "email",
+        "full_name",
+        "notes"
+      ],
+      "read": [],
+      "used_in_query": [
+        "id"
+      ],
+      "unread": [],
+      "returned": false,
+      "over_fetch": false,
+      "reads_tracked": false
+    }
+  ],
+  "writes": [
+    {
+      "qualified_name": "src/account:AccountService.open",
+      "path": "src/account.ts",
+      "line": 15,
+      "orm": "typeorm",
+      "table": "account",
+      "entity": "src/account:Account",
+      "call": "save",
+      "kind": "save",
+      "columns": [
+        "email",
+        "balance"
+      ]
+    },
+    {
+      "qualified_name": "src/account:AccountService.note",
+      "path": "src/account.ts",
+      "line": 19,
+      "orm": "typeorm",
+      "table": "account",
+      "entity": "src/account:Account",
+      "call": "insert",
+      "kind": "insert",
+      "columns": [
+        "email"
+      ]
+    },
+    {
+      "qualified_name": "src/account:AccountService.credit",
+      "path": "src/account.ts",
+      "line": 23,
+      "orm": "typeorm",
+      "table": "account",
+      "entity": "src/account:Account",
+      "call": "update",
+      "kind": "update",
+      "columns": [
+        "balance"
+      ]
+    },
+    {
+      "qualified_name": "src/account:AccountService.rename",
+      "path": "src/account.ts",
+      "line": 28,
+      "orm": "typeorm",
+      "table": "account",
+      "entity": "src/account:Account",
+      "call": "save",
+      "kind": "assign",
+      "columns": [
+        "email"
+      ]
+    },
+    {
+      "qualified_name": "src/customers:register",
+      "path": "src/customers.ts",
+      "line": 15,
+      "orm": "prisma",
+      "table": "customers",
+      "entity": "prisma/schema:Customer",
+      "call": "create",
+      "kind": "insert",
+      "columns": [
+        "email",
+        "full_name"
+      ]
+    },
+    {
+      "qualified_name": "src/customers:rename",
+      "path": "src/customers.ts",
+      "line": 19,
+      "orm": "prisma",
+      "table": "customers",
+      "entity": "prisma/schema:Customer",
+      "call": "update",
+      "kind": "update",
+      "columns": [
+        "full_name"
+      ]
+    },
+    {
+      "qualified_name": "src/customers:settle",
+      "path": "src/customers.ts",
+      "line": 23,
+      "orm": "prisma",
+      "table": "orders",
+      "entity": "prisma/schema:Order",
+      "call": "upsert",
+      "kind": "upsert",
+      "columns": [
+        "id",
+        "total"
+      ]
+    },
+    {
+      "qualified_name": "src/customers:importOrders",
+      "path": "src/customers.ts",
+      "line": 27,
+      "orm": "prisma",
+      "table": "orders",
+      "entity": "prisma/schema:Order",
+      "call": "createMany",
+      "kind": "insert",
+      "columns": [
+        "total",
+        "status",
+        "customer_id"
+      ]
+    }
+  ],
+  "raw_sql": [
+    {
+      "qualified_name": "src/account:AccountService.rich",
+      "path": "src/account.ts",
+      "line": 33,
+      "api": "typeorm.query",
+      "op": "select",
+      "tables": [
+        "account"
+      ],
+      "columns": [
+        "account.balance:read",
+        "account.email:read"
+      ],
+      "resolved": true,
+      "reason": null
+    },
+    {
+      "qualified_name": "src/account:AccountService.anything",
+      "path": "src/account.ts",
+      "line": 37,
+      "api": "typeorm.query",
+      "op": null,
+      "tables": [],
+      "columns": [],
+      "resolved": false,
+      "reason": "dynamic"
+    },
+    {
+      "qualified_name": "src/customers:paid",
+      "path": "src/customers.ts",
+      "line": 35,
+      "api": "prisma.sql",
+      "op": "select",
+      "tables": [
+        "customers",
+        "orders"
+      ],
+      "columns": [
+        "customers.email:read",
+        "customers.id:read",
+        "orders.customer_id:read",
+        "orders.id:read",
+        "orders.total:read"
+      ],
+      "resolved": true,
+      "reason": null
+    },
+    {
+      "qualified_name": "src/customers:archive",
+      "path": "src/customers.ts",
+      "line": 39,
+      "api": "prisma.sql",
+      "op": "update",
+      "tables": [
+        "orders"
+      ],
+      "columns": [
+        "orders.id:read",
+        "orders.status:write"
+      ],
+      "resolved": true,
+      "reason": null
+    },
+    {
+      "qualified_name": "src/customers:table",
+      "path": "src/customers.ts",
+      "line": 43,
+      "api": "prisma.unsafe",
+      "op": null,
+      "tables": [],
+      "columns": [],
+      "resolved": false,
+      "reason": "dynamic"
+    },
+    {
+      "qualified_name": "src/customers:fixed",
+      "path": "src/customers.ts",
+      "line": 47,
+      "api": "prisma.unsafe",
+      "op": "select",
+      "tables": [
+        "customers"
+      ],
+      "columns": [
+        "customers.email:read",
+        "customers.notes:read"
+      ],
+      "resolved": true,
+      "reason": null
+    }
+  ],
+  "unresolved_sql": 2,
+  "entities": 3
+}
