@@ -42,6 +42,10 @@ h2 { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: 
 .table-view { position: relative; z-index: 2; margin: 12px; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
 th, td { border-bottom: 1px solid var(--line); padding: 5px 8px; text-align: left; word-break: break-all; }
+/* The tables in the table view break lines between words, never inside one (#524): headers and buttons stay whole, and a page too narrow for the words scrolls. */
+.table-view { overflow-x: auto; }
+.table-view th, .table-view button { white-space: nowrap; }
+.table-view td { word-break: normal; overflow-wrap: break-word; }
 caption { text-align: left; color: var(--dim); padding-bottom: 6px; }
 /* A virtual table scrolls in its own box, and every row is one line of ROW_PX (virtual.tsx), so spacer rows stand in exactly for the rows not drawn (FR1454). */
 .virtual { max-height: 70vh; overflow-y: auto; }
