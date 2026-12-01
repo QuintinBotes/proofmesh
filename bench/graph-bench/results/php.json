@@ -135,9 +135,9 @@
    },
    "symbols": {
     "hits": 705,
-    "reported": 708,
+    "reported": 707,
     "expected": 705,
-    "precision": 0.9957627118644068,
+    "precision": 0.9971711456859972,
     "recall": 1.0,
     "missing": [],
     "extra": [
@@ -146,14 +146,13 @@
       1550
      ],
      [
-      "tests/CallableResolverTest.php",
-      30
-     ],
-     [
       "tests/MiddlewareDispatcherTest.php",
       32
      ]
-    ]
+    ],
+    "not_scored": {
+     "not_compiled": 1
+    }
    },
    "cross_module_edges": 0
   },

@@ -196,10 +196,10 @@ def symbol_scope(rows, source, facts, documents):
             continue
         text = source(path)
         at = bisect.bisect_left(occurrences[path], first)
-        if at == len(occurrences[path]) or occurrences[path][at] > last:
-            left["not_compiled"] += 1
-        elif any(c.isspace() for c in name) and not any(first <= n <= last for n in lines[path]):
+        if any(c.isspace() for c in name) and not any(first <= n <= last for n in lines[path]):
             left["named_examples"] += 1
+        elif at == len(occurrences[path]) or occurrences[path][at] > last:
+            left["not_compiled"] += 1
         elif text[end:end + 64].lstrip()[:1] == b";":
             left["declarations_without_body"] += 1
         elif text[start:start + 12] == b"macro_rules!":

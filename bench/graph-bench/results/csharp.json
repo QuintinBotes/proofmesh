@@ -140,7 +140,8 @@
     "precision": 1.0,
     "recall": 1.0,
     "missing": [],
-    "extra": []
+    "extra": [],
+    "not_scored": {}
    },
    "cross_module_edges": 497
   },
@@ -211,9 +212,9 @@
     },
     "Q9": {
      "hits": 26,
-     "reported": 27,
+     "reported": 26,
      "expected": 26,
-     "precision": 0.9629629629629629,
+     "precision": 1.0,
      "recall": 1.0,
      "class": "type_users"
     },

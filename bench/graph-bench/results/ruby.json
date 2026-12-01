@@ -229,12 +229,12 @@
      ]
     ],
     "not_scored": {
-     "not_compiled": 89,
-     "named_examples": 477,
+     "named_examples": 557,
+     "not_compiled": 9,
      "declarations_without_body": 2
     }
    },
-   "cross_module_edges": 147
+   "cross_module_edges": 0
   },
   "SCIP fidelity": {
    "questions": {

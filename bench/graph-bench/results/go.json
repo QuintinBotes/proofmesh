@@ -127,7 +127,8 @@
     "precision": 1.0,
     "recall": 1.0,
     "missing": [],
-    "extra": []
+    "extra": [],
+    "not_scored": {}
    },
    "cross_module_edges": 0
   },

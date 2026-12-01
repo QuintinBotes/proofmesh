@@ -499,7 +499,7 @@ A tier gives a row, or states under `not_at_tier` why it cannot; a row neither g
 | `dart` | syntax | 4/4 | 2/2 | 0/1 | 0/2 | 1/1 | 0/4 | 1/1 | 0/3 |
 | `elixir` | syntax | 4/4 | 2/2 | 1/1 | 1/2 | 1/1 | 1/4 | 1/1 | 3/3 |
 | `go` | syntax | 3/4 | 0/2 | 0/1 | 0/2 | 1/1 | 0/4 | 1/1 | 0/3 |
-| `java` | syntax | 4/4 | 2/2 | 0/1 | 0/2 | 1/1 | 0/4 | 1/1 | 0/3 |
+| `java` | syntax | 4/4 | 2/2 | 1/1 | 0/2 | 1/1 | 0/4 | 1/1 | 3/3 |
 | `kotlin` | syntax | 4/4 | 0/2 | 0/1 | 0/2 | 1/1+1 | 0/4 | 1/1 | 0/3 |
 | `lua` | syntax | 4/4 | 0/2 | 0/1 | 1/2 | 1/1 | 1/4 | 1/1+1 | 0/3 |
 | `objc` | syntax | 4/4+1 | 2/2 | 0/1 | 0/2 | 1/1+1 | 0/4 | 1/1 | 0/3 |
@@ -516,22 +516,22 @@ A tier gives a row, or states under `not_at_tier` why it cannot; a row neither g
 
 A tier is `supported` only when the latest committed results of the pinned public-repository benchmark meet its bar (FR3036). `sh bench/graph-bench/run-lang.sh <language>` scores each tier on one pinned repository against the truth of the language's compiler-grade indexer and writes `out/<language>/summary.json`; the committed copy is `bench/graph-bench/results/<language>.json`. `pnpm check:languages` fails when a row below says `supported` while those results miss the bar, and names the question and the score. A question class the language does not have is `n/a` and the bar skips it; one the truth source cannot answer is `unmeasured` and fails the bar.
 
-- `syntax` (inferred): symbol recall 95% and precision 98%, import recall 95% (Q5), caller precision 80% and recall 60% (Q1 to Q3), and no edge that crosses modules without a declared dependency. The benchmark measures symbols (recall and precision of callables against every place the compiler declares one, a symbol matched by its span; it counts and leaves out a declaration with no body, a `macro_rules!` item, a named example block the compiler does not declare, and code the build leaves out, as `symbols.not_scored`) and cross-module edges (resolved calls, references, inheritance and implementation between files of different modules, with no import of the target or of its module; a module is a directory, except that C and Ruby imports are transitive, and Java, Rust, PHP and C# share names inside one build project, FR3062), and only Go's `syntax` row meets the bars today.
+- `syntax` (inferred): symbol recall 95% and precision 98%, import recall 95% (Q5), caller precision 80% and recall 60% (Q1 to Q3), and no edge that crosses modules without a declared dependency. The benchmark measures symbols (recall and precision of callables against every place the compiler declares one, a symbol matched by its span; it counts and leaves out a declaration with no body, a `macro_rules!` item, a named example block the compiler does not declare, and code the build leaves out, as `symbols.not_scored`) and cross-module edges (resolved calls, references, inheritance and implementation between files of different modules, with no import of the target or of its module; a module is a directory, except that C and Ruby imports are transitive, and Java, Rust, PHP and C# share names inside one build project, FR3062), and the `syntax` rows of Go, Java, C and PHP meet the bars today.
 - `scip` and `precise` (observed): recall and precision 95% on Q1, Q2, Q4, Q5, Q6 and Q9, 90% on Q3, and a valid shortest path on Q8. The SCIP column is fidelity, not accuracy: the truth is read from the index the tier imports. A language with a semantic adapter never reads a SCIP index for its files, so Python's observed tier is `precise` (Pyright), scored against scip-python's truth.
 
 PHP's truth is scip-php 0.0.1 (Slim 4.14.0) and C#'s is scip-dotnet 0.2.16 (MediatR 12.4.1), both in pinned containers. A language with a semantic adapter never reads a SCIP index for its files, so C#'s observed tier is `precise` (the Roslyn adapter), scored against scip-dotnet's truth. It reads the NuGet packages the compiler run restored (`NUGET_PACKAGES`, in the corpus's `second_env`), so the result does not depend on the machine's own cache, and meets every bar of the committed result (#603, FR3306).
 
 | Benchmark language | Tier | Status |
 |---|---|---|
-| `c` | syntax | experimental |
-| `c` | scip | experimental |
+| `c` | syntax | supported |
+| `c` | scip | supported |
 | `csharp` | syntax | experimental |
 | `csharp` | precise | supported |
 | `go` | syntax | supported |
-| `go` | scip | experimental |
-| `java` | syntax | experimental |
+| `go` | scip | supported |
+| `java` | syntax | supported |
 | `java` | scip | supported |
-| `php` | syntax | experimental |
+| `php` | syntax | supported |
 | `php` | scip | experimental |
 | `python` | syntax | experimental |
 | `python` | precise | supported |

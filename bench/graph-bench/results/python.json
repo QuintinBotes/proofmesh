@@ -78,9 +78,9 @@
     },
     "Q9": {
      "hits": 1,
-     "reported": 2,
+     "reported": 1,
      "expected": 23,
-     "precision": 0.5,
+     "precision": 1.0,
      "recall": 0.043478260869565216,
      "class": "type_users"
     },
@@ -134,11 +134,11 @@
     }
    },
    "symbols": {
-    "hits": 1185,
-    "reported": 1241,
-    "expected": 1203,
-    "precision": 0.9548751007252216,
-    "recall": 0.9850374064837906,
+    "hits": 1186,
+    "reported": 1237,
+    "expected": 1204,
+    "precision": 0.9587712206952304,
+    "recall": 0.9850498338870431,
     "missing": [
      [
       "src/click/_compat.py",
@@ -216,10 +216,6 @@
     "extra": [
      [
       "src/click/_compat.py",
-      519
-     ],
-     [
-      "src/click/_compat.py",
       558
      ],
      [
@@ -293,8 +289,13 @@
      [
       "src/click/_winconsole.py",
       213
+     ],
+     [
+      "src/click/_winconsole.py",
+      223
      ]
-    ]
+    ],
+    "not_scored": {}
    },
    "cross_module_edges": 0
   },
@@ -365,9 +366,9 @@
     },
     "Q9": {
      "hits": 23,
-     "reported": 24,
+     "reported": 23,
      "expected": 23,
-     "precision": 0.9583333333333334,
+     "precision": 1.0,
      "recall": 1.0,
      "class": "type_users"
     },
