@@ -838,6 +838,18 @@ From #240. The commits that shaped a symbol, followed through moves, from the re
 - FR2045: MUST provide `proofmesh history <repository> <path | path#name> [--json]`, printing the same rows.
 - FR2046: MUST trace each of FR2040 to FR2045 in `policy/traceability.json` and state it here (CONTRIBUTING.md).
 
+### Practice queries: adoption of a coding practice across repositories
+
+From #584. Where a practice (circuit breaker, retry, timeout, idempotency key) is adopted, per repository, with evidence and gaps. The tests are in `packages/proofmesh/test/practices.test.ts`, on `fixtures/practices`.
+
+- FR2500: MUST provide `find_practice(practice, workspace | repository_id, include_tests, limits)`, in the `extra` profile with capability `read`, a workspace tool answering from the current snapshot of each repository of the workspace (of the one repository, or of every registered repository), listing per repository the sites of the practice, whether each is covered with `file:line` evidence of the cover, the totals, and the uncovered sites first; a repository with no published snapshot is `no_snapshot`, never zero sites.
+- FR2501: MUST read a practice from a definition file that maps it to patterns (a call, a type use, a resolved use of an in-house symbol, a configuration read), each cover pattern scoped to the site's function, its file or its repository, validated by `schemas/practices/0.1.schema.json`; MUST read it from `.proofmesh/practices.yaml` inside the repository's root, over a starter of the same name; MUST refuse a definition that breaks the schema, naming the repository, file and path; and MUST execute nothing a definition holds.
+- FR2502: MUST ship starter definitions for `circuit-breaker`, `retry`, `timeout` and `idempotency` for .NET (`HttpClient`), TypeScript (`fetch`, axios, got) and Python (requests, httpx).
+- FR2503: MUST mark a site or a cover matched by the name of a call that did not resolve, by a guessed name, or by a decorator the adapter attributes to the module as `inferred`, never `observed`; and MUST report an inferred site with no cover, and any site with no cover of a practice that declares what the tier cannot see (`unseen`), as `unknown`, not `uncovered`.
+- FR2504: MUST name the defined practices for an unknown `practice` (`NOT_FOUND`) and refuse both `workspace` and `repository_id` (`INVALID_ARGUMENT`).
+- FR2505: MUST hold `limits.max_rows` per repository and `limits.max_bytes` on the whole answer, cutting covered sites first, saying `max_rows` or `max_bytes` in `stop_reasons` and the omitted count, with totals counting every site; MUST not page; and MUST say in the data, with the snapshot and definition hash it used, what it answered from.
+- FR2506: MUST trace each of FR2500 to FR2505 in `policy/traceability.json` and state it here (CONTRIBUTING.md).
+
 ### Change coupling: files that change together
 
 From #239. Files that change together though no relationship links them, from the repository's local git history; co-change is never a relationship (FR023). The tests are in `packages/proofmesh/test/cochanges.test.ts`, on `fixtures/history`.

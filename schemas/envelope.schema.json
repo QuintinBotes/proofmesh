@@ -81,7 +81,8 @@
         "get_advisories",
         "get_orm_loads",
         "find_hotspots",
-        "get_history"
+        "get_history",
+        "find_practice"
       ]
     },
     "snapshot": {

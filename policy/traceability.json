@@ -2769,6 +2769,27 @@
     "FR2046": [
       "packages/proofmesh/test/history.test.ts"
     ],
+    "FR2500": [
+      "packages/proofmesh/test/practices.test.ts"
+    ],
+    "FR2501": [
+      "packages/proofmesh/test/practices.test.ts"
+    ],
+    "FR2502": [
+      "packages/proofmesh/test/practices.test.ts"
+    ],
+    "FR2503": [
+      "packages/proofmesh/test/practices.test.ts"
+    ],
+    "FR2504": [
+      "packages/proofmesh/test/practices.test.ts"
+    ],
+    "FR2505": [
+      "packages/proofmesh/test/practices.test.ts"
+    ],
+    "FR2506": [
+      "packages/proofmesh/test/practices.test.ts"
+    ],
     "FR2020": [
       "packages/proofmesh/test/cochanges.test.ts"
     ],

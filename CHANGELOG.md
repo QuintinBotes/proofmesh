@@ -10,6 +10,13 @@ The plugin's session-start message for a missing CLI now says to reconnect the s
 `list_repositories` no longer reports `stop_reasons: ["timeout"]` beside `timed_out: false` on an answer that completed (#556).
 The plugin manifest no longer sets a `version`, which stayed `0.1.0` so `claude plugin update` reported it up to date. Claude Code now versions the plugin by its commit, so each change to its skills, hooks or MCP registration reaches installed copies (#554).
 
+Practice queries: where a coding practice is adopted across a workspace, with evidence and gaps (#584; FR2500 to FR2506):
+
+- New tool `find_practice` (profile `extra`, a workspace tool, JSON by default): `practice` (`circuit-breaker`, `retry`, `timeout`, `idempotency`, or one a repository defines) over a `workspace`, one `repository_id`, or every registered repository. Per repository it lists the sites (each outbound HTTP call), whether the practice covers each with `file:line` evidence of the cover, the totals and the uncovered sites first.
+- A definition file, `.proofmesh/practices.yaml` (`schemas/practices/0.1.schema.json`), maps a practice to patterns: a call, a type use, a resolved use of an in-house symbol or a configuration read, each with the scope it must appear in (`symbol`, `file`, `repository`). Starter definitions for .NET, TypeScript (fetch, axios, got) and Python (requests, httpx, tenacity) are `schemas/practices/starter.yaml`; a repository's own definition of the same name wins.
+- A call that did not resolve is matched by its name and the modules its file imports, and is reported `inferred`; an inferred site with no cover is `unknown`, never `uncovered`. Arguments, options and headers are not read, so the starter timeout and idempotency definitions report `unknown` for a site with no other cover.
+- Core `tools/list` is unchanged.
+
 Terrain caps the number of symbol links drawn when zoom reveals a dense area, giving priority to links of the hovered or selected symbol (#515, FR1410).
 A CODEOWNERS rule that lists the same owner twice now produces one ownership assertion per distinct owner, so the index can publish its snapshot (#526).
 Snapshot export and import now round-trip newly sealed snapshots with failed files (#510). Cached results without a matching sealed file hash stay local. Import errors identify the adapter, path and reason for an invalid replay binding.

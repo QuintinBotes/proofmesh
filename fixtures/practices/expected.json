@@ -1,0 +1,18 @@
+{
+  "circuit-breaker": [
+    ["gateway", "src/clients.ts", 8, "uncovered", "observed", null],
+    ["gateway", "src/clients.ts", 4, "covered", "observed", "symbol"],
+    ["jobs", "sync.py", 8, "unknown", "inferred", null],
+    ["jobs", "sync.py", 12, "unknown", "inferred", null],
+    ["ledger", "Rates.cs", 20, "uncovered", "observed", null],
+    ["ledger", "Rates.cs", 15, "covered", "inferred", "symbol"]
+  ],
+  "retry": [
+    ["gateway", "src/clients.ts", 4, "uncovered", "observed", null],
+    ["gateway", "src/clients.ts", 8, "uncovered", "observed", null],
+    ["jobs", "sync.py", 12, "unknown", "inferred", null],
+    ["jobs", "sync.py", 8, "covered", "inferred", "symbol"],
+    ["ledger", "Rates.cs", 15, "uncovered", "observed", null],
+    ["ledger", "Rates.cs", 20, "uncovered", "observed", null]
+  ]
+}
