@@ -2933,6 +2933,33 @@
     "FR3224": [
       "packages/proofmesh/test/runtime-practices.test.ts"
     ],
+    "FR4600": [
+      "packages/proofmesh/test/resilience-metrics.test.ts"
+    ],
+    "FR4601": [
+      "packages/proofmesh/test/resilience-metrics.test.ts"
+    ],
+    "FR4602": [
+      "packages/proofmesh/test/resilience-metrics.test.ts"
+    ],
+    "FR4603": [
+      "packages/proofmesh/test/resilience-metrics.test.ts"
+    ],
+    "FR4604": [
+      "packages/proofmesh/test/resilience-metrics.test.ts"
+    ],
+    "FR4605": [
+      "packages/proofmesh/test/resilience-metrics.test.ts"
+    ],
+    "FR4606": [
+      "packages/proofmesh/test/resilience-metrics.test.ts"
+    ],
+    "FR4607": [
+      "packages/proofmesh/test/resilience-metrics.test.ts"
+    ],
+    "FR4608": [
+      "packages/proofmesh/test/resilience-metrics.test.ts"
+    ],
     "FR3900": [
       "packages/proofmesh/test/three-way-gaps.test.ts"
     ],

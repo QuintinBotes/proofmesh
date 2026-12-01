@@ -22,6 +22,9 @@ export type SnapshotRow = {
 }
 
 const now = () => new Date().toISOString()
+/** One breaker or retry component of a metrics import (#593): calls through it, how often it fired, and whether a breaker was seen open. */
+export type ResilienceInput = { repository_id: string; kind: 'breaker' | 'retry'; component: string; label: string; service: string | null; calls: number; fired: number; opened: boolean }
+export type ResilienceRow = ResilienceInput & { source: string; window: { from: string; to: string } }
 /** Every catalog/NNNN.sql shipped, in order; the newest is the catalog version. Numbers may have gaps while milestones land in parallel. */
 export const CATALOG_MIGRATIONS = fs.readdirSync(path.join(schemasDir(), 'catalog')).map((f) => /^(\d{4})\.sql$/.exec(f)?.[1]).filter((v): v is string => !!v).map(Number).sort((a, b) => a - b)
 export const CATALOG_VERSION = CATALOG_MIGRATIONS[CATALOG_MIGRATIONS.length - 1]!
@@ -465,14 +468,14 @@ export class Catalog {
   }
 
   /** Imports a validated observations file (A30), replacing earlier rows from the same source and window. Returns rows written and replaced. */
-  importObservations(repositoryId: string, o: { source: string; window: { from: string; to: string }; counts: Array<{ subject: { kind: string; name: string }; metric: string; value: number }>; property_reads?: PropertyReadInput[]; resolved_calls?: ResolvedCall[] }, by: string): { written: number; replaced: number } {
+  importObservations(repositoryId: string, o: { source: string; window: { from: string; to: string }; counts: Array<{ subject: { kind: string; name: string }; metric: string; value: number }>; property_reads?: PropertyReadInput[]; resolved_calls?: ResolvedCall[]; sample_rate?: number }, by: string): { written: number; replaced: number } {
     return this.db.transaction(() => {
       const key = [repositoryId, o.source, o.window.from, o.window.to] as const
       const replaced = this.db.prepare('delete from observation where repository_id = ? and source = ? and window_from = ? and window_to = ?').run(...key).changes
         + this.db.prepare('delete from observation_property_read where repository_id = ? and source = ? and window_from = ? and window_to = ?').run(...key).changes
         + this.db.prepare('delete from observation_call where repository_id=? and source=? and window_from=? and window_to=?').run(...key).changes
-      const call = this.db.prepare('insert into observation_call values (?,?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict do update set count=count+excluded.count')
-      for (const c of o.resolved_calls ?? []) call.run(...key, c.from.repository_id, c.from.stable_key, c.to.repository_id, c.to.stable_key, JSON.stringify(c.from), JSON.stringify(c.to), c.site, c.count, by, now())
+      const call = this.db.prepare('insert into observation_call (repository_id, source, window_from, window_to, from_repo, from_key, to_repo, to_key, caller, callee, site, count, imported_by, imported_at, sample_rate) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict do update set count=count+excluded.count')
+      for (const c of o.resolved_calls ?? []) call.run(...key, c.from.repository_id, c.from.stable_key, c.to.repository_id, c.to.stable_key, JSON.stringify(c.from), JSON.stringify(c.to), c.site, c.count, by, now(), o.sample_rate ?? null)
       const insert = this.db.prepare('insert or replace into observation (repository_id, source, window_from, window_to, subject_kind, subject_name, metric, value, imported_by, imported_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       for (const c of o.counts) insert.run(...key, c.subject.kind, c.subject.name, c.metric, c.value, by, now())
       const read = this.db.prepare('insert or replace into observation_property_read (repository_id, source, window_from, window_to, endpoint, entity, property, read_kind, reads, declaring_type, calls, callers, imported_by, imported_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -508,6 +511,23 @@ export class Catalog {
     return (this.db.prepare('select * from observation_query where repository_id = ? order by source, window_from, window_to, fingerprint, site_key').all(repositoryId) as Array<Record<string, unknown>>).map((r) => ({
       ...r, tables: JSON.parse(r.tables as string), columns: JSON.parse(r.columns as string), selected: r.selected ? JSON.parse(r.selected as string) : null, site: r.site ? JSON.parse(r.site as string) : null, tags: JSON.parse(r.tags as string), truncated: r.truncated === 1,
     })) as QueryRow[]
+  }
+
+  /** Replaces the resilience rows of each source and window in `rows`, per repository (#593); returns rows written and replaced. */
+  importResilience(source: string, window: { from: string; to: string }, rows: ResilienceInput[], by: string): { written: number; replaced: number } {
+    return this.db.transaction(() => {
+      let replaced = 0
+      for (const repo of new Set(rows.map((r) => r.repository_id))) replaced += this.db.prepare('delete from observation_resilience where repository_id=? and source=? and window_from=? and window_to=?').run(repo, source, window.from, window.to).changes
+      const insert = this.db.prepare('insert or replace into observation_resilience values (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      for (const r of rows) insert.run(r.repository_id, source, window.from, window.to, r.kind, r.component, r.label, r.service, r.calls, r.fired, r.opened ? 1 : 0, by, now())
+      return { written: rows.length, replaced }
+    })()
+  }
+
+  resilience(repositoryId: string): ResilienceRow[] {
+    return (this.db.prepare('select * from observation_resilience where repository_id = ? order by source, window_from, window_to, kind, component, label').all(repositoryId) as Array<Record<string, unknown>>).map((r) => ({
+      repository_id: r.repository_id as string, kind: r.kind as 'breaker' | 'retry', component: r.component as string, label: r.label as string, service: r.service as string | null, calls: r.calls as number, fired: r.fired as number, opened: r.opened === 1,
+      source: r.source as string, window: { from: r.window_from as string, to: r.window_to as string } }))
   }
 
   /** Replaces a source's deployment events of each named repository, as one transaction (#592). Returns the rows written and replaced. */
