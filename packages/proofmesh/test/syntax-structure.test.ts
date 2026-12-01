@@ -188,7 +188,7 @@ describe('FR221 FR222 FR223 the syntax tier records imports and heritage in Kotl
     expect(row('Kotlin')).toEqual(['yes, with module, alias and wildcard', 'supertypes, as `inherits` with `detail.relation` `supertype` unless named in a constructor call', 'yes'])
     expect(row('Rust')).toEqual(['`use` and `mod x;`, with module, alias and grouped names', '`impl Trait for`, trait bounds', 'yes'])
     expect(row('PHP')).toEqual(['`use`, with module, alias and grouped names', '`extends`, `implements`', 'yes'])
-    expect(row('Ruby')).toEqual(['`require` and `require_relative` of a string', 'superclass, `include`', 'yes'])
+    expect(row('Ruby')).toEqual(['`require`, `require_relative` and `autoload` of a string', 'superclass, `include`, `prepend`', 'yes'])
   })
 })
 
