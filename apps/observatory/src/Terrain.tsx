@@ -2,7 +2,7 @@ import type { Graph as Cosmos } from '@cosmos.gl/graph'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ghostAreas, matchIndices, shortName, type GalaxyData } from './galaxyData'
 import { OVERLAY_RGB } from './diff'
-import { adjacency, areaAt, areaCentre, areaCss, areaRGB, cellRect, coverageOf, drawnStrokes, FRAME, GHOST_SIDE, GHOST_Y, GHOSTS, ghostLeft, ghostRect, ghostTop, dotPx, hullScreen, labels as labelsOf, MATCH, pairText, RADIUS_PX, sizeOf, symbolSide, type Label, type Pair, type Stroke, type Terrain as Model, type View } from './terrainModel'
+import { adjacency, areaAt, areaCentre, areaCss, areaRGB, cellRect, coverageOf, drawnStrokes, drawnSymbolLinks, FRAME, GHOST_SIDE, GHOST_Y, GHOSTS, ghostLeft, ghostRect, ghostTop, dotPx, hullScreen, labels as labelsOf, MATCH, pairText, RADIUS_PX, sizeOf, symbolSide, type Label, type Pair, type Stroke, type Terrain as Model, type View } from './terrainModel'
 import { visible } from './visible'
 import { plural } from './plural'
 import { UNDRAWN, type Mark } from './time'
@@ -40,7 +40,7 @@ const REST_MS = 45
 function fitBox(d: GalaxyData, ghosts: number): { x0: number; y0: number; x1: number; y1: number } {
   const r = d.cells.rects, any = d.cells.count.length > 0 && r[2]! > 0
   const box = { x0: any ? r[0]! : 0, y0: any ? r[1]! : 0, x1: any ? r[0]! + r[2]! : FRAME, y1: any ? r[1]! + r[3]! : FRAME }
-  if (ghosts) { box.x0 = Math.min(box.x0, ghostLeft(d)); box.x1 = Math.max(box.x1, ghostLeft(d) + ghosts * GHOST_SIDE * 1.25); box.y1 = ghostTop(d) + GHOST_SIDE + FRAME * 0.04 }
+  if (ghosts) { box.x0 = Math.min(box.x0, ghostLeft(d)); box.x1 = Math.max(box.x1, ghostLeft(d) + ghosts * GHOST_SIDE * 1.25); box.y1 = ghostTop(d) + GHOST_SIDE + FRAME * 0.07 }
   return box
 }
 /** How many ghost cells are drawn in the row, the one that counts the rest included. */
@@ -126,9 +126,8 @@ function drawBackdrop(cv: HTMLCanvasElement, v: View, d: GalaxyData, t: Model, o
   // Symbols once they are POINTS_PX apart, and the links between them, then the bundles over them: the renderer's look, flat.
   if (side >= POINTS_PX) {
     const strokesBy = new Map<number, Path2D>()
-    for (let j = 0; j < d.links.length; j += 2) {
+    for (const j of drawnSymbolLinks(d.links, (i) => !!d.names[i])) {
       const a = d.links[j]!, b = d.links[j + 1]!
-      if (!d.names[a] || !d.names[b]) continue
       let path = strokesBy.get(d.area[a]!)
       if (!path) strokesBy.set(d.area[a]!, (path = new Path2D()))
       path.moveTo(d.positions[a * 2]! * v.kx + v.bx, d.positions[a * 2 + 1]! * v.ky + v.by); path.lineTo(d.positions[b * 2]! * v.kx + v.bx, d.positions[b * 2 + 1]! * v.ky + v.by)
@@ -318,7 +317,7 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
         graph.setPointColors(colors); graph.setPointSizes(sizes)
         flush()
       }
-      /** The links: the bundles between areas first, so the renderer's link numbers are the bundles' for the first few, then every link between drawn symbols. */
+      /** Bundles occupy the first renderer link indices, followed by the sampled symbol links. */
       let bundleSet: { pairs: Float32Array; colors: Float32Array; widths: Float32Array; styles: Float32Array } = { pairs: new Float32Array(0), colors: new Float32Array(0), widths: new Float32Array(0), styles: new Float32Array(0) }
       const wire = (s: Stroke[], pairs: Pair[]) => {
         const m = model.current
@@ -337,15 +336,14 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
       }
       /** Hands the renderer the bundles and the symbol links: a link joins two drawn symbols, its opacity by its weight, brighter when it touches the lit symbol. */
       const flush = () => {
-        const m = d.links.length / 2, f = symbolHover.current >= 0 ? symbolHover.current : selected.current
-        let live = 0
-        for (let j = 0; j < m; j++) if (shownAt[d.links[j * 2]!] && shownAt[d.links[j * 2 + 1]!]) live++
+        const f = symbolHover.current >= 0 ? symbolHover.current : selected.current
+        const symbolLinks = drawnSymbolLinks(d.links, (i) => !!shownAt[i], f)
+        const live = symbolLinks.length
         const links = new Float32Array((bundleCount + live) * 2), lc = new Float32Array((bundleCount + live) * 4), lw = new Float32Array(bundleCount + live), ls = new Float32Array(bundleCount + live)
         links.set(bundleSet.pairs); lc.set(bundleSet.colors); lw.set(bundleSet.widths); ls.set(bundleSet.styles)
         let at = bundleCount
-        for (let j = 0; j < m; j++) {
-          const a = d.links[j * 2]!, b = d.links[j * 2 + 1]!
-          if (!shownAt[a] || !shownAt[b]) continue
+        for (const j of symbolLinks) {
+          const a = d.links[j]!, b = d.links[j + 1]!
           // A link across two areas is fainter and finer than one inside an area: it says where a symbol leans, not what it is part of.
           const rgb = areaRGB(d.area[a]!), touch = f >= 0 && (a === f || b === f), w = linkWeight(d.degree[a]!, d.degree[b]!), within = d.area[a] === d.area[b] ? 1 : 0.3
           links[at * 2] = a; links[at * 2 + 1] = b

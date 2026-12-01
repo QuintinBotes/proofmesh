@@ -113,7 +113,8 @@ body[data-motion=reduced] * { transition: none !important; animation: none !impo
 .terrain-fog.hatched { border-radius: 50%; background: repeating-linear-gradient(-45deg, rgba(242, 184, 75, 0.14) 0 1px, transparent 1px 12px); }
 .terrain-ghost { position: absolute; left: 50%; bottom: 12%; margin-left: -11%; width: 22%; height: 22%; min-width: 8px; min-height: 8px; max-width: 36px; max-height: 36px; border: 1px dashed rgba(203, 213, 225, 0.75); background: repeating-linear-gradient(45deg, rgba(203, 213, 225, 0.16) 0 2px, transparent 2px 7px); box-sizing: border-box; }
 .terrain-fog.empty { border: 1px dashed rgba(203, 213, 225, 0.6); background: repeating-linear-gradient(45deg, rgba(203, 213, 225, 0.16) 0 2px, transparent 2px 7px); }
-.terrain-fog .fog-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; position: absolute; top: 100%; left: 0; margin-top: 4px; font-size: 11px; color: #cbd5e1; white-space: nowrap; text-shadow: 0 0 2px #000; }
+/* A ghost label wraps, even inside a word, rather than ending in an ellipsis: ghost names share long prefixes, so the tail is what tells them apart (#517). */
+.terrain-fog .fog-label { width: 120%; max-height: 3.9em; overflow: hidden; overflow-wrap: anywhere; position: absolute; top: 100%; left: 0; margin-top: 3px; font-size: 11px; line-height: 1.2; color: #cbd5e1; text-shadow: 0 0 2px #000; }
 .terrain-label { position: absolute; font-size: 11px; color: #c9d3ea; white-space: nowrap; pointer-events: none; text-shadow: 0 0 3px #04060d, 0 0 6px #04060d, 0 1px 8px rgba(4, 6, 13, 0.9); line-height: 16px; }
 .terrain-label.centred { transform: translateX(-50%); }
 .terrain-label.area { font-size: 13px; font-weight: 650; letter-spacing: 0.01em; line-height: 16px; filter: brightness(1.25); }

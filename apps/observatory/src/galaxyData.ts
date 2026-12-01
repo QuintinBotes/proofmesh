@@ -224,9 +224,25 @@ export function legendAreas(d: GalaxyData, matches: number[], limit: number): { 
 }
 
 const GENERIC = new Set(['src', 'lib', 'source', 'sources', 'app', 'main', 'test', 'tests'])
-/** An area's label: its last directory, with its parent when that directory is a generic name such as src (B20). */
-export function areaLabel(area: string): string {
-  const parts = area.split('/')
-  const last = parts.pop() ?? area
-  return GENERIC.has(last) && parts.length ? `${parts.pop()}/${last}` : last
+/**
+ * An area's label: its last directory, with its parent when that directory is a generic name such as src (B20). Given the areas that share
+ * its last directory, it is the shortest path suffix none of them shares, so app/models and spec/models do not both read "models" (#516).
+ */
+export function areaLabel(area: string, same: readonly string[] = []): string {
+  const parts = area.split('/'), tail = (p: string[], k: number) => p.slice(-k).join('/')
+  let n = GENERIC.has(parts[parts.length - 1]!) && parts.length > 1 ? 2 : 1
+  while (n < parts.length && same.some((o) => o !== area && tail(o.split('/'), n) === tail(parts, n))) n++
+  return tail(parts, n)
+}
+const labelled = new WeakMap<readonly GalaxyArea[], string[]>()
+/** Each area's label, unique among the areas where the path allows; made once per list of areas. */
+export function areaLabels(areas: readonly GalaxyArea[]): string[] {
+  let held = labelled.get(areas)
+  if (!held) {
+    const last = (n: string) => n.slice(n.lastIndexOf('/') + 1), byLast = new Map<string, string[]>()
+    for (const { name } of areas) byLast.set(last(name), [...(byLast.get(last(name)) ?? []), name])
+    held = areas.map(({ name }) => areaLabel(name, byLast.get(last(name))))
+    labelled.set(areas, held)
+  }
+  return held
 }

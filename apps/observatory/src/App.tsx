@@ -8,7 +8,7 @@ import { TimeStrip } from './TimeStrip'
 import { linked, marks as timeMarks, neighbour, stepCounts } from './time'
 import { coverageOf, drawnStrokes, pairText, terrainOf, terrainSummary, type Pair } from './terrainModel'
 import { ClaimsView } from './ClaimsView'
-import { areaFog, areaLabel, legendAreas, matchIndices, rankMatches, shortName, type GalaxyData } from './galaxyData'
+import { areaFog, areaLabels, legendAreas, matchIndices, rankMatches, shortName, type GalaxyData } from './galaxyData'
 import { Palette, type Command } from './Palette'
 import { toNeighbourhood, type RelationshipsEnvelope } from './explore'
 import { appendSide, CARD_ROWS, cardHood, declarationEvidence, rowEvidence, type Card, type Evidence } from './card'
@@ -675,7 +675,7 @@ export function App() {
                   {drawnPairs.map((p) => (
                     <li key={`${p.from}>${p.to}`}>
                       <button type="button" aria-pressed={bundle?.pair === p} title={pairText(galaxy, p)} onClick={() => void openBundle(p)}>
-                        <span className="name">{visible(areaLabel(galaxy.areas[p.from]!.name))} → {visible(areaLabel(galaxy.areas[p.to]!.name))}</span>
+                        <span className="name">{visible(areaLabels(galaxy.areas)[p.from]!)} → {visible(areaLabels(galaxy.areas)[p.to]!)}</span>
                         <span className="count">{p.observed ? <span className="basis observed">{p.observed.toLocaleString('en')} observed</span> : null}{p.inferred ? <span className="basis inferred">{p.inferred.toLocaleString('en')} inferred</span> : null}</span>
                       </button>
                     </li>
