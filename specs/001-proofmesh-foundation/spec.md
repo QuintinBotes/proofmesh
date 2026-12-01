@@ -1493,6 +1493,16 @@ From #588. A caller that holds X subjects must not loop X times N calls. The tes
 - FR3205: MUST report a subject a repository lacks as `not_found` and a repository with no published snapshot as `no_snapshot`, never as a count of zero.
 - FR3206: MUST provide `query_set` in the `extra` profile with capability `read`, as a workspace tool listed by `list_queries`, and trace each of FR3200 to FR3205 in `policy/traceability.json` and state it here (CONTRIBUTING.md).
 
+### Runtime observations joined to practices (#586)
+
+From #586. Where the practice sites meet the imported runtime call observations: a protection configured but never seen to run, and an unprotected site among the hottest. Reuses the imported calls, imports nothing. The tests are in `packages/proofmesh/test/runtime-practices.test.ts`, on `fixtures/practices`.
+
+- FR3220: MUST, when any runtime call observation is imported, give each checked repository row of `find_practice`, and of a practice rule of `check_conformance`, a `runtime` section joined from the imported calls (no re-import), attributing to a site the calls from its function that name its line, else the calls into its function, and leaving out calls whose code changed since import; and MUST, when none is imported, add no section and say so in `limitations`.
+- FR3221: MUST report in `configured_never_fires` the covered sites with no observed calls, and in `unprotected_hot` the uncovered sites among the `runtime_hot` (default 5) most-called, each with `yes`, `no` and `unknown` counts, the `yes` sites listed with path, line, function, call count and evidence id, held to `limits.max_rows` and cut by `limits.max_bytes`.
+- FR3222: MUST state with every verdict the observation window, sources, observed call count and sampling rate (null: imports record none) and say traces are sampled; MUST give `unknown`, never `no`, for every site when the repository has fewer than `runtime_min_calls` (default 100) observed calls or none, and for a site of unknown coverage whatever the evidence.
+- FR3223: MUST leave circuit-breaker and retry metrics to a later import (#593) and say that a protection that never tripped is not told from one that never ran.
+- FR3224: MUST trace FR3220 to FR3223 in `policy/traceability.json` to the tests that check them.
+
 ### Environment variables as symbols (#251)
 
 Who reads each environment variable and where the repository sets it, found by the core after the adapters over captured text and the symbols they declared, with no adapter protocol change. The read forms are listed in `docs/proofmesh/languages.md`. The tests are in `packages/proofmesh/test/env-vars.test.ts` over `fixtures/env-vars`.
