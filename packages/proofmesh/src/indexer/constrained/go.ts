@@ -7,7 +7,7 @@ import path from 'node:path'
 import { bind, undeclared, unresolved, type Model, type Project, type Rel, type Sym } from './common.js'
 
 type Pkg = { key: string; project?: Project; dir: string; name: string; files: string[] }
-type Import = { rel: Rel; path: string; alias?: string; pkg?: Pkg; project?: Project; state: 'package' | 'undeclared' | 'missing' | 'internal' | 'external' }
+type Import = { path: string; alias?: string; pkg?: Pkg; project?: Project; state: 'package' | 'undeclared' | 'missing' | 'internal' | 'external' }
 
 const exported = (name: string) => /^\p{Lu}/u.test(name)
 const FUNC = new Set(['function']), METHOD = new Set(['method']), VARIABLE = new Set(['variable']), TYPE = new Set(['struct', 'interface', 'type_alias', 'class'])
@@ -62,21 +62,34 @@ export function resolveGo(m: Model, rels: Rel[]): Map<Rel, Rel> {
   const declared = (pkg: Pkg, name: string, kinds: Set<string>, from: string): Sym[] =>
     (symbolsOf.get(`${pkg.key}\u0000${name}`) ?? []).filter((s) => kinds.has(s.kind) && (!inTest(s.path) || inTest(from)))
   const nonTest = (pkg: Pkg) => pkg.files.filter((f) => !inTest(f))
+  const modulesByFile = new Map<string, Sym[]>()
+  for (const s of m.symbols) if (s.kind === 'module' && pkgOf.has(s.path)) {
+    const modules = modulesByFile.get(s.path)
+    if (modules) modules.push(s)
+    else modulesByFile.set(s.path, [s])
+  }
+  const packagesByProject = new Map<Project, Map<string, Pkg[]>>()
+  for (const pkg of packages.values()) if (pkg.project && !pkg.name.endsWith('_test') && nonTest(pkg).length) {
+    const dirs = packagesByProject.get(pkg.project) ?? new Map<string, Pkg[]>()
+    dirs.set(pkg.dir, [...(dirs.get(pkg.dir) ?? []), pkg])
+    packagesByProject.set(pkg.project, dirs)
+  }
 
   // Imports: the package each names, when the repository has it, and whether the importing module may see it (FR172).
   const projectsByModule = new Map<string, Project>()
   for (const p of packages.values()) if (p.project) projectsByModule.set(p.project.name, p.project)
   for (const file of files) { const p = m.projectOf(file, ['go']); if (p) projectsByModule.set(p.name, p) }
   const importsOf = new Map<string, Import[]>()
+  const byRelationship = new Map<Rel, Import>()
   for (const rel of mine.filter((r) => r.type === 'imports')) {
     const ip = rel.detail?.module
     if (!ip) continue
     const from = m.projectOf(rel.site.path, ['go'])
     const owner = [...projectsByModule.values()].filter((p) => ip === p.name || ip.startsWith(`${p.name}/`)).sort((a, b) => b.name.length - a.name.length)[0]
-    const imp: Import = { rel, path: ip, ...(rel.detail?.alias ? { alias: rel.detail.alias } : {}), state: 'external' }
+    const imp: Import = { path: ip, ...(rel.detail?.alias ? { alias: rel.detail.alias } : {}), state: 'external' }
     if (owner) {
       const dir = path.posix.join(owner.dir || '.', ip.slice(owner.name.length)).replace(/^\.$/, '')
-      const here = [...packages.values()].filter((p) => p.project === owner && p.dir === dir && !p.name.endsWith('_test') && nonTest(p).length)
+      const here = packagesByProject.get(owner)?.get(dir) ?? []
       const within = from ? path.posix.relative(from.dir || '.', dirOf(rel.site.path) || '.') : '', importer = from ? (within ? `${from.name}/${within}` : from.name) : ''
       const parent = /(^|\/)internal(\/|$)/.test(ip) ? ip.slice(0, ip.search(/(^|\/)internal(\/|$)/)) : undefined
       if (!m.sees(from, owner, rel.site.path)) { imp.state = 'undeclared'; imp.project = owner }
@@ -88,11 +101,17 @@ export function resolveGo(m: Model, rels: Rel[]): Map<Rel, Rel> {
       else if (here.length > 1) imp.state = 'external'
       else imp.state = 'missing'
     }
-    importsOf.set(rel.site.path, [...(importsOf.get(rel.site.path) ?? []), imp])
+    byRelationship.set(rel, imp)
+    const imports = importsOf.get(rel.site.path)
+    if (imports) imports.push(imp)
+    else importsOf.set(rel.site.path, [imp])
   }
 
   // What a file's qualifier can name: an import by its alias, or by the package's own name.
+  const qualifiersOf = new Map<string, { named: Map<string, Import>; dots: Import[] }>()
   const qualifiers = (file: string) => {
+    const known = qualifiersOf.get(file)
+    if (known) return known
     const named = new Map<string, Import>(), dots: Import[] = []
     for (const imp of importsOf.get(file) ?? []) {
       if (imp.alias === '_') continue
@@ -102,7 +121,9 @@ export function resolveGo(m: Model, rels: Rel[]): Map<Rel, Rel> {
       else if (imp.state === 'external') continue
       else for (const n of plausibleNames(imp.path)) if (!named.has(n)) named.set(n, imp)
     }
-    return { named, dots }
+    const result = { named, dots }
+    qualifiersOf.set(file, result)
+    return result
   }
 
   const packageDeclarations = (pkg: Pkg, name: string, kinds: Set<string>, from: string) =>
@@ -154,14 +175,14 @@ export function resolveGo(m: Model, rels: Rel[]): Map<Rel, Rel> {
   for (const rel of mine) {
     const file = rel.site.path, pkg = pkgOf.get(file)
     if (rel.type === 'imports') {
-      const imp = (importsOf.get(file) ?? []).find((i) => i.rel === rel)
+      const imp = byRelationship.get(rel)
       if (!imp || imp.state === 'external') continue
       if (imp.state === 'undeclared') out.set(rel, undeclared(rel, [imp.project!]))
       else if (imp.state === 'missing') out.set(rel, unresolved(rel, 'import_unresolved', { package: imp.path }))
       else if (imp.state === 'internal') out.set(rel, unresolved(rel, 'import_unresolved', { visibility: 'internal', package: imp.path }))
       else {
         // An import is a link between files and a package is a directory, so the row lists the module symbols of the package's files as candidates (FR177).
-        const files = nonTest(imp.pkg!).sort(), modules = files.flatMap((f) => m.symbols.filter((s) => s.path === f && s.kind === 'module'))
+        const files = nonTest(imp.pkg!).sort(), modules = files.flatMap((f) => modulesByFile.get(f) ?? [])
         if (!modules.length) continue
         out.set(rel, bind(rel, modules, 'go_import_path'))
         out.set(rel, { ...out.get(rel)!, detail: { ...out.get(rel)!.detail!, package: imp.pkg!.dir || '.', files: String(files.length) } })
