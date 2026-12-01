@@ -252,7 +252,31 @@ public sealed class DeclarationIndex
     {
         var symbol = model?.GetDeclaredSymbol(declNode);
         // The parts of a partial type are one symbol (#530): a later part maps to the first, so uses and members meet in one place.
-        if (symbol is INamedTypeSymbol && bySymbol.TryGetValue(symbol, out var firstPart)) { byNode[declNode] = firstPart; return; }
+        // The symbol sits at the part with the header (a primary constructor, a base list), whichever part is read first (#708).
+        if (symbol is INamedTypeSymbol && bySymbol.TryGetValue(symbol, out var firstPart))
+        {
+            var parts = partsOf[firstPart];
+            if (Header(declNode) > Header(parts[0]))
+            {
+                var from = pathById[firstPart];
+                var moved = symbolsByPath[from].Single(f => f.LocalId == firstPart);
+                var at = RangeOf(tree, rangeNode.Span);
+                var newId = $"{path}#{kind}#{moved.QualifiedName}#{at.StartByte}";
+                symbolsByPath[from].Remove(moved);
+                list.Add(moved with { LocalId = newId, Path = path, Range = at });
+                pathById.Remove(firstPart);
+                pathById[newId] = path;
+                bySymbol[symbol] = newId;
+                foreach (var part in parts) byNode[part] = newId;
+                partsOf[newId] = parts;
+                partsOf.Remove(firstPart);
+                parts.Insert(0, declNode);
+                firstPart = newId;
+            }
+            else parts.Add(declNode);
+            byNode[declNode] = firstPart;
+            return;
+        }
         var name = symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } ctor ? ctor.ContainingType.Name : symbol?.Name ?? NameOf(declNode);
         var qualified = symbol is null ? name : Qualified(symbol);
         var range = RangeOf(tree, rangeNode.Span);
@@ -263,7 +287,14 @@ public sealed class DeclarationIndex
         byNode[declNode] = id;
         if (rangeNode != declNode) byNode.TryAdd(rangeNode, id);
         if (symbol is not null) bySymbol.TryAdd(symbol, id);
+        if (symbol is INamedTypeSymbol) partsOf[id] = [declNode];
     }
+
+    /// <summary>The declaration nodes of each type, the one it is located at first: the parts of a partial type, a later one that has the header taking the lead.</summary>
+    private readonly Dictionary<string, List<SyntaxNode>> partsOf = [];
+
+    /// <summary>How much of a type's header a declaration writes: a primary constructor and a base list are only ever in one part, or repeated in each.</summary>
+    private static int Header(SyntaxNode node) => node is TypeDeclarationSyntax t ? (t.ParameterList is null ? 0 : 2) + (t.BaseList is null ? 0 : 1) : 0;
 
     /// <summary>The signature as the source writes it (an alias stays an alias; defaults and attributes are dropped), or Roslyn's display when the syntax has no type text.</summary>
     private static string SignatureOf(ISymbol symbol, SyntaxNode declNode)
