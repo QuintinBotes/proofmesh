@@ -357,7 +357,7 @@ function valueSpans(p: string, text: string): Array<[number, number]> {
     if (compose) walk(root, (k, v) => {
       if (k !== 'environment') return
       if (isMap(v)) for (const it of v.items) span(it.value)
-      else if (isSeq(v)) for (const it of v.items) if (isScalar(it) && it.range) { const eq = String(it.value).indexOf('='), q = it.type === Scalar.QUOTE_DOUBLE || it.type === Scalar.QUOTE_SINGLE ? 1 : 0; if (eq >= 0) out.push([it.range[0] + q + eq, it.range[1]]) }
+      else if (isSeq(v)) for (const it of v.items) if (isScalar(it) && it.range) { const eq = String(it.value).indexOf('='), q = it.type === Scalar.QUOTE_DOUBLE || it.type === Scalar.QUOTE_SINGLE ? 1 : 0; if (eq >= 0) out.push([it.range[0] + q + eq, it.range[1] - q]) }
     })
     else if (workflow) walk(root, (k, v) => { if (k === 'env' && isMap(v)) for (const it of v.items) span(it.value) })
     else if (isMap(root) && root.has('apiVersion') && root.has('kind')) walk(root, (k, v) => {

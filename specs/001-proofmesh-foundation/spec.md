@@ -2053,3 +2053,4 @@ From #716. A call through `IRepo<City>` and the `implements` edge of a class tha
 - FR7775: MUST keep every answer it gave before for an open type argument on either side, a variant interface, an argument that does not bind, a generic caller, one member that implements several constructions, a base member a subclass uses for another construction, and a generic base class between the interface and the class.
 - FR7776: MUST decide whether two edges meet in one place (`meshstore/closed.ts`), the same in SQL as in a walk: they contradict only when both name constructed types and share none, and an inbound query whose subject names none runs the SQL it ran before.
 - FR7777: MUST give each of FR7770 to FR7776 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR7900: MUST keep the quotes of a quoted item in a Compose `environment:` list when its value is blanked (FR2263), so the file parses and its service and variable names are recorded.
