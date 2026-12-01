@@ -8,6 +8,7 @@ import { ENVELOPE_VERSION } from '../core/schemas.js'
 import { applyLimits } from '../core/limits.js'
 import { Catalog, type LinkFileRecord } from '../meshstore/catalog.js'
 import { openSnapshot } from '../meshstore/snapshot.js'
+import { readSharedTables } from '../links/shared-tables.js'
 import { partialLimitations, snapshotSummary } from './summary.js'
 
 export { openLinkFile } from '../links/index.js'
@@ -51,7 +52,12 @@ export function getEcosystem(dataDir: string, input: Record<string, unknown>, no
         })),
         links: [] as Array<Record<string, unknown>>,
         boundaries: [] as Array<Record<string, unknown>>,
-      }
+      } as Record<string, unknown> & { links: Array<Record<string, unknown>>; boundaries: Array<Record<string, unknown>> }
+      // Shared tables (#610) were computed when the link file was sealed; asking for them reads the rows back.
+      const wantShared = input.shared_tables === true || typeof input.table === 'string'
+      const shared = wantShared ? readSharedTables(links, input.table as string | undefined) : undefined
+      const sharedNames = new Map([...members].map(([id, m]) => [id, m.name]))
+      if (shared) data.shared_tables = shared.map((t) => ({ ...t, repositories: t.repositories.map((r) => ({ repository: sharedNames.get(r.repository_id) ?? r.repository_id, ...r })) }))
       const rows = links.prepare('select * from link order by source_repository_id, type, id').all() as LinkRow[]
       const pairs = new Map<string, { source_repository_id: string; target_repository_id: string; type: string; resolved: number; candidate: number; min_confidence: number; max_confidence: number; sample: unknown[] }>()
       const bounds = new Map<string, { repository_id: string; type: string; count: number; sample: unknown[] }>()
@@ -80,6 +86,8 @@ export function getEcosystem(dataDir: string, input: Record<string, unknown>, no
       data.boundaries = [...bounds.values()]
       const stop = new Set<'max_rows' | 'max_bytes' | 'timeout'>()
       if (data.links.length > applied.max_rows) { data.links.length = applied.max_rows; stop.add('max_rows') }
+      const sharedRows = (data.shared_tables ?? []) as unknown[]
+      if (sharedRows.length > applied.max_rows) { sharedRows.length = applied.max_rows; stop.add('max_rows') }
 
       // Coverage spans the members: counts add up, and a capability is as weak as its weakest member.
       const summaries = [...members.values()].map((m) => snapshotSummary(m.db, m.snapshot_id))
@@ -87,7 +95,7 @@ export function getEcosystem(dataDir: string, input: Record<string, unknown>, no
       for (const s of summaries) for (const k of Object.keys(dispositions) as Array<keyof typeof dispositions>) dispositions[k] += s.dispositions[k]
       const capabilities = Object.fromEntries((Object.keys(RANK) as never[]).length ? (Object.keys(summaries[0]?.capabilities ?? {}) as Array<keyof Coverage['capabilities']>).map((k) => [k, summaries.map((s) => s.capabilities[k]).sort((a, b) => RANK[b] - RANK[a])[0]]) : []) as Coverage['capabilities']
       const unresolvedCount = rows.filter((l) => l.resolution === 'unresolved').length
-      const limitations = [...[...members.values()].flatMap((m) => partialLimitations(m.db, m.snapshot_id)), ...clampNotes, 'Links are matched from the member snapshots the link file was built from; a member whose current snapshot is newer is marked current: false until the workspace is linked again.', ...(unresolvedCount ? [`${unresolvedCount} client fact${unresolvedCount === 1 ? '' : 's'} matched nothing in this workspace; each is a boundary, not an absence of a counterpart elsewhere.`] : [])]
+      const limitations = [...[...members.values()].flatMap((m) => partialLimitations(m.db, m.snapshot_id)), ...clampNotes, 'Links are matched from the member snapshots the link file was built from; a member whose current snapshot is newer is marked current: false until the workspace is linked again.', ...(wantShared && !shared ? ['This link file predates shared tables (link format 0.4); run "proofmesh workspace link" again after indexing to compute them.'] : []), ...(shared ? ['Shared tables are keyed by name: a table is the same table when its qualified name is, ignoring case. A row is inferred unless every member spells it with one schema and maps it explicitly; none proves the members share a database. Sites are static: raw SQL and unresolved calls are missed, and an access whose operation the snapshot does not record is unclassified.'] : []), ...(unresolvedCount ? [`${unresolvedCount} client fact${unresolvedCount === 1 ? '' : 's'} matched nothing in this workspace; each is a boundary, not an absence of a counterpart elsewhere.`] : [])]
       const build = (): Envelope => ({
         schema_version: ENVELOPE_VERSION, query_id: queryId(), tool: 'get_ecosystem',
         snapshot: { id: record.id, repository_id: `ws_${workspace.name}`, analysis_mode: 'no_execution', published_at: record.sealed_at, members: record.members },
@@ -106,8 +114,8 @@ export function getEcosystem(dataDir: string, input: Record<string, unknown>, no
       for (;;) {
         if (now() - started > applied.timeout_ms) stop.add('timeout')
         out = build()
-        if (size(out) <= applied.max_bytes || !(data.links.length || data.boundaries.length)) break
-        (data.links.length ? data.links : data.boundaries).pop(); stop.add('max_bytes')
+        if (size(out) <= applied.max_bytes || !(data.links.length || data.boundaries.length || sharedRows.length)) break
+        ;(data.links.length ? data.links : data.boundaries.length ? data.boundaries : sharedRows).pop(); stop.add('max_bytes')
       }
       if (size(out) > applied.max_bytes) throw new ProofmeshError('INVALID_ARGUMENT', `max_bytes ${applied.max_bytes} is too small for a get_ecosystem answer; its envelope alone takes ${size(out)} bytes`, { detail: 'max_bytes_too_small', max_bytes: applied.max_bytes, needed: size(out) })
       return out

@@ -18,6 +18,14 @@
       "pattern": "^link_[0-9a-z]+$",
       "description": "Pin a sealed link file; default is the latest sealed for the workspace."
     },
+    "shared_tables": {
+      "type": "boolean",
+      "description": "Also list the tables reached from two or more members, with reader and writer sites per repository and the services the identity map names (#610). Computed when the link file was sealed."
+    },
+    "table": {
+      "type": "string",
+      "description": "Only the shared table with this name, bare or qualified, without case; implies shared_tables."
+    },
     "limits": {
       "type": "object",
       "additionalProperties": false,
@@ -48,5 +56,5 @@
       "description": "compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for."
     }
   },
-  "description": "The ecosystem overview of a workspace (A11): its repositories as nodes with their member snapshots, the cross-repository links between them by type with match confidence, and the client facts that matched nothing, as unresolved boundaries. Answers from the workspace's sealed link file; run `proofmesh workspace link <name>` to build one."
+  "description": "The ecosystem overview of a workspace (A11): its repositories as nodes with their member snapshots, the cross-repository links between them by type with match confidence, and the client facts that matched nothing, as unresolved boundaries; with shared_tables, the tables two or more members reach. Answers from the workspace's sealed link file; run `proofmesh workspace link <name>` to build one."
 }
