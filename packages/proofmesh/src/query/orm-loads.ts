@@ -365,9 +365,9 @@ function efcoreSites(db: Database.Database, store: EvidenceStore, entities: Enti
       const select = d.select ? names(entity, list(d.select)) : null
       loads.push({
         ...site, orm: 'efcore', table: entity.table, entity: entity.qualified_name, call: d.call!, select, loaded: select ?? entity.columns.map((c) => c.column), read: [], used_in_query: names(entity, list(d.used)), unread: [],
-        returned: d.returned === 'true', over_fetch: false, reads_tracked: false, in_loop: d.in_loop === 'true', unbounded: d.unbounded === 'true', all_columns: false, column_reads: [], ...(entity.inferred ? { inferred: true } : {}),
+        returned: d.returned === 'true', over_fetch: false, reads_tracked: false, in_loop: d.in_loop === 'true', unbounded: d.unbounded === 'true', all_columns: false, column_reads: [], ...(entity.inferred || d.inferred ? { inferred: true } : {}),
       })
-    } else writes.push({ ...site, orm: 'efcore', table: entity.table, entity: entity.qualified_name, call: d.call!, kind: d.kind as WriteKind, columns: names(entity, list(d.columns)), column_symbols: [], saved: d.saved === 'true', ...(entity.inferred ? { inferred: true } : {}) })
+    } else writes.push({ ...site, orm: 'efcore', table: entity.table, entity: entity.qualified_name, call: d.call!, kind: d.kind as WriteKind, columns: names(entity, list(d.columns)), column_symbols: [], saved: d.saved === 'true', ...(entity.inferred || d.inferred ? { inferred: true } : {}) })
   }
   return unmapped
 }
