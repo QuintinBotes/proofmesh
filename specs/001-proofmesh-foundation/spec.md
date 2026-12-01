@@ -1566,6 +1566,15 @@ From #248 option A, after #434 measured the gap. The extension is `packages/proo
 - FR3114: MUST key a declared service in the entity export by its canonical id, its declared workloads by that id in place of the repository name, and a resolved service link's end by the service id.
 - FR3115: MUST trace FR3110 to FR3114 in `policy/traceability.json` to the tests that check them.
 
+### Stable entity ids that survive renames (#591)
+
+From #591. The entity export's keys follow SCIP's scheme, package, version and descriptor shape, and carry a rename or move across a key change.
+
+- FR3300: MUST document the grammar of an entity id, `<scheme>:<package>:<descriptor>` (scheme the entity kind, package the repository name or, for a declared service and its workloads, the service's canonical id, descriptor the entity's name), with its version (snapshot and commit) held in the record beside the id and never in it (docs/proofmesh/operations.md).
+- FR3301: MUST give an entity the same id on every export of one commit, however many times it is indexed.
+- FR3302: MUST, with `--since`, give an entity record `renamed_from` (the earlier key) and the earlier key's `removed` record `renamed_to` (the new key) when `compare_snapshots` would pair the two as renamed or moved with a different key: an area whose files (two or more) all keep their content under a new name, or an endpoint, channel, table, env var or workload whose declaration keeps its normalised content (at least 10 tokens, one on each side) under a new name; any other pair is never guessed.
+- FR3303: MUST trace FR3300 to FR3302 in `policy/traceability.json` to the tests that check them.
+
 ### C# calls through a component property, and Type.Member names (#641, #642)
 
 From #641 and #642. A C# call `x.Property.Method(...)` whose `x` has no type (a lambda parameter of a delegate from a package that is not loaded) must still reach the method, and a `{ name, path }` subject must accept the `Type.Member` form that `find_symbols` rows show. The tests are in `packages/proofmesh/test/csharp.component-property.test.ts`, on `fixtures/cs-component-property`.
