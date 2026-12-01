@@ -47,6 +47,7 @@
     "./python": "./dist/python.mjs",
     "./build": "./dist/build.mjs",
     "./pattern": "./dist/pattern.mjs",
-    "./metrics": "./dist/metrics.mjs"
+    "./metrics": "./dist/metrics.mjs",
+    "./rules": "./dist/rules.mjs"
   }
 }

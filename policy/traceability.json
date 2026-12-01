@@ -3793,6 +3793,24 @@
     ],
     "FR5005": [
       "packages/proofmesh/test/deps-suggest.test.ts"
+    ],
+    "FR5300": [
+      "packages/proofmesh/test/business-rules.test.ts"
+    ],
+    "FR5301": [
+      "packages/proofmesh/test/business-rules.test.ts"
+    ],
+    "FR5302": [
+      "packages/proofmesh/test/business-rules.test.ts"
+    ],
+    "FR5303": [
+      "packages/proofmesh/test/business-rules.test.ts"
+    ],
+    "FR5304": [
+      "packages/proofmesh/test/business-rules.test.ts"
+    ],
+    "FR5305": [
+      "packages/proofmesh/test/business-rules.test.ts"
     ]
   },
   "manual": {

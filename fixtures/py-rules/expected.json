@@ -1,0 +1,89 @@
+{
+  "language": "python",
+  "rules": [
+    {
+      "path": "shop/orders.py",
+      "line": 16,
+      "kind": "validator",
+      "symbol": "shop/orders:OrderRequest"
+    },
+    {
+      "path": "shop/orders.py",
+      "line": 17,
+      "kind": "validator",
+      "symbol": "shop/orders:OrderRequest"
+    },
+    {
+      "path": "shop/orders.py",
+      "line": 20,
+      "kind": "validator",
+      "symbol": "shop/orders:OrderRequest.customer_not_blank"
+    },
+    {
+      "path": "shop/orders.py",
+      "line": 24,
+      "kind": "validator",
+      "symbol": "shop/orders:OrderRequest.note_default"
+    },
+    {
+      "path": "shop/orders.py",
+      "line": 32,
+      "kind": "threshold",
+      "symbol": "shop/orders:place"
+    },
+    {
+      "path": "shop/orders.py",
+      "line": 34,
+      "kind": "threshold",
+      "symbol": "shop/orders:place"
+    },
+    {
+      "path": "shop/orders.py",
+      "line": 36,
+      "kind": "state",
+      "symbol": "shop/orders:place"
+    },
+    {
+      "path": "shop/orders.py",
+      "line": 38,
+      "kind": "guard",
+      "symbol": "shop/orders:place"
+    },
+    {
+      "path": "shop/orders.py",
+      "line": 42,
+      "kind": "threshold",
+      "symbol": "shop/orders:place"
+    },
+    {
+      "path": "shop/orders.py",
+      "line": 44,
+      "kind": "state",
+      "symbol": "shop/orders:place"
+    },
+    {
+      "path": "shop/orders.py",
+      "line": 49,
+      "kind": "state",
+      "symbol": "shop/orders:place"
+    }
+  ],
+  "missed": [
+    {
+      "path": "shop/orders.py",
+      "line": 49,
+      "kind": "state",
+      "why": "a match case on an enum member is not read"
+    }
+  ],
+  "false_positives": [
+    {
+      "path": "shop/orders.py",
+      "line": 54,
+      "kind": "threshold",
+      "why": "the base case of a recursion compares with a number, and enforces no business rule"
+    }
+  ],
+  "precision": 0.91,
+  "recall": 0.91
+}
