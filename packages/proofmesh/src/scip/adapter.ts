@@ -6,12 +6,14 @@ import readline from 'node:readline'
 import { syntaxSymbols, type Spans, type SyntaxFile } from './syntax-spans.js'
 import { DEFINITION, readDocument, type ScipOccurrence, type ScipRange, type ScipSymbol } from './decode.js'
 import { phpHeir } from './php-heritage.js'
+import { rubyHeritage } from './ruby-heritage.js'
 import { rustHeir } from './rust-heritage.js'
 import { loadIndexes, type RoutedDocument } from './load.js'
 
 // 0.3.0: a Go composite literal is a call site (FR530), so facts an older version cached are not reused.
 // 0.4.0: a Rust `use` imports every file of the names it holds, and an `impl Trait for Type` is an implementation (FR6800, FR6802).
-const VERSION = '0.4.0'
+// 0.5.0: a Ruby superclass or `include` is an inheritance, read from the occurrence of the constant it names (FR7002).
+const VERSION = '0.5.0'
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Definition = { local_id: string; path: string; qualified: string; kind?: string; range: Range; named: Range; occurrence: ScipOccurrence; info?: ScipSymbol }
 
@@ -282,7 +284,9 @@ async function analyse(p: string, facts: Spans) {
   // An import statement is resolved through the index's occurrence of the package or type it names inside the statement (FR163).
   let unresolvedImports = 0
   for (const st of statements) {
-    const inside = [...sited].filter(([o, r]) => !(o.roles & DEFINITION) && st.site.range.start_byte <= r.start_byte && r.end_byte <= st.site.range.end_byte && !isLocal(o.symbol) && parseSymbol(o.symbol)?.descriptors.length)
+    // scip-ruby has no occurrence for a required file: the only symbol inside the statement is `Kernel#require()`, which names nothing the statement imports, so a Ruby
+    // statement stays an unresolved row for the constrained pass to bind against the files of the index (FR7001).
+    const inside = p.endsWith('.rb') ? [] : [...sited].filter(([o, r]) => !(o.roles & DEFINITION) && st.site.range.start_byte <= r.start_byte && r.end_byte <= st.site.range.end_byte && !isLocal(o.symbol) && parseSymbol(o.symbol)?.descriptors.length)
     // The most specific symbol inside the statement, the last one on a tie: `import a.b.C` names the package `a/b/` and the type `a/b/C#`.
     const best = inside.map(([o, r]) => ({ o, r, parsed: parseSymbol(o.symbol)! })).sort((a, b) => b.parsed.descriptors.length - a.parsed.descriptors.length || b.r.start_byte - a.r.start_byte)[0]
     const base = { type: 'imports', source: { file: p }, site: st.site }
@@ -313,6 +317,16 @@ async function analyse(p: string, facts: Spans) {
   let skipped = 0
   let sorted: Array<Range & { symbol: string }> | undefined
   const ordered = () => sorted ??= [...sited].map(([o, r]) => ({ symbol: o.symbol, ...r })).sort((a, b) => a.start_byte - b.start_byte)
+  // scip-ruby records no implementation relationship either: a superclass or `include` the syntax tier read is the type the index has an occurrence for inside it,
+  // inherited by the class or module the syntax tier put it in, named by the first type the index defines inside that span. A class opened again in this
+  // file names the symbol it opened, which the index defines where it first did.
+  for (const h of p.endsWith('.rb') ? syntax.filter((r) => r.type === 'inherits') : []) {
+    const named = rubyHeritage(h.site.range, ordered()), by = syntaxSymbols.get(String(h.source?.symbol)), parsed = named ? parseSymbol(named) : undefined
+    const heir = by && [...sited].filter(([o, r]) => o.roles & DEFINITION && o.symbol.endsWith('#') && by.range.start_byte <= r.start_byte && r.end_byte <= by.range.end_byte).sort((a, b) => a[1].start_byte - b[1].start_byte)[0]
+    const owner = heir && definitions.get(heir[0].symbol)
+    if (!named || !parsed || !owner || definitions.get(named)?.local_id === owner.local_id) continue
+    relationships.push({ type: 'inherits', origin: 'semantic_resolver', source: { symbol: owner.local_id }, site: h.site, ...resolution(named, parsed, definitions.get(named)), detail: { ...(h.detail?.relation ? { relation: h.detail.relation } : {}), ...(h.detail?.conditional ? { conditional: h.detail.conditional } : {}) } })
+  }
   for (const o of doc.occurrences) {
     if (o.roles & DEFINITION || consumed.has(o)) continue
     const parsed = parseSymbol(o.symbol), site = sited.get(o)

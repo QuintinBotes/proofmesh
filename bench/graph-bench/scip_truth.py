@@ -46,6 +46,7 @@ class Facts:
             many = {s for s, paths in where.items() if len(paths) > 1}
             rows = [r[:3] + [f"{r[1]}:{r[3]}"] + r[4:] if r[0] == "site" and r[3] in many and r[1] in where[r[3]] else
                     r[:2] + [f"{r[1]}:{r[2]}"] + r[3:] if r[0] == "symbol" and r[2] in many and r[1] in where[r[2]] else r for r in rows]
+        self.rows = rows
         self.sites = [r for r in rows if r[0] == "site" and r[1] in tracked]
         self.documents = {r[1] for r in rows}
         self.kind = {r[2]: r[3] for r in rows if r[0] == "symbol"}
@@ -204,6 +205,12 @@ class Facts:
     def import_graph(self):
         """file -> files it imports: a compiler-resolved name on an import line, an import path (Go) or an #include (C)."""
         kind, graph = self.profile["imports"], defaultdict(set)
+        if kind == "ruby":
+            # Rows the truth run added from Ruby's own parser and load-path search (imports.rb): scip-ruby has no occurrence for a required file.
+            for r in self.rows:
+                if r[0] == "import" and r[1] in self.tracked and r[2] in self.tracked:
+                    graph[r[1]].add(r[2])
+            return {k: v - {k} for k, v in graph.items() if v - {k}}
         for _, path, _, symbol, roles, span, _ in self.sites:
             if roles & 1 or kind == "none":
                 continue

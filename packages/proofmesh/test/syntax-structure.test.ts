@@ -107,18 +107,18 @@ describe('FR221 FR222 FR223 the syntax tier records imports and heritage in Kotl
     })
   }, 240000)
 
-  it('FR221 FR222 the other forms: aliases, wildcards, groups, generics, a trait impl for a type the file does not declare, include in a module', async () => {
+  it('FR221 FR222 FR7006 the other forms: aliases, wildcards, groups, generics, a trait impl for a type the file does not declare, include and prepend in a module', async () => {
     const { dataDir } = await indexedRepo({
       'a.kt': 'import com.a.b.*\nimport com.a.B as C\n\nclass A<T> : Base<T>(), com.x.Shape<T>, Named by impl\n\ninterface I : J, K\n\nclass H {\n  companion object : Factory\n}\n',
       'a.rs': 'use a::b as c;\nuse a::*;\nuse foo;\nuse a::{b::{c, d}, e};\nmod inline { }\n\nimpl<T> From<T> for Elsewhere {}\ntrait T2: A + B<X> {}\n',
       'a.php': '<?php\nuse A\\B as C;\nuse A\\{B, C\\D};\ninterface I extends J, K {}\nclass Q extends \\X\\Y implements \\A\\Z, W {}\n',
-      'a.rb': 'class A < B::C\n  include Foo::Bar, Baz\n  extend X\nend\nmodule M\n  include N\nend\nrequire foo\nrequire \'x\'\n',
+      'a.rb': 'class A < B::C\n  include Foo::Bar, Baz\n  extend X\nend\nmodule M\n  include N\n  prepend P\nend\nrequire foo\nrequire \'x\'\n',
     })
     const imports = importRows(dataDir)
     expect(imports.map((r) => [r.path, r.line, r.detail])).toEqual([
       ['a.kt', 1, { module: 'com.a.b.*' }], ['a.kt', 2, { module: 'com.a.B', alias: 'C' }],
       ['a.php', 2, { module: 'A\\B', alias: 'C' }], ['a.php', 3, { module: 'A', names: 'B, C\\D' }],
-      ['a.rb', 9, { module: 'x' }],
+      ['a.rb', 10, { module: 'x' }],
       ['a.rs', 1, { module: 'a::b', alias: 'c' }], ['a.rs', 2, { module: 'a::*' }], ['a.rs', 3, { module: 'foo' }], ['a.rs', 4, { module: 'a', names: 'b::{c, d}, e' }],
     ])
     withSnapshot(dataDir, (db) => {
@@ -130,7 +130,7 @@ describe('FR221 FR222 FR223 the syntax tier records imports and heritage in Kotl
         ['a.rs', 8, 'inherits', 'a:T2', { name: 'A' }], ['a.rs', 8, 'inherits', 'a:T2', { name: 'B' }],
         ['a.php', 4, 'inherits', 'I', { name: 'J' }], ['a.php', 4, 'inherits', 'I', { name: 'K' }],
         ['a.php', 5, 'inherits', 'Q', { name: '\\X\\Y' }], ['a.php', 5, 'implements', 'Q', { name: '\\A\\Z' }], ['a.php', 5, 'implements', 'Q', { name: 'W' }],
-        ['a.rb', 1, 'inherits', 'a:A', { name: 'B::C' }], ['a.rb', 2, 'inherits', 'a:A', { name: 'Foo::Bar', relation: 'include' }], ['a.rb', 2, 'inherits', 'a:A', { name: 'Baz', relation: 'include' }], ['a.rb', 6, 'inherits', 'a:M', { name: 'N', relation: 'include' }],
+        ['a.rb', 1, 'inherits', 'a:A', { name: 'B::C' }], ['a.rb', 2, 'inherits', 'a:A', { name: 'Foo::Bar', relation: 'include' }], ['a.rb', 2, 'inherits', 'a:A', { name: 'Baz', relation: 'include' }], ['a.rb', 6, 'inherits', 'a:M', { name: 'N', relation: 'include' }], ['a.rb', 7, 'inherits', 'a:M', { name: 'P', relation: 'prepend' }],
       ]))
       // A companion object has no name of its own, so its supertype is nobody's row; `extend` and an inline `mod` are neither heritage nor import.
       expect(heritage.some((h) => (h[4] as { name: string }).name === 'Factory' || (h[4] as { name: string }).name === 'X')).toBe(false)
