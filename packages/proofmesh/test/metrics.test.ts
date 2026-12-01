@@ -97,7 +97,7 @@ describe('FR2303 get_overview rolls metrics up to files and directories', () => 
   it('FR2303 each child sums the lines of its outermost counted functions and gives the largest cyclomatic; none counted is not_available', () => {
     const children = (input: Record<string, unknown>) => (tool(d, 'get_overview', { ...input, include_metrics: true }).data.children as Array<{ key: string; name: string; metrics: unknown }>).map((c) => [c.name, c.metrics])
     expect(Object.fromEntries(children({}))).toEqual({
-      cs: { lines: 22, max_cyclomatic: 8 }, go: { lines: 39, max_cyclomatic: 8 }, java: { lines: 14, max_cyclomatic: 6 }, py: { lines: 27, max_cyclomatic: 9 },
+      cs: { lines: 22, max_cyclomatic: 8 }, go: { lines: 39, max_cyclomatic: 8 }, java: { lines: 17, max_cyclomatic: 6 }, py: { lines: 27, max_cyclomatic: 9 },
       rb: { lines: 'not_available', max_cyclomatic: 'not_available' }, rs: { lines: 17, max_cyclomatic: 7 }, src: { lines: 30, max_cyclomatic: 6 },
     })
     expect(children({ path: 'src/billing.ts' })).toEqual([['total', { lines: 12, max_cyclomatic: 6 }], ['Ledger', { lines: 'not_available', max_cyclomatic: 'not_available' }], ['constructor', { lines: 1, max_cyclomatic: 1 }], ['name', { lines: 'not_available', max_cyclomatic: 'not_available' }], ['label', { lines: 14, max_cyclomatic: 4 }]])

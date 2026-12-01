@@ -5,8 +5,8 @@ import type Database from 'better-sqlite3'
 
 /** The most candidates a site may list for a walk to follow it (FR176, FR202); a site with more carries `detail.more`. */
 export const MAX_FOLLOWED = 5
-/** Relationship types a candidate row can stand for in a walk: a call, a supertype. Imports are not followed. shortcut: a candidate import is no edge here; add it if file reach needs it. */
-export const CANDIDATE_TYPES = ['calls', 'inherits', 'implements']
+/** Relationship types a candidate row can stand for in a walk: a call, a supertype, an import (a file's importers, which the syntax tier only ever binds as a candidate). */
+export const CANDIDATE_TYPES = ['calls', 'inherits', 'implements', 'imports']
 
 export type Follow = { on: boolean; asked: boolean }
 export type Candidate = { src: string; dst: string; type: string; assertion_id: string }
@@ -34,11 +34,14 @@ function edges(db: Database.Database, column: 'dst' | 'src', ids: string[], type
   const wanted = types.filter((t) => CANDIDATE_TYPES.includes(t))
   if (!wanted.length || !ids.length) return []
   const out: Candidate[] = []
-  const where = column === 'dst' ? 'c.symbol_id' : 'a.source_id'
+  // An import names a symbol of a file (a type, a member, its module) and links files: reaching any symbol of a file is reaching the file's module symbol.
+  const moduleOf = "(select m.id from symbol m join symbol t on t.file_id = m.file_id where t.id = c.symbol_id and m.kind = 'module' limit 1)"
+  const dst = `case when a.type = 'imports' then coalesce(${moduleOf}, c.symbol_id) else c.symbol_id end`
   for (let i = 0; i < ids.length; i += 500) {
-    const chunk = ids.slice(i, i + 500)
-    out.push(...(db.prepare(`select a.source_id as src, c.symbol_id as dst, a.type, a.id as assertion_id from assertion_candidate c join assertion a on a.id = c.assertion_id
-      where ${where} in (${marks(chunk.length)}) and a.source_kind = 'symbol' and a.resolution in ('candidate', 'ambiguous') and not ${capped()} and a.type in (${marks(wanted.length)}) order by a.id, c.rank`).all(...chunk, ...wanted) as Candidate[]))
+    const chunk = ids.slice(i, i + 500), m = marks(chunk.length)
+    const named = column === 'dst' ? `(c.symbol_id in (${m}) or (a.type = 'imports' and c.symbol_id in (select s.id from symbol s where s.file_id in (select file_id from symbol where id in (${m})))))` : `a.source_id in (${m})`
+    out.push(...(db.prepare(`select a.source_id as src, ${dst} as dst, a.type, a.id as assertion_id from assertion_candidate c join assertion a on a.id = c.assertion_id
+      where ${named} and (a.source_kind = 'symbol' or a.type = 'imports') and a.resolution in ('candidate', 'ambiguous') and not ${capped()} and a.type in (${marks(wanted.length)}) order by a.id, c.rank`).all(...chunk, ...(column === 'dst' ? chunk : []), ...wanted) as Candidate[]))
   }
   return out
 }

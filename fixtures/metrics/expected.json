@@ -6,6 +6,7 @@
     { "path": "go/codes_gen.go", "kind": "function", "name": "Code", "line": 5, "metrics": [19, 9, 8, 1, 1] },
     { "path": "go/stock.go", "kind": "method", "name": "Take", "line": 5, "metrics": [19, 11, 7, 2, 4] },
     { "path": "go/stock.go", "kind": "function", "name": "Empty", "line": 25, "metrics": [1, 0, 1, 0, 0] },
+    { "path": "java/Invoice.java", "kind": "constructor", "name": "Invoice", "line": 6, "metrics": [3, 1, 1, 0, 1] },
     { "path": "java/Invoice.java", "kind": "method", "name": "due", "line": 10, "metrics": [14, 9, 6, 1, 2] },
     { "path": "java/Invoice.java", "kind": "method", "name": "price", "line": 27, "metrics": "not_available" },
     { "path": "py/broken.py", "kind": "function", "name": "whole", "line": 1, "metrics": [2, 1, 1, 0, 1] },

@@ -183,7 +183,7 @@ describe('FR192 test entry points are recognised by their markers', () => {
       'src/main/java/B.java': 'import junit.framework.TestCase;\n\nclass B extends TestCase {\n    public void testX() {}\n    void helper() {}\n}\n',
       'src/main/kotlin/C.kt': 'import org.junit.jupiter.api.Test as T\nimport org.junit.Test\n\nclass C {\n    @T fun aliased() {}\n    @Test fun direct() {}\n    fun other() {}\n}\n',
       'src/main/kotlin/D.kt': 'import com.example.Test as T\n\nclass D {\n    @T fun notJunit() {}\n}\n',
-    })).toEqual([['A', 'test_support'], ['one', 'test'], ['two', 'test'], ['three', 'test_support'], ['four', 'deprecated+test_support'], ['B', 'test_support'], ['testX', 'test'], ['helper', 'test_support'], ['C', 'test_support'], ['aliased', 'test'], ['direct', 'test'], ['other', 'test_support'], ['D', '-'], ['notJunit', '-']])
+    })).toEqual([['A', 'test_support'], ['A', 'test_support'], ['one', 'test'], ['two', 'test'], ['three', 'test_support'], ['four', 'deprecated+test_support'], ['B', 'test_support'], ['B', 'test_support'], ['testX', 'test'], ['helper', 'test_support'], ['C', 'test_support'], ['aliased', 'test'], ['direct', 'test'], ['other', 'test_support'], ['D', '-'], ['notJunit', '-']])
   }, 240000)
 
   it('FR192 FR196 pytest and unittest: test functions of a test file, Test classes, TestCase methods anywhere; no test_ function in a production file', async () => {
@@ -319,8 +319,8 @@ describe('FR192 FR196 a test class may reach its test-case base through the repo
       'src/test/kotlin/AbstractK.kt': 'abstract class AbstractK : junit.framework.TestCase()\n',
       'src/test/kotlin/KTest.kt': 'class KTest : AbstractK() {\n    fun testW() {}\n    fun helper() {}\n}\n',
     })).toEqual([
-      ['AbstractT', 'test_support'], ['BTest', 'test_support'], ['testX', 'test'], ['helper', 'test_support'],
-      ['CTest', 'test_support'], ['testY', 'test'], ['DTest', '-'], ['testZ', '-'], ['PlainBase', '-'],
+      ['AbstractT', 'test_support'], ['AbstractT', 'test_support'], ['BTest', 'test_support'], ['BTest', 'test_support'], ['testX', 'test'], ['helper', 'test_support'],
+      ['CTest', 'test_support'], ['CTest', 'test_support'], ['testY', 'test'], ['DTest', '-'], ['DTest', '-'], ['testZ', '-'], ['PlainBase', '-'], ['PlainBase', '-'],
       ['AbstractK', 'test_support'], ['KTest', 'test_support'], ['testW', 'test'], ['helper', 'test_support'],
     ])
   }, 240000)

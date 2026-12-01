@@ -35,7 +35,13 @@ try {
     const at = `${q.path}:${q.line}`
     const files = ['importers', 'dependents', 'roots'].includes(q.class)
     if (!files) await resolve([at])
-    const target = spans.get(at)
+    let target = spans.get(at)
+    // `attr_reader :app, :options` declares two methods on one line, and the line names only one of them: the compiler's own name picks the right one.
+    const named = q.symbol ? /([^\s#/.()`]+)\((?:\+\d+)?\)\.$/.exec(q.symbol)?.[1] : undefined
+    if (!files && named && target?.name !== named) {
+      const hit = (await call('find_symbols', { text: named, path_prefix: q.path, kinds: ['function', 'method'] }).catch(() => undefined))?.json.data.symbols.find((s) => s.path === q.path && s.name === named && s.start_line <= q.line && q.line <= s.end_line)
+      if (hit) target = (await call('get_symbol', { symbol_id: hit.id })).json.data.symbol
+    }
     if (!files) {
       if (!target?.id || (q.key && target.stable_key !== q.key)) throw new Error(`${id} target missing at ${at}`)
       const lookup = await call('get_symbol', { key: target.stable_key })
@@ -44,9 +50,22 @@ try {
     const subject = { subject_id: target?.id }
     let result, rows
     switch (q.class) {
-      case 'callers': result = await call('get_relationships', { ...subject, direction: 'in', types: ['calls'], include_tests: true }); rows = result.json.data.relationships; break
+      case 'callers': {
+        // The overloads the compiler's index merges with the target are asked too, and their callers are the target's.
+        const others = q.overloads ?? []
+        await resolve(others.map((o) => `${o.path}:${o.line}`))
+        const answers = []
+        for (const id of [target.id, ...others.map((o) => spans.get(`${o.path}:${o.line}`)?.id)]) {
+          if (!id) throw new Error(`${q.class}: an overload of ${at} is missing`)
+          answers.push(await call('get_relationships', { subject_id: id, direction: 'in', types: ['calls'], include_tests: true }))
+        }
+        result = { ...answers[0], bytes: answers.reduce((n, a) => n + a.bytes, 0) }
+        rows = answers.flatMap((a) => a.json.data.relationships)
+        break
+      }
       case 'implementers': result = await call('get_relationships', { ...subject, direction: 'in', types: ['implements', 'inherits'], include_tests: true }); rows = result.json.data.relationships.map((r) => r.other); break
-      case 'type_users': result = await call('get_relationships', { ...subject, direction: 'in', types: ['references'], include_tests: true }); rows = result.json.data.relationships.map((r) => r.other); break
+      // Files other than the one declaring the type, as the truth counts them: a type referenced in its own file is not another file using it.
+      case 'type_users': result = await call('get_relationships', { ...subject, direction: 'in', types: ['references'], include_tests: true }); rows = result.json.data.relationships.map((r) => ({ ...r.other, basis: r.basis })).filter((r) => r.path !== q.path); break
       case 'importers': result = await call('get_relationships', { path: q.path, direction: 'in', types: ['imports'], include_tests: true }); rows = result.json.data.relationships.map((r) => r.other?.path ? r.other : r.site); break
       case 'dependents': result = await call('analyze_impact', { paths: [q.path], types: ['imports'], include_inferred: true, limits: { max_depth: 12 } }); rows = result.json.data.dependents; break
       case 'callers3': result = await call('analyze_impact', { subject_ids: [target.id], types: ['calls'], include_inferred: true, limits: { max_depth: 3 } }); rows = result.json.data.dependents; break
