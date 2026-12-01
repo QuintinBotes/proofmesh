@@ -111,6 +111,35 @@ directory grew 161–224 MB per rebuild (before #428 kept older snapshots as del
 
 What was duplicated: every snapshot was a full 440 to 470 MiB SQLite file, and evidence and fact objects were already content-addressed, so they were shared. Since #428 only the newest snapshot stays whole and each older one is a gzip delta of about 150 KiB (`<id>.delta`); a rebuild adds that, about 110 KiB of new objects, and about 1.9 MiB of per-snapshot cache (Galaxy 0.4 MiB, its id list 0.7 MiB, one terrain payload 0.4 MiB, patch side file). The rest of a rebuild's growth is the new whole file being 3 to 11 MiB larger than the one it replaced when it was patched from it (the copy's b-trees take the new rows unevenly); `du` shows that in 16 MiB steps on this volume, hence 18 MiB on some edits and 2 MiB on the others. That is 0.7% to 2.4% of the sealed file, within the 5% target. The cache of a retired snapshot was never deleted; `proofmesh gc` now deletes it (FR4403).
 
+## Where a one-edit rebuild spends its time (2026-12-01, #625)
+
+Target (#625): a one-function edit rebuilds in under 1 s. **Not met**: the work that was proportional to the whole repository and is now proportional to the change saves about 3 s of the 16.6 s median on this machine, and one stage that cannot be proportional (below) is 4.8 s of the remaining 13.6 s.
+
+`bench/graph-bench/incremental.sh` now also edits both files in place (a comment line inside the first function: the body changes, the declarations after it move, nothing is added) and times the edit and its revert as `proofmesh-body-edit-<file>` and `proofmesh-body-revert-<file>`. The appended-function edits above leave the revert deleting a symbol, which a patch refuses (a whole build, 25 to 30 s on this machine), and the next edit then patches a snapshot that still holds the probe and is a whole build too; these in-place edits and their reverts all patch.
+
+Same Orbit copy at `5bd5dffa`, macOS, 18 CPUs, Node 26.13.1. A is `main` before this change, B is this branch; each pair ran back to back, `index --timings`, an in-place edit to `src/core/hash.ts` (imported everywhere) and one to `src/cli/commands/repair.ts` (a leaf), five of each per arm. **The machine was shared with other agents: 1-minute load 15.7 to 32.7 on 18 CPUs, so every wall time is two to four times what a quiet machine gives.** Compare the stages within the table, not against another session.
+
+| Stage | A median ms [range] | B median ms [range] |
+|---|---|---|
+| discover, capture, prepare | 490 [235-3,665] | 440 [243-1,306] |
+| initialize typescript (programs 1.1 s, declarations 1.6 s, outlines 0.2 s, cache units 0.4 s, at load 6 to 8) | 4,973 [3,624-16,147] | 4,783 [3,792-5,234] |
+| initialize build and syntax | 856 [637-1,938] | 738 [595-922] |
+| analyze (typescript, build, syntax) | 1,823 [1,133-3,839] | 1,971 [1,113-4,151] |
+| write (all stages) | 2,755 [1,527-3,235] | 3,114 [1,568-16,100] |
+| check: validate | 1,884 [1,503-7,504] | 392 [302-1,232] |
+| check: aggregates | 166 [133-695] | 163 [123-845] |
+| check: analyze | 360 [308-1,449] | 82 [62-1,775] |
+| check: summary and census | 780 [590-5,179] | 616 [471-1,022] |
+| seal | 378 [292-4,059] | 424 [283-723] |
+| terrain (Observatory cache) | 2,166 [1,768-10,205] | 0 [0-1] (a detached process builds it) |
+| total | 16,620 [12,921-47,939] | 13,581 [8,660-24,510] |
+
+Medians of the stage rows are over the runs that patched in one pipeline (10 for A, 9 for B: one B run started from a base the patch refused). Wall time per edit kind, median of 5 [range] in ms: hash.ts A 17,082 [13,693-48,536], B 15,987 [8,906-57,013]; repair.ts A 16,812 [13,155-28,760], B 13,719 [10,660-24,779]. The spread is the load, not the code: read the stages.
+
+What changed: `validate` of a patched snapshot checks the rows written since the copy instead of every row (FR5800), the Galaxy layout runs in a detached process (FR5801), planner statistics are refreshed from a sample and the summary reads the unresolved assertions once (FR5802). A patched snapshot equals a clean index of the same tree: the normalised dump digest and every `meta` row are identical (hash.ts edit `a53a2c46...`, leaf edit `4d1108f2...`), the TypeScript adapters' peak memory is unchanged (889 MiB, 67 MiB, 61 MiB).
+
+What is still proportional to the repository, and why: the TypeScript adapter builds every program, indexes every declaration with the type checker, hashes every outline and computes every file's cache unit before it can say which files changed (4.8 s here). That needs a persisted per-file index and a program over the changed files' closure alone, which is a redesign of the adapter's incremental mode, not a tuning of this path. The 1 s target and the 2 s hook need it; the plugin hook itself returns at once and starts the index after a 4 s quiet period (`PROOFMESH_HOOK_QUIET_MS`).
+
 ## Where a cold index spends its time (2026-12-01, #624)
 
 `proofmesh index --timings` prints the milliseconds of each stage; `run-all.sh` runs the Orbit build with it and appends the block to `out/build.txt`. The table is the TypeORM parity fixture (`bench/parity/fixture.sh`: 512 files, 505 indexed, 7,033 symbols), a new data directory each run, TypeScript adapter, Node 26.13.1, macOS. Median of 5 cold runs, with the range in brackets. The machine was shared with other agents, so wall times swing by 2 to 3 times between sessions (load average 45 to 65): compare stages within one column, and `cpu` (user plus system seconds of the process tree) across them.
