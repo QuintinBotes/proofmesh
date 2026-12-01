@@ -2471,7 +2471,7 @@
       "packages/proofmesh/test/graph-bench-scoring.test.ts",
       "bench/graph-bench/lib.mjs"
     ],
-    "FR3036": [
+    "FR3245": [
       "packages/proofmesh/test/scip-calls.test.ts"
     ],
     "FR1810": [
@@ -2753,6 +2753,18 @@
     "FR3115": [
       "packages/proofmesh/test/service-identity.test.ts"
     ],
+    "FR3500": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3501": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3502": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3503": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
     "FR3200": [
       "packages/proofmesh/test/set-queries.test.ts"
     ],
@@ -2773,6 +2785,21 @@
     ],
     "FR3206": [
       "packages/proofmesh/test/set-queries.test.ts"
+    ],
+    "FR3300": [
+      "packages/proofmesh/test/index-timings.test.ts"
+    ],
+    "FR3301": [
+      "packages/proofmesh/test/index-timings.test.ts"
+    ],
+    "FR3302": [
+      "packages/proofmesh/test/index-timings.test.ts"
+    ],
+    "FR3303": [
+      "packages/proofmesh/test/index-timings.test.ts"
+    ],
+    "FR3304": [
+      "packages/proofmesh/test/index-timings.test.ts"
     ],
     "FR3210": [
       "packages/proofmesh/test/tool-profiles.test.ts"
@@ -3048,14 +3075,17 @@
     "FR3018": [
       "packages/proofmesh/test/go-benchmark.test.ts"
     ],
-    "FR3032": [
+    "FR3243": [
       "packages/proofmesh/test/go-benchmark.test.ts"
     ],
-    "FR3033": [
+    "FR3244": [
       "packages/proofmesh/test/scip-calls.test.ts"
     ],
-    "FR3036": [
+    "FR3246": [
       "packages/proofmesh/test/rosetta.test.ts"
+    ],
+    "FR3247": [
+      "packages/proofmesh/test/traceability-policy.test.ts"
     ],
     "FR3037": [
       "packages/proofmesh/test/go-benchmark.test.ts",
@@ -3321,10 +3351,10 @@
     "FR2308": [
       "packages/proofmesh/test/metrics.test.ts"
     ],
-    "FR2400": [
+    "FR3241": [
       "packages/proofmesh/test/embeddings.test.ts"
     ],
-    "FR2401": [
+    "FR3242": [
       "packages/proofmesh/test/embeddings.test.ts"
     ],
     "FR2402": [

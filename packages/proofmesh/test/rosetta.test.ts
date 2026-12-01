@@ -349,7 +349,7 @@ describe('FR218 a language listed as supported for a tier has its Rosetta sectio
   })
 })
 
-describe('FR3036 a tier marked supported meets its bar in the latest committed benchmark results', () => {
+describe('FR3246 a tier marked supported meets its bar in the latest committed benchmark results', () => {
   const score = (precision: number, recall: number, expected = 20) => ({ class: 'callers', hits: Math.round(recall * expected), reported: Math.round((recall * expected) / precision), expected, precision, recall })
   const good = { ...score(1, 1), class: 'x' }
   const scip = { Q1: good, Q2: good, Q3: score(0.92, 0.91), Q4: good, Q5: good, Q6: good, Q8: { class: 'path', found: true, valid: true, hops: 2, shortest: 2 }, Q9: good }
@@ -365,12 +365,12 @@ describe('FR3036 a tier marked supported meets its bar in the latest committed b
     return (await checker()).benchmarkProblems(root)
   }
 
-  it('FR3036 an experimental row needs no results, and a supported row with no results file fails', async () => {
+  it('FR3246 an experimental row needs no results, and a supported row with no results file fails', async () => {
     expect(await problems('| `go` | scip | experimental |')).toEqual([])
     expect(await problems('| `go` | scip | supported |')).toEqual(['go: scip tier is marked supported but bench/graph-bench/results/go.json does not exist'])
   })
 
-  it('FR3036 an observed tier at its bar passes, and one question below it fails by name and score', async () => {
+  it('FR3246 an observed tier at its bar passes, and one question below it fails by name and score', async () => {
     expect(await problems('| `go` | scip | supported |', results(scip))).toEqual([])
     expect(await problems('| `go` | precise | supported |', { ...results({}), tiers: { precise: { questions: { ...scip, Q9: score(0.5, 1) } } } })).toEqual([expect.stringContaining('go: precise tier is marked supported but Q9 precision is 50.0%')])
     const [found, ...rest] = await problems('| `go` | scip | supported |', results({ ...scip, Q5: score(1, 0.5) }))
@@ -379,14 +379,14 @@ describe('FR3036 a tier marked supported meets its bar in the latest committed b
     expect(await problems('| `go` | scip | supported |', results({ ...scip, Q3: score(0.85, 1) }))).toEqual([expect.stringContaining('Q3 precision is 85.0%, below 90.0%')])
   })
 
-  it('FR3036 a path that is valid but not the shortest, a missing question and one the truth cannot answer all fail', async () => {
+  it('FR3246 a path that is valid but not the shortest, a missing question and one the truth cannot answer all fail', async () => {
     expect(await problems('| `go` | scip | supported |', results({ ...scip, Q8: { class: 'path', found: true, valid: true, hops: 3, shortest: 2 } }))).toEqual([expect.stringContaining('Q8 has no valid shortest path (3 hops, shortest 2)')])
     const { Q9: _q9, ...missing } = scip
     expect(await problems('| `go` | scip | supported |', results(missing))).toEqual(['go: scip tier is marked supported but Q9 has no result'])
     expect(await problems('| `go` | scip | supported |', results(scip, { unmeasured: { Q4: 'the indexer records no implementation' } }))).toEqual(['go: scip tier is marked supported but Q4 is not measured: the indexer records no implementation'])
   })
 
-  it('FR3036 a question the language cannot ask is skipped, and a syntax tier needs symbols and cross-module edges measured', async () => {
+  it('FR3246 a question the language cannot ask is skipped, and a syntax tier needs symbols and cross-module edges measured', async () => {
     const { Q4: _q4, ...noInterfaces } = scip
     expect(await problems('| `go` | scip | supported |', results(noInterfaces, { not_applicable: { Q4: 'no interfaces' } }))).toEqual([])
     const syntax = { Q1: score(0.9, 0.7), Q2: score(0.8, 0.6), Q3: score(0.7, 0.9), Q5: { ...good, recall: 0.97 } }
@@ -398,7 +398,7 @@ describe('FR3036 a tier marked supported meets its bar in the latest committed b
     ])
   })
 
-  it('FR3036 on the repository no tier is marked supported without results that meet its bar, and the check refuses a status that is not one of the two', async () => {
+  it('FR3246 on the repository no tier is marked supported without results that meet its bar, and the check refuses a status that is not one of the two', async () => {
     expect((await checker()).benchmarkProblems(ROOT)).toEqual([])
     expect(await problems('| `go` | scip | proven |')).toEqual(['go scip: status "proven" is neither supported nor experimental'])
   })

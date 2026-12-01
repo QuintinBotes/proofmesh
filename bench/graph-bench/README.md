@@ -96,6 +96,32 @@ figure above (ProofMesh sealed the same snapshot id each time). Times varied on 
 19 s (307 MB), ProofMesh 30–33 s (1.6 GB); rebuild after an edit Graphify 12–22 s, ProofMesh 25–52 s; ProofMesh's data
 directory grew 161–224 MB per rebuild. Compare times as the median of several runs.
 
+## Where a cold index spends its time (2026-12-01, #624)
+
+`proofmesh index --timings` prints the milliseconds of each stage; `run-all.sh` runs the Orbit build with it and appends the block to `out/build.txt`. The table is the TypeORM parity fixture (`bench/parity/fixture.sh`: 512 files, 505 indexed, 7,033 symbols), a new data directory each run, TypeScript adapter, Node 26.13.1, macOS. Median of 5 cold runs, with the range in brackets. The machine was shared with other agents, so wall times swing by 2 to 3 times between sessions (load average 45 to 65): compare stages within one column, and `cpu` (user plus system seconds of the process tree) across them.
+
+| Stage | Median ms [range], loaded session | Median ms [range], quieter session |
+|---|---|---|
+| discover | 165 [95-608] | 53 [44-182] |
+| capture | 2,726 [798-6,887] | 175 [121-626] |
+| prepare | 414 [202-1,221] | 58 [47-310] |
+| initialize typescript | 2,032 [1,266-2,113] | 1,194 [1,149-3,187] |
+| initialize build | 286 [185-760] | 114 [112-229] |
+| analyze typescript | 13,496 [8,748-27,356] | 3,112 [2,908-9,257] |
+| analyze build | 238 [130-2,286] | 70 [64-168] |
+| write: relationships | 1,694 [1,453-11,244] | 1,098 [730-6,981] |
+| write: the other eight stages (sum of medians) | 8,818 | 1,842 |
+| check (validate, aggregates, analyze, summary and census) | 1,221 | 639 |
+| seal (replay facts, publish, patch record, cache prune) | 1,854 | 938 |
+| terrain payload (Observatory cache) | 1,637 [901-7,057] | not timed |
+| total wall of the stages | 39,096 [25,227-80,161] | 11,444 [8,155-27,155] |
+| cpu seconds | 15.9 [15.6-18.5] | 12.5 [11.8-17.9] |
+| peak resident set, largest process (MB) | 367 [361-372] | 369 [364-377] |
+
+(The quieter column predates the finer check, seal and terrain stages, so its check and seal figures are the old whole-phase ones and its other write stages are the same stages.) The TypeScript adapter's own phases, in one run of the quieter session: create programs 0.7 s, declarations 1.2 s, outlines 0.1 s, cache keys 0.7 s, analysis 3.5 s.
+
+Where it goes: the adapter's program creation, declaration and per-file analysis is about 40% of a quiet run, and it runs before anything is written, one stage after another, on one thread. Writing the facts (relationships, grouped imports, documentation comments, relationship sites, body hashes, metrics, search terms and indexes) is a quarter, validation, sealing and the Terrain layout the rest. Memory is within the 400 MB target (largest process 367 MB). The 3 s target is not met: a quiet run is about 10 s on this machine, and the stages that would have to shrink to reach 3 s (the adapter's own work, then the serial write) cannot be parallel inside the current design without holding more of the result in memory. Changes tried and not kept, because the five-run medians did not separate from the noise: one catalog commit per progress report instead of two, and one directory creation per directory in capture.
+
 ## Results after #40 (2026-11-20)
 
 Q5 and Q6 asked by path through MCP only: `get_relationships` with `path`, `direction: in`, `types: [imports]`, and
@@ -257,7 +283,7 @@ Every syntax row says `inferred` and every SCIP row `observed`. Per target the s
 - Go's SCIP tier misses 11 of 33 files using `Command` (Q9). The Java syntax tier records no type references.
 - Java's SCIP tier returns one extra row in Q7 and Q9 and two extra call sites in Q3: the extra Q7 and Q3 rows are at overriding methods (`ArrayTypeName.emit`, `ParameterizedTypeName.emit`) that the SCIP tier appears to count as calls of the base method, and Q9 includes the defining file's own uses (the Orbit truth excludes it, as here).
 - The call sites the truth and the syntax answer both hold are all kept by the SCIP answer (Go 116 of 116, Java 53 of 53).
-- Before this change a scip-java index could not be imported: type parameters (`Box#[T]`) and overloaded constructors (`<init>(+1)`) collided on one symbol id (FR3033).
+- Before this change a scip-java index could not be imported: type parameters (`Box#[T]`) and overloaded constructors (`<init>(+1)`) collided on one symbol id (FR3244).
 
 ### Python, Ruby, C and Rust (#9)
 
@@ -296,7 +322,7 @@ Results (2026-11-30), precision / recall over all questions of a class, as for G
 - A SCIP call is a call site the syntax tier found, resolved through the index, so the SCIP tier's caller recall is capped by the syntax tier's: Ruby 37% against 19%.
 - C's SCIP tier first reported its call sites at line 1 of the file (the module), so no caller matched (0 of 85; #437). scip-clang gives no enclosing range and the syntax tier spans a C function at its declarator, so a call in the body fell outside every definition. The importer now takes the caller from the function the syntax tier found the call in, and Q1 is 98.8% / 98.8%.
 - Python's Pyright tier recalls 10.5% of the callers of Q1 to Q3 and 18.6% of Q7 at 78.5% precision; its Q8 path is not valid.
-- Importing a scip-ruby index failed on parameter symbols (`run().(lint)`): the importer made one symbol for the method and one for each parameter at the same span and the second collided with the first (`UNIQUE constraint failed: symbol.id`). A parameter is now treated as a type parameter is (FR3033).
+- Importing a scip-ruby index failed on parameter symbols (`run().(lint)`): the importer made one symbol for the method and one for each parameter at the same span and the second collided with the first (`UNIQUE constraint failed: symbol.id`). A parameter is now treated as a type parameter is (FR3244).
 
 ### PHP and C# (#9)
 

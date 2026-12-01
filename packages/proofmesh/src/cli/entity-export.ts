@@ -7,12 +7,13 @@ import { canonicalJson, sha256 } from '../core/hash.js'
 import { openLinkFile } from '../links/index.js'
 import { Catalog, type RepositoryRow, type SnapshotRow } from '../meshstore/catalog.js'
 import { openSnapshot } from '../meshstore/snapshot.js'
+import { hasBodyHash, pairUp, type Sym } from '../query/compare.js'
 import { terrainArea } from '../query/galaxy.js'
 import { loadServiceMap, type ServiceMap } from '../services/identity.js'
 import { label, may, named, type ExportPolicy, type Withheld } from './export-policy.js'
 
 // An incremental feed of top-level entities for an organisational knowledge graph (#587). Keys are
-// `<kind>:<repository name>:<name>` and do not change between snapshots; nothing is sent anywhere. A service the repositories' service map
+// `<kind>:<repository name>:<name>` (docs/proofmesh/operations.md, "Entity ids") and do not change between snapshots; nothing is sent anywhere. A service the repositories' service map
 // declares (#590) is keyed by its canonical id, `service:<namespace>/<name>`, and its workloads by that id in place of the repository name.
 // Redaction (#596): the repository record and the summary facts are counts and always leave; any other entity leaves only when the allowlist names its repository and kind, and is
 // otherwise counted in `withheld`. A repository the allowlist does not name is called by its catalog id in every key.
@@ -31,27 +32,41 @@ const FACTS: Record<string, { sql: string; kinds: string[] }> = {
   channels_consumed: { sql: "select count(distinct t.id) from assertion a join symbol t on t.id = a.target_id where a.type = 'consumes' and t.kind = 'channel'", kinds: ['channel'] },
 }
 
-function snapshotEntities(db: Database.Database, repo: RepositoryRow, snapshot: SnapshotRow, commit: string | null, toolVersion: string, services: ServiceMap, p: ExportPolicy, w: Withheld): Map<string, Entity> {
+// What rename detection compares (#591): each entity as the `compare_snapshots` symbol that pairs a rename or move by body hash (#7).
+// An area is its files' content hashes, so a renamed directory of unchanged files pairs; one file is too little to tell from a copy.
+type Shapes = Map<string, Sym>
+const shape = (key: string, kind: string, name: string, path: string, body_hash: string | null, body_tokens: number | null): Sym => ({ id: key, name, qualified_name: name, kind, path, stable_key: key, body_hash, body_tokens, signature: null, start_line: 0, end_line: 0 })
+
+function snapshotEntities(db: Database.Database, repo: RepositoryRow, snapshot: SnapshotRow, commit: string | null, toolVersion: string, services: ServiceMap, p: ExportPolicy, w: Withheld): { entities: Map<string, Entity>; shapes: Shapes } {
   const out = new Map<string, Entity>()
+  const shapes: Shapes = new Map()
   const add = (e: Partial<Entity> & Pick<Entity, 'key' | 'kind' | 'name'>) => out.set(e.key, { ...blank, ...e })
   const name = label(p, repo)
-  const put = (e: Partial<Entity> & Pick<Entity, 'key' | 'kind' | 'name'>) => { if (may(p, repo, e.kind)) add(e); else w.kinds[e.kind] = (w.kinds[e.kind] ?? 0) + 1 }
+  // A withheld entity is counted and takes no part in rename pairing, so a rename never names it.
+  const put = (e: Partial<Entity> & Pick<Entity, 'key' | 'kind' | 'name'>, sym?: Sym) => { if (!may(p, repo, e.kind)) { w.kinds[e.kind] = (w.kinds[e.kind] ?? 0) + 1; return }; add(e); if (sym) shapes.set(e.key, sym) }
   add({ key: `repository:${name}`, kind: 'repository', name })
   const declared = services.services.filter((s) => s.repository === repo.name)
   const mine = may(p, repo, 'service') ? declared : []
   for (const s of declared) put({ key: s.id, kind: 'service', name: s.id, path: s.path })
-  const areas = new Set((db.prepare("select path from file where disposition = 'indexed'").pluck().all() as string[]).map(terrainArea))
-  for (const a of areas) put({ key: `area:${name}:${a}`, kind: 'area', name: a })
-  const sql = `select s.kind, s.qualified_name as name, min(f.path) as path, count(*) as sites from symbol s join file f on f.id = s.file_id
+  const areas = new Map<string, string[]>()
+  for (const f of db.prepare("select path, content_hash from file where disposition = 'indexed'").all() as Array<{ path: string; content_hash: string | null }>) { const a = terrainArea(f.path); areas.set(a, [...(areas.get(a) ?? []), f.content_hash ?? f.path]) }
+  for (const [a, hashes] of areas) {
+    put({ key: `area:${name}:${a}`, kind: 'area', name: a }, hashes.length > 1 ? shape(`area:${name}:${a}`, 'area', a, '', sha256(hashes.sort().join('\n')), Number.MAX_SAFE_INTEGER) : undefined)
+  }
+  const hashes = hasBodyHash(db) ? 'min(s.body_hash) as hash, min(s.body_tokens) as tokens' : 'null as hash, null as tokens'
+  const sql = `select s.kind, s.qualified_name as name, min(f.path) as path, count(*) as sites, ${hashes} from symbol s join file f on f.id = s.file_id
     where s.kind in (${KINDS.map(() => '?').join(',')}) group by s.kind, s.qualified_name`
-  for (const r of db.prepare(sql).all(...KINDS) as Array<{ kind: string; name: string; path: string; sites: number }>) put({ key: `${r.kind}:${(r.kind === 'workload' ? mine.find((s) => s.workloads.includes(r.name.split('/').pop()!))?.id : undefined) ?? name}:${r.name}`, kind: r.kind, name: r.name, path: r.path, sites: r.sites })
+  for (const r of db.prepare(sql).all(...KINDS) as Array<{ kind: string; name: string; path: string; sites: number; hash: string | null; tokens: number | null }>) {
+    const key = `${r.kind}:${(r.kind === 'workload' ? mine.find((s) => s.workloads.includes(r.name.split('/').pop()!))?.id : undefined) ?? name}:${r.name}`
+    put({ key, kind: r.kind, name: r.name, path: r.path, sites: r.sites }, shape(key, r.kind, r.name, r.path, r.hash, r.tokens))
+  }
   for (const [practice, f] of Object.entries(FACTS)) {
     const definition_hash = sha256(f.sql)
     const evidence = JSON.stringify({ tool: 'find_symbols', arguments: { repository_id: repo.id, snapshot_id: snapshot.id, kinds: f.kinds } })
     const fact = { practice, value: db.prepare(f.sql).pluck().get() as number, fact_id: sha256(canonicalJson([name, practice, commit, definition_hash, toolVersion])), definition_hash, tool_version: toolVersion, evidence }
     add({ key: `summary:${name}:${practice}`, kind: 'summary', name: practice, fact })
   }
-  return out
+  return { entities: out, shapes }
 }
 
 function linkEntities(catalog: Catalog, linkFileId: string, repo: RepositoryRow, p: ExportPolicy, w: Withheld): Map<string, Entity> {
@@ -105,10 +120,10 @@ function gather(catalog: Catalog, repo: RepositoryRow, snapshot: SnapshotRow, li
   try {
     const git = db.prepare("select value from meta where key = 'git'").pluck().get() as string | undefined
     const commit: string | null = JSON.parse(git ?? '{}').commit ?? null
-    const entities = snapshotEntities(db, repo, snapshot, commit, toolVersion, services, p, w)
+    const { entities, shapes } = snapshotEntities(db, repo, snapshot, commit, toolVersion, services, p, w)
     if (!named(p, repo)) w.repositories.add(repo.id)
     if (linkFile) for (const [k, v] of linkEntities(catalog, linkFile, repo, p, w)) entities.set(k, v)
-    return { entities, stamp: { snapshot: snapshot.id, commit, commit_time: commitTime(repo.root, commit), link_file: linkFile } as Stamp }
+    return { entities, shapes, stamp: { snapshot: snapshot.id, commit, commit_time: commitTime(repo.root, commit), link_file: linkFile } as Stamp }
   } finally { db.close() }
 }
 
@@ -116,10 +131,10 @@ const PHRASE: Record<string, string> = { calls_endpoint: 'calls', messages: 'mes
 
 // Utopia's open extraction contract for a `statements` source (docs/decisions/0054 in deeplethe/utopia): one POST body per line,
 // `e` things as [name, kind, named], `s` statements as [quote, subject, phrase, object, value, qualifiers, when, ended].
-function utopia(e: Entity, repo: string, stamp: Stamp, removed: boolean, supersedes: string | null = null) {
+function utopia(e: Entity, repo: string, stamp: Stamp, removed: boolean, supersedes: string | null = null, renamedFrom: string | null = null) {
   const body = { external_id: e.key, ...(stamp.commit_time ? { doc_time: stamp.commit_time } : {}) }
   if (removed) return { ...body, deleted: true, e: [], s: [], n: [] }
-  const quals = { snapshot: stamp.snapshot, ...(stamp.commit ? { commit: stamp.commit } : {}), ...(e.path ? { path: e.path } : {}), ...(e.rule ? { rule: e.rule } : {}), ...(e.confidence != null ? { confidence: String(e.confidence) } : {}) }
+  const quals = { snapshot: stamp.snapshot, ...(renamedFrom ? { renamed_from: renamedFrom } : {}), ...(stamp.commit ? { commit: stamp.commit } : {}), ...(e.path ? { path: e.path } : {}), ...(e.rule ? { rule: e.rule } : {}), ...(e.confidence != null ? { confidence: String(e.confidence) } : {}) }
   if (e.kind === 'link') return { ...body, e: [[e.from, e.from!.split(':')[0], true], [e.to, e.to!.split(':')[0], true]], s: [[null, e.from, PHRASE[e.type!] ?? e.type!.replaceAll('_', ' '), e.to, null, quals, null, null]], n: [] }
   // The same external_id sent again at a later doc_time is the next version of the fact, so the supersession travels as a qualifier.
   if (e.fact) { const f = e.fact; return { ...body, e: [[`repository:${repo}`, 'repository', true]], s: [[null, `repository:${repo}`, f.practice.replaceAll('_', ' '), null, String(f.value), { ...quals, fact_id: f.fact_id, definition_hash: f.definition_hash, tool_version: f.tool_version, evidence: f.evidence, ...(supersedes ? { supersedes } : {}) }, null, null]], n: [] } }
@@ -140,6 +155,8 @@ export function exportEntities(catalog: Catalog, repo: RepositoryRow, snapshot: 
   const services = loadServiceMap(o.workspace ? catalog.workspace(o.workspace).members.map((id) => catalog.repository(id)) : [repo])
   const now = gather(catalog, repo, snapshot, linkFile, o.version, services, o.policy, withheld)
   let before: Map<string, Entity> | null = null
+  // Old key -> new key for each entity a rename or move carried to another key (#591), by the pairing compare_snapshots uses.
+  const renamed = new Map<string, string>()
   let sinceStamp: { snapshot: string; link_file: string | null } | null = null
   if (o.since) {
     // --since names an earlier export (its header says which snapshot and link file it was cut from) or a snapshot id.
@@ -155,7 +172,10 @@ export function exportEntities(catalog: Catalog, repo: RepositoryRow, snapshot: 
     if (!old || old.repository_id !== repo.id) throw new ProofmeshError('NOT_FOUND', `snapshot ${base.snapshot} is not a retained snapshot of ${repo.name}; export in full instead`)
     // A link file that is gone or was not exported is compared as empty: its links are sent again, none removed.
     const baseLinks = linkFile && base.link_file && catalog.linkFile(base.link_file) ? base.link_file : null
-    before = gather(catalog, repo, old, baseLinks, base.tool_version, services, o.policy, { kinds: {}, repositories: new Set() }).entities
+    const was = gather(catalog, repo, old, baseLinks, base.tool_version, services, o.policy, { kinds: {}, repositories: new Set() })
+    before = was.entities
+    const gone = [...was.shapes.values()].filter((x) => !now.shapes.has(x.id)), came = [...now.shapes.values()].filter((x) => !was.shapes.has(x.id))
+    for (const pair of pairUp(came, gone).paired) renamed.set(pair.base.id, pair.head.id)
     sinceStamp = { snapshot: old.id, link_file: baseLinks }
   }
   // A fact is never recomputed against a newer tree: the header says whether the checked-out commit has moved past the snapshot's.
@@ -169,15 +189,16 @@ export function exportEntities(catalog: Catalog, repo: RepositoryRow, snapshot: 
     if (prior && digest(prior) === digest(e)) continue
     upserts++
     // A new commit, definition or tool version closes the prior fact and links the new one to it.
+    const from = [...renamed].find(([, to]) => to === e.key)?.[0] ?? null
     const supersedes = e.fact && prior?.fact && prior.fact.fact_id !== e.fact.fact_id ? prior.fact.fact_id : null
     if (supersedes && o.format === 'entities') lines.push(JSON.stringify({ record: 'closed', key: e.key, fact_id: supersedes, valid_to: now.stamp.commit_time, superseded_by: e.fact!.fact_id, repository: rname, snapshot: now.stamp.snapshot }))
     const validity = e.fact ? { valid_from: now.stamp.commit_time, valid_to: null, supersedes } : {}
-    lines.push(JSON.stringify(o.format === 'utopia' ? utopia(e, rname, now.stamp, false, supersedes) : { record: 'entity', ...e, ...validity, repository: rname, snapshot: now.stamp.snapshot, commit: now.stamp.commit, commit_time: now.stamp.commit_time, digest: digest(e) }))
+    lines.push(JSON.stringify(o.format === 'utopia' ? utopia(e, rname, now.stamp, false, supersedes, from) : { record: 'entity', ...e, ...validity, renamed_from: from, repository: rname, snapshot: now.stamp.snapshot, commit: now.stamp.commit, commit_time: now.stamp.commit_time, digest: digest(e) }))
   }
   for (const e of sorted(before ?? new Map())) {
     if (now.entities.has(e.key)) continue
     removals++
-    lines.push(JSON.stringify(o.format === 'utopia' ? utopia(e, rname, now.stamp, true) : { record: 'removed', key: e.key, kind: e.kind, repository: rname, snapshot: now.stamp.snapshot, commit: now.stamp.commit, commit_time: now.stamp.commit_time }))
+    lines.push(JSON.stringify(o.format === 'utopia' ? utopia(e, rname, now.stamp, true) : { record: 'removed', key: e.key, kind: e.kind, renamed_to: renamed.get(e.key) ?? null, repository: rname, snapshot: now.stamp.snapshot, commit: now.stamp.commit, commit_time: now.stamp.commit_time }))
   }
   // Utopia has no header, so what was withheld travels as a statement of the repository.
   if (o.format === 'utopia' && Object.keys(withheld.kinds).length) {
