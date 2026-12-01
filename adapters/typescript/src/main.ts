@@ -748,24 +748,26 @@ function indexDeclarations(sf: TS.SourceFile): void {
   const navigation: NavigationDeclaration[] = []
   const navigationCounts = new Map<string, number>()
   function registerNavigation(n: TS.Node) {
-    const local = declLocal.get(keyOf(n))
+    const declared = ts.isPropertySignature(n) || ts.isPropertyDeclaration(n) || ts.isParameter(n) ||
+      ts.isClassDeclaration(n) || ts.isInterfaceDeclaration(n) || ts.isEnumDeclaration(n) || ts.isTypeAliasDeclaration(n) ||
+      ts.isVariableDeclaration(n) || ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n) || ts.isMethodSignature(n)
+    // Only these kinds navigate; the key is built for them alone, as building it for every node cost a second of each index (#687).
+    if (!declared && !ts.isEnumMember(n) && !ts.isIndexSignatureDeclaration(n) && !ts.isImportClause(n) && !ts.isImportSpecifier(n) && !ts.isNamespaceImport(n)) return
+    const at = keyOf(n), local = declLocal.get(at)
     const token = (n as TS.NamedDeclaration).name
     let kind: string
     if (ts.isEnumMember(n)) kind = 'enum_member'
     else if (ts.isIndexSignatureDeclaration(n)) kind = 'index_signature'
     else if (ts.isImportClause(n) || ts.isImportSpecifier(n) || ts.isNamespaceImport(n)) kind = 'import_alias'
-    else if (local && (ts.isPropertySignature(n) || ts.isPropertyDeclaration(n) || ts.isParameter(n) ||
-        ts.isClassDeclaration(n) || ts.isInterfaceDeclaration(n) || ts.isEnumDeclaration(n) || ts.isTypeAliasDeclaration(n) ||
-        ts.isVariableDeclaration(n) || ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n) || ts.isMethodSignature(n))) {
-      kind = local.slice(p.length + 1).split('#')[0]!
-    } else return
+    else if (local && declared) kind = local.slice(p.length + 1).split('#')[0]!
+    else return
     const anchor = ts.isIndexSignatureDeclaration(n) ? n : token
     if (!anchor || (!ts.isIndexSignatureDeclaration(n) && !ts.isIdentifier(anchor) && !ts.isStringLiteralLike(anchor))) return
     const name = ts.isIndexSignatureDeclaration(n) ? n.parameters.map(p => p.getText(sf)).join(', ') : anchor.getText(sf)
-    const ordinal = overloadOrdinals.get(keyOf(n))
+    const ordinal = overloadOrdinals.get(at)
     // Repeated implementations share a symbol and have no overload ordinal. Keep each declaration addressable.
     const key = unique(JSON.stringify(local ? [local, ordinal ?? null] : [p, owner(n), kind, name]), navigationCounts)
-    navigationKeys.set(keyOf(n), key)
+    navigationKeys.set(at, key)
     navigation.push({ key, kind, name, range: range(sf, anchor.getStart(sf), anchor.end), ...(local ? { symbol: local } : {}) })
   }
   const resources = (n: TS.Node): void => {

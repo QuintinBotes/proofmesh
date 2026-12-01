@@ -140,6 +140,27 @@ What changed: `validate` of a patched snapshot checks the rows written since the
 
 What is still proportional to the repository, and why: the TypeScript adapter builds every program, indexes every declaration with the type checker, hashes every outline and computes every file's cache unit before it can say which files changed (4.8 s here). That needs a persisted per-file index and a program over the changed files' closure alone, which is a redesign of the adapter's incremental mode, not a tuning of this path. The 1 s target and the 2 s hook need it; the plugin hook itself returns at once and starts the index after a 4 s quiet period (`PROOFMESH_HOOK_QUIET_MS`).
 
+## The TypeScript adapter's share of a one-edit rebuild (2026-12-01, #687)
+
+Same Orbit copy, an in-place edit to `src/core/hash.ts` (a comment line in its first function), `index --timings`. A is `main` at `38ca0dce`, B is this change; each run is a new edit, A then B on the same tree, each arm with its own data directory, so every run patches. Five pairs, 1-minute load 6.2 to 7.7 on 18 CPUs.
+
+| Stage | A median ms [range] | B median ms [range] |
+|---|---|---|
+| adapter: create programs | 1,254 [1,081-1,367] | 1,202 [1,174-1,260] |
+| adapter: declarations | 1,998 [1,880-2,102] | 1,139 [1,093-1,174] |
+| adapter: outlines | 212 [206-251] | 210 [200-221] |
+| adapter: cache units | 409 [385-467] | 411 [387-475] |
+| initialize typescript | 3,988 [3,727-4,294] | 3,123 [2,984-3,259] |
+| total | 8,070 [7,892-8,719] | 7,138 [6,926-8,001] |
+
+What changed: a CPU profile of `initialize` showed a second of the declarations phase in building and looking up a navigation key (`file|pos|end|kind`, the file found by walking each node up to its source file) for every syntax node; only a dozen node kinds can be navigation declarations, so the key is now built for those alone (FR6500). B's patched snapshot, A's patched snapshot and a cold index of the same tree with B have the same normalised dump digest (`14331ca0...`). The adapter's peak memory in the last pair was 1.0 GiB for A and 801 MiB for B.
+
+What is left (3.1 s) and why the other designs were not built:
+
+- **Per-file declarations persisted by content hash (#687's proposal), or a program over the changed files' closure alone.** A declaration's `signature` is printed by the type checker, and how a type prints (the order of a union's members) follows the order the checker created types in, across every file; the adapter re-indexes every file's declarations on each run and keys each cache unit by them for that reason (see `globalSites` and `has()` in `adapters/typescript/src/main.ts`). Declarations reused from another run, or computed in a program holding only some files, can print differently from a cold index, which breaks the byte-identical snapshot. TypeORM-style tables and routes are also declared at their first site in index order over every file.
+- **A warm adapter process.** Rebuilding a program from the previous one after a one-file edit takes 4 ms instead of 0.97 s (a TypeScript `createProgram` with `oldProgram` on this copy), so a process that stays alive between indexes would save about 1 s more. Its checker must still be new and every declaration indexed again to stay byte-identical, so declarations, outlines and cache units (1.8 s) remain. It needs a process that outlives `proofmesh index` (the plugin hook starts one per edit), restart on a `tsconfig`, `package.json` or lockfile change, crash isolation from the index (D13), and a memory budget for an idle process; that is a lifecycle change to the adapter host for about 1 s, left for a decision.
+- The rest of a one-edit rebuild (about 4 s here) is outside this adapter: replaying 1,065 files' cached facts in `analyze typescript` (0.6 s), the syntax adapter (0.9 s), write (0.8 s), check (0.9 s) and seal (0.3 s).
+
 ## Where a cold index spends its time (2026-12-01, #624)
 
 `proofmesh index --timings` prints the milliseconds of each stage; `run-all.sh` runs the Orbit build with it and appends the block to `out/build.txt`. The table is the TypeORM parity fixture (`bench/parity/fixture.sh`: 512 files, 505 indexed, 7,033 symbols), a new data directory each run, TypeScript adapter, Node 26.13.1, macOS. Median of 5 cold runs, with the range in brackets. The machine was shared with other agents, so wall times swing by 2 to 3 times between sessions (load average 45 to 65): compare stages within one column, and `cpu` (user plus system seconds of the process tree) across them.
