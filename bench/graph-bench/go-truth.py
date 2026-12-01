@@ -166,8 +166,11 @@ def index_with_compiler(cache, work, mounts):
             copy + "echo '{\"extraPaths\":[\"src\"],\"pythonPlatform\":\"All\"}' > pyrightconfig.json && "
             f"scip-python index . --project-name {name} --project-version {version} --output /out/index.scip --quiet >&2 && python3 /extents.py python /src > /out/extents.json")
     elif LANG == "ruby":
-        extra, code = [(HERE / "extents.rb", "/extents.rb:ro")], (
-            copy + f"scip-ruby --index-file /out/index.scip --gem-metadata {name}@{version} . >&2 && ruby /extents.rb /src > /out/extents.json")
+        # scip-ruby records no implementation relationship and no occurrence for a required file, so two more facts come from the same image: Sorbet's
+        # symbol table (`--print=symbol-table-json`, the superclass and mixins it resolved) and, from Ruby's own parser and load-path search, imports.rb.
+        extra, code = [(HERE / "extents.rb", "/extents.rb:ro"), (HERE / "imports.rb", "/imports.rb:ro")], (
+            copy + f"scip-ruby --index-file /out/index.scip --print=symbol-table-json:/out/symbols.json --gem-metadata {name}@{version} . >&2 && "
+            "ruby /extents.rb /src > /out/extents.json && ruby --disable-gems /imports.rb /src > /out/imports.json")
     elif LANG == "c":
         extra, code = [(HERE / "extents.py", "/extents.py:ro")], (
             copy + "cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DENABLE_CJSON_TEST=ON >&2 && scip-clang --compdb-path build/compile_commands.json "
@@ -207,6 +210,51 @@ def rustdoc_implementations(rustdoc, index, crate):
         trait, kind = symbol(impl["trait"]["id"]), symbol(impl["for"]["resolved_path"]["id"])
         if trait and kind:
             rows.append(["relationship", defined[kind], kind, {"symbol": trait, "is_implementation": True}])
+    return rows
+
+
+def sorbet_implementations(table, index, package):
+    """The superclass and mixin pairs of Sorbet's symbol table as relationship rows between scip-ruby's own symbols: a class's superclass, and
+    the modules it includes or prepends (`extend` mixes into the singleton class, which is no type of the class). Sorbet resolves each name through
+    the lexical nesting, so `class Foo < Base` inside `module Rack::Protection` is `Rack::Protection::Base`. A type the index does not define
+    (Object, a stdlib module, a gem outside the repository) is no target; a Sorbet class that names a defined target must itself be one symbol
+    of the index, or the run fails rather than guess."""
+    defined = {o["symbol"]: d["relative_path"] for d in index["documents"] for o in d.get("occurrences", []) if o.get("symbol_roles", 0) & 1}
+    prefix = f"scip-ruby gem {package.replace('@', ' ')} "
+    names, classes, nodes = {}, [], {}
+
+    def walk(node, path):
+        here = path if node["name"]["name"] == "<root>" else [*path, node["name"]["name"]]
+        names[node["id"]] = (here, node["name"]["kind"])
+        nodes[node["id"]] = node
+        # Sorbet rewrites a `describe "x" do` block into a class named `<describe 'x'>`, which scip-ruby also names in a symbol, in backticks. It is
+        # a scope a class can be declared in, but no type of the program: it is never an implementer, and a class inside it is.
+        if node["kind"] == "CLASS_OR_MODULE" and node["name"]["kind"] == "CONSTANT" and here and not here[-1].startswith("<"):
+            classes.append(node)
+        for child in node.get("children", []):
+            walk(child, here)
+    walk(table, [])
+
+    def symbol(item):
+        where = names.get(item)
+        if not where or where[1] != "CONSTANT":
+            return None
+        wanted = prefix + "".join((p if re.fullmatch(r"[\w+$-]+", p) else "`" + p.replace("`", "``") + "`") + "#" for p in where[0])
+        return wanted if wanted in defined else None
+    rows = []
+    for node in classes:
+        owner = symbol(node["id"])
+        # Sorbet lists a class's mixins with the modules they include themselves (ContentFor includes Capture, which includes EngineTracking, and lists
+        # both), so the direct ones are those no other mixin of the class brings in. A module included both directly and through another is counted once.
+        mixins = node.get("mixins", [])
+        direct = [m for m in mixins if not any(m in nodes[o].get("mixins", []) for o in mixins if o != m and o in nodes)]
+        for target in ([node["superClass"]] if "superClass" in node else []) + direct:
+            kind = symbol(target)
+            if not kind:
+                continue
+            if not owner:
+                raise ValueError(f"Sorbet names {'::'.join(names[node['id']][0])} as a subtype of {kind}, which the index does not define")
+            rows.append(["relationship", defined[owner], owner, {"symbol": kind, "is_implementation": True}])
     return rows
 
 
@@ -274,6 +322,9 @@ def run(cache, output, index_output=None):
             extents = work / "extents.json"
             rustdoc = work / "rustdoc.json"
             implementations = rustdoc_implementations(json.loads(rustdoc.read_text()), index, GO["crate"]) if rustdoc.exists() else ()
+            if (work / "symbols.json").exists():
+                implementations = [*sorbet_implementations(json.loads((work / "symbols.json").read_text()), index, GO["package"]),
+                                   *(["import", a, b] for a, b in json.loads((work / "imports.json").read_text()))]
             facts = fact_lines(index, json.loads(extents.read_text()) if extents.exists() else None, LANG in INFER, LANG == "c", GO.get("drop_symbols"), implementations)
             candidate = work / "facts.jsonl"
             candidate.write_bytes(("\n".join(facts) + "\n").encode("utf-8"))

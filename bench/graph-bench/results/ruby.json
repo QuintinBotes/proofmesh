@@ -7,14 +7,9 @@
   "version": "0.5.1",
   "image": "sourcegraph/scip-ruby@sha256:d5563adef7c2792a71ab959c50a7a8547afa6f289e085b2a8ded46b06ada0344"
  },
- "facts_sha256": "d5ab3b0f0ac6e9f41f97bbc7a9916ba941d926153aafd3b2e808f463cfc62482",
+ "facts_sha256": "07a65dd6e927b758b73c870355b239034f5c6837a479946e9f7f58349671372c",
  "not_applicable": {},
- "unmeasured": {
-  "Q4": "scip-ruby 0.5.1 records no implementation relationship, so a compiler truth for implementers does not exist",
-  "Q5": "scip-ruby records no occurrence for a required file, so the compiler gives no import edge",
-  "Q6": "scip-ruby records no occurrence for a required file, so the compiler gives no import edge",
-  "Q12": "entry points are the files nothing imports, and the compiler gives no import edge"
- },
+ "unmeasured": {},
  "tiers": {
   "syntax": {
    "questions": {
@@ -42,6 +37,30 @@
      "recall": 1.0,
      "class": "callers"
     },
+    "Q4": {
+     "hits": 15,
+     "reported": 15,
+     "expected": 15,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "implementers"
+    },
+    "Q5": {
+     "hits": 21,
+     "reported": 21,
+     "expected": 21,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "importers"
+    },
+    "Q6": {
+     "hits": 86,
+     "reported": 86,
+     "expected": 86,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "dependents"
+    },
     "Q7": {
      "hits": 7,
      "reported": 7,
@@ -64,6 +83,30 @@
      "precision": null,
      "recall": 0.0,
      "class": "type_users"
+    },
+    "Q12": {
+     "hits": 88,
+     "reported": 104,
+     "expected": 88,
+     "precision": 0.8461538461538461,
+     "recall": 1.0,
+     "class": "roots"
+    },
+    "Q4b": {
+     "hits": 2,
+     "reported": 2,
+     "expected": 2,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "implementers"
+    },
+    "Q4c": {
+     "hits": 10,
+     "reported": 10,
+     "expected": 10,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "implementers"
     },
     "Qt": {
      "hits": 0,
@@ -262,6 +305,30 @@
      "recall": 1.0,
      "class": "callers"
     },
+    "Q4": {
+     "hits": 15,
+     "reported": 15,
+     "expected": 15,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "implementers"
+    },
+    "Q5": {
+     "hits": 21,
+     "reported": 21,
+     "expected": 21,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "importers"
+    },
+    "Q6": {
+     "hits": 86,
+     "reported": 86,
+     "expected": 86,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "dependents"
+    },
     "Q7": {
      "hits": 13,
      "reported": 13,
@@ -284,6 +351,30 @@
      "precision": 1.0,
      "recall": 1.0,
      "class": "type_users"
+    },
+    "Q12": {
+     "hits": 88,
+     "reported": 104,
+     "expected": 88,
+     "precision": 0.8461538461538461,
+     "recall": 1.0,
+     "class": "roots"
+    },
+    "Q4b": {
+     "hits": 2,
+     "reported": 2,
+     "expected": 2,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "implementers"
+    },
+    "Q4c": {
+     "hits": 10,
+     "reported": 10,
+     "expected": 10,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "implementers"
     },
     "Qt": {
      "hits": 5,

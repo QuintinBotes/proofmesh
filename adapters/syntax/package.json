@@ -15,7 +15,8 @@
     "@astrojs/compiler": "4.0.0",
     "jsonc-parser": "3.3.1",
     "pyright": "1.1.414",
-    "web-tree-sitter": "0.27.2"
+    "web-tree-sitter": "0.27.2",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@derekstride/tree-sitter-sql": "0.3.13",

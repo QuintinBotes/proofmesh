@@ -1,0 +1,4 @@
+services:
+  broken:
+    image: example/broken:1
+   ports: ["80:80"]

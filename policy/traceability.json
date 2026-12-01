@@ -3972,6 +3972,24 @@
     "FR6208": [
       "packages/proofmesh/test/schema-followups.test.ts"
     ],
+    "FR7300": [
+      "packages/proofmesh/test/yaml-constructs.test.ts"
+    ],
+    "FR7301": [
+      "packages/proofmesh/test/yaml-constructs.test.ts"
+    ],
+    "FR7302": [
+      "packages/proofmesh/test/yaml-constructs.test.ts"
+    ],
+    "FR7303": [
+      "packages/proofmesh/test/yaml-constructs.test.ts"
+    ],
+    "FR7304": [
+      "packages/proofmesh/test/yaml-constructs.test.ts"
+    ],
+    "FR7305": [
+      "packages/proofmesh/test/yaml-constructs.test.ts"
+    ],
     "FR7100": [
       "packages/proofmesh/test/ef-raw-ddl.test.ts",
       "adapters/csharp/test/EfMigrationsTests.cs"
@@ -4065,6 +4083,30 @@
       "packages/proofmesh/test/rust-imports.test.ts"
     ],
     "FR6805": [
+      "packages/proofmesh/test/constrained.test.ts"
+    ],
+    "FR7000": [
+      "packages/proofmesh/test/ruby-imports.test.ts"
+    ],
+    "FR7001": [
+      "packages/proofmesh/test/ruby-imports.test.ts"
+    ],
+    "FR7002": [
+      "packages/proofmesh/test/ruby-imports.test.ts"
+    ],
+    "FR7003": [
+      "packages/proofmesh/test/ruby-imports.test.ts"
+    ],
+    "FR7004": [
+      "packages/proofmesh/test/ruby-imports.test.ts"
+    ],
+    "FR7005": [
+      "packages/proofmesh/test/ruby-imports.test.ts"
+    ],
+    "FR7006": [
+      "packages/proofmesh/test/syntax-structure.test.ts"
+    ],
+    "FR7007": [
       "packages/proofmesh/test/constrained.test.ts"
     ],
     "FR6000": [
