@@ -135,7 +135,7 @@ const capabilities = (reported: Record<string, string>, fill: string) => canonic
 const NOT_RUN = capabilities({}, 'not_run')
 
 /** write is relationship resolution; initialize and analyze name the adapter. */
-export type Progress = { phase: 'discover' | 'capture' | 'prepare' | 'initialize' | 'analyze' | 'write' | 'check' | 'seal'; adapter?: string; /** The languages the adapter analyses, during its own phases. */ language?: string; done: number; total: number; plan?: { mode: 'incremental' | 'full'; analyse: number; reuse: number; budget_mb: number; budget_source: 'setting' | 'machine' } }
+export type Progress = { phase: 'discover' | 'capture' | 'prepare' | 'initialize' | 'analyze' | 'write' | 'check' | 'seal'; stage?: string; adapter?: string; /** The languages the adapter analyses, during its own phases. */ language?: string; done: number; total: number; plan?: { mode: 'incremental' | 'full'; analyse: number; reuse: number; budget_mb: number; budget_source: 'setting' | 'machine' } }
 
 /**
  * registry: the conformance kit indexes with the adapter it checks first; everything else uses the data directory's own.
@@ -276,13 +276,14 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     for (const run of runs) {
       catalog.verifyExtensions(run.spec.id)
       run.process = new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb)
-      progress({ phase: 'initialize', adapter: run.spec.id, language: languagesOf(run), done: 0, total: run.sources.length + run.configs.length })
+      const initialization = { phase: 'initialize', adapter: run.spec.id, language: languagesOf(run) } as const
+      progress({ ...initialization, done: 0, total: run.sources.length + run.configs.length })
       const init = await run.process.initialize({
         // External inputs such as installed packages are read from the registered working tree, also for a commit.
         protocol_version: PROTOCOL_VERSION, workspace, repository_root: repo.root, analysis_mode: requestedMode,
         files: [...run.sources, ...run.configs].map((c) => ({ path: c.path, content_hash: hashOf.get(c.path)!, language: c.language! })),
         config: { ...run.config, ...run.spec.config?.() },
-      }).catch((e) => {
+      }, (p) => progress({ ...initialization, ...p })).catch((e) => {
         // An adapter that cannot even start within its budget fails its own files, rather than the index; asking it again would pass the same budget.
         if (e instanceof AdapterBudgetError) { run.unstartable = e; memoryRestarts.push({ adapter: run.spec.id, ...peakOf(e), files: run.sources.length, action: 'adapter_failed' }); return undefined }
         // A fallback adapter that cannot start gives its files to the syntax tier; every later call of it fails with the same reason.
@@ -634,6 +635,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       // A file edited after capture would make the snapshot a mix of two trees, so it is not published (FR013).
       const moved = [...unstable(root, [...captured, ...docs]), ...envFiles.filter((e) => { try { return envFile(e.path, fs.readFileSync(path.join(root, e.path)))?.hash !== e.hash } catch { return true } }).map((e) => e.path)]
       if (moved.length) throw new ProofmeshError('UNSTABLE_WORKTREE', `${moved.length} file${moved.length === 1 ? '' : 's'} changed while indexing (${moved.slice(0, 3).join(', ')}); index again when the tree is quiet`, { detail: 'changed_during_capture', paths: moved.slice(0, 20) })
+      const writeProgress = (stage: string) => (done = 0, total = 0) => progress({ phase: 'write', stage, done, total })
       if (!patch) progress({ phase: 'write', done: 0, total: pending.length })
       // The names the language's rules can bind are bound before anything is written, from the whole workspace's facts (FR171).
       const readCaptured = (p: string) => { const h = hashOf.get(p); return h ? store.read(h) : undefined }
@@ -691,8 +693,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           const touched = linked.filter((i) => SEAMS.includes(i.producer.id) ||
             (patch!.go ? i.producer.id === 'syntax' && (files.has(i.rel.site.path) || sites.has(i.rel.site.path))
               : files.has(i.rel.site.path) || writer.names(i, pSymbols, files)))
-          progress({ phase: 'write', done: 0, total: touched.length })
-          writer.relationships(touched, (done) => progress({ phase: 'write', done, total: touched.length }))
+
+          writer.relationships(touched, writeProgress)
         })()
         // Environment variables are kept as the copy holds them, so neither it nor this index may have any in the re-analysed files.
         const dynamic = (JSON.parse(patch.meta.get('env_vars') ?? '{}') as { incomplete?: string[] }).incomplete ?? []
@@ -702,9 +704,10 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         if (hasGo) relationships = writer.relationshipDigests(linked)
         db.transaction(() => {
           writer.referencedDeclarations()
-          writer.relationships(linked, (done) => progress({ phase: 'write', done, total: linked.length }))
+          writer.relationships(linked, writeProgress)
         })()
       }
+      writeProgress('file status')()
       const ownershipFiles = captured.filter((c) => c.role === 'ownership' && !notUtf8.has(c.path))
       const ownersFile = effectiveCodeowners(ownershipFiles.map((c) => c.path))
       // Ownership names each file's module symbol, whose id no patch changes.
@@ -743,10 +746,14 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       // Each declaration's documentation comment, and the code names it links to, matched as a doc's are (FR2340, FR2346).
       const docComments: Producer = { id: 'doc-comments', version: DOC_COMMENTS_VERSION, mode: 'no_execution' }
       const patchedFiles = patch ? new Set(pFileIds) : undefined
-      const fresh = db.transaction(() => fillDocComments(db, store, (p, range) => writer.docEvidence(p, range, docComments), patchedFiles))()
+      const fresh = db.transaction(() => fillDocComments(db, store, (p, range) => writer.docEvidence(p, range, docComments), patchedFiles, writeProgress('documentation comments')))()
       // A patch reads the comments of the re-analysed files only; every other file's references are the ones its snapshot was sealed with.
       const refsByFile = new Map<string, DocRef[]>(patch ? Object.entries(patch.side.doc_refs).filter(([p]) => !patch!.files.has(p)) : [])
-      for (const r of fresh) refsByFile.set(r.path, [...(refsByFile.get(r.path) ?? []), r])
+      for (const r of fresh) {
+        const refs = refsByFile.get(r.path)
+        if (refs) refs.push(r)
+        else refsByFile.set(r.path, [r])
+      }
       const docRefs = patch ? (db.prepare('select path from file order by path').pluck().all() as string[]).flatMap((p) => refsByFile.get(p) ?? []) : fresh
       const mentions = resolveMentions(db, [...docText.flatMap((d) => scanDoc(d.path, d.text)), ...docRefs])
       db.transaction(() => {
@@ -763,14 +770,15 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       }
       // Hashing needs each file's captured text and the declared spans, so it follows the last write and costs adapters nothing (FR130).
       db.transaction(() => writer.dropUnwritten(staleIds))()
-      fillSites(db, patch ? writer.written : undefined)
-      const unreadable = fillBodyHashes(db, store, patchedFiles)
+      fillSites(db, writeProgress('relationship sites'), patch ? writer.written : undefined)
+      const unreadable = fillBodyHashes(db, store, patchedFiles, writeProgress('body hashes'))
       // Metrics of files unchanged since the current snapshot are taken from it; one that cannot be opened has none to give.
       // A patch measures only the re-analysed files, and takes counts it can reuse from the snapshot it copied, which is whole.
       const last = patch?.base ?? catalog.currentSnapshot(repo.id)
       let prior: Database.Database | undefined
       try { prior = last ? openSnapshot(catalog, last) : undefined } catch { /* every file is measured */ }
-      const unmeasured = await fillMetrics(db, store, prior, undefined, patchedFiles).finally(() => prior?.close())
+      writeProgress('metrics')()
+      const unmeasured = await fillMetrics(db, store, prior, undefined, patchedFiles, writeProgress('metrics')).finally(() => prior?.close())
       if (unmeasured.length) log('warning', 'metrics process failed; these files keep not_available metrics', { count: unmeasured.length, paths: unmeasured.slice(0, 20) })
       // Stale mentions need both snapshots' body hashes to pair a rename (FR823). A previous snapshot that cannot be opened has none to report.
       const previous = mentions.unmatched.length ? catalog.currentSnapshot(repo.id) : undefined
@@ -783,8 +791,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       db.prepare("insert into meta (key, value) values ('doc_links', ?)").run(canonicalJson({ docs: Object.fromEntries(docs.map((d) => [d.path, d.hash])), stale }))
       if (unreadable.length) db.prepare("insert into meta (key, value) values ('body_hash_missing', ?)").run(canonicalJson({ count: unreadable.length, paths: unreadable.slice(0, 20) }))
       if (patch) for (const table of ['term', 'term_file']) db.prepare(`delete from ${table} where file_id in (select value from json_each(?))`).run(JSON.stringify(pFileIds))
-      fillTerms(db, store, patchedFiles)
-      restoreIndexes(db)
+      fillTerms(db, store, patchedFiles, writeProgress('search terms'))
+      restoreIndexes(db, writeProgress('database indexes'))
       // A key the core had to disambiguate means an adapter named two declarations alike: recorded, never silent (FR147).
       const disambiguated = patch ? mergeDisambiguated((JSON.parse(patch.meta.get('key_disambiguated') ?? '{"keys":[]}') as { keys: Array<[string, string]> }).keys, writer.disambiguated, patch.files, runs.flatMap((r) => r.sources.map((x) => x.path))) : writer.disambiguated
       if (disambiguated.length) db.prepare("insert into meta (key, value) values ('key_disambiguated', ?)").run(canonicalJson({ count: disambiguated.length, truncated: false, keys: disambiguated }))
@@ -1299,12 +1307,15 @@ class FactWriter {
     }
   }
 
-  relationships(items: Relationship[], onProgress?: (done: number) => void): void {
+  relationships(items: Array<{ rel: Rel; producer: Producer; qualified?: boolean }>, progress: (stage: string) => (done: number, total: number) => void): void {
     const imports = new Map<string, { source: string; target: string | null; targetKind: string | null; resolution: string; reason: string | null; group: string; kind: string; detail?: Record<string, unknown>; evidence: string[]; origin: string; p: Producer }>()
     let written = 0
+    const relationships = progress('relationships')
+    relationships(0, items.length)
     for (const { rel: r, producer: p, qualified } of items) {
       this.qualified = qualified === true
-      if (++written % 25000 === 0) onProgress?.(written)
+      if (written % 25000 === 0 && written > 0) relationships(written, items.length)
+      written++
       // A `contains` that targets a file means that file's module symbol, which another adapter declared; a file with none is not contained (FR125).
       const module = r.type === 'contains' && r.target?.file ? (this.stmt.moduleOf!.get(this.fileId(r.target.file)) as { id: string } | undefined)?.id : undefined
       if (r.type === 'contains' && r.target?.file && !module) continue
@@ -1359,6 +1370,11 @@ class FactWriter {
       for (const range of r.sites ?? []) this.stmt.assertionEvidence!.run(id, this.evidence(r.site.path, range, kind, p))
     }
     this.qualified = false
+    relationships(written, items.length)
+    if (!imports.size) return
+    const grouped = progress('grouped imports')
+    grouped(0, imports.size)
+    let imported = 0
     for (const imp of imports.values()) {
       const id = derivedId('as', 24, this.scope, 'imports', imp.source, imp.group, imp.target ?? `unresolved:${imp.evidence[0]}`)
       const reason = imp.target ? null : (imp.reason ?? 'import_unresolved')
@@ -1366,18 +1382,40 @@ class FactWriter {
       this.assertion(id, 'imports', imp.origin, imp.target ? imp.resolution : 'unresolved', 'file', imp.source, imp.targetKind, imp.target, reason, Object.keys(detail).length ? canonicalJson(detail) : null, imp.p.id, imp.p.version, imp.p.mode)
       for (const ev of imp.evidence) this.stmt.assertionEvidence!.run(id, ev)
       if (imp.target) this.stmt.edge!.run(imp.source, 'imports', imp.target, imp.resolution, id)
+      if (++imported % 25000 === 0) grouped(imported, imports.size)
     }
+    if (imported % 25000 !== 0) grouped(imported, imports.size)
   }
 }
 
 /** Publication contract: every check must pass before a snapshot can be sealed. */
 /** The site rows are ordered by, from each assertion's first evidence by path then position, so a page of rows is read in that order without sorting them all (FR234). */
-function fillSites(db: Database.Database, only?: Iterable<string>): void {
-  const first = (col: string) => `(select ${col} from assertion_evidence ae join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id where ae.assertion_id = assertion.id order by f.path, e.start_byte limit 1)`
-  // A patch fills the sites of the assertions it wrote; every other row kept the site it had.
-  const where = only ? ' where id in (select value from json_each(?))' : '', ids = only ? [JSON.stringify([...only])] : []
-  db.prepare(`update assertion set site_path = coalesce(${first('f.path')}, ''), site_byte = coalesce(${first('e.start_byte')}, 0)${where}`).run(...ids)
-  db.prepare(`update assertion_candidate set type = a.type, site_path = a.site_path, site_byte = a.site_byte from assertion a where a.id = assertion_candidate.assertion_id${only ? ' and a.id in (select value from json_each(?))' : ''}`).run(...ids)
+function fillSites(db: Database.Database, progress: (done: number, total: number) => void, only?: Iterable<string>): void {
+  // Select the first evidence once for both columns. The left join supplies defaults for assertions without evidence.
+  const first = `select f.path, e.start_byte from assertion_evidence ae
+    join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id
+    where ae.assertion_id = assertion.id order by f.path, e.start_byte limit 1`
+  // Whole builds have consecutive rowids. A patch fills the sites of the assertions it wrote.
+  const ids = only ? [...only] : undefined
+  const sitesRange = ids ? 'id in (select value from json_each(?))' : 'rowid > ? and rowid <= ?'
+  const sites = db.prepare(`update assertion set (site_path, site_byte) = (
+    select coalesce(path, ''), coalesce(start_byte, 0) from (select 1) left join (${first}) on true
+  ) where ${sitesRange}`)
+  // Candidates are sparse. Read them once after the sites are filled.
+  const candidates = db.prepare(`update assertion_candidate set type = a.type, site_path = a.site_path, site_byte = a.site_byte
+    from assertion a where a.id = assertion_candidate.assertion_id${ids ? ' and a.id in (select value from json_each(?))' : ''}`)
+  const total = ids?.length ?? (db.prepare('select coalesce(max(rowid), 0) from assertion').pluck().get() as number)
+  const batchSize = 10000
+  progress(0, total)
+  db.transaction(() => {
+    for (let start = 0; start < total; start += batchSize) {
+      const end = Math.min(start + batchSize, total)
+      const args = ids ? [JSON.stringify(ids.slice(start, end))] : [start, end]
+      sites.run(...args)
+      progress(end, total)
+    }
+    candidates.run(...(ids ? [JSON.stringify(ids)] : []))
+  })()
 }
 
 function validate(db: Database.Database, store: EvidenceStore, patched = false): void {

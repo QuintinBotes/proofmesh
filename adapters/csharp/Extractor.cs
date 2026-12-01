@@ -102,8 +102,8 @@ public static class Extractor
         foreach (var directive in root.DescendantNodes().OfType<UsingDirectiveSyntax>().Where(u => u.Alias is null && u.StaticKeyword.IsKind(SyntaxKind.None) && u.Name is not null))
             foreach (var part in directive.Name!.DescendantNodesAndSelf().OfType<NameSyntax>())
                 if (model.GetSymbolInfo(part).Symbol is INamespaceSymbol ns)
-                    foreach (var type in ns.GetTypeMembers())
-                        if (index.LocalIdOf(type) is { } id && index.PathOfId(id) is { } to && to != path && imported.Add(to))
+                    foreach (var to in index.NamespacePaths(model.Compilation, ns))
+                        if (to != path && imported.Add(to))
                             rels.Add(new FactRelationship("imports", "semantic_resolver", FactRef.OfFile(path), new FactSite(path, index.RangeOf(tree, directive.Span)), "resolved", FactRef.OfFile(to)));
         return new FileFacts(rels, unresolved);
     }

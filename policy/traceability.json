@@ -294,7 +294,8 @@
       "e2e/accessibility.spec.ts"
     ],
     "A22": [
-      "packages/proofmesh/test/adapter-host.test.ts"
+      "packages/proofmesh/test/adapter-host.test.ts",
+      "packages/proofmesh/test/csharp-cold-progress.test.ts"
     ],
     "FR071": [
       "packages/proofmesh/test/conformance.test.ts"
@@ -1168,7 +1169,8 @@
     ],
     "FR234": [
       "packages/proofmesh/test/reproducible-order.test.ts",
-      "packages/proofmesh/test/rosetta.test.ts"
+      "packages/proofmesh/test/rosetta.test.ts",
+      "packages/proofmesh/test/csharp-cold-progress.test.ts"
     ],
     "FR235": [
       "packages/proofmesh/test/order-review.test.ts"
@@ -1402,10 +1404,12 @@
       "packages/proofmesh/test/adapter-budget.test.ts"
     ],
     "FR273": [
-      "packages/proofmesh/test/progress.test.ts"
+      "packages/proofmesh/test/progress.test.ts",
+      "packages/proofmesh/test/csharp-cold-progress.test.ts"
     ],
     "FR274": [
-      "packages/proofmesh/test/progress.test.ts"
+      "packages/proofmesh/test/progress.test.ts",
+      "packages/proofmesh/test/csharp-cold-progress.test.ts"
     ],
     "FR275": [
       "packages/proofmesh/test/adapter-budget.test.ts"
