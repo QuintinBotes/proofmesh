@@ -1834,3 +1834,14 @@ From #606. `impact_completeness` with `include_rules` (`packages/proofmesh/src/q
 - FR5602: MUST read the rules once for the whole answer (its first page only), bound the scan by `timeout_ms`, answer with the rules as a lean row each (`rule edited|removed <kind> <enforcement> "<text>" inferred`), and say in a limitation what it left out and that every rule is inferred and never run.
 - FR5603: MUST have the Observatory Diff view's Change review (`?change=<base>..<head>`) ask for `include_rules` and list the rules the change touches, each with its kind, enforcement, base line, guarded symbol, whether it was edited or removed, and its text before and, when edited, after, labelled inferred; with none, it MUST say so.
 - FR5604: MUST give each of FR5600 to FR5603 an entry in `policy/traceability.json` and a line here.
+
+### Table reach follows access, pages, and says what stopped it (#662)
+
+From #662. `get_table_reach` (`packages/proofmesh/src/query/table-reach.ts`) returned unrelated endpoints through the type of a mapped C# entity, missed the `DbSet` and component accessors, did not page, and said `max_depth` when rows ended the answer.
+
+- FR5900: MUST, for an entity mapped to the table that has a `DbSet` property, reach the table only through access to that property (the code that references it and the callers above it), and MUST NOT make code a reader or caller of the table because it names the entity type, calls a member of the entity, or reaches it by a navigation property; an entity with no `DbSet` property MUST still be reached through the users of its type.
+- FR5901: MUST page the reach rows of `get_table_reach` with `cursor` and `completion.next_cursor` in the order of depth then name, with `limits.max_rows` as the page size and `completion.total` counting every row, so that the pages together hold each row once.
+- FR5902: MUST give `stopped_by` the value `max_rows` when rows are left for a cursor, else `max_depth` or `node_budget` when that limit stopped the search, else null, and MUST NOT report `max_depth` for an answer that rows ended.
+- FR5903: MUST make `completion.truncated`, `completion.stop_reasons` and `completion.next_cursor` agree with `stopped_by`, and MUST set `horizon` only when a depth or node limit stopped the search.
+- FR5904: MUST call the reach a lower bound only when no row has basis `inferred`, and otherwise say that inferred rows rest on a name match and may not reach the table.
+- FR5905: MUST give each of FR5900 to FR5904 an entry in `policy/traceability.json` and a line here.

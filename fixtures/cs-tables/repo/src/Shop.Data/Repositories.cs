@@ -1,17 +1,25 @@
+using System.Linq;
+
 namespace Shop.Data;
 
 public class OrderRepository
 {
-    public Order Load(int id) => Order.Create();
+    private readonly ShopContext context = new ShopContext();
+
+    public Order Load(int id) => context.Orders.Find(id)!;
 }
 
 public class ShipmentRepository
 {
-    public Shipment Pending() => Shipment.Create();
+    private readonly ShopContext context = new ShopContext();
+
+    public Shipment Pending() => context.Shipments.FirstOrDefault()!;
 }
 
 // Nothing calls this, so the Archive table is reached by nothing.
 public class ArchiveRepository
 {
-    public ArchiveEntry Old() => ArchiveEntry.Create();
+    private readonly ShopContext context = new ShopContext();
+
+    public ArchiveEntry Old() => context.Archive.FirstOrDefault()!;
 }
