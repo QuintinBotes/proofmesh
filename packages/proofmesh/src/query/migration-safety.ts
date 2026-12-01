@@ -4,9 +4,11 @@
 import type Database from 'better-sqlite3'
 import { openLinkFile } from '../links/index.js'
 import { readSharedTables } from '../links/shared-tables.js'
+import type { EvidenceStore } from '../evidence/store.js'
 import type { Catalog } from '../meshstore/catalog.js'
 import { findTables } from './table-reach.js'
 import { type Ev, type Rule, schemaStates, type State } from './table-schema.js'
+import { ormLoads } from './orm-loads.js'
 import { readsModel } from './static-reads.js'
 import { innermost, type Span } from './symbol-at.js'
 
@@ -88,10 +90,32 @@ function readersOf(db: Database.Database, state: State, column: string, model: R
   return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line || (a.qualified_name < b.qualified_name ? -1 : 1)))
 }
 
+/**
+ * The functions whose column sites touch the column (#666, from #663): what an ORM call loads or writes and the columns of the raw SQL a function runs,
+ * for the table by its unqualified name and the column ignoring case and underscores. A whole-entity load is not listed: the entity's property references show what reads it. These are found by pattern, and see what the entity's
+ * property references cannot: a Prisma or SQLAlchemy call, a written column, a raw statement.
+ */
+function siteReaders(sites: ReturnType<typeof ormLoads>, state: State, column: string): Reader[] {
+  const here = (t: string | null) => t !== null && bare(t) === bare(state.name), is = (c: string) => norm(c) === norm(column)
+  const at = (x: { symbol_id: string; qualified_name: string; path: string; line: number }, use: string): Reader => ({ symbol_id: x.symbol_id, qualified_name: x.qualified_name, path: x.path, line: x.line, use })
+  return [
+    ...sites.loads.filter((l) => here(l.table) && [...(l.select ?? []), ...l.used_in_query].some(is)).map((l) => at(l, 'load')),
+    ...sites.writes.filter((w) => here(w.table) && w.columns.some(is)).map((w) => at(w, 'write')),
+    ...sites.raw.filter((r) => r.resolved && r.columns.some((c) => here(c.table) && is(c.column))).map((r) => at(r, 'raw_sql')),
+  ]
+}
+
+/** The readers by property reference, then the column sites that are not at a line already listed for the same function. */
+const withSites = (readers: Reader[], found: Reader[]): Reader[] => {
+  const seen = new Set(readers.map((r) => `${r.symbol_id}:${r.line}`))
+  const extra = found.filter((r) => !seen.has(`${r.symbol_id}:${r.line}`) && seen.add(`${r.symbol_id}:${r.line}`))
+  return [...readers, ...extra].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line || (a.qualified_name < b.qualified_name ? -1 : 1)))
+}
+
 const message = (e: Ev, rule: Rule, table: string, shown: { readers: number; shared?: string[]; hot?: number }): string => {
   const col = `${table}.${e.column ?? ''}`
   const base: Record<Rule, string> = {
-    non_concurrent_index: `${e.unique ? 'Unique index' : 'Index'} ${e.constraint ?? ''} on ${table} (${(e.columns ?? []).join(', ')}) is built without CONCURRENTLY, which blocks writes to the table while it builds on PostgreSQL`,
+    non_concurrent_index: `${e.unique ? 'Unique index' : 'Index'} ${e.constraint ?? ''} on ${table} (${(e.columns ?? []).join(', ')}) is built without ${e.source === 'ef' ? 'an Online or CreatedConcurrently annotation' : 'CONCURRENTLY'}, which blocks writes to the table while it builds on PostgreSQL`,
     drop_column: `Column ${col} is dropped${shown.readers ? `, and ${shown.readers} code site${shown.readers === 1 ? ' still reads' : 's still read'} it` : ''}`,
     rename_column: `Column ${col} is renamed to ${e.to ?? ''}${shown.readers ? `, and ${shown.readers} code site${shown.readers === 1 ? ' still reads' : 's still read'} the old name` : ''}`,
     add_not_null: e.op === 'add_column' ? `Column ${col} is added NOT NULL with no default, which fails on a table that has rows` : `Column ${col} is set NOT NULL, which scans the table under a lock and fails on a null`,
@@ -105,13 +129,14 @@ const message = (e: Ev, rule: Rule, table: string, shown: { readers: number; sha
  * Every finding of the folded migrations of the snapshot, in path and line order, and the same findings by table and timeline position for the
  * `schema.timeline` of get_table_reach.
  */
-export function migrationFindings(db: Database.Database, catalog: Catalog, repositoryId: string): { findings: MigrationFinding[]; timeline: Map<string, Map<number, Array<{ rule: string; level: string }>>>; unavailable: string[] } {
+export function migrationFindings(db: Database.Database, store: EvidenceStore, catalog: Catalog, repositoryId: string): { findings: MigrationFinding[]; timeline: Map<string, Map<number, Array<{ rule: string; level: string }>>>; unavailable: string[] } {
   const states = schemaStates(db)
   const out: MigrationFinding[] = [], timeline = new Map<string, Map<number, Array<{ rule: string; level: string }>>>()
   if (![...states.values()].some((s) => s.events.some((e) => e.rules?.length))) return { findings: out, timeline, unavailable: [] }
   const { tables: shared, unavailable } = sharedWith(catalog, repositoryId)
   const queries = catalog.queryRows(repositoryId)
   const model = readsModel(db)
+  let sites: ReturnType<typeof ormLoads> | undefined
   const files = new Map<string, Array<Span & { name: string; qualified_name: string }>>()
   const symbolsOf = (path: string) => {
     if (!files.has(path)) {
@@ -128,7 +153,7 @@ export function migrationFindings(db: Database.Database, catalog: Catalog, repos
       for (const rule of e.rules ?? []) {
         // Readers are what still read the old name: nothing does once a later change gives the table a column of that name again.
         const gone = rule === 'drop_column' || rule === 'rename_column'
-        const all = gone && e.column && !s.columns.has(lc(e.column)) ? readersOf(db, s, e.column, model) : []
+        const all = gone && e.column && !s.columns.has(lc(e.column)) ? withSites(readersOf(db, s, e.column, model), siteReaders(sites ??= ormLoads(db, store, {}), s, e.column)) : []
         const observed = gone && e.column ? mine.filter((q) => q.columns.map(lc).includes(lc(e.column!))).map((q) => ({ fingerprint: q.fingerprint, calls: q.calls, statement: q.statement, site: q.site ? { qualified_name: q.site.name, path: q.site.path, line: q.site.start_line } : null })) : []
         const raised: Array<'shared' | 'hot'> = [...(sharing ? ['shared' as const] : []), ...(calls >= HOT_CALLS ? ['hot' as const] : [])]
         const level = LEVELS[Math.min(LEVELS.length - 1, LEVELS.indexOf(BASE[rule]) + raised.length)]!
@@ -157,4 +182,4 @@ export function migrationFindings(db: Database.Database, catalog: Catalog, repos
 }
 
 export const MIGRATION_NOTE = 'Migration safety findings are read from the SQL, Alembic and EF Core migration files without running them, after strong_migrations and Atlas lint: the dialect is not read, so the index rule is PostgreSQL\'s and the not-null and backfill rules assume a database whose DDL runs in a transaction; a table is shared when a sealed workspace link file says two members reach it, and hot when imported query statistics add up to '
-  + `${HOT_CALLS} calls or more; readers are code that references a property of an entity mapped to the table whose name matches the column, so a read by raw SQL, reflection or a query key is missed (see observed_queries for what ran).`
+  + `${HOT_CALLS} calls or more; readers are code that references a property of an entity mapped to the table whose name matches the column, plus the functions whose ORM loads (a select or a where that names it, not a whole-entity load) and writes or raw SQL name the column, found by pattern, so a read by reflection, a query key or SQL built at run time is missed (see observed_queries for what ran).`
