@@ -2687,6 +2687,18 @@
       "packages/proofmesh/test/export-graph.test.ts",
       "packages/proofmesh/test/query-diagrams.test.ts"
     ],
+    "FR3100": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3101": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3102": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3103": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
     "FR2140": [
       "packages/proofmesh/test/completeness-report.test.ts"
     ],
