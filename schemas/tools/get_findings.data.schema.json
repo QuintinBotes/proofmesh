@@ -262,7 +262,7 @@
               },
               "source": {
                 "type": "string",
-                "description": "sql, alembic or ef."
+                "description": "sql, alembic, ef or rails."
               },
               "version": {
                 "type": "string"

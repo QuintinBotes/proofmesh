@@ -601,7 +601,8 @@
                       "enum": [
                         "sql",
                         "alembic",
-                        "ef"
+                        "ef",
+                        "rails"
                       ]
                     },
                     "version": {

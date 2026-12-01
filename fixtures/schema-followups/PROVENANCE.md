@@ -1,0 +1,10 @@
+# Provenance
+
+Project-authored for Proofmesh. Apache-2.0. No third-party code, and none of Rails, Prisma, SQLAlchemy or Django is installed. A synthetic repository for the schema-facts follow-ups of #659; the expectations in `packages/proofmesh/test/schema-followups.test.ts` are written by hand from these files.
+
+- `repo/rails/db/migrate/` is three Rails migrations of a `widgets` table. The first creates it (implicit `id`, `t.string`, `t.references` with a foreign key and its default index, `t.timestamps`, `t.index`) and adds an index in the same file; the second adds an index plain, a column NOT NULL with no default and one with a default, sets another NOT NULL, changes a type, renames a column, removes one and runs an `execute` of an `UPDATE`, and its `down` removes the column its `up` adds; the third calls `disable_ddl_transaction!`, builds a concurrent unique index, runs an `UPDATE` (no backfill is judged outside the DDL transaction) and adds a reference in the `up` branch of a `reversible` block whose `down` branch is not read.
+- `repo/rails/db/schema.rb` is the baseline of two other tables: `gadgets` with an index and a foreign key whose column is the singular of `owners`, and `tags` with `id: false`.
+- `repo/prisma/prisma/` is a Prisma schema of `Customer` and `Order` (an `@map`ped column, an enum field, a list and a relation, which are navigations) and two migrations that have drifted from it: the second adds `locale` NOT NULL, drops `nickname` and builds a plain index.
+- `repo/py/models.py` is a SQLAlchemy `Gizmo` (a renamed column, a column the table lacks, a relationship and a property, which are not columns) and `repo/shop/models.py` a Django `Part` (a `db_column`, a foreign key, a many-to-many field); `repo/db/gizmos.sql` declares the tables, one with a column no model names.
+- `repo/db/types.sql` has an enum (with a doubled quote), a composite type, a domain, two sequences (one owned by a column), two drops, and a table.
+- `fixtures/shared-tables/warehouse/db/migration/V2__order_note.sql` alters `sales.orders` in the warehouse repository, for the migration sites of a shared table.
