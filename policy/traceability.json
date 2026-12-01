@@ -2903,6 +2903,15 @@
     "FR3304": [
       "packages/proofmesh/test/index-timings.test.ts"
     ],
+    "FR3700": [
+      "packages/proofmesh/test/index-write-stall.test.ts"
+    ],
+    "FR3701": [
+      "packages/proofmesh/test/index-overlap.test.ts"
+    ],
+    "FR3702": [
+      "packages/proofmesh/test/index-overlap.test.ts"
+    ],
     "FR3210": [
       "packages/proofmesh/test/tool-profiles.test.ts"
     ],
