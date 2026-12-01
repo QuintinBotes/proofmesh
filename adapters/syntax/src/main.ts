@@ -218,7 +218,8 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
       let clause: Node | null = heritage.node
       while (clause && clause.type !== 'extends_clause') clause = clause.parent
       if (clause?.parent?.type === 'package_object') continue
-      const [type, relation] = heritage.name.split('.')
+      // A Ruby `prepend M` is captured as an include (one pattern for both) and told apart by the method it calls.
+      const [type, written] = heritage.name.split('.'), relation = lang === 'ruby' && role('_m')?.text === 'prepend' ? 'prepend' : written
       supertypes.push({ type: type!, ...(relation ? { relation } : {}), node: heritage.node, ...(role('owner') ? { owner: role('owner')! } : {}), ...(role('conditional') ? { conditional: true } : {}) })
       continue
     }
