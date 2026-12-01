@@ -160,7 +160,7 @@
           },
           "horizon": {
             "type": "boolean",
-            "description": "True when a limit stopped the search, so the reach is a lower bound."
+            "description": "True when a depth or node limit stopped the search, so the reach may be incomplete. Rows left for a cursor do not set it."
           },
           "observed": {
             "type": "array",
@@ -1344,7 +1344,9 @@
       }
     },
     "stopped_by": {
+      "description": "What ended this answer: max_rows when reach rows are left for completion.next_cursor, otherwise the limit that stopped the search (max_depth, node_budget), or null when nothing did.",
       "enum": [
+        "max_rows",
         "max_depth",
         "node_budget",
         null

@@ -3,7 +3,12 @@ namespace Microsoft.EntityFrameworkCore;
 
 public class DbContext { }
 
-public class DbSet<TEntity> where TEntity : class { }
+public class DbSet<TEntity> : System.Collections.Generic.IEnumerable<TEntity> where TEntity : class
+{
+    public TEntity? Find(params object[] keys) => null;
+    public System.Collections.Generic.IEnumerator<TEntity> GetEnumerator() => System.Linq.Enumerable.Empty<TEntity>().GetEnumerator();
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+}
 
 public class ModelBuilder
 {

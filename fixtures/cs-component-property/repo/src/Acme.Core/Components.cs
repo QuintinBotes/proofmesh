@@ -4,8 +4,10 @@ namespace Acme.Core;
 
 public class InvoiceComponent
 {
-    public void Add(string customer, int quantity) => Invoice.Create();
-    public void Delete(int id) { }
+    private readonly AcmeContext context = new AcmeContext();
+
+    public void Add(string customer, int quantity) => context.Invoices.Find(Invoice.Create().Id);
+    public void Delete(int id) => context.Invoices.Find(id);
 }
 
 // A second component whose Add must not be taken for the invoice one.
