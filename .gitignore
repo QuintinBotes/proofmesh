@@ -38,3 +38,5 @@ node_modules/
 /packages/proofmesh-plugin/tsconfig.json
 # Agent-gain benchmark (bench/agent): every result.
 /bench/agent/out/
+__pycache__/
+*.pyc
