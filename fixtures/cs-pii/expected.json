@@ -1,0 +1,18 @@
+{
+  "table": "Customers",
+  "columns": [
+    { "column": "Email", "tags": ["email"], "basis": "inferred" },
+    { "column": "FullName", "tags": ["personal_data", "name"], "basis": "declared" },
+    { "column": "Nickname", "tags": ["sensitive"], "basis": "declared" },
+    { "column": "PhoneNumber", "tags": ["phone"], "basis": "inferred" },
+    { "column": "TaxReference", "tags": ["protected_personal_data"], "basis": "declared" }
+  ],
+  "static_readers": [
+    { "endpoint": "GET api/customers/{id}/contact", "column": "Email" },
+    { "endpoint": "GET api/customers/{id}/name", "column": "FullName" },
+    { "endpoint": "GET api/customers/{id}/notes", "column": "Nickname" }
+  ],
+  "observed_readers": [
+    { "endpoint": "GET api/customers/{id}/exists", "column": "PhoneNumber" }
+  ]
+}

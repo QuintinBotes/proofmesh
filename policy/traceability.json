@@ -3540,6 +3540,36 @@
     "FR4109": [
       "packages/proofmesh/test/n-plus-one.test.ts"
     ],
+    "FR4500": [
+      "packages/proofmesh/test/pii-tags.test.ts"
+    ],
+    "FR4501": [
+      "packages/proofmesh/test/pii-tags.test.ts"
+    ],
+    "FR4502": [
+      "packages/proofmesh/test/pii-tags.test.ts"
+    ],
+    "FR4503": [
+      "packages/proofmesh/test/pii-tags.test.ts"
+    ],
+    "FR4504": [
+      "packages/proofmesh/test/pii-tags.test.ts"
+    ],
+    "FR4505": [
+      "packages/proofmesh/test/pii-tags.test.ts"
+    ],
+    "FR4506": [
+      "packages/proofmesh/test/pii-tags.test.ts"
+    ],
+    "FR4507": [
+      "packages/proofmesh/test/pii-tags.test.ts"
+    ],
+    "FR4508": [
+      "packages/proofmesh/test/pii-tags.test.ts"
+    ],
+    "FR4509": [
+      "packages/proofmesh/test/pii-tags.test.ts"
+    ],
     "FR4000": [
       "packages/proofmesh/test/column-sites.test.ts"
     ],
