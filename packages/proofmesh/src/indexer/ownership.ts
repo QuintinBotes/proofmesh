@@ -24,7 +24,7 @@ export function parseCodeowners(text: string): OwnerRule[] {
       const [pattern, ...owners] = body.split(/\s+/)
       const lead = Buffer.byteLength(content.slice(0, content.length - content.trimStart().length), 'utf8')
       const trail = Buffer.byteLength(content.trimEnd(), 'utf8')
-      rules.push({ pattern: pattern!, owners, line: i + 1, startByte: offset + lead, endByte: offset + trail, regex: toRegex(pattern!) })
+      rules.push({ pattern: pattern!, owners: [...new Set(owners)], line: i + 1, startByte: offset + lead, endByte: offset + trail, regex: toRegex(pattern!) })
     }
     offset += lineBytes + 1
   })

@@ -2212,7 +2212,8 @@
       "packages/proofmesh/test/fast-rebuild.test.ts"
     ],
     "FR3040": [
-      "packages/proofmesh/test/snapshot-delta.test.ts"
+      "packages/proofmesh/test/snapshot-delta.test.ts",
+      "packages/proofmesh/test/ownership.test.ts"
     ],
     "FR3041": [
       "packages/proofmesh/test/snapshot-delta.test.ts"
