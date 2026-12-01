@@ -2756,6 +2756,21 @@
     "FR3206": [
       "packages/proofmesh/test/set-queries.test.ts"
     ],
+    "FR3300": [
+      "packages/proofmesh/test/index-timings.test.ts"
+    ],
+    "FR3301": [
+      "packages/proofmesh/test/index-timings.test.ts"
+    ],
+    "FR3302": [
+      "packages/proofmesh/test/index-timings.test.ts"
+    ],
+    "FR3303": [
+      "packages/proofmesh/test/index-timings.test.ts"
+    ],
+    "FR3304": [
+      "packages/proofmesh/test/index-timings.test.ts"
+    ],
     "FR2140": [
       "packages/proofmesh/test/completeness-report.test.ts"
     ],

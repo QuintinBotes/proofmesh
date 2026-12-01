@@ -658,7 +658,7 @@ export async function main(argv: string[]): Promise<number> {
           jobs.close()
           throw e
         }
-        const phases = report.stop(), staged = stages.stop()
+        const phases = report.stop()
         const repoId = jobs.repository(opts[0]).id, trusted = !!jobs.activeTrust(repoId)
         jobs.close()
         for (const f of r.fallbacks ?? []) console.log(`adapter ${f.adapter} could not analyse ${f.files} file${f.files === 1 ? '' : 's'}, so the syntax tier read them: ${f.reason}`)
@@ -669,7 +669,9 @@ export async function main(argv: string[]): Promise<number> {
         if (r.reuse?.reused) console.log(`reused the facts of ${r.reuse.reused} of ${r.reuse.reused + r.reuse.analysed} files whose inputs did not change`)
         console.log(`snapshot ${r.snapshotId} ${r.status}${r.commit ? ` from commit ${r.commit} (${rev}); the working tree was not read` : ''}${r.analysisMode === 'trusted_build' ? ' (analysed with build execution)' : ''}`)
         // Observatory's Galaxy reads this; building it now keeps opening the view instant. It is a cache, so failure only costs time later.
+        stages.mark('terrain')
         try { await terrainPayload(dataDir, galaxyFor(dataDir, { repositoryId: repoId, snapshotId: r.snapshotId }).gz) } catch { /* rebuilt on first view */ }
+        const staged = stages.stop()
         console.log(`discovered ${r.counts.discovered}, indexed ${r.counts.indexed}, excluded ${r.counts.excluded_by_rule}, unsupported ${r.counts.unsupported}, failed ${r.counts.failed}`)
         if (r.counts.failed) for (const f of ((runTool(dataDir, 'workspace_status', { repository_id: repoId }).data.failed_files ?? []) as Array<{ path: string; reason: string }>).slice(0, 20)) console.log(`failed ${f.path}: ${f.reason}`)
         console.log(`index host heap ${heapLimitMb()} MB`)

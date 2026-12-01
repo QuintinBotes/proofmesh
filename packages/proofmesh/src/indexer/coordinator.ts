@@ -807,13 +807,16 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const cycles = moduleCycles(db)
       db.prepare("insert into meta (key, value) values ('ffi_seams', ?)").run(ffiCensus(ffi))
       if (cycles.length) db.prepare("insert into meta (key, value) values ('module_cycles', ?)").run(canonicalJson(cycles))
-      progress({ phase: 'check', done: 0, total: 0 })
+      progress({ phase: 'check', stage: 'validate', done: 0, total: 0 })
       validate(db, store, !!patch)
+      progress({ phase: 'check', stage: 'aggregates', done: 0, total: 0 })
       // Planner statistics are part of the sealed file, so queries on large snapshots choose the selective index.
       db.exec('drop table resume_batch; drop table resume_meta')
       if (patch) db.exec('delete from file_link; delete from file_stat')
       fillAggregates(db)
+      progress({ phase: 'check', stage: 'analyze', done: 0, total: 0 })
       db.exec('ANALYZE')
+      progress({ phase: 'check', stage: 'summary and census', done: 0, total: 0 })
       db.prepare("insert into meta (key, value) values ('summary', ?)").run(canonicalJson(computeSummary(db)))
       // The language census (FR136): every discovered file in exactly one row, from the final disposition of each.
       const labels = new Map(discovered.map((d) => [d.path, d.census!]))
@@ -827,17 +830,20 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const missing = [...partial.values()].reduce((n, p) => n + p.paths.length, 0)
       const partialResult: IndexResult['partial'] = partial.size ? { adapters: [...partial.keys()].sort(), missing, files: runs.filter((r) => partial.has(r.spec.id)).reduce((n, r) => n + r.sources.length, 0) } : undefined
       if (partialResult) db.prepare("insert into meta (key, value) values ('partial', ?)").run(canonicalJson({ ...partialResult, paths: [...partial.values()].flatMap((p) => p.paths).sort().slice(0, 20), reason: [...partial].map(([a, p]) => `${a}: ${p.reason}`).join('; ') }))
-      progress({ phase: 'seal', done: 0, total: 0 })
+      progress({ phase: 'seal', stage: 'replay facts', done: 0, total: 0 })
       // Failed results can be reused locally even when the sealed file row has no content hash to bind their facts to.
       const sealedHashes = capturedFileHashes(db)
       const portable = runs.filter(r => r !== late && !r.unstartable && !r.initFailure && !r.dead)
         .flatMap(r => cache!.snapshotRows(r.spec.id, r.keys!, hashOf).filter(row => sealedHashes.get(row.path) === row.content))
       db.prepare("insert into meta (key, value) values ('replay_facts', ?)").run(canonicalJson(portable))
       await Promise.all([durable, cache.flush()])
+      progress({ phase: 'seal', stage: 'publish', done: 0, total: 0 })
       await sealAndPublish(catalog, db, stagingFile, snapshotId, repo.id, keepCurrent, patch && { base: patch.base.id, keys: changedKeys(db) })
+      progress({ phase: 'seal', stage: 'patch record', done: 0, total: 0 })
       fs.rmSync(stagingDir(dataDir, snapshotId), { recursive: true, force: true })
       // What the next index needs to patch this snapshot; a snapshot without it is built whole.
       try { writeSide(dataDir, { v: 1, snapshot: snapshotId, workspace: workspaceDigests, doc_refs: Object.fromEntries(refsByFile), relationships }) } catch (e) { log('warning', 'patch record not written; the next index builds whole', { error: String(e) }) }
+      progress({ phase: 'seal', stage: 'cache prune', done: 0, total: 0 })
       for (const run of runs) cache.prune(repo.id, run.spec.id, run.keys!.values())
       return settle({ snapshotId, status: 'published', analysisMode, counts, reuse: lock.reuse ?? reuse, commit: checkout?.git.commit, adapterPeakRssKb: await peaks(), adapterPhaseMs: phases(), adapterBudgets, ...(memoryRestarts.length ? { memoryRestarts } : {}), ...(fallbacks.length ? { fallbacks } : {}), ...(batches.done ? { resumed: batches } : {}), ...(partialResult ? { partial: partialResult } : {}) })
     } catch (e) {
