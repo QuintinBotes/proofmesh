@@ -4,6 +4,7 @@
 import type Database from 'better-sqlite3'
 import type { FindPracticeData } from '../core/generated.js'
 import type { Catalog, RepositoryRow } from '../meshstore/catalog.js'
+import { liveDuring, snapshotCommit } from '../observations/deploys.js'
 import { runtimeCalls } from '../observations/calls.js'
 import type { ResilienceRow } from '../meshstore/catalog.js'
 
@@ -60,7 +61,7 @@ export function joinRuntime(catalog: Catalog, repo: RepositoryRow, db: Database.
     return { sources: [...new Set(metrics.map((r) => r.source))].sort(), window: { from: f, to: t }, breaker_never_trips: breaker, retry_never_retries: retry,
       note: `Metric counters count every call (no sampling), over ${f} to ${t}. A breaker or retry component is judged never to have fired only with at least ${minCalls} calls through it and nothing fired; under that, or with none imported, unknown. A metric names no code site, so this says whether the repository's protections fired, not which site ran.` }
   })() : undefined
-  return { observed: all.length > 0, window, sources: [...new Set(current.map((c) => c.source))].sort(), sample_rate: sampleRate, calls, stale_calls: all.length - current.length,
+  return { observed: all.length > 0, window, sources: [...new Set(current.map((c) => c.source))].sort(), sample_rate: sampleRate, deployed: from && to ? liveDuring(catalog.deployments(repo.id), { from, to }, snapshotCommit(db)) : null, calls, stale_calls: all.length - current.length,
     enough, min_calls: minCalls, hot_top: hotTop, configured_never_fires: never, unprotected_hot: unprotected, note, ...(resilience ? { resilience } : {}) }
 }
 

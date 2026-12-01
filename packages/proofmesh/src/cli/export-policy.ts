@@ -7,7 +7,7 @@ import type { RepositoryRow } from '../meshstore/catalog.js'
 // Export redaction (#596): the allowlist of the entities and utopia exports. Names and paths leave only for a listed repository and a listed kind.
 export type ExportPolicy = { repositories: string[]; kinds: string[] }
 export const EXPORT_FILE = '.proofmesh/export.yaml'
-export const ALL_KINDS = ['service', 'area', 'endpoint', 'channel', 'table', 'env_var', 'workload', 'link']
+export const ALL_KINDS = ['service', 'area', 'endpoint', 'channel', 'table', 'env_var', 'workload', 'link', 'deployment']
 
 export function loadExportPolicy(repo: RepositoryRow, includeNames: boolean): ExportPolicy {
   const text = readRootFile(repo.root, EXPORT_FILE, repo.name)

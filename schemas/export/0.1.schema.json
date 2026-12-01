@@ -9,6 +9,6 @@
   "properties": {
     "schema_version": { "const": "0.1" },
     "repositories": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Repository names or ids whose names and paths may be exported; * is every repository. Default: none." },
-    "kinds": { "type": "array", "items": { "enum": ["service", "area", "endpoint", "channel", "table", "env_var", "workload", "link"] }, "description": "Entity kinds that may be exported with their names and paths (a link needs both of its repositories listed). The repository record and the summary facts are counts and always leave. Default: none." }
+    "kinds": { "type": "array", "items": { "enum": ["service", "area", "endpoint", "channel", "table", "env_var", "workload", "link", "deployment"] }, "description": "Entity kinds that may be exported with their names and paths (a link needs both of its repositories listed; `deployment` is the environments and deploy times of a fact's commit). The repository record and the summary facts are counts and always leave. Default: none." }
   }
 }

@@ -2,6 +2,8 @@
 // test run wrote (#241). Nothing connects anywhere and nothing runs.
 import type { CallInput } from '../observations/otlp.js'
 import { resolveCalls, symbolResolver, type End } from '../observations/calls.js'
+import { readDeploys } from '../observations/deploys.js'
+import { loadServiceMap, servicesNamed } from '../services/identity.js'
 import { QUERY_FORMATS, readQueries, type QueryFormat } from '../observations/queries.js'
 import { mapComponents, METRIC_FORMATS, readMetrics, type MetricFormat } from '../observations/resilience.js'
 import fs from 'node:fs'
@@ -119,9 +121,33 @@ function importMetrics(catalog: Catalog, repository: string, file: string, forma
   return 0
 }
 
+/**
+ * proofmesh observe import-deploys <workspace | repository> <file> (FR4300 to FR4303): each event's service name is mapped through the service identity map (#590) to the repository
+ * that declares it; a name the map does not give once is listed and not stored. In a lone repository with no map, a service named like the repository is that repository's.
+ */
+function importDeploys(catalog: Catalog, scope: string, file: string, flags: { source?: string }): number {
+  const ws = catalog.workspaces().find((w) => w.name === scope)
+  const repos = ws ? ws.members.map((id) => catalog.repository(id)) : [catalog.repository(scope)]
+  const doc = readDeploys(file), map = loadServiceMap(repos)
+  const source = flags.source ?? doc.source ?? path.basename(file).replace(/\.[^.]*$/, '')
+  if (!source) throw new ProofmeshError('INVALID_ARGUMENT', '--source takes a name')
+  const by = new Map<string, Array<{ service: string; env: string; commit: string; deployed_at: string }>>(), unmapped = new Map<string, string>()
+  for (const e of doc.deployments) {
+    const hit = servicesNamed(map, e.service), repo = hit.length === 1 ? repos.find((r) => r.name === hit[0]!.repository) : !map.services.length && !ws && e.service === repos[0]!.name ? repos[0] : undefined
+    if (!repo) { unmapped.set(e.service, hit.length > 1 ? `ambiguous: ${hit.map((s) => s.id).join(', ')}` : hit.length ? `${hit[0]!.repository} is not in scope` : 'not in the service map (declare it in .proofmesh/services.yaml)'); continue }
+    by.set(repo.id, [...(by.get(repo.id) ?? []), { ...e, service: hit[0]?.id ?? e.service }])
+  }
+  const r = catalog.importDeployments(source, by, os.userInfo().username)
+  console.log(`${plural(r.written, 'deployment event')} imported from ${source} for ${plural(by.size, 'repository')}${r.replaced ? `, replacing ${r.replaced}` : ''}; ${plural(doc.deployments.length - [...by.values()].reduce((n, v) => n + v.length, 0), 'event')} skipped, service not mapped`)
+  for (const [name, why] of unmapped) console.log(`  ${name}: ${why}`)
+  console.log('A deployment event says what went live and when, not that the code ran: observations and exports name the commit live in their window, and say when no deploy covers it.')
+  return 0
+}
+
 export function observe(catalog: Catalog, opts: string[], take: (args: string[], flag: string) => string | undefined): number {
   const format = take(opts, '--format'), source = take(opts, '--source'), server = take(opts, '--server'), test = take(opts, '--test'), strip = take(opts, '--strip-prefix'), from = take(opts, '--from'), to = take(opts, '--to'), rate = take(opts, '--sample-rate')
   if (rate !== undefined && !(Number(rate) > 0 && Number(rate) <= 1)) throw new ProofmeshError('INVALID_ARGUMENT', `--sample-rate takes a fraction above 0 and at most 1 (the share of traces kept); got ${rate}`)
+  if (opts[0] === 'import-deploys' && opts[1] && opts[2]) return importDeploys(catalog, opts[1], path.resolve(opts[2]), { source })
   if (opts[0] === 'import-metrics' && opts[1] && opts[2]) {
     if (!(METRIC_FORMATS as readonly string[]).includes(format ?? '')) throw new ProofmeshError('INVALID_ARGUMENT', `--format takes ${METRIC_FORMATS.join(', ')}; got ${format}`)
     return importMetrics(catalog, opts[1], path.resolve(opts[2]), format as MetricFormat, { source, from, to })
@@ -174,5 +200,5 @@ export function observe(catalog: Catalog, opts: string[], take: (args: string[],
     for (const c of coverage) console.log(`${c.source}  ${c.format}  ${c.path}  ${plural(Object.keys(c.files).length, 'file')} matched, ${c.unmatched.length} not matched  by ${c.imported_by} at ${c.imported_at}`)
     return 0
   }
-  throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh observe import <repository> <file.json> [--sample-rate R] | observe import-metrics <repository> <file> --format otlp-metrics|prometheus [--source NAME] [--from T --to T] | observe import <repository> <report> --format lcov|cobertura|jacoco|go-cover [--source NAME] [--test NAME] [--strip-prefix P] | observe import-queries <repository> <file> --format otlp-json|pg-stat-statements|mysql-digest|slow-log [--source NAME] [--server NAME] [--from T --to T] | observe list <repository> | observe validate <file.json> | observe validate <report> --format F')
+  throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh observe import <repository> <file.json> [--sample-rate R] | observe import-metrics <repository> <file> --format otlp-metrics|prometheus [--source NAME] [--from T --to T] | observe import <repository> <report> --format lcov|cobertura|jacoco|go-cover [--source NAME] [--test NAME] [--strip-prefix P] | observe import-queries <repository> <file> --format otlp-json|pg-stat-statements|mysql-digest|slow-log [--source NAME] [--server NAME] [--from T --to T] | observe import-deploys <workspace | repository> <file.json | file.csv> [--source NAME] | observe list <repository> | observe validate <file.json> | observe validate <report> --format F')
 }

@@ -553,6 +553,44 @@ sources: string[]
  */
 sample_rate: (number | null)
 /**
+ * The commit each service and environment ran during the observation window, from imported deployment events (`observe import-deploys`): the deploy live when the window opened, then each deploy inside it. `known` is false, and `note` says so, when no imported deploy precedes the window: the static facts may then describe code that was not running.
+ */
+deployed: ({
+/**
+ * false when no deployment event is imported for this repository.
+ */
+imported: boolean
+/**
+ * true when some environment has a deploy at or before the window opened.
+ */
+known: boolean
+window: {
+from: string
+to: string
+}
+/**
+ * The commit the snapshot was cut from.
+ */
+snapshot_commit: (string | null)
+environments: {
+service: string
+env: string
+/**
+ * No imported deploy precedes the window, so the commit live when it opened is unknown.
+ */
+unknown_before: boolean
+commits: {
+commit: string
+deployed_at: string
+/**
+ * Whether this is the snapshot commit; null when the snapshot has no commit.
+ */
+matches_snapshot: (boolean | null)
+}[]
+}[]
+note: string
+} | null)
+/**
  * Observed calls into or out of this repository in the window (current ones only).
  */
 calls: number
@@ -1869,6 +1907,44 @@ sources: string[]
  * The trace sampling rate of the imports (--sample-rate); the lowest of several, and null when any import gave none.
  */
 sample_rate: (number | null)
+/**
+ * The commit each service and environment ran during the observation window, from imported deployment events (`observe import-deploys`): the deploy live when the window opened, then each deploy inside it. `known` is false, and `note` says so, when no imported deploy precedes the window: the static facts may then describe code that was not running.
+ */
+deployed: ({
+/**
+ * false when no deployment event is imported for this repository.
+ */
+imported: boolean
+/**
+ * true when some environment has a deploy at or before the window opened.
+ */
+known: boolean
+window: {
+from: string
+to: string
+}
+/**
+ * The commit the snapshot was cut from.
+ */
+snapshot_commit: (string | null)
+environments: {
+service: string
+env: string
+/**
+ * No imported deploy precedes the window, so the commit live when it opened is unknown.
+ */
+unknown_before: boolean
+commits: {
+commit: string
+deployed_at: string
+/**
+ * Whether this is the snapshot commit; null when the snapshot has no commit.
+ */
+matches_snapshot: (boolean | null)
+}[]
+}[]
+note: string
+} | null)
 /**
  * Observed calls into or out of this repository in the window (current ones only).
  */
@@ -4526,6 +4602,44 @@ format: string
 window: {
 from: string
 to: string
+}
+/**
+ * The commit each service and environment ran during the observation window, from imported deployment events (`observe import-deploys`): the deploy live when the window opened, then each deploy inside it. `known` is false, and `note` says so, when no imported deploy precedes the window: the static facts may then describe code that was not running.
+ */
+deployed: {
+/**
+ * false when no deployment event is imported for this repository.
+ */
+imported: boolean
+/**
+ * true when some environment has a deploy at or before the window opened.
+ */
+known: boolean
+window: {
+from: string
+to: string
+}
+/**
+ * The commit the snapshot was cut from.
+ */
+snapshot_commit: (string | null)
+environments: {
+service: string
+env: string
+/**
+ * No imported deploy precedes the window, so the commit live when it opened is unknown.
+ */
+unknown_before: boolean
+commits: {
+commit: string
+deployed_at: string
+/**
+ * Whether this is the snapshot commit; null when the snapshot has no commit.
+ */
+matches_snapshot: (boolean | null)
+}[]
+}[]
+note: string
 }
 queries: number
 imported_by: string
