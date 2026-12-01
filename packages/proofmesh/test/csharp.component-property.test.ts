@@ -1,11 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { fixtureRepo, indexedDataDir, tool } from './helpers.js'
 
-// FR3222: FR3220 and FR3221 are traced to this file in policy/traceability.json.
+// FR3232: FR3230 and FR3231 are traced to this file in policy/traceability.json.
 type Row = { direction: string; resolution: string; basis: string; detail: Record<string, string> | null; other: { qualified_name?: string } }
 const COMPONENTS = 'src/Acme.Core/Components.cs'
 
-describe('FR3220 C# call through a component property of a receiver that has no type (fixtures/cs-component-property, #641)', () => {
+describe('FR3230 C# call through a component property of a receiver that has no type (fixtures/cs-component-property, #641)', () => {
   let d: string
   beforeAll(async () => { ({ dataDir: d } = await indexedDataDir(fixtureRepo('cs-component-property'))) }, 240000)
   const callers = (name: string, path = COMPONENTS) =>
@@ -36,7 +36,7 @@ describe('FR3220 C# call through a component property of a receiver that has no 
   })
 })
 
-describe('FR3221 get_relationships names a C# member as Type.Member (fixtures/cs-component-property, #642)', () => {
+describe('FR3231 get_relationships names a C# member as Type.Member (fixtures/cs-component-property, #642)', () => {
   let d: string
   beforeAll(async () => { ({ dataDir: d } = await indexedDataDir(fixtureRepo('cs-component-property'))) }, 240000)
   const ask = (name: string, path: string) => () => tool(d, 'get_relationships', { subject_id: { name, path }, types: ['calls'], direction: 'in' })

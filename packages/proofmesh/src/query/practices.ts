@@ -13,6 +13,7 @@ import { schemasDir } from '../core/paths.js'
 import { ENVELOPE_VERSION, validator } from '../core/schemas.js'
 import { Catalog, type RepositoryRow } from '../meshstore/catalog.js'
 import { openSnapshot } from '../meshstore/snapshot.js'
+import { cuttable, hasObservations, joinRuntime, NO_OBSERVATIONS } from './runtime-practices.js'
 import { isTestPath } from './tests.js'
 
 type Kind = 'call' | 'type' | 'symbol' | 'config'
@@ -152,6 +153,8 @@ export function findPractice(dataDir: string, input: Record<string, unknown>): E
     if (!known.includes(name)) throw new ProofmeshError('NOT_FOUND', `no practice named ${name}; defined: ${known.join(', ')}`)
     const limitations = [...clampNotes,
       'A site and its cover are read from resolved calls, type uses and configuration reads. A call that did not resolve is matched by its name and the modules its file imports: it is inferred, and an inferred site with no cover is unknown, not uncovered. Arguments, options and headers are not read.']
+    const observed = hasObservations(catalog)
+    if (!observed) limitations.push(NO_OBSERVATIONS)
     const rows: Row[] = repos.map((repo) => {
       const practice = own.get(repo.id)!.find((p) => p.name === name), fromRepo = !!practice, def = practice ?? starter().find((p) => p.name === name)!
       const snapshot = catalog.currentSnapshot(repo.id)
@@ -162,7 +165,8 @@ export function findPractice(dataDir: string, input: Record<string, unknown>): E
         const { sites, unanalysed } = practiceSites(db, def, input.include_tests === true, started + applied.timeout_ms)
         const commit = (JSON.parse((db.prepare("select value from meta where key = 'git'").get() as { value: string } | undefined)?.value ?? '{}') as { commit?: string }).commit ?? null
         if (unanalysed) limitations.push(`${repo.name}: ${unanalysed} file${unanalysed === 1 ? '' : 's'} could not be analysed, so sites in ${unanalysed === 1 ? 'it are' : 'them are'} unknown.`)
-        return { ...base, status: 'checked', snapshot_id: snapshot.id, commit, unanalysed_files: unanalysed, totals: totalsOf(sites), sites: sites.slice(0, applied.max_rows), sites_omitted: Math.max(0, sites.length - applied.max_rows) }
+        return { ...base, status: 'checked', snapshot_id: snapshot.id, commit, unanalysed_files: unanalysed, totals: totalsOf(sites), sites: sites.slice(0, applied.max_rows), sites_omitted: Math.max(0, sites.length - applied.max_rows),
+          ...(observed ? { runtime: joinRuntime(catalog, repo, db, sites, input, applied.max_rows) } : {}) }
       } finally { db.close() }
     })
     const totals = { sites: 0, covered: 0, uncovered: 0, unknown: 0, covered_inferred: 0 }
@@ -184,8 +188,10 @@ export function findPractice(dataDir: string, input: Record<string, unknown>): E
     let out = build()
     while (size(out) > applied.max_bytes) {
       const longest = rows.reduce((a, r) => (r.sites.length > a.sites.length ? r : a), rows[0]!)
-      if (!longest?.sites.length) break
-      longest.sites.pop(); longest.sites_omitted++; stop.add('max_bytes')
+      const spare = rows.flatMap((r) => cuttable(r.runtime)).reduce<unknown[]>((a, l) => (l.length > a.length ? l : a), [])
+      if (!longest?.sites.length && !spare.length) break
+      if (spare.length > (longest?.sites.length ?? 0)) spare.pop(); else { longest!.sites.pop(); longest!.sites_omitted++ }
+      stop.add('max_bytes')
       out = build()
     }
     if (size(out) > applied.max_bytes) throw new ProofmeshError('INVALID_ARGUMENT', `max_bytes ${applied.max_bytes} is too small for a find_practice answer; its envelope alone takes ${size(out)} bytes`, { detail: 'max_bytes_too_small', max_bytes: applied.max_bytes, needed: size(out) })

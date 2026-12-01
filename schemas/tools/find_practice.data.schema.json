@@ -252,6 +252,220 @@
             "type": "integer",
             "minimum": 0,
             "description": "Sites counted in totals but not listed."
+          },
+          "runtime": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "observed",
+              "window",
+              "sources",
+              "sample_rate",
+              "calls",
+              "stale_calls",
+              "enough",
+              "min_calls",
+              "hot_top",
+              "configured_never_fires",
+              "unprotected_hot",
+              "note"
+            ],
+            "description": "Imported runtime call observations joined to the sites. Traces are sampled and an import does not record the rate, so a verdict rests on the window and call count given here; with too little evidence it is unknown, never no.",
+            "properties": {
+              "observed": {
+                "type": "boolean",
+                "description": "false when no imported observation covers this repository."
+              },
+              "window": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": false,
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "properties": {
+                  "from": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
+                  }
+                },
+                "description": "The span of the observation windows the verdicts rest on."
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sample_rate": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Null: imported observations do not record a sampling rate."
+              },
+              "calls": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Observed calls into or out of this repository in the window (current ones only)."
+              },
+              "stale_calls": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Observed calls left out because the code they name changed since they were imported."
+              },
+              "enough": {
+                "type": "boolean",
+                "description": "Whether calls reach min_calls; when false every verdict is unknown."
+              },
+              "min_calls": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "hot_top": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "A site is hot when it is among the hot_top observed sites by calls."
+              },
+              "configured_never_fires": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "yes",
+                  "no",
+                  "unknown",
+                  "sites"
+                ],
+                "description": "Covered sites the observations never saw run: the protection is configured but nothing exercised it. A breaker or retry that did not trip is not told from one that did not run (resilience metrics are separate).",
+                "properties": {
+                  "yes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "no": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Sites the observations are too thin, or too absent, to settle."
+                  },
+                  "sites": {
+                    "type": "array",
+                    "description": "The sites where the claim holds (verdict yes), up to limits.max_rows.",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "path",
+                        "line",
+                        "in",
+                        "site",
+                        "calls",
+                        "evidence_id"
+                      ],
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        },
+                        "line": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "in": {
+                          "type": "string"
+                        },
+                        "site": {
+                          "type": "string"
+                        },
+                        "calls": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "Observed calls attributed to the site in the window: calls from its function that name its line, else calls into its function."
+                        },
+                        "evidence_id": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "unprotected_hot": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "yes",
+                  "no",
+                  "unknown",
+                  "sites"
+                ],
+                "description": "Uncovered sites among the hot_top most-called sites.",
+                "properties": {
+                  "yes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "no": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Sites the observations are too thin, or too absent, to settle."
+                  },
+                  "sites": {
+                    "type": "array",
+                    "description": "The sites where the claim holds (verdict yes), up to limits.max_rows.",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "path",
+                        "line",
+                        "in",
+                        "site",
+                        "calls",
+                        "evidence_id"
+                      ],
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        },
+                        "line": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "in": {
+                          "type": "string"
+                        },
+                        "site": {
+                          "type": "string"
+                        },
+                        "calls": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "Observed calls attributed to the site in the window: calls from its function that name its line, else calls into its function."
+                        },
+                        "evidence_id": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "note": {
+                "type": "string"
+              }
+            }
           }
         }
       }
