@@ -12,9 +12,9 @@ export type OrmLoad = {
   symbol_id: string; qualified_name: string; path: string; line: number
   orm: Orm; table: string | null; entity: string; call: string; select: string[] | null
   loaded: string[]; read: string[]; used_in_query: string[]; unread: string[]; returned: boolean; over_fetch: boolean; reads_tracked: boolean
-  /** The call sits inside a loop or an iteration callback of its function; TypeORM only, false for the other ORMs (#613). */
+  /** The call sits inside a loop or an iteration callback of its function (#613; Prisma and SQLAlchemy too, #668). EF Core loads are not listed. */
   in_loop: boolean
-  /** The call loads many rows (find, findBy, getMany) with no take or limit; TypeORM only (#613). */
+  /** The call loads many rows (find, findBy, getMany, findMany, `.all()`) with no take or limit (#613, #668). */
   unbounded: boolean
 }
 type Site = { symbol_id: string; qualified_name: string; path: string; line: number }
@@ -55,6 +55,31 @@ function loopRanges(text: string): Array<[number, number]> {
       else if (next) end += Math.max(0, text.slice(end).search(/;|\n/)) + 1
     }
     ranges.push([m.index, end])
+  }
+  return ranges
+}
+
+/** Python ranges that run more than once (#668): the body of a `for` or `while` statement, and the element expression of a comprehension. Shortcut: a one-line `for x in y: call()` body and the iterable of a comprehension are not seen. */
+function pyLoopRanges(text: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = []
+  const lines = text.split('\n'), starts: number[] = []
+  lines.reduce((n, l) => { starts.push(n); return n + l.length + 1 }, 0)
+  for (const m of text.matchAll(/\b(?:for\s+[\w,\s()]+?\s+in\b|while\b)/g)) {
+    const row = text.slice(0, m.index).split('\n').length - 1
+    if (/^\s*(?:async\s+)?$/.test(text.slice(starts[row], m.index))) {
+      const indent = /^\s*/.exec(lines[row]!)![0].length
+      let last = row
+      for (let i = row + 1; i < lines.length; i++) {
+        if (lines[i]!.trim() && /^\s*/.exec(lines[i]!)![0].length <= indent) break
+        last = i
+      }
+      if (last > row) ranges.push([starts[row]! + lines[row]!.length, starts[last]! + lines[last]!.length])
+    } else if (m[0] !== 'while') {
+      // A comprehension: the element expression before `for`, back to its opening bracket.
+      let depth = 0, open = -1
+      for (let i = m.index - 1; i >= 0 && open < 0; i--) { if (')]}'.includes(text[i]!)) depth++; else if ('([{'.includes(text[i]!) && depth-- === 0) open = i }
+      if (open >= 0) ranges.push([open, m.index])
+    }
   }
   return ranges
 }
@@ -169,7 +194,7 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
     const typeScript = /\.[cm]?[jt]sx?$/.test(fn.path), python = fn.path.endsWith('.py')
     // A repository field is a name annotated `Repository<Entity>` anywhere in the file, such as a constructor parameter property.
     const repos = new Map([...whole.matchAll(/(\w+)\s*:\s*Repository<\s*(\w+)\s*>/g)].map((m) => [m[1]!, m[2]!]))
-    const loops = typeScript ? loopRanges(text) : []
+    const loops = typeScript ? loopRanges(text) : python ? pyLoopRanges(text) : []
     for (const m of text.matchAll(CALL)) {
       const site = siteOf(m.index)
       if (claimed.has(site)) continue
@@ -216,7 +241,7 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
         loads.push({
           ...where(f.index), orm: f.entity.orm, table: f.entity.table, entity: f.entity.qualified_name, call: f.call, select: select && select.map((x) => colName(f.entity, x)),
           loaded: (select ?? f.entity.columns.map((c) => c.field)).map((x) => colName(f.entity, x)), read: [], used_in_query: f.used.map((x) => colName(f.entity, x)), unread: [],
-          returned: returnedAt(f.index), over_fetch: false, reads_tracked: false, in_loop: false, unbounded: false,
+          returned: returnedAt(f.index), over_fetch: false, reads_tracked: false, in_loop: loops.some(([a, b]) => f.index >= a && f.index < b), unbounded: f.unbounded ?? false,
         })
       } else writes.push({ ...where(f.index), orm: f.entity.orm, table: f.entity.table, entity: f.entity.qualified_name, call: f.call, kind: f.write, columns: f.fields.map((x) => colName(f.entity, x)), column_symbols: [] })
     }
