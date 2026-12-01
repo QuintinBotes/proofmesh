@@ -56,7 +56,7 @@ Roslyn, over the solution's projects, with no restore and no build unless the re
 
 - Symbols, inheritance, interface implementations and overrides; calls resolved to declarations in the repository. A call into a package that would need a restore or generated code is unresolved.
 - Framework rules: ASP.NET Core endpoints (`exposes`, `maps_to`), dependency injection (`registered_as`, `injects`), Entity Framework tables, hosted services (`runs`), MediatR (`dispatches_to`, `handles`), Kafka (`publishes`, `consumes`), configuration (`reads_config`), package references (`depends_on_package`), named HTTP clients (`AddHttpClient("name")` gives a `service` symbol and `calls_service`, rule `http_client_name`), and Pulumi resources (`new T("name", ...)` for a type deriving from Pulumi's `CustomResource` or `ComponentResource`, named as the TypeScript rules name them, with `references` and `depends_on`).
-- References: a use of a repository declaration other than a call (a type named, a property or field read or written, a constant or enum member used, an object created, an attribute, a method passed as a delegate, a `nameof`) is a `references` relationship, one per user and target at its first site, with every further site of the use as more evidence (protocol 1.3, FR1286) and its uses in `detail.use`. Enum members are `field` symbols. Names that bind outside the repository, or not at all, are not recorded, so the capability is partial.
+- References: a use of a repository declaration other than a call (a type named, including each type a base list names (FR3305), a property or field read or written, a constant or enum member used, an object created, an attribute, a method passed as a delegate, a `nameof`) is a `references` relationship, one per user and target at its first site, with every further site of the use as more evidence (protocol 1.3, FR1286) and its uses in `detail.use`. Enum members are `field` symbols. Names that bind outside the repository, or not at all, are not recorded, so the capability is partial.
 - A call that does not bind carries the name it calls (`detail.callee`), its argument count (`detail.arity`) and the compiler's first error inside it (`detail.compiler`); a failure caused only by a name that does not bind is blamed on that name. `nameof(...)` is not a call.
 - A repository's conventions file adds jobs, feature flags and code-declared owners (see `conventions.md`).
 
@@ -138,7 +138,7 @@ The TypeScript, TSX and C# grammars are shipped too (FR310), but the tier reads 
 
 - A file goes to the syntax tier when its adapter is unavailable (no .NET SDK, the adapter missing), answers `failed` for it, dies, runs out of restarts or cannot start. The rest of the repository keeps its precise facts, and the snapshot publishes. A file the adapter had already analysed before it died keeps its facts.
 - Each such file records tier `syntax` and why in its disposition detail: `adapter_unavailable:<adapter>`, or `adapter_failed:<adapter>` with the adapter's own detail after it. The census row names the same reason with its remedy (FR312); the finished job's result, a line of `proofmesh index` and the snapshot's meta `fallbacks` give the adapter, the number of files and the stored failure, never the adapter's stderr (FR314). For an adapter that is not built, the result and the line add what is missing and where it was looked for: `adapter_unavailable:csharp (not built: looked in <paths>)`; the file rows, census and meta keep the bare reason (FR385).
-- Facts: declarations, call sites without targets, imports (`import` and `export ... from`, `require`, C# `using`), and TypeScript `extends` and `implements`. Framework rules (routes, dependency injection, EF) and resolved calls are `unsupported` on these files (FR319). C# heritage needs the precise tier, because a base list does not say which base is an interface.
+- Facts: declarations, call sites without targets, imports (`import` and `export ... from`, `require`, C# `using`), and TypeScript `extends` and `implements`. Framework rules (routes, dependency injection, EF) and resolved calls are `unsupported` on these files (FR319). C# base lists are recorded as supertypes the constrained pass binds, and it says which base is an interface (FR3300).
 - Keys are the precise tier's: TypeScript names are `<module>:<Class>.<member>`; C# names are in namespace form, read from the source (block and file-scoped namespaces, nested types, a generic type with its parameters, an overload not told apart by parameter types), so every declaration the syntax tier finds has the key Roslyn gives it (FR316). Roslyn adds the projects and generated members. When the adapter comes back the files move to the precise tier with their keys unchanged, a note on them reads `tier_changed`, and the index equals a clean one (FR315).
 - A snapshot degraded by a crash is never the answer to a later index: the next index asks the adapter again under a new `retry` number, and an adapter that is merely unavailable is part of identity as before. An adapter that cannot answer workspace gives all its files to the syntax tier.
 
@@ -236,6 +236,27 @@ The same pass binds Kotlin, PHP and Ruby names by their own rules (FR880 to FR89
 - Ruby (FR887 to FR889): a file sees itself and the files it requires, directly or through each other, and nothing else, so a class of the same name in a file nothing requires is never a candidate. `class A::B` names the constant `A::B`, and a constant inside it is looked up in `A::B` and at the top level, never in `A`. A constant an ancestor of the innermost class declares (`Base::LIMIT` written `LIMIT` in `class Order < Base`) comes before the top level. A `def` inside `class << self` is a singleton method, and only a `def` at the start of a line with no class or module around it is a top-level `def`, so one inside a block (`Struct.new do`, `describe do`) is none. A file of a gem the requiring gem does not depend on is `dependency_missing`, one it declares only for development keeps its row, and a file in no gem is not judged.
 - A call on any other receiver (`o.total()`, `$u->save()`, `Cart.new.add`) binds to nothing, as in the other languages.
 - Not followed yet: Zeitwerk's path-to-constant autoloading (a Rails application with no `require` binds only within each file), `extend`, `prepend` and `module_function`, the methods of a PHP trait, a `use` inside a PHP namespace block applying to that block only, Kotlin extension functions, and a Kotlin local value named like a type.
+
+## The syntax tier: constrained name matching in C#
+
+The same pass binds C# names by the language's own rules (FR3300 to FR3303), with the same outcomes as above: a `candidate` or `ambiguous` row naming its rule, `inferred`, never `resolved`, at most five candidates, and the row the tier wrote where no rule binds. It reads the types the files declare, their `using` directives and namespaces, and, for a call on a variable, what the source states about the variable's type. It runs only for files the Roslyn adapter did not analyse.
+
+| rule | what it binds |
+|---|---|
+| `cs_base_list` | each type a base list names, to the class, struct or interface of that name (nested in an enclosing type, in an enclosing namespace, innermost first, or in a namespace a `using` names, or an alias of one); the row is `implements` when the bound type is an interface or the subject is one, else `inherits` |
+| `cs_same_class` | a bare `F()` or `this.F()` to the methods `F` of the innermost enclosing type that has one, its own or those of its base types and interfaces |
+| `cs_inherited` | `base.F()` to the methods of the base types |
+| `cs_type_name` | `T.F()` to the methods of the type `T` names, written bare, through a `using` or with its namespace; `new T()` to the constructors of `T` (to `T` when it declares none), the number of type arguments written telling `Box<int>` from `Box<int, string>` |
+| `cs_declared_type` | `x.F()` where `x` is a field, property, parameter, local, loop or catch variable declared with a type, to the methods `F` of that type |
+| `cs_new_type` | `x.F()` where `x` is a `var` assigned `new T()`, and `new T().F()` |
+| `cs_cast_type` | `x.F()` where `x` is a `var` assigned a cast or `as T`, and `((T)o).F()` |
+| `cs_generic_argument` | `x.F()` where `x` is a `var` assigned a generic call with one type argument, `c.GetInstance<T>()`, to the methods `F` of `T`: the convention of a container or factory, and why the row is inferred |
+| `cs_lambda_parameter` | `x.F()` where `x` is a lambda parameter written without a type, to the methods `F` of the type that every method of the called name (`services.AddMediatR(cfg => ...)`) states for that delegate parameter, `Action<T>` or `Func<T, R>`, written in its own file |
+| `cs_extension_method` | `x.F()` where `F` is an extension method whose `this` parameter has the type written for `x`'s declaration or one of the bases of the repository's type |
+
+- A method of a type hides those of its bases, so a search goes to the base types only when the type declares none of that name; a base type the repository does not hold makes what is found ambiguous, and a bare call past one binds nothing.
+- A call on any receiver whose type the source does not state (a call result, an index, a variable assigned a call, a field it inherits, a lambda parameter of an unknown method) binds to nothing, and a variable named like a type hides the type. Visibility is not read: a private method is a candidate where it is named.
+- Not followed yet: `using static`, local functions, properties and events as delegates, the members a `partial` type declares in another file under another namespace block, and a type named by a global alias.
 
 ## The build graph: JavaScript and Go modules
 
@@ -494,14 +515,14 @@ A tier is `supported` only when the latest committed results of the pinned publi
 - `syntax` (inferred): symbol recall 95% and precision 98%, import recall 95% (Q5), caller precision 80% and recall 60% (Q1 to Q3), and no edge that crosses modules without a declared dependency. The benchmark measures symbols (recall and precision of callables against the compiler's) and cross-module edges (resolved calls, references, inheritance and implementation between files of different directories, with no import of the target or of its directory), and no `syntax` row meets the bars today.
 - `scip` and `precise` (observed): recall and precision 95% on Q1, Q2, Q4, Q5, Q6 and Q9, 90% on Q3, and a valid shortest path on Q8. The SCIP column is fidelity, not accuracy: the truth is read from the index the tier imports. A language with a semantic adapter never reads a SCIP index for its files, so Python's observed tier is `precise` (Pyright), scored against scip-python's truth.
 
-PHP's truth is scip-php 0.0.1 (Slim 4.14.0) and C#'s is scip-dotnet 0.2.16 (MediatR 12.4.1), both in pinned containers. A language with a semantic adapter never reads a SCIP index for its files, so C#'s observed tier is `precise` (the Roslyn adapter), scored against scip-dotnet's truth.
+PHP's truth is scip-php 0.0.1 (Slim 4.14.0) and C#'s is scip-dotnet 0.2.16 (MediatR 12.4.1), both in pinned containers. A language with a semantic adapter never reads a SCIP index for its files, so C#'s observed tier is `precise` (the Roslyn adapter), scored against scip-dotnet's truth. It reads the NuGet packages the compiler run restored (`NUGET_PACKAGES`, in the corpus's `second_env`), so the result does not depend on the machine's own cache, and meets every bar of the committed result (#603, FR3306).
 
 | Benchmark language | Tier | Status |
 |---|---|---|
 | `c` | syntax | experimental |
 | `c` | scip | experimental |
 | `csharp` | syntax | experimental |
-| `csharp` | precise | experimental |
+| `csharp` | precise | supported |
 | `go` | syntax | experimental |
 | `go` | scip | experimental |
 | `java` | syntax | experimental |

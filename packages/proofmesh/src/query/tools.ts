@@ -2561,7 +2561,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     if (direction !== 'in') all.push(...mergeInto([...ids.map((id) => ctx.db.prepare(`select a.*, ${siteCols(ctx.db)} from assertion a${indexed('assertion_by_source_site')} where a.source_id = ? and +a.type in (${tp}) and +a.resolution in (${rp})${outFilter}${notTest('a.target_id')} order by ${siteOrder(ctx.db)} limit ?`).all(id, ...types, ...resolutions, cap) as A[]), inherited], 'out'))
     // Inbound: assertions that target the subject, and candidate or ambiguous calls whose candidates name it (A18). A call or reference
     // to a member the subject implements or overrides may dispatch to it, so those come too, each saying which member it named.
-    const via = !isFile && !isExternal && direction !== 'out' ? dispatchedFrom(ctx.db, subject) : new Map<string, string>()
+    // A type that implements or extends another is a subtype of it, not a call or reference that lands on it, so only a member is reached through dispatch.
+    const via = !isFile && !isExternal && direction !== 'out' && !ctx.db.prepare("select 1 from symbol where id = ? and kind in ('class', 'interface', 'struct', 'enum', 'type_alias')").get(subject) ? dispatchedFrom(ctx.db, subject) : new Map<string, string>()
     const dispatched = types.filter((t) => t === 'calls' || t === 'references'), named = [subject, ...via.keys()]
     const vp = [...via.keys()].map(() => '?').join(','), dp = dispatched.map(() => '?').join(','), np = named.map(() => '?').join(',')
     const inbound = `select * from assertion where (target_id in (${sp}) and type in (${tp})${via.size && dispatched.length ? ` or target_id in (${vp}) and type in (${dp})` : ''}) and resolution in (${rp})${notTest('assertion.source_id')} union select a.* from assertion_candidate c join assertion a on a.id = c.assertion_id where c.symbol_id in (${np}) and a.type in (${tp}) and a.resolution in (${rp})${notTest('a.source_id')}`

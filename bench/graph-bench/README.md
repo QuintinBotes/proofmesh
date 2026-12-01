@@ -314,24 +314,27 @@ Results (2026-11-30), precision / recall over all questions of a class, as for G
 - PHP's dependencies are installed once online from `php-composer.lock` (committed; it is the lockfile Slim's `composer install` produced), then the index runs offline. C#'s NuGet packages are fetched once online and the index runs offline with `NuGetAudit=false`.
 - scip-php records no implementation relationship, so PHP's Q4 truth reads a type named after `implements` or `extends` in a class or interface header as one (`php_heritage` in `scip_truth.py`); a SCIP tier that reads the same index finds none of them (0%). scip-dotnet records namespaces, not files, so C#'s imports are a namespace named on a `using` line, resolved to the files declaring a type in it (`imports: csharp`); entry points are the files nothing imports.
 - A language with a semantic adapter never reads a SCIP index for its files, so C#'s second tier is the Roslyn adapter, and the syntax tier is that adapter switched off (`PROOFMESH_CS_ADAPTER` naming a file that is not there).
+- The Roslyn tier reads the packages the compiler run restored (`NUGET_PACKAGES` of `second_env` is `{cache}/nuget`). It read `$HOME/.nuget/packages` before, so a machine without MediatR's test packages (SimpleInjector, Lamar) could not bind `container.GetInstance<IMediator>()` and Q3 answered 0 rows (#603).
+- scip-dotnet names a type by its last namespace segment, so `MediatR.Tests.PipelineTests.InnerBehavior`, the same type of `...DependencyInjection.Tests` and a generic type of the same name are one symbol, declared in several places. The truth counts each declaration (`declarations: all` in the corpus's `truth` profile): Q4 expects the 24 implementers of `IPipelineBehavior`, where the first declaration of each symbol gave 17 (`facts.def_sites` in `scip_truth.py`). The seven declarations the first-declaration truth lacked are nested classes of the two `PipelineTests.cs` files, each written `: IPipelineBehavior<...>`.
+- scip-dotnet reports every call of a generic method instance on the first overload of that name: `IPublisher.Publish(+1).` (the generic one) has no call site while `IPublisher.Publish().` has 16, and Roslyn binds `mediator.Publish(new Ping())` to `Publish<Ping>` (`A_base_list_names_a_reference_to_each_type_it_lists_and_a_call_of_a_generic_instance_binds_to_the_generic_overload` in `adapters/csharp/test`). Q3's target lists both overloads (`overloads` in the corpus), so its callers are those of the method, 15 of them, and a tier is asked for both (`ask.mjs`).
 
 Precision / recall over all questions of a class:
 
 | Class, precision / recall | PHP syntax | PHP SCIP fidelity | C# syntax | C# Roslyn |
 |---|---|---|---|---|
-| callers (Q1 to Q3) | 100.0% / 68.2% | 100.0% / 100.0% | - / 0.0% | 100.0% / 78.6% |
-| implementers (Q4) | 100.0% / 100.0% | - / 0.0% | - / 0.0% | 70.8% / 100.0% |
-| importers (Q5) | - / 0.0% | 100.0% / 100.0% | - / 0.0% | - / 0.0% |
-| dependents (Q6) | - / 0.0% | 100.0% / 100.0% | - / 0.0% | - / 0.0% |
-| callers to 3 hops (Q7) | 100.0% / 100.0% | 100.0% / 100.0% | - / 0.0% | 88.9% / 100.0% |
-| type users (Q9) | - / 0.0% | 85.7% / 100.0% | 0.0% / 0.0% | 96.0% / 92.3% |
-| entry points (Q12) | 34.1% / 100.0% | 100.0% / 100.0% | 8.1% / 100.0% | 8.1% / 100.0% |
+| callers (Q1 to Q3) | 100.0% / 68.2% | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% |
+| implementers (Q4) | 100.0% / 100.0% | - / 0.0% | 100.0% / 100.0% | 100.0% / 100.0% |
+| importers (Q5) | - / 0.0% | 100.0% / 100.0% | - / 0.0% | 100.0% / 100.0% |
+| dependents (Q6) | - / 0.0% | 100.0% / 100.0% | - / 0.0% | 100.0% / 100.0% |
+| callers to 3 hops (Q7) | 100.0% / 100.0% | 100.0% / 100.0% | 70.6% / 85.7% | 93.3% / 100.0% |
+| type users (Q9) | - / 0.0% | 85.7% / 100.0% | 0.0% / 0.0% | 96.3% / 100.0% |
+| entry points (Q12) | 34.1% / 100.0% | 100.0% / 100.0% | 9.7% / 100.0% | 85.7% / 100.0% |
 | call path (Q8) | no valid path (shortest 3) | valid (shortest 3) | no valid path (shortest 3) | valid (shortest 3) |
-| tests that reach (Qt) | 100.0% / 100.0% | 100.0% / 100.0% | - / 0.0% | 100.0% / 100.0% |
+| tests that reach (Qt) | 100.0% / 100.0% | 100.0% / 100.0% | 72.7% / 100.0% | 76.1% / 87.5% |
 
 ### Syntax tier symbols and cross-module edges (#9)
 
-Each run now also scores the syntax tier's symbols and cross-module edges, the two figures the syntax bar needs. The truth is every callable the compiler declares in a tracked file; the syntax tier's side is its `function`, `method` and `constructor` symbols, matched by file and declaration line. A cross-module edge is a resolved or candidate call, reference, inheritance or implementation between files of different directories where the source file imports neither the target file nor a file of its directory (`syntax_structure` in `go_callers.py`; it reads the snapshot with `proofmesh export --format csv`).
+Each run now also scores the syntax tier's symbols and cross-module edges, the two figures the syntax bar needs. The truth is every callable the compiler declares in a tracked file; the syntax tier's side is its `function`, `method` and `constructor` symbols, matched by file and declaration line (C#: each declaration is matched to the callable symbol whose span holds it, since the compiler declares a method at its name and the tier's symbol begins at its attributes; `spans.mjs` finds it through `get_symbols_at`). A cross-module edge is a resolved or candidate call, reference, inheritance or implementation between files of different directories where the source file imports neither the target file nor a file of its directory (`syntax_structure` in `go_callers.py`; it reads the snapshot with `proofmesh export --format csv`).
 
 | Language | Symbols found / expected | Symbol recall | Symbol precision | Edges across modules |
 |---|---|---|---|---|
@@ -342,8 +345,8 @@ Each run now also scores the syntax tier's symbols and cross-module edges, the t
 | c | 339 / 340 | 99.7% | 73.1% (339 of 464) | 486 |
 | rust | 726 / 760 | 95.5% | 95.9% (726 of 757) | 32 |
 | php | 705 / 705 | 100.0% | 99.6% (705 of 708) | 22 |
-| csharp | 308 / 436 | 70.6% | 66.1% (308 of 466) | 7 |
+| csharp | 466 / 466 | 100.0% | 100.0% (466 of 466) | 497 |
 
-The bar is recall 95% and precision 98% with no edge across modules. Only Go passes the symbol figures; PHP passes them at 100% and 99.6% and has 22 cross-module edges. No `syntax` tier qualifies, because Q5 (import recall 95%) also fails for each, and none is marked `supported`. Examples of the symbols each side lacks are in `symbols.missing` and `symbols.extra` (the first 20) of every committed result.
+The bar is recall 95% and precision 98% with no edge across modules. Go, PHP and C# pass the symbol figures; PHP has 22 cross-module edges, and C# has 497 because its imports are unresolved in the syntax tier, so no file imports what its new candidate calls and types reach. No `syntax` tier qualifies, because Q5 (import recall 95%) also fails for each, and no `syntax` tier is marked `supported`. Examples of the symbols each side lacks are in `symbols.missing` and `symbols.extra` (the first 20) of every committed result.
 
-Each language's 30-row spot-check sample is `reviewed/<language>-sample.json` (`agree` records the owner's check). The owner spot-checked all eight samples on 30 Nov 2026: 238 of 240 rows agreed, and the 2 wrong ones were fixed in this PR. C Q7b listed `main` in `test.c` as a 3-hop caller of `parse_value`, because every test's `main` shares one scip-clang symbol (the corpus now sets `scope_redefined`, which scopes a symbol defined in several files to each). PHP Q12 listed `Slim/Routing/Route.php` as imported by nothing, because scip-php emits no occurrences for some test files, so a top-level `use` in any tracked PHP file now counts as an import. Both truths were regenerated (identical across two runs) and rescored; `results/c.json` and `results/php.json` are updated. The reviewed samples keep the rows the owner saw. `pnpm check:languages` reads `results/<language>.json`, the committed copy of a run's `summary.json`, against the bars in `docs/proofmesh/languages.md`; no tier is `supported` yet.
+Each language's 30-row spot-check sample is `reviewed/<language>-sample.json` (`agree` records the owner's check). The owner spot-checked all eight samples on 30 Nov 2026: 238 of 240 rows agreed, and the 2 wrong ones were fixed in this PR. C Q7b listed `main` in `test.c` as a 3-hop caller of `parse_value`, because every test's `main` shares one scip-clang symbol (the corpus now sets `scope_redefined`, which scopes a symbol defined in several files to each). PHP Q12 listed `Slim/Routing/Route.php` as imported by nothing, because scip-php emits no occurrences for some test files, so a top-level `use` in any tracked PHP file now counts as an import. Both truths were regenerated (identical across two runs) and rescored; `results/c.json` and `results/php.json` are updated. The reviewed samples keep the rows the owner saw. `pnpm check:languages` reads `results/<language>.json`, the committed copy of a run's `summary.json`, against the bars in `docs/proofmesh/languages.md`; only C#'s `precise` tier is `supported` (#603).

@@ -14,7 +14,7 @@ public static class References
 
     public static Reference? Of(SemanticModel model, SimpleNameSyntax name, DeclarationIndex index)
     {
-        if (name.IsVar || IsCallee(name) || Inside<BaseListSyntax>(name) || Inside<UsingDirectiveSyntax>(name) || Inside<BaseNamespaceDeclarationSyntax>(name, stopAt: n => n is MemberDeclarationSyntax and not BaseNamespaceDeclarationSyntax)) return null;
+        if (name.IsVar || IsCallee(name) || Inside<UsingDirectiveSyntax>(name) || Inside<BaseNamespaceDeclarationSyntax>(name, stopAt: n => n is MemberDeclarationSyntax and not BaseNamespaceDeclarationSyntax)) return null;
         var symbol = model.GetSymbolInfo(name).Symbol;
         var expression = Accessed(name);
         var nameOf = InNameOf(model, name);

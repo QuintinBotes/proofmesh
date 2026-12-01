@@ -2,6 +2,7 @@
 // qualifier is a variable declared in scope (which then hides a package or type of the same name), and whether the call is `new`.
 // The core binds the name from these facts and the module graph; this file only reads syntax.
 import type { Node } from 'web-tree-sitter'
+import { csharpFacts } from './csharp-scope.js'
 import { goBinding, goSelectorType } from './go-scope.js'
 
 export type CallFacts = Record<string, string>
@@ -57,6 +58,7 @@ export function callFacts(lang: string, call: Node, callee: Node, byteOffsets: U
     const qualifier = call.type === 'scoped_call_expression' ? written : target?.type === 'qualified_name' ? written.slice(0, written.lastIndexOf('\\')) || '\\' : ''
     return { ...(call.type === 'object_creation_expression' ? { form: 'new' } : {}), ...(qualifier ? { qualifier } : {}) }
   }
+  if (lang === 'csharp') return csharpFacts(call)
   if (lang !== 'go' && lang !== 'java') return {}
   if (call.type === 'object_creation_expression') {
     let type = call.childForFieldName('type')

@@ -76,7 +76,8 @@ def grade(expected, answer, documents, tier):
 
 def declared(facts, row):
     """A symbol row (path, start and end line) as the compiler's declaration: the first one inside its span."""
-    lines = sorted(line for path, line in facts.defs.values() if path == row["path"] and row["start_line"] <= line <= row["end_line"])
+    sites = (d for v in facts.def_sites.values() for d in v) if facts.profile.get("declarations") == "all" else facts.defs.values()
+    lines = sorted(line for path, line in sites if path == row["path"] and row["start_line"] <= line <= row["end_line"])
     return row["path"], lines[0] if lines else row["start_line"]
 
 
@@ -121,8 +122,22 @@ def syntax_structure(repo, env, facts, documents):
         nodes = list(csv.DictReader(open(Path(tmp) / "x" / "nodes.csv", newline="")))
         edges = list(csv.DictReader(open(Path(tmp) / "x" / "edges.csv", newline="")))
     got = {(n["path"], int(n["line"])) for n in nodes if n["entity"] == "symbol" and n["kind"] in SYMBOL_KINDS and n["path"] in documents}
-    want = {facts.defs[s] for s, k in facts.kind.items() if k in CALLABLE and s in facts.defs and facts.defs[s][0] in documents}
-    hits = len(got & want)
+    if facts.profile.get("declarations") == "all":
+        # A compiler declares a C# method at its name and the tier's symbol begins at its attributes, so each declaration is matched to the
+        # callable symbol whose span holds it; a symbol the compiler shares between same-named types is one declaration per site.
+        want = {d for s, k in facts.kind.items() if k in CALLABLE for d in facts.def_sites[s] if d[0] in documents}
+        with TemporaryDirectory() as tmp:
+            asked = Path(tmp) / "locations.json"
+            asked.write_text(json.dumps([f"{p}:{n}" for p, n in sorted(want)]))
+            spans = json.loads(subprocess.check_output(["node", HERE / "spans.mjs", env["PM_DATA_DIR"], repo, asked], env=env))
+        found = {d: spans.get(f"{d[0]}:{d[1]}") for d in want}
+        matched = {d: (d[0], found[d]["start_line"]) for d in want if found[d] and found[d]["kind"] in SYMBOL_KINDS}
+        hits, covered = len(set(matched.values()) & got), len(matched)
+        want_missing, extra = sorted(want - set(matched))[:20], sorted(got - set(matched.values()))[:20]
+    else:
+        want = {facts.defs[s] for s, k in facts.kind.items() if k in CALLABLE and s in facts.defs and facts.defs[s][0] in documents}
+        hits = covered = len(got & want)
+        want_missing, extra = sorted(want - got)[:20], sorted(got - want)[:20]
     target = lambda e: {k.split("#")[0] for k in json.loads(e["candidate_keys"] or "[]")} or ({e["target"].split(":", 1)[1].split("#")[0]} if e["target"].startswith(("symbol:", "file:")) else set())
     imported = defaultdict(set)
     for e in edges:
@@ -136,8 +151,8 @@ def syntax_structure(repo, env, facts, documents):
             a = e["path"]
             if b != a and posixpath.dirname(b) != posixpath.dirname(a) and not any(posixpath.dirname(i) == posixpath.dirname(b) for i in imported[a]):
                 crossing.append([a, int(e["line"]), b])
-    return {"symbols": {"hits": hits, "reported": len(got), "expected": len(want), "precision": hits / len(got) if got else None, "recall": hits / len(want) if want else None,
-                        "missing": sorted(want - got)[:20], "extra": sorted(got - want)[:20]},
+    return {"symbols": {"hits": hits, "reported": len(got), "expected": len(want), "precision": hits / len(got) if got else None, "recall": covered / len(want) if want else None,
+                        "missing": want_missing, "extra": extra},
             "cross_module_edges": len(crossing), "cross_module_examples": sorted(crossing)[:20]}
 
 
@@ -236,7 +251,8 @@ def score(cfg, cache, output, produce, language):
             at = lambda s: dict(zip(("path", "line"), compiled.defs[s]))
             asked[q] = {"class": target["class"], "symbol": target.get("symbol"), "key": target.get("key"),
                         **(at(target["symbol"]) if "symbol" in target else {"path": target.get("path", ""), "line": 1}),
-                        **({"from": at(target["from"])} if "from" in target else {}), **({"prefix": target["prefix"]} if "prefix" in target else {})}
+                        **({"from": at(target["from"])} if "from" in target else {}), **({"prefix": target["prefix"]} if "prefix" in target else {}),
+                        **({"overloads": [at(s) for s in target["overloads"]]} if "overloads" in target else {})}
         tool = cfg.get("producer") or ("scip-java" if cfg["suffix"] == ".java" else "scip-go")
         report = {"language": language, "repository": cfg["repository"], "commit": cfg["commit"],
                   "proofmesh_commit": subprocess.check_output(["git", "-C", HERE, "rev-parse", "HEAD"], text=True).strip(),
@@ -253,7 +269,8 @@ def score(cfg, cache, output, produce, language):
             data = work / ("scip" if tier == "SCIP fidelity" else tier)
             env = {**os.environ, "PM_DATA_DIR": str(data), "PROOFMESH_HOST_MEMORY_MB": "512", "PROOFMESH_ADAPTER_MEMORY_MB": "256",
                    **cfg.get("index_env", {}), **(cfg.get("second_env", {}) if tier != "syntax" else {})}
-            env = {k: v.replace("{root}", str(HERE.parents[1])) for k, v in env.items()}  # an adapter path in the corpus is relative to the checkout
+            # An adapter path in the corpus is relative to the checkout, and a package folder to the cache the compiler restored into.
+            env = {k: v.replace("{root}", str(HERE.parents[1])).replace("{cache}", str(cache)) for k, v in env.items()}
 
             def cli(*args):
                 subprocess.run([HERE / "pm", *args], check=True, env=env, stdout=sys.stderr)
