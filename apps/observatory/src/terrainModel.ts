@@ -1,7 +1,7 @@
 // The Terrain's model (FR1400 to FR1407): which cell each area is, the bundles between areas, and what a given zoom draws and
 // labels. Pure, no DOM, so it is testable; Terrain.tsx draws what it returns. The layout is a force layout clustered by area (#451):
 // an area's cell is the box of its symbols, and its hull is the soft outline Terrain.tsx draws round them.
-import { areaFog, areaLabel, shortName, type GalaxyArea, type GalaxyData } from './galaxyData'
+import { areaFog, areaLabels, shortName, type GalaxyArea, type GalaxyData } from './galaxyData'
 import { MIN_SITES } from './share'
 import { plural } from './plural'
 
@@ -202,7 +202,7 @@ export function labels(d: GalaxyData, t: Terrain, v: View, o: LabelOptions = {})
     if (c < 0) return
     const r = cellRect(d, v, c)
     if (r.width < LABEL_PX || r.height < LABEL_PX || !onScreen(r)) return
-    const text = `${areaLabel(a.name).replace(/ /g, ' ')} ${a.count.toLocaleString('en')}`, width = text.length * CHAR_PX + 8
+    const text = `${areaLabels(d.areas)[k]!.replace(/ /g, ' ')} ${a.count.toLocaleString('en')}`, width = text.length * CHAR_PX + 8
     const [lx, ly] = areaCentre(d, t, k)
     // The middle of the hull, pulled into view while some of the hull is in view, so a name stays beside the code being read.
     const inL = Math.max(r.left, 0), inR = Math.min(r.left + r.width, v.width), inT = Math.max(r.top, 0), inB = Math.min(r.top + r.height, v.height)
