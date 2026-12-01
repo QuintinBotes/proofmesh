@@ -235,7 +235,7 @@ describe('FR166 FR167 FR168 FR170 edge cases of the join between call sites and 
     expect(edges(d, 'calls').map((r) => [r[0], r[1], r[2]])).toEqual([['com.shop.build', 'resolved', 'com.shop.Circle.<init>'], ['com.shop.build', 'resolved', 'com.shop.Square']])
   }, 240000)
 
-  it('FR3033 FR3037 overloaded constructors keep the overload mark the index gives them, and a type parameter and a parameter are no declaration', () => {
+  it('FR3244 FR3037 overloaded constructors keep the overload mark the index gives them, and a type parameter and a parameter are no declaration', () => {
     const P = 'java/Pair.java', M = 'java/Maker.java', CTOR = `${JAVA}com/shop/Pair#\`<init>\`(+1).`
     const write = (repo: string) => {
       fs.writeFileSync(path.join(repo, P), 'package com.shop;\n\npublic class Pair<T> {\n    public Pair(T a) {\n    }\n\n    public Pair(T a, T b) {\n    }\n}\n')
@@ -339,7 +339,7 @@ describe('FR166 FR167 FR168 FR170 edge cases of the join between call sites and 
     expect(circle('inherits')).toEqual([['com.shop.Circle', 'resolved_external', 'jdk:java.io.Serializable', 'semantic_resolver', 3, null, { kind: 'unknown' }], ['com.shop.Circle', 'resolved_external', 'jdk:java.lang.Thread', 'semantic_resolver', 3, null, null]])
   }, 240000)
 
-  it('FR3036 an import with no index occurrence (a scip-clang #include) is bound through the build graph, marked as the syntax tier\'s rule and not the index\'s', () => {
+  it('FR3245 an import with no index occurrence (a scip-clang #include) is bound through the build graph, marked as the syntax tier\'s rule and not the index\'s', () => {
     const files = (repo: string) => { fs.writeFileSync(path.join(repo, 'util.h'), 'int util(void);\n'); fs.writeFileSync(path.join(repo, 'main.c'), '#include "util.h"\n\nint main(void) { return util(); }\n') }
     const docs = (repo: string): Doc[] => [...fixtureIndex(repo), { path: 'main.c', language: 'c', typed: true, occurrences: [{ symbol: 'scip-clang cmake shop 1.0 main().', range: place(repo).at('main.c', 'int main', 'main'), enclosing: place(repo).line('main.c', 'int main'), def: true }], symbols: [{ symbol: 'scip-clang cmake shop 1.0 main().', kind: 17 }] }]
     const { d } = named('scip-calls', docs, files)
