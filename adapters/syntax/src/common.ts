@@ -30,18 +30,7 @@ export function toolchain(names: string[]): Record<string, string> {
   return out
 }
 
-/** UTF-8 byte offset of every UTF-16 code unit index, because Tree-sitter counts code units and the protocol counts bytes. */
-export function byteOffsets(text: string): Uint32Array {
-  const out = new Uint32Array(text.length + 1)
-  let bytes = 0
-  for (let i = 0; i < text.length; i++) {
-    out[i] = bytes
-    const c = text.charCodeAt(i)
-    bytes += c < 0x80 ? 1 : c < 0x800 ? 2 : c >= 0xd800 && c <= 0xdbff ? 4 : c >= 0xdc00 && c <= 0xdfff ? 0 : 3
-  }
-  out[text.length] = bytes
-  return out
-}
+export { byteOffsets } from './offsets.js'
 
 /** The last line holding content, counting a final line break as the end of that line. */
 export const lastLine = (text: string) => Math.max(1, text.split('\n').length - (text.endsWith('\n') ? 1 : 0))
