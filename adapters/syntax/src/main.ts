@@ -9,6 +9,7 @@ import { Parser, Query, type Node, type Tree } from 'web-tree-sitter'
 import { byteOffsets, grammarsDir, language, lastLine, manifest, parser, send, toolchain, type Range } from './common.js'
 import { readNotebook, type NotebookCell } from './notebook.js'
 import { prismaFacts } from './prisma.js'
+import { railsFile, railsOps } from './rails.js'
 import { migrationOf, ranger, schemaFacts, sqlOps } from './schema.js'
 import { isFramework, readSfc, virtualText } from './sfc.js'
 import { callFacts } from './scope.js'
@@ -21,7 +22,7 @@ import { goLiteralInitializer, goMethodResult } from './go-scope.js'
 import { zigCalls } from './zig.js'
 import { elixirCall } from './elixir.js'
 
-const VERSION = '0.5.2'
+const VERSION = '0.6.0'
 const SYNTAX_LANGUAGES = Object.keys(manifest).filter((l) => l !== 'hcl')
 // Tags kinds this tier keeps; variables, fields and properties are mostly locals and parameters, so they are left out. Proofmesh's
 // own queries name a property declared in a type's body `member`, and a database table or view `table`.
@@ -394,6 +395,15 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
       symbols.push(...facts.symbols)
       relationships.push(...facts.relationships)
     }
+  }
+  // Rails migrations and schema.rb (#659), read into the same facts: the table a `create_table` makes is declared here, as SQL's is.
+  const rails = lang === 'ruby' && !tree.rootNode.hasError ? railsFile(file) : undefined
+  if (rails) {
+    const ops = railsOps(tree.rootNode, rails.kind), declared = new Set<string>(), sql = ranger(text)
+    for (const op of ops) if (op.op === 'create_table' && !declared.has(op.table.toLowerCase())) { declared.add(op.table.toLowerCase()); symbols.push({ local_id: `${localPrefix}#table#${op.table}`, path: file, kind: 'table', name: op.table.split('.').at(-1), qualified_name: op.table, range: sql(op.at), signature: null }) }
+    const facts = schemaFacts(ops, { file, source: 'rails', range: sql, ...(rails.kind === 'migration' ? { version: rails.version } : {}), localId: (kind, name) => `${localPrefix}#${kind}#${name}` })
+    symbols.push(...facts.symbols)
+    relationships.push(...facts.relationships)
   }
   // Imports and references are partial wherever the language names any: this tier resolves neither.
   const named = (capture: string, found: number) => (!query.captureNames.includes(capture) ? 'unsupported' : found ? 'partial' : 'complete')

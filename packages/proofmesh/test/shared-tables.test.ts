@@ -17,7 +17,7 @@ function linkedWorkspace() {
   return { d, roots, link: () => /^link file (link_\w+) /.exec(run(d, 'workspace', 'link', 'shop'))![1]! }
 }
 type Site = { qualified_name: string; path: string; line: number; operation: string | null; role: string; basis: string; service: string | null }
-type Repo = { repository: string; qualified_name: string; path: string; services: string[]; readers: Site[]; writers: Site[]; unclassified: Site[] }
+type Repo = { repository: string; qualified_name: string; path: string; services: string[]; readers: Site[]; writers: Site[]; unclassified: Site[]; migrations: Site[] }
 type Shared = { key: string; name: string; basis: string; identity: string; repositories: Repo[] }
 const sites = (xs: Site[]) => xs.map((s) => `${s.qualified_name} ${s.operation}`)
 
@@ -87,6 +87,15 @@ describe('FR3800 FR3801 FR3802 FR3803 FR3804 FR3807 shared tables across the rep
     expect([held.readers, held.writers]).toEqual([[], []])
     expect(held.unclassified.length).toBeGreaterThan(0)
     expect(held.unclassified.every((s) => s.operation === null && s.role === 'unclassified')).toBe(true)
+  })
+
+  it('FR6207 lists the migration files that alter a shared table as sites of their own, one per file with its changes in order, matched by the table key', () => {
+    const orders = shared.find((t) => t.key === 'sales.orders')!
+    const [api, reports, warehouse] = orders.repositories
+    expect([api!.migrations, reports!.migrations]).toEqual([[], []])
+    expect(warehouse!.migrations.map((s) => [s.path, s.line, s.operation, s.role, s.basis, s.service])).toEqual([['db/migration/V2__order_note.sql', 1, 'add_column,create_index', 'migration', 'observed', 'service:shop/warehouse']])
+    // A migration is no reader, writer or unclassified access of the table.
+    expect([warehouse!.readers, warehouse!.writers, warehouse!.unclassified]).toEqual([[], [], []])
   })
 
   it('FR3805 is computed when the link file is sealed: linking again over the same snapshots is unchanged', () => {

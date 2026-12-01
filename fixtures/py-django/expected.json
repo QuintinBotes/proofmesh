@@ -34,7 +34,7 @@
     { "table": "billing_invoice", "path": "billing/models/invoice.py", "entities": [["billing/models/invoice:Invoice", "maps_to"]], "reach": [] }
   ],
   "impact": {
-    "sales_orders": [["shop/models:Order", 1], ["shop/models:Order.Meta", 1], ["shop/models:GiftOrder", 2], ["shop/models:OpenOrder", 2], ["shop/models:OpenOrder.Meta", 2], ["shop/views:send_gift", 3], ["shop/views:GiftView.post", 4], ["POST shop/gifts", 5]],
-    "shop_customer": [["shop/models:Customer", 1], ["shop/views:register", 2], ["ANY shop/customers", 3]]
+    "sales_orders": [["shop/models:Order", 1],  ["shop/models:Order.Meta", 1],  ["shop/models:Order.customer_id", 1],  ["shop/models:GiftOrder", 2],  ["shop/models:GiftOrder.message", 2],  ["shop/models:OpenOrder", 2],  ["shop/models:OpenOrder.Meta", 2],  ["shop/views:send_gift", 3],  ["shop/views:GiftView.post", 4],  ["POST shop/gifts", 5]],
+    "shop_customer": [["shop/models:Customer", 1],  ["shop/models:Customer.name", 1],  ["shop/views:register", 2],  ["ANY shop/customers", 3]]
   }
 }

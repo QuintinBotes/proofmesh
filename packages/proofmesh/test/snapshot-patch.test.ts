@@ -169,6 +169,51 @@ describe('#31 an index of a few edited TypeScript files patches the newest snaps
     sameAsClean(repo, d, second.id)
   }, 300000)
 
+  describe('FR6400 FR6401 FR6402 FR6403 #686 an edit that removes a symbol patches the snapshot, which equals a clean index', () => {
+    const REMOVED = 'export function removable(): number {\n  return 1;\n}\n'
+    const CLASS = 'export class Money {\n  cents = 0;\n  first(): number {\n    return this.cents;\n  }\n  second(): number {\n    return 2;\n  }\n}\n'
+    const TYPE = 'export interface Rounding {\n  mode: string;\n}\n'
+    /** Edits the repository before its first index, then removes `gone` from the currency file and checks the patch against a clean index. */
+    const removal = (before: (repo: string) => void, gone: string, replacement = '') => {
+      const repo = tmpDir('pm-patch-')
+      fs.cpSync(fixtureRepo('ts-invoicing'), repo, { recursive: true })
+      edit(repo, (t) => `${t}\n${REMOVED}${CLASS}${TYPE}\nexport function last(): number {\n  return 3;\n}\n`)
+      before(repo)
+      const d = fresh(repo)
+      index(d, repo)
+      edit(repo, (t) => t.replace(gone, replacement))
+      const r = index(d, repo)
+      expect([r.patched, r.whole, r.pipelines]).toEqual([true, false, 1])
+      const clean = sameAsClean(repo, d, r.id)
+      for (const table of ['file', 'symbol', 'symbol_fts']) expect(order(d, r.id, table), table).toEqual(order(clean, r.id, table))
+      expect(answers(d, r.id)).toEqual(answers(clean, r.id))
+      return { repo, d, r }
+    }
+
+    it('removes a function other files call, from the middle of its file, and closes the gap in the row order', () => {
+      removal((repo) => {
+        fs.appendFileSync(path.join(repo, 'packages/format/src/index.ts'), 'export { removable } from "./currency";\n')
+        fs.writeFileSync(path.join(repo, 'packages/billing/src/caller.ts'), 'import { removable } from "@acme/format";\nexport const one = (): number => removable();\n')
+      }, REMOVED)
+    }, 300000)
+
+    it('removes a class member, and the next edit patches from that snapshot', () => {
+      const { repo, d } = removal(() => {}, '  first(): number {\n    return this.cents;\n  }\n')
+      edit(repo, (t) => t.replace('return 2;', 'return 4;'))
+      const next = index(d, repo)
+      expect(next.patched).toBe(true)
+      sameAsClean(repo, d, next.id)
+    }, 300000)
+
+    it('removes an exported type other files import, re-analysing the files that named it', () => {
+      const { r } = removal((repo) => {
+        fs.appendFileSync(path.join(repo, 'packages/format/src/index.ts'), 'export type { Rounding } from "./currency";\n')
+        fs.writeFileSync(path.join(repo, 'packages/billing/src/rounding.ts'), 'import type { Rounding } from "@acme/format";\nexport const mode = (r: Rounding): string => r.mode;\n')
+      }, TYPE)
+      expect(r.of - r.reused).toBeGreaterThanOrEqual(2)
+    }, 300000)
+  })
+
   it('FR3048 FR3049 a parameter added re-analyses the files naming it, and the patch writes only those whose facts changed', () => {
     const { repo, d } = setup()
     edit(repo, (t) => t.replace('currency: string)', 'currency: string, places = 2)'))

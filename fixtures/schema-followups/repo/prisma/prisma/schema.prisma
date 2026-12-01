@@ -1,0 +1,27 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Tier {
+  FREE
+  PAID
+}
+
+model Customer {
+  id       Int     @id @default(autoincrement())
+  email    String  @map("email_address")
+  nickname String?
+  tier     Tier
+  orders   Order[]
+
+  @@map("customer")
+}
+
+model Order {
+  id         Int      @id
+  customerId Int
+  customer   Customer @relation(fields: [customerId], references: [id])
+
+  @@map("orders")
+}

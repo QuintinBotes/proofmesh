@@ -9,7 +9,8 @@ import { byteOffsets, type Range } from './common.js'
 export type Op = {
   op: 'create_table' | 'drop_table' | 'rename_table' | 'create_view' | 'drop_view' | 'add_column' | 'drop_column' | 'rename_column' | 'alter_column'
     | 'create_index' | 'drop_index' | 'add_foreign_key' | 'add_primary_key' | 'drop_constraint' | 'create_trigger' | 'drop_trigger'
-    | 'backfill'
+    | 'backfill' | 'create_type' | 'drop_type' | 'create_sequence' | 'drop_sequence'
+  /** The table of a change; empty for a type or a sequence, which belong to a schema and not to one table (#659). */
   table: string
   at: [number, number]
   column?: string; to?: string; type?: string; nullable?: boolean; primary_key?: boolean
@@ -18,6 +19,8 @@ export type Op = {
   default?: boolean
   /** CREATE INDEX CONCURRENTLY, which takes no write lock (#611). */
   concurrent?: boolean
+  /** What a `create_type` makes: `enum`, `composite`, `domain` or `range`; its enum values are `columns`, a sequence's `OWNED BY table.column` is `ref_table` and `columns` (#659). */
+  kind?: string
   /** `update`, `delete` or `insert` for a `backfill`: a statement that rewrites the rows of a table (#611). */
   statement?: string
 }
@@ -254,6 +257,7 @@ export function sqlOps(text: string): Op[] {
       const at: [number, number] = [s[0]!.s, s.at(-1)!.e]
       if (kind === 'TABLE' || kind === 'VIEW') for (const part of split(s.slice(j))) { const n = qname(part, 0); if (n) ops.push({ op: kind === 'TABLE' ? 'drop_table' : 'drop_view', table: n.name, at: [part[0]!.s, part.at(-1)!.e] }) }
       else if (kind === 'INDEX') { const n = qname(s, j), on = s.findIndex((t) => up(t) === 'ON'), t = on >= 0 ? qname(s, on + 1) : undefined; if (n) ops.push({ op: 'drop_index', table: t?.name ?? '', name: n.name.split('.').at(-1)!, at }) }
+      else if (kind === 'TYPE' || kind === 'DOMAIN' || kind === 'SEQUENCE') for (const part of split(s.slice(j))) { const n = qname(part, 0); if (n) ops.push({ op: kind === 'SEQUENCE' ? 'drop_sequence' : 'drop_type', table: '', name: n.name, at: [part[0]!.s, part.at(-1)!.e] }) }
       else if (kind === 'TRIGGER') { const n = qname(s, j), on = s.findIndex((t) => up(t) === 'ON'), t = on >= 0 ? qname(s, on + 1) : undefined; if (n) ops.push({ op: 'drop_trigger', table: t?.name ?? '', name: n.name.split('.').at(-1)!, at }) }
       continue
     }
@@ -290,6 +294,20 @@ export function sqlOps(text: string): Op[] {
       const named = qname(s, j), on = s.findIndex((t, k) => k > j && up(t) === 'ON'), table = on >= 0 ? qname(s, on + 1) : undefined
       const timing = named ? w.slice(named.next).slice(0, on - named.next).join(' ').toLowerCase() : ''
       if (named && table) ops.push({ op: 'create_trigger', table: table.name, name: named.name.split('.').at(-1)!, timing, at })
+    } else if (w[i] === 'TYPE' || w[i] === 'DOMAIN' || w[i] === 'SEQUENCE') {
+      let j = i + 1
+      if (w[j] === 'IF' && w[j + 1] === 'NOT') j += 3
+      const n = qname(s, j)
+      if (!n) continue
+      if (w[i] === 'SEQUENCE') {
+        const owned = w.indexOf('OWNED'), by = owned >= 0 && w[owned + 1] === 'BY' ? qname(s, owned + 2) : undefined, parts = by?.name.split('.')
+        ops.push({ op: 'create_sequence', table: '', name: n.name, at, ...(parts && parts.length > 1 ? { ref_table: parts.slice(0, -1).join('.'), columns: [parts.at(-1)!] } : {}) })
+      } else {
+        const as = w[n.next] === 'AS' ? n.next + 1 : -1, open = s.findIndex((t, k) => k > n.next && t.t === '(')
+        const kind = w[i] === 'DOMAIN' ? 'domain' : w[as] === 'ENUM' ? 'enum' : w[as] === 'RANGE' ? 'range' : 'composite'
+        const values = kind === 'enum' && open >= 0 ? split(s.slice(open + 1, close(s, open))).map((p) => p[0]!.t.replace(/^'(.*)'$/s, '$1').replace(/''/g, "'")) : undefined
+        ops.push({ op: 'create_type', table: '', name: n.name, kind, at, ...(values ? { columns: values } : {}) })
+      }
     } else if (w[i] === 'VIEW' || (w[i] === 'MATERIALIZED' && w[i + 1] === 'VIEW')) {
       let j = i + (w[i] === 'VIEW' ? 1 : 2)
       if (w[j] === 'IF' && w[j + 1] === 'NOT') j += 3
@@ -324,7 +342,7 @@ export type Emit = { file: string; source: string; range: (at: [number, number])
 export function schemaFacts(ops: Op[], e: Emit): { symbols: Fact[]; relationships: Fact[] } {
   const symbols: Fact[] = [], relationships: Fact[] = [], seen = new Set<string>()
   const symbol = (kind: string, table: string, name: string, signature: string, at: [number, number]) => {
-    const qn = `${table}.${name}`, key = `${kind}\u0000${qn}`
+    const qn = table ? `${table}.${name}` : name, key = `${kind}\u0000${qn}`
     if (seen.has(key)) return
     seen.add(key)
     symbols.push({ local_id: e.localId(kind, `${qn}#${at[0]}`), path: e.file, kind, name, qualified_name: qn, range: e.range(at), signature })
@@ -336,12 +354,16 @@ export function schemaFacts(ops: Op[], e: Emit): { symbols: Fact[]; relationship
     else if (op.op === 'add_primary_key') symbol('property', op.table, op.name ?? 'primary_key', `primary key (${list(op.columns)})`, op.at)
     else if (op.op === 'add_foreign_key') symbol('property', op.table, op.name ?? `fk_${op.table.split('.').at(-1)}_${(op.columns ?? []).join('_')}`, `foreign key (${list(op.columns)}) references ${op.ref_table}${op.ref_columns?.length ? ` (${list(op.ref_columns)})` : ''}`, op.at)
     else if (op.op === 'create_trigger') symbol('function', op.table, op.name!, `trigger ${op.timing || ''} on ${op.table}`.replace(/\s+/g, ' '), op.at)
+    // A type or a sequence belongs to a schema, not a table (#659): a symbol (an enum, a type alias or a variable), and a change that no table's timeline folds.
+    else if (op.op === 'create_type') symbol(op.kind === 'enum' ? 'enum' : 'type_alias', '', op.name!, `${op.kind} type${op.columns ? ` (${list(op.columns)})` : ''}`, op.at)
+    else if (op.op === 'create_sequence') symbol('variable', '', op.name!, `sequence${op.ref_table ? ` owned by ${op.ref_table}.${list(op.columns)}` : ''}`, op.at)
     const detail: Record<string, string> = {
-      rule: 'migration', source: e.source, op: op.op, table: op.table, seq: String(n),
+      rule: /_(type|sequence)$/.test(op.op) ? 'migration_object' : 'migration', source: e.source, op: op.op, table: op.table, seq: String(n),
       ...(op.column ? { column: op.column } : {}), ...(op.to ? { to: op.to } : {}), ...(op.type ? { type: op.type } : {}),
       ...(op.nullable !== undefined ? { nullable: String(op.nullable) } : {}), ...(op.primary_key ? { primary_key: 'true' } : {}), ...(op.name ? { constraint: op.name } : {}),
       ...(op.columns ? { columns: list(op.columns) } : {}), ...(op.ref_table ? { ref_table: op.ref_table } : {}), ...(op.ref_columns ? { ref_columns: list(op.ref_columns) } : {}),
       ...(op.unique ? { unique: 'true' } : {}), ...(op.timing ? { timing: op.timing } : {}),
+      ...(op.kind ? { kind: op.kind } : {}),
       ...(op.default ? { default: 'true' } : {}), ...(op.concurrent ? { concurrent: 'true' } : {}), ...(op.statement ? { statement: op.statement } : {}),
       ...(e.version ? { version: e.version } : {}), ...(e.down !== undefined ? { down: e.down } : {}), ...(e.revision ? { revision: e.revision } : {}),
     }
