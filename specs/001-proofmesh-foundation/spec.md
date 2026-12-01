@@ -1637,3 +1637,16 @@ From #641 and #642. A C# call `x.Property.Method(...)` whose `x` has no type (a 
 - FR3805: MUST seal the same link file when the members' snapshots and inputs are unchanged, so `workspace link` over them reports `unchanged`.
 - FR3806: MUST reach an EF Core table through the code that reads its `DbSet` property, as `unclassified` sites, composing with `get_table_reach` (FR3800 keys).
 - FR3807: MUST trace FR3800 to FR3806 in `policy/traceability.json` to the tests that check them.
+
+From #613. N+1 and unbounded-query findings, read from the code and from imported traces, with a verdict per code site.
+
+- FR4100: MUST mark each TypeORM load (`get_orm_loads`) with `in_loop`, when the call lies inside a `for`, `while` or `do` loop or the callback of `forEach`, `map`, `flatMap`, `filter`, `reduce`, `some` or `every` in its function, and `unbounded`, when it loads many rows (`find`, `findBy`, `findAndCount`, or a query builder ending in `getMany`) and names no `take` or `limit`; `findOne*` and `getOne` are never unbounded (#613).
+- FR4101: MUST report a static `n_plus_one` site for a load that is `in_loop` and an `unbounded_query` site for a load that is `unbounded`, one per code site and kind, only when a resolved chain of calls, exposes, handles or runs edges (through implemented interfaces, within `max_depth`) leads from an endpoint or job to its function, naming that endpoint and the hops.
+- FR4102: MUST mark every static site `evidence: inferred`, because the loop and the bound are read from source by pattern and not resolved.
+- FR4103: MUST count, when reading an OTLP trace, runs of five or more sequential spans of one normalised statement under one parent span (in start order, none starting before the one before it ends, so parallel spans are not a run), and store on the query row its `repeats` (`runs` and `max_run`) in catalog migration 0032.
+- FR4104: MUST NOT count a run of fewer than five spans, a run of spans that overlap in time, or spans with no parent span.
+- FR4105: MUST add `patterns` to `get_query_observations`: per code site and kind (`n_plus_one`, `unbounded_query`) a `verdict` of `static_only`, `observed_only` or `both`, with the static side (call, entity, endpoint, hops, evidence `inferred`) and the observed side (statement, runs, longest run, calls, sources); an observed repeat is linked to the code site of its query as FR2193 links a query, and a stale row is not counted.
+- FR4106: MUST list the same sites in `get_findings` as findings of import `proofmesh` (rule `n_plus_one` or `unbounded_query`, level `warning`, `evidence` `inferred`, or `observed` when only a trace saw it, with `verdict`), filtered by `paths` and `subject_ids` like an imported finding, and MUST say in `limitations` that they are Proofmesh's own and not SARIF.
+- FR4107: MUST say in `get_query_observations` limitations that observed patterns exclude parallel spans and code no span names, and that `table` narrows `tables` and not `patterns`.
+- FR4108: MUST give a repository with no TypeORM entity and no repeated spans no pattern site and no finding of import `proofmesh`, and no ORM scan of its functions.
+- FR4109: MUST give each of FR4100 to FR4108 an entry in `policy/traceability.json` and a line here.

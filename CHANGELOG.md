@@ -3,6 +3,8 @@
 All notable changes are listed here. The format follows Keep a Changelog; versions follow semantic versioning.
 
 ## Unreleased
+N+1 and unbounded-query findings, static and observed (#613; FR4100 to FR4109). `get_orm_loads` marks each TypeORM load `in_loop` (inside a `for`, `while` or `do` loop or an iteration callback) and `unbounded` (many rows, no `take` or `limit`). A load in a loop, or an unbounded one, in code an endpoint or job reaches through resolved calls is a static site, marked `inferred`. Reading an OTLP trace now counts runs of five or more sequential spans of one statement under one parent span (parallel spans are not a run) and stores them on the query row (catalog migration 0032). `get_query_observations` gains `patterns`, a verdict per code site and kind: `static_only`, `observed_only` or `both`, and `get_findings` lists the same sites as findings of import `proofmesh`. No new tool.
+
 `pnpm check:traceability` now fails when the spec defines one requirement number twice, and the later duplicates are renumbered (#651; FR3247). FR2400 and FR2401 (query_graph depth and resolved-only reads) stay; the embedding extension requirements are now FR3241 and FR3242. The scip-java overload rule is FR3244, the scip-clang `#include` binding FR3245, the supported-tier benchmark bar FR3246, and Go and Java compiler truth FR3243; Dart and Elixir keep FR3032 and FR3033, and the agent benchmark keeps FR3036.
 
 

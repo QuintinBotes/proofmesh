@@ -8,6 +8,10 @@ export type OrmLoad = {
   symbol_id: string; qualified_name: string; path: string; line: number
   entity: string; call: string; select: string[] | null
   loaded: string[]; read: string[]; used_in_query: string[]; unread: string[]; returned: boolean; over_fetch: boolean
+  /** The call sits inside a loop or an iteration callback of its function (#613). */
+  in_loop: boolean
+  /** The call loads many rows (find, findBy, getMany) with no take or limit (#613). */
+  unbounded: boolean
 }
 type Fn = { id: string; qualified_name: string; path: string; file_id: string; hash: string | null; start_byte: number; end_byte: number; start_line: number }
 
@@ -27,6 +31,35 @@ function balanced(text: string, open: number): string {
   return text.slice(open)
 }
 
+/** The text from the `open` bracket at `at` to its match, or to the end when unbalanced. */
+function block(text: string, at: number): string {
+  const close = text[at] === '{' ? '}' : ')'
+  let depth = 0
+  for (let i = at; i < text.length; i++) {
+    if (text[i] === text[at]) depth++
+    else if (text[i] === close && --depth === 0) return text.slice(at, i + 1)
+  }
+  return text.slice(at)
+}
+const LOOP = /\b(?:for|while)\s*(?:await\s*)?\(|\bdo\s*\{|\.(?:forEach|map|flatMap|filter|reduce|some|every)\s*\(/g
+
+/** Character ranges of a function body that run more than once: a loop's header and body, or the callback of an iteration method. Shortcut: a bracket inside a string can end a range early. */
+function loopRanges(text: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = []
+  for (const m of text.matchAll(LOOP)) {
+    const open = m.index + m[0].length - 1
+    let end = open + block(text, open).length
+    if (!/^\.|^do/.test(m[0])) {
+      // for (...) { body } or a single statement.
+      const next = /\S/.exec(text.slice(end))
+      if (next && text[end + next.index] === '{') end += next.index + block(text, end + next.index).length
+      else if (next) end += Math.max(0, text.slice(end).search(/;|\n/)) + 1
+    }
+    ranges.push([m.index, end])
+  }
+  return ranges
+}
+
 const names = (s: string, re: RegExp) => [...s.matchAll(re)].map((m) => m[1]!)
 
 /** The columns a `find` options object or a query builder chain selects, or null when it loads the whole entity. */
@@ -43,6 +76,7 @@ function selected(call: string, args: string, chain: string): string[] | null {
 
 export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entity?: string; pathPrefix?: string }): { loads: OrmLoad[]; entities: number } {
   const classes = db.prepare("select s.id, s.name, s.qualified_name from symbol s where s.id in (select src from edge where type = 'maps_to' and resolution = 'resolved')").all() as Array<{ id: string; name: string; qualified_name: string }>
+  if (!classes.length) return { loads: [], entities: 0 }
   const byName = new Map(classes.map((c) => [c.name, c]))
   const supers = db.prepare("select dst from edge where src = ? and type = 'inherits' and resolution = 'resolved'")
   const members = db.prepare("select id, name, start_byte, end_byte, file_id from symbol where kind in ('property', 'field') and qualified_name like ? escape '\\'")
@@ -76,6 +110,7 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
     const whole = fn.hash ? (fileText.get(fn.hash) ?? (fileText.set(fn.hash, store.read(fn.hash)?.toString('utf8') ?? ''), fileText.get(fn.hash)!)) : ''
     const text = Buffer.from(whole).subarray(fn.start_byte, fn.end_byte).toString('utf8')
     // A repository field is a name annotated `Repository<Entity>` anywhere in the file, such as a constructor parameter property.
+    const loops = loopRanges(text)
     const repos = new Map([...whole.matchAll(/(\w+)\s*:\s*Repository<\s*(\w+)\s*>/g)].map((m) => [m[1]!, m[2]!]))
     for (const m of text.matchAll(CALL)) {
       const site = `${fn.file_id}:${fn.start_byte + Buffer.byteLength(text.slice(0, m.index))}`
@@ -103,10 +138,12 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
       const before = text.slice(0, m.index), statement = before.replace(/(?:[\w$]+\s*\.\s*)*$/, ''), variable = /(?:const|let)\s+(\w+)\s*=\s*(?:await\s+)?$/.exec(statement)?.[1]
       // A loaded value handed back whole is read by the caller, which this does not follow.
       const returned = /return\s+(?:await\s+)?$/.test(statement) || (variable !== undefined && new RegExp(`return\\s+${variable}\\s*[;}\\n]`).test(text))
+      // Many rows and no bound: find, findBy and findAndCount without `take`, a query builder ending in getMany without take or limit.
+      const unbounded = call === 'createQueryBuilder' ? /getMany/.test(after.slice(end)) && !/\.(?:take|limit)\s*\(/.test(chain) : !/^findOne/.test(call) && !/\btake\s*:/.test(args)
       const unread = loaded.filter((c) => !read.has(c))
       loads.push({
         symbol_id: fn.id, qualified_name: fn.qualified_name, path: fn.path, line: fn.start_line + (before.match(/\n/g)?.length ?? 0), entity: entity.qualified_name, call, select,
-        loaded, read: loaded.filter((c) => read.has(c)), used_in_query: columns.filter((c) => inQuery.has(c)), unread, returned, over_fetch: !returned && unread.length > 0,
+        loaded, read: loaded.filter((c) => read.has(c)), used_in_query: columns.filter((c) => inQuery.has(c)), unread, returned, over_fetch: !returned && unread.length > 0, in_loop: loops.some(([a, b]) => m.index >= a && m.index < b), unbounded,
       })
     }
   }

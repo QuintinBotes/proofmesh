@@ -3364,6 +3364,32 @@ source_line: (string | null)
 line_truncated: boolean
 }[]
 }
+/**
+ * Only on findings of import proofmesh: inferred when the code is read by pattern, observed when only an imported trace saw the site.
+ */
+evidence?: ("inferred" | "observed")
+/**
+ * Which side saw the site: the code (inferred), an imported trace, or both.
+ */
+verdict?: ("static_only" | "observed_only" | "both")
+static?: (null | {
+evidence: "inferred"
+call: string
+entity: string
+/**
+ * The nearest endpoint or job whose resolved calls reach the site.
+ */
+endpoint: string
+hops: number
+})
+observed?: (null | {
+fingerprint: string
+statement: string
+runs: number
+max_run: number
+calls: number
+sources: string[]
+})
 }[]
 imports: {
 name: string
@@ -3763,6 +3789,14 @@ returned: boolean
  * Some loaded columns are unread and the result is not returned whole.
  */
 over_fetch: boolean
+/**
+ * The call sits inside a loop or an iteration callback of its function (inferred from source by pattern).
+ */
+in_loop: boolean
+/**
+ * The call loads many rows (find, findBy, getMany) with no take or limit.
+ */
+unbounded: boolean
 }[]
 /**
  * Mapped entity classes the load calls were matched against.
@@ -4098,6 +4132,13 @@ tags: {
 [k: string]: string
 }
 truncated: boolean
+/**
+ * Runs of five or more sequential spans of this statement under one parent span (N+1 shape): how many runs, and the longest. Absent when there is none.
+ */
+repeats?: {
+runs: number
+max_run: number
+}
 }[]
 /**
  * Observed queries with no code site; candidates names the static loads that matched equally when the match was ambiguous.
@@ -4145,6 +4186,13 @@ tags: {
 [k: string]: string
 }
 truncated: boolean
+/**
+ * Runs of five or more sequential spans of this statement under one parent span (N+1 shape): how many runs, and the longest. Absent when there is none.
+ */
+repeats?: {
+runs: number
+max_run: number
+}
 }[]
 sites: {
 symbol_id: (null | string)
@@ -4204,6 +4252,46 @@ tags: {
 [k: string]: string
 }
 truncated: boolean
+/**
+ * Runs of five or more sequential spans of this statement under one parent span (N+1 shape): how many runs, and the longest. Absent when there is none.
+ */
+repeats?: {
+runs: number
+max_run: number
+}
+}[]
+/**
+ * N+1 and unbounded-query sites, one verdict per code site and kind.
+ */
+patterns: {
+kind: ("n_plus_one" | "unbounded_query")
+/**
+ * Which side saw the site: the code (inferred), an imported trace, or both.
+ */
+verdict: ("static_only" | "observed_only" | "both")
+symbol_id: string
+symbol_key: string
+qualified_name: string
+path: string
+line: number
+static: (null | {
+evidence: "inferred"
+call: string
+entity: string
+/**
+ * The nearest endpoint or job whose resolved calls reach the site.
+ */
+endpoint: string
+hops: number
+})
+observed: (null | {
+fingerprint: string
+statement: string
+runs: number
+max_run: number
+calls: number
+sources: string[]
+})
 }[]
 }
 

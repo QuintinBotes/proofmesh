@@ -233,6 +233,103 @@
               "truncated",
               "steps"
             ]
+          },
+          "evidence": {
+            "enum": [
+              "inferred",
+              "observed"
+            ],
+            "description": "Only on findings of import proofmesh: inferred when the code is read by pattern, observed when only an imported trace saw the site."
+          },
+          "verdict": {
+            "enum": [
+              "static_only",
+              "observed_only",
+              "both"
+            ],
+            "description": "Which side saw the site: the code (inferred), an imported trace, or both."
+          },
+          "static": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "evidence",
+                  "call",
+                  "entity",
+                  "endpoint",
+                  "hops"
+                ],
+                "properties": {
+                  "evidence": {
+                    "const": "inferred"
+                  },
+                  "call": {
+                    "type": "string"
+                  },
+                  "entity": {
+                    "type": "string"
+                  },
+                  "endpoint": {
+                    "type": "string",
+                    "description": "The nearest endpoint or job whose resolved calls reach the site."
+                  },
+                  "hops": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            ]
+          },
+          "observed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "fingerprint",
+                  "statement",
+                  "runs",
+                  "max_run",
+                  "calls",
+                  "sources"
+                ],
+                "properties": {
+                  "fingerprint": {
+                    "type": "string"
+                  },
+                  "statement": {
+                    "type": "string"
+                  },
+                  "runs": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "max_run": {
+                    "type": "integer",
+                    "minimum": 5
+                  },
+                  "calls": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "sources": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            ]
           }
         }
       }

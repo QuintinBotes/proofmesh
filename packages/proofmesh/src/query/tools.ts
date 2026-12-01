@@ -52,7 +52,8 @@ import { leanQueryRows, parseGraphQuery, runGraphQuery, type Param, type QueryRo
 import { generatedLeftOut, generatedPaths, markGenerated, withGeneratedPaths } from './generated-policy.js'
 import { Definitions } from './definition-at.js'
 import { innermost } from './symbol-at.js'
-import { findingDetails, attachFindings, findingCounts } from './findings.js'
+import { findingDetails, attachFindings, findingCounts, type Attached } from './findings.js'
+import { patternFinding, queryPatterns } from './query-patterns.js'
 import { ormLoads } from './orm-loads.js'
 import { queryObservations } from './query-observations.js'
 import { advisoryCounts, classifyAdvisories, CLASSES as ADVISORY_CLASSES, staleFiles, type AdvisoryRow } from './advisories.js'
@@ -1697,9 +1698,12 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     for (const id of ids) if (!ctx.db.prepare('select 1 from symbol where id = ?').get(id)) throw new ProofmeshError('NOT_FOUND', `symbol ${id} is not in snapshot ${ctx.snapshot.id}`)
     const paths = new Set(((input.paths as string[] | undefined) ?? []).map((p) => fileAt(ctx, p).path))
     const imports = ctx.catalog.sarifImports(ctx.repo.id)
-    const all = attachFindings(ctx.db, imports).filter((f) => (!ids.size && !paths.size) || paths.has(f.path) || (f.symbol !== null && ids.has(f.symbol.id)))
+    // Proofmesh's own N+1 and unbounded-query findings (#613) are listed with the imported ones.
+    const own = queryPatterns(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, { maxDepth: ctx.limits.max_depth }).map(patternFinding)
+    const all = [...attachFindings(ctx.db, imports), ...own].filter((f) => (!ids.size && !paths.size) || paths.has(f.path) || (f.symbol !== null && ids.has(f.symbol.id)))
+      .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) || (a.line ?? 0) - (b.line ?? 0) || (a.import < b.import ? -1 : a.import > b.import ? 1 : 0))
     const stale = all.filter((f) => f.stale).length
-    const findings = findingDetails(ctx.db, ctx.store, imports, all.slice(0, ctx.limits.max_rows), input.flow_steps as number | undefined)
+    const findings = findingDetails(ctx.db, ctx.store, imports, all.slice(0, ctx.limits.max_rows) as Attached[], input.flow_steps as number | undefined)
     return {
       data: { findings, imports: imports.map((i) => ({ name: i.name, tools: i.tools, findings: i.findings.length, unattached: i.unattached.length, added_at: i.added_at })), total: all.length },
       stop_reasons: all.length > ctx.limits.max_rows ? ['max_rows'] : [], shrink: ['findings[].code_flow.steps', 'findings'],
@@ -1707,6 +1711,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         for (const row of data.findings as typeof findings) if ('code_flow' in row) row.code_flow.truncated = row.code_flow.steps.length < row.code_flow.total_steps
       },
       limitations: [
+        ...(own.length ? ['Findings from import proofmesh are Proofmesh\'s own, not SARIF: static ones (evidence inferred) read a loop or a missing take or limit from source by pattern, in TypeORM code an endpoint or job reaches through resolved calls; observed ones are five or more sequential spans of one statement under one parent span in an imported trace. verdict says which side saw the site; neither proves the other absent.'] : []),
         imports.length ? 'Findings are what the analysers named in each SARIF file reported when it was produced; Proofmesh runs no analyser and checks none of them.' : 'No SARIF file is imported for this repository; proofmesh sarif add <repository> <file.sarif> imports one.',
         ...(stale ? [`${stale} finding${stale === 1 ? ' is' : 's are'} in a file changed since its SARIF file was imported, so ${stale === 1 ? 'its line' : 'their lines'} may have moved (stale: sarif_stale:<name>); import a new SARIF file to refresh ${stale === 1 ? 'it' : 'them'}.`] : []),
         ...imports.filter((i) => i.unattached.length).map((i) => {
@@ -2384,7 +2389,9 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     return { data: { loads: r.loads.slice(0, ctx.limits.max_rows), entities: r.entities }, stop_reasons: r.loads.length > ctx.limits.max_rows ? ['max_rows'] : [], limitations, shrink: 'loads', total: r.loads.length }
   },
   get_query_observations(ctx, input) {
-    const r = queryObservations(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, { table: input.table as string | undefined })
+    const loads = ormLoads(ctx.db, ctx.store, {}).loads
+    const r = queryObservations(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, { table: input.table as string | undefined, loads })
+    const patterns = queryPatterns(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, { maxDepth: ctx.limits.max_depth, loads })
     const all = r.tables.flatMap((t) => [...t.queries, ...t.observed_only]), stale = all.some((q) => q.stale) || r.tables.some((t) => t.sites.some((s) => s.status === 'stale'))
     const limitations = [
       'Observed in an imported window, not load derived from code: a query that is absent ran in no imported file, or was not seen, and may still run. Nothing is fetched.',
@@ -2396,9 +2403,10 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(r.tables.some((t) => t.observed_only.length) ? ['observed_only queries have no code site: no span named the code and no single static ORM query has the same columns. A code path outside the indexed languages or an ORM Proofmesh does not read looks the same.'] : []),
       ...(r.tables.some((t) => t.sites.some((s) => s.status === 'static_only')) ? ['static_only sites are code that queries the table and matched no observed query in any imported window; they may well run, and a linked query is matched only from a span code attribute or a TypeORM load shape.'] : []),
       ...(stale ? ['stale rows name code whose file changed since the import (or that is outside this repository); import a new file to refresh them.'] : []),
+      ...(patterns.length ? ['patterns are N+1 and unbounded-query sites: static_only ones (inferred) are TypeORM loads in a loop or with no take or limit that an endpoint reaches; observed ones are five or more sequential spans of one statement under one parent span; table narrows tables, not patterns. Parallel spans, and queries issued by code that spans do not name, are not counted.'] : []),
       ...(input.table && !r.tables.length ? [`No table named ${String(input.table)} is in the snapshot or in an imported query.`] : []),
     ]
-    return { data: { imports: r.imports, tables: r.tables.slice(0, ctx.limits.max_rows), no_table: r.no_table.slice(0, ctx.limits.max_rows) }, stop_reasons: r.tables.length > ctx.limits.max_rows ? ['max_rows'] : [], limitations, shrink: ['tables', 'no_table'], total: r.tables.length }
+    return { data: { imports: r.imports, tables: r.tables.slice(0, ctx.limits.max_rows), no_table: r.no_table.slice(0, ctx.limits.max_rows), patterns: patterns.slice(0, ctx.limits.max_rows) }, stop_reasons: r.tables.length > ctx.limits.max_rows ? ['max_rows'] : [], limitations, shrink: ['tables', 'no_table'], total: r.tables.length }
   },
   get_external_usage(ctx, input) {
     const r = externalUsage(ctx.db, { module: input.module as string | undefined, prefix: input.name_prefix as string | undefined, groupBy: (input.group_by as UsageGroup | undefined) ?? 'member', fold: input.fold_generics !== false, includeTests: input.include_tests !== false, pathPrefix: input.path_prefix as string | undefined })
