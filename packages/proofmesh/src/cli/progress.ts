@@ -34,7 +34,7 @@ export function progressReporter(write: (line: string) => void, intervalMs = 500
   const line = (p: Progress, repeat = false) => {
     const a = repeat && p === latest ? current() : undefined
     const rate = a ? ` (${a.language}: ${a.files_per_second} files/s, ${a.eta_seconds === null ? 'no estimate yet' : `about ${duration(a.eta_seconds * 1000)} left`})` : ''
-    return `[${duration(Date.now() - started)}] ${phaseLabel(p)}${countLabel(p.done, p.total)}${rate}`
+    return `[${duration(Date.now() - started)}] ${phaseLabel(p)}${p.stage ? ` ${p.stage}` : ''}${countLabel(p.done, p.total)}${rate}`
   }
   const say = (text: string) => { printed = Date.now(); write(text) }
   // The timer covers phases that wait on an adapter; a phase that blocks the event loop, such as the write transaction, cannot fire
@@ -44,6 +44,7 @@ export function progressReporter(write: (line: string) => void, intervalMs = 500
   return {
     update(p) {
       if (!latest || phaseLabel(latest) !== phaseLabel(p)) { close(); since = Date.now(); say(line(p)) }
+      else if (p.phase === 'initialize' && latest.stage !== p.stage) say(line(p))
       else if (Date.now() - printed >= intervalMs) { latest = p; say(line(p, true)) }
       latest = p
     },

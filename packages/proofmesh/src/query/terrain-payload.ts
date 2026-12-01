@@ -8,7 +8,7 @@ import { terrainArea, type GalaxyHeader } from './galaxy.js'
 /**
  * The Terrain reads the Galaxy by area. The overview is the area level: the areas, their bundles and the cells down to each area's
  * own cell. An area's payload holds its symbols (a run of points, since the Galaxy lists them area by area), the cells inside it and
- * its files. Each is the Galaxy's own container: u32 header length, the JSON header, padding to four bytes, then the sections.
+ * its files, and each symbol's file. Each is the Galaxy's own container: u32 header length, the JSON header, padding to four bytes, then the sections.
  */
 type Parts = Buffer[]
 const projected = new WeakMap<Buffer, Promise<Parts>>()
@@ -91,18 +91,23 @@ function split(full: Buffer): Parts {
     { format: header.format, snapshot_id: header.snapshot_id, nodes: n, areas: header.areas, kinds: header.kinds, bundles: header.bundles, relationship_types: header.relationship_types, cells: keep.length, area_cells: Array.from(areaCell, (c) => (c < 0 ? -1 : newOf[c]!)) },
     [...cellSections(keep, (i) => (parent[i]! < 0 ? -1 : newOf[parent[i]!]!), (i) => cellNames[i]!), ['hulls', bytes('hulls', header.hull_values * 2)]],
   )
-  const filesOf = new Map<string, string[]>()
-  for (const f of header.files) { const a = terrainArea(f); (filesOf.get(a) ?? filesOf.set(a, []).get(a)!).push(f) }
+  // Each area's files, and where each of the Galaxy's files is among its area's: a symbol's file is sent as that index.
+  const filesOf = new Map<string, string[]>(), localOf = new Uint32Array(header.files.length)
+  header.files.forEach((f, gi) => { const a = terrainArea(f), list = filesOf.get(a) ?? filesOf.set(a, []).get(a)!; localOf[gi] = list.length; list.push(f) })
+  const fileOf = new Uint32Array(raw.buffer.slice(raw.byteOffset + base + o.file, raw.byteOffset + base + o.file + n * 4))
   let start = 0
   const areas = header.areas.map((a, k) => {
     const from = start, to = start + a.count, c = areaCell[k]!
     start = to
     const inner = c < 0 ? [] : Array.from({ length: size[c]! - 1 }, (_, j) => c + 1 + j)
-    const coded = frontCode(names.slice(from, to))
+    const coded = frontCode(names.slice(from, to)), files = filesOf.get(a.name) ?? [], codedFiles = frontCode(files)
+    // A symbol's file: an index into the area's files, 16 bits while they fit, its all ones for a file not among them.
+    const wide = files.length >= 0xffff, held = fileOf.subarray(from, to)
+    const own = wide ? Uint32Array.from(held, (g) => (g === 0xffffffff ? g : localOf[g]!)) : Uint16Array.from(held, (g) => (g === 0xffffffff ? 0xffff : localOf[g]!))
     return pack(
-      { area: k, nodes: a.count, cells: inner.length, files: filesOf.get(a.name) ?? [] },
+      { area: k, nodes: a.count, cells: inner.length, file_count: files.length, file_wide: wide },
       [['degree', degree.subarray(from * 4, to * 4)], ['kind', kind.subarray(from, to)], ['positions', positions.subarray(from * 4, to * 4)],
-        ['shared', coded.shared], ['names', coded.text], ['links', Buffer.from(Uint32Array.from(linksOf[k]!).buffer)], ...cellSections(inner, (i) => (parent[i] === c ? -1 : parent[i]! - c - 1), (i) => cellNames[i]!)],
+        ['shared', coded.shared], ['names', coded.text], ['file_shared', codedFiles.shared], ['file_names', codedFiles.text], ['file', Buffer.from(own.buffer)], ['links', Buffer.from(Uint32Array.from(linksOf[k]!).buffer)], ...cellSections(inner, (i) => (parent[i] === c ? -1 : parent[i]! - c - 1), (i) => cellNames[i]!)],
     )
   })
   return [overview, ...areas]

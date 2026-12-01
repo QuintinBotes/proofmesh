@@ -6,7 +6,7 @@ import { StringDecoder } from 'node:string_decoder'
 import { checkAdapterMessage as check } from '../core/schemas.js'
 import { log } from '../core/log.js'
 import { machineMemoryMb, NODE_GC_FLAGS } from './memory.js'
-import type { AnalyzeResponse, InitializeRequest, InitializeResponse } from '../core/generated.js'
+import type { AnalyzeResponse, InitializeRequest, InitializeResponse, LogNotification } from '../core/generated.js'
 
 /** `stored` is the message without the adapter's stderr: stderr can hold source text or environment values, so only the live error carries it. */
 export class AdapterProtocolError extends Error {
@@ -74,11 +74,12 @@ const after = (ms: number): Promise<void> & { cancel: () => void } => {
 /** One adapter subprocess speaking JSON-RPC 2.0, one JSON object per line. */
 /** The adapter protocol version this core speaks; it accepts any adapter that speaks 1.x (A22). */
 export const PROTOCOL_VERSION = '1.6'
+type InitializeProgress = NonNullable<LogNotification['initialize']>
 
 export class AdapterProcess {
   private child!: ChildProcess
   private nextId = 1
-  private pending = new Map<number, { method: string; silenceMs: number; context?: string; resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>()
+  private pending = new Map<number, { method: string; silenceMs: number; context?: string; onInitializeProgress?: (p: InitializeProgress) => void; resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>()
   private exited = false
   private stderrTail: string[] = []
   private stderrOom = false
@@ -251,7 +252,13 @@ export class AdapterProcess {
       const problem = check('adapter-protocol/log.notification.schema.json', msg.params)
       if (problem) this.stopChild(`sent an invalid log notification: ${problem} (stopped with SIGKILL)`)
       // The timeout measures silence, not duration: an adapter that reports progress may work as long as it needs.
-      else for (const id of this.pending.keys()) this.arm(id)
+      else {
+        const { initialize } = msg.params as LogNotification
+        for (const [id, request] of this.pending) {
+          this.arm(id)
+          if (initialize && initialize.done <= initialize.total) request.onInitializeProgress?.(initialize)
+        }
+      }
       return
     }
     const p = msg.id !== undefined ? this.pending.get(msg.id) : undefined
@@ -267,11 +274,11 @@ export class AdapterProcess {
     this.pending.clear()
   }
 
-  private request(method: string, params: unknown, silenceMs = this.timeoutMs, context?: string): Promise<unknown> {
+  private request(method: string, params: unknown, silenceMs = this.timeoutMs, context?: string, onInitializeProgress?: (p: InitializeProgress) => void): Promise<unknown> {
     if (this.exited) return Promise.reject(this.failure ?? new AdapterProtocolError(`adapter ${this.name} is not running`))
     const id = this.nextId++
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { method, silenceMs, context, resolve, reject, timer: undefined as unknown as NodeJS.Timeout })
+      this.pending.set(id, { method, silenceMs, context, onInitializeProgress, resolve, reject, timer: undefined as unknown as NodeJS.Timeout })
       this.arm(id)
       // A failed write is reported by the stream's own 'error' event and the exit that follows, never thrown here.
       this.child.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n', () => {})
@@ -285,10 +292,10 @@ export class AdapterProcess {
     p.timer = setTimeout(() => this.stopChild(`${p.method} timed out: no message from the adapter for ${p.silenceMs} ms (stopped with SIGKILL)`), p.silenceMs)
   }
 
-  async initialize(params: InitializeRequest): Promise<InitializeResponse> {
+  async initialize(params: InitializeRequest, onProgress?: (p: InitializeProgress) => void): Promise<InitializeResponse> {
     this.initParams = params
     // Adapters compile the whole workspace here, which can take minutes without a chance to report progress.
-    const result = await this.request('initialize', params, Math.max(this.timeoutMs, INITIALIZE_SILENCE_MS), 'initializing')
+    const result = await this.request('initialize', params, Math.max(this.timeoutMs, INITIALIZE_SILENCE_MS), 'initializing', onProgress)
     const spoken = (result as { adapter?: { protocol_version?: unknown } })?.adapter?.protocol_version
     if (typeof spoken !== 'string' || !/^1\.(0|[1-9][0-9]*)$/.test(spoken)) throw new AdapterProtocolError(`the adapter speaks protocol ${String(spoken)} and this core speaks 1.x`)
     const problem = check('adapter-protocol/initialize.response.schema.json', result)

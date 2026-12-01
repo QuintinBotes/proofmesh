@@ -17,7 +17,7 @@ function random(seed) {
   return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
 }
 
-/** { gz, ids, links }: the gzipped galaxy (format 10) and the id of each point, for `nodes` symbols and about 2.94 links per symbol. */
+/** { gz, ids, links }: the gzipped galaxy (format 11) and the id of each point, for `nodes` symbols and about 2.94 links per symbol. */
 export function generateGalaxy({ nodes: n, seed, snapshotId, ids: real }) {
   if (!Number.isInteger(n) || n < 1 || n > 1_000_000) throw new Error(`--nodes must be an integer from 1 to 1,000,000, not ${n}`)
   if (!real.length) throw new Error('the indexed fixture has no symbols to map synthetic points to')
@@ -88,17 +88,18 @@ export function generateGalaxy({ nodes: n, seed, snapshotId, ids: real }) {
   const newOf = new Uint32Array(n)
   order.forEach((old, i) => { newOf[old] = i })
   for (let j = 0; j < made * 2; j++) pairs[j] = newOf[pairs[j]]
+  const fileAt = new Map(files.map((f, i) => [f, i]))
   const nameBytes = Buffer.from(order.map((o) => names[o]).join('\n'), 'utf8')
   const placed = new Uint16Array(n * 2)
   order.forEach((o, i) => { placed[i * 2] = positions[o * 2]; placed[i * 2 + 1] = positions[o * 2 + 1] })
-  const sections = [Buffer.from(pairs.buffer, 0, made * 8), Buffer.from(Uint32Array.from(order, (o) => degree[o]).buffer), Buffer.from(Uint16Array.from(order, (o) => terrain[o]).buffer), Buffer.from(Uint8Array.from(order, (o) => kind[o]).buffer), Buffer.from(placed.buffer), nameBytes, Buffer.from(rects.buffer), Buffer.from(parent.buffer), Buffer.from(count.buffer), Buffer.from(cellNames), Buffer.from(hulls.buffer)]
+  const sections = [Buffer.from(pairs.buffer, 0, made * 8), Buffer.from(Uint32Array.from(order, (o) => degree[o]).buffer), Buffer.from(Uint16Array.from(order, (o) => terrain[o]).buffer), Buffer.from(Uint8Array.from(order, (o) => kind[o]).buffer), Buffer.from(placed.buffer), nameBytes, Buffer.from(rects.buffer), Buffer.from(parent.buffer), Buffer.from(count.buffer), Buffer.from(cellNames), Buffer.from(hulls.buffer), Buffer.from(Uint32Array.from(order, (o) => fileAt.get(items[o].path) ?? 0xffffffff).buffer)]
   const offsets = []
   let at = 0
   for (const s of sections) { offsets.push(at); at += s.length; at += (4 - (at % 4)) % 4 }
   const header = Buffer.from(JSON.stringify({
-    format: 10, snapshot_id: snapshotId, nodes: n, links: made, areas, kinds, files, names_bytes: nameBytes.length,
+    format: 11, snapshot_id: snapshotId, nodes: n, links: made, areas, kinds, files, names_bytes: nameBytes.length,
     bundles, relationship_types: ['calls'], cells: cells.length, cell_names_bytes: cellNames.length, hull_values: hulls.length,
-    offsets: { links: offsets[0], degree: offsets[1], area: offsets[2], kind: offsets[3], positions: offsets[4], names: offsets[5], cell_rects: offsets[6], cell_parent: offsets[7], cell_count: offsets[8], cell_names: offsets[9], hulls: offsets[10] },
+    offsets: { links: offsets[0], degree: offsets[1], area: offsets[2], kind: offsets[3], positions: offsets[4], names: offsets[5], cell_rects: offsets[6], cell_parent: offsets[7], cell_count: offsets[8], cell_names: offsets[9], hulls: offsets[10], file: offsets[11] },
   }), 'utf8')
   const parts = [Buffer.from(new Uint32Array([header.length]).buffer), header, Buffer.alloc((4 - ((4 + header.length) % 4)) % 4)]
   sections.forEach((s, i) => { parts.push(s); const end = offsets[i] + s.length; parts.push(Buffer.alloc((i + 1 < sections.length ? offsets[i + 1] : end) - end)) })

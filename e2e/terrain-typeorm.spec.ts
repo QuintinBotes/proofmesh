@@ -90,10 +90,10 @@ test('FR1404 the overview creates no WebGL context until a search or zoom needs 
 
 test('#46 S2 FR1402 the pointer resting on an area draws every bundle into or out of it, each direction named in words', async () => {
   const { bundles } = await table()
-  // The area's name sits at the middle of its hull, so the pointer rests on the area there.
+  // A large area is drawn as groups (#527), so its name sits under its hull, and the pointer rests on the area just above the name.
   const driver = page.locator('.terrain-label.area[title="src/driver"]')
   const box = (await driver.boundingBox())!
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.move(box.x + box.width / 2, box.y - 30)
   await expect(page.getByRole('region', { name: 'Bundles' })).toContainText('with every bundle of src/driver')
   const touching = bundles.filter((b) => b[0] === 'src/driver' || b[1] === 'src/driver')
   expect(touching.length).toBeGreaterThan(12)
