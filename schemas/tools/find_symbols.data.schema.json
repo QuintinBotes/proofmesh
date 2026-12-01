@@ -54,7 +54,12 @@
               "config_key",
               "env_var",
               "team",
-              "service"
+              "service",
+              "resource",
+              "output",
+              "module_call",
+              "image",
+              "workload"
             ]
           },
           "name": {
