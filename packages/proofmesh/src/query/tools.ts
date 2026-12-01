@@ -1,5 +1,6 @@
 import { areaOf } from './galaxy.js'
 import { findRules, type RuleKind, type RuleRow } from './rules.js'
+import { ruleChanges, type RuleChange } from './rule-changes.js'
 import { runtimeCalls, absenceNote } from '../observations/calls.js'
 import { callGraph, runtimeDependents } from './runtime-calls.js'
 import { noRules, parsePolicy, policyFile, type Policy } from './boundary-policy.js'
@@ -58,6 +59,7 @@ import { Definitions } from './definition-at.js'
 import { innermost } from './symbol-at.js'
 import { findingDetails, attachFindings, findingCounts, type Attached } from './findings.js'
 import { patternFinding, queryPatterns } from './query-patterns.js'
+import { transactionBoundaries, transactionFindings } from './transactions.js'
 import { loadPiiRules, piiColumns, piiFindings, piiOfSymbol, piiReaders } from './pii.js'
 import { ormLoads } from './orm-loads.js'
 import { queryObservations } from './query-observations.js'
@@ -1409,13 +1411,15 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       }
       const duplicates = input.include_duplicates === true ? unchangedTwins(baseDb, ctx.store, new Set(touched.map((c) => c.sym.stable_key)), page) : undefined
       const co = input.include_cochanges === true ? cochangesOf(root, base, baseDb, diff) : null
+      // The rules the diff edits or removes, once for the whole answer, so only its first page reads them (#606).
+      const rules = input.include_rules === true && ctx.page.offset === 0 ? ruleChanges({ db: baseDb, generated: generatedPaths(baseDb) }, { db: headDb, generated: generatedPaths(headDb) }, ctx.store, diff, { deadline: ctx.started + ctx.limits.timeout_ms }) : null
       // Changed symbols no test reaches whose metric is at least the threshold, most first (FR2304).
       const threshold = input.threshold as { metric: Metric; min: number } | undefined
       const untested = all.filter((c) => c.change !== 'deleted' && c.status === 'neither'), values = threshold ? metricsOf(headDb, untested.map((c) => c.id)) : new Map<string, Metrics>()
       const over = threshold && { ...threshold, symbols: untested.flatMap((c) => { const value = values.get(c.id)?.[threshold.metric]; return typeof value === 'number' && value >= threshold.min ? [{ key: c.key, name: c.name, path: c.path, line: c.line, value }] : [] })
         .sort((a, b) => b.value - a.value || cmp(a.path, b.path) || a.line - b.line || cmp(a.name, b.name)) }
       return {
-        data: { ...sides, pending: [], changed: page, totals, ...(duplicates ? { duplicates } : {}), ...(co ? { cochange: co.rows.slice(0, ctx.limits.max_rows) } : {}), ...(over ? { over_threshold: { ...over, symbols: over.symbols.slice(0, ctx.limits.max_rows) } } : {}) },
+        data: { ...sides, pending: [], changed: page, totals, ...(duplicates ? { duplicates } : {}), ...(co ? { cochange: co.rows.slice(0, ctx.limits.max_rows) } : {}), ...(rules ? { rules: rules.rows.slice(0, ctx.limits.max_rows) } : {}), ...(over ? { over_threshold: { ...over, symbols: over.symbols.slice(0, ctx.limits.max_rows) } } : {}) },
         stop_reasons: all.length > end ? ['max_rows'] : [], more: all.length > end, shrink: 'changed',
         prune: duplicates ? (data) => {
           const visible = new Set((data.changed as Changed[]).map((row) => row.key))
@@ -1435,9 +1439,14 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
             'Tested means a test executes it by a call, a chain of calls or dispatch, as find_tests finds it; test code is recognised by file convention, project naming and symbol roles.',
           ]),
           ...(co?.notes ?? []),
+          ...(rules ? [
+            `rules lists the ${rules.total} business-rule candidate${rules.total === 1 ? '' : 's'} (find_rules) of the base snapshot whose enforcing lines the diff edits (head holds the same rule) or removes, every one inferred from the shape of the code and never run${rules.total > ctx.limits.max_rows ? `, the first ${ctx.limits.max_rows} shown` : ''}; a rule the diff adds is not listed, and test code and generated files are left out.`,
+            ...(rules.stopped ? [`The rule scan stopped at timeout_ms ${ctx.limits.timeout_ms}; rules in the files not read are not listed.`] : []),
+            ...(rules.skipped.too_large + rules.skipped.over_budget ? [`${rules.skipped.too_large + rules.skipped.over_budget} changed file${rules.skipped.too_large + rules.skipped.over_budget === 1 ? ' was' : 's were'} too large to read for rules.`] : []),
+          ] : []),
           ...(over ? [hasMetrics(headDb) ? `over_threshold lists the ${over.symbols.length} added or modified symbol${over.symbols.length === 1 ? '' : 's'} no test reaches with ${over.metric} at least ${over.min}${over.symbols.length > ctx.limits.max_rows ? `, the first ${ctx.limits.max_rows} shown` : ''}; a symbol whose metric is not_available is never listed.` : METRICS_BEFORE] : []),
         ],
-        lean: (data) => [...completenessRows(data.changed as Changed[]), ...((data.duplicates as typeof duplicates) ?? []).flatMap((g) => g.symbols.map((s) => leanRow(s.name, s.path, s.line, ['unchanged_twin', `of=${quote(g.changed_key)}`]))), ...((data.cochange as CochangeRow[] | undefined) ?? []).map((c) => `cochange ${leanPartner(c)} ${c.status} (with ${quote(c.of)})`), ...((data.over_threshold as typeof over)?.symbols ?? []).map((x) => leanRow(x.name, x.path, x.line, ['over_threshold', `${over!.metric}=${x.value}`]))],
+        lean: (data) => [...completenessRows(data.changed as Changed[]), ...((data.duplicates as typeof duplicates) ?? []).flatMap((g) => g.symbols.map((s) => leanRow(s.name, s.path, s.line, ['unchanged_twin', `of=${quote(g.changed_key)}`]))), ...((data.cochange as CochangeRow[] | undefined) ?? []).map((c) => `cochange ${leanPartner(c)} ${c.status} (with ${quote(c.of)})`), ...((data.over_threshold as typeof over)?.symbols ?? []).map((x) => leanRow(x.name, x.path, x.line, ['over_threshold', `${over!.metric}=${x.value}`])), ...((data.rules as RuleChange[] | undefined) ?? []).map((x) => leanRow(x.symbol ? leanName({ ...x.symbol, path: x.path }) : null, x.path, x.line, ['rule', x.change, x.kind, x.enforcement, quote(visible(x.text)), 'inferred']))],
       }
     } finally {
       for (const db of new Set([baseDb, headDb])) if (db !== ctx.db) db.close()
@@ -1713,7 +1722,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const migration = migrationFindings(ctx.db, ctx.store, ctx.catalog, ctx.repo.id)
     const own = queryPatterns(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, { maxDepth: ctx.limits.max_depth }).map(patternFinding)
     const personal = piiFindings(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, ctx.snapshot.id, loadPiiRules(ctx.repo.root, ctx.repo.name), ctx.limits.max_depth, ctx.limits.max_rows)
-    const all = [...attachFindings(ctx.db, imports), ...migration.findings, ...own, ...personal]
+    const transactional = transactionFindings(transactionBoundaries(ctx.db, ctx.store, { maxDepth: ctx.limits.max_depth }))
+    const all = [...attachFindings(ctx.db, imports), ...migration.findings, ...own, ...personal, ...transactional]
       .filter((f) => (!ids.size && !paths.size) || paths.has(f.path) || (f.symbol !== null && ids.has(f.symbol.id)))
       .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) || (a.line ?? 0) - (b.line ?? 0) || (a.import < b.import ? -1 : a.import > b.import ? 1 : 0))
     const stale = all.filter((f) => f.stale).length
@@ -1728,6 +1738,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         ...(own.length ? ['Findings from import proofmesh are Proofmesh\'s own, not SARIF: static ones (evidence inferred) read a loop or a missing take or limit from source by pattern, in TypeORM code an endpoint or job reaches through resolved calls; observed ones are five or more sequential spans of one statement under one parent span in an imported trace. verdict says which side saw the site; neither proves the other absent.'] : []),
         imports.length ? 'Findings are what the analysers named in each SARIF file reported when it was produced; Proofmesh runs no analyser and checks none of them.' : 'No SARIF file is imported for this repository; proofmesh sarif add <repository> <file.sarif> imports one.',
         ...(personal.length ? [`Findings of rule pii_exposure are Proofmesh's own (tool "proofmesh pii", import "proofmesh"): one per endpoint and table that reads a tagged column. ${PII_NOTE}`] : []),
+        ...(transactional.length ? ['Findings of tool "proofmesh transactions" are Proofmesh\'s own and import "proofmesh" (evidence inferred): transaction_boundary marks a function that opens a transaction (an ORM unit of work, a transaction callback, a begin and its commit, an explicit BEGIN, a @Transactional decorator or attribute), found in source by pattern; external_call_in_transaction is an outbound HTTP, message or service fact whose site lies in that transaction\'s scope, or that a resolved call in the scope reaches (transaction.call.via names the callees). A save alone is a unit of work with nothing inside it, and a class-level decorator is not read.'] : []),
         ...(migration.findings.length ? [`Findings of tool "proofmesh migration-safety" are Proofmesh's own and import "proofmesh". ${MIGRATION_NOTE}`] : []),
         ...migration.unavailable.map((w) => `The link file of workspace ${w} could not be opened, so its shared tables are not weighed in the migration safety findings.`),
         ...(stale ? [`${stale} finding${stale === 1 ? ' is' : 's are'} in a file changed since its SARIF file was imported, so ${stale === 1 ? 'its line' : 'their lines'} may have moved (stale: sarif_stale:<name>); import a new SARIF file to refresh ${stale === 1 ? 'it' : 'them'}.`] : []),

@@ -3920,7 +3920,7 @@ line: number
 }[]
 }
 /**
- * Only on findings of rules n_plus_one and unbounded_query: inferred when the code is read by pattern, observed when only an imported trace saw the site.
+ * Only on findings of rules n_plus_one, unbounded_query, transaction_boundary and external_call_in_transaction: inferred when the code is read by pattern, observed when only an imported trace saw the site.
  */
 evidence?: ("inferred" | "observed")
 /**
@@ -3964,6 +3964,45 @@ basis: ("declared" | "inferred")
 via: string[]
 evidence: ("resolved" | "inferred" | "observed")
 }[]
+}
+/**
+ * Only on findings of rules transaction_boundary and external_call_in_transaction (#616): the openers of the function (the one holding the call, for external_call_in_transaction), and the external call.
+ */
+transaction?: {
+opens: {
+/**
+ * What opens it: transaction(), $transaction(), startTransaction(), BeginTransaction, TransactionScope, SaveChanges, BEGIN, begin(), atomic(), or a decorator or attribute.
+ */
+api: string
+/**
+ * unit_of_work for a bare ORM save, which holds nothing but itself; transaction for the rest.
+ */
+kind: ("unit_of_work" | "transaction")
+line: number
+/**
+ * The lines inside the transaction: its callback, its begin to its commit (or the end of the function), or the whole function.
+ */
+scope: {
+from_line: number
+to_line: number
+}
+}[]
+call?: {
+kind: ("http" | "message" | "service")
+/**
+ * The endpoint (VERB path), channel or service the call reaches.
+ */
+target: string
+path: string
+/**
+ * The external call's own site; the finding's line is where the call in scope starts.
+ */
+line: number
+/**
+ * The callees from the transaction's function to the function that makes the call; empty when the call is made in scope.
+ */
+via: string[]
+}
 }
 }[]
 imports: {
@@ -6810,6 +6849,52 @@ of: string
  */
 status: "not_changed"
 }[]
+/**
+ * With include_rules: the business-rule candidates the diff edits or removes, by path then line, every one inferred from the shape of the code. A rule the diff adds is not listed.
+ */
+rules?: {
+/**
+ * edited: head holds the same rule (same kind, enforcement, target and guarded symbol); removed: it does not.
+ */
+change: ("edited" | "removed")
+kind: ("validator" | "guard" | "threshold" | "state")
+enforcement: string
+basis: "inferred"
+language: ("csharp" | "typescript" | "python")
+/**
+ * The base snapshot's file.
+ */
+path: string
+/**
+ * The enforcing line in base.
+ */
+line: number
+end_line: number
+/**
+ * The enforcing code in base, as find_rules shows it.
+ */
+text: string
+target: (string | null)
+area: string
+/**
+ * The innermost symbol that holds the enforcing code whole, by its stable key.
+ */
+symbol: ({
+key: string
+kind: string
+name: string
+qualified_name: string
+} | null)
+/**
+ * Where the same rule is in head; null when removed.
+ */
+head: ({
+path: string
+line: number
+end_line: number
+text: string
+} | null)
+}[]
 duplicates?: {
 changed_key: string
 symbols: {
@@ -6884,6 +6969,10 @@ include_inferred?: (boolean | "auto")
  * Also list, in cochange, the files that usually change with the changed files (get_cochanges' default thresholds, history up to base) that the diff does not change. Default false; no other field changes.
  */
 include_cochanges?: boolean
+/**
+ * Also list, in rules, the business-rule candidates (find_rules) of the base snapshot whose enforcing lines the diff edits or removes, each inferred and with its evidence: the path, lines and text before the change, the symbol it guards, and the same rule's lines and text in head when it is edited. Rules the diff adds are not listed; test code and generated files are left out. Read once, on the first page. Default false; no other field changes.
+ */
+include_rules?: boolean
 /**
  * List unchanged twins of the changed symbols at the base revision. Defaults to false.
  */

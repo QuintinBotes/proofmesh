@@ -10,7 +10,12 @@ export type Dependent = { id: string; key?: string; name: string; path: string; 
 export type Changed = { id: string; key: string; name: string; path: string; line: number; change: 'added' | 'modified' | 'deleted'; status: 'tested' | 'neither'; test: Test | null; dependents: Dependent[] }
 export type Totals = { changed_symbols: number; dependents: number; changed: number; tested: number; covered?: number; neither: number; by_basis: { observed: number; inferred: number } }
 export type Side = { commit: string | null; snapshot_id: string | null }
-export type Completeness = { base: Side; head: Side; pending: Array<{ commit: string | null; job_id: string }>; changed: Changed[]; totals: Totals }
+/** A business-rule candidate the diff edits or removes (FR5600): where it enforced in base, and where the same rule is in head. Always inferred. */
+export type RuleChange = {
+  change: 'edited' | 'removed'; kind: string; enforcement: string; basis: 'inferred'; path: string; line: number; end_line: number; text: string; target: string | null
+  symbol: { qualified_name: string } | null; head: { path: string; line: number; text: string } | null
+}
+export type Completeness = { base: Side; head: Side; pending: Array<{ commit: string | null; job_id: string }>; changed: Changed[]; totals: Totals; rules?: RuleChange[] }
 
 /** A base and head as a link names them: `?change=<base>..<head>`, or `?change=<base>` for the working tree (FR1812). */
 export type Range = { base: string; head: string | null }
@@ -44,6 +49,10 @@ export function rowWords(r: Row): string {
 }
 /** A row's name and site: a dependent at the site that names the change, a changed symbol at its declaration. */
 export const rowTitle = (r: Row) => (r.dependent ? `${r.dependent.relation} ${r.dependent.name} ${r.dependent.path}:${r.dependent.line}` : `${r.changed.name} ${r.changed.path}:${r.changed.line}`)
+
+/** A touched rule as its row reads (FR5603): what it is, where it enforced in base, the guarded symbol, and what head holds. */
+export const ruleTitle = (r: RuleChange) => `${r.kind} ${r.enforcement} ${r.path}:${r.line}${r.symbol ? ` in ${r.symbol.qualified_name}` : ''}`
+export const ruleWords = (r: RuleChange) => `${r.change}, inferred: ${r.text}${r.head ? ` → ${r.head.text}${r.head.path !== r.path || r.head.line !== r.line ? ` at ${r.head.path}:${r.head.line}` : ''}` : ''}`
 
 /** The summary line, in impact_completeness's words (FR113). */
 export const summaryText = (t: Totals) => `${plural(t.changed_symbols, 'changed symbol')}; ${plural(t.dependents, 'dependent')}: ${t.changed} changed, ${t.tested} tested, ${t.covered === undefined ? '' : `${t.covered} covered, `}${t.neither} neither${t.by_basis.inferred ? `; ${t.by_basis.inferred} inferred` : ''}`
