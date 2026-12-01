@@ -11,10 +11,10 @@ import { sha256 } from '../core/hash.js'
 import { hostingType } from '../links/index.js'
 
 /** Part of snapshot identity: a change to the read or definition rules indexes again. */
-export const ENV_VARS_VERSION = '1'
+export const ENV_VARS_VERSION = '2'
 
 /** A name, or a dynamic read's expression, and its char offset in the text it was found in. */
-type At = { name: string; at: number; dynamic?: true }
+type At = { name: string; at: number; dynamic?: true; /** The bytes of the text the name stands for, when it is not the name itself. */ len?: number }
 export type Site = { path: string; line: number; start_byte: number; end_byte: number }
 export type EnvRow = { type: 'reads_env' | 'defines_env'; name: string | null; source: { kind: 'symbol' | 'file'; id: string }; site: Site; origin: string; detail?: Record<string, string> }
 
@@ -45,7 +45,7 @@ function locator(text: string) {
 }
 const sitesOf = (p: string, text: string, found: At[]) => {
   const loc = locator(text)
-  return [...found].sort((a, b) => a.at - b.at).map((f) => { const s = loc(f.at); return { ...f, site: { path: p, line: s.line, start_byte: s.byte, end_byte: s.byte + Buffer.byteLength(f.name) } } })
+  return [...found].sort((a, b) => a.at - b.at).map((f) => { const s = loc(f.at); return { ...f, site: { path: p, line: s.line, start_byte: s.byte, end_byte: s.byte + (f.len ?? Buffer.byteLength(f.name)) } } })
 }
 
 /** Lines of a `.env` file: `NAME=` or `export NAME=`; a quoted value that runs over lines hides the lines it covers. */
@@ -212,11 +212,28 @@ function stripComments(text: string, language: string): string {
   return parts.join('')
 }
 
+/**
+ * A pydantic-settings class reads each of its fields from the variable of that name in capitals, after its `env_prefix`; the read sits at
+ * the field. shortcut: only a class that names BaseSettings as a base, and a field's own `alias` or `env` is not read.
+ */
+function settingsReads(code: string): At[] {
+  const out: At[] = []
+  for (const m of code.matchAll(/^class\s+\w+\s*\([^)\n]*\bBaseSettings\b[^)\n]*\)\s*:[^\n]*\n((?:[ \t]+[^\n]*\n|[ \t]*\n)*)/gm)) {
+    const body = m[1]!, start = m.index! + m[0].length - body.length
+    const prefix = /\benv_prefix\s*=\s*(['"])(\w*)\1/.exec(body)?.[2] ?? '', indent = /^[ \t]+/m.exec(body)?.[0]
+    if (!indent) continue
+    for (const f of body.matchAll(new RegExp(String.raw`^${indent}([A-Za-z]\w*)\s*:(?!=)(?![^\n]*\bClassVar\b)`, 'gm'))) {
+      if (f[1] !== 'model_config') out.push({ name: (prefix + f[1]).toUpperCase(), at: start + f.index! + indent.length, len: f[1]!.length })
+    }
+  }
+  return out
+}
+
 /** The reads of one source file: each literal name, and each dynamic read with the expression it passes. */
 export function reads(p: string, language: string, text: string): Array<At & { site: Site }> {
   const rules = RULES.filter((r) => r.langs.includes(language) && text.includes(r.needle))
-  if (!rules.length) return []
-  const code = stripComments(text, language), out: At[] = []
+  if (!rules.length && !(language === 'python' && text.includes('BaseSettings'))) return []
+  const code = stripComments(text, language), out: At[] = language === 'python' && text.includes('BaseSettings') ? settingsReads(code) : []
   for (const r of rules) for (const m of code.matchAll(r.re)) {
     const g = m.indices!.groups!
     if (m.groups!.name) out.push({ name: m.groups!.name, at: g.name![0] })

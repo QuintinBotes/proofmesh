@@ -62,7 +62,11 @@ const unitKeys = new Map<string, string>()
  * Two ids named alike are told apart by the order they are made in, which only an outline change moves.
  */
 const named = new Map<string, number>()
-const unique = (id: string) => { const n = (named.get(id) ?? 0) + 1; named.set(id, n); return n === 1 ? id : `${id}~${n}` }
+const unique = (id: string, counts = named) => {
+  const n = (counts.get(id) ?? 0) + 1
+  counts.set(id, n)
+  return n === 1 ? id : `${id}~${n}`
+}
 /**
  * Names that may denote a repository class, interface, enum, type alias, variable, function or method: their own, and the names default
  * imports and renaming imports or exports give; only an identifier with one of these names can reference one, and the checker decides whether it does.
@@ -174,7 +178,10 @@ const declarationFiles = new Map<string, TS.SourceFile>()
 
 function createProject(rootNames: string[], options: TS.CompilerOptions, progress: () => void): Project {
   delete options.plugins
+  // Options that make the compiler print to stdout would corrupt the adapter's JSON protocol (#481).
+  for (const k of ['traceResolution', 'extendedDiagnostics', 'diagnostics', 'listFiles', 'listFilesOnly', 'listEmittedFiles', 'explainFiles', 'generateTrace', 'generateCpuProfile', 'pretty']) delete (options as Record<string, unknown>)[k]
   const host = ts.createCompilerHost(options)
+  host.trace = undefined
   Object.assign(host, compilerReads(), { realpath })
   const getSourceFile = host.getSourceFile.bind(host)
   host.getSourceFile = (fileName, languageVersion, onError, shouldCreate) => {
@@ -260,7 +267,9 @@ function buildProjects(): void {
       options = { ...parsed.options, allowJs: true, noEmit: true, skipLibCheck: true }
       rootNames = [...new Set([...parsed.fileNames, ...rootNames])]
     }
-    const project = createProject(rootNames, options, projectProgress)
+    let project: Project
+    // One configuration the compiler cannot read degrades its own sources to the default options, not every project (#481).
+    try { project = createProject(rootNames, options, projectProgress) } catch { project = createProject(mine.map((p) => path.join(workspace, p)), { ...DEFAULT_OPTIONS }, projectProgress) }
     projects.push(project)
     for (const p of mine) projectOf.set(p, project)
   }
@@ -723,6 +732,7 @@ function indexDeclarations(sf: TS.SourceFile): void {
     add(member, 'property', member.name.text, n === 1 ? stem : `${stem}~${n}`, null, { start: member.name.getStart(sf), end: member.end })
   }
   const navigation: NavigationDeclaration[] = []
+  const navigationCounts = new Map<string, number>()
   function registerNavigation(n: TS.Node) {
     const local = declLocal.get(keyOf(n))
     const token = (n as TS.NamedDeclaration).name
@@ -739,7 +749,8 @@ function indexDeclarations(sf: TS.SourceFile): void {
     if (!anchor || (!ts.isIndexSignatureDeclaration(n) && !ts.isIdentifier(anchor) && !ts.isStringLiteralLike(anchor))) return
     const name = ts.isIndexSignatureDeclaration(n) ? n.parameters.map(p => p.getText(sf)).join(', ') : anchor.getText(sf)
     const ordinal = overloadOrdinals.get(keyOf(n))
-    const key = local ? JSON.stringify([local, ordinal ?? null]) : unique(JSON.stringify([p, owner(n), kind, name]))
+    // Repeated implementations share a symbol and have no overload ordinal. Keep each declaration addressable.
+    const key = unique(JSON.stringify(local ? [local, ordinal ?? null] : [p, owner(n), kind, name]), navigationCounts)
     navigationKeys.set(keyOf(n), key)
     navigation.push({ key, kind, name, range: range(sf, anchor.getStart(sf), anchor.end), ...(local ? { symbol: local } : {}) })
   }
@@ -757,7 +768,7 @@ function indexDeclarations(sf: TS.SourceFile): void {
     if (ts.isPropertyAssignment(n) && GRAPHQL_ROOTS.has(keyName(n.name, sf)) && ts.isObjectLiteralExpression(n.initializer)) resolverRoots.push(n)
     const access = prismaAccess(n), table = access && prismaTables.get(access.accessor)
     // Where a library is in the program, every node its check types counts, found or not: typing it can change how later signatures print.
-    if (isRouteSite(n) || (ts.isPropertyAssignment(n) && GRAPHQL_ROOTS.has(keyName(n.name, sf))) || (ts.isNewExpression(n) && has('pulumi')) || (prismaShape(n) && has('prisma'))) sites.push(n.pos)
+    if ((ts.isPropertyAssignment(n) && GRAPHQL_ROOTS.has(keyName(n.name, sf))) || (ts.isNewExpression(n) && has('pulumi')) || (prismaShape(n) && has('prisma'))) sites.push(n.pos)
     if (table && !declaredTables.has(table.qualified)) {
       declaredTables.add(table.qualified)
       out.push({ local_id: `fw#table#${table.qualified}`, path: p, kind: 'table', name: table.name, qualified_name: table.qualified, range: range(sf, access.site.getStart(sf), access.site.getEnd()), signature: null })
@@ -1008,7 +1019,9 @@ function referenceOf(id: TS.Identifier): { target: string; use: string; access?:
   if (target) return { target, use }
   // A function component's JSX tag is a `renders`, not a reference.
   if ((use !== 'value' && use !== 'typeof') || ((ts.isJsxOpeningLikeElement(at) || ts.isJsxClosingElement(at)) && at.tagName === n)) return undefined
-  for (const d of sym?.declarations ?? []) {
+  // `const gw = require('./gw')` is an alias of the module, which has no variable declaration: the alias variable is what is used.
+  const required = (checker.getSymbolAtLocation(id)?.declarations ?? []).filter((d) => ts.isVariableDeclaration(d) && d.initializer && ts.isCallExpression(d.initializer) && ts.isIdentifier(d.initializer.expression) && d.initializer.expression.text === 'require')
+  for (const d of [...(sym?.declarations ?? []), ...required]) {
     const local = declLocal.get(keyOf(d))
     const kind = local && /^(variable|function|method|property)#/.exec(local.slice(rel(d.getSourceFile().fileName).length + 1))?.[1]
     // A property is used through `x.name`; a parameter property's bare name in its constructor is the parameter.
@@ -1326,6 +1339,8 @@ function isRouteSite(n: TS.Node): n is TS.CallExpression | TS.ClassDeclaration {
   if (ts.isClassDeclaration(n)) return !!ts.getDecorators(n)?.length
   if (!ts.isCallExpression(n) || !ts.isPropertyAccessExpression(n.expression)) return false
   // `app.get('env')` reads a setting: a route has a path and at least one handler.
+  // Hono mounts a sub-app with `app.route(prefix, sub)`.
+  if (n.expression.name.text === 'route') return n.arguments.length === 2
   return n.expression.name.text === 'use' ? n.arguments.length > 0 : EXPRESS_VERBS.has(n.expression.name.text) && n.arguments.length > 1
 }
 
@@ -1343,6 +1358,11 @@ function expressReceiver(e: TS.Expression): { key: string; kind: 'app' | 'router
   if (!ts.isIdentifier(e)) return undefined
   const sym = aliased(checker.getSymbolAtLocation(e)), decl = sym?.valueDeclaration ?? sym?.declarations?.[0]
   if (decl && ts.isExportAssignment(decl)) return expressReceiver(decl.expression)
+  // `new Hono()` from hono is an application whose routes read as Express's do.
+  if (decl && ts.isVariableDeclaration(decl) && decl.initializer && ts.isNewExpression(decl.initializer)) {
+    const hono = importedCallee(decl.initializer.expression)
+    return hono?.module === 'hono' && hono.name === 'Hono' ? { key: keyOf(decl), kind: 'app' } : undefined
+  }
   if (!decl || !ts.isVariableDeclaration(decl) || !decl.initializer || !ts.isCallExpression(decl.initializer)) return undefined
   const callee = importedCallee(decl.initializer.expression)
   const kind = callee?.module !== 'express' ? undefined : callee.name === 'default' ? 'app' : callee.name === 'Router' ? 'router' : undefined
@@ -1400,10 +1420,17 @@ function indexRoutes(progress: () => void): void {
     progress()
     const file = rel(node.getSourceFile().fileName)
     use(projectOf.get(file)!)
-    if (ts.isClassDeclaration(node)) { routes.push(...nestRoutes(node, file)); continue }
+    // Only a route site that is one (a NestJS controller, a call on an Express value) is read by every file's analysis; the rest (a `db.get(sql, args)`, a TypeORM entity) read symbols only (#479).
+    if (ts.isClassDeclaration(node)) { const found = nestRoutes(node, file); if (found.length) globalSites.get(file)!.push(node.pos); routes.push(...found); continue }
     const access = node.expression as TS.PropertyAccessExpression, recv = expressReceiver(access.expression), args = node.arguments
     if (!recv) continue
+    globalSites.get(file)!.push(node.pos)
     receivers.set(recv.key, recv.kind)
+    if (access.name.text === 'route') {
+      const child = expressReceiver(args[1]!)
+      if (child) { receivers.set(child.key, child.kind); mounts.push({ parent: recv.key, child: child.key, prefixes: literalPaths(args[0]!) }) }
+      continue
+    }
     if (access.name.text !== 'use') {
       routes.push({ file, site: node, verb: EXPRESS_VERBS.get(access.name.text)!, paths: literalPaths(args[0]!), receiver: recv.key, handler: expressHandler(node, file), rule: 'express_route' })
       continue
