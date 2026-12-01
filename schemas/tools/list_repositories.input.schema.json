@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "list_repositories.input.schema.json",
   "title": "list_repositories input",
-  "description": "The registered repositories, with the repository_id other tools take, the root, whether the root exists, the current snapshot and commit. Needs no repository_id: call it first when several are registered.",
+  "description": "Registered repositories with repository_id, root (and whether it exists), current snapshot and commit. Needs no repository_id; call first when several are registered.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -11,7 +11,7 @@
         "full",
         "compact"
       ],
-      "description": "compact leaves out the snapshot-wide parts of the envelope (unresolved reasons, standing limitations) that an earlier answer from the same snapshot already gave; query-specific limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for."
+      "description": "compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for."
     },
     "include_missing": {
       "type": "boolean",

@@ -101,7 +101,7 @@
         "full",
         "compact"
       ],
-      "description": "compact leaves out the snapshot-wide parts of the envelope (unresolved reasons, standing limitations) that an earlier answer from the same snapshot already gave; query-specific limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for."
+      "description": "compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for."
     }
   }
 }

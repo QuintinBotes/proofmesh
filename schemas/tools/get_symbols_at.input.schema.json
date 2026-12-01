@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "get_symbols_at.input.schema.json",
   "title": "get_symbols_at input",
-  "description": "The innermost symbol whose declaration span holds each of 1 to 100 locations path:line (or path:line:column, the column ignored), in every tier: the symbol with its id, stable_key, kind, lines and the tier that declared it, or the file's module when no inner symbol holds the line. Lean rows: the location, then the symbol as name path:line kind, or - and the reason.",
+  "description": "Innermost symbol holding each of 1 to 100 locations (path:line or path:line:column, column ignored), in every tier: id, stable_key, kind, lines, tier; the file's module when none holds the line. Lean rows: location, then name path:line kind, or - and the reason.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -71,7 +71,7 @@
         "compact",
         "lean"
       ],
-      "description": "lean, the default over MCP: plain text with no JSON and no structuredContent. A header `# <tool> \u00b7 <n> rows \u00b7 <snapshot> current` (stale when the snapshot is older than the repository's current one), one `<name> <path>:<line>` row per result, then `# ` lines for the limitations of this answer and `# more: cursor <c>` when a next page exists. The line is the call, import or reference site for relationship, impact and path rows and the declaration for symbol rows; tags follow: in or out when both directions are asked, depth=<n>, dispatch, external, candidate, ambiguous, unresolved:<reason>, and the relationship type when the query mixes types. A name or path with a space, quote or # is quoted as JSON. compact: the JSON envelope without the snapshot-wide parts an earlier answer gave (coverage, unresolved reasons, standing limitations). full: the whole JSON envelope. Ask for compact or full for ids, evidence and totals."
+      "description": "lean, the MCP default, is plain text. A header `# <tool> \u00b7 <n> rows \u00b7 <snapshot> current` (stale when the snapshot is older than the repository's current one), one `<name> <path>:<line>` row per result, then `# ` lines for the limitations of this answer and `# more: cursor <c>` when a next page exists. The line is the call, import or reference site for relationship, impact and path rows and the declaration for symbol rows; tags follow: in or out when both directions are asked, depth=<n>, dispatch, external, candidate, ambiguous, unresolved:<reason>, and the relationship type when the query mixes types. A name or path with a space, quote or # is quoted as JSON. compact: the JSON envelope without the snapshot-wide parts an earlier answer gave (coverage, unresolved reasons, standing limitations). full: the whole JSON envelope. Ask for compact or full for ids, evidence and totals."
     },
     "cursor": {
       "type": "string",

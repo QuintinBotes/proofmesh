@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "get_overview.input.schema.json",
   "title": "get_overview input",
-  "description": "The repository as a graph of areas. Returns the children of a directory (subdirectories and files) or of a file (its symbols), each with its symbol count, and the resolved relationships between them. Directory chains with a single child collapse. With text, only children holding a matching symbol remain, with their match counts.",
+  "description": "Graph of areas: the children of a directory (subdirectories, files) or of a file (its symbols), each with symbol count, and the resolved relationships between them. Single-child chains collapse; text filters to children with a matching symbol.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -66,7 +66,7 @@
         "full",
         "compact"
       ],
-      "description": "compact leaves out the snapshot-wide parts of the envelope (unresolved reasons, standing limitations) that an earlier answer from the same snapshot already gave; query-specific limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for."
+      "description": "compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for."
     },
     "include_clusters": {
       "type": "boolean"

@@ -88,7 +88,7 @@
         "full",
         "compact"
       ],
-      "description": "compact leaves out the snapshot-wide parts of the envelope (unresolved reasons, standing limitations) that an earlier answer from the same snapshot already gave; query-specific limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for."
+      "description": "compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for."
     }
   },
   "description": "A read-only plan of every site a rename of one symbol must change, with file and line: its declaration, calls, references, import and export specifiers, and the implementations and overrides that must be renamed with it, each observed; seams that bind it by name (an OpenAPI operationId, a gRPC or GraphQL handler, an FFI name, a dependency-injection or serialised string key, a doc mention), each inferred and to be reviewed; and calls that did not resolve but might reach it, apart. Changes no file."

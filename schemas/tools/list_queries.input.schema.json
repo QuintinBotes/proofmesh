@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "tools/list_queries.input.schema.json",
   "title": "list_queries input",
-  "description": "The tool catalog (every query, its schemas, whether it pages or spans a workspace, and whether it reads or manages), the contract manifest (the version of every public contract this server speaks) and the newest query records of this data directory: tool, repository, snapshot, time, duration, truncation and the hash of the input. Inputs and results are never stored.",
+  "description": "Tool catalog (each query with its profile and schemas, whether it pages or spans a workspace), the contract manifest, and the newest query records (never inputs or results).",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -60,7 +60,7 @@
         "full",
         "compact"
       ],
-      "description": "compact leaves out the snapshot-wide parts of the envelope (unresolved reasons, standing limitations) that an earlier answer from the same snapshot already gave; query-specific limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for."
+      "description": "compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for."
     }
   }
 }
