@@ -136,6 +136,17 @@ function measure(fn: Node, m: Mapping, sets: Sets): Metrics {
 type Request = { path: string; language: string; text: string; spans: Array<{ id: string; start_byte: number; end_byte: number; start_line: number }> }
 type Fn = { node: Node; start: number; end: number; line: number }
 
+/** Tree-sitter returns descendants in source order. Find the first one at or after a byte or line. */
+function lowerBound(fns: Fn[], field: 'start' | 'line', value: number): number {
+  let low = 0, high = fns.length
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    if (fns[mid]![field] < value) low = mid + 1
+    else high = mid
+  }
+  return low
+}
+
 /**
  * Each span's function: of the function nodes that overlap it and lie inside it or start on its first line, the one it overlaps most,
  * the inner one on a tie. A declaration span with decorators, an export or a name-only span all find the same node.
@@ -151,15 +162,20 @@ async function answer(req: Request): Promise<Record<string, Metrics>> {
     try {
       const at = byteOffsets(req.text)
       const fns: Fn[] = tree.rootNode.descendantsOfType(m.functions).map((n) => ({ node: n, start: at[n.startIndex]!, end: at[n.endIndex]!, line: n.startPosition.row + 1 }))
-      // shortcut: every span is checked against every function of its file; index by position if a generated file of thousands of functions turns up.
+      const measured = new Map<Fn, Metrics>()
       for (const s of req.spans) {
         let best: Fn | undefined, most = 0
-        for (const f of fns) {
+        // A node starting before the span is eligible only on the span's first line.
+        const from = Math.min(lowerBound(fns, 'start', s.start_byte), lowerBound(fns, 'line', s.start_line))
+        for (let i = from; i < fns.length; i++) {
+          const f = fns[i]!
+          if (f.start >= s.end_byte) break
           const overlap = Math.min(f.end, s.end_byte) - Math.max(f.start, s.start_byte)
           if (overlap <= 0 || !((f.start >= s.start_byte && f.end <= s.end_byte) || f.line === s.start_line)) continue
           if (overlap > most || (overlap === most && best && f.end - f.start < best.end - best.start)) { best = f; most = overlap }
         }
-        out[s.id] = best ? measure(best.node, m, sets) : null
+        if (best && !measured.has(best)) measured.set(best, measure(best.node, m, sets))
+        out[s.id] = best ? measured.get(best)! : null
       }
     } finally { tree.delete() }
   } finally { reader.delete() }
