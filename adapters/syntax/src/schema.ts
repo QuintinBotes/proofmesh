@@ -9,10 +9,17 @@ import { byteOffsets, type Range } from './common.js'
 export type Op = {
   op: 'create_table' | 'drop_table' | 'rename_table' | 'create_view' | 'drop_view' | 'add_column' | 'drop_column' | 'rename_column' | 'alter_column'
     | 'create_index' | 'drop_index' | 'add_foreign_key' | 'add_primary_key' | 'drop_constraint' | 'create_trigger' | 'drop_trigger'
+    | 'backfill'
   table: string
   at: [number, number]
   column?: string; to?: string; type?: string; nullable?: boolean; primary_key?: boolean
   name?: string; columns?: string[]; ref_table?: string; ref_columns?: string[]; unique?: boolean; timing?: string
+  /** A column with a default (or generated value), so adding it NOT NULL fills the rows that exist (#611). */
+  default?: boolean
+  /** CREATE INDEX CONCURRENTLY, which takes no write lock (#611). */
+  concurrent?: boolean
+  /** `update`, `delete` or `insert` for a `backfill`: a statement that rewrites the rows of a table (#611). */
+  statement?: string
 }
 
 type Tok = { k: 'word' | 'ident' | 'str' | 'num' | 'p'; t: string; s: number; e: number }
@@ -130,7 +137,8 @@ function column(text: string, toks: Tok[], table: string, extra: Op[]): Op | und
   const words = toks.slice(i).map(up)
   const has = (...w: string[]) => words.some((_, j) => w.every((x, k) => words[j + k] === x))
   const primary = has('PRIMARY', 'KEY')
-  const col: Op = { op: 'add_column', table, column: stripQuotes(name.t), type, nullable: !(has('NOT', 'NULL') || primary), ...(primary ? { primary_key: true } : {}), at: [name.s, toks.at(-1)!.e] }
+  const filled = has('DEFAULT') || has('GENERATED') || has('IDENTITY') || has('AUTO_INCREMENT') || has('AUTOINCREMENT') || /^(big|small)?serial/i.test(type)
+  const col: Op = { op: 'add_column', table, column: stripQuotes(name.t), type, nullable: !(has('NOT', 'NULL') || primary), ...(filled ? { default: true } : {}), ...(primary ? { primary_key: true } : {}), at: [name.s, toks.at(-1)!.e] }
   const ref = toks.findIndex((t) => up(t) === 'REFERENCES')
   if (ref >= 0) {
     const target = qname(toks, ref + 1)
@@ -249,6 +257,15 @@ export function sqlOps(text: string): Op[] {
       else if (kind === 'TRIGGER') { const n = qname(s, j), on = s.findIndex((t) => up(t) === 'ON'), t = on >= 0 ? qname(s, on + 1) : undefined; if (n) ops.push({ op: 'drop_trigger', table: t?.name ?? '', name: n.name.split('.').at(-1)!, at }) }
       continue
     }
+    // A statement that rewrites rows (#611): the migration's backfill, which a later rule weighs against the DDL beside it.
+    const verb = w[0] === 'UPDATE' ? 'update' : w[0] === 'DELETE' && w[1] === 'FROM' ? 'delete' : w[0] === 'INSERT' && w.includes('SELECT') ? 'insert' : undefined
+    if (verb) {
+      let j = verb === 'update' ? 1 : verb === 'delete' ? 2 : w.indexOf('INTO') + 1
+      if (w[j] === 'ONLY') j++
+      const target = j > 0 ? qname(s, j) : undefined
+      if (target) ops.push({ op: 'backfill', table: target.name, statement: verb, at: [s[0]!.s, s.at(-1)!.e] })
+      continue
+    }
     if (w[0] !== 'CREATE') continue
     if (w[i] === 'OR' && w[i + 1] === 'REPLACE') i += 2
     while (['TEMPORARY', 'TEMP', 'UNLOGGED', 'GLOBAL', 'LOCAL', 'VOLATILE', 'EXTERNAL', 'VIRTUAL', 'CONSTRAINT'].includes(w[i]!)) i++
@@ -259,13 +276,14 @@ export function sqlOps(text: string): Op[] {
     if (w[i] === 'TABLE') ops.push(...createTable(text, s, i + 1))
     else if (w[i] === 'INDEX') {
       let j = i + 1
-      if (w[j] === 'CONCURRENTLY') j++
+      const concurrent = w[j] === 'CONCURRENTLY'
+      if (concurrent) j++
       if (w[j] === 'IF' && w[j + 1] === 'NOT') j += 3
       const named = w[j] !== 'ON' ? qname(s, j) : undefined
       const on = s.findIndex((t, k) => k >= j && up(t) === 'ON'), table = on >= 0 ? (up(s[on + 1]) === 'ONLY' ? qname(s, on + 2) : qname(s, on + 1)) : undefined
       const open = table ? s.findIndex((t, k) => k >= table.next && t.t === '(') : -1
       const l = open >= 0 ? columnList(text, s, open) : undefined
-      if (table && l) ops.push({ op: 'create_index', table: table.name, name: named?.name.split('.').at(-1) ?? `${table.name.split('.').at(-1)}_${l.columns.join('_')}_idx`, columns: l.columns, ...(unique ? { unique: true } : {}), at })
+      if (table && l) ops.push({ op: 'create_index', table: table.name, name: named?.name.split('.').at(-1) ?? `${table.name.split('.').at(-1)}_${l.columns.join('_')}_idx`, columns: l.columns, ...(unique ? { unique: true } : {}), ...(concurrent ? { concurrent: true } : {}), at })
     } else if (w[i] === 'TRIGGER') {
       let j = i + 1
       if (w[j] === 'IF' && w[j + 1] === 'NOT') j += 3
@@ -324,6 +342,7 @@ export function schemaFacts(ops: Op[], e: Emit): { symbols: Fact[]; relationship
       ...(op.nullable !== undefined ? { nullable: String(op.nullable) } : {}), ...(op.primary_key ? { primary_key: 'true' } : {}), ...(op.name ? { constraint: op.name } : {}),
       ...(op.columns ? { columns: list(op.columns) } : {}), ...(op.ref_table ? { ref_table: op.ref_table } : {}), ...(op.ref_columns ? { ref_columns: list(op.ref_columns) } : {}),
       ...(op.unique ? { unique: 'true' } : {}), ...(op.timing ? { timing: op.timing } : {}),
+      ...(op.default ? { default: 'true' } : {}), ...(op.concurrent ? { concurrent: 'true' } : {}), ...(op.statement ? { statement: op.statement } : {}),
       ...(e.version ? { version: e.version } : {}), ...(e.down !== undefined ? { down: e.down } : {}), ...(e.revision ? { revision: e.revision } : {}),
     }
     relationships.push({

@@ -32,11 +32,11 @@
         "properties": {
           "import": {
             "type": "string",
-            "description": "The name the SARIF file was imported under."
+            "description": "The name the SARIF file was imported under; \"proofmesh\" for a finding Proofmesh itself made (migration safety, #611)."
           },
           "tool": {
             "type": "string",
-            "description": "The run's tool and version, as the SARIF file names them."
+            "description": "The run's tool and version, as the SARIF file names them; \"proofmesh migration-safety\" for a migration safety finding."
           },
           "rule": {
             "type": "string"
@@ -115,7 +115,7 @@
               "string",
               "null"
             ],
-            "description": "sarif_stale:<import> when the file's content in this snapshot is not what it was when the SARIF file was imported; null otherwise."
+            "description": "sarif_stale:<import> when the file's content in this snapshot is not what it was when the SARIF file was imported; null otherwise, and always null for a finding Proofmesh made."
           },
           "code_flow": {
             "type": "object",
@@ -232,6 +232,321 @@
               "total_steps",
               "truncated",
               "steps"
+            ]
+          },
+          "migration": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Only on a migration safety finding (tool \"proofmesh migration-safety\", rules non_concurrent_index, drop_column, rename_column, add_not_null, type_change, backfill_in_ddl_transaction): the change, the table, and what raises its level.",
+            "required": [
+              "table",
+              "n",
+              "op",
+              "source",
+              "severity",
+              "readers",
+              "readers_total",
+              "observed_queries"
+            ],
+            "properties": {
+              "table": {
+                "type": "string"
+              },
+              "n": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The change's position in the table's schema timeline in get_table_reach."
+              },
+              "op": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string",
+                "description": "sql, alembic or ef."
+              },
+              "version": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "string"
+              },
+              "column": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "severity": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "base",
+                  "raised_by"
+                ],
+                "properties": {
+                  "base": {
+                    "enum": [
+                      "note",
+                      "warning",
+                      "error"
+                    ],
+                    "description": "The rule's own level; each reason in raised_by lifts the finding's level one step, to error at most."
+                  },
+                  "raised_by": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "shared",
+                        "hot"
+                      ]
+                    }
+                  }
+                }
+              },
+              "shared": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "workspaces",
+                  "repositories",
+                  "basis"
+                ],
+                "description": "Present when a sealed workspace link file says another repository reaches the table (#610).",
+                "properties": {
+                  "workspaces": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "repositories": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The other repositories that reach the table."
+                  },
+                  "basis": {
+                    "enum": [
+                      "observed",
+                      "inferred"
+                    ]
+                  }
+                }
+              },
+              "hot": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "calls",
+                  "queries"
+                ],
+                "description": "Present when the imported query statements that name the table add up to 1000 calls or more (#608).",
+                "properties": {
+                  "calls": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "queries": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "readers": {
+                "type": "array",
+                "description": "For a dropped or renamed column: code that references a property of an entity mapped to the table whose name matches the column, with the use (read, write or read write). At most 20.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "symbol_id",
+                    "qualified_name",
+                    "path",
+                    "line",
+                    "use"
+                  ],
+                  "properties": {
+                    "symbol_id": {
+                      "type": "string"
+                    },
+                    "qualified_name": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "use": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "readers_total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "observed_queries": {
+                "type": "array",
+                "description": "For a dropped or renamed column: imported query statements on the table that name it.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "fingerprint",
+                    "calls",
+                    "statement",
+                    "site"
+                  ],
+                  "properties": {
+                    "fingerprint": {
+                      "type": "string"
+                    },
+                    "calls": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "statement": {
+                      "type": "string"
+                    },
+                    "site": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "qualified_name",
+                            "path",
+                            "line"
+                          ],
+                          "properties": {
+                            "qualified_name": {
+                              "type": "string"
+                            },
+                            "path": {
+                              "type": "string"
+                            },
+                            "line": {
+                              "type": "integer",
+                              "minimum": 1
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "evidence": {
+            "enum": [
+              "inferred",
+              "observed"
+            ],
+            "description": "Only on findings of rules n_plus_one and unbounded_query: inferred when the code is read by pattern, observed when only an imported trace saw the site."
+          },
+          "verdict": {
+            "enum": [
+              "static_only",
+              "observed_only",
+              "both"
+            ],
+            "description": "Which side saw the site: the code (inferred), an imported trace, or both."
+          },
+          "static": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "evidence",
+                  "call",
+                  "entity",
+                  "endpoint",
+                  "hops"
+                ],
+                "properties": {
+                  "evidence": {
+                    "const": "inferred"
+                  },
+                  "call": {
+                    "type": "string"
+                  },
+                  "entity": {
+                    "type": "string"
+                  },
+                  "endpoint": {
+                    "type": "string",
+                    "description": "The nearest endpoint or job whose resolved calls reach the site."
+                  },
+                  "hops": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            ]
+          },
+          "observed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "fingerprint",
+                  "statement",
+                  "runs",
+                  "max_run",
+                  "calls",
+                  "sources"
+                ],
+                "properties": {
+                  "fingerprint": {
+                    "type": "string"
+                  },
+                  "statement": {
+                    "type": "string"
+                  },
+                  "runs": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "max_run": {
+                    "type": "integer",
+                    "minimum": 5
+                  },
+                  "calls": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "sources": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
             ]
           }
         }

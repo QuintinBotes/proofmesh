@@ -3501,6 +3501,36 @@
     "FR2204": [
       "packages/proofmesh/test/description-bench.test.ts"
     ],
+    "FR4100": [
+      "packages/proofmesh/test/n-plus-one.test.ts"
+    ],
+    "FR4101": [
+      "packages/proofmesh/test/n-plus-one.test.ts"
+    ],
+    "FR4102": [
+      "packages/proofmesh/test/n-plus-one.test.ts"
+    ],
+    "FR4103": [
+      "packages/proofmesh/test/n-plus-one.test.ts"
+    ],
+    "FR4104": [
+      "packages/proofmesh/test/n-plus-one.test.ts"
+    ],
+    "FR4105": [
+      "packages/proofmesh/test/n-plus-one.test.ts"
+    ],
+    "FR4106": [
+      "packages/proofmesh/test/n-plus-one.test.ts"
+    ],
+    "FR4107": [
+      "packages/proofmesh/test/n-plus-one.test.ts"
+    ],
+    "FR4108": [
+      "packages/proofmesh/test/n-plus-one.test.ts"
+    ],
+    "FR4109": [
+      "packages/proofmesh/test/n-plus-one.test.ts"
+    ],
     "FR4000": [
       "packages/proofmesh/test/column-sites.test.ts"
     ],
@@ -3550,6 +3580,30 @@
     ],
     "FR3607": [
       "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR4200": [
+      "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4201": [
+      "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4202": [
+      "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4203": [
+      "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4204": [
+      "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4205": [
+      "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4206": [
+      "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4207": [
+      "packages/proofmesh/test/migration-safety.test.ts"
     ]
   },
   "manual": {

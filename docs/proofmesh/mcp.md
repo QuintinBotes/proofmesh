@@ -98,6 +98,21 @@ Cancellation has a limit. Queries run synchronously against SQLite, so the serve
 
 A table's row carries a `schema` when DDL or a migration declares it (SQL, Flyway, Alembic or EF Core migrations; see `languages.md`): the columns, indexes, primary key, foreign keys and triggers the changes leave, each with its file and line; the `timeline` of changes in the order they were applied (`order` is `mixed_sources` when more than one tool changed the table, whose versions have no order between them); and, per mapped entity, the members with no column (`entity_only`) and the columns with no member (`table_only`), inferred by name. The section is absent for a table only an ORM mapping declares. It is what the files say, read without running them, so it can differ from the live database.
 
+## Migration safety findings (#611; FR4200 to FR4205)
+
+`get_findings` also lists Proofmesh's own findings about the migrations a table went through, after strong_migrations and Atlas lint. They have tool `proofmesh migration-safety` and import `proofmesh`, and answer to `paths` and `subject_ids` like an imported finding. Each change of the folded timeline (SQL, Flyway, Alembic, EF Core) is judged against the table as it stood before it; a table the same file creates is empty, so nothing on it is flagged.
+
+| rule | flagged | base level |
+| --- | --- | --- |
+| `non_concurrent_index` | `CREATE INDEX` without `CONCURRENTLY` (SQL), an Alembic `create_index` without `postgresql_concurrently` | note |
+| `backfill_in_ddl_transaction` | an `UPDATE`, `DELETE FROM` or `INSERT ... SELECT` in a versioned migration that also changes the table's structure | note |
+| `drop_column` | a column dropped | warning |
+| `rename_column` | `RENAME COLUMN`, MySQL `CHANGE`, an `alter_column` with a new name | warning |
+| `add_not_null` | a column added NOT NULL with no default (SQL, Alembic), or set NOT NULL | warning |
+| `type_change` | a column's type changed to a different one | warning |
+
+The `migration` object of a finding carries the table, the position `n` of the change in the `schema.timeline` of `get_table_reach` (whose entries show their `findings`), and `severity`: the level rises one step for each of `shared` (a sealed workspace link file says another repository reaches the table, #610) and `hot` (imported query statements on the table add up to 1,000 calls, #608), to `error` at most. A dropped or renamed column lists `readers`, the code that references a property of an entity mapped to the table whose name matches the column, and `observed_queries`, the imported statements that name it. Not read: the SQL dialect (the index rule is PostgreSQL's), raw SQL in code, reflection and query keys, EF Core index concurrency and column defaults, lock timeouts and live row counts.
+
 ## Relationship basis (FR181 to FR190)
 
 Every relationship row `get_relationships` answers, and every dependent, test and path hop reached through relationships, carries `basis`: `observed` when a compiler, an index or a declared configuration proves the relationship, `inferred` when a convention, a name match or a contract match suggests it. It is derived when the answer is built, not stored: a row is `inferred` when its resolution is `candidate` or `ambiguous`, its origin is `contract_match`, `documentation` or `model_hypothesis`, or its `detail.inferred` is set. `resolved_external` rows are observed. An unresolved boundary is no relationship and has no `basis`.
@@ -286,6 +301,7 @@ Proofmesh does no data-flow or taint analysis of its own (#30). It imports the f
 
 - `proofmesh sarif add <repository> <file.sarif> [--name N]` reads every run of the file against the repository's current snapshot. Results are deduplicated by tool, rule and location. A result outside the repository, in a file the snapshot does not index, or with no location is not attached: the command prints each with its reason (`outside_repository`, `not_in_snapshot`, `no_location`), and `get_findings` counts them in its limitations. Each file a finding is in has its hash recorded as the tree stands, as for a SCIP index. Importing a file of the same name again replaces it. `sarif list` and `sarif remove` manage imports.
 - `get_findings` (profile `extra`, JSON) takes `subject_ids`, `paths`, or neither for every finding. Each finding has `tool` (with its version), `rule`, `level`, `message`, `path`, `line`, `end_line`, `rank` and `precision` when the tool gave them, and `symbol`: the innermost symbol at the line, as `get_symbols_at` picks it, or the file's module.
+- Findings of import `proofmesh` are Proofmesh's own (#613, FR4106), not SARIF: rule `n_plus_one` or `unbounded_query`, with `verdict` (`static_only`, `observed_only`, `both`), `evidence` (`inferred`, or `observed`) and the `static` and `observed` sides. See observations.md.
 - A finding whose file's content in the asked snapshot differs from the file at import is `stale: "sarif_stale:<name>"`, because its line may have moved. It stays stale until a new SARIF file is imported.
 - `analyze_impact` dependents and `find_tests` rows carry `findings`, the number of findings on that symbol, when there are any. In lean the tag is `findings=<n>`. A row from another repository of the workspace carries none.
 
@@ -303,6 +319,8 @@ A dependency scanner says a package has a vulnerability; the useful question is 
 ## ORM load versus read: `get_orm_loads` (FR2170 to FR2174)
 
 `get_property_reads` lists reads along every path from an endpoint, which says little about what one query loads (#98). `get_orm_loads({entity?, path_prefix?})` (profile `extra`) answers it for TypeORM, one function at a time (Prisma, SQLAlchemy, writes and raw SQL are below): a row per query call on a mapped entity with `loaded` (the column-decorated properties of the entity and its base classes, or only those a `select` names), `read` (loaded columns the function reads), `used_in_query` (columns named only as keys in the query, such as a `where`; these are not reads of a loaded row) and `unread`. `over_fetch` is true when some loaded columns are unread and the result is not `returned` whole.
+
+Each load also has `in_loop` (inside a loop or an iteration callback) and `unbounded` (many rows, no `take` or `limit`), the static side of the N+1 and unbounded-query findings (#613, FR4100).
 
 - A wide entity loaded whole with only its `id` read gives `select: null`, `read: ["id"]` and every other column in `unread`.
 - The load is matched from captured source by pattern: `find`-family calls on a `Repository<Entity>` field, `getRepository(Entity)` or `manager.find(Entity, …)`, and query builders ending in `getMany` or `getOne`. Reads are the resolved property references inside that function only, so a result passed to another function, serialized or read by a caller is not followed; a result returned whole is marked and not judged.

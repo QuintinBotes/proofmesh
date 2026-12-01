@@ -7,7 +7,8 @@
   "required": [
     "imports",
     "tables",
-    "no_table"
+    "no_table",
+    "patterns"
   ],
   "properties": {
     "imports": {
@@ -362,6 +363,25 @@
                 },
                 "truncated": {
                   "type": "boolean"
+                },
+                "repeats": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "runs",
+                    "max_run"
+                  ],
+                  "description": "Runs of five or more sequential spans of this statement under one parent span (N+1 shape): how many runs, and the longest. Absent when there is none.",
+                  "properties": {
+                    "runs": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "max_run": {
+                      "type": "integer",
+                      "minimum": 5
+                    }
+                  }
                 }
               }
             }
@@ -598,6 +618,25 @@
                 },
                 "truncated": {
                   "type": "boolean"
+                },
+                "repeats": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "runs",
+                    "max_run"
+                  ],
+                  "description": "Runs of five or more sequential spans of this statement under one parent span (N+1 shape): how many runs, and the longest. Absent when there is none.",
+                  "properties": {
+                    "runs": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "max_run": {
+                      "type": "integer",
+                      "minimum": 5
+                    }
+                  }
                 }
               }
             },
@@ -901,10 +940,161 @@
           },
           "truncated": {
             "type": "boolean"
+          },
+          "repeats": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "runs",
+              "max_run"
+            ],
+            "description": "Runs of five or more sequential spans of this statement under one parent span (N+1 shape): how many runs, and the longest. Absent when there is none.",
+            "properties": {
+              "runs": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "max_run": {
+                "type": "integer",
+                "minimum": 5
+              }
+            }
           }
         }
       },
       "description": "Imported queries whose text names no table."
+    },
+    "patterns": {
+      "type": "array",
+      "description": "N+1 and unbounded-query sites, one verdict per code site and kind.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "verdict",
+          "symbol_id",
+          "symbol_key",
+          "qualified_name",
+          "path",
+          "line",
+          "static",
+          "observed"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "n_plus_one",
+              "unbounded_query"
+            ]
+          },
+          "verdict": {
+            "enum": [
+              "static_only",
+              "observed_only",
+              "both"
+            ],
+            "description": "Which side saw the site: the code (inferred), an imported trace, or both."
+          },
+          "symbol_id": {
+            "type": "string"
+          },
+          "symbol_key": {
+            "type": "string"
+          },
+          "qualified_name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "static": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "evidence",
+                  "call",
+                  "entity",
+                  "endpoint",
+                  "hops"
+                ],
+                "properties": {
+                  "evidence": {
+                    "const": "inferred"
+                  },
+                  "call": {
+                    "type": "string"
+                  },
+                  "entity": {
+                    "type": "string"
+                  },
+                  "endpoint": {
+                    "type": "string",
+                    "description": "The nearest endpoint or job whose resolved calls reach the site."
+                  },
+                  "hops": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            ]
+          },
+          "observed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "fingerprint",
+                  "statement",
+                  "runs",
+                  "max_run",
+                  "calls",
+                  "sources"
+                ],
+                "properties": {
+                  "fingerprint": {
+                    "type": "string"
+                  },
+                  "statement": {
+                    "type": "string"
+                  },
+                  "runs": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "max_run": {
+                    "type": "integer",
+                    "minimum": 5
+                  },
+                  "calls": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "sources": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
     }
   }
 }

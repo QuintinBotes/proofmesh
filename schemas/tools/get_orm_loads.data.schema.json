@@ -33,7 +33,9 @@
           "over_fetch",
           "orm",
           "table",
-          "reads_tracked"
+          "reads_tracked",
+          "in_loop",
+          "unbounded"
         ],
         "properties": {
           "symbol_id": {
@@ -126,6 +128,14 @@
           "reads_tracked": {
             "type": "boolean",
             "description": "The function's reads of the loaded entity are resolved: true for TypeORM. False for Prisma and SQLAlchemy, whose read, unread and over_fetch are then not judged."
+          },
+          "in_loop": {
+            "type": "boolean",
+            "description": "The call sits inside a loop or an iteration callback of its function (inferred from source by pattern). TypeORM only: false for Prisma and SQLAlchemy loads."
+          },
+          "unbounded": {
+            "type": "boolean",
+            "description": "The call loads many rows (find, findBy, getMany) with no take or limit. TypeORM only: false for Prisma and SQLAlchemy loads."
           }
         }
       }
