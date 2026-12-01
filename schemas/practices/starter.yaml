@@ -1,0 +1,86 @@
+# Starter practice definitions (schemas/practices/0.1.schema.json): circuit breaker, retry, timeout and idempotency for .NET, TypeScript and Python.
+# A repository overrides one by naming a practice of the same name in .proofmesh/practices.yaml. Copy this file to start your own.
+schema_version: "0.1"
+practices:
+  - name: circuit-breaker
+    summary: "An outbound HTTP call goes through a circuit breaker."
+    sites:
+      - name: outbound call, .NET HttpClient
+        call: ["System.Net.Http.HttpClient.*Async", "System.Net.Http.HttpClient.Send", "System.Net.Http.Json.HttpClientJsonExtensions.*", "System.Net.Http.HttpClientJsonExtensions.*"]
+      - name: outbound call, TypeScript fetch and axios
+        call: ["fetch", "axios.get", "axios.post", "axios.put", "axios.patch", "axios.delete", "axios.head", "axios.request", "got.get", "got.post", "got.put", "got.patch", "got.delete", "got.head", "got.request"]
+      - name: outbound call, Python requests and httpx
+        call: ["requests.get", "requests.post", "requests.put", "requests.patch", "requests.delete", "requests.head", "requests.request", "httpx.get", "httpx.post", "httpx.put", "httpx.patch", "httpx.delete", "httpx.head", "httpx.request", "httpx.Client.get", "httpx.Client.post", "httpx.Client.put", "httpx.Client.patch", "httpx.Client.delete", "httpx.Client.head", "httpx.Client.request", "httpx.AsyncClient.get", "httpx.AsyncClient.post", "httpx.AsyncClient.put", "httpx.AsyncClient.patch", "httpx.AsyncClient.delete", "httpx.AsyncClient.head", "httpx.AsyncClient.request"]
+    covered_by:
+      - name: Polly breaker built in the calling function
+        call: ["Polly.*CircuitBreaker*", "CircuitBreakerAsync", "CircuitBreaker", "AdvancedCircuitBreakerAsync"]
+        within: symbol
+      - name: Resilience pipeline with a breaker, configured for the repository
+        call: ["Microsoft.Extensions.Http.Resilience.*", "Microsoft.Extensions.*AddCircuitBreaker*", "*AddStandardResilienceHandler", "*AddStandardHedgingHandler", "AddCircuitBreaker", "AddStandardResilienceHandler"]
+        within: repository
+      - name: TypeScript breaker in the file
+        call: ["opossum", "opossum.*", "cockatiel.circuitBreaker", "circuitBreaker"]
+        within: file
+      - name: Python breaker on the function or in the file
+        call: ["pybreaker.*", "circuitbreaker.*", "purgatory.*", "circuit"]
+        within: symbol
+  - name: retry
+    summary: "An outbound HTTP call is retried on a transient failure."
+    sites:
+      - name: outbound call, .NET HttpClient
+        call: ["System.Net.Http.HttpClient.*Async", "System.Net.Http.HttpClient.Send", "System.Net.Http.Json.HttpClientJsonExtensions.*", "System.Net.Http.HttpClientJsonExtensions.*"]
+      - name: outbound call, TypeScript fetch and axios
+        call: ["fetch", "axios.get", "axios.post", "axios.put", "axios.patch", "axios.delete", "axios.head", "axios.request", "got.get", "got.post", "got.put", "got.patch", "got.delete", "got.head", "got.request"]
+      - name: outbound call, Python requests and httpx
+        call: ["requests.get", "requests.post", "requests.put", "requests.patch", "requests.delete", "requests.head", "requests.request", "httpx.get", "httpx.post", "httpx.put", "httpx.patch", "httpx.delete", "httpx.head", "httpx.request", "httpx.Client.get", "httpx.Client.post", "httpx.Client.put", "httpx.Client.patch", "httpx.Client.delete", "httpx.Client.head", "httpx.Client.request", "httpx.AsyncClient.get", "httpx.AsyncClient.post", "httpx.AsyncClient.put", "httpx.AsyncClient.patch", "httpx.AsyncClient.delete", "httpx.AsyncClient.head", "httpx.AsyncClient.request"]
+    covered_by:
+      - name: Polly retry built in the calling function
+        call: ["Polly.*Retry*", "WaitAndRetryAsync", "RetryAsync", "WaitAndRetry", "Retry"]
+        within: symbol
+      - name: Resilience pipeline with a retry, configured for the repository
+        call: ["Microsoft.Extensions.Http.Resilience.*", "*AddStandardResilienceHandler", "*AddStandardHedgingHandler", "*AddTransientHttpErrorPolicy", "AddRetry", "AddStandardResilienceHandler", "AddTransientHttpErrorPolicy"]
+        within: repository
+      - name: TypeScript retry in the file
+        call: ["axios-retry", "axios-retry.*", "axiosRetry", "p-retry", "p-retry.*", "pRetry", "async-retry", "async-retry.*", "cockatiel.retry"]
+        within: file
+      - name: Python retry on the function or in the file
+        call: ["tenacity.*", "retry", "stop_after_attempt", "backoff.on_exception", "backoff.*", "urllib3.Retry", "urllib3.util.Retry", "Retry"]
+        within: symbol
+  - name: timeout
+    summary: "An outbound HTTP call has a timeout."
+    unseen: "A timeout passed as an argument or option (timeout: 5000, timeout=5) is not read at this tier, so a site with no other cover is unknown, not uncovered."
+    sites:
+      - name: outbound call, .NET HttpClient
+        call: ["System.Net.Http.HttpClient.*Async", "System.Net.Http.HttpClient.Send", "System.Net.Http.Json.HttpClientJsonExtensions.*", "System.Net.Http.HttpClientJsonExtensions.*"]
+      - name: outbound call, TypeScript fetch and axios
+        call: ["fetch", "axios.get", "axios.post", "axios.put", "axios.patch", "axios.delete", "axios.head", "axios.request", "got.get", "got.post", "got.put", "got.patch", "got.delete", "got.head", "got.request"]
+      - name: outbound call, Python requests and httpx
+        call: ["requests.get", "requests.post", "requests.put", "requests.patch", "requests.delete", "requests.head", "requests.request", "httpx.get", "httpx.post", "httpx.put", "httpx.patch", "httpx.delete", "httpx.head", "httpx.request", "httpx.Client.get", "httpx.Client.post", "httpx.Client.put", "httpx.Client.patch", "httpx.Client.delete", "httpx.Client.head", "httpx.Client.request", "httpx.AsyncClient.get", "httpx.AsyncClient.post", "httpx.AsyncClient.put", "httpx.AsyncClient.patch", "httpx.AsyncClient.delete", "httpx.AsyncClient.head", "httpx.AsyncClient.request"]
+    covered_by:
+      - name: Timeout policy or cancellation in the calling function
+        call: ["Polly.*Timeout*", "TimeoutAsync", "System.Threading.CancellationTokenSource.CancelAfter", "CancelAfter"]
+        within: symbol
+      - name: Resilience pipeline with a timeout, configured for the repository
+        call: ["Microsoft.Extensions.Http.Resilience.*", "*AddStandardResilienceHandler", "*AddStandardHedgingHandler", "AddTimeout", "AddStandardResilienceHandler"]
+        within: repository
+      - name: TypeScript abort or timeout wrapper in the file
+        call: ["AbortSignal.timeout", "p-timeout", "p-timeout.*", "cockatiel.timeout"]
+        within: file
+      - name: Python timeout context in the function
+        call: ["asyncio.timeout", "asyncio.wait_for", "async_timeout.timeout", "httpx.Timeout", "stopit.*"]
+        within: symbol
+  - name: idempotency
+    summary: "An outbound HTTP call that changes state carries an idempotency key."
+    unseen: "A key sent as a header or body field (Idempotency-Key) is not read at this tier, so a site with no other cover is unknown, not uncovered."
+    sites:
+      - name: state-changing call, .NET HttpClient
+        call: ["System.Net.Http.HttpClient.PostAsync", "System.Net.Http.HttpClient.PutAsync", "System.Net.Http.HttpClient.PatchAsync", "System.Net.Http.HttpClient.DeleteAsync", "System.Net.Http.Json.HttpClientJsonExtensions.Post*", "System.Net.Http.Json.HttpClientJsonExtensions.Put*", "System.Net.Http.Json.HttpClientJsonExtensions.Patch*", "System.Net.Http.HttpClient.SendAsync"]
+      - name: state-changing call, TypeScript fetch and axios
+        call: ["fetch", "axios.post", "axios.put", "axios.patch", "axios.delete", "got.post", "got.put", "got.patch", "got.delete"]
+      - name: state-changing call, Python requests and httpx
+        call: ["requests.post", "requests.put", "requests.patch", "requests.delete", "httpx.post", "httpx.put", "httpx.patch", "httpx.delete", "httpx.Client.post", "httpx.Client.put", "httpx.Client.patch", "httpx.Client.delete", "httpx.AsyncClient.post", "httpx.AsyncClient.put", "httpx.AsyncClient.patch", "httpx.AsyncClient.delete"]
+    covered_by:
+      - name: Anything named for an idempotency key, in the file
+        call: ["*dempotency*"]
+        within: file
+        basis: inferred

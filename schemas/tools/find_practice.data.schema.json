@@ -1,0 +1,260 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "find_practice.data.schema.json",
+  "title": "find_practice data",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "practice",
+    "summary",
+    "totals",
+    "repositories"
+  ],
+  "properties": {
+    "practice": {
+      "type": "string"
+    },
+    "summary": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sites",
+        "covered",
+        "uncovered",
+        "unknown",
+        "covered_inferred"
+      ],
+      "properties": {
+        "sites": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "covered": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "uncovered": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unknown": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "covered_inferred": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Of covered, how many rest on an inferred match."
+        }
+      }
+    },
+    "repositories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "repository_id",
+          "name",
+          "status",
+          "snapshot_id",
+          "commit",
+          "definition",
+          "unanalysed_files",
+          "totals",
+          "sites",
+          "sites_omitted"
+        ],
+        "properties": {
+          "repository_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "checked",
+              "no_snapshot"
+            ]
+          },
+          "snapshot_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "definition": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "hash"
+            ],
+            "properties": {
+              "source": {
+                "enum": [
+                  "repository",
+                  "starter"
+                ]
+              },
+              "hash": {
+                "type": "string"
+              }
+            }
+          },
+          "unanalysed_files": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totals": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sites",
+              "covered",
+              "uncovered",
+              "unknown",
+              "covered_inferred"
+            ],
+            "properties": {
+              "sites": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "covered": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "uncovered": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unknown": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "covered_inferred": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Of covered, how many rest on an inferred match."
+              }
+            }
+          },
+          "sites": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "line",
+                "in",
+                "site",
+                "coverage",
+                "basis",
+                "evidence_id"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "in": {
+                  "type": "string",
+                  "description": "The function or file the site is in."
+                },
+                "site": {
+                  "type": "string",
+                  "description": "The site pattern that matched."
+                },
+                "coverage": {
+                  "enum": [
+                    "covered",
+                    "uncovered",
+                    "unknown"
+                  ]
+                },
+                "basis": {
+                  "enum": [
+                    "observed",
+                    "inferred"
+                  ],
+                  "description": "inferred when the site or its cover was matched by name on a call that did not resolve, by a guessed name, or as a decorator."
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "Why a site is unknown."
+                },
+                "evidence_id": {
+                  "type": "string",
+                  "description": "Read it with read_evidence and the repository's id."
+                },
+                "covered_by": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "pattern",
+                    "within",
+                    "basis",
+                    "path",
+                    "line",
+                    "evidence_id"
+                  ],
+                  "properties": {
+                    "pattern": {
+                      "type": "string"
+                    },
+                    "within": {
+                      "enum": [
+                        "symbol",
+                        "file",
+                        "repository"
+                      ]
+                    },
+                    "basis": {
+                      "enum": [
+                        "observed",
+                        "inferred"
+                      ]
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "evidence_id": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "sites_omitted": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Sites counted in totals but not listed."
+          }
+        }
+      }
+    }
+  }
+}

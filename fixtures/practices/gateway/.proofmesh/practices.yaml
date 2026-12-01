@@ -1,0 +1,11 @@
+schema_version: "0.1"
+practices:
+  - name: circuit-breaker
+    summary: Outbound fetches go through guard().
+    sites:
+      - name: fetch
+        call: ["fetch"]
+    covered_by:
+      - name: guard wrapper
+        symbol: ["*resilience:guard"]
+        within: symbol

@@ -63,3 +63,20 @@ Observations 0.4 accepts a `calls` array, for example `{"from":"registry.ts#disp
 The converter pairs spans by trace and parent span ID across exported resources and scopes. It takes names from code file and function attributes, falls back to a code line or HTTP route, and reports unnamed spans and missing parents on stderr. [OpenTelemetry trace format](https://github.com/open-telemetry/opentelemetry-proto/blob/main/opentelemetry/proto/trace/v1/trace.proto)
 
 `get_relationships` lists observed calls with their source and window. Set `include_observed` on `trace_paths`, `analyze_impact` or `find_tests` to follow them. Changed endpoint files in the selected snapshot mark calls stale. An unobserved call may still occur.
+
+## Database query observations (#583, FR2190 to FR2196)
+
+Import what the database actually ran, from files you provide. Nothing is fetched and nothing connects.
+
+```sh
+proofmesh observe import-queries shop traces.json --format otlp-json
+proofmesh observe import-queries shop pg_stat_statements.csv --format pg-stat-statements --source prod-stats
+proofmesh observe import-queries shop postgres.log --format slow-log --from 2026-01-01T00:00:00Z --to 2026-01-02T00:00:00Z
+```
+
+- `otlp-json` reads spans carrying `db.statement` (or `db.query.text`), with their duration as latency. The span's own `code.*` attributes name the code site, else those of the nearest named ancestor span. `pg-stat-statements` reads a JSON array, `{"rows": [...]}` or CSV with a header (`query`, `calls`, `total_exec_time` or `total_time`, optional min and max). `slow-log` reads `duration: N ms  statement: ...` lines of a Postgres log.
+- Each statement is normalised (lower case, comments dropped, literals and `$n` as `?`, `IN` lists as one `?`) and fingerprinted `q_<16 hex>`, so the same query from any source is one row. Its operation, tables and columns are read from the text by pattern, not parsed: a comma join, a CTE name and a computed select item are not understood.
+- A row has calls, total, mean and max latency. Spans and log entries also give min, p50, p95 and p99 (nearest rank); a `pg_stat_statements` export gives none of the percentiles, and they are null.
+- The file is checked against `schemas/observations/queries.0.1.schema.json` before anything is stored. Like the call import, importing the same source and window replaces the earlier rows, and a site that is not indexed or is ambiguous is listed and left unlinked. A row linked to a code site records that file's hash, so it is stale after the file changes until the import is repeated.
+
+`get_query_observations({table?})` (profile `extra`) answers per table: the observed `queries` with counts and latency, each with its code `site` and how it was linked (`span`, `parent_span`, or `shape`, an inference when a select names exactly the columns of one static TypeORM load), the `observed_only` queries with no code site found (with `candidates` when several loads matched alike), and the static `sites` that query the table (TypeORM loads, and code referencing the table or its `DbSet`), each `observed`, `stale` or `static_only`. Queries that name no table are in `no_table`. `static_only` and `observed_only` are limits of the imported windows, not findings that code is dead or that a query cannot run.

@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tools/get_query_observations.input.schema.json",
+  "title": "get_query_observations input",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "repository_id": {
+      "type": "string",
+      "pattern": "^repo_[0-9a-z]+$"
+    },
+    "snapshot_id": {
+      "type": "string",
+      "pattern": "^snap_[0-9a-z]+$",
+      "description": "Default is the repository's current snapshot."
+    },
+    "table": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Only this table, by qualified or bare name, ignoring case."
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_rows": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_depth": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "envelope": {
+      "enum": [
+        "full",
+        "compact"
+      ],
+      "description": "compact leaves out the snapshot-wide parts of the envelope that an earlier answer from the same snapshot already gave."
+    }
+  },
+  "description": "Imported runtime database query observations (from `proofmesh observe import-queries`) set against the tables and ORM call sites of the snapshot: per table, the observed queries (normalised statement and fingerprint, columns, calls, mean, max and percentile latency, the code site and how it was linked), the observed_only queries no code site was found for, and the static sites that query the table, each observed, stale or static_only. Observed in a window, never load derived from code; static_only is not proof a query never runs."
+}

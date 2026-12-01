@@ -1,0 +1,4 @@
+2026-01-01 00:00:01.000 UTC [10] LOG:  duration: 250.5 ms  statement: SELECT * FROM product
+	WHERE stock > 100
+2026-01-01 00:00:02.000 UTC [10] LOG:  duration: 300.0 ms  statement: SELECT * FROM product WHERE stock > 5
+2026-01-01 00:00:03.000 UTC [10] LOG:  checkpoint starting: time
