@@ -3,6 +3,7 @@
 import type Database from 'better-sqlite3'
 import type { EvidenceStore } from '../evidence/store.js'
 import type { Catalog } from '../meshstore/catalog.js'
+import { closedSql, meets } from '../meshstore/closed.js'
 import { ormLoads, type OrmLoad } from './orm-loads.js'
 import { queryObservations } from './query-observations.js'
 
@@ -20,13 +21,14 @@ const list = (types: string[]) => types.map((t) => `'${t}'`).join(',')
 
 /** The nearest endpoint or job whose resolved calls reach `id`, by a breadth-first walk of callers, or null. A call through an interface counts as a call of its implementations. */
 function endpointOf(db: Database.Database, id: string, maxDepth: number): { endpoint: string; hops: number } | null {
-  const callers = db.prepare(`select e.src as id, s.kind, s.qualified_name from edge e join symbol s on s.id = e.src where e.dst = ? and e.resolution = 'resolved' and e.type in (${list(REACH)})`)
-  const bases = db.prepare(`select dst from edge where src = ? and resolution = 'resolved' and type in (${list(DISPATCH)})`)
+  const callers = db.prepare(`select e.src as id, s.kind, s.qualified_name, ${closedSql()} as closed from edge e join assertion a on a.id = e.assertion_id join symbol s on s.id = e.src where e.dst = ? and e.resolution = 'resolved' and e.type in (${list(REACH)})`)
+  const bases = db.prepare(`select e.dst as id, ${closedSql()} as closed from edge e join assertion a on a.id = e.assertion_id where e.src = ? and e.resolution = 'resolved' and e.type in (${list(DISPATCH)})`)
   const seen = new Set([id])
   for (let frontier = [id], hops = 0; frontier.length && hops < maxDepth; hops++) {
     const next: string[] = []
-    for (const n of frontier) for (const t of [n, ...(bases.all(n) as Array<{ dst: string }>).map((b) => b.dst)])
-      for (const c of callers.all(t) as Array<{ id: string; kind: string; qualified_name: string }>) {
+    for (const n of frontier) for (const t of [{ id: n, closed: null }, ...(bases.all(n) as Array<{ id: string; closed: string | null }>)])
+      for (const c of callers.all(t.id) as Array<{ id: string; kind: string; qualified_name: string; closed: string | null }>) {
+        if (!meets(t.closed, c.closed)) continue
         if (c.kind === 'endpoint' || c.kind === 'job') return { endpoint: c.qualified_name, hops: hops + 1 }
         if (!seen.has(c.id)) { seen.add(c.id); next.push(c.id) }
       }

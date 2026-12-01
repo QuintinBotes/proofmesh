@@ -1,0 +1,27 @@
+// Closed generic types on dispatch (#716, FR7770). An edge that lands on a member (or type) of a generic type may say in `detail.closed` which constructed
+// types it names, joined by `|`: a call through `IRepo<City>`, the `implements` edge of a class that implements `IRepo<City>`. Two edges that meet at
+// that member contradict each other only when both say so and no constructed type is in both; an edge that says nothing meets every other.
+
+export const closedSql = (a = 'a') => `json_extract(${a}.detail, '$.closed')`
+
+/** Whether two edges that meet at one member can be one dispatch; null, undefined and '' say nothing. */
+export const meets = (x: string | null | undefined, y: string | null | undefined): boolean =>
+  !x || !y || x === y || ((x.includes('|') || y.includes('|')) && x.split('|').some((t) => y.split('|').includes(t)))
+
+/** `meets` as a SQL condition on the assertion aliased `a`, with its parameters; empty when nothing is known, so such a query stays as it was. */
+export function meetsSql(closed: string, a = 'a'): { sql: string; params: string[] } {
+  const types = closed ? closed.split('|') : []
+  return { sql: types.length ? ` and (${closedSql(a)} is null or ${types.map(() => `instr('|' || ${closedSql(a)} || '|', ?) > 0`).join(' or ')})` : '', params: types.map((t) => `|${t}|`) }
+}
+
+/** A state of a walk: a node, with the constructed types it was reached through when they are known. A state with none is the node's id. */
+export const stateOf = (id: string, closed?: string | null) => (closed ? `${id}\0${closed}` : id)
+export const idOf = (state: string) => state.split('\0', 1)[0]!
+export const closedOf = (state: string) => state.slice(idOf(state).length + 1)
+
+/** The constructed types each node of some states was reached through ('' when unknown), so one query over the ids serves every state. */
+export function byId(states: Iterable<string>): Map<string, string[]> {
+  const out = new Map<string, string[]>()
+  for (const s of states) { const id = idOf(s), list = out.get(id); if (list) list.push(closedOf(s)); else out.set(id, [closedOf(s)]) }
+  return out
+}

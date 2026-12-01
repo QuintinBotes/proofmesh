@@ -20,7 +20,7 @@ public static class Extractor
             : null;
         var path = index.PathOf(tree)!;
         var rels = new List<FactRelationship>();
-        var references = new Dictionary<(string Owner, string Target), (FactSite Site, SortedSet<string> Uses, List<FactRange> More, FactRef? External)>();
+        var references = new Dictionary<(string Owner, string Target), (FactSite Site, SortedSet<string> Uses, List<FactRange> More, FactRef? External, SortedSet<string> Closed)>();
         var unresolved = 0;
         var root = tree.GetRoot();
         foreach (var node in root.DescendantNodes())
@@ -49,12 +49,15 @@ public static class Extractor
                     var owner = index.OwnerOf(name) ?? index.ModuleOf(path);
                     if (owner is null || owner == reference.Target) break;
                     var at = index.RangeOf(tree, reference.Site.Span);
-                    if (references.TryGetValue((owner, reference.Target), out var seen)) { seen.Uses.Add(reference.Use); seen.More.Add(at); }
-                    else references[(owner, reference.Target)] = (new FactSite(path, at), new SortedSet<string>(StringComparer.Ordinal) { reference.Use }, [], reference.External);
+                    // One reference stands for every site of the user, so it names the constructed types of all of them, or none when one is not known ("").
+                    var closed = DispatchedThrough(model, name, reference.Symbol) ?? "";
+                    if (references.TryGetValue((owner, reference.Target), out var seen)) { seen.Uses.Add(reference.Use); seen.More.Add(at); seen.Closed.Add(closed); }
+                    else references[(owner, reference.Target)] = (new FactSite(path, at), new SortedSet<string>(StringComparer.Ordinal) { reference.Use }, [], reference.External, new SortedSet<string>(StringComparer.Ordinal) { closed });
                     break;
                 }
                 case BaseTypeDeclarationSyntax { BaseList: { } baseList } type when model.GetDeclaredSymbol(type) is INamedTypeSymbol declared && index.LocalIdOf(declared) is { } source:
                 {
+                    rels.AddRange(InheritedImplementations(type, declared, path, index));
                     foreach (var bt in baseList.Types)
                     {
                         var t = model.GetTypeInfo(bt.Type).Type as INamedTypeSymbol;
@@ -69,7 +72,7 @@ public static class Extractor
                             rels.Add(new FactRelationship(kind, "semantic_resolver", FactRef.Sym(source), site, "unresolved", Reason: unbound, Detail: detail));
                             continue;
                         }
-                        rels.Add(Link(kind, source, site, t, index));
+                        rels.Add(Link(kind, source, site, t, index, kind == "implements" ? [Closed(t)] : []));
                     }
                     break;
                 }
@@ -78,19 +81,24 @@ public static class Extractor
                     var member = (MemberDeclarationSyntax)node;
                     var overridden = (declared as IMethodSymbol)?.OverriddenMethod ?? (ISymbol?)(declared as IPropertySymbol)?.OverriddenProperty;
                     if (overridden is not null && member.Modifiers.Any(SyntaxKind.OverrideKeyword))
-                        rels.Add(Link("overrides", source, new FactSite(path, index.RangeOf(tree, member.Modifiers.First(x => x.IsKind(SyntaxKind.OverrideKeyword)).Span)), overridden, index));
+                        rels.Add(Link("overrides", source, new FactSite(path, index.RangeOf(tree, member.Modifiers.First(x => x.IsKind(SyntaxKind.OverrideKeyword)).Span)), overridden, index, [Closed(overridden.ContainingType)]));
                     // Callers that go through an interface reach the implementation by dispatch, so the member records what it implements.
                     // shortcut: an implementation inherited from a base class that does not itself implement the interface is not linked.
                     var name = node is MethodDeclarationSyntax md ? md.Identifier : ((PropertyDeclarationSyntax)node).Identifier;
-                    foreach (var contract in Implemented(declared))
-                        rels.Add(Link("implements", source, new FactSite(path, index.RangeOf(tree, name.Span)), contract, index));
+                    // One member may implement the same open member for several constructed types: one fact, naming all of them.
+                    foreach (var contracts in Implemented(declared).GroupBy(c => c.OriginalDefinition, SymbolEqualityComparer.Default))
+                        rels.Add(Link("implements", source, new FactSite(path, index.RangeOf(tree, name.Span)), contracts.First(), index, contracts.Select(c => Closed(c.ContainingType))));
                     break;
                 }
             }
         }
         // One reference per user and target, cited at its first site, with every way the user touches the target and every further site (protocol 1.3).
-        foreach (var ((owner, target), (site, uses, more, external)) in references)
-            rels.Add(new FactRelationship("references", "semantic_resolver", FactRef.Sym(owner), site, external is null ? "resolved" : "resolved_external", external ?? FactRef.Sym(target), Detail: new Dictionary<string, string> { ["use"] = string.Join(",", uses) }, Sites: more.Count > 0 ? more : null));
+        foreach (var ((owner, target), (site, uses, more, external, closed)) in references)
+        {
+            var detail = new Dictionary<string, string> { ["use"] = string.Join(",", uses) };
+            if (!closed.Contains("")) detail["closed"] = string.Join('|', closed);
+            rels.Add(new FactRelationship("references", "semantic_resolver", FactRef.Sym(owner), site, external is null ? "resolved" : "resolved_external", external ?? FactRef.Sym(target), Detail: detail, Sites: more.Count > 0 ? more : null));
+        }
         // C# has no per-type import: a `using` names a namespace, and a type in the same namespace needs none. A file that uses a type or
         // member declared in another file imports that file, in the same namespace or not, cited at its first use.
         var imported = new HashSet<string>();
@@ -152,10 +160,61 @@ public static class Extractor
         return type.AllInterfaces.SelectMany(i => i.GetMembers(member.Name)).Where(c => SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(c), member));
     }
 
-    private static FactRelationship Link(string type, string source, FactSite site, ISymbol target, DeclarationIndex index) =>
+    /// <summary>
+    /// The members a base class declares that also implement an interface this type adds for other type arguments (`class CityRepo : IRepo&lt;City&gt;`
+    /// with `Clear()`, then `class Both : CityRepo, IRepo&lt;Bill&gt;`): a call through IRepo&lt;Bill&gt; runs CityRepo.Clear, which its own declaration cannot say.
+    /// </summary>
+    private static IEnumerable<FactRelationship> InheritedImplementations(BaseTypeDeclarationSyntax type, INamedTypeSymbol declared, string path, DeclarationIndex index)
+    {
+        if (declared.TypeKind != TypeKind.Class || declared.BaseType is not { SpecialType: not SpecialType.System_Object } parent) yield break;
+        var site = new FactSite(path, index.RangeOf(type.SyntaxTree, type.Identifier.Span));
+        var added = declared.AllInterfaces.Where(i => i.IsGenericType && !parent.AllInterfaces.Contains(i, SymbolEqualityComparer.Default) && parent.AllInterfaces.Any(p => SymbolEqualityComparer.Default.Equals(p.OriginalDefinition, i.OriginalDefinition)));
+        foreach (var group in added.SelectMany(i => i.GetMembers()).Select(c => (Contract: c, Member: declared.FindImplementationForInterfaceMember(c)))
+            .Where(x => x.Member is IMethodSymbol or IPropertySymbol && !SymbolEqualityComparer.Default.Equals(x.Member.ContainingType, declared) && x.Member.ContainingType.TypeKind == TypeKind.Class)
+            .GroupBy(x => (Member: index.LocalIdOf(x.Member!), Contract: index.LocalIdOf(x.Contract))))
+            if (group.Key is { Member: { } member, Contract: not null })
+                yield return Link("implements", member, site, group.First().Contract, index, group.Select(x => Closed(x.Contract.ContainingType)));
+    }
+
+    /// <summary>
+    /// The constructed type a member is declared in, when every type argument is known and fixed: null for a type that is not generic, has an open
+    /// argument, is variant (an IReader&lt;out T&gt; receiver may hold another construction) or has an argument that is written in more than one way.
+    /// shortcut: a file linked into several projects is read in its first project only, so a type argument that names another type in another project is not seen.
+    /// </summary>
+    private static string? Closed(INamedTypeSymbol? type) =>
+        type is null || SymbolEqualityComparer.Default.Equals(type, type.OriginalDefinition) || !IsClosed(type) || type.TypeParameters.Any(p => p.Variance != VarianceKind.None)
+            ? null
+            : type.ToDisplayString(ClosedFormat);
+
+    private static readonly SymbolDisplayFormat ClosedFormat = SymbolDisplayFormat.FullyQualifiedFormat.WithGlobalNamespaceStyle(SymbolDisplayGlobalNamespaceStyle.Omitted);
+
+    // A tuple's names, dynamic and nint are spellings of the same runtime type, so they are not compared.
+    private static bool IsClosed(ITypeSymbol type) => type switch
+    {
+        IArrayTypeSymbol a => IsClosed(a.ElementType),
+        INamedTypeSymbol { TypeKind: not TypeKind.Error, IsTupleType: false, SpecialType: not (SpecialType.System_IntPtr or SpecialType.System_UIntPtr) } n => n.TypeArguments.All(IsClosed) && (n.ContainingType is null || IsClosed(n.ContainingType)),
+        _ => false,
+    };
+
+    /// <summary>The constructed type a use of a member that dispatches goes through, for code that is not itself generic; null when it is not known.</summary>
+    private static string? DispatchedThrough(SemanticModel model, SyntaxNode node, ISymbol? member)
+    {
+        if (member is not (IMethodSymbol or IPropertySymbol) || !(member.IsAbstract || member.IsVirtual || member.IsOverride) || Closed(member.ContainingType) is not { } closed) return null;
+        for (var s = model.GetEnclosingSymbol(node.SpanStart); s is not null; s = s.ContainingSymbol)
+            if (s is IMethodSymbol { IsGenericMethod: true } or INamedTypeSymbol { IsGenericType: true }) return null;
+        return closed;
+    }
+
+    private static FactRelationship Link(string type, string source, FactSite site, ISymbol target, DeclarationIndex index, IEnumerable<string?> closed) =>
         index.LocalIdOf(target) is { } local
-            ? new FactRelationship(type, "semantic_resolver", FactRef.Sym(source), site, "resolved", FactRef.Sym(local))
+            ? new FactRelationship(type, "semantic_resolver", FactRef.Sym(source), site, "resolved", FactRef.Sym(local), Detail: ClosedDetail(closed))
             : new FactRelationship(type, "semantic_resolver", FactRef.Sym(source), site, "resolved_external", External(target));
+
+    private static Dictionary<string, string>? ClosedDetail(IEnumerable<string?> closed)
+    {
+        var all = closed.Distinct().Order(StringComparer.Ordinal).ToList();
+        return all.Count == 0 || all.Contains(null) ? null : new Dictionary<string, string> { ["closed"] = string.Join('|', all) };
+    }
 
     private sealed record Resolved(string Resolution, FactRef? Target = null, string? Reason = null, IReadOnlyList<string>? Candidates = null, Dictionary<string, string>? Detail = null);
 
@@ -170,7 +229,7 @@ public static class Extractor
     {
         var info = model.GetSymbolInfo(node);
         if (info.Symbol is { } sym)
-            return index.LocalIdOf(sym) is { } local ? new Resolved("resolved", FactRef.Sym(local)) : new Resolved("resolved_external", External(sym));
+            return index.LocalIdOf(sym) is { } local ? new Resolved("resolved", FactRef.Sym(local), Detail: ClosedDetail([DispatchedThrough(model, node, sym)])) : new Resolved("resolved_external", External(sym));
         var candidates = info.CandidateSymbols.Select(index.LocalIdOf).OfType<string>().Distinct().Order(StringComparer.Ordinal).ToList();
         var why = new Dictionary<string, string> { ["why"] = $"the call does not bind: {info.CandidateReason}" };
         if (candidates.Count == 1 && info.CandidateSymbols.Length == 1) return new Resolved("candidate", Reason: "outside_capability", Candidates: candidates, Detail: why);
