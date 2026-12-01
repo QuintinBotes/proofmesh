@@ -2699,6 +2699,15 @@
     "FR3103": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
+    "FR3104": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3105": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3106": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
     "FR2140": [
       "packages/proofmesh/test/completeness-report.test.ts"
     ],

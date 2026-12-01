@@ -796,7 +796,7 @@ export async function main(argv: string[]): Promise<number> {
         }
         return 0
       }
-      case 'export': return await runGraphExport(dataDir, rest)
+      case 'export': return await runGraphExport(dataDir, rest, VERSION)
       case 'bundle': return runBundle(dataDir, rest, take, has)
       case 'backup': {
         if (!rest[0]) throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh backup <dir>')
