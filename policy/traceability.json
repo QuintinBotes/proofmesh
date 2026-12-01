@@ -2777,25 +2777,25 @@
     "FR3153": [
       "packages/proofmesh/test/go-benchmark.test.ts"
     ],
-    "FR3300": [
+    "FR3400": [
       "packages/proofmesh/test/csharp-constrained.test.ts"
     ],
-    "FR3301": [
+    "FR3401": [
       "packages/proofmesh/test/csharp-constrained.test.ts"
     ],
-    "FR3302": [
+    "FR3402": [
       "packages/proofmesh/test/csharp-constrained.test.ts"
     ],
-    "FR3303": [
+    "FR3403": [
       "packages/proofmesh/test/csharp-constrained.test.ts"
     ],
-    "FR3304": [
+    "FR3404": [
       "packages/proofmesh/test/type-subject-dispatch.test.ts"
     ],
-    "FR3305": [
+    "FR3405": [
       "adapters/csharp/test/AdapterUnitTests.cs"
     ],
-    "FR3306": [
+    "FR3406": [
       "packages/proofmesh/test/go-benchmark.test.ts"
     ],
     "FR3200": [
@@ -2818,6 +2818,21 @@
     ],
     "FR3206": [
       "packages/proofmesh/test/set-queries.test.ts"
+    ],
+    "FR3300": [
+      "packages/proofmesh/test/index-timings.test.ts"
+    ],
+    "FR3301": [
+      "packages/proofmesh/test/index-timings.test.ts"
+    ],
+    "FR3302": [
+      "packages/proofmesh/test/index-timings.test.ts"
+    ],
+    "FR3303": [
+      "packages/proofmesh/test/index-timings.test.ts"
+    ],
+    "FR3304": [
+      "packages/proofmesh/test/index-timings.test.ts"
     ],
     "FR3210": [
       "packages/proofmesh/test/tool-profiles.test.ts"
@@ -2848,6 +2863,9 @@
     ],
     "FR3232": [
       "packages/proofmesh/test/csharp.component-property.test.ts"
+    ],
+    "FR3240": [
+      "packages/proofmesh/test/xrepo-nuget.test.ts"
     ],
     "FR2140": [
       "packages/proofmesh/test/completeness-report.test.ts"
@@ -3291,6 +3309,21 @@
     ],
     "FR2196": [
       "packages/proofmesh/test/query-observations.test.ts"
+    ],
+    "FR2205": [
+      "packages/proofmesh/test/query-observations-otel.test.ts"
+    ],
+    "FR2206": [
+      "packages/proofmesh/test/query-observations-otel.test.ts"
+    ],
+    "FR2207": [
+      "packages/proofmesh/test/query-observations-otel.test.ts"
+    ],
+    "FR2208": [
+      "packages/proofmesh/test/query-observations-otel.test.ts"
+    ],
+    "FR2209": [
+      "packages/proofmesh/test/query-observations-otel.test.ts"
     ],
     "FR2340": [
       "packages/proofmesh/test/doc-comments.test.ts"

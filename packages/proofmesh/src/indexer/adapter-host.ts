@@ -96,6 +96,8 @@ export class AdapterProcess {
   restarts = 0
   /** The largest resident set size seen, in KiB; undefined where `ps` is unavailable. */
   peakRssKb?: number
+  /** Milliseconds per stage the adapter timed itself, from its `phase <name> <ms> ms` debug lines, added up over restarts and batches. */
+  phaseMs: Record<string, number> = {}
 
   /** `budgetMb`: the most resident memory the adapter may use; the host stops it past that, and passes the limit to the engine where it can (Node, .NET). */
   constructor(private readonly entry: string, private readonly timeoutMs = 60000, private readonly rssSampleMs = 3000, private readonly name = path.basename(entry), private readonly maxReplyBytes = MAX_REPLY_LINE_BYTES, private readonly budgetMb: number | undefined = adapterBudgetMb({})) {
@@ -253,7 +255,9 @@ export class AdapterProcess {
       if (problem) this.stopChild(`sent an invalid log notification: ${problem} (stopped with SIGKILL)`)
       // The timeout measures silence, not duration: an adapter that reports progress may work as long as it needs.
       else {
-        const { initialize } = msg.params as LogNotification
+        const { initialize, level, message } = msg.params as LogNotification
+        const phase = level === 'debug' ? /^phase (.+) (\d+) ms$/.exec(message) : null
+        if (phase) this.phaseMs[phase[1]!] = (this.phaseMs[phase[1]!] ?? 0) + Number(phase[2])
         for (const [id, request] of this.pending) {
           this.arm(id)
           if (initialize && initialize.done <= initialize.total) request.onInitializeProgress?.(initialize)

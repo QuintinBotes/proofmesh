@@ -75,7 +75,7 @@ function importCoverage(catalog: Catalog, repository: string, file: string, form
 }
 
 /** proofmesh observe import-queries <repository> <file> --format F (FR2190 to FR2193): statements fingerprinted, each span's code site resolved against the snapshot, the source and window replaced. */
-function importQueries(catalog: Catalog, repository: string, file: string, format: QueryFormat, flags: { source?: string; from?: string; to?: string }): number {
+function importQueries(catalog: Catalog, repository: string, file: string, format: QueryFormat, flags: { source?: string; from?: string; to?: string; server?: string }): number {
   const repo = catalog.repository(repository)
   const q = readQueries(file, format, flags)
   const { resolve, close } = symbolResolver(catalog, repo)
@@ -88,17 +88,21 @@ function importQueries(catalog: Catalog, repository: string, file: string, forma
     }
   } finally { close() }
   const r = catalog.importQueries(repo.id, q, sites, os.userInfo().username)
-  console.log(`${plural(r.written, 'query row')} imported for ${repo.name} from ${q.source} (${format}), window ${q.window.from} to ${q.window.to}${r.replaced ? `, replacing ${r.replaced}` : ''}; ${sites.size} code sites resolved, ${failed.size} not${q.skipped ? `; ${plural(q.skipped, 'statement')} skipped (no calls, too long or no privilege to read)` : ''}`)
+  console.log(`${plural(r.written, 'query row')} imported for ${repo.name} from ${q.source} (${format}), window ${q.window.from} to ${q.window.to}${r.replaced ? `, replacing ${r.replaced}` : ''}; ${sites.size} code sites resolved, ${failed.size} not${q.skipped ? `; ${plural(q.skipped, 'statement')} skipped (no calls, too long or no privilege to read)` : ''}; ${q.servers.length ? `server ${q.servers.join(', ')}` : 'server not recorded (pass --server)'}`)
+  const cut = q.queries.filter((r) => r.truncated).length
+  if (cut) console.log(`  ${plural(cut, 'statement')} cut off in the source: tables and columns may be missing`)
+  if (q.dealloc) console.log(`  ${q.dealloc} pg_stat_statements entries evicted (dealloc): queries may have run that this file does not show`)
+  if (q.overflow) console.log(`  ${plural(q.overflow.calls, 'call')} counted under no digest (MySQL overflow): queries ran that this file does not show`)
   for (const [name, why] of failed) console.log(`  ${name}: ${why}`)
   console.log('Observed queries describe what ran in that window, never what cannot run. Tables and columns are read from the statement text by pattern; a query is linked to code only when a span names the code or its load matches a static ORM query shape.')
   return 0
 }
 
 export function observe(catalog: Catalog, opts: string[], take: (args: string[], flag: string) => string | undefined): number {
-  const format = take(opts, '--format'), source = take(opts, '--source'), test = take(opts, '--test'), strip = take(opts, '--strip-prefix'), from = take(opts, '--from'), to = take(opts, '--to')
+  const format = take(opts, '--format'), source = take(opts, '--source'), server = take(opts, '--server'), test = take(opts, '--test'), strip = take(opts, '--strip-prefix'), from = take(opts, '--from'), to = take(opts, '--to')
   if (opts[0] === 'import-queries' && opts[1] && opts[2]) {
     if (!(QUERY_FORMATS as readonly string[]).includes(format ?? '')) throw new ProofmeshError('INVALID_ARGUMENT', `--format takes ${QUERY_FORMATS.join(', ')}; got ${format}`)
-    return importQueries(catalog, opts[1], path.resolve(opts[2]), format as QueryFormat, { source, from, to })
+    return importQueries(catalog, opts[1], path.resolve(opts[2]), format as QueryFormat, { source, from, to, server })
   }
   if (format !== undefined && !(FORMATS as readonly string[]).includes(format)) throw new ProofmeshError('INVALID_ARGUMENT', `--format takes lcov, cobertura, jacoco or go-cover; got ${format}`)
   if (format && opts[0] === 'validate' && opts[1]) {
@@ -144,5 +148,5 @@ export function observe(catalog: Catalog, opts: string[], take: (args: string[],
     for (const c of coverage) console.log(`${c.source}  ${c.format}  ${c.path}  ${plural(Object.keys(c.files).length, 'file')} matched, ${c.unmatched.length} not matched  by ${c.imported_by} at ${c.imported_at}`)
     return 0
   }
-  throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh observe import <repository> <file.json> | observe import <repository> <report> --format lcov|cobertura|jacoco|go-cover [--source NAME] [--test NAME] [--strip-prefix P] | observe import-queries <repository> <file> --format otlp-json|pg-stat-statements|slow-log [--source NAME] [--from T --to T] | observe list <repository> | observe validate <file.json> | observe validate <report> --format F')
+  throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh observe import <repository> <file.json> | observe import <repository> <report> --format lcov|cobertura|jacoco|go-cover [--source NAME] [--test NAME] [--strip-prefix P] | observe import-queries <repository> <file> --format otlp-json|pg-stat-statements|mysql-digest|slow-log [--source NAME] [--server NAME] [--from T --to T] | observe list <repository> | observe validate <file.json> | observe validate <report> --format F')
 }

@@ -34,7 +34,9 @@ export function progressReporter(write: (line: string) => void, intervalMs = 500
   const line = (p: Progress, repeat = false) => {
     const a = repeat && p === latest ? current() : undefined
     const rate = a ? ` (${a.language}: ${a.files_per_second} files/s, ${a.eta_seconds === null ? 'no estimate yet' : `about ${duration(a.eta_seconds * 1000)} left`})` : ''
-    return `[${duration(Date.now() - started)}] ${phaseLabel(p)}${p.stage ? ` ${p.stage}` : ''}${countLabel(p.done, p.total)}${rate}`
+    // The stages of check and seal are for `--timings`; the line says the phase, as it always has.
+    const stage = p.stage && p.phase !== 'check' && p.phase !== 'seal' ? ` ${p.stage}` : ''
+    return `[${duration(Date.now() - started)}] ${phaseLabel(p)}${stage}${countLabel(p.done, p.total)}${rate}`
   }
   const say = (text: string) => { printed = Date.now(); write(text) }
   // The timer covers phases that wait on an adapter; a phase that blocks the event loop, such as the write transaction, cannot fire
@@ -50,5 +52,26 @@ export function progressReporter(write: (line: string) => void, intervalMs = 500
     },
     current,
     stop() { clearInterval(timer); close(); latest = undefined; return phases },
+  }
+}
+
+/**
+ * Milliseconds per stage of one index, in the order the stages first ran: a phase, its adapter and the stage an adapter or the
+ * writer names within it (`initialize typescript: Loading TypeScript projects`, `write: relationships`). A stage that comes back adds up.
+ */
+export function stageTimer(): { update: (p: Progress) => void; mark: (stage: string) => void; stop: () => Array<{ stage: string; ms: number }> } {
+  const totals = new Map<string, number>()
+  let current: string | undefined, since = 0
+  const mark = (key: string) => {
+    if (key === current) return
+    if (current !== undefined) totals.set(current, (totals.get(current) ?? 0) + performance.now() - since)
+    current = key
+    since = performance.now()
+    if (!totals.has(key)) totals.set(key, 0)
+  }
+  return {
+    update: (p) => mark(`${phaseLabel(p)}${p.stage ? `: ${p.stage}` : ''}`),
+    mark,
+    stop() { if (current !== undefined) totals.set(current, (totals.get(current) ?? 0) + performance.now() - since); current = undefined; return [...totals].map(([stage, ms]) => ({ stage, ms: Math.round(ms) })) },
   }
 }

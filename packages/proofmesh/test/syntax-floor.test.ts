@@ -72,7 +72,7 @@ describe('FR310 FR311 FR312 FR316 FR319 without the .NET SDK the syntax tier rea
     expect(found.find((s) => s.qn === 'Orders.Core.OrderService.PlaceOrder')!.key).toBe('src/Orders.Core/OrderService.cs#Orders.Core.OrderService.PlaceOrder#method')
   }, 240000)
 
-  it('FR311 scenario 1: its calls each name the callee and are never resolved: one a name rule binds is a candidate, any other stays unresolved outside_capability (FR3300 to FR3303)', () => {
+  it('FR311 scenario 1: its calls each name the callee and are never resolved: one a name rule binds is a candidate, any other stays unresolved outside_capability (FR3400 to FR3403)', () => {
     const found = calls(setup())
     expect(found.map((c) => [c.from, c.site])).toEqual(CS_SYNTAX_CALLS)
     expect([...new Set(found.map((c) => c.callee))].sort()).toEqual(['AuditClient', 'Calculate', 'PlaceOrder', 'Post', 'Round', 'Run', 'Send'])

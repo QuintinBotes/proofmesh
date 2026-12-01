@@ -315,6 +315,17 @@ function installedVersions(m: Member, ecosystem: Ecosystem): Map<string, string[
   return out
 }
 
+/** The MSBuild properties a member's NuGet package versions were written with and its adapter could not evaluate, by lower-cased package id: it binds such a package to the newest cached version. */
+function unevaluatedVersions(m: Member): Map<string, string[]> {
+  const out = new Map<string, string[]>()
+  const adapters = JSON.parse((m.db.prepare("select value from meta where key = 'adapters'").get() as { value: string } | undefined)?.value ?? '[]') as Array<{ id: string; external_inputs?: string[] }>
+  for (const input of adapters.find((a) => a.id === 'csharp')?.external_inputs ?? []) {
+    const hit = /^nuget:([^/ ]+)\/(\S*\$\(\S*) unevaluated$/.exec(input)
+    if (hit) out.set(hit[1]!.toLowerCase(), [...hit[2]!.matchAll(/\$\(([^)]*)\)/g)].map((x) => x[1]!))
+  }
+  return out
+}
+
 /**
  * package_symbol: a site whose target resolved to a symbol of an installed package (TypeScript: npm; C#: NuGet), to that symbol in the
  * member that builds the package. The same version installed as built is observed (1.0); another or an unknown version is inferred (0.8),
@@ -323,7 +334,7 @@ function installedVersions(m: Member, ecosystem: Ecosystem): Map<string, string[
  */
 // shortcut: a symbol is matched by its name inside its file, not by the declaration file's path, so two files of a package declaring one
 // name are candidates; map declaration files to sources through the manifest's types and the tsconfig's outDir if that proves common.
-// A C# base list is also recorded as a reference from the type to each type it names (FR3305); the heritage link already links that site, so the reference is not linked twice.
+// A C# base list is also recorded as a reference from the type to each type it names (FR3405); the heritage link already links that site, so the reference is not linked twice.
 function packageSymbolLinks(m: Member, members: Member[], packages: Map<Member, BuiltPackage[]>): Link[] {
   const links: Link[] = []
   const types = PACKAGE_SYMBOL_TYPES.map((t) => `'${t}'`).join(', ')
@@ -333,20 +344,22 @@ function packageSymbolLinks(m: Member, members: Member[], packages: Map<Member, 
     // NuGet ids are case-insensitive.
     const key = (id: string) => (ecosystem === 'nuget' ? id.toLowerCase() : id)
     const installed = new Map([...installedVersions(m, ecosystem)].map(([id, v]) => [key(id), v]))
+    const consumerUnevaluated = ecosystem === 'nuget' ? unevaluatedVersions(m) : new Map<string, string[]>()
     for (const f of q<Fact & { type: string; module: string }>(m.db, `select a.id as assertion_id, a.source_id, a.type, x.module, x.name from assertion a join external_symbol x on x.id = a.target_id where a.resolution = 'resolved_external' and a.adapter = '${ECOSYSTEMS[ecosystem].adapter}' and a.source_kind = 'symbol' and a.type in (${types}) and not (a.type = 'references' and exists (select 1 from assertion h where h.source_id = a.source_id and h.target_id = a.target_id and h.type in ('inherits', 'implements')))`)) {
       if (own.has(f.module)) continue
       const builders = members.filter((o) => o !== m).flatMap((o) => mine(o).filter((p) => p.name === f.module).map((p) => ({ o, p })))
       if (!builders.length) continue
       // The version installed is recorded under the package id, which for a project that sets PackageId is not the assembly name.
       const versions = [...new Set(installed.get(key(builders[0]!.p.id)) ?? [])], used = versions.length === 1 ? versions[0]! : null
-      const exact = (p: BuiltPackage) => used !== null && used === p.version && !p.unevaluated.length
+      const viaProperty = consumerUnevaluated.get(builders[0]!.p.id.toLowerCase()) ?? []
+      const exact = (p: BuiltPackage) => used !== null && used === p.version && !p.unevaluated.length && !viaProperty.length
       const targets = builders.flatMap(({ o, p }) => (p.symbols.get(f.name) ?? []).map((symbol_id) => ({ repository_id: o.repository_id, symbol_id, confidence: exact(p) ? 1 : 0.8 })))
       const built = builders.length === 1 ? builders[0]!.p.version : null
       const unevaluated = builders.length === 1 ? builders[0]!.p.unevaluated : []
       const mismatch = builders.length === 1 && (used === null || used !== built)
       links.push({
         type: f.type, rule: 'package_symbol', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets, ambiguous: targets.length > 1,
-        detail: { package: f.module, name: f.name, installed: versions.length ? versions.join(', ') : null, built, ...(unevaluated.length ? { inferred: 'property_unevaluated', unevaluated: unevaluated.join(', ') } : mismatch ? { inferred: 'version_mismatch' } : {}) },
+        detail: { package: f.module, name: f.name, installed: versions.length ? versions.join(', ') : null, built, ...(unevaluated.length ? { inferred: 'property_unevaluated', unevaluated: unevaluated.join(', ') } : viaProperty.length ? { inferred: 'consumer_property_unevaluated', unevaluated: viaProperty.join(', ') } : mismatch ? { inferred: 'version_mismatch' } : {}) },
       })
     }
   }

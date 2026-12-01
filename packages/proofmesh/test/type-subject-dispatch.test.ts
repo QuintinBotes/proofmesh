@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { indexedRepo, symbolId, tool, withSnapshot } from './helpers.js'
 
-// FR3304: a type that extends or implements another is a subtype of it. A reference to the supertype is no use of the subtype, so asking who uses
+// FR3404: a type that extends or implements another is a subtype of it. A reference to the supertype is no use of the subtype, so asking who uses
 // the subtype does not list the references to what it extends (dispatch reaches a member through its interface, never a type through its base).
-describe('FR3304 who uses a type does not list the uses of the types it extends', () => {
-  it('FR3304 the users of a class that implements an interface are the code that names the class, not the code that names the interface', async () => {
+describe('FR3404 who uses a type does not list the uses of the types it extends', () => {
+  it('FR3404 the users of a class that implements an interface are the code that names the class, not the code that names the interface', async () => {
     const { dataDir } = await indexedRepo({
       'package.json': '{"name":"t","version":"1.0.0"}',
       'tsconfig.json': '{"compilerOptions":{"strict":true,"target":"es2022","module":"esnext"},"include":["*.ts"]}',
