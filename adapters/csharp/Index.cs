@@ -108,6 +108,63 @@ public sealed class DeclarationIndex
         return null;
     }
 
+    private (Dictionary<string, List<FactSymbol>> Properties, Dictionary<string, List<FactSymbol>> Types, Dictionary<string, List<FactSymbol>> Methods)? lookups;
+
+    /// <summary>
+    /// The methods a call `x.Property.Method(...)` can reach when `x` does not bind (a lambda parameter whose delegate comes from a package
+    /// that is not loaded): the declared type of every property named Property, then that type's methods named Method that take this many
+    /// arguments, across every indexed project. At most <paramref name="cap"/> targets, else none: a name this common says nothing.
+    /// shortcut: a field, a method a base class declares, and a default or named argument are not followed; add them when a parity check shows one.
+    /// </summary>
+    internal IReadOnlyList<string> MethodsThroughProperty(string property, string method, int arguments, int cap)
+    {
+        lookups ??= Build();
+        var targets = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var p in lookups.Value.Properties.GetValueOrDefault(property) ?? [])
+        {
+            if (p.Signature is not { } signature || !signature.EndsWith(" " + property, StringComparison.Ordinal)) continue;
+            var written = signature[..^(property.Length + 1)].Trim().TrimEnd('?');
+            var generic = written.IndexOf('<');
+            if (generic >= 0) written = written[..generic];
+            written = written[(written.LastIndexOf('.') + 1)..];
+            foreach (var type in lookups.Value.Types.GetValueOrDefault(written) ?? [])
+                foreach (var m in lookups.Value.Methods.GetValueOrDefault($"{type.QualifiedName}.{method}") ?? [])
+                    if (TakesArguments(m.Signature, arguments)) targets.Add(m.LocalId);
+            if (targets.Count > cap) return [];
+        }
+        return targets.ToList();
+
+        static bool TakesArguments(string? signature, int arguments)
+        {
+            if (signature is null) return false;
+            var open = signature.IndexOf('(');
+            var list = signature[(open + 1)..signature.LastIndexOf(')')];
+            if (list.Trim().Length == 0) return arguments == 0;
+            var depth = 0;
+            var count = 1;
+            foreach (var c in list)
+            {
+                if (c is '<' or '(' or '[') depth++;
+                else if (c is '>' or ')' or ']') depth--;
+                else if (c == ',' && depth == 0) count++;
+            }
+            return count == arguments || (list.Contains("params ", StringComparison.Ordinal) && arguments >= count - 1);
+        }
+    }
+
+    private (Dictionary<string, List<FactSymbol>>, Dictionary<string, List<FactSymbol>>, Dictionary<string, List<FactSymbol>>) Build()
+    {
+        Dictionary<string, List<FactSymbol>> properties = [], types = [], methods = [];
+        foreach (var s in symbolsByPath.Values.SelectMany(l => l))
+        {
+            var (into, key) = s.Kind switch { "property" => (properties, s.Name), "class" or "struct" or "interface" => (types, s.Name), "method" => (methods, s.QualifiedName), _ => (null, "") };
+            if (into is null) continue;
+            if (!into.TryGetValue(key, out var list)) into[key] = list = [];
+            list.Add(s);
+        }
+        return (properties, types, methods);
+    }
+
     public string? OwnerOf(SyntaxNode node)
     {
         for (var n = node.Parent; n is not null; n = n.Parent)
@@ -120,6 +177,7 @@ public sealed class DeclarationIndex
     {
         if (!indexed.Add(tree)) return;
         namespaceImports.Clear();
+        lookups = null;
         var path = files[tree].Path;
         var list = symbolsByPath.TryGetValue(path, out var existing) ? existing : symbolsByPath[path] = [];
         var root = tree.GetRoot();

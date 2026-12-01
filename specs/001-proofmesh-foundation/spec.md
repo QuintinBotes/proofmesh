@@ -1565,3 +1565,11 @@ From #248 option A, after #434 measured the gap. The extension is `packages/proo
 - FR3113: MUST, in `proofmesh workspace link`, resolve a `calls_service` name or a service registry entry that the map declares to the declaring service's repository at confidence 1 before and in place of name matching (a name two services declare being a candidate), record the service ids in the link's detail, and seal another link file when the map changes.
 - FR3114: MUST key a declared service in the entity export by its canonical id, its declared workloads by that id in place of the repository name, and a resolved service link's end by the service id.
 - FR3115: MUST trace FR3110 to FR3114 in `policy/traceability.json` to the tests that check them.
+
+### C# calls through a component property, and Type.Member names (#641, #642)
+
+From #641 and #642. A C# call `x.Property.Method(...)` whose `x` has no type (a lambda parameter of a delegate from a package that is not loaded) must still reach the method, and a `{ name, path }` subject must accept the `Type.Member` form that `find_symbols` rows show. The tests are in `packages/proofmesh/test/csharp.component-property.test.ts`, on `fixtures/cs-component-property`.
+
+- FR3230: MUST, in the C# adapter, when the receiver of `x.Property.Method(...)` has no type, take the declared type of the repository's properties named `Property` (in any project), and bind the call to that type's `Method` that takes the call's number of arguments: one target is a `resolved` call marked `inferred` (so `get_relationships` and the table reach follow it and label it inferred), several are `ambiguous` with their candidates (at most 5), more than that or none leave the call unresolved as before. It MUST NOT import a file for such a call.
+- FR3231: MUST, for a `{ name, path }` subject, when no symbol in that file has the name as its lean name or plain name, accept a dotted name that ends a symbol's lean name at a dot (`Type.Member`, `Namespace.Type.Member`, `Outer.Inner.Member`), and answer an ambiguous match (overloads) as the bare name does, listing each symbol.
+- FR3232: MUST trace FR3230 and FR3231 in `policy/traceability.json` to the tests that check them.

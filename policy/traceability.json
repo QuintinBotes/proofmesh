@@ -2777,6 +2777,15 @@
     "FR3224": [
       "packages/proofmesh/test/runtime-practices.test.ts"
     ],
+    "FR3230": [
+      "packages/proofmesh/test/csharp.component-property.test.ts"
+    ],
+    "FR3231": [
+      "packages/proofmesh/test/csharp.component-property.test.ts"
+    ],
+    "FR3232": [
+      "packages/proofmesh/test/csharp.component-property.test.ts"
+    ],
     "FR2140": [
       "packages/proofmesh/test/completeness-report.test.ts"
     ],
