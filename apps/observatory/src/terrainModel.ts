@@ -4,6 +4,7 @@
 import { areaFog, areaLabel, shortName, type GalaxyArea, type GalaxyData } from './galaxyData'
 import { MIN_SITES } from './share'
 import { plural } from './plural'
+import type { Group, GroupSet } from './terrainGroups'
 
 /** The frame's side in layout units: cells and positions are 0 to 65536 on each axis. */
 export const FRAME = 65536
@@ -180,9 +181,9 @@ export const sizeOf = (degree: number, top: number) => 1 + (HUB - 1) * (top > 0 
 /** Symbols are named once they are this many pixels apart (FR1404). */
 export const SYMBOL_LABEL_PX = 14
 
-export type Label = { key: string; kind: 'area' | 'file' | 'symbol'; text: string; title: string; left: number; top: number; width: number; height: number; index: number; /** A symbol's label: where its point is on screen. */ at?: [number, number]; /** The box is centred on its left plus half its width, and drawn so. */ centred: boolean }
+export type Label = { key: string; kind: 'area' | 'file' | 'symbol' | 'group' | 'frame'; text: string; /** A group's count, in smaller type under or after its name. */ sub?: string; title: string; left: number; top: number; width: number; height: number; index: number; /** A symbol's label: where its point is on screen. */ at?: [number, number]; /** The box is centred on its left plus half its width, and drawn so. */ centred: boolean }
 const CHAR_PX = 7, LINE_PX = 16
-export type LabelOptions = { max?: number; /** The filter chip is up, at the top middle. */ chip?: boolean; /** Cells to name by their own text, such as the file the palette opened. */ cells?: number[]; /** The symbols to name first, such as the one the pointer rests on and its neighbours. */ pinned?: number[]; /** The drawn symbols, busiest first; asked for only when symbols are far enough apart to be named. */ hubs?: Uint32Array | (() => Uint32Array) }
+export type LabelOptions = { max?: number; /** The filter chip is up, at the top middle. */ chip?: boolean; /** Cells to name by their own text, such as the file the palette opened. */ cells?: number[]; /** The symbols to name first, such as the one the pointer rests on and its neighbours. */ pinned?: number[]; /** The groups a large area is drawn as, named by their folder or file; the area's own name moves to its edge. */ groups?: GroupSet; /** The drawn symbols, busiest first; asked for only when symbols are far enough apart to be named. */ hubs?: Uint32Array | (() => Uint32Array) }
 
 /**
  * The labels a view shows (FR1404): every area whose box is LABEL_PX or more on both sides, at the middle of its hull, kept in view while
@@ -211,9 +212,24 @@ export function labels(d: GalaxyData, t: Terrain, v: View, o: LabelOptions = {})
     const cy = y0 <= y1 ? Math.min(y1, Math.max(y0, ly * v.ky + v.by)) : (inT + inB) / 2
     const at: Label = { key: `a${k}`, kind: 'area', text, title: a.name, left: cx - width / 2, top: cy - LINE_PX / 2, width, height: LINE_PX, index: k, centred: true }
     // At the middle of the hull, else under it, else over it, so an area crowded by its neighbours is still named.
-    const fit = [at, { ...at, top: r.top + r.height + 3 }, { ...at, top: r.top - LINE_PX - 3 }].find((l) => l.top >= 0 && l.top + l.height <= v.height && free(l))
+    const fit = [...(o.groups?.areas.has(k) ? [] : [at]), { ...at, top: r.top + r.height + 3 }, { ...at, top: r.top - LINE_PX - 3 }].find((l) => l.top >= 0 && l.top + l.height <= v.height && free(l))
     if (fit) placed.push(fit)
   })
+  // A group is named by its folder or file, the count under it when there is room, the name cut to its box; a frame (an opened folder) by
+  // its name in its header. A label that would collide with one placed is left out.
+  const nameGroup = (g: Group, frame: boolean) => {
+    const q = g.rect, x0 = Math.max(q.left, 0), x1 = Math.min(q.left + q.width, v.width), y0 = Math.max(q.top, 0), y1 = Math.min(q.top + q.height, v.height)
+    const room = Math.floor((x1 - x0 - 8) / CHAR_PX)
+    if (room < 6 || y1 - y0 < LINE_PX) return
+    const text = g.name.length <= room ? g.name : `${g.name.slice(0, room - 1)}…`
+    const count = g.count.toLocaleString('en'), two = !frame && y1 - y0 >= 2 * LINE_PX + 4
+    const sub = frame ? undefined : two || text.length + 1 + count.length <= room ? count : undefined
+    const width = Math.max(text.length, two || !sub ? 0 : text.length + 1 + count.length) * CHAR_PX + 8, height = two ? 2 * LINE_PX : LINE_PX
+    const l: Label = { key: `${frame ? 'f' : 'g'}${g.cell}`, kind: frame ? 'frame' : 'group', text, sub, title: `${g.name}: ${count}`, width, height, index: g.cell, centred: !frame, left: frame ? x0 + 4 : (x0 + x1) / 2 - width / 2, top: frame ? y0 + 1 : (y0 + y1) / 2 - height / 2 }
+    if (free(l)) placed.push(l)
+  }
+  for (const f of o.groups?.frames ?? []) if (f.head >= 11) nameGroup(f, true)
+  for (const g of [...(o.groups?.groups ?? [])].sort((x, y) => y.count - x.count || x.cell - y.cell)) nameGroup(g, false)
   for (const c of o.cells ?? []) {
     const r = cellRect(d, v, c), text = d.cells.names[c] || t.paths[c]!
     if (!onScreen(r)) continue
@@ -245,7 +261,8 @@ export function labels(d: GalaxyData, t: Terrain, v: View, o: LabelOptions = {})
   for (let j = 0; j < hubs.length; j++) if (inView(hubs[j]!)) visible++
   const budget = Math.ceil(visible * share)
   for (let j = 0, seen = 0; j < hubs.length && placed.length < max && seen < budget; j++) {
-    if (!inView(hubs[j]!)) continue
+    // A large area drawn as groups has no symbols to name yet.
+    if (!inView(hubs[j]!) || o.groups?.areas.has(d.area[hubs[j]!]!)) continue
     seen++
     tryPoint(hubs[j]!)
   }
@@ -302,9 +319,7 @@ export function terrainSummary(g: GalaxyData, pairs: Pair[], drawn: number): str
 /** An area of more symbols than this is drawn as clusters until its symbols are DETAIL_PX apart (#527); a smaller one always draws its symbols. */
 export const LARGE_AREA = 300
 /** Symbols of a large area are drawn once they are this many pixels apart, about, in the area's own cell. */
-export const DETAIL_PX = 8
-/** A cell is split into its children while one of them is this many pixels across on both sides. */
-export const CLUSTER_PX = 24
+export const DETAIL_PX = 24
 
 /** Whether the symbols of an area are drawn at this zoom, or the clusters stand for them; a large area's spacing is its cell's, not the map's. */
 export function symbolsDrawn(d: GalaxyData, t: Terrain, v: View, k: number): boolean {
@@ -312,32 +327,4 @@ export function symbolsDrawn(d: GalaxyData, t: Terrain, v: View, k: number): boo
   if (a.count <= LARGE_AREA || c < 0) return true
   const r = cellRect(d, v, c)
   return Math.sqrt((r.width * r.height) / a.count) >= DETAIL_PX
-}
-
-export type Cluster = { cell: number; area: number; rect: Rect; count: number }
-/**
- * The clusters of the large areas not drawn as symbols: from the area's cell, a cell stands for its symbols until one of its
- * children is CLUSTER_PX across, and then its children do (sub-areas, then files). Deterministic: the order of the cells.
- */
-export function clustersOf(d: GalaxyData, t: Terrain, v: View): Cluster[] {
-  const aggregated = (k: number) => k >= 0 && t.areaCell[k]! >= 0 && (!d.more || d.more.has(k)) && !symbolsDrawn(d, t, v, k)
-  const n = d.cells.parent.length
-  const rects: Rect[] = new Array(n)
-  const big = new Uint8Array(n), open = new Uint8Array(n)
-  for (let i = 0; i < n; i++) {
-    if (!aggregated(t.cellArea[i]!)) continue
-    rects[i] = cellRect(d, v, i)
-    const p = d.cells.parent[i]!
-    if (p >= 0 && rects[i]!.width >= CLUSTER_PX && rects[i]!.height >= CLUSTER_PX) big[p] = 1
-  }
-  const out: Cluster[] = []
-  for (let i = 0; i < n; i++) {
-    const r = rects[i], k = t.cellArea[i]!
-    if (!r) continue
-    const p = d.cells.parent[i]!
-    if (t.areaCell[k] === i || (p >= 0 && open[p] && big[p])) open[i] = 1
-    if (!open[i] || !(t.isFile[i] || !big[i]) || !d.cells.count[i]) continue
-    if (r.left < v.width && r.top < v.height && r.left + r.width > 0 && r.top + r.height > 0) out.push({ cell: i, area: k, rect: r, count: d.cells.count[i]! })
-  }
-  return out
 }
