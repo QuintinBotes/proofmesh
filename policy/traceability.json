@@ -3811,6 +3811,22 @@
     ],
     "FR5305": [
       "packages/proofmesh/test/business-rules.test.ts"
+    ],
+    "FR5600": [
+      "packages/proofmesh/test/rule-changes.test.ts"
+    ],
+    "FR5601": [
+      "packages/proofmesh/test/rule-changes.test.ts"
+    ],
+    "FR5602": [
+      "packages/proofmesh/test/rule-changes.test.ts"
+    ],
+    "FR5603": [
+      "apps/observatory/test/changeModel.test.ts",
+      "e2e/change-review.spec.ts"
+    ],
+    "FR5604": [
+      "packages/proofmesh/test/rule-changes.test.ts"
     ]
   },
   "manual": {

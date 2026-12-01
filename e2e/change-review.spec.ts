@@ -188,6 +188,31 @@ test.describe('Change review of a deleted symbol', () => {
   })
 })
 
+test.describe('Change review of business rules (#606)', () => {
+  let view: Awaited<ReturnType<typeof startView>>
+  test.afterAll(() => view?.stop())
+  test('FR5603 the review lists each rule the change edits or removes, inferred, with its line, guarded symbol and what head holds; an untouched rule and an added one are not listed', async ({ page }) => {
+    // fixtures/ts-rules committed, then a threshold edited, a guard removed and a new guard added.
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-e2e-rules-'))
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: repo, encoding: 'utf8' }).trim()
+    fs.cpSync(path.join(ROOT, 'fixtures', 'ts-rules', 'repo'), repo, { recursive: true })
+    git('init', '-q'); git('add', '-A'); git('commit', '-q', '-m', 'base')
+    const base = git('rev-parse', 'HEAD')
+    const file = path.join(repo, 'src', 'orders.ts')
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('if (quantity <= 0) throw', 'if (quantity < 0) throw').replace("  if (order.customer.trim() === '') throw new Error('customer required')\n", '').replace("  if (typeof quantity !== 'number')", "  if (order.total > 1000) throw new Error('too large')\n  if (typeof quantity !== 'number')"))
+    git('add', '-A'); git('commit', '-q', '-m', 'head')
+    view = await startView(repo)
+    await openReview(page, view, `${base}..${git('rev-parse', 'HEAD')}`)
+    const rules = page.getByRole('region', { name: 'Rules touched' })
+    await expect(rules.getByRole('heading')).toHaveText('2 rules touched')
+    await expect(rules.getByRole('listitem')).toHaveText([
+      'threshold throw src/orders.ts:30 in src/orders:place edited, inferred: if (quantity <= 0) → if (quantity < 0)',
+      "guard throw src/orders.ts:33 in src/orders:place removed, inferred: if (order.customer.trim() === '')",
+    ])
+    await expect(rules.getByRole('listitem').nth(1)).toHaveAttribute('data-change', 'removed')
+  })
+})
+
 test('FR704 a Desktop change link opens the dependent using the existing browser session and selected repository', async ({ page }) => {
   const r = reachRepo()
   const view = await startView(r.repo)

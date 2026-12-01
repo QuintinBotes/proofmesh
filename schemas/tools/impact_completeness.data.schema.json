@@ -553,6 +553,151 @@
       },
       "description": "With include_cochanges: the partners of the changed files that the diff does not change, by degree, then shared, then path. Co-change is not a relationship, so these are not dependents and no total counts them."
     },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "change",
+          "kind",
+          "enforcement",
+          "basis",
+          "language",
+          "path",
+          "line",
+          "end_line",
+          "text",
+          "target",
+          "area",
+          "symbol",
+          "head"
+        ],
+        "properties": {
+          "change": {
+            "enum": [
+              "edited",
+              "removed"
+            ],
+            "description": "edited: head holds the same rule (same kind, enforcement, target and guarded symbol); removed: it does not."
+          },
+          "kind": {
+            "enum": [
+              "validator",
+              "guard",
+              "threshold",
+              "state"
+            ]
+          },
+          "enforcement": {
+            "type": "string"
+          },
+          "basis": {
+            "const": "inferred"
+          },
+          "language": {
+            "enum": [
+              "csharp",
+              "typescript",
+              "python"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "description": "The base snapshot's file."
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The enforcing line in base."
+          },
+          "end_line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "text": {
+            "type": "string",
+            "description": "The enforcing code in base, as find_rules shows it."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "area": {
+            "type": "string"
+          },
+          "symbol": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "key",
+                  "kind",
+                  "name",
+                  "qualified_name"
+                ],
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "qualified_name": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The innermost symbol that holds the enforcing code whole, by its stable key."
+          },
+          "head": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "path",
+                  "line",
+                  "end_line",
+                  "text"
+                ],
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "line": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "end_line": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the same rule is in head; null when removed."
+          }
+        }
+      },
+      "description": "With include_rules: the business-rule candidates the diff edits or removes, by path then line, every one inferred from the shape of the code. A rule the diff adds is not listed."
+    },
     "duplicates": {
       "type": "array",
       "items": {

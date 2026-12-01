@@ -89,6 +89,10 @@
       "type": "boolean",
       "description": "Also list, in cochange, the files that usually change with the changed files (get_cochanges' default thresholds, history up to base) that the diff does not change. Default false; no other field changes."
     },
+    "include_rules": {
+      "type": "boolean",
+      "description": "Also list, in rules, the business-rule candidates (find_rules) of the base snapshot whose enforcing lines the diff edits or removes, each inferred and with its evidence: the path, lines and text before the change, the symbol it guards, and the same rule's lines and text in head when it is edited. Rules the diff adds are not listed; test code and generated files are left out. Read once, on the first page. Default false; no other field changes."
+    },
     "include_duplicates": {
       "type": "boolean",
       "description": "List unchanged twins of the changed symbols at the base revision. Defaults to false."
