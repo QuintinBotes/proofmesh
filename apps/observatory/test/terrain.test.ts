@@ -2,7 +2,8 @@ import zlib from 'node:zlib'
 import fc from 'fast-check'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { parseGalaxy, type GalaxyArea, type GalaxyData } from '../src/galaxyData'
-import { adjacency, areaAt, areaCentre, cellRect, coverageOf, DRAWN_BUNDLES, drawnStrokes, FRAME, LABEL_PX, labels, terrainOf, type View } from '../src/terrainModel'
+import { adjacency, areaAt, symbolsDrawn, areaCentre, cellRect, coverageOf, DRAWN_BUNDLES, drawnStrokes, FRAME, LABEL_PX, labels, terrainOf, type View } from '../src/terrainModel'
+import { groupsOf, MAX_GROUPS } from '../src/terrainGroups'
 import { galaxyFor } from '../../../packages/proofmesh/src/query/galaxy.js'
 import { layoutPositions, packCells, type LayoutCell } from '../../../packages/proofmesh/src/query/layout.js'
 import { indexedDataDir } from '../../../packages/proofmesh/test/helpers.js'
@@ -163,5 +164,82 @@ describe('FR1405 coverage: hatching for unresolved calls, a ghost for files not 
     expect(coverageOf(area({ indexed: 3 }, 100, 5))).toEqual({ hatched: true, ghost: false, text: 'src/x: 5% of 100 calls unresolved' })
     expect(coverageOf(area({ indexed: 3 }, 19, 19)).hatched).toBe(false)
     expect(coverageOf(area({ indexed: 3, unsupported: 2 }, 0, 0, [['no_adapter:.rb', 2]]))).toEqual({ hatched: false, ghost: true, text: 'src/x: 2 files not analysed (no_adapter:.rb 2)' })
+  })
+})
+
+/** One large area of a realistic shape (#527): nested folders, files of very different sizes, links mostly within a folder, a few across. */
+function uneven(): GalaxyData {
+  const dirs: Array<[string, number, number]> = [['core/auth', 6, 40], ['core/db', 9, 60], ['core/db/migrations', 14, 8], ['api/routes', 12, 14], ['api/controllers', 20, 45], ['services/billing', 8, 70], ['services/billing/tax', 4, 50], ['services/orders', 11, 85], ['ui/components/forms', 15, 30], ['ui/components/charts', 6, 95], ['ui/hooks', 10, 10], ['util', 14, 8], ['models', 20, 20]]
+  let seed = 7
+  const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296)
+  const items: Array<{ path: string; name: string; line: number; byte: number }> = []
+  const byFile: number[][] = [], paths: string[] = []
+  for (const [dir, files, mean] of dirs) for (let f = 0; f < files; f++) {
+    const n = Math.max(1, Math.round(mean * Math.exp((rnd() - 0.5) * 1.6))), at: number[] = []
+    for (let s2 = 0; s2 < n; s2++) { at.push(items.length); items.push({ path: `big/src/${dir}/f${f}.ts`, name: `big/src/${dir}/f${f}:sym${s2}`, line: s2 + 1, byte: s2 }) }
+    byFile.push(at); paths.push(`big/src/${dir}/f${f}.ts`)
+  }
+  const links: number[] = []
+  for (const at of byFile) for (const a of at) if (rnd() < 0.6) { const other = byFile[Math.floor(rnd() * byFile.length)]!; links.push(a, other[Math.floor(rnd() * other.length)]!) }
+  const cells: LayoutCell[] = []
+  const positions = layoutPositions(items, cells)
+  const packed = packCells(cells)
+  let x0 = 65535, y0 = 65535, x1 = 0, y1 = 0
+  for (let i = 0; i < items.length; i++) { x0 = Math.min(x0, positions[i * 2]!); x1 = Math.max(x1, positions[i * 2]!); y0 = Math.min(y0, positions[i * 2 + 1]!); y1 = Math.max(y1, positions[i * 2 + 1]!) }
+  return {
+    snapshotId: 's', n: items.length, links: Uint32Array.from(links), degree: new Uint32Array(items.length), area: new Uint16Array(items.length), kind: new Uint8Array(items.length),
+    positions, kinds: ['method'], areas: [{ name: 'big/src', count: items.length, files: { ...none, indexed: byFile.length }, calls: { sites: 100, unresolved: 1 }, gaps: [] }], names: items.map((x) => x.name), files: paths, fileAt: Uint32Array.from(items, (_, i) => byFile.findIndex((at) => at.includes(i))),
+    cells: { rects: packed.rects, parent: packed.parent, count: packed.count, names: new TextDecoder().decode(packed.cellNames).split('\n') }, bundles: [], relTypes: ['calls'],
+    hulls: [Uint16Array.of(x0, y0, x1, y0, x1, y1, x0, y1)],
+  }
+}
+
+describe('#527 a large area is drawn as named groups, packed without overlap, until its symbols are far enough apart', () => {
+  const big = uneven(), t = terrainOf(big), small = synthetic(2, 10)
+  const overlap = (a: { rect: { left: number; top: number; width: number; height: number } }, b: typeof a) => a.rect.left < b.rect.left + b.rect.width - 0.01 && b.rect.left < a.rect.left + a.rect.width - 0.01 && a.rect.top < b.rect.top + b.rect.height - 0.01 && b.rect.top < a.rect.top + a.rect.height - 0.01
+  it('the groups hold every symbol once, never overlap, and number between 8 and 40 across the zooms that draw groups', () => {
+    for (const px of [500, 700, 1000, 1600]) {
+      const v = fit(px, 20), set = groupsOf(big, t, v)
+      expect(symbolsDrawn(big, t, v, 0)).toBe(false)
+      expect(set.groups.reduce((n, g) => n + g.count, 0)).toBe(big.n)
+      expect(set.groups.length).toBeGreaterThanOrEqual(8)
+      expect(set.groups.length).toBeLessThanOrEqual(MAX_GROUPS)
+      for (let i = 0; i < set.groups.length; i++) for (let j = i + 1; j < set.groups.length; j++) expect(overlap(set.groups[i]!, set.groups[j]!)).toBe(false)
+    }
+  })
+  it('groups are named by their folder or file, a folder opens into its children as the zoom grows, and the same view gives the same groups', () => {
+    const near = groupsOf(big, t, fit(500, 20)), nearer = groupsOf(big, t, fit(1600, 20))
+    expect(near.groups.every((g) => g.name.length > 0 && !/^\d+$/.test(g.name))).toBe(true)
+    expect(nearer.groups.length).toBeGreaterThan(near.groups.length - 1)
+    expect(nearer.groups.some((g) => /^f\d+\.ts$/.test(g.name))).toBe(true)
+    expect(nearer.frames.length).toBeGreaterThan(0)
+    expect(groupsOf(big, t, fit(1000, 20))).toEqual(groupsOf(big, t, fit(1000, 20)))
+  })
+  it('bundles join groups that hold linked symbols, and no group is joined to itself', () => {
+    const set = groupsOf(big, t, fit(1000, 20))
+    expect(set.bundles.length).toBeGreaterThan(0)
+    expect(set.bundles.every((b) => b.from !== b.to && b.count > 0 && set.groups[b.from] && set.groups[b.to])).toBe(true)
+    // Exact: each bundle's count is the links between the files of its two groups, by each symbol's file.
+    const groupOfSymbol = (i: number) => set.groups.findIndex((g) => big.cells.names[g.cell] === undefined ? false : terrainOf(big).paths[g.cell] === big.files[big.fileAt![i]!] || big.files[big.fileAt![i]!]!.startsWith(`${terrainOf(big).paths[g.cell]}/`))
+    const b = set.bundles[0]!
+    let n = 0
+    for (let j = 0; j < big.links.length; j += 2) { const x = groupOfSymbol(big.links[j]!), y = groupOfSymbol(big.links[j + 1]!); if ((x === b.from && y === b.to) || (x === b.to && y === b.from)) n++ }
+    expect(b.count).toBe(n)
+  })
+  it('the labels name the groups by folder or file, never overlap, and the area is named at its edge', () => {
+    const v = fit(1000, 20), set = groupsOf(big, t, v), ls = labels(big, t, v, { groups: set })
+    const named = ls.filter((l) => l.kind === 'group')
+    expect(named.length).toBeGreaterThan(5)
+    expect(named.every((l) => set.groups.some((g) => g.cell === l.index && g.name.startsWith(l.text.replace('…', ''))))).toBe(true)
+    for (let i = 0; i < ls.length; i++) for (let j = i + 1; j < ls.length; j++) {
+      const a = ls[i]!, b = ls[j]!, ax = a.left, bx = b.left
+      expect(ax < bx + b.width && bx < ax + a.width && a.top < b.top + b.height && b.top < a.top + a.height).toBe(false)
+    }
+  })
+  it('close enough, the symbols are drawn and no group stands for them; a small area never has groups', () => {
+    expect(symbolsDrawn(big, t, fit(40000), 0)).toBe(true)
+    expect(groupsOf(big, t, fit(40000)).groups).toEqual([])
+    expect([0, 1].map((k) => symbolsDrawn(small, terrainOf(small), fit(120), k))).toEqual([true, true])
+    expect(groupsOf(small, terrainOf(small), fit(120)).groups).toEqual([])
   })
 })

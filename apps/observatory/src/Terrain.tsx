@@ -2,7 +2,8 @@ import type { Graph as Cosmos } from '@cosmos.gl/graph'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ghostAreas, matchIndices, shortName, type GalaxyData } from './galaxyData'
 import { OVERLAY_RGB } from './diff'
-import { adjacency, areaAt, areaCentre, areaCss, areaRGB, cellRect, coverageOf, drawnStrokes, drawnSymbolLinks, FRAME, GHOST_SIDE, GHOST_Y, GHOSTS, ghostLeft, ghostRect, ghostTop, dotPx, hullScreen, labels as labelsOf, MATCH, pairText, RADIUS_PX, sizeOf, symbolSide, type Label, type Pair, type Stroke, type Terrain as Model, type View } from './terrainModel'
+import { LARGE_AREA, adjacency, areaAt, areaCentre, areaCss, areaRGB, cellRect, coverageOf, drawnStrokes, drawnSymbolLinks, FRAME, GHOST_SIDE, GHOST_Y, GHOSTS, ghostLeft, ghostRect, ghostTop, dotPx, hullScreen, labels as labelsOf, MATCH, pairText, RADIUS_PX, sizeOf, symbolSide, symbolsDrawn, STROKE, type Label, type Pair, type Stroke, type Terrain as Model, type View } from './terrainModel'
+import { groupsOf, type GroupSet } from './terrainGroups'
 import { visible } from './visible'
 import { plural } from './plural'
 import { UNDRAWN, type Mark } from './time'
@@ -63,6 +64,8 @@ const linkWeight = (da: number, db: number) => 1 / Math.sqrt(Math.max(1, da, db)
 /** A link's opacity at rest, by its weight. */
 const linkAlpha = (w: number) => 0.05 + 0.3 * w
 
+const EMPTY_GROUPS: GroupSet = { groups: [], frames: [], bundles: [], areas: new Set() }
+
 /** A smooth closed curve through the middles of a polygon's sides, its corners as control points. */
 function smooth(g: CanvasRenderingContext2D, p: number[]) {
   const n = p.length / 2
@@ -90,7 +93,7 @@ function padded(d: GalaxyData, t: Model, v: View, k: number, pad: number): { poi
  * The map under the points: each area as a soft halo tinted in its colour and held by a hull, and, before the renderer has loaded, the
  * symbols and bundles too, which the renderer draws once it is there. The hull of the area the pointer rests on is brighter.
  */
-function drawBackdrop(cv: HTMLCanvasElement, v: View, d: GalaxyData, t: Model, o: { hover: number | null; lite: boolean; strokes: Stroke[]; overlay?: Uint8Array | null; cells: number[]; top: number }) {
+function drawBackdrop(cv: HTMLCanvasElement, v: View, d: GalaxyData, t: Model, o: { hover: number | null; lite: boolean; strokes: Stroke[]; overlay?: Uint8Array | null; cells: number[]; top: number; groups: GroupSet }) {
   const ratio = window.devicePixelRatio || 1
   cv.width = Math.round(v.width * ratio); cv.height = Math.round(v.height * ratio)
   const g = cv.getContext('2d')
@@ -116,6 +119,25 @@ function drawBackdrop(cv: HTMLCanvasElement, v: View, d: GalaxyData, t: Model, o
     g.strokeStyle = areaCss(k, hot ? 0.95 : 0.42); g.lineWidth = hot ? 2 : 1.25; g.stroke()
     g.restore()
   })
+  // A large area not yet zoomed into is drawn as its folders and files, packed without overlap, then the bundles between them (#527).
+  const peak = Math.max(1, ...o.groups.groups.map((c) => c.count))
+  g.lineWidth = 1
+  for (const f of o.groups.frames) { g.strokeStyle = areaCss(f.area, 0.3); g.strokeRect(f.rect.left + 0.5, f.rect.top + 0.5, Math.max(0, f.rect.width - 1), Math.max(0, f.rect.height - 1)) }
+  for (const c of o.groups.groups) {
+    const q = c.rect, w = Math.max(0.5, q.width - 2), h = Math.max(0.5, q.height - 2)
+    g.fillStyle = areaCss(c.area, 0.16 + 0.34 * (Math.log(1 + c.count) / Math.log(1 + peak)))
+    g.fillRect(q.left + 1, q.top + 1, w, h)
+    if (w >= 4 && h >= 4) { g.strokeStyle = areaCss(c.area, 0.55); g.strokeRect(q.left + 1.5, q.top + 1.5, w - 1, h - 1) }
+  }
+  const top = Math.max(1, ...o.groups.bundles.map((b) => b.count))
+  for (const b of o.groups.bundles) {
+    const p = o.groups.groups[b.from]!.rect, q = o.groups.groups[b.to]!.rect
+    const x0 = p.left + p.width / 2, y0 = p.top + p.height / 2, x1 = q.left + q.width / 2, y1 = q.top + q.height / 2, dx = x1 - x0, dy = y1 - y0, bend = 0.12
+    g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo((x0 + x1) / 2 - dy * bend, (y0 + y1) / 2 + dx * bend, x1, y1)
+    g.strokeStyle = `rgba(127,212,255,${0.2 + 0.5 * (b.count / top)})`; g.lineWidth = 0.75 + 1.5 * (b.count / top); g.stroke()
+    g.fillStyle = 'rgba(127,212,255,0.9)'
+    for (const [x, y] of [[x0, y0], [x1, y1]]) { g.beginPath(); g.arc(x!, y!, 2.5, 0, Math.PI * 2); g.fill() }
+  }
   // The cells the palette opened, outlined where they lie.
   for (const c of o.cells) {
     const q = cellRect(d, v, c)
@@ -125,9 +147,11 @@ function drawBackdrop(cv: HTMLCanvasElement, v: View, d: GalaxyData, t: Model, o
   if (!o.lite) return
   // Symbols once they are POINTS_PX apart, and the links between them, then the bundles over them: the renderer's look, flat.
   if (side >= POINTS_PX) {
+    const drawn = d.areas.map((_, k) => t.areaCell[k]! < 0 || symbolsDrawn(d, t, v, k))
     const strokesBy = new Map<number, Path2D>()
     for (const j of drawnSymbolLinks(d.links, (i) => !!d.names[i])) {
       const a = d.links[j]!, b = d.links[j + 1]!
+      if (!drawn[d.area[a]!]) continue
       let path = strokesBy.get(d.area[a]!)
       if (!path) strokesBy.set(d.area[a]!, (path = new Path2D()))
       path.moveTo(d.positions[a * 2]! * v.kx + v.bx, d.positions[a * 2 + 1]! * v.ky + v.by); path.lineTo(d.positions[b * 2]! * v.kx + v.bx, d.positions[b * 2 + 1]! * v.ky + v.by)
@@ -137,7 +161,7 @@ function drawBackdrop(cv: HTMLCanvasElement, v: View, d: GalaxyData, t: Model, o
     let from = 0
     d.areas.forEach((a, k) => {
       const to = from + a.count
-      if (a.count && (!d.more || d.more.has(k))) {
+      if (a.count && drawn[k] && (!d.more || d.more.has(k))) {
         for (let i = from; i < to; i++) {
           const mark = o.overlay?.[i]
           g.fillStyle = mark ? `rgb(${OVERLAY_RGB[mark]!.map((x) => Math.round(x * 255)).join()})` : areaCss(k, 0.95)
@@ -227,7 +251,7 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
       const pos = new Float32Array((N + A) * 2), colors = new Float32Array((N + A) * 4), sizes = new Float32Array(N + A)
       const shownAt = new Uint8Array(N)
       const loaded = new Set<number>(), placed = new Set<number>(), asking = new Set<number>()
-      let matches: Set<number> | null = null, g: Cosmos | undefined, dead = false, frame = 0, zoomK = 0, rest = 0, sideNow = 1, fade = 1
+      let detailNow = '', matches: Set<number> | null = null, g: Cosmos | undefined, dead = false, frame = 0, zoomK = 0, rest = 0, sideNow = 1, fade = 1
       try {
         g = new Graph(host, {
           backgroundColor: [0, 0, 0, 0], enableSimulation: false, enableDrag: false, fitViewOnInit: false, rescalePositions: false, transitionDuration: 0,
@@ -298,9 +322,11 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
         const searching = !!matches, top = topRef.current, spacing = dotPx(sideNow)
         nearby = lightSet()
         const moved = place()
+        const vNow = viewOf()
         let from = 0
         d.areas.forEach((a, area) => {
-          const to = from + a.count, on = a.count > 0 && loaded.has(area) && (!d.more || d.more.has(area)), rgb = areaRGB(area)
+          // A large area is clusters until its symbols are far enough apart (#527); the matches below still show.
+          const to = from + a.count, on = a.count > 0 && loaded.has(area) && (!d.more || d.more.has(area)) && symbolsDrawn(d, model.current, vNow, area), rgb = areaRGB(area)
           for (let i = from; i < to; i++) {
             // A point whose area has not arrived has no name yet, and is not drawn.
             const mark = pointOverlay.current?.[i]
@@ -392,7 +418,11 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
           const side = symbolSide(d, v), grown = Math.abs(dotPx(side) - dotPx(sideNow)) > dotPx(sideNow) * 0.12, faded = Math.abs(bundleFade(side) - fade) > 0.04
           sideNow = side
           if (faded) { fade = bundleFade(side); wire(strokesNow.current, model.current.pairs) }
-          if (loaded.size > before || resize || grown) paint()
+          // A large area changes between clusters and symbols as the zoom reaches its threshold (#527).
+          const detail = d.areas.map((a, k) => (a.count > LARGE_AREA && symbolsDrawn(d, model.current, v, k) ? 1 : 0)).join('')
+          const detailed = detail !== detailNow
+          detailNow = detail
+          if (loaded.size > before || resize || grown || detailed) paint()
         })
       }
       sync.current = {
@@ -459,10 +489,11 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
     return () => { watch.disconnect(); delete el.dataset.drawn }
   }, [d, t, engaged])
   const pinnedCell = show ? show.cell : -1
-  const placed: Label[] = useMemo(() => (view ? labelsOf(d, t, view, { hubs, pinned: [...lit, ...named], chip: !!shown, cells: pinnedCell >= 0 ? [pinnedCell] : [] }) : []), [d, t, view, lit, named, shown, pinnedCell])
+  const groups = useMemo(() => (view ? groupsOf(d, t, view) : EMPTY_GROUPS), [d, t, view])
+  const placed: Label[] = useMemo(() => (view ? labelsOf(d, t, view, { groups, hubs, pinned: [...lit, ...named], chip: !!shown, cells: pinnedCell >= 0 ? [pinnedCell] : [] }) : []), [d, t, view, groups, lit, named, shown, pinnedCell])
   useEffect(() => {
     const cv = backdrop.current
-    if (cv && view) drawBackdrop(cv, view, d, model.current, { hover: hoverArea, lite: !(engaged && ready), strokes: strokesNow.current, overlay, cells: pinnedCell >= 0 ? [pinnedCell] : [], top: topDegree })
+    if (cv && view) drawBackdrop(cv, view, d, model.current, { hover: hoverArea, lite: !(engaged && ready), strokes: strokesNow.current, overlay, cells: pinnedCell >= 0 ? [pinnedCell] : [], top: topDegree, groups })
   })
 
   // The pointer rests on a symbol, else a bundle, else the area it is over: its bundles are drawn, and a tip names it.
@@ -539,7 +570,7 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
         const q = ghostRect(d, view, i)
         return <div key={g.name} className="terrain-fog empty" data-area={g.name} title={g.text} aria-hidden="true" style={{ left: q.left, top: q.top, width: q.width, height: q.height }}>{q.width >= 24 && <span className="fog-label">{visible(g.name)}</span>}</div>
       })}
-      {placed.map((l) => <div key={l.key} className={`terrain-label ${l.kind}${l.centred ? ' centred' : ''}`} data-kind={l.kind} data-point={l.kind === 'symbol' ? l.index : undefined} data-at={l.at ? `${l.at[0].toFixed(1)},${l.at[1].toFixed(1)}` : undefined} title={l.title} style={{ left: l.centred ? l.left + l.width / 2 : l.left, top: l.top, ...(l.kind === 'area' ? { color: areaCss(l.index, 1) } : {}) }} aria-hidden="true">{l.kind === 'area' ? l.text.split(' ').map((x, i) => <span key={i}>{i ? ' ' : ''}{visible(x)}</span>) : visible(l.text)}</div>)}
+      {placed.map((l) => <div key={l.key} className={`terrain-label ${l.kind}${l.centred ? ' centred' : ''}`} data-kind={l.kind} data-point={l.kind === 'symbol' ? l.index : undefined} data-at={l.at ? `${l.at[0].toFixed(1)},${l.at[1].toFixed(1)}` : undefined} title={l.title} style={{ left: l.centred ? l.left + l.width / 2 : l.left, top: l.top, ...(l.kind === 'area' ? { color: areaCss(l.index, 1) } : {}) }} aria-hidden="true">{l.kind === 'area' ? l.text.split(' ').map((x, i) => <span key={i}>{i ? ' ' : ''}{visible(x)}</span>) : l.kind === 'group' ? <><span>{visible(l.text)}</span>{l.sub && <span className="sub">{l.sub}</span>}</> : visible(l.text)}</div>)}
       {/* Moved lines and changes through members are not ringed (FR1762); a moved symbol slides in from where it was, as far as it is on screen now. */}
       {view && marks?.map((m) => UNDRAWN.has(m.change) ? null : (
         <i key={`${m.change}:${m.name}`} className={`time-mark ${m.change}`} data-change={m.change} data-name={m.name} aria-hidden="true"
