@@ -20,7 +20,7 @@ public static class Extractor
             : null;
         var path = index.PathOf(tree)!;
         var rels = new List<FactRelationship>();
-        var references = new Dictionary<(string Owner, string Target), (FactSite Site, SortedSet<string> Uses, List<FactRange> More)>();
+        var references = new Dictionary<(string Owner, string Target), (FactSite Site, SortedSet<string> Uses, List<FactRange> More, FactRef? External)>();
         var unresolved = 0;
         var root = tree.GetRoot();
         foreach (var node in root.DescendantNodes())
@@ -50,7 +50,7 @@ public static class Extractor
                     if (owner is null || owner == reference.Target) break;
                     var at = index.RangeOf(tree, reference.Site.Span);
                     if (references.TryGetValue((owner, reference.Target), out var seen)) { seen.Uses.Add(reference.Use); seen.More.Add(at); }
-                    else references[(owner, reference.Target)] = (new FactSite(path, at), new SortedSet<string>(StringComparer.Ordinal) { reference.Use }, []);
+                    else references[(owner, reference.Target)] = (new FactSite(path, at), new SortedSet<string>(StringComparer.Ordinal) { reference.Use }, [], reference.External);
                     break;
                 }
                 case BaseTypeDeclarationSyntax { BaseList: { } baseList } type when model.GetDeclaredSymbol(type) is INamedTypeSymbol declared && index.LocalIdOf(declared) is { } source:
@@ -89,8 +89,8 @@ public static class Extractor
             }
         }
         // One reference per user and target, cited at its first site, with every way the user touches the target and every further site (protocol 1.3).
-        foreach (var ((owner, target), (site, uses, more)) in references)
-            rels.Add(new FactRelationship("references", "semantic_resolver", FactRef.Sym(owner), site, "resolved", FactRef.Sym(target), Detail: new Dictionary<string, string> { ["use"] = string.Join(",", uses) }, Sites: more.Count > 0 ? more : null));
+        foreach (var ((owner, target), (site, uses, more, external)) in references)
+            rels.Add(new FactRelationship("references", "semantic_resolver", FactRef.Sym(owner), site, external is null ? "resolved" : "resolved_external", external ?? FactRef.Sym(target), Detail: new Dictionary<string, string> { ["use"] = string.Join(",", uses) }, Sites: more.Count > 0 ? more : null));
         // C# has no per-type import: a `using` names a namespace, and a type in the same namespace needs none. A file that uses a type or
         // member declared in another file imports that file, in the same namespace or not, cited at its first use.
         var imported = new HashSet<string>();
@@ -150,7 +150,7 @@ public static class Extractor
 
     private sealed record Resolved(string Resolution, FactRef? Target = null, string? Reason = null, IReadOnlyList<string>? Candidates = null, Dictionary<string, string>? Detail = null);
 
-    private static FactRef External(ISymbol s)
+    internal static FactRef External(ISymbol s)
     {
         var module = s.ContainingAssembly?.Name ?? (s.Locations.Any(l => l.IsInSource) ? "generated" : "unknown");
         var name = s is INamedTypeSymbol t ? t.ToDisplayString() : $"{s.ContainingType?.ToDisplayString() ?? s.ContainingNamespace?.ToDisplayString()}.{(s is IMethodSymbol { MethodKind: MethodKind.Constructor } ? ".ctor" : s.Name)}";
