@@ -19,7 +19,7 @@ const index = (d: string, repo: string) => {
   expect(r.status, r.stderr).toBe(0)
   const [, reused, of] = /reused the facts of (\d+) of (\d+) files/.exec(r.stdout) ?? []
   const wrote = r.stderr.split('\n').find((l) => l.includes('"msg":"patch writes the files whose facts changed"'))
-  return { id: /snapshot (snap_\w+) published/.exec(r.stdout)![1]!, patched: r.stderr.includes('"msg":"patching snapshot"'), whole: r.stderr.includes('"msg":"snapshot not patched; building it whole"'), reused: Number(reused), of: Number(of), wrote: wrote ? (JSON.parse(wrote) as { files: number }).files : undefined }
+  return { id: /snapshot (snap_\w+) published/.exec(r.stdout)![1]!, patched: r.stderr.includes('"msg":"patching snapshot"'), pipelines: (r.stderr.match(/\] discover/g) ?? []).length, whole: r.stderr.includes('"msg":"snapshot not patched; building it whole"'), reused: Number(reused), of: Number(of), wrote: wrote ? (JSON.parse(wrote) as { files: number }).files : undefined }
 }
 const dump = (d: string, id: string) => { const r = cli(['--data-dir', d, 'debug', 'dump', '--normalized', id]); expect(r.status, r.stderr).toBe(0); return r.stdout }
 /** The ids of a table in row order, which a query that names no order reads them in. */
@@ -60,7 +60,8 @@ describe('#31 an index of a few edited TypeScript files patches the newest snaps
     const { repo, d } = setup()
     edit(repo, (t) => t.replace('  return `${', '  // a longer body moves formatCents\n  const unused = 1;\n  return `${'))
     const first = index(d, repo)
-    expect([first.patched, first.whole, first.reused]).toEqual([true, false, first.of - 1])
+    // #505: the pipeline runs once, and the write is a patch.
+    expect([first.patched, first.whole, first.pipelines, first.reused]).toEqual([true, false, 1, first.of - 1])
     const clean = sameAsClean(repo, d, first.id)
     for (const table of ['file', 'symbol', 'symbol_fts']) expect(order(d, first.id, table), table).toEqual(order(clean, first.id, table))
     expect(answers(d, first.id)).toEqual(answers(clean, first.id))
@@ -85,6 +86,19 @@ describe('#31 an index of a few edited TypeScript files patches the newest snaps
     const clean = sameAsClean(repo, d, r.id)
     for (const table of ['file', 'symbol', 'symbol_fts']) expect(order(d, r.id, table), table).toEqual(order(clean, r.id, table))
     expect(answers(d, r.id)).toEqual(answers(clean, r.id))
+  }, 300000)
+
+  it('FR3045 #505 an edit to a file that reads an environment variable is known to need a whole build before any adapter starts, so the pipeline runs once', () => {
+    const { repo, d } = setup()
+    edit(repo, (t) => `${t}\nexport const home = process.env.HOME ?? "";\n`)
+    const r = index(d, repo)
+    expect([r.patched, r.whole, r.pipelines, r.reused]).toEqual([false, false, 1, r.of - 1])
+    sameAsClean(repo, d, r.id)
+    // The next edit finds the variable's read in the copy, and builds whole in one run again.
+    edit(repo, (t) => t.replace('process.env.HOME ?? ""', '"x"'))
+    const gone = index(d, repo)
+    expect([gone.patched, gone.pipelines]).toEqual([false, 1])
+    sameAsClean(repo, d, gone.id)
   }, 300000)
 
   it('FR3046 the snapshot a patch copied becomes the delta a whole diff makes, from the rows the patch wrote', () => {
