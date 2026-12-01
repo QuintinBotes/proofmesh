@@ -7,11 +7,9 @@
   "version": "1.100.0 (0ef1bc3 2026-11-09)",
   "image": "rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94"
  },
- "facts_sha256": "fc66b10dc13f48ede76be7e2ff883445b57eea4f7d3912548a3183fc592000c2",
+ "facts_sha256": "fdd1d4ca3b71ec22ae4a51ae8be48c26ac32410079ce8df934305c5fe0f20124",
  "not_applicable": {},
- "unmeasured": {
-  "Q4": "rust-analyzer 1.100.0 records no implementation relationship, so a compiler truth for implementers does not exist"
- },
+ "unmeasured": {},
  "tiers": {
   "syntax": {
    "questions": {
@@ -39,20 +37,28 @@
      "recall": 0.9333333333333333,
      "class": "callers"
     },
+    "Q4": {
+     "hits": 1,
+     "reported": 3,
+     "expected": 3,
+     "precision": 0.3333333333333333,
+     "recall": 0.3333333333333333,
+     "class": "implementers"
+    },
     "Q5": {
-     "hits": 14,
-     "reported": 14,
+     "hits": 16,
+     "reported": 16,
      "expected": 16,
      "precision": 1.0,
-     "recall": 0.875,
+     "recall": 1.0,
      "class": "importers"
     },
     "Q6": {
-     "hits": 20,
-     "reported": 20,
+     "hits": 22,
+     "reported": 22,
      "expected": 24,
      "precision": 1.0,
-     "recall": 0.8333333333333334,
+     "recall": 0.9166666666666666,
      "class": "dependents"
     },
     "Q7": {
@@ -278,20 +284,28 @@
      "recall": 1.0,
      "class": "callers"
     },
+    "Q4": {
+     "hits": 3,
+     "reported": 3,
+     "expected": 3,
+     "precision": 1.0,
+     "recall": 1.0,
+     "class": "implementers"
+    },
     "Q5": {
-     "hits": 9,
-     "reported": 9,
+     "hits": 16,
+     "reported": 16,
      "expected": 16,
      "precision": 1.0,
-     "recall": 0.5625,
+     "recall": 1.0,
      "class": "importers"
     },
     "Q6": {
-     "hits": 20,
-     "reported": 20,
+     "hits": 24,
+     "reported": 24,
      "expected": 24,
      "precision": 1.0,
-     "recall": 0.8333333333333334,
+     "recall": 1.0,
      "class": "dependents"
     },
     "Q7": {

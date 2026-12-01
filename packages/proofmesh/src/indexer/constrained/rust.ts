@@ -41,6 +41,8 @@ type Place = { module: Scope } | { type: Sym } | { undeclared: Project } | undef
 type Vis = 'pub' | 'crate' | 'private'
 
 const TYPES = new Set(['class', 'interface', 'enum', 'type_alias'])
+/** Where Cargo builds code for `cargo test` alone, and so where a `[dev-dependencies]` crate is in scope. */
+const CARGO_TEST = /(^|\/)(tests|examples|benches)\//
 
 export function resolveRust(m: Model, rels: Rel[]): Map<Rel, Rel> {
   const out = new Map<Rel, Rel>()
@@ -67,6 +69,11 @@ export function resolveRust(m: Model, rels: Rel[]): Map<Rel, Rel> {
   const inlineAt = (file: string, byte: number) => (inlines.get(file) ?? []).filter((n) => n.start <= byte && byte < n.end).sort((a, b) => b.start - a.start).map(localName)[0] ?? ''
   const scopeOf = (s: Sym): Scope => ({ file: s.path, inline: inlineAt(s.path, s.start) })
   const prefix = (sc: Scope) => (sc.inline ? `${sc.inline}.` : '')
+  /** Code built only for `cargo test`: a file of tests/, examples/ or benches/, a file that opens with `#![cfg(test)]`, or inside a `#[cfg(test)] mod`. */
+  const testCode = (sc: Scope) => CARGO_TEST.test(sc.file) || /^#!\[cfg\(test\)\]/m.test(text(sc.file, 0, 2048)) || sc.inline.split('.').some((_, i, all) => {
+    const n = (inlines.get(sc.file) ?? []).find((x) => localName(x) === all.slice(0, i + 1).join('.'))
+    return !!n && new RegExp(`#\\[cfg\\(test\\)\\]\\s*(pub(\\([^)]*\\))?\\s+)?mod\\s+${n.name}\\b`).test(text(n.path, Math.max(0, n.start - 80), n.start + 80))
+  })
   /** The items a module declares by name: functions (an inline module's are named under it), or types. */
   const itemsIn = (sc: Scope, name: string, kinds: 'fn' | 'type'): Sym[] => inFileNamed(sc.file, name).filter((s) =>
     localName(s) === `${prefix(sc)}${name}` && (kinds === 'type' ? TYPES.has(s.kind) : s.kind === 'function' || (!!sc.inline && s.kind === 'method')) && scopeOf(s).inline === sc.inline)
@@ -149,7 +156,7 @@ export function resolveRust(m: Model, rels: Rel[]): Map<Rel, Rel> {
       // A name the module declares with `mod` is no crate's, whether or not its file is found.
       if (!place && !inFileNamed(from.file, first).some((n) => n.kind === 'namespace')) {
         const c = crates.get(first), here = m.projectOf(from.file, ['cargo'])
-        if (c && c.root !== crateRoot(from.file)) place = m.sees(here, c.project, from.file) ? { module: { file: c.root, inline: '' } } : m.declares(here, first) ? undefined : { undeclared: c.project }
+        if (c && c.root !== crateRoot(from.file)) place = m.sees(here, c.project, from.file, testCode(from)) ? { module: { file: c.root, inline: '' } } : m.declares(here, first) ? undefined : { undeclared: c.project }
       }
     }
     for (const seg of rest) {
@@ -226,11 +233,17 @@ export function resolveRust(m: Model, rels: Rel[]): Map<Rel, Rel> {
         if (modules.length) out.set(rel, bind(rel, modules, 'rust_mod_file'))
         continue
       }
-      const targets: Sym[] = []
+      const targets: Sym[] = [], walked: Sym[] = []
       let missing: Project | undefined, hidden: Sym | undefined
       for (const u of uses.get(key({ file, inline: inlineAt(file, rel.site.range.start_byte) })) ?? []) {
         if (u.rel !== rel) continue
         const place = follow(u.scope, u.segs, true)
+        // A path names each module it walks through, not only the item at its end: `use crate::map::MutableKeys` is also a use of the module `map`.
+        // A crate's root is no use of its file, as `crate::` and `indexmap::` are never read as one.
+        for (let i = 1; i < u.segs.length; i++) {
+          const via = follow(u.scope, u.segs.slice(0, i), true)
+          if (via && 'module' in via && !via.module.inline && via.module.file !== crateRoot(via.module.file) && via.module.file !== u.scope.file) walked.push(...(moduleSyms.get(via.module.file) ?? []))
+        }
         if (place && 'undeclared' in place) { missing = place.undeclared; continue }
         if (u.glob || (place && 'module' in place)) {
           if (place && 'module' in place && !place.module.inline) targets.push(...moduleSyms.get(place.module.file) ?? [])
@@ -242,7 +255,10 @@ export function resolveRust(m: Model, rels: Rel[]): Map<Rel, Rel> {
         else if (at && 'hidden' in at) hidden = at.hidden[0]
         else if (at && 'undeclared' in at) missing = at.undeclared
       }
-      if (targets.length) out.set(rel, bind(rel, targets, 'rust_use'))
+      // The names of one `use` are all imported, not alternatives of one another, so none is cut for the cap: a walk to the dependents follows every file.
+      // A module only matters where the file is no other target's: `use crate::util::helper` is one file, and `util::helper` its one candidate.
+      for (const w of walked) if (!targets.some((t) => t.path === w.path)) targets.push(w)
+      if (targets.length) out.set(rel, bind(rel, targets, 'rust_use', { all: true }))
       else if (missing) out.set(rel, undeclared(rel, [missing]))
       else if (hidden) out.set(rel, unresolved(rel, 'unknown_name', { visibility: visibilityOf(hidden) }))
       continue
