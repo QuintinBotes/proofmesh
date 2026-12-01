@@ -4246,11 +4246,11 @@ over_fetch: boolean
  */
 reads_tracked: boolean
 /**
- * The call sits inside a loop or an iteration callback of its function (inferred from source by pattern). TypeORM only: false for Prisma and SQLAlchemy loads.
+ * The call sits inside a loop or an iteration callback of its function (inferred from source by pattern). TypeORM, Prisma and SQLAlchemy; Entity Framework Core loads are not listed.
  */
 in_loop: boolean
 /**
- * The call loads many rows (find, findBy, getMany) with no take or limit. TypeORM only: false for Prisma and SQLAlchemy loads.
+ * The call loads many rows (TypeORM find, findBy, getMany; Prisma findMany; SQLAlchemy .all()) with no take or limit.
  */
 unbounded: boolean
 }[]

@@ -27,6 +27,18 @@ function repositoryOf(target) {
   return deepestRoot(r.stdout, real, path.sep)
 }
 
+/** #623: the top source repositories Proofmesh found for what the repository depends on, offered once per repository; never cloned without the person's command. */
+function depsOffer(repo) {
+  if (fs.existsSync(file(repo.id, 'deps'))) return ''
+  const r = proofmesh(['deps', 'suggest', repo.id, '--json'])
+  let top = []
+  try { top = JSON.parse(r.stdout).suggestions.slice(0, 3) } catch {}
+  if (r.status !== 0 || !top.length) return ''
+  fs.mkdirSync(STATE, { recursive: true })
+  fs.writeFileSync(file(repo.id, 'deps'), new Date().toISOString())
+  return ` Proofmesh found the source of dependencies and services outside this workspace: ${top.map((s) => `${s.sites} site${s.sites === 1 ? '' : 's'} reach ${s.reaches[0].name} (${s.github}${s.inferred ? ', inferred' : ''})`).join('; ')}. Ask the person before indexing one; to accept: proofmesh deps add <owner/repo> --from ${repo.name} --into <dir>, to decline: proofmesh deps decline ${repo.name} <owner/repo>. Nothing is cloned until then.`
+}
+
 function alive(id) {
   try { process.kill(Number(fs.readFileSync(file(id, 'lock'), 'utf8')), 0); return true } catch { return false }
 }
@@ -88,7 +100,7 @@ else {
     else if (repo) {
       const f = JSON.parse(r.stdout)
       const why = failed(f.failed_job) ? ` Its ${failed(f.failed_job)}.` : ''
-      if (f.current) say('SessionStart', `Proofmesh's snapshot ${f.snapshot_id} of ${repo.name} matches the working tree.${why}`)
+      if (f.current) { const offer = depsOffer(repo); say('SessionStart', `Proofmesh's snapshot ${f.snapshot_id} of ${repo.name} matches the working tree.${why}${offer}`, !!offer) }
       else {
         touch(repo.id, Date.now() - QUIET_MS)
         say('SessionStart', `Proofmesh's snapshot ${f.snapshot_id} of ${repo.name} is behind the working tree: ${f.changed_count} files changed. A background index has started; until it publishes, answers are as of that snapshot.${why}`)
