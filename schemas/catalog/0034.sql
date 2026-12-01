@@ -1,4 +1,4 @@
--- Proofmesh catalog, migration 0033: resilience metrics and the trace sampling rate (#593, FR4600 to FR4609).
+-- Proofmesh catalog, migration 0034: resilience metrics and the trace sampling rate (#593, FR4600 to FR4609).
 -- A call import may record the rate the traces were sampled at. Breaker and retry metric exports become one row per component
 -- (a Resilience4j breaker or retry, a Polly or Microsoft.Extensions.Resilience pipeline) per source and window: the calls through it
 -- and how often it fired (not-permitted calls or an opening for a breaker, calls that needed a retry for a retry), with the service

@@ -34,7 +34,9 @@
       "over_fetch": true,
       "orm": "typeorm",
       "table": "product",
-      "reads_tracked": true
+      "reads_tracked": true,
+      "in_loop": false,
+      "unbounded": true
     },
     {
       "qualified_name": "src/products:ProductService.names",
@@ -57,7 +59,9 @@
       "over_fetch": false,
       "orm": "typeorm",
       "table": "product",
-      "reads_tracked": true
+      "reads_tracked": true,
+      "in_loop": false,
+      "unbounded": true
     },
     {
       "qualified_name": "src/products:ProductService.titleOf",
@@ -93,7 +97,9 @@
       "over_fetch": true,
       "orm": "typeorm",
       "table": "product",
-      "reads_tracked": true
+      "reads_tracked": true,
+      "in_loop": false,
+      "unbounded": false
     },
     {
       "qualified_name": "src/products:ProductService.prices",
@@ -116,7 +122,9 @@
       "over_fetch": false,
       "orm": "typeorm",
       "table": "product",
-      "reads_tracked": true
+      "reads_tracked": true,
+      "in_loop": false,
+      "unbounded": true
     },
     {
       "qualified_name": "src/products:ProductService.skus",
@@ -139,7 +147,9 @@
       "over_fetch": false,
       "orm": "typeorm",
       "table": "product",
-      "reads_tracked": true
+      "reads_tracked": true,
+      "in_loop": false,
+      "unbounded": true
     },
     {
       "qualified_name": "src/products:ProductService.everything",
@@ -172,7 +182,9 @@
       "over_fetch": false,
       "orm": "typeorm",
       "table": "product",
-      "reads_tracked": true
+      "reads_tracked": true,
+      "in_loop": false,
+      "unbounded": true
     },
     {
       "qualified_name": "src/products:ProductService.findAll",
@@ -205,7 +217,9 @@
       "over_fetch": false,
       "orm": "typeorm",
       "table": "product",
-      "reads_tracked": true
+      "reads_tracked": true,
+      "in_loop": false,
+      "unbounded": true
     }
   ]
 }

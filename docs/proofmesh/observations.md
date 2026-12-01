@@ -129,3 +129,13 @@ proofmesh observe import-queries shop mysql_digest.json --format mysql-digest --
 - Rows are fingerprinted by normalised text, never by `queryid`, which differs across servers, roles and versions.
 
 `get_query_observations({table?})` (profile `extra`) answers per table: the observed `queries` with counts and latency, each with its code `site` and how it was linked (`span`, `parent_span`, or `shape`, an inference when a select names exactly the columns of one static TypeORM load), the `observed_only` queries with no code site found (with `candidates` when several loads matched alike), and the static `sites` that query the table (TypeORM loads, and code referencing the table or its `DbSet`), each `observed`, `stale` or `static_only`. Queries that name no table are in `no_table`. `static_only` and `observed_only` are limits of the imported windows, not findings that code is dead or that a query cannot run.
+
+### N+1 and unbounded queries (#613, FR4100 to FR4109)
+
+A query in a loop is the commonest way a page becomes slow, and it is visible from two sides. Proofmesh reports each code site and kind (`n_plus_one`, `unbounded_query`) once, with a verdict:
+
+- `static_only`: a TypeORM load inside a `for`, `while` or `do` loop or an iteration callback (`n_plus_one`), or a `find`, `findBy` or `getMany` with no `take` or `limit` (`unbounded_query`), in code an endpoint or job reaches through resolved calls. This side is `inferred`: the loop and the bound are read from source by pattern. Code no endpoint reaches is not reported; `get_orm_loads` still shows `in_loop` and `unbounded` for it.
+- `observed_only`: a trace has five or more sequential spans of one normalised statement under one parent span (the threshold of Sentry's N+1 detector), linked to a code site as any query is. Parallel spans, fewer than five, and spans without a parent are not counted. A loop that sits in a caller of the code that queries is found this way.
+- `both`: the code and a trace agree.
+
+`get_query_observations` carries them as `patterns`, and `get_findings` lists the same sites as findings of import `proofmesh`. Each query row also has `repeats` (`runs`, `max_run`) when it had such a run. An observed unbounded query is not detected: spans carry no row counts.
