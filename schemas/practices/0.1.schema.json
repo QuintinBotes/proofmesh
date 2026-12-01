@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "practices/0.1.schema.json",
+  "title": "Practice definitions",
+  "description": "Maps a coding practice to the code patterns that show it: the sites it applies to, and the patterns that cover a site. A pattern is a list of globs (* matches any characters) over names the graph holds.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "practices"],
+  "properties": {
+    "schema_version": { "const": "0.1" },
+    "practices": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "sites", "covered_by"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+          "summary": { "type": "string" },
+          "unseen": { "type": "string", "minLength": 1, "description": "What this tier cannot see for the practice (an argument, a header). When set, a site with no cover is unknown, not uncovered, and this text says why." },
+          "sites": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/site" } },
+          "covered_by": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/cover" } }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "globs": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+    "site": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 2,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "call": { "$ref": "#/$defs/globs", "description": "A call whose callee is named so: the full name of a resolved callee, or, where a call did not resolve, its bare name and the name under each module the file imports (an inferred match)." },
+        "type": { "$ref": "#/$defs/globs", "description": "A use of a type: a reference, inheritance, implementation or injection." },
+        "symbol": { "$ref": "#/$defs/globs", "description": "A resolved use of a symbol declared in the repository, such as an in-house wrapper, by qualified name." },
+        "config": { "$ref": "#/$defs/globs", "description": "A read of a configuration key or environment variable." }
+      }
+    },
+    "cover": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 2,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "call": { "$ref": "#/$defs/globs" },
+        "type": { "$ref": "#/$defs/globs" },
+        "symbol": { "$ref": "#/$defs/globs" },
+        "config": { "$ref": "#/$defs/globs" },
+        "basis": { "const": "inferred", "description": "Set when the pattern recognises the practice by a name the definition guesses, so every site it covers is reported inferred." },
+        "within": { "enum": ["symbol", "file", "repository"], "default": "symbol", "description": "Where the pattern must appear to cover a site: in the site's own function, in its file, or anywhere in the repository." }
+      }
+    }
+  }
+}

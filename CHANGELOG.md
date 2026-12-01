@@ -4,13 +4,17 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
-<<<<<<< HEAD
 `list_repositories` leaves out registrations whose root no longer exists, and says how many it left out; `include_missing: true` lists them (#555). Scratch directories from earlier runs no longer add noise to every multi-repository answer. Removing the registrations and their snapshots is not done yet.
-=======
 The plugin's session-start message for a missing CLI now says to reconnect the server with `/mcp` after installing, since Claude Code caches a failed MCP start (#557, #418). A test pins the shape of the plugin's MCP server entry: an executable as `command`, never the transport name.
 `list_repositories` no longer reports `stop_reasons: ["timeout"]` beside `timed_out: false` on an answer that completed (#556).
 The plugin manifest no longer sets a `version`, which stayed `0.1.0` so `claude plugin update` reported it up to date. Claude Code now versions the plugin by its commit, so each change to its skills, hooks or MCP registration reaches installed copies (#554).
->>>>>>> origin/main
+
+Practice queries: where a coding practice is adopted across a workspace, with evidence and gaps (#584; FR2500 to FR2506):
+
+- New tool `find_practice` (profile `extra`, a workspace tool, JSON by default): `practice` (`circuit-breaker`, `retry`, `timeout`, `idempotency`, or one a repository defines) over a `workspace`, one `repository_id`, or every registered repository. Per repository it lists the sites (each outbound HTTP call), whether the practice covers each with `file:line` evidence of the cover, the totals and the uncovered sites first.
+- A definition file, `.proofmesh/practices.yaml` (`schemas/practices/0.1.schema.json`), maps a practice to patterns: a call, a type use, a resolved use of an in-house symbol or a configuration read, each with the scope it must appear in (`symbol`, `file`, `repository`). Starter definitions for .NET, TypeScript (fetch, axios, got) and Python (requests, httpx, tenacity) are `schemas/practices/starter.yaml`; a repository's own definition of the same name wins.
+- A call that did not resolve is matched by its name and the modules its file imports, and is reported `inferred`; an inferred site with no cover is `unknown`, never `uncovered`. Arguments, options and headers are not read, so the starter timeout and idempotency definitions report `unknown` for a site with no other cover.
+- Core `tools/list` is unchanged.
 
 Terrain caps the number of symbol links drawn when zoom reveals a dense area, giving priority to links of the hovered or selected symbol (#515, FR1410).
 A CODEOWNERS rule that lists the same owner twice now produces one ownership assertion per distinct owner, so the index can publish its snapshot (#526).

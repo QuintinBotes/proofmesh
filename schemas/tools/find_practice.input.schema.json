@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "find_practice.input.schema.json",
+  "title": "find_practice input",
+  "description": "Where a coding practice (circuit-breaker, retry, timeout, idempotency, or one a repository defines in .proofmesh/practices.yaml) is adopted: per repository of a workspace, its sites (such as each outbound HTTP call), whether the practice covers each with file:line evidence, the totals and the uncovered sites. A site seen by name only is inferred, and one the tier cannot see is unknown.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "practice"
+  ],
+  "properties": {
+    "practice": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*$",
+      "description": "The practice's name in a repository's .proofmesh/practices.yaml or in the starter definitions."
+    },
+    "workspace": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+$",
+      "description": "Answer for the members of this workspace. Neither workspace nor repository_id: every registered repository."
+    },
+    "repository_id": {
+      "type": "string",
+      "pattern": "^repo_[0-9a-z]+$",
+      "description": "Answer for this repository only."
+    },
+    "include_tests": {
+      "type": "boolean",
+      "default": false,
+      "description": "Count sites in test code too."
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_rows": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_depth": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "envelope": {
+      "enum": [
+        "full",
+        "compact"
+      ],
+      "description": "compact leaves out the snapshot-wide parts of the envelope (unresolved reasons, standing limitations) that an earlier answer from the same snapshot already gave; query-specific limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for."
+    }
+  }
+}
