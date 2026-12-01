@@ -129,9 +129,24 @@ function readFacts(file: string): Promise<FileFacts> {
       const declared: Array<{ id: string; node: Node; top: boolean; owner?: string }> = []
       // A declaration's local id names no byte position, so an edit that moves it leaves the facts of the files that name it valid; a redefinition takes an ordinal.
       const ids = new Map<number, string>(), taken = new Map<string, number>()
+      const overload = /^(?:[\w.]+\.)?overload$/
       const walk = (n: Node, chain: string[], inClass: boolean, ownerId?: string) => {
+        // A run of `@overload` stubs and the definition that follows them is one symbol, the first stub's, over the whole run: the stubs are
+        // typing declarations, and the checkers' own index (scip-python) declares the name once (#634). The run's last definition is its signature.
+        let run: Sym | undefined
         for (const c of n.namedChildren) {
           const d = c.type === 'decorated_definition' ? c.childForFieldName('definition') ?? c : c
+          if (c.type === 'comment') continue
+          if (run && d.type === 'function_definition' && d.childForFieldName('name')!.text === run.name) {
+            const r = rangeOf({ at }, d), nameNode = d.childForFieldName('name')!
+            run.range = { ...run.range, end_byte: r.end_byte, end_line: r.end_line }; run.signature = header(d)
+            ids.set(d.startIndex, run.local_id); byName.set(`${nameNode.startPosition.row}:${nameNode.startPosition.column}`, run.local_id)
+            const body = d.childForFieldName('body')
+            if (body) walk(body, [...chain, run.name], false, run.local_id)
+            if (!decoratedAs({ tree }, c, overload)) run = undefined
+            continue
+          }
+          run = undefined
           if (d.type === 'class_definition' || d.type === 'function_definition') {
             const name = d.childForFieldName('name')!.text
             // A property is its getter; its setter and deleter share the name, so they take their parameters as a suffix (FR146).
@@ -142,7 +157,9 @@ function readFacts(file: string): Promise<FileFacts> {
             const params = accessor ? `(${(d.childForFieldName('parameters')?.namedChildren ?? []).slice(1).map((p) => (p.childForFieldName('name') ?? p.namedChildren[0] ?? p).text).join(',')})` : ''
             const qualified = `${module}:${[...chain, name].join('.')}${params}`, again = taken.get(qualified) ?? 0, id = `${file}#${qualified}${again ? `~${again}` : ''}`
             taken.set(qualified, again + 1); ids.set(d.startIndex, id)
-            symbols.push({ local_id: id, path: file, kind, name, qualified_name: qualified, range: rangeOf({ at }, d), signature: header(d) })
+            const sym: Sym = { local_id: id, path: file, kind, name, qualified_name: qualified, range: rangeOf({ at }, d), signature: header(d) }
+            symbols.push(sym)
+            if (kind !== 'class' && kind !== 'property' && decoratedAs({ tree }, c, overload)) run = sym
             const nameNode = d.childForFieldName('name')!
             byName.set(`${nameNode.startPosition.row}:${nameNode.startPosition.column}`, id)
             if (d.type === 'class_definition') classes.set(id, d)
@@ -1005,6 +1022,8 @@ async function analyseWithPyright(file: string) {
     if (i + 50 < calls.length) send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `${file}: ${i + 50} of ${calls.length} calls` } })
   }
   const endpoints = new Map<string, Sym>()
+  // With Pyright off nothing is read from a type checker: the rows are the syntax tier's.
+  const origin = PYRIGHT_OFF ? 'syntax' : 'semantic_resolver'
   for (const [k, call] of calls.entries()) {
     const r = resolved[k]!
     const site = { path: file, range: rangeOf(f, call) }
@@ -1018,10 +1037,10 @@ async function analyseWithPyright(file: string) {
     const fn = call.childForFieldName('function'), named = fn?.type === 'attribute' ? fn.childForFieldName('attribute') : fn
     const unbound = { ...(named?.type === 'identifier' ? { callee: named.text } : {}), arity: String(call.childForFieldName('arguments')?.namedChildCount ?? 0) }
     relationships.push(r.resolution === 'candidate'
-      ? { type: 'calls', origin: 'semantic_resolver', source: { symbol: within(call) }, site, resolution: 'candidate', candidates: r.candidates, detail: unbound }
+      ? { type: 'calls', origin, source: { symbol: within(call) }, site, resolution: 'candidate', candidates: r.candidates, detail: unbound }
       : r.resolution === 'unresolved'
-        ? { type: 'calls', origin: 'semantic_resolver', source: { symbol: within(call) }, site, ...r, detail: { ...r.detail, ...unbound } }
-        : { type: 'calls', origin: 'semantic_resolver', source: { symbol: within(call) }, site, ...r })
+        ? { type: 'calls', origin, source: { symbol: within(call) }, site, ...r, detail: { ...r.detail, ...unbound } }
+        : { type: 'calls', origin, source: { symbol: within(call) }, site, ...r })
   }
   // A use of a repository class or function other than a call, its declaration or an import (a type, a value): one `references` per
   // user and target at its first site, with every further site (protocol 1.3). Only the names the file declares or imports are asked about.
@@ -1053,6 +1072,23 @@ async function analyseWithPyright(file: string) {
       const ids = [...new Set(await Promise.all(((await definitionsOf(file, (n as Node & { via?: Node }).via ?? n)) ?? []).filter(inRepository).map(declaredAt)))]
       return ids.length === 1 && ids[0] && (!callee(n) || (await readFacts(fileOf(ids[0]))).classes.has(ids[0])) ? ids[0] : undefined
     })))
+  }
+  if (PYRIGHT_OFF) {
+    // Without Pyright no use is bound here. A use of a class-like name (CamelCase) that the file declares or imports from the repository is
+    // kept as an unresolved reference, one per user and name, for the constrained pass to bind through the imports (#634); names of the
+    // standard library and of installed packages are never reported, so no row is left that nothing could bind.
+    const boundBy = (n: Node) => n.type === 'import_statement' ? n.namedChildren.filter((c) => c.type === 'dotted_name' || c.type === 'aliased_import').map((c) => (c.type === 'aliased_import' ? c.childForFieldName('alias')!.text : c.text.split('.')[0]!)) : n.childrenForFieldName('name').map((c) => (c.type === 'aliased_import' ? c.childForFieldName('alias')! : c).text)
+    const reach = new Set([...f.symbols.filter((s) => s.kind === 'class').map((s) => s.name), ...importRefs(file, f).filter((r) => targets(r).length).flatMap((r) => boundBy(r.node))])
+    const named = new Map<string, { site: Range; more: Range[]; how: Set<string>; name: string; owner: string }>()
+    for (const n of uses) {
+      const full = moduleAttribute(n) ? `${n.parent!.childForFieldName('object')!.text}.${n.text}` : n.text
+      if (!/^_?[A-Z]\w*[a-z]/.test(n.text) || !reach.has(full.split('.')[0]!)) continue
+      let how = reexport(n) ? 'reexport' : callee(n) ? 'create' : 'value'
+      for (let p = n.parent; p; p = p.parent) if (p.type === 'type') { how = 'type'; break }
+      const owner = within(n), site = rangeOf(f, n), u = named.get(`${owner}\n${full}`)
+      if (u) { u.more.push(site); u.how.add(how) } else named.set(`${owner}\n${full}`, { site, more: [], how: new Set([how]), name: full, owner })
+    }
+    for (const u of named.values()) relationships.push({ type: 'references', origin: 'syntax', source: { symbol: u.owner }, site: { path: file, range: u.site }, ...(u.more.length ? { sites: u.more } : {}), resolution: 'unresolved', reason: 'outside_capability', detail: { name: u.name, use: [...u.how].sort().join(','), why: 'pyright_off' } })
   }
   const used = new Map<string, { site: Range; more: Range[]; how: Set<string>; returned?: Range; depends?: Range }>()
   for (const [k, n] of uses.entries()) {
@@ -1094,7 +1130,7 @@ async function analyseWithPyright(file: string) {
   await inheritedTestRoles(file, f)
   for (const id of f.classes.keys()) {
     // A base outside the repository is named, unresolved, as the syntax tier names one; the gRPC server rule reads it (FR403).
-    for (const b of await basesOf(id)) relationships.push({ type: 'inherits', origin: 'semantic_resolver', source: { symbol: id }, site: { path: file, range: rangeOf(f, b.node) }, ...(b.symbol ? { resolution: 'resolved', target: { symbol: b.symbol } } : { resolution: 'unresolved', reason: 'outside_capability', detail: { name: b.external! } }) })
+    for (const b of await basesOf(id)) relationships.push({ type: 'inherits', origin: b.symbol ? 'semantic_resolver' : origin, source: { symbol: id }, site: { path: file, range: rangeOf(f, b.node) }, ...(b.symbol ? { resolution: 'resolved', target: { symbol: b.symbol } } : { resolution: 'unresolved', reason: 'outside_capability', detail: { name: b.external!, ...(PYRIGHT_OFF ? { why: 'pyright_off' } : {}) } }) })
   }
   for (const id of f.classes.keys()) {
     for (const [name, m] of await methodsOf(id)) {
