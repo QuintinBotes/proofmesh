@@ -15,6 +15,7 @@ import { readSarif } from '../sarif/read.js'
 import { runAdvisories } from './advisories.js'
 import { gitOptions, sameRepository } from '../indexer/discovery.js'
 import { runWorkspaceLink } from './workspace-link.js'
+import { runServices } from './services.js'
 import { sha256File } from '../core/hash.js'
 import { normalizedDump, openSnapshot } from '../meshstore/snapshot.js'
 import { indexRepository, testMs } from '../indexer/coordinator.js'
@@ -82,6 +83,7 @@ Usage: proofmesh [--data-dir DIR] <command>
   advisories list <repository> | advisories remove <repository> <name>
   workspace add <name> <repository>... [--registry <repository>:<path>]   group repositories into an ecosystem; links and the overview are per workspace; --registry names the file a member lists its service callers in
   workspace list | workspace remove <name> [<repository>...]
+  services check <workspace | repository> [<otlp.json>...] [--json]   verify the declared service identity map (.proofmesh/services.yaml) and list the OTLP service names it cannot map, unknown_service and clashes; exits 1 on a bad declaration or clash
   workspace link <name>   seal the cross-repository link file of the workspace's current snapshots (A7, A28)
   observe convert --from otlp-json <file>   convert a local trace export to observations JSON
   observe import <repository> <file.json> | observe list <repository> | observe validate <file.json>   import runtime observations (schemas/observations/0.4) to show beside static reach
@@ -416,6 +418,10 @@ export async function main(argv: string[]): Promise<number> {
         return 0
       }
       case 'advisories': return runAdvisories(dataDir, rest, take)
+      case 'services': {
+        const opts = [...rest], json = has(opts, '--json'), catalog = Catalog.open(dataDir)
+        try { return runServices(catalog, opts, json) } finally { catalog.close() }
+      }
       case 'hotspots': {
         // FR2006: find_hotspots' rows, lean text or its JSON answer.
         const opts = [...rest], json = has(opts, '--json'), level = take(opts, '--level') ?? 'file'
