@@ -28,7 +28,7 @@ let externalKinds = new Map<string, number>()
 const SYNTAX = { entry: process.env.PROOFMESH_TEST_SYNTAX_ENTRY, timeout: Number(process.env.PROOFMESH_TEST_SYNTAX_TIMEOUT_MS) || undefined }
 /** The packages those symbols sit in, and the file of each package a routed definition sits in (FR163). */
 const elsewherePackages = new Set<string>()
-const packageFiles = new Map<string, string>()
+const packageFiles = new Map<string, Set<string>>()
 /** Files with a definition whose declaration span could not be taken from the syntax tier, and why ('' while none failed). */
 const narrow = new Map<string, string>()
 
@@ -182,7 +182,7 @@ async function initialize(params: { workspace: string; repository_root?: string;
       if (!definitionsIn.has(p)) definitionsIn.set(p, [])
       definitionsIn.get(p)!.push(made)
       const key = parsed.descriptors[0]!.suffix === '/' ? packageKey(parsed.pkg, parsed.descriptors) : undefined
-      if (key && (!packageFiles.has(key) || p < packageFiles.get(key)!)) packageFiles.set(key, p)
+      if (key) packageFiles.set(key, (packageFiles.get(key) ?? new Set()).add(p))
     }
   }
   return {
@@ -283,9 +283,11 @@ async function analyse(p: string, facts: Spans) {
     const best = inside.map(([o, r]) => ({ o, r, parsed: parseSymbol(o.symbol)! })).sort((a, b) => b.parsed.descriptors.length - a.parsed.descriptors.length || b.r.start_byte - a.r.start_byte)[0]
     const base = { type: 'imports', source: { file: p }, site: st.site }
     if (!best) { unresolvedImports++; relationships.push({ ...base, origin: 'syntax', resolution: 'unresolved', reason: 'import_unresolved', ...(st.detail ? { detail: { ...(st.detail.module ? { module: st.detail.module } : {}), ...(st.detail.alias ? { alias: st.detail.alias } : {}) } } : {}) }); continue }
-    const file = definitions.get(best.o.symbol)?.path ?? packageFiles.get(packageKey(best.parsed.pkg, best.parsed.descriptors))
-    relationships.push({ ...base, origin: 'semantic_resolver', ...(file ? { resolution: 'resolved', target: { file } }
-      : elsewhere.has(best.o.symbol) || elsewherePackages.has(packageKey(best.parsed.pkg, best.parsed.descriptors)) ? { resolution: 'unresolved', reason: 'outside_capability', detail: { module: dotted(best.parsed.descriptors) } }
+    // A name the index defines is one file; a package an import names is every file that declares in it, one row each, because an import links files and a package is a directory (a package symbol is also defined, in one of its files).
+    const named = definitions.get(best.o.symbol)?.path, declaring = [...(packageFiles.get(packageKey(best.parsed.pkg, best.parsed.descriptors)) ?? [])].sort()
+    const files = best.parsed.descriptors.at(-1)!.suffix === '/' && declaring.length ? declaring : named ? [named] : declaring.slice(0, 1)
+    if (files.length) for (const file of files) relationships.push({ ...base, origin: 'semantic_resolver', resolution: 'resolved', target: { file } })
+    else relationships.push({ ...base, origin: 'semantic_resolver', ...(elsewhere.has(best.o.symbol) || elsewherePackages.has(packageKey(best.parsed.pkg, best.parsed.descriptors)) ? { resolution: 'unresolved', reason: 'outside_capability', detail: { module: dotted(best.parsed.descriptors) } }
       : { resolution: 'resolved_external', target: { external: { module: externalModule(best.parsed), name: dotted(best.parsed.descriptors) } } }) })
   }
   // The index's relationships between definitions: a member overrides, a type implements an interface or inherits a type (FR162).

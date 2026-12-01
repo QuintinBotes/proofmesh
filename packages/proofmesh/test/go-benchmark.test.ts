@@ -153,6 +153,22 @@ describe('FR3037 compiler truth for Python, Ruby, C and Rust from producers that
 
 describe('FR3038 C# truth extents and the syntax tier structure figures of every committed result', () => {
   const dir = path.join(ROOT, 'bench/graph-bench')
+  const py = (body: string, input: unknown = {}) => spawnSync('python3', ['-B', '-c', `import json, sys\nsys.path.insert(0, ${JSON.stringify(dir)})\n${body}`], { input: JSON.stringify(input), encoding: 'utf8' })
+  it('FR3062 a cross-module edge is a use of another module with no import of it; a transitive include, and a build project that holds both files, are declared', () => {
+    const edge = (type: string, path: string, line: number, target: string, extra: Record<string, string> = {}) => ({ type, path, line: String(line), source: `file:${path}`, target: `symbol:${target}#x`, candidate_keys: '[]', ...extra })
+    const edges = [
+      edge('imports', 'a.c', 1, 'b/b.h'), edge('imports', 'b/b.h', 1, 'c/c.h'), edge('calls', 'a.c', 5, 'c/c.c'), edge('calls', 'a.c', 6, 'd/d.c'),
+      { type: 'contains', path: 'pom.xml', line: '1', source: 'symbol:pom.xml#p#project', target: 'symbol:src/main/A.java#m#module', candidate_keys: '[]' },
+      { type: 'contains', path: 'pom.xml', line: '1', source: 'symbol:pom.xml#p#project', target: 'symbol:src/test/T.java#m#module', candidate_keys: '[]' },
+      edge('calls', 'src/test/T.java', 3, 'src/main/A.java'),
+    ]
+    const crossing = (visibility: string) => JSON.parse(py(`from go_callers import cross_module\nprint(json.dumps(cross_module(json.load(sys.stdin), ${JSON.stringify(visibility)})))`, edges).stdout)
+    // Imported b/ declares b/ only; c/c.c is reached through b.h's include only when the language is transitive.
+    expect(crossing('import')).toEqual([['a.c', 5, 'c/c.c'], ['a.c', 6, 'd/d.c'], ['src/test/T.java', 3, 'src/main/A.java']])
+    expect(crossing('transitive')).toEqual([['a.c', 6, 'd/d.c'], ['src/test/T.java', 3, 'src/main/A.java']])
+    expect(crossing('project')).toEqual([['a.c', 5, 'c/c.c'], ['a.c', 6, 'd/d.c']])
+  })
+
   it('prints the last line of a C# method body and of an expression-bodied member, ignoring braces in strings and comments', () => {
     const root = tmpDir('pm-extents-cs-')
     fs.writeFileSync(path.join(root, 'A.cs'), 'class A\n{\n    string s = "}";\n    void F(int x)\n    {\n        // }\n        if (x > 0) { x++; }\n    }\n    int G(int x) => x +\n        1;\n}\n')

@@ -79,6 +79,10 @@
               "row": "src/lib.rs:2 candidate inferred"
             },
             {
+              "extra": "languages.md (constrained name matching in Rust, C and C++, FR754, FR3060): report.rs's `use crate::shapes::{total, Circle}` binds the items it names, total and Circle, which this file declares, so it is one ambiguous row naming both, and the importers of the file are the sites naming any symbol in it",
+              "row": "src/report.rs:1 ambiguous inferred"
+            },
+            {
               "extra": "languages.md (constrained name matching in Rust, C and C++, FR754): the test module's `use super::*` is a glob use of its parent module, which is this file (rust_use)",
               "row": "src/shapes.rs:39 candidate inferred"
             }
@@ -86,7 +90,7 @@
           "not_at_tier": [
             {
               "role": "report",
-              "reason": "languages.md (constrained name matching in Rust, C and C++, FR754): report.rs's `use crate::shapes::{total, Circle}` binds the items it names, total and Circle, not the module symbol of the file"
+              "reason": "languages.md (constrained name matching in Rust, C and C++, FR754): report.rs's `use crate::shapes::{total, Circle}` names two items, so its row is ambiguous and is no candidate of the file's module symbol"
             }
           ]
         },

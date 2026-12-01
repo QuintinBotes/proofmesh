@@ -397,6 +397,22 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
   }, 240000)
 })
 
+describe('FR3061 issue 597: an import of a Go package links every file that declares in it', () => {
+  it('FR3061 api/handler.go imports pricing, so it imports pricing.go and the second file of the package, whose package definition names only one of them; each file has the importers', () => {
+    const { d } = named('scip-calls', (repo) => {
+      const X = 'pricing/extra.go'
+      const docs = fixtureIndex(repo), { at, block } = place(repo)
+      const discount = `${GO}\`example.com/shop/pricing\`/Discount().`
+      docs.push({ path: X, language: 'go', typed: true, occurrences: [{ symbol: S.pkgPricing, range: at(X, 'package pricing', 'pricing'), def: true }, { symbol: discount, range: at(X, 'func Discount', 'Discount'), enclosing: block(X, 'func Discount'), def: true }], symbols: [{ symbol: discount, kind: 17 }] })
+      return docs
+    }, (repo) => fs.writeFileSync(path.join(repo, 'pricing', 'extra.go'), 'package pricing\n\nfunc Discount(total int) int {\n\treturn total\n}\n'))
+    expect(imports(d, 'api/handler.go').filter((r) => r[0] === 5).map((r) => [r[1], r[2]]).sort()).toEqual([['resolved', 'pricing/extra.go'], ['resolved', 'pricing/pricing.go']])
+    const importers = (file: string) => (tool(d, 'get_relationships', { path: file, direction: 'in', types: ['imports'] }).data.relationships as Array<{ other: { path: string } }>).map((r) => r.other.path).sort()
+    expect(importers('pricing/extra.go')).toEqual(['api/handler.go', 'cart/cart.go'])
+    expect(importers('pricing/pricing.go')).toEqual(['api/handler.go', 'cart/cart.go'])
+  })
+})
+
 /** Runs the SCIP adapter as the host does, and returns its answer to one analyze. `isolated` runs a copy of it where the syntax tier cannot be found. */
 async function rpc(repo: string, index: string, files: Array<{ path: string; language: string }>, isolated = false, env: Record<string, string> = {}, between: () => void = () => {}) {
   let entry = path.join(ROOT, 'packages', 'proofmesh', 'dist', 'scip-adapter.mjs')

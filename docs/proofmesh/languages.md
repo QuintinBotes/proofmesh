@@ -147,7 +147,7 @@ The TypeScript, TSX and C# grammars are shipped too (FR310), but the tier reads 
 The syntax tier never knows a call's target, so for Go and Java a pass over the whole workspace binds a name only where the language's own rules allow it (FR171 to FR180). It reads facts the other adapters recorded, the build graph (which module holds each file, which modules each declares a dependency on), each file's package and imports, and the modifier on each declaration, and it runs on every index, so an incremental index equals a clean one. A name match is never `resolved`: one reachable target is a `candidate`, several are `ambiguous`, and every such row names its rule in `detail.rule` and is `inferred` in the `basis` every answer gives (see Relationship basis in `mcp.md`), so no edge is made of it and a reader can tell it from a compiler's answer. A row no rule can judge keeps the row the tier wrote.
 
 - Modules (FR172): no row binds to a module the source's module has no `depends_on` to. A name only such a module holds is `unresolved` with `dependency_missing` and `detail.undeclared` naming the project. Files that no build manifest contains see each other.
-- Cap (FR176): a site lists at most five candidates, ranked by rule (same file, import, same package, wildcard), then path and position; with more it is `ambiguous`, lists the first five and gives the rest as `detail.more`.
+- Cap (FR176): a site lists at most five candidates, ranked by rule (same file, import, same package, wildcard), then path and position; with more it is `ambiguous`, lists the first five and gives the rest as `detail.more`. A Go package import lists every file of its package, so each file of it has its importers (FR3060).
 - Kinds (FR175): `new T()` binds only types and a method call only methods.
 
 | rule | what it binds |
@@ -496,13 +496,13 @@ A tier gives a row, or states under `not_at_tier` why it cannot; a row neither g
 | `elixir` | syntax | 4/4 | 2/2 | 1/1 | 1/2 | 1/1 | 1/4 | 1/1 | 3/3 |
 | `go` | syntax | 3/4 | 0/2 | 0/1 | 0/2 | 1/1 | 0/4 | 1/1 | 0/3 |
 | `java` | syntax | 4/4 | 2/2 | 0/1 | 0/2 | 1/1 | 0/4 | 1/1 | 0/3 |
-| `kotlin` | syntax | 4/4 | 0/2 | 0/1 | 0/2 | 0/1 | 0/4 | 1/1 | 0/3 |
+| `kotlin` | syntax | 4/4 | 0/2 | 0/1 | 0/2 | 1/1+1 | 0/4 | 1/1 | 0/3 |
 | `lua` | syntax | 4/4 | 0/2 | 0/1 | 1/2 | 1/1 | 1/4 | 1/1+1 | 0/3 |
 | `objc` | syntax | 4/4+1 | 2/2 | 0/1 | 0/2 | 1/1+1 | 0/4 | 1/1 | 0/3 |
 | `php` | syntax | 4/4 | 2/2 | 0/1 | 0/2 | 0/1 | 0/4 | 1/1 | 0/3 |
 | `python` | precise | 4/4 | 0/2 | 1/1 | 2/2 | 1/1 | 4/4 | 1/1 | 3/3 |
 | `ruby` | syntax | 4/4 | 0/2 | 0/1 | 0/2 | 1/1 | 0/4 | 1/1 | 0/3 |
-| `rust` | syntax | 3/4 | 2/2 | 0/1 | 0/2 | 0/1+2 | 0/4 | 0/1 | 0/3 |
+| `rust` | syntax | 3/4 | 2/2 | 0/1 | 0/2 | 0/1+3 | 0/4 | 0/1 | 0/3 |
 | `svelte` | precise | 4/4 | 2/2 | 1/1 | 2/2 | 1/1 | 4/4 | 1/1+1 | 3/3 |
 | `typescript` | precise | 4/4 | 2/2 | 1/1 | 2/2 | 1/1 | 4/4 | 1/1 | 3/3 |
 | `vue` | precise | 4/4 | 2/2 | 1/1 | 2/2 | 1/1 | 4/4 | 1/1+1 | 3/3 |
@@ -512,7 +512,7 @@ A tier gives a row, or states under `not_at_tier` why it cannot; a row neither g
 
 A tier is `supported` only when the latest committed results of the pinned public-repository benchmark meet its bar (FR3036). `sh bench/graph-bench/run-lang.sh <language>` scores each tier on one pinned repository against the truth of the language's compiler-grade indexer and writes `out/<language>/summary.json`; the committed copy is `bench/graph-bench/results/<language>.json`. `pnpm check:languages` fails when a row below says `supported` while those results miss the bar, and names the question and the score. A question class the language does not have is `n/a` and the bar skips it; one the truth source cannot answer is `unmeasured` and fails the bar.
 
-- `syntax` (inferred): symbol recall 95% and precision 98%, import recall 95% (Q5), caller precision 80% and recall 60% (Q1 to Q3), and no edge that crosses modules without a declared dependency. The benchmark measures symbols (recall and precision of callables against the compiler's) and cross-module edges (resolved calls, references, inheritance and implementation between files of different directories, with no import of the target or of its directory), and no `syntax` row meets the bars today.
+- `syntax` (inferred): symbol recall 95% and precision 98%, import recall 95% (Q5), caller precision 80% and recall 60% (Q1 to Q3), and no edge that crosses modules without a declared dependency. The benchmark measures symbols (recall and precision of callables against the compiler's) and cross-module edges (resolved calls, references, inheritance and implementation between files of different modules, with no import of the target or of its module; a module is a directory, except that C and Ruby imports are transitive, and Java, Rust, PHP and C# share names inside one build project, FR3062), and only Go's `syntax` row meets the bars today.
 - `scip` and `precise` (observed): recall and precision 95% on Q1, Q2, Q4, Q5, Q6 and Q9, 90% on Q3, and a valid shortest path on Q8. The SCIP column is fidelity, not accuracy: the truth is read from the index the tier imports. A language with a semantic adapter never reads a SCIP index for its files, so Python's observed tier is `precise` (Pyright), scored against scip-python's truth.
 
 PHP's truth is scip-php 0.0.1 (Slim 4.14.0) and C#'s is scip-dotnet 0.2.16 (MediatR 12.4.1), both in pinned containers. A language with a semantic adapter never reads a SCIP index for its files, so C#'s observed tier is `precise` (the Roslyn adapter), scored against scip-dotnet's truth. It reads the NuGet packages the compiler run restored (`NUGET_PACKAGES`, in the corpus's `second_env`), so the result does not depend on the machine's own cache, and meets every bar of the committed result (#603, FR3306).
@@ -523,7 +523,7 @@ PHP's truth is scip-php 0.0.1 (Slim 4.14.0) and C#'s is scip-dotnet 0.2.16 (Medi
 | `c` | scip | experimental |
 | `csharp` | syntax | experimental |
 | `csharp` | precise | supported |
-| `go` | syntax | experimental |
+| `go` | syntax | supported |
 | `go` | scip | experimental |
 | `java` | syntax | experimental |
 | `java` | scip | experimental |

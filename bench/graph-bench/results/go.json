@@ -33,19 +33,19 @@
      "class": "callers"
     },
     "Q5": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 11,
+     "reported": 11,
      "expected": 11,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
      "class": "importers"
     },
     "Q6": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 11,
+     "reported": 11,
      "expected": 11,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
      "class": "dependents"
     },
     "Q7": {
@@ -150,19 +150,19 @@
      "class": "callers"
     },
     "Q5": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 11,
+     "reported": 11,
      "expected": 11,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
      "class": "importers"
     },
     "Q6": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 11,
+     "reported": 11,
      "expected": 11,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
      "class": "dependents"
     },
     "Q7": {
@@ -190,9 +190,9 @@
     },
     "Q12": {
      "hits": 1,
-     "reported": 33,
+     "reported": 1,
      "expected": 1,
-     "precision": 0.030303030303030304,
+     "precision": 1.0,
      "recall": 1.0,
      "class": "roots"
     },

@@ -3007,6 +3007,15 @@
     "FR3038": [
       "packages/proofmesh/test/go-benchmark.test.ts"
     ],
+    "FR3060": [
+      "packages/proofmesh/test/importers.test.ts"
+    ],
+    "FR3061": [
+      "packages/proofmesh/test/scip-calls.test.ts"
+    ],
+    "FR3062": [
+      "packages/proofmesh/test/go-benchmark.test.ts"
+    ],
     "FR3019": [
       "packages/proofmesh/test/constrained.test.ts"
     ],

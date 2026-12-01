@@ -102,6 +102,7 @@
     "image": "sourcegraph/scip-java@sha256:2ad40207c69b0758fc0be783314fbb802232358acd648b5ecc2f870e372ee618",
     "platform": "linux/amd64",
     "suffix": ".java",
+    "visibility": "project",
     "env": {
       "JVM_VERSION": "17"
     },
@@ -291,6 +292,7 @@
     "platform": "linux/amd64",
     "producer": "scip-ruby",
     "suffix": ".rb",
+    "visibility": "transitive",
     "drop_symbols": "`@",
     "package": "sinatra@4.1.1",
     "env": {},
@@ -379,6 +381,7 @@
     "platform": "linux/amd64",
     "producer": "scip-clang",
     "suffix": ".c",
+    "visibility": "transitive",
     "drop_symbols": "!$",
     "index_env": {
       "PROOFMESH_PYRIGHT": "off"
@@ -471,6 +474,7 @@
     "platform": "linux/amd64",
     "producer": "rust-analyzer",
     "suffix": ".rs",
+    "visibility": "project",
     "env": {},
     "offline_env": {
       "CARGO_NET_OFFLINE": "true"
@@ -563,6 +567,7 @@
     "platform": "linux/amd64",
     "producer": "scip-php",
     "suffix": ".php",
+    "visibility": "project",
     "package": "slim@4.14.0",
     "env": {},
     "offline_env": {},
@@ -655,6 +660,7 @@
     "platform": "linux/arm64",
     "producer": "scip-dotnet",
     "suffix": ".cs",
+    "visibility": "project",
     "projects": [
       "src/MediatR/MediatR.csproj",
       "test/MediatR.Tests/MediatR.Tests.csproj"
