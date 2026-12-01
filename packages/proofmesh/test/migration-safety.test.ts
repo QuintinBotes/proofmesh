@@ -68,7 +68,7 @@ describe('FR4200 to FR4207 migration safety findings (#611, fixtures/migration-s
     const { all } = findings()
     const drop = all.find((f) => f.rule === 'drop_column')!
     expect(drop).toMatchObject({ import: 'proofmesh', tool: 'proofmesh migration-safety', stale: null, path: 'db/migration/V4__retire_columns.sql', line: 1, symbol: { qualified_name: 'db/migration/V4__retire_columns' } })
-    expect(drop.message).toBe('Column product.notes is dropped, and 2 code sites still read it')
+    expect(drop.message).toBe('Column product.notes is dropped, and 3 code sites still read it')
     expect(drop.migration).toMatchObject({ table: 'product', op: 'drop_column', source: 'sql', column: 'notes', severity: { base: 'warning', raised_by: [] } })
     expect(all.find((f) => f.rule === 'rename_column')!.migration).toMatchObject({ op: 'rename_column', column: 'sku', to: 'code' })
     expect(all.find((f) => f.rule === 'backfill_in_ddl_transaction')!.message).toContain('A update of product runs in the same migration as its DDL')
@@ -78,15 +78,19 @@ describe('FR4200 to FR4207 migration safety findings (#611, fixtures/migration-s
   it('FR4202 a dropped or renamed column lists the code that still references the mapped entity member, with the use recorded', () => {
     const { all } = findings()
     const drop = all.find((f) => f.rule === 'drop_column')!.migration!
-    expect(drop.readers_total).toBe(2)
+    expect(drop.readers_total).toBe(3)
     // The TypeScript adapter records a property reference as a value use, whether the code reads the property or assigns it.
     expect(drop.readers.map((r) => [r.qualified_name, r.path, r.use])).toEqual([
       ['src/products:ProductService.annotated', 'src/products.ts', 'value'],
       ['src/products:ProductService.clearNotes', 'src/products.ts', 'value'],
+      // A TypeORM update that sets the column: the property reference (an object key) and the column site are on one line, and listed once.
+      ['src/reports:ReportService.retire', 'src/reports.ts', 'property_key'],
     ])
     expect(drop.readers[0]!.line).toBe(19)
     const rename = all.find((f) => f.rule === 'rename_column')!.migration!
-    expect(rename.readers.map((r) => r.qualified_name.split('.').slice(-1)[0])).toEqual(['skus'])
+    expect(rename.readers.map((r) => r.qualified_name.split('.').slice(-1)[0])).toEqual(['skus', 'codes'])
+    // FR5202: the raw statement of codes names sku, which is how the column sites see a reader the entity's properties do not.
+    expect(rename.readers.map((r) => r.use)).toEqual(['value', 'raw_sql'])
     // A rule about no column has nothing to read.
     expect(all.find((f) => f.rule === 'type_change')!.migration).toMatchObject({ readers: [], readers_total: 0, observed_queries: [] })
   })
@@ -113,7 +117,7 @@ describe('FR4200 to FR4207 migration safety findings (#611, fixtures/migration-s
     expect(findings({ paths: ['src/products.ts'] }).all).toEqual([])
     const { limitations } = findings()
     expect(limitations).toMatch(/No SARIF file is imported/)
-    expect(limitations).toMatch(/proofmesh migration-safety[\s\S]*without running them[\s\S]*raw SQL, reflection or a query key is missed/)
+    expect(limitations).toMatch(/proofmesh migration-safety[\s\S]*without running them[\s\S]*reflection, a query key or SQL built at run time is missed/)
   })
 
   it('FR4203 a table shared with another repository of a workspace raises each finding one step, and the finding names the others', () => {
@@ -126,7 +130,7 @@ describe('FR4200 to FR4207 migration safety findings (#611, fixtures/migration-s
     expect(summary(all).map((r) => r[3])).toEqual(['warning', 'error', 'error', 'error', 'error', 'error', 'warning'])
     expect(all.every((f) => f.migration!.severity.raised_by.join() === 'shared')).toBe(true)
     expect(all[0]!.migration).toMatchObject({ severity: { base: 'note' }, shared: { workspaces: ['shop'], repositories: ['warehouse'], basis: 'inferred' } })
-    expect(all[4]!.message).toBe('Column product.notes is dropped, and 2 code sites still read it; the table is shared with warehouse')
+    expect(all[4]!.message).toBe('Column product.notes is dropped, and 3 code sites still read it; the table is shared with warehouse')
   })
 
   it('FR4203 a table whose imported statements add up to 1,000 calls is hot and raises each finding one more step, to error at most; the statements that name the column are listed', () => {
@@ -180,4 +184,61 @@ describe('FR4200 an Alembic revision is judged by what its op calls say (fixture
       ['0002_ship_tracking.py', 14, 'backfill_in_ddl_transaction', 'alembic', 'note'],
     ])
   }, 120000)
+})
+
+describe('FR5200 FR5201 an EF Core migration is judged by the annotations and arguments it names (fixtures/migration-safety/efcore)', () => {
+  let all: Finding[]
+  beforeAll(async () => {
+    const { dataDir, repoId } = await indexedDataDir(copy(path.join(SAMPLE, 'efcore')))
+    const env = tool(dataDir, 'get_findings', { repository_id: repoId })
+    expect(check('tools/get_findings.data.schema.json', env.data), JSON.stringify(env.data)).toBeUndefined()
+    all = (env.data as unknown as { findings: Finding[] }).findings
+  }, 240000)
+
+  it('FR5200 a CreateIndex on an existing table without an Online or CreatedConcurrently annotation is flagged; one with it, and one on the table the file creates, are not; Online false is', () => {
+    expect(all.filter((f) => f.rule === 'non_concurrent_index').map((f) => [path.basename(f.path).slice(0, 8), f.line, f.migration!.source, f.level, f.message])).toEqual([
+      ['20240201', 10, 'ef', 'note', 'Index IX_Orders_Code on Orders (Code) is built without an Online or CreatedConcurrently annotation, which blocks writes to the table while it builds on PostgreSQL'],
+      ['20240201', 27, 'ef', 'note', 'Index IX_Orders_Code_Sku on Orders (Code, Sku) is built without an Online or CreatedConcurrently annotation, which blocks writes to the table while it builds on PostgreSQL'],
+    ])
+  })
+
+  it('FR5201 an AddColumn that is NOT NULL with no defaultValue, defaultValueSql, computed or identity value is flagged; the others, and a nullable one, are not', () => {
+    expect(all.filter((f) => f.rule === 'add_not_null').map((f) => [f.line, f.migration!.column, f.migration!.source, f.level])).toEqual([
+      [33, 'Barcode', 'ef', 'warning'],
+      [66, 'Memo', 'ef', 'warning'],
+    ])
+    expect(all).toHaveLength(4)
+  })
+
+  it('FR5204 a Rails migration (db/migrate/*.rb) is not read, so it yields no finding and no error; Rails stays under #659', async () => {
+    const root = copy(path.join(SAMPLE, 'efcore'))
+    fs.mkdirSync(path.join(root, 'db', 'migrate'), { recursive: true })
+    fs.writeFileSync(path.join(root, 'db', 'migrate', '20240301000000_drop_note.rb'), 'class DropNote < ActiveRecord::Migration[7.1]\n  def change\n    remove_column :orders, :note\n    add_index :orders, :sku\n  end\nend\n')
+    const { dataDir, repoId } = await indexedDataDir(root)
+    const env = tool(dataDir, 'get_findings', { repository_id: repoId })
+    expect((env.data as unknown as { findings: Finding[] }).findings.filter((f) => f.path.endsWith('.rb'))).toEqual([])
+    expect((env.data as unknown as { findings: Finding[] }).findings).toHaveLength(all.length)
+  }, 240000)
+})
+
+describe('FR5202 FR5203 a dropped column lists the functions whose ORM calls and raw SQL name it, and a Prisma migration.sql is judged (fixtures/migration-safety/prisma)', () => {
+  it('FR5203 a Prisma migration flags the index and the NOT NULL column it adds to an existing table, and not the CONCURRENTLY index, the default, or the table it creates', async () => {
+    const { dataDir, repoId } = await indexedDataDir(copy(path.join(SAMPLE, 'prisma')))
+    const env = tool(dataDir, 'get_findings', { repository_id: repoId })
+    expect(check('tools/get_findings.data.schema.json', env.data), JSON.stringify(env.data)).toBeUndefined()
+    const all = (env.data as unknown as { findings: Finding[] }).findings
+    expect(all.map((f) => [path.basename(path.dirname(f.path)).slice(0, 8), f.line, f.rule, f.migration!.column ?? f.migration!.table])).toEqual([
+      ['20240201', 2, 'add_not_null', 'tier'],
+      ['20240201', 4, 'drop_column', 'nickname'],
+      ['20240201', 7, 'non_concurrent_index', 'customer'],
+    ])
+    // FR5202: the Prisma load, the Prisma write and the raw statement that name nickname, and not the load of email.
+    const drop = all.find((f) => f.rule === 'drop_column')!.migration!
+    expect(drop.readers.map((r) => [r.qualified_name, r.use])).toEqual([
+      ['src/customers:nicknames', 'load'],
+      ['src/customers:clearNickname', 'write'],
+      ['src/customers:rawNicknames', 'raw_sql'],
+    ])
+    expect(drop.readers_total).toBe(3)
+  }, 240000)
 })

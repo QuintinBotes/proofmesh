@@ -16,6 +16,7 @@ declare module 'typeorm' {
     find(options?: FindOptions<T>): Promise<T[]>
     findOne(options: FindOptions<T>): Promise<T | null>
     findOneBy(where: Partial<T>): Promise<T | null>
+    update(id: number, set: Partial<T>): Promise<void>
     createQueryBuilder(alias: string): SelectQueryBuilder<T>
   }
   export class EntityManager {
@@ -23,6 +24,7 @@ declare module 'typeorm' {
   }
   export class DataSource {
     manager: EntityManager
+    query(sql: string): Promise<unknown>
     getRepository<T>(entity: new () => T): Repository<T>
   }
 }

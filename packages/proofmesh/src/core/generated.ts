@@ -3895,7 +3895,7 @@ calls: number
 queries: number
 }
 /**
- * For a dropped or renamed column: code that references a property of an entity mapped to the table whose name matches the column, with the use (read, write or read write). At most 20.
+ * For a dropped or renamed column: code that references a property of an entity mapped to the table whose name matches the column, with the use the adapter recorded, or `load`, `write` or `raw_sql` for a function whose ORM call or raw statement names the column (#666). At most 20.
  */
 readers: {
 symbol_id: string

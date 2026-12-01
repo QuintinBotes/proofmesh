@@ -1708,7 +1708,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const paths = new Set(((input.paths as string[] | undefined) ?? []).map((p) => fileAt(ctx, p).path))
     const imports = ctx.catalog.sarifImports(ctx.repo.id)
     // Proofmesh's own findings sit among the imported ones: migration safety (#611) read from the folded migrations, and N+1 and unbounded queries (#613).
-    const migration = migrationFindings(ctx.db, ctx.catalog, ctx.repo.id)
+    const migration = migrationFindings(ctx.db, ctx.store, ctx.catalog, ctx.repo.id)
     const own = queryPatterns(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, { maxDepth: ctx.limits.max_depth }).map(patternFinding)
     const personal = piiFindings(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, ctx.snapshot.id, loadPiiRules(ctx.repo.root, ctx.repo.name), ctx.limits.max_depth, ctx.limits.max_rows)
     const all = [...attachFindings(ctx.db, imports), ...migration.findings, ...own, ...personal]
@@ -2356,7 +2356,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     }
     const reached = tables.map((t) => tableReach(ctx.db, ctx.snapshot.id, t, ctx.limits.max_depth, ctx.limits.max_rows))
     const observed = ctx.catalog.observations(ctx.repo.id, 'table')
-    const safety = migrationFindings(ctx.db, ctx.catalog, ctx.repo.id)
+    const safety = migrationFindings(ctx.db, ctx.store, ctx.catalog, ctx.repo.id)
     const schemas = new Map(tables.map((t) => [t.id, tableSchema(ctx.db, t, safety.timeline.get(t.qualified_name.toLowerCase()))] as const))
     const propertyOf = ctx.db.prepare("select id from symbol where kind in ('property', 'field') and qualified_name = ?")
     // Tagged columns and the endpoints reading them (#614), for the tables that have a tagged column.
