@@ -40,7 +40,7 @@ const REST_MS = 45
 function fitBox(d: GalaxyData, ghosts: number): { x0: number; y0: number; x1: number; y1: number } {
   const r = d.cells.rects, any = d.cells.count.length > 0 && r[2]! > 0
   const box = { x0: any ? r[0]! : 0, y0: any ? r[1]! : 0, x1: any ? r[0]! + r[2]! : FRAME, y1: any ? r[1]! + r[3]! : FRAME }
-  if (ghosts) { box.x0 = Math.min(box.x0, ghostLeft(d)); box.x1 = Math.max(box.x1, ghostLeft(d) + ghosts * GHOST_SIDE * 1.25); box.y1 = ghostTop(d) + GHOST_SIDE + FRAME * 0.04 }
+  if (ghosts) { box.x0 = Math.min(box.x0, ghostLeft(d)); box.x1 = Math.max(box.x1, ghostLeft(d) + ghosts * GHOST_SIDE * 1.25); box.y1 = ghostTop(d) + GHOST_SIDE + FRAME * 0.07 }
   return box
 }
 /** How many ghost cells are drawn in the row, the one that counts the rest included. */
