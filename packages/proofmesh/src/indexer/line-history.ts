@@ -1,7 +1,7 @@
 // Line-range history (FR2003, `git log -L` semantics): each snapshot symbol's line interval is projected backwards through the zero-context
 // first-parent hunks of the commits that change its file, renames followed, so a commit counts for a symbol only when it changes a line
 // inside it; anything changed above an interval only shifts its coordinates. Patch bodies are never kept.
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -135,10 +135,12 @@ export function lineChurn(root: string, history: Available, symbols: LineSymbol[
   }
   // Only the commits that change one of the files can move or touch its lines; their first-parent patches are read a bounded group at a time.
   // shortcut: with a sink every commit is read, since a move can lead into any file; upgrade by filtering on the removed paths if a long history is slow.
+  // A patch of a text file may hold a NUL past git's binary check, so commits are told apart by a token no patch can hold (#488).
+  const mark = `\x01${randomUUID()}\x01`
   const wanted = new Set(ranges.keys()), relevant = history.commits.filter((c) => sink || c.files.some((f) => wanted.has(f.path)))
   for (let i = 0; i < relevant.length && ranges.size; i += 256) {
     const commits = relevant.slice(i, i + 256)
-    const log = git(['log', '--no-walk=unsorted', '--stdin', '--diff-merges=first-parent', '--format=%x00%H%x00', '-M', ...patchOptions, '-p'], `${commits.map((c) => c.sha).join('\n')}\n`).split('\0')
+    const log = git(['log', '--no-walk=unsorted', '--stdin', '--diff-merges=first-parent', `--format=${mark}%H${mark}`, '-M', ...patchOptions, '-p'], `${commits.map((c) => c.sha).join('\n')}\n`).split(mark)
     for (const [j, c] of commits.entries()) {
       if (log[j * 2 + 1] !== c.sha) throw new ProofmeshError('INTERNAL_ERROR', `git log answered other commits than the window's in ${root}`)
       // All intervals move at once, so a rename and a path reused in one commit cannot take each other's intervals.

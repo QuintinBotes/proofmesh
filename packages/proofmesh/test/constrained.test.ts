@@ -948,4 +948,17 @@ describe('FR3022 Go calls on typed parameters and single method results', () => 
     const calls = withSnapshot(dataDir, db => facts(db, f => f.at === 'client/use.go:3' && f.type === 'calls'))
     expect(calls.map(f => [f.name, f.rule ?? f.resolution])).toEqual([['Get', 'go_parameter_receiver'], ['Run', 'unresolved']])
   })
+
+  it('#544 Java: an implementer in a module with no declared dependency on the interface module is no row, and get_relationships says implementers may be incomplete', async () => {
+    const { dataDir } = await indexedRepo({
+      'settings.gradle': "include ':core'\ninclude ':starter'\ninclude ':smoke'\n",
+      'starter/build.gradle': "dependencies {\n  api project(':core')\n}\n",
+      'smoke/build.gradle': "dependencies {\n  implementation project(':starter')\n}\n",
+      'core/src/main/java/org/x/Runner.java': 'package org.x;\n\npublic interface Runner {\n\tvoid run();\n}\n',
+      'smoke/src/main/java/smoke/Producer.java': 'package smoke;\n\nimport org.x.Runner;\n\npublic class Producer implements Runner {\n\tpublic void run() {}\n}\n',
+    })
+    const r = tool(dataDir, 'get_relationships', { subject_id: symbolId(dataDir, 'org.x.Runner'), direction: 'in', types: ['implements', 'inherits'] })
+    expect(r.data.relationships).toHaveLength(0)
+    expect(r.limitations).toContain("1 unresolved implements or inherits site names this symbol's name but could not be bound to it (often a module with no declared dependency on this one), so the implementers and subclasses listed may be incomplete.")
+  })
 })

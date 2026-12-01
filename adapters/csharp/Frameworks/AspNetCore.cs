@@ -108,8 +108,16 @@ public sealed class AspNetCore : IExtractor
     // shortcut: MapDefaultControllerRoute, MapAreaControllerRoute, and [ActionName] are not modelled; add them when a repository relies on them.
     private void Register(ExtractionContext context, SemanticModel model, InvocationExpressionSyntax invocation)
     {
-        if (model.GetOperation(invocation) is not IInvocationOperation { TargetMethod: var method } operation || !InNamespace(method, "Microsoft.AspNetCore")) return;
-        ArgumentSyntax? Argument(string name) => operation.Arguments.FirstOrDefault(a => a.Parameter?.Name == name)?.Syntax as ArgumentSyntax;
+        ArgumentSyntax? Argument(string name)
+        {
+            if (model.GetOperation(invocation) is IInvocationOperation { TargetMethod: var method } operation)
+                return InNamespace(method, "Microsoft.AspNetCore") ? operation.Arguments.FirstOrDefault(a => a.Parameter?.Name == name)?.Syntax as ArgumentSyntax : null;
+            // Microsoft.AspNetCore did not resolve (no build evaluation, so no implicit usings): read the arguments by name, else by position.
+            // shortcut: this reads any call named MapControllerRoute whose receiver type is unresolved; narrow it if another API shares the name.
+            var args = invocation.ArgumentList.Arguments;
+            return args.FirstOrDefault(a => a.NameColon?.Name.Identifier.Text == name) ?? (Array.IndexOf(["name", "pattern", "defaults"], name) is var i and >= 0 && i < args.Count && args[i].NameColon is null ? args[i] : null);
+        }
+        if (model.GetOperation(invocation) is IInvocationOperation { TargetMethod: var target } && !InNamespace(target, "Microsoft.AspNetCore")) return;
         var defaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (Argument("defaults")?.Expression is AnonymousObjectCreationExpressionSyntax anonymous)
             foreach (var member in anonymous.Initializers)
@@ -199,19 +207,49 @@ public sealed class AspNetCore : IExtractor
 
     private static void Minimal(ExtractionContext context, SemanticModel model, InvocationExpressionSyntax invocation, string verb)
     {
-        if (model.GetOperation(invocation) is not IInvocationOperation { TargetMethod: var method } operation || !InNamespace(method, "Microsoft.AspNetCore")) return;
-        if (operation.Arguments.FirstOrDefault(a => a.Parameter?.Name == "pattern") is not { Parameter.Ordinal: var ordinal, Syntax: ArgumentSyntax pattern }) return;
-        var handler = operation.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == ordinal + 1)?.Syntax as ArgumentSyntax;
+        ArgumentSyntax pattern;
+        ArgumentSyntax? handler;
+        var missing = model.GetOperation(invocation) is not IInvocationOperation;
+        if (missing)
+        {
+            // Microsoft.AspNetCore did not resolve (no build evaluation, so no restore): read the call by its name and arguments.
+            // shortcut: any receiver is taken as the application or a MapGroup chain; a group passed in as a parameter loses its prefix.
+            var args = invocation.ArgumentList.Arguments;
+            if (args.Count < 2) return;
+            (pattern, handler) = (args[0], args[1]);
+        }
+        else
+        {
+            if (model.GetOperation(invocation) is not IInvocationOperation { TargetMethod: var method } operation || !InNamespace(method, "Microsoft.AspNetCore")) return;
+            if (operation.Arguments.FirstOrDefault(a => a.Parameter?.Name == "pattern") is not { Parameter.Ordinal: var ordinal, Syntax: ArgumentSyntax found }) return;
+            pattern = found;
+            handler = operation.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == ordinal + 1)?.Syntax as ArgumentSyntax;
+        }
         var named = handler is null ? null : model.GetSymbolInfo(handler.Expression).Symbol as IMethodSymbol ?? model.GetMemberGroup(handler.Expression).OfType<IMethodSymbol>().FirstOrDefault();
         var target = named is { MethodKind: MethodKind.Ordinary } && context.LocalIdOf(named) is { } handlerId ? handlerId : context.OwnerOf(invocation);
         if (target is null) return;
-        var prefix = Prefix(model, (invocation.Expression as MemberAccessExpressionSyntax)?.Expression);
+        var builder = (invocation.Expression as MemberAccessExpressionSyntax)?.Expression;
+        var prefix = missing ? UntypedPrefix(model, builder) : Prefix(model, builder);
         if (prefix is null || Text(model, pattern.Expression) is not { } path)
         {
             context.Unresolved("exposes", target, invocation, "outside_capability", Rule("minimal_api", "the route is not a compile-time constant"));
             return;
         }
         Expose(context, verb, $"{prefix}/{path.TrimStart('/')}", invocation, target, "minimal_api");
+    }
+
+    /// <summary>The path of a MapGroup chain read by name, for a builder whose type did not resolve; empty when the chain holds no MapGroup.</summary>
+    private static string? UntypedPrefix(SemanticModel model, ExpressionSyntax? receiver)
+    {
+        if (receiver is null) return null;
+        receiver = Origin(model, receiver);
+        while (receiver is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } call)
+        {
+            if (InvocationName(call) == "MapGroup")
+                return UntypedPrefix(model, access.Expression) is { } outer && Text(model, call.ArgumentList.Arguments.FirstOrDefault()?.Expression) is { } prefix ? $"{outer.TrimEnd('/')}/{prefix.Trim('/')}" : null;
+            receiver = access.Expression;
+        }
+        return "";
     }
 
     /// <summary>

@@ -199,9 +199,10 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
   // An implementation or override is used when the member it implements is: calls through an interface or base land on it (dispatch).
   const dispatched = db.prepare(`select t.dst from edge t where t.src = ? and t.type in ('implements', 'overrides') and t.resolution = 'resolved'`)
   const candidateSites = db.prepare("select count(distinct a.id) as n from assertion_candidate c join assertion a on a.id = c.assertion_id where c.symbol_id = ? and a.resolution in ('candidate', 'ambiguous') and a.origin <> 'documentation'")
-  // Unresolved calls name their callee; any but one whose receiver is known to be a missing package could reach a symbol of that name.
+  // Unresolved calls name their callee; any but one whose receiver is known to be a missing package could reach a symbol of that name. A bare name from a missing import (an uninstalled
+  // workspace package) has no receiver to rule it out.
   const byName = new Map<string, number>()
-  for (const r of db.prepare("select json_extract(detail, '$.callee') as callee, count(*) as n from assertion where type = 'calls' and resolution = 'unresolved' and reason <> 'dependency_missing' and json_extract(detail, '$.callee') is not null group by callee").all() as Array<{ callee: string; n: number }>) {
+  for (const r of db.prepare("select json_extract(detail, '$.callee') as callee, count(*) as n from assertion where type = 'calls' and resolution = 'unresolved' and (reason <> 'dependency_missing' or json_extract(detail, '$.callee') not glob '*[.:\\]*') and json_extract(detail, '$.callee') is not null group by callee").all() as Array<{ callee: string; n: number }>) {
     const name = String(r.callee).split(/[.:\\]/).pop()!
     byName.set(name, (byName.get(name) ?? 0) + r.n)
   }
@@ -229,15 +230,24 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
     return lists.get(hash)!
   }
   const usersOf = (id: string) => users.all(id) as Array<{ src: string; test: number }>
+  // An extension or helper call names no static class, so a C# static class is used when anything outside it uses one of its members.
+  const memberIds = db.prepare("select t.id from symbol t join symbol s on s.file_id = t.file_id where s.id = ? and t.id <> s.id and t.start_byte >= s.start_byte and t.end_byte <= s.end_byte")
+  const memberUsers = (id: string) => {
+    const inside = new Set([id, ...(memberIds.all(id) as Array<{ id: string }>).map((m) => m.id)])
+    return [...inside].flatMap(usersOf).filter((u) => !inside.has(u.src))
+  }
   const rows: UnusedRow[] = []
   for (const { start_byte: _b, evidence_id, ...c } of candidates) {
     let found = usersOf(c.id)
+    if (!found.length && c.kind === 'class' && c.path.endsWith('.cs') && /\bstatic\b/.test(modifiers({ name: c.name, evidence_id }))) found = memberUsers(c.id)
     if (!found.some((u) => !u.test || o.includeTests)) found = [...found, ...(dispatched.all(c.id) as Array<{ dst: string }>).flatMap((d) => callers.all(d.dst) as Array<{ src: string; test: number }>)]
     if (found.some((u) => !u.test || o.includeTests)) continue
     if (found.length) rows.push({ ...c, group: 'reachable_only_by', by: 'test' })
     else if (framework.get(c.id, c.id, ...FRAMEWORK_TYPES)) rows.push({ ...c, group: 'reachable_only_by', by: 'framework' })
     else if (pub.has(c.path) && (/\bexport\b/.test(modifiers({ name: c.name, evidence_id })) || exportList(evidence_id).has(c.name))) rows.push({ ...c, group: 'reachable_only_by', by: 'public_export' })
     else {
+      // Ruby constants are not resolved (no autoload), so no class has a seen use: that is not evidence it is unused.
+      if (c.kind === 'class' && c.path.endsWith('.rb')) { rows.push({ ...c, group: 'possibly_used' }); continue }
       const inferred = (candidateSites.get(c.id) as { n: number }).n, named = byName.get(c.name) ?? 0
       rows.push(inferred + named ? { ...c, group: 'possibly_used', sites: inferred + named, ...(inferred ? { inferred: true } : {}) } : { ...c, group: 'unused' })
     }

@@ -6538,6 +6538,13 @@ dependency_missing_by_package?: {
 }
 }
 /**
+ * Files the snapshot could not read or analyse, with the reason, in path order; present only when there are some.
+ */
+failed_files?: {
+path: string
+reason: string
+}[]
+/**
  * Files with no adapter, grouped by lower-case extension or by filename when extensionless. Most frequent first, then by name.
  */
 unsupported_extensions?: {
