@@ -2,7 +2,7 @@ import type { Graph as Cosmos } from '@cosmos.gl/graph'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ghostAreas, matchIndices, shortName, type GalaxyData } from './galaxyData'
 import { OVERLAY_RGB } from './diff'
-import { adjacency, areaAt, areaCentre, areaCss, areaRGB, cellRect, coverageOf, drawnStrokes, FRAME, GHOST_SIDE, GHOST_Y, GHOSTS, ghostLeft, ghostRect, ghostTop, dotPx, hullScreen, labels as labelsOf, MATCH, pairText, RADIUS_PX, sizeOf, symbolSide, type Label, type Pair, type Stroke, type Terrain as Model, type View } from './terrainModel'
+import { adjacency, areaAt, areaCentre, areaCss, areaRGB, cellRect, coverageOf, drawnStrokes, FRAME, GHOST_SIDE, GHOST_Y, GHOSTS, ghostLeft, ghostRect, ghostTop, dotPx, hullScreen, labels as labelsOf, MATCH, matchLook, pairText, RADIUS_PX, sizeOf, symbolSide, type Label, type Pair, type Stroke, type Terrain as Model, type View } from './terrainModel'
 import { visible } from './visible'
 import { plural } from './plural'
 import { UNDRAWN, type Mark } from './time'
@@ -313,7 +313,7 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
           }
           from = to
         })
-        if (matches) for (const i of matches) { shownAt[i] = 1; put(i, [1, 0.83, 0.43], 1, Math.max(sizeOf(d.degree[i]!, top) * spacing * 1.5, MATCH_PX)) }
+        if (matches) { const look = matchLook(matches.size, MATCH_PX); for (const i of matches) { shownAt[i] = 1; put(i, [1, 0.83, 0.43], look.alpha, Math.min(look.maxPx, Math.max(sizeOf(d.degree[i]!, top) * spacing * look.scale, look.minPx))) } }
         if (moved) graph.setPointPositions(pos, true)
         graph.setPointColors(colors); graph.setPointSizes(sizes)
         flush()

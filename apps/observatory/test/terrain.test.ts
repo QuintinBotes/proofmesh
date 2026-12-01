@@ -2,7 +2,7 @@ import zlib from 'node:zlib'
 import fc from 'fast-check'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { parseGalaxy, type GalaxyArea, type GalaxyData } from '../src/galaxyData'
-import { adjacency, areaAt, areaCentre, cellRect, coverageOf, DRAWN_BUNDLES, drawnStrokes, FRAME, LABEL_PX, labels, terrainOf, type View } from '../src/terrainModel'
+import { adjacency, areaAt, areaCentre, cellRect, coverageOf, DRAWN_BUNDLES, drawnStrokes, FRAME, LABEL_PX, labels, matchLook, terrainOf, type View } from '../src/terrainModel'
 import { galaxyFor } from '../../../packages/proofmesh/src/query/galaxy.js'
 import { layoutPositions, packCells, type LayoutCell } from '../../../packages/proofmesh/src/query/layout.js'
 import { indexedDataDir } from '../../../packages/proofmesh/test/helpers.js'
@@ -163,5 +163,16 @@ describe('FR1405 coverage: hatching for unresolved calls, a ghost for files not 
     expect(coverageOf(area({ indexed: 3 }, 100, 5))).toEqual({ hatched: true, ghost: false, text: 'src/x: 5% of 100 calls unresolved' })
     expect(coverageOf(area({ indexed: 3 }, 19, 19)).hatched).toBe(false)
     expect(coverageOf(area({ indexed: 3, unsupported: 2 }, 0, 0, [['no_adapter:.rb', 2]]))).toEqual({ hatched: false, ghost: true, text: 'src/x: 2 files not analysed (no_adapter:.rb 2)' })
+  })
+})
+
+describe('#525 a broad search draws its matches smaller and fainter, so they do not merge into masses', () => {
+  it('keeps full marks up to a hundred matches, then shrinks size and opacity as matches grow, never to nothing', () => {
+    expect(matchLook(1)).toEqual({ scale: 1.5, minPx: 9, maxPx: 30, alpha: 1 })
+    expect(matchLook(100)).toEqual({ scale: 1.5, minPx: 9, maxPx: 30, alpha: 1 })
+    const [a, b, c] = [matchLook(1600), matchLook(10821), matchLook(1e6)]
+    expect(a.minPx).toBeLessThan(9); expect(b.minPx).toBeLessThan(a.minPx); expect(c.minPx).toBeGreaterThanOrEqual(2.5)
+    expect(b.alpha).toBeLessThan(a.alpha); expect(c.alpha).toBeGreaterThanOrEqual(0.45)
+    expect(b.maxPx).toBeLessThan(10)
   })
 })

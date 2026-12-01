@@ -180,6 +180,14 @@ export const sizeOf = (degree: number, top: number) => 1 + (HUB - 1) * (top > 0 
 /** Symbols are named once they are this many pixels apart (FR1404). */
 export const SYMBOL_LABEL_PX = 14
 
+/** A search with up to this many matches draws each at full size and opacity; more are thinned as they grow (#525). */
+export const CLEAR_MATCHES = 100
+/** How a match is drawn when `count` symbols match: its size against a quiet symbol's, its smallest and largest size in pixels, and its opacity. A broad search draws small, translucent marks so that they do not merge into masses over the map. */
+export function matchLook(count: number, minClear = 9): { scale: number; minPx: number; maxPx: number; alpha: number } {
+  const f = Math.min(1, Math.sqrt(CLEAR_MATCHES / Math.max(1, count)))
+  return { scale: 1 + 0.5 * f, minPx: 2.5 + (minClear - 2.5) * f, maxPx: 3 + 27 * f, alpha: 0.45 + 0.55 * f }
+}
+
 export type Label = { key: string; kind: 'area' | 'file' | 'symbol'; text: string; title: string; left: number; top: number; width: number; height: number; index: number; /** A symbol's label: where its point is on screen. */ at?: [number, number]; /** The box is centred on its left plus half its width, and drawn so. */ centred: boolean }
 const CHAR_PX = 7, LINE_PX = 16
 export type LabelOptions = { max?: number; /** The filter chip is up, at the top middle. */ chip?: boolean; /** Cells to name by their own text, such as the file the palette opened. */ cells?: number[]; /** The symbols to name first, such as the one the pointer rests on and its neighbours. */ pinned?: number[]; /** The drawn symbols, busiest first; asked for only when symbols are far enough apart to be named. */ hubs?: Uint32Array | (() => Uint32Array) }
