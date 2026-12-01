@@ -1,4 +1,5 @@
 import { areaOf } from './galaxy.js'
+import { findRules, type RuleKind, type RuleRow } from './rules.js'
 import { runtimeCalls, absenceNote } from '../observations/calls.js'
 import { callGraph, runtimeDependents } from './runtime-calls.js'
 import { noRules, parsePolicy, policyFile, type Policy } from './boundary-policy.js'
@@ -88,10 +89,10 @@ import path from 'node:path'
 const PII_NOTE = 'pii: a column is tagged from an annotation on its entity member (declared) or from its name (inferred), never from its values; .proofmesh/pii.yaml adds annotations and name rules. Endpoints are those whose resolved paths read the tagged member, those an imported run saw read it, and those running a load that is returned whole or selects the column, or raw SQL that names it; a column the ORM does not map to a member, a rename by [Column] or HasColumnName, reflection and serialization of a whole entity are not seen.'
 const ACCESS_NOTE = 'access: scans come from an auto_explain log and usage from a statistics export a person imported (observe import-plans, import-index-usage), for the windows and servers they name, and say nothing outside them. candidate_no_covering_index is a candidate to look at, not advice: the planner may be right (a small table, a filter that keeps most rows), the schema section shows only the indexes DDL and migration files declare, and an expression or partial index may serve a filter column. An unused index had no scan in its window and may enforce a constraint or serve a rarer query.'
 const SCHEMA_NOTE ='schema: columns, indexes, keys and triggers come from DDL and migration files (SQL, Flyway, Alembic, EF Core) read without running them, folded in migration order; a statement or call the readers do not know, a value that is not a literal, and anything a script does conditionally or procedurally is missed, so the schema can differ from the live database. The ORM comparison is by member name and inferred.'
-export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_definitions_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters', 'export_graph', 'check_boundaries', 'get_advisories', 'get_orm_loads', 'find_hotspots', 'get_history', 'find_practice', 'get_query_observations', 'check_conformance', 'query_set'] as const
+export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_definitions_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters', 'export_graph', 'check_boundaries', 'get_advisories', 'get_orm_loads', 'find_hotspots', 'get_history', 'find_practice', 'get_query_observations', 'check_conformance', 'query_set', 'find_rules'] as const
 export type ToolName = (typeof TOOLS)[number]
 /** The query tools whose results are code locations: they answer in the lean envelope on request, and by default over MCP (FR099). */
-export const LEAN = new Set<string>(['find_symbols', 'search_concepts', 'get_symbol', 'get_symbols_at', 'get_definitions_at', 'get_relationships', 'trace_paths', 'analyze_impact', 'find_tests', 'get_session_trail', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'search_structure', 'query_graph', 'get_cochanges', 'find_duplicates', 'find_clusters', 'check_boundaries', 'find_hotspots', 'get_history'])
+export const LEAN = new Set<string>(['find_symbols', 'search_concepts', 'get_symbol', 'get_symbols_at', 'get_definitions_at', 'get_relationships', 'trace_paths', 'analyze_impact', 'find_tests', 'get_session_trail', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'search_structure', 'query_graph', 'get_cochanges', 'find_duplicates', 'find_clusters', 'check_boundaries', 'find_hotspots', 'get_history', 'find_rules'])
 /** A lean answer is its text; the envelope beside it is what the text was rendered from, for in-process callers. */
 export type Answer = Envelope & { text?: string }
 
@@ -106,7 +107,7 @@ export const CAPABILITY: Record<ToolName, ListQueriesData['tools'][number]['capa
   verify_claim: 'read', request_index: 'management', get_job: 'read', get_claims: 'read', save_memory: 'management', get_table_reach: 'read',
   get_property_reads: 'read', get_external_usage: 'read', find_query_source: 'read', compare_snapshots: 'read', list_queries: 'read',
   get_ecosystem: 'read', prepare_verification: 'management', get_verification: 'read', impact_completeness: 'management', get_symbols_at: 'read', get_definitions_at: 'read', get_session_trail: 'read', find_stale_mentions: 'read',
-  find_unused: 'read', find_cycles: 'read', find_entry_points: 'read', find_hubs: 'read', get_context_map: 'read', plan_rename: 'read', plan_move: 'read', search_structure: 'read', search_concepts: 'read', get_symbol_card: 'read', query_graph: 'read', get_findings: 'read', get_cochanges: 'read', find_duplicates: 'read', find_clusters: 'read', export_graph: 'read', check_boundaries: 'read', get_advisories: 'read', get_orm_loads: 'read', find_hotspots: 'read', get_history: 'read', find_practice: 'read', get_query_observations: 'read', check_conformance: 'read', query_set: 'read',
+  find_unused: 'read', find_cycles: 'read', find_entry_points: 'read', find_hubs: 'read', get_context_map: 'read', plan_rename: 'read', plan_move: 'read', search_structure: 'read', search_concepts: 'read', get_symbol_card: 'read', query_graph: 'read', get_findings: 'read', get_cochanges: 'read', find_duplicates: 'read', find_clusters: 'read', export_graph: 'read', check_boundaries: 'read', get_advisories: 'read', get_orm_loads: 'read', find_hotspots: 'read', get_history: 'read', find_practice: 'read', get_query_observations: 'read', check_conformance: 'read', query_set: 'read', find_rules: 'read',
 }
 
 /**
@@ -148,6 +149,8 @@ export const PROFILE: Record<ToolName, ListQueriesData['tools'][number]['profile
   check_conformance: 'extra',
   // Many subjects across many repositories in one call, one aggregated row per subject and repository (#588); a tool of its own because core's tools/list has no room for the fields on the single-subject tools.
   query_set: 'extra',
+  // Business-rule candidates (guards, thresholds, state checks, declared validators) with the line that enforces each (#605); extra because core has no headroom.
+  find_rules: 'extra',
 }
 /** How a client loads the tools of another profile, said by list_queries, which lists them all (FR422). */
 const PROFILES_NOTE = 'Over MCP, proofmesh mcp lists the core profile; start it with --tools <profile[,profile]> (core, data, claims, extra) or --tools all to list the others. A tool outside the profiles it was started with answers INVALID_ARGUMENT naming its profile.'
@@ -203,7 +206,7 @@ type Partial = {
 }
 
 /** Tools whose shrink list has a total order and honours ctx.page.offset, so a cursor continues it with no omission or duplicate. */
-const PAGED = new Set<ToolName>(['get_symbols_at', 'get_definitions_at', 'find_symbols', 'get_relationships', 'search_sources', 'workspace_status', 'find_tests', 'impact_completeness', 'find_unused', 'find_cycles', 'find_entry_points', 'get_context_map', 'search_structure', 'find_duplicates', 'find_clusters', 'check_boundaries', 'find_hotspots', 'get_history'])
+const PAGED = new Set<ToolName>(['get_symbols_at', 'get_definitions_at', 'find_symbols', 'get_relationships', 'search_sources', 'workspace_status', 'find_tests', 'impact_completeness', 'find_unused', 'find_cycles', 'find_entry_points', 'get_context_map', 'search_structure', 'find_duplicates', 'find_clusters', 'check_boundaries', 'find_hotspots', 'get_history', 'find_rules'])
 /** Tools that answer over a workspace's link file rather than one repository snapshot (A28). None yet in this file; get_ecosystem joins at integration. */
 export const WORKSPACE_SCOPED = new Set<ToolName>(['find_practice', 'query_set', 'check_conformance'])
 
@@ -2323,8 +2326,32 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     }
   },
 
+  find_rules(ctx, input) {
+    if (input.subject_id !== undefined && input.path !== undefined) throw new ProofmeshError('INVALID_ARGUMENT', 'give subject_id or path, not both')
+    const symbol = input.subject_id === undefined ? undefined : ctx.db.prepare('select s.id, s.kind, s.start_byte, s.end_byte, f.path from symbol s join file f on f.id = s.file_id where s.id = ?').get(input.subject_id) as { id: string; kind: string; start_byte: number; end_byte: number; path: string } | undefined
+    if (input.subject_id !== undefined && !symbol) throw new ProofmeshError('NOT_FOUND', `symbol ${String(input.subject_id)} is not in snapshot ${ctx.snapshot.id}`)
+    const r = findRules(ctx.db, ctx.store, { path: input.path === undefined ? undefined : String(input.path).replace(/\\/g, '/').replace(/^\.\//, ''), symbol, area: input.area as string | undefined, kinds: input.kinds as RuleKind[] | undefined, language: input.language as string | undefined, generated: generatedPaths(ctx.db), includeTests: input.include_tests === true, includeGenerated: input.include_generated === true, offset: ctx.page.offset, maxRows: ctx.limits.max_rows, deadline: ctx.started + ctx.limits.timeout_ms })
+    const git = JSON.parse((ctx.db.prepare("select value from meta where key = 'git'").get() as { value: string } | undefined)?.value ?? '{}') as { commit?: string }
+    const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`
+    const limitations = [
+      `Read from the content snapshot ${ctx.snapshot.id} captured${git.commit ? ` at commit ${git.commit.slice(0, 12)}` : ''}, not the working tree, and only C#, TypeScript, JavaScript and Python files.`,
+      'Every rule is inferred from the shape of the code (a guard that throws or returns on a condition, a comparison with a number, constant or enum member, a declared validator) and never run: a candidate for a person to confirm, not a verified business rule. A null or type check is left out as defensive.',
+      ...(input.include_tests === true ? [] : [TEST_FILTER_NOTE]),
+      ...generatedNote(ctx, 'find_rules', input),
+      ...(r.skipped.too_large ? [`${files(r.skipped.too_large)} over ${MAX_FILE_BYTES / 1024 / 1024} MiB ${r.skipped.too_large === 1 ? 'was' : 'were'} not read.`] : []),
+      ...(r.skipped.over_budget ? [`${files(r.skipped.over_budget)} past the ${MAX_SOURCE_BYTES / 1024 / 1024} MiB one answer reads ${r.skipped.over_budget === 1 ? 'was' : 'were'} not read; narrow path, area or subject_id.`] : []),
+      ...(r.stopped ? [`The scan stopped at timeout_ms ${ctx.limits.timeout_ms}; the totals count the files read before it.`] : []),
+    ]
+    const end = ctx.page.offset + r.rules.length
+    return {
+      data: { rules: r.rules, totals: r.totals },
+      total: r.total, more: r.total > end, stop_reasons: [...(r.total > end ? ['max_rows' as const] : []), ...(r.stopped ? ['timeout' as const] : [])], limitations, shrink: 'rules',
+      lean: (data) => (data.rules as RuleRow[]).map((x) => leanRow(x.symbol ? leanName({ ...x.symbol, path: x.path }) : null, x.path, x.line, [x.kind, x.enforcement, ...(x.target ? [`target=${quote(visible(x.target))}`] : []), quote(visible(x.text)), 'inferred'])),
+    }
+  },
+
   get_table_reach(ctx, input) {
-    const tables = findTables(ctx.db, input.table as string)
+    const tables =findTables(ctx.db, input.table as string)
     if (!tables.length) {
       const known = (ctx.db.prepare("select count(*) as n from symbol where kind = 'table'").get() as { n: number }).n
       throw new ProofmeshError('NOT_FOUND', `no table named ${String(input.table)} in snapshot ${ctx.snapshot.id} (${known} tables known; tables come from the EF Core, EF6, SQLAlchemy, Django, TypeORM and Prisma rules, from SQL table and view declarations, and from installed extensions, see "proofmesh extension list"${known ? '' : '; this snapshot has none, so the repository may need an extension for its data layer'})`, { tables_known: known })
