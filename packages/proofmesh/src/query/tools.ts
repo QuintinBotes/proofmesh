@@ -26,6 +26,7 @@ import { overview } from './overview.js'
 import { getEcosystem } from './ecosystem.js'
 import { findPractice } from './practices.js'
 import { checkConformance } from './conformance.js'
+import { querySet } from './set.js'
 import { type Basis, basisOf, byBasis, inferredSql } from './basis.js'
 import { analyzeImpact, IMPACT_TYPES, structure, type Impact } from './impact.js'
 import { mismatchNotes, repoTag, withWorkspace, workspaceDependents, type Inbound, type Side, type Workspace, type WorkspaceDependent } from './workspace.js'
@@ -135,7 +136,9 @@ export const PROFILE: Record<ToolName, ListQueriesData['tools'][number]['profile
   // Where a coding practice is adopted across a workspace's repositories (#584); a workspace tool, answered from the members' current snapshots.
   find_practice: 'extra',
   // Declared standards (practice, boundary, data ownership) checked against the code, with the violations new since the previous snapshot (#585).
-  check_conformance: 'extra', query_set: 'extra',
+  check_conformance: 'extra',
+  // Many subjects across many repositories in one call, one aggregated row per subject and repository (#588); a tool of its own because core's tools/list has no room for the fields on the single-subject tools.
+  query_set: 'extra',
 }
 /** How a client loads the tools of another profile, said by list_queries, which lists them all (FR422). */
 const PROFILES_NOTE = 'Over MCP, proofmesh mcp lists the core profile; start it with --tools <profile[,profile]> (core, data, claims, extra) or --tools all to list the others. A tool outside the profiles it was started with answers INVALID_ARGUMENT naming its profile.'
@@ -193,7 +196,7 @@ type Partial = {
 /** Tools whose shrink list has a total order and honours ctx.page.offset, so a cursor continues it with no omission or duplicate. */
 const PAGED = new Set<ToolName>(['get_symbols_at', 'get_definitions_at', 'find_symbols', 'get_relationships', 'search_sources', 'workspace_status', 'find_tests', 'impact_completeness', 'find_unused', 'find_cycles', 'find_entry_points', 'get_context_map', 'search_structure', 'find_duplicates', 'find_clusters', 'check_boundaries', 'find_hotspots', 'get_history'])
 /** Tools that answer over a workspace's link file rather than one repository snapshot (A28). None yet in this file; get_ecosystem joins at integration. */
-export const WORKSPACE_SCOPED = new Set<ToolName>(['find_practice', 'check_conformance'])
+export const WORKSPACE_SCOPED = new Set<ToolName>(['find_practice', 'query_set', 'check_conformance'])
 
 /** Options a long-lived caller passes: the snapshots it already sent a full envelope for, which later answers send compact, and the MCP session's id. */
 export type ToolSession = { edit?: Envelope['edit']; fullSent: Set<string>; id?: string }
@@ -228,6 +231,7 @@ function answer(dataDir: string, tool: ToolName, input: Record<string, unknown>,
   // A workspace tool answers from a sealed link file and its member snapshots, not from one repository (A28).
   if (tool === 'get_ecosystem') return getEcosystem(dataDir, input)
   if (tool === 'find_practice') return findPractice(dataDir, input)
+  if (tool === 'query_set') return querySet(dataDir, input)
   if (tool === 'check_conformance') return checkConformance(dataDir, input)
   // Catalog tools need no repository: they are how a caller finds one.
   if (tool === 'list_repositories' || tool === 'list_snapshots' || tool === 'list_workspaces' || tool === 'get_job' || (tool === 'list_queries' && !input.repository_id && !input.cursor)) {
