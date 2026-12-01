@@ -35,7 +35,7 @@ describe('FR7731 workspace link does not resolve a client call to an endpoint an
     write(a, { 'app/__init__.py': '', 'app/client.py': 'import httpx\n\nclass DemoClient:\n    def __init__(self, base_url: str) -> None:\n        self._http = httpx.Client(base_url=base_url)\n\n    def ping(self) -> int:\n        return self._http.get("/boom").status_code\n\n    def orders(self) -> int:\n        return self._http.get("/orders").status_code\n' })
     write(b, {
       'app/__init__.py': '',
-      'app/main.py': 'from fastapi import FastAPI\n\napp = FastAPI()\n\n\n@app.get("/orders")\ndef orders():\n    return []\n',
+      'app/main.py': ['from fastapi import FastAPI', '', 'app = FastAPI()', '', '', '@app.get("/orders")', 'def orders():', '    return []', ''].join('\n'),
       'tests/test_main.py': 'from fastapi import FastAPI\n\n\ndef test_boom():\n    app = FastAPI()\n\n    @app.get("/boom")\n    def boom():\n        return 1\n',
     })
     let out = ''
