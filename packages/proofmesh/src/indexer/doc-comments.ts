@@ -110,7 +110,8 @@ function docstring(text: string, at: number, end: number): Found | undefined {
     else if (c === '"' || c === "'") { i = text.indexOf(c, i + 1); if (i < 0) return undefined }
     else if (c === ':' && depth === 0) break
   }
-  const m = /^(?:\s|#[^\n]*)*([rRuU]?)("""|'''|"|')/.exec(text.slice(i + 1, end))
+  // A comment runs to the end of its line, so a run of #s or spaces matches one way; `#[^\n]*` alone backtracked 2^n ways (#703).
+  const m = /^(?:\s|#[^\n]*(?=\n|$))*([rRuU]?)("""|'''|"|')/.exec(text.slice(i + 1, end))
   if (!m) return undefined
   const start = i + 1 + m[0].length - m[1]!.length - m[2]!.length
   let close = start + m[1]!.length + m[2]!.length

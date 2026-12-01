@@ -84,3 +84,21 @@ export function packageUse(db: Database.Database, ecosystem: 'npm' | 'go', pkg: 
   ]
   return { imports, calls }
 }
+
+/**
+ * `packageUse(db, ecosystem, pkg).imports.length` for every package at once, from one pass over the import sites (#702): asking per package
+ * scanned every import and call site once for each dependency. A module counts for the package it equals, and, as LIKE does, for every
+ * ASCII-case-insensitive `pkg/` prefix of it.
+ */
+export function packageImportCounts(db: Database.Database, ecosystem: 'npm' | 'go'): (pkg: string) => number {
+  const exact = new Map<string, number>(), under = new Map<string, number>()
+  const lower = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase())
+  const rows = db.prepare(`select module, count(*) as n from (select coalesce(x.module, json_extract(a.detail, '$.module')) as module
+      from assertion a left join external_symbol x on x.id = a.target_id join assertion_evidence ae on ae.assertion_id = a.id join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id
+    where (f.language = 'go') = ? and a.type = 'imports' and a.resolution in ('resolved_external', 'unresolved') group by a.id) where module is not null group by module`).all(ecosystem === 'go' ? 1 : 0) as Array<{ module: string; n: number }>
+  for (const { module, n } of rows) {
+    exact.set(module, (exact.get(module) ?? 0) + n)
+    for (let i = module.indexOf('/'); i >= 0; i = module.indexOf('/', i + 1)) { const p = lower(module.slice(0, i)); under.set(p, (under.get(p) ?? 0) + n) }
+  }
+  return (pkg) => (exact.get(pkg) ?? 0) + (under.get(lower(pkg)) ?? 0)
+}

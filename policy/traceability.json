@@ -4019,6 +4019,15 @@
     "FR7107": [
       "packages/proofmesh/test/ef-raw-ddl.test.ts"
     ],
+    "FR7500": [
+      "packages/proofmesh/test/index-stalls.test.ts"
+    ],
+    "FR7501": [
+      "packages/proofmesh/test/index-stalls.test.ts"
+    ],
+    "FR7502": [
+      "packages/proofmesh/test/index-stalls.test.ts"
+    ],
     "FR6100": [
       "packages/proofmesh/test/efcore-sites.test.ts",
       "adapters/csharp/test/EfCoreSitesTests.cs"
