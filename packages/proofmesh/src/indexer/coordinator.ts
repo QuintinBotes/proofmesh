@@ -1328,7 +1328,7 @@ class FactWriter {
       const id = derivedId('as', 24, this.scope, type, source, m.path, m.start_byte, m.end_byte, target?.id ?? '')
       if (this.seenAssertion.has(id)) continue
       this.seenAssertion.add(id)
-      this.assertion(id, type, 'documentation', target ? 'resolved' : 'ambiguous', m.source ? 'symbol' : 'file', source, target?.kind ?? null, target?.id ?? null, target ? null : 'ambiguous', canonicalJson({ text: m.text, ...(m.more ? { more: m.more } : {}) }), p.id, p.version, p.mode)
+      this.assertion(id, type, 'documentation', target ? 'resolved' : 'ambiguous', m.source ? 'symbol' : 'file', source, target?.kind ?? null, target?.id ?? null, target ? null : 'ambiguous', canonicalJson({ text: m.text, ...(m.more ? { more: String(m.more) } : {}) }), p.id, p.version, p.mode)
       if (target) this.stmt.edge!.run(source, type, target.id, 'resolved', id)
       ;(m.candidates ?? []).forEach((c, rank) => this.stmt.candidate!.run(id, c, rank, 'ambiguous'))
       this.stmt.assertionEvidence!.run(id, ev)

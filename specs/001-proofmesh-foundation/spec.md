@@ -1982,6 +1982,14 @@ From #659. The C# adapter cannot call the SQL reader of the syntax adapter, so a
 - FR7404: MUST hash a sealed snapshot file against its recorded digest the first time a process opens it unless the data directory records that this digest was checked on a file of the same size, modification time and inode, which the seal records for the file it wrote and a full check records for a file it hashed; a file that differs in any of the three is hashed in full and refused on a mismatch, and a failure to write the record costs only the hash.
 - FR7405: MUST answer a single-subject `find_symbols`, `get_symbol` and `get_relationships` on a snapshot of about a million call sites in under 300 ms at p95 on a warm MCP server, and in under 300 ms from a fresh process, the measurements and the machine recorded in the pull request that closes #705.
 - FR7406: MUST give each of FR7400 to FR7405 an entry in `policy/traceability.json`, a line in `CHANGELOG.md`, and say in `COMPATIBILITY.md` that the format is 0.20 and which sealed snapshots carry the indexes.
+
+### Two indexing stalls on real repositories (#702, #703)
+
+From #702 and #703, found indexing django and grafana. The first index of django never left the write phase: a Python function whose body opens with a banner comment of many `#`s (django's `tests/forms_tests/tests/test_media.py`) sent the docstring pattern of `packages/proofmesh/src/indexer/doc-comments.ts` into backtracking exponential in the banner's length. The first index of grafana ran for many minutes after it published, in the dependency offer of #623 (`packages/proofmesh/src/discover/deps.ts`), which scanned every import and call site of the snapshot once for each npm and Go dependency. The tests are in `packages/proofmesh/test/index-stalls.test.ts`.
+
+- FR7500: MUST find a Python docstring past the blank and comment lines that open a body in time linear in the body, a comment running to the end of its line, so a banner of `#`s or spaces of any length is read at once and documents nothing; a quote inside a comment opens no docstring.
+- FR7501: MUST count, for the dependency offer and `deps suggest`, each npm and Go package's import sites (the count `packageUse` gives: the module itself and the modules under it) for every package from one pass over the snapshot's import sites, not one scan of the sites for each package.
+- FR7502: MUST give FR7500 and FR7501 an entry in `policy/traceability.json` and a line here; the normalised dump digests of the `doc-comments`, `py-shop` and `py-django` fixtures MUST be what they were before.
 - FR7300: MUST read YAML in deploy files (Compose, GitHub workflows, GitLab CI, Kubernetes manifests) and OpenAPI descriptions with the `yaml` package in YAML 1.2, in its failsafe schema so a scalar stays the text as written, instead of a hand-written reader; the build adapter is 0.3.0.
 - FR7301: MUST read a value whose plain scalar starts on the line after its key (a workflow `run:`), and a flow sequence that spans lines (a Compose `command:`).
 - FR7302: MUST read a plain scalar that starts with `-` on the line after its key (`command:` then `-config.file=...`) as a scalar, not as a sequence item.
@@ -2001,3 +2009,13 @@ From the per-language benchmark: scip-ruby 0.5.1 records no occurrence for a req
 - FR7005: MUST score an implementers row at any reopening of a Ruby class as the class's first declaration (`reopened` in the corpus's truth profile), so one class is one implementer however many files open it.
 - FR7006: MUST record a Ruby `prepend` of a module inside a class or module as an `inherits` row with `detail.relation` `prepend`, as `include` is `include`; `extend` is not recorded.
 - FR7007: MUST bump `RESOLUTION_VERSION` and the hash in `resolution.lock.json` with these rules, trace FR7000 to FR7006 in `policy/traceability.json` to the tests that check them, and mark the `ruby` `syntax` and `scip` rows `supported` only while every bar passes in `bench/graph-bench/results/ruby.json`.
+
+### Doc mention candidates and struct kinds (#700, #704)
+
+From #700 and #704. A documentation mention that names more than five candidates failed `get_relationships` with `INTERNAL_ERROR` because its `detail.more` was a number where the schema wants a string, and a Rust struct was indexed as kind `class`, so `find_symbols` with `kinds: ["struct"]` found none.
+
+- FR7200: MUST write the `detail.more` of a documentation mention that names more than five candidates as a string, as every other writer of `detail.more` does, so `get_relationships` lists the ambiguous mention instead of failing its schema check; every other `detail` field of a `mentions` assertion is a string.
+- FR7201: MUST index a Rust `struct` and `union` as kind `struct` and an `enum` as kind `enum`, as Go, C#, Swift and Zig structs are, so `find_symbols` with `kinds: ["struct"]` or `["enum"]` finds them; a trait stays `interface`. `RESOLUTION_VERSION` is 21, as the Rust rules take a struct as a type.
+- FR7202: MUST index a C or C++ `struct` as kind `struct` and an `enum` (including a C++ `enum class`) as kind `enum`, not `class` or `type_alias`; a C++ `class` stays `class`. The syntax adapter's version is 0.7.0, so a snapshot sealed with 0.6.0 is re-analysed.
+- FR7203: MUST check `struct` symbols in `find_unused` by default, as it checks classes, so a Rust or C struct that moved from `class` to `struct` is still reported when nothing uses it.
+- FR7204: MUST give each of FR7200 to FR7203 an entry in `policy/traceability.json` and a line here.
