@@ -4091,6 +4091,30 @@
     "FR7732": [
       "packages/proofmesh/test/unused-and-test-routes.test.ts"
     ],
+    "FR7770": [
+      "packages/proofmesh/test/csharp.closed-generics.test.ts"
+    ],
+    "FR7771": [
+      "packages/proofmesh/test/csharp.closed-generics.test.ts"
+    ],
+    "FR7772": [
+      "packages/proofmesh/test/csharp.closed-generics.test.ts"
+    ],
+    "FR7773": [
+      "packages/proofmesh/test/csharp.closed-generics.test.ts"
+    ],
+    "FR7774": [
+      "packages/proofmesh/test/csharp.closed-generics.test.ts"
+    ],
+    "FR7775": [
+      "packages/proofmesh/test/csharp.closed-generics.test.ts"
+    ],
+    "FR7776": [
+      "packages/proofmesh/test/csharp.closed-generics.test.ts"
+    ],
+    "FR7777": [
+      "packages/proofmesh/test/csharp.closed-generics.test.ts"
+    ],
     "FR7500": [
       "packages/proofmesh/test/index-stalls.test.ts"
     ],

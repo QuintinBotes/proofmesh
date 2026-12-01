@@ -1,4 +1,5 @@
 // get_context_map (FR920 to FR924): the declarations around a focus, both directions, ranked, for one budgeted answer.
+import { closedSql, meets } from '../meshstore/closed.js'
 import type Database from 'better-sqlite3'
 import { inferredSql } from './basis.js'
 import { candidatesFrom, candidatesTo } from './inferred.js'
@@ -43,7 +44,7 @@ export function contextMap(db: Database.Database, focus: string[], changed: Set<
     else if (had.depth === depth) had.weight++
   }
   const inbound = db.prepare(`select a.source_id as other, a.type, ${inferredSql('a')} as inferred from assertion a where a.target_id = ? and a.type in (${marks(TYPES.length)}) and a.resolution = 'resolved'`)
-  const viaCalls = db.prepare(`select a.source_id as other, a.type, ${inferredSql('a')} as inferred from assertion a where a.target_id = ? and a.type in ('calls', 'references') and a.resolution = 'resolved'`)
+  const viaCalls = db.prepare(`select a.source_id as other, a.type, ${inferredSql('a')} as inferred, ${closedSql()} as closed from assertion a where a.target_id = ? and a.type in ('calls', 'references') and a.resolution = 'resolved'`)
   const outbound = db.prepare(`select a.target_id as other, a.type, ${inferredSql('a')} as inferred from assertion a where a.source_id = ? and a.type in (${marks(TYPES.length)}) and a.resolution = 'resolved' and a.target_kind <> 'external'`)
   for (const direction of ['in', 'out'] as const) {
     let frontier = [...starts]
@@ -57,7 +58,7 @@ export function contextMap(db: Database.Database, focus: string[], changed: Set<
         if (direction === 'in') {
           push(inbound.all(id, ...TYPES), id)
           // A call or reference to a member this one implements may run it (dispatch).
-          if (!id.startsWith('file_')) for (const via of dispatchedFrom(db, id).keys()) push(viaCalls.all(via), id)
+          if (!id.startsWith('file_')) for (const [via, closed] of dispatchedFrom(db, id)) push((viaCalls.all(via) as Array<{ closed: string | null }>).filter((r) => meets(closed, r.closed)), id)
         } else push(outbound.all(id, ...TYPES), id)
       }
       for (const c of direction === 'in' ? candidatesTo(db, frontier, TYPES) : candidatesFrom(db, frontier, TYPES)) reached.push(direction === 'in' ? { other: c.src, type: c.type, inferred: true } : { other: c.dst, type: c.type, inferred: true })

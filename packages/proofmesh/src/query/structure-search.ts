@@ -6,7 +6,7 @@ import { createRequire } from 'node:module'
 import type Database from 'better-sqlite3'
 import { ProofmeshError } from '../core/errors.js'
 import type { EvidenceStore } from '../evidence/store.js'
-import { DISPATCH_TYPES, SqliteEdges, trace, type EdgeSource } from '../meshstore/traversal.js'
+import { DISPATCH_TYPES, HOP_SQL, hop, SqliteEdges, trace, type EdgeSource, type Hop, type HopRow } from '../meshstore/traversal.js'
 
 /** ast-grep's languages over the grammars the syntax tier ships, with the file extensions ast-grep gives each (JavaScript is read with the TSX grammar). */
 export const PATTERN_LANGUAGES: Record<string, string[]> = {
@@ -30,13 +30,13 @@ const WALK_TYPES = ['calls', ...DISPATCH_TYPES]
 class InEdges implements EdgeSource {
   constructor(private readonly db: Database.Database) {}
   outEdges(nodes: string[], types: string[], resolutions: string[]) {
-    const out: Array<{ src: string; dst: string; assertion_id: string }> = []
+    const out: Hop[] = []
     const marks = (n: number) => Array(n).fill('?').join(',')
     const dispatch = types.filter((t) => (DISPATCH_TYPES as readonly string[]).includes(t))
     for (let i = 0; i < nodes.length; i += 500) {
       const chunk = nodes.slice(i, i + 500)
-      out.push(...(this.db.prepare(`select dst as src, src as dst, assertion_id from edge where dst in (${marks(chunk.length)}) and type in (${marks(types.length)}) and resolution in (${marks(resolutions.length)})`).all(...chunk, ...types, ...resolutions) as typeof out))
-      if (dispatch.length) out.push(...(this.db.prepare(`select src, dst, assertion_id from edge where src in (${marks(chunk.length)}) and type in (${marks(dispatch.length)}) and resolution in (${marks(resolutions.length)})`).all(...chunk, ...dispatch, ...resolutions) as typeof out))
+      out.push(...(this.db.prepare(`select e.dst as src, e.src as dst, ${HOP_SQL} where e.dst in (${marks(chunk.length)}) and e.type in (${marks(types.length)}) and e.resolution in (${marks(resolutions.length)})`).all(...chunk, ...types, ...resolutions) as HopRow[]).map((r) => hop(r, true)))
+      if (dispatch.length) out.push(...(this.db.prepare(`select e.src, e.dst, ${HOP_SQL} where e.src in (${marks(chunk.length)}) and e.type in (${marks(dispatch.length)}) and e.resolution in (${marks(resolutions.length)})`).all(...chunk, ...dispatch, ...resolutions) as HopRow[]).map((r) => hop(r, false)))
     }
     return out
   }

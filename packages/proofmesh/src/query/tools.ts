@@ -1,3 +1,4 @@
+import { closedSql, meetsSql } from '../meshstore/closed.js'
 import { areaOf } from './galaxy.js'
 import { findRules, type RuleKind, type RuleRow } from './rules.js'
 import { ruleChanges, type RuleChange } from './rule-changes.js'
@@ -775,16 +776,17 @@ const UNRESOLVED_SHOWN = 10
 
 /**
  * The members a symbol implements or overrides, transitively: a call or reference to one of them may dispatch to the symbol, so an
- * inbound query on an implementation includes them, each row saying which member it went through.
+ * inbound query on an implementation includes them, each row saying which member it went through. The value is the constructed types the symbol
+ * implements the member for (closed.ts), '' when they are not all known.
  */
 export function dispatchedFrom(db: Database.Database, subject: string): Map<string, string> {
   const via = new Map<string, string>()
   let frontier = [subject]
   // No depth cap: the visited set ends a cycle, and an override chain is as deep as the class hierarchy.
   while (frontier.length) {
-    const rows = db.prepare(`select target_id from assertion where source_id in (${frontier.map(() => '?').join(',')}) and type in ('implements', 'overrides') and resolution = 'resolved' and target_kind = 'symbol'`).all(...frontier) as Array<{ target_id: string }>
+    const rows = db.prepare(`select a.target_id, ${closedSql()} as closed from assertion a where a.source_id in (${frontier.map(() => '?').join(',')}) and a.type in ('implements', 'overrides') and a.resolution = 'resolved' and a.target_kind = 'symbol'`).all(...frontier) as Array<{ target_id: string; closed: string | null }>
     frontier = [...new Set(rows.map((r) => r.target_id))].filter((id) => id !== subject && !via.has(id))
-    for (const id of frontier) via.set(id, id)
+    for (const { target_id: id, closed } of rows) if (id !== subject) via.set(id, closed && via.get(id) !== '' ? [...new Set([...(via.get(id)?.split('|') ?? []), ...closed.split('|')])].join('|') : '')
   }
   return via
 }
@@ -2693,13 +2695,16 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     // A type that implements or extends another is a subtype of it, not a call or reference that lands on it, so only a member is reached through dispatch.
     const via = !isFile && !isExternal && direction !== 'out' && !ctx.db.prepare("select 1 from symbol where id = ? and kind in ('class', 'interface', 'struct', 'enum', 'type_alias')").get(subject) ? dispatchedFrom(ctx.db, subject) : new Map<string, string>()
     const dispatched = types.filter((t) => t === 'calls' || t === 'references'), named = [...new Set([...ids, ...via.keys(), ...fileSymbols(ctx.db, isFile ? subject : alias, types)])]
+    // A member the subject implements for known constructed types is called by their callers only (closed.ts). The filter follows the one list of
+    // targets, so the query keeps its index on the target.
+    const bound = [...via].filter(([, closed]) => closed).map(([id, closed]) => ({ id, ...meetsSql(closed, 'assertion') }))
     const vp = [...via.keys()].map(() => '?').join(','), dp = dispatched.map(() => '?').join(','), np = named.map(() => '?').join(',')
-    const inbound = `select * from assertion where (target_id in (${sp}) and type in (${tp})${via.size && dispatched.length ? ` or target_id in (${vp}) and type in (${dp})` : ''}) and resolution in (${rp})${notTest('assertion.source_id')} union select a.* from assertion_candidate c join assertion a on a.id = c.assertion_id where c.symbol_id in (${np}) and a.type in (${tp}) and a.resolution in (${rp})${notTest('a.source_id')}`
-    const inboundParams = [...ids, ...types, ...(via.size && dispatched.length ? [...via.keys(), ...dispatched] : []), ...resolutions, ...named, ...types, ...resolutions]
+    const inbound = `select * from assertion where (target_id in (${sp}) and type in (${tp})${via.size && dispatched.length ? ` or target_id in (${vp}) and type in (${dp})${bound.map((b) => ` and (target_id <> ? or 1${b.sql})`).join('')}` : ''}) and resolution in (${rp})${notTest('assertion.source_id')} union select a.* from assertion_candidate c join assertion a on a.id = c.assertion_id where c.symbol_id in (${np}) and a.type in (${tp}) and a.resolution in (${rp})${notTest('a.source_id')}`
+    const inboundParams = [...ids, ...types, ...(via.size && dispatched.length ? [...via.keys(), ...dispatched, ...bound.flatMap((b) => [b.id, ...b.params])] : []), ...resolutions, ...named, ...types, ...resolutions]
     if (direction !== 'out') {
-      const byTarget = (id: string, tys: string[]) => ctx.db.prepare(`select a.*, ${siteCols(ctx.db)} from assertion a${indexed('assertion_by_target_site')} where a.target_id = ? and +a.type in (${tys.map(() => '?').join(',')}) and +a.resolution in (${rp})${notTest('a.source_id')} order by ${siteOrder(ctx.db)} limit ?`).all(id, ...tys, ...resolutions, cap) as A[]
+      const byTarget = (id: string, tys: string[], only = meetsSql('')) => ctx.db.prepare(`select a.*, ${siteCols(ctx.db)} from assertion a${indexed('assertion_by_target_site')} where a.target_id = ? and +a.type in (${tys.map(() => '?').join(',')}) and +a.resolution in (${rp})${only.sql}${notTest('a.source_id')} order by ${siteOrder(ctx.db)} limit ?`).all(id, ...tys, ...resolutions, ...only.params, cap) as A[]
       const byCandidate = (id: string) => ctx.db.prepare(`select a.*, ${siteCols(ctx.db, 'a', 'c')} from assertion_candidate c${indexed('candidate_by_site')} join assertion a on a.id = c.assertion_id where c.symbol_id = ? and +a.type in (${tp}) and +a.resolution in (${rp})${notTest('a.source_id')} order by ${siteOrder(ctx.db, 'a', 'c', 'c.assertion_id')} limit ?`).all(id, ...types, ...resolutions, cap) as A[]
-      all.push(...mergeInto([...ids.map((id) => byTarget(id, types)), ...(via.size && dispatched.length ? [...via.keys()].map((id) => byTarget(id, dispatched)) : []), ...named.map(byCandidate)], 'in'))
+      all.push(...mergeInto([...ids.map((id) => byTarget(id, types)), ...(via.size && dispatched.length ? [...via].map(([id, closed]) => byTarget(id, dispatched, meetsSql(closed))) : []), ...named.map(byCandidate)], 'in'))
     }
     const viaOf = (a: A & { direction: 'in' | 'out' }): string | undefined => {
       if (a.direction !== 'in' || !via.size) return undefined

@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3'
+import { closedOf, closedSql, idOf, meets, stateOf } from '../meshstore/closed.js'
 
 export type StaticRead = { entity: string; property: string; symbol_id: string; read_by: string[]; depth: number }
 export type StaticReads = { reads: StaticRead[]; methods: number; unresolved_calls: number; stopped_by: 'max_depth' | 'max_rows' | null; not_visited: number; /** Hops from the start to each function reached, for callers that match other sites against the reach (#612). */ depthOf: Map<string, number> }
@@ -13,20 +14,28 @@ const chunks = <T>(xs: T[]): T[][] => Array.from({ length: Math.ceil(xs.length /
 export function forwardReach(db: Database.Database, from: string[], maxDepth: number, maxNodes: number): { depthOf: Map<string, number>; stopped: StaticReads['stopped_by']; notVisited: number } {
   const depthOf = new Map<string, number>(from.map((id) => [id, 0]))
   let frontier = [...from], stopped: StaticReads['stopped_by'] = null, notVisited = 0
-  const forward = db.prepare(`select dst as id from edge where src = ? and type in (${FORWARD.map(() => '?').join(',')}) and resolution = 'resolved'`)
+  const forward = db.prepare(`select e.dst as id, ${closedSql()} as closed from edge e join assertion a on a.id = e.assertion_id where e.src = ? and e.type in (${FORWARD.map(() => '?').join(',')}) and e.resolution = 'resolved'`)
   // A call to an interface or virtual member may dispatch to any implementation of it.
-  const down = db.prepare("select src as id from edge where dst = ? and type in ('implements', 'overrides') and resolution = 'resolved'")
-  const step = (id: string) => [...(forward.all(id, ...FORWARD) as Array<{ id: string }>), ...(down.all(id) as Array<{ id: string }>)]
+  const down = db.prepare(`select e.src as id, ${closedSql()} as closed from edge e join assertion a on a.id = e.assertion_id where e.dst = ? and e.type in ('implements', 'overrides') and e.resolution = 'resolved'`)
+  type Next = { id: string; closed: string | null }
+  // Over states (closed.ts): a member called through one construction of a generic type runs that construction's implementations.
+  const seen = new Set<string>(from)
+  const step = (state: string) => {
+    const id = idOf(state), closed = closedOf(state)
+    return [...(forward.all(id, ...FORWARD) as Next[]).map((r) => stateOf(r.id, r.closed)), ...(down.all(id) as Next[]).filter((r) => meets(closed, r.closed)).map((r) => r.id)]
+  }
   for (let depth = 1; frontier.length; depth++) {
     // The symbols one hop past the cut: the least the cut left out, since what lies beyond them is not walked.
-    if (depth > maxDepth) { stopped = 'max_depth'; notVisited = new Set(frontier.flatMap((id) => step(id).map((r) => r.id)).filter((id) => !depthOf.has(id))).size; break }
+    if (depth > maxDepth) { stopped = 'max_depth'; notVisited = new Set(frontier.flatMap((s) => step(s).map(idOf)).filter((id) => !depthOf.has(id))).size; break }
     const next: string[] = []
     for (const id of frontier) {
-      for (const r of step(id)) {
-        if (depthOf.has(r.id)) continue
-        if (depthOf.size >= maxNodes) { stopped = 'max_rows'; break }
-        depthOf.set(r.id, depth)
-        next.push(r.id)
+      for (const state of step(id)) {
+        const to = idOf(state)
+        if (seen.has(state) || seen.has(to)) continue
+        if (!depthOf.has(to) && depthOf.size >= maxNodes) { stopped = 'max_rows'; break }
+        seen.add(state)
+        if (!depthOf.has(to)) depthOf.set(to, depth)
+        next.push(state)
       }
     }
     frontier = next
