@@ -50,6 +50,19 @@ describe('A34 #31 finding repositories over MCP when several are registered', ()
     }
   })
 
+  it('#555 list_repositories leaves out a registration whose root is gone and says so, unless include_missing is true', () => {
+    const gone = copyFixture()
+    const c = Catalog.open(d)
+    const goneId = c.addRepository(gone).id
+    c.close()
+    fs.rmSync(gone, { recursive: true, force: true })
+    const env = tool(d, 'list_repositories', {})
+    expect((env.data.repositories as Array<{ id: string }>).map((r) => r.id)).not.toContain(goneId)
+    expect(env.limitations.join('\n')).toContain('1 registered repositories whose root no longer exists are left out')
+    const all = tool(d, 'list_repositories', { include_missing: true }).data.repositories as Array<{ id: string; root_exists: boolean }>
+    expect(all.find((r) => r.id === goneId)?.root_exists).toBe(false)
+  })
+
   it('list_queries answers without a repository: the tool catalog and every repository\'s records', () => {
     tool(d, 'find_symbols', { text: 'formatAmount', repository_id: first })
     tool(d, 'find_symbols', { text: 'formatAmount', repository_id: second })
