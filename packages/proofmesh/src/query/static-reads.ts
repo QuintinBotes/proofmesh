@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3'
 
 export type StaticRead = { entity: string; property: string; symbol_id: string; read_by: string[]; depth: number }
-export type StaticReads = { reads: StaticRead[]; methods: number; unresolved_calls: number; stopped_by: 'max_depth' | 'max_rows' | null; not_visited: number }
+export type StaticReads = { reads: StaticRead[]; methods: number; unresolved_calls: number; stopped_by: 'max_depth' | 'max_rows' | null; not_visited: number; /** Hops from the start to each function reached, for callers that match other sites against the reach (#612). */ depthOf: Map<string, number> }
 
 /** Edges followed forward from an endpoint: to its action, the calls it makes, the handlers it dispatches to, the code a job runs. */
 const FORWARD = ['exposes', 'calls', 'dispatches_to', 'runs'] as const
@@ -69,7 +69,7 @@ export function staticPropertyReads(db: Database.Database, from: string[], maxDe
   for (const part of chunks(reached)) unresolved += (db.prepare(`select count(*) as n from assertion where type = 'calls' and resolution in ('unresolved', 'candidate', 'ambiguous') and source_id in (${part.map(() => '?').join(',')})`).get(...part) as { n: number }).n
   return {
     reads: [...reads.values()].sort((a, b) => (a.entity < b.entity ? -1 : a.entity > b.entity ? 1 : a.property < b.property ? -1 : 1)),
-    methods: reached.length - from.length, unresolved_calls: unresolved, stopped_by: stopped, not_visited: notVisited,
+    methods: reached.length - from.length, unresolved_calls: unresolved, stopped_by: stopped, not_visited: notVisited, depthOf,
   }
 }
 
