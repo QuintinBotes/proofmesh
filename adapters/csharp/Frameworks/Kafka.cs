@@ -19,7 +19,7 @@ public sealed class Kafka : IExtractor
 
     public void Extract(ExtractionContext context)
     {
-        foreach (var tree in context.Trees)
+        foreach (var tree in context.VisitTrees())
         {
             var model = context.Compilation.GetSemanticModel(tree, ignoreAccessibility: true);
             foreach (var invocation in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())

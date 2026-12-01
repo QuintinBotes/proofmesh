@@ -49,12 +49,14 @@ export function fileTerms(filePath: string, text: string): Map<string, number[]>
 }
 
 /** Fills `term` and `term_file` from the captured content of each indexed file, at seal time, whatever adapter read it. */
-export function fillTerms(db: Database.Database, store: EvidenceStore, only?: Set<string>): void {
+export function fillTerms(db: Database.Database, store: EvidenceStore, only?: Set<string>, progress?: (done: number, total: number) => void): void {
   const files = (db.prepare("select id, path, content_hash from file where disposition = 'indexed' and content_hash is not null order by id").all() as Array<{ id: string; path: string; content_hash: string }>).filter((f) => !only || only.has(f.id))
+  progress?.(0, files.length)
   const term = db.prepare('insert into term (term, file_id, lines) values (?, ?, ?)')
   const length = db.prepare('insert into term_file (file_id, terms) values (?, ?)')
   db.transaction(() => {
-    for (const f of files) {
+    for (const [i, f] of files.entries()) {
+      if (i > 0 && i % 100 === 0) progress?.(i, files.length)
       const content = store.read(f.content_hash)
       if (!content) continue
       let n = 0
@@ -62,4 +64,5 @@ export function fillTerms(db: Database.Database, store: EvidenceStore, only?: Se
       length.run(f.id, n)
     }
   })()
+  progress?.(files.length, files.length)
 }

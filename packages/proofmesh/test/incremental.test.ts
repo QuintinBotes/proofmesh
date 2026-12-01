@@ -45,8 +45,8 @@ const transitions: Transition[] = [
   { name: 'configuration', fixture: 'cs-orders', reused: 0, change: (r) => write(r, 'Directory.Build.props', (t) => t.replace('</Project>', '  <PropertyGroup><LangVersion>latest</LangVersion></PropertyGroup>\n</Project>')) },
   { name: 'dependency', fixture: 'cs-orders', reused: 0, change: (r) => write(r, 'src/Orders.Core/Orders.Core.csproj', (t) => t.replace('Version="1.0.0"', 'Version="2.0.0"')) },
   { name: 'analysis mode', fixture: 'cs-sentinel', reused: 0, change: (r, d) => expect(run(['--data-dir', d, 'repo', 'trust', r, '--build-evaluation']).status).toBe(0) },
-  // A file linked into two projects is keyed by both, so an edit to either project reanalyses it.
-  { name: 'edit beside a linked file', fixture: 'cs-linked', reused: 0, change: (r) => write(r, 'src/B/Use.cs', (t) => `${t}\n// changed\n`) },
+  // A trailing comment in a file linked into two projects changes no compilation input (#513), so the other project's file is reused; the sealed rows still equal a clean index's.
+  { name: 'edit beside a linked file', fixture: 'cs-linked', reused: 1, change: (r) => write(r, 'src/B/Use.cs', (t) => `${t}\n// changed\n`) },
   // The unchanged package.json is a build adapter source whose cached file result is replayed (FR129), so it is reused (here and for the tsconfig.json of ts-prisma below).
   // A comment at the end of currency.ts belongs to no declaration, so no importer reads it and every other file is reused (FR1122).
   { name: 'edit', fixture: 'ts-invoicing', reused: 6, change: (r) => write(r, 'packages/format/src/currency.ts', (t) => `${t}\n// changed\n`) },

@@ -16,7 +16,7 @@ public sealed class PulumiResources : IExtractor
 
     public void Extract(ExtractionContext context)
     {
-        foreach (var tree in context.Trees)
+        foreach (var tree in context.VisitTrees())
         {
             if (context.PathOf(tree) is not { } path) continue;
             var model = context.Compilation.GetSemanticModel(tree, ignoreAccessibility: true);
