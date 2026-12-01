@@ -258,14 +258,14 @@ function catalogTool(catalog: Catalog, tool: ToolName, input: Record<string, unk
     data = { workspaces: catalog.workspaces().map((w) => ({ name: w.name, members: w.members.map((id) => ({ repository_id: id, name: catalog.repository(id).name })) })) }
     limitations = ['Pass a workspace name to get_ecosystem for its members, links and boundaries.']
   } else if (tool === 'list_repositories') {
-    data = {
-      repositories: catalog.repositories().map((r) => {
-        const snap = catalog.currentSnapshot(r.id)
-        const git = snap ? gitOfSnapshot(catalog, snap) : null
-        return { id: r.id, name: r.name, root: r.root, root_exists: fs.existsSync(r.root), snapshot: snap ? { id: snap.id, published_at: snap.published_at!, commit: git?.commit ?? null, ref: git?.ref ?? null } : null }
-      }),
-    }
-    limitations = ['Pass a repository id as repository_id to every other tool.']
+    const all = catalog.repositories().map((r) => {
+      const snap = catalog.currentSnapshot(r.id)
+      const vcs = snap ? gitOfSnapshot(catalog, snap) : null
+      return { id: r.id, name: r.name, root: r.root, root_exists: fs.existsSync(r.root), snapshot: snap ? { id: snap.id, published_at: snap.published_at!, commit: vcs?.commit ?? null, ref: vcs?.ref ?? null } : null }
+    })
+    const repositories = input.include_missing === true ? all : all.filter((r) => r.root_exists)
+    data = { repositories }
+    limitations = ['Pass a repository id as repository_id to every other tool.', ...(all.length > repositories.length ? [`${all.length - repositories.length} registered repositories whose root no longer exists are left out; pass include_missing true to list them.`] : [])]
   } else {
     const limit = Math.min(Number(input.limit ?? 50), applied.max_rows)
     const records = catalog.queryRecords({ tool: input.tool as string | undefined, limit })
