@@ -40,6 +40,7 @@ import { runTests } from './tests.js'
 import { runCompleteness } from './completeness.js'
 import { heapLimitMb, needsHeap, runUnderHeap, stopWithOuterProcess } from './host-heap.js'
 import { runClone } from './clone.js'
+import { offerDeps, runDeps } from './deps.js'
 import { runBundle } from './bundle.js'
 import { backup, restore } from './backup.js'
 import { exportSnapshot, importSnapshot } from '../meshstore/transfer.js'
@@ -93,6 +94,9 @@ Usage: proofmesh [--data-dir DIR] <command>
   observe import-deploys <workspace | repository> <file.json | file.csv> [--source NAME]   import (service, env, commit, deployed_at) deployment events, mapped through the service identity map; nothing is fetched
   observe import <repository> <report> --format lcov|cobertura|jacoco|go-cover [--source NAME] [--test NAME] [--strip-prefix P]   import a coverage report a test run wrote, to show beside static test reach; Proofmesh runs no test (observe validate takes --format too)
   discover --anchor <repository> [--org ORG] [--limit N] [--json]   rank related GitHub repositories by this one's evidence, through read-only gh queries
+  deps suggest <repository> [--org ORG] [--limit N] [--json]   the source repositories of the dependencies and services outside the workspace, read offline from metadata on disk (node_modules, the NuGet, Cargo and Maven caches, site-packages), ranked by the sites that reach them; services come from the service identity map or an org (inferred)
+  deps decline <repository> <owner/repo>   stop suggesting one
+  deps add <owner/repo> --into <dir> [--from <repository>] [--workspace NAME]   gh repo clone with your own credentials, register, index, add to the workspace and re-link; the only command that clones a suggestion
   clone <owner/repo> --into <dir> [--add [--workspace NAME]]   gh repo clone one repository, and optionally register it
   verification enable|disable      allow agents to prepare verification recipes here (off by default; D07)
   verification approve <vr_id>     approve one prepared recipe, once, after reading its binding
@@ -449,6 +453,7 @@ export async function main(argv: string[]): Promise<number> {
       case 'discover': return runDiscover(dataDir, rest, take, has)
       case 'tests': return runTests(dataDir, rest, take, has)
       case 'completeness': return runCompleteness(dataDir, rest, take, has)
+      case 'deps': return await runDeps(dataDir, rest, take, has, os.userInfo().username, (id) => main([...(dataDirFlag ? ['--data-dir', dataDirFlag] : []), 'index', id]))
       case 'clone': return runClone(dataDir, rest, take, has, os.userInfo().username)
       case 'verification':
         return runVerificationCommand(dataDir, rest)
@@ -628,6 +633,7 @@ export async function main(argv: string[]): Promise<number> {
           jobs.updateJob(jobId, { state: 'failed', finished_at: new Date().toISOString(), error: storedMessage(failure), ...(failedAdapter ? { result: JSON.stringify({ failed_adapter: failedAdapter, completed_adapters: completedAdapters ?? [] }) } : {}) })
         }
         let settled = false
+        const firstIndex = jobs.publishedSnapshots(jobs.repository(opts[0]).id).length === 0
         let r: Awaited<ReturnType<typeof indexRepository>>
         try {
           // --keep-current: a commit indexed for impact_completeness leaves the repository's current snapshot as it was (FR109).
@@ -676,6 +682,7 @@ export async function main(argv: string[]): Promise<number> {
         console.log(`discovered ${r.counts.discovered}, indexed ${r.counts.indexed}, excluded ${r.counts.excluded_by_rule}, unsupported ${r.counts.unsupported}, failed ${r.counts.failed}`)
         if (r.counts.failed) for (const f of ((runTool(dataDir, 'workspace_status', { repository_id: repoId }).data.failed_files ?? []) as Array<{ path: string; reason: string }>).slice(0, 20)) console.log(`failed ${f.path}: ${f.reason}`)
         console.log(`index host heap ${heapLimitMb()} MB`)
+        if (firstIndex) offerDeps(dataDir, repoId)
         const budgets = Object.entries(r.adapterBudgets)
         if (budgets.length) console.log(`adapter memory budget ${budgets.map(([id, b]) => `${id} ${b.mb} MB (${b.source === 'setting' ? 'set' : 'half of this machine\'s memory, 8 to 32 GB'})`).join(', ')}`)
         if (timings) {

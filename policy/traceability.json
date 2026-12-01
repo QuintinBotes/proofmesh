@@ -3694,6 +3694,24 @@
     ],
     "FR4806": [
       "packages/proofmesh/test/perf-gate.test.ts"
+    ],
+    "FR5000": [
+      "packages/proofmesh/test/deps-suggest.test.ts"
+    ],
+    "FR5001": [
+      "packages/proofmesh/test/deps-suggest.test.ts"
+    ],
+    "FR5002": [
+      "packages/proofmesh/test/deps-suggest.test.ts"
+    ],
+    "FR5003": [
+      "packages/proofmesh/test/deps-suggest.test.ts"
+    ],
+    "FR5004": [
+      "packages/proofmesh/test/deps-suggest.test.ts"
+    ],
+    "FR5005": [
+      "packages/proofmesh/test/deps-suggest.test.ts"
     ]
   },
   "manual": {

@@ -21,6 +21,10 @@ Each entry holds the repository-relative path or symbol id, the tool, the time, 
 
 `/pm-trail` answers at once, with no model turn. It lists the trail in order. Then, for each symbol in a file the session changed, it lists the dependents the session never opened, with their `file:line`. A dependent is `never seen`, or `searched only` when a search covered its directory. If recording is off, `/pm-trail` says how to turn it on. If `proofmesh trail record` refused a batch, or could not start, those entries are not sent again, and `/pm-trail` says under its heading how many entries were not recorded and why, for example `# incomplete: 2 entries of this session were not recorded (<reason>)`. MCP clients get the same answer from `get_session_trail`, in the `data` profile.
 
+## Dependency sources offered at session start
+
+When a repository's snapshot matches the working tree, the SessionStart hook runs `proofmesh deps suggest` and, once per repository, tells you and Claude the top three source repositories of the dependencies and services Proofmesh found outside the workspace, such as `12 sites reach acme-orders (github.com/acme/orders, inferred)`, with `proofmesh deps add <owner/repo> --from <repository> --into <dir>` to accept and `proofmesh deps decline <repository> <owner/repo>` to refuse. The hook never clones, and says nothing when there is nothing to suggest. Resolution is offline, from package metadata on disk (docs/proofmesh/operations.md).
+
 ## Impact pane and /pm-impact
 
 `/pm-impact` opens a pane beside the transcript, and closes it if it is open. The pane never opens by itself. It lists what the session's edits reach, grouped by file:

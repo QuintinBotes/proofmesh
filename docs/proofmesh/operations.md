@@ -133,6 +133,27 @@ To load the CSV export into Neo4j 5.26 or later, copy `nodes.csv` and `edges.csv
 
 `bench/eval/samples/ts-invoicing-golden.json` is a public golden set for `fixtures/ts-invoicing`, written by hand from its source; measured runs on it are in `bench/results/eval-ts-invoicing-*`. A private set about a large private repository lives in the gitignored `eval/results/`. On a subscription sign-in, the reported cost is what the same tokens would cost on the API, not a charge.
 
+## Indexing the dependencies and services an index found (#623; FR5000 to FR5005)
+
+The first index of a repository prints the top three source repositories of what it depends on, and `proofmesh deps suggest <repository> [--org ORG] [--limit N] [--json]` prints the whole list. Nothing is fetched to build it: a package's repository is read from files already on disk, and each row names the file it came from.
+
+- npm: `repository` in `node_modules/<name>/package.json`, found from the manifest's directory up to the repository root.
+- NuGet: `repository`, then `projectUrl`, in the package's `.nuspec` in the NuGet cache (`NUGET_PACKAGES`, else `~/.nuget/packages`).
+- Go: a module path under `github.com/<owner>/<repo>`, cited at the `go.mod` that requires it.
+- Cargo: `repository` in the crate's `Cargo.toml` under `$CARGO_HOME/registry/src`.
+- PyPI: `Project-URL`, then `Home-page`, in the `METADATA` of the package's `.dist-info` in the repository's `.venv`, `venv` or `env` site-packages.
+- Maven: `<scm>` in the pom in `~/.m2/repository`.
+
+A package whose metadata is not on disk (nothing installed or cached) or does not name a GitHub repository is left out. A service that `calls_service` boundaries reach, or a channel it publishes to that a service in the map names, and that no repository of the workspace is, resolves through the service identity map (`.proofmesh/services.yaml`) when it lists `owner/name` as the service's `repository`, and otherwise to `github.com/<org>/<name>` for the org in `--org`, `PROOFMESH_ORG` or the repository's origin remote; that row is marked `inferred` because only the name supports it. A service with neither a map entry nor an org is not guessed.
+
+Candidates are ranked by the sites that reach them: a service's call sites, a package's import sites (npm and Go) or its declarations. Each line reads `12 call sites reach acme-orders (github.com/acme/orders)`, followed by its reaches and the commands to accept or decline it. `proofmesh deps decline <repository> <owner/repo>` remembers a refusal in `deps-declined.json` in the data directory, so it is not suggested again.
+
+```sh
+proofmesh deps add acme/orders --from shop --into ~/src
+```
+
+`deps add` is the only command that clones. It runs `gh repo clone` with your own `gh` and git credentials (Proofmesh stores none, so a private repository needs you signed in), registers the clone, indexes it, adds it to the workspace of `--from` (or `--workspace`; the repository's own name when it has none, and an error when it is in several) and seals the workspace's link file again. `proofmesh index` and the plugin only print suggestions.
+
 ## Checking architecture rules
 
 Put a rules file at `.proofmesh/boundaries.yaml` in the repository, or register a copy with `proofmesh repo boundaries <repository> <file>`. Registration accepts JSON or YAML (up to 1 MiB). Omit the file argument to print the effective rules. Use `--clear` to remove the registered copy and use the repository file again.
