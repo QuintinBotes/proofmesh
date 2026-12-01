@@ -907,28 +907,63 @@ class FactWriter {
 
   /**
    * Rewrites the symbols of re-analysed files over their rows in the snapshot being patched, row for row, so each keeps its place.
-   * Refused (the index then builds whole) unless the files declare the same symbols in the same order: kind, names and stable key.
-   * Returns the ids the rows had.
+   * A symbol the files declare anew (an appended export) is inserted where a clean index writes it: after the symbol before it in its
+   * file, or before the one after it, the rows behind it moving up a place in the symbol table and in the full-text index. Refused (the
+   * index then builds whole) when a symbol is gone, moves, or changes its kind, names or stable key, when a new symbol is its file's
+   * only one, or when it takes the id of another row. Returns the ids the old rows had.
    */
   patchSymbols(symbols: AnalyzeResponse['symbols'], p: Producer, fileIds: string[]): string[] {
+    type Old = { rowid: number; id: string; kind: string; name: string; qualified_name: string; stable_key: string }
     const keys = this.stableKeys(symbols)
-    const old = this.db.prepare('select rowid, id, kind, name, qualified_name, stable_key from symbol where file_id in (select value from json_each(?)) order by rowid').all(JSON.stringify(fileIds)) as Array<{ rowid: number; id: string; kind: string; name: string; qualified_name: string; stable_key: string }>
-    if (old.length !== symbols.length || symbols.some((s, i) => { const o = old[i]!; return o.kind !== s.kind || o.name !== s.name || o.qualified_name !== s.qualified_name || o.stable_key !== keys.get(s) })) throw new NotPatchable('the re-analysed files declare other symbols')
+    const old = this.db.prepare('select rowid, id, kind, name, qualified_name, stable_key from symbol where file_id in (select value from json_each(?)) order by rowid').all(JSON.stringify(fileIds)) as Old[]
+    // The old row each symbol keeps, in order; a symbol no old row matches is new.
+    let at = 0
+    const was = symbols.map((s) => { const o = old[at]; return o && o.kind === s.kind && o.name === s.name && o.qualified_name === s.qualified_name && o.stable_key === keys.get(s) ? old[at++] : undefined })
+    if (at !== old.length) throw new NotPatchable('the re-analysed files declare other symbols')
     const fts = new Map((this.db.prepare('select rowid, symbol_id from symbol_fts where symbol_id in (select value from json_each(?))').all(JSON.stringify(old.map((o) => o.id))) as Array<{ rowid: number; symbol_id: string }>).map((r) => [r.symbol_id, r.rowid]))
     const set = this.db.prepare(`update symbol set id = ?, file_id = ?, start_byte = ?, end_byte = ?, start_line = ?, end_line = ?, signature = ?, evidence_id = ?, roles = ?, detail = ?,
       body_hash = null, body_tokens = null, lines = null, statements = null, cyclomatic = null, max_nesting = null, params = null where rowid = ?`)
     const moveFts = this.db.prepare('update symbol_fts set symbol_id = ? where rowid = ?')
     // A moved symbol can take the id another row still holds, so moved rows give theirs up first.
     const park = this.db.prepare("update symbol set id = '#' || rowid where rowid = ?")
-    symbols.forEach((s, i) => { if (this.symbolId(s) !== old[i]!.id) park.run(old[i]!.rowid) })
-    symbols.forEach((s, i) => {
-      const id = this.symbolId(s), was = old[i]!
+    symbols.forEach((s, i) => { if (was[i] && this.symbolId(s) !== was[i]!.id) park.run(was[i]!.rowid) })
+    const values = (s: AnalyzeResponse['symbols'][number]) => {
       if (this.localToSymbol.has(`${p.id}:${s.local_id}`)) throw new AdapterProtocolError(`duplicate symbol ${s.local_id}`)
       const ev = this.evidence(s.path, s.range, this.configPaths.has(s.path) ? 'configuration' : 'declaration', p)
       const overloads = s.detail?.overloads?.map(range => this.evidence(s.path, range, 'declaration', p, true))
       const detail = s.detail && { ...(s.detail.scip !== undefined ? { scip: s.detail.scip } : {}), ...(overloads ? { overload_evidence_ids: overloads } : {}) }
-      set.run(id, this.fileId(s.path), s.range.start_byte, s.range.end_byte, s.range.start_line, s.range.end_line, s.signature, ev, s.roles?.length ? JSON.stringify([...new Set(s.roles)].sort()) : null, detail && Object.keys(detail).length ? JSON.stringify(detail) : null, was.rowid)
-      if (id !== was.id) moveFts.run(id, fts.get(was.id))
+      return [this.fileId(s.path), s.range.start_byte, s.range.end_byte, s.range.start_line, s.range.end_line, s.signature, ev, s.roles?.length ? JSON.stringify([...new Set(s.roles)].sort()) : null, detail && Object.keys(detail).length ? JSON.stringify(detail) : null]
+    }
+    // Where each symbol sits in the symbol table and in the full-text index.
+    const place = { symbol: symbols.map((_, i) => was[i]?.rowid ?? 0), fts: symbols.map((_, i) => (was[i] ? fts.get(was[i]!.id)! : 0)) }
+    symbols.forEach((s, i) => {
+      const id = this.symbolId(s), o = was[i]
+      if (!o) return
+      set.run(id, ...values(s), o.rowid)
+      if (id !== o.id) moveFts.run(id, place.fts[i])
+      this.localToSymbol.set(`${p.id}:${s.local_id}`, id)
+    })
+    // Every row from `from` on moves up a place: negated first, so no row meets the one it moves onto.
+    const shift = (table: 'symbol' | 'symbol_fts', which: 'symbol' | 'fts', from: number) => {
+      this.db.prepare(`update ${table} set rowid = -(rowid + 1) where rowid >= ?`).run(from)
+      this.db.prepare(`update ${table} set rowid = -rowid where rowid < 0`).run()
+      place[which].forEach((r, i) => { if (r >= from) place[which][i] = r + 1 })
+    }
+    symbols.forEach((s, i) => {
+      if (was[i]) return
+      // The neighbour in its own file that fixes where it goes: the symbol before it, else the old symbol after it.
+      const before = i > 0 && symbols[i - 1]!.path === s.path ? i - 1 : -1
+      const after = before < 0 ? symbols.findIndex((t, j) => j > i && t.path === s.path && was[j]) : -1
+      if (before < 0 && after < 0) throw new NotPatchable('a new symbol is the only one of its file')
+      const id = this.symbolId(s)
+      if (this.db.prepare('select 1 from symbol where id = ?').get(id)) throw new NotPatchable('a new symbol takes the id of another row')
+      const to = { symbol: before >= 0 ? place.symbol[before]! + 1 : place.symbol[after]!, fts: before >= 0 ? place.fts[before]! + 1 : place.fts[after]! }
+      shift('symbol', 'symbol', to.symbol)
+      shift('symbol_fts', 'fts', to.fts)
+      this.db.prepare('insert into symbol (rowid, id, kind, name, qualified_name, stable_key, file_id, start_byte, end_byte, start_line, end_line, signature, evidence_id, roles, detail) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(to.symbol, id, s.kind, s.name, s.qualified_name, keys.get(s)!, ...values(s))
+      this.db.prepare('insert into symbol_fts (rowid, symbol_id, name, qualified_name) values (?, ?, ?, ?)').run(to.fts, id, s.name, s.qualified_name)
+      place.symbol[i] = to.symbol
+      place.fts[i] = to.fts
       this.localToSymbol.set(`${p.id}:${s.local_id}`, id)
     })
     return old.map((o) => o.id)

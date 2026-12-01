@@ -53,6 +53,8 @@ const transitions: Transition[] = [
   // py-shop: app imports shop, whose __init__ and cart import each other, and cart imports pricing and discounts; legacy stands alone.
   { name: 'edit a module nothing imports', fixture: 'py-shop', reused: 5, change: (r) => write(r, 'legacy.py', (t) => t.replace('return 0', 'return 1')) },
   { name: 'rename a function its importers call', fixture: 'py-shop', reused: 2, change: (r) => write(r, 'shop/pricing.py', (t) => t.replace('def total(', 'def subtotal(')) },
+  // #496: a body behind a written return type is no part of what an importer reads, so editing it re-analyses its own file only.
+  { name: 'edit the body of an annotated function its importers call', fixture: 'py-shop', reused: 5, before: (r) => write(r, 'shop/pricing.py', (t) => t.replace('def total(items):', 'def total(items) -> int:')), change: (r) => write(r, 'shop/pricing.py', (t) => t.replace('return sum(', 'return 0 + sum(')) },
   // A new module can change what an import resolves to anywhere, here `import requests` in shop/discounts.py.
   { name: 'add a module', fixture: 'py-shop', reused: 0, change: (r) => fs.writeFileSync(path.join(r, 'requests.py'), 'def get(url):\n    return url\n') },
   // py-django: table mappings and routes are workspace facts, asked for on every index; only shop/models.py, shop/views.py, which imports it,
