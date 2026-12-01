@@ -3793,6 +3793,36 @@
     ],
     "FR5005": [
       "packages/proofmesh/test/deps-suggest.test.ts"
+    ],
+    "FR5500": [
+      "packages/proofmesh/test/query-plans.test.ts"
+    ],
+    "FR5501": [
+      "packages/proofmesh/test/query-plans.test.ts"
+    ],
+    "FR5502": [
+      "packages/proofmesh/test/query-plans.test.ts"
+    ],
+    "FR5503": [
+      "packages/proofmesh/test/query-plans.test.ts"
+    ],
+    "FR5504": [
+      "packages/proofmesh/test/query-plans.test.ts"
+    ],
+    "FR5505": [
+      "packages/proofmesh/test/query-plans.test.ts"
+    ],
+    "FR5506": [
+      "packages/proofmesh/test/query-plans.test.ts"
+    ],
+    "FR5507": [
+      "packages/proofmesh/test/query-plans.test.ts"
+    ],
+    "FR5508": [
+      "packages/proofmesh/test/query-plans.test.ts"
+    ],
+    "FR5509": [
+      "packages/proofmesh/test/query-plans.test.ts"
     ]
   },
   "manual": {

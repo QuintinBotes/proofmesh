@@ -973,6 +973,372 @@
                 "description": "A limit stopped the search for endpoints, so the list is a lower bound."
               }
             }
+          },
+          "access": {
+            "type": "object",
+            "description": "Query plans and index usage imported with observe import-plans and import-index-usage (#615): sequential and index scans per statement fingerprint, the status of each sequential scan against the indexes the schema declares (a candidate, not advice), the per-index counters with unused indexes, and the table's own counters.",
+            "additionalProperties": false,
+            "required": [
+              "scans",
+              "index_usage",
+              "table_usage"
+            ],
+            "properties": {
+              "scans": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "fingerprint",
+                    "statement",
+                    "node",
+                    "columns",
+                    "plans",
+                    "rows_removed",
+                    "duration_ms",
+                    "source",
+                    "window",
+                    "server",
+                    "observed_calls",
+                    "sites"
+                  ],
+                  "properties": {
+                    "fingerprint": {
+                      "type": "string"
+                    },
+                    "statement": {
+                      "type": "string",
+                      "description": "The normalised statement: literals are never stored."
+                    },
+                    "node": {
+                      "enum": [
+                        "seq_scan",
+                        "index_scan"
+                      ]
+                    },
+                    "index": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "name",
+                        "symbol_id"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "symbol_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    },
+                    "columns": {
+                      "type": "array",
+                      "description": "Column names the scan's filter used, with the column symbol the schema declares when one does.",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "symbol_id"
+                        ],
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "symbol_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "plans": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "rows_removed": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "duration_ms": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "window": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "from",
+                        "to"
+                      ],
+                      "properties": {
+                        "from": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "server": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "observed_calls": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "Calls of the same fingerprint in imported query rows (#583)."
+                    },
+                    "sites": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "symbol_key",
+                          "qualified_name",
+                          "path",
+                          "line"
+                        ],
+                        "properties": {
+                          "symbol_key": {
+                            "type": "string"
+                          },
+                          "qualified_name": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "line": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "status": {
+                      "enum": [
+                        "candidate_no_covering_index",
+                        "covering_index_exists",
+                        "schema_unknown",
+                        "no_filter"
+                      ],
+                      "description": "Sequential scans only. candidate_no_covering_index: no index of the schema leads with a filter column; a candidate, not advice."
+                    },
+                    "covering": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "symbol_id"
+                        ],
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "symbol_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "index_usage": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "index",
+                    "columns",
+                    "unique",
+                    "scans",
+                    "tuples_read",
+                    "tuples_fetched",
+                    "unused",
+                    "enforces_constraint",
+                    "source",
+                    "window",
+                    "server"
+                  ],
+                  "properties": {
+                    "index": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "name",
+                        "symbol_id"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "symbol_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    },
+                    "columns": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "unique": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "scans": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "tuples_read": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "tuples_fetched": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "unused": {
+                      "type": "boolean"
+                    },
+                    "enforces_constraint": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "window": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "from",
+                        "to"
+                      ],
+                      "properties": {
+                        "from": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "server": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              },
+              "table_usage": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "seq_scans",
+                    "seq_tuples_read",
+                    "index_scans",
+                    "live_tuples",
+                    "source",
+                    "window",
+                    "server"
+                  ],
+                  "properties": {
+                    "seq_scans": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "seq_tuples_read": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "index_scans": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "live_tuples": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "window": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "from",
+                        "to"
+                      ],
+                      "properties": {
+                        "from": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "server": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
