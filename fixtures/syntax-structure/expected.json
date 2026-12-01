@@ -38,7 +38,7 @@
     { "kind": "namespace", "qualified_name": "rust/lib:geo", "lines": [3, 3], "signature": null },
     { "kind": "interface", "qualified_name": "rust/lib:Shape", "lines": [5, 5], "signature": null },
     { "kind": "interface", "qualified_name": "rust/lib:Named", "lines": [7, 7], "signature": null },
-    { "kind": "class", "qualified_name": "rust/lib:Circle", "lines": [9, 9], "signature": null },
+    { "kind": "struct", "qualified_name": "rust/lib:Circle", "lines": [9, 9], "signature": null },
     { "kind": "function", "qualified_name": "rust/lib:area", "lines": [13, 15], "signature": null },
     { "kind": "module", "qualified_name": "swift/Circle", "lines": [1, 4], "signature": null },
     { "kind": "class", "qualified_name": "swift/Circle:Circle", "lines": [3, 4], "signature": null },

@@ -172,7 +172,7 @@
       "signature": null
     },
     {
-      "kind": "class",
+      "kind": "struct",
       "qualified_name": "rust/lib:Counter",
       "lines": [
         1,
