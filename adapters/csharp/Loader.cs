@@ -204,6 +204,9 @@ public static class NoExecutionLoader
                 if (!seenPackages.Add(id)) continue;
                 if (!direct && (framework.Contains(id) || (p.Web || p.FrameworkReferences.Contains("Microsoft.AspNetCore.App")) && aspnetNames.Contains(id))) continue;
                 var chosen = version ?? central.GetValueOrDefault(id);
+                // Properties the static reader has (the project's, Directory.Build.props, Directory.Packages.props) are evaluated first.
+                if (p.Expand(id) is { } expandedId) id = expandedId;
+                if (chosen is not null && p.Expand(chosen) is { } expandedVersion) chosen = expandedVersion;
                 // An id or version written with an MSBuild property needs evaluation the static reader does not do: the reference is
                 // named as unevaluated, not as missing, so it does not turn every unbound symbol of the project into dependency_missing.
                 if (id.Contains("$(", StringComparison.Ordinal) || chosen?.Contains("$(", StringComparison.Ordinal) == true)

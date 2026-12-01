@@ -10,7 +10,7 @@ namespace Proofmesh.Adapter.CSharp;
 /// </summary>
 public static class References
 {
-    public sealed record Reference(string Target, string Use, SyntaxNode Site);
+    public sealed record Reference(string Target, string Use, SyntaxNode Site, FactRef? External = null);
 
     public static Reference? Of(SemanticModel model, SimpleNameSyntax name, DeclarationIndex index)
     {
@@ -32,7 +32,12 @@ public static class References
                 return null;
         }
 
-        Reference? Local(ISymbol target, string use, SyntaxNode site) => index.LocalIdOf(target) is { } id ? new Reference(id, use, site) : null;
+        // A declaration of a NuGet package the project references is recorded as an external target, so a workspace link can follow it into the repository that builds the package.
+        Reference? Local(ISymbol target, string use, SyntaxNode site) =>
+            index.LocalIdOf(target) is { } id ? new Reference(id, use, site)
+            : model.Compilation.GetMetadataReference(target.ContainingAssembly) is PortableExecutableReference { FilePath: { } file } && file.StartsWith(Toolchain.NuGetRoot(), StringComparison.Ordinal) && Extractor.External(target) is { External: { } e } external
+                ? new Reference($"external:{e.Module}/{e.Name}", use, site, external)
+            : null;
     }
 
     /// <summary>The name, or the member access it ends, which is what is read or written.</summary>
