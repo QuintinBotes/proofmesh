@@ -36,6 +36,9 @@ function endpointOf(db: Database.Database, id: string, maxDepth: number): { endp
 }
 
 export function queryPatterns(db: Database.Database, store: EvidenceStore, catalog: Catalog, repositoryId: string, o: { maxDepth: number; loads?: OrmLoad[] }): PatternSite[] {
+  // Nothing to scan, and no scan, in a repository with no mapped entity and no imported repeat.
+  const repeated = catalog.queryRows(repositoryId).some((r) => r.repeat_runs > 0)
+  if (!o.loads && !repeated && !db.prepare("select 1 from edge where type = 'maps_to' and resolution = 'resolved' limit 1").get()) return []
   const loads = o.loads ?? ormLoads(db, store, {}).loads
   const keyOf = db.prepare('select stable_key from symbol where id = ?')
   const found = new Map<string, PatternSite>()
@@ -50,7 +53,7 @@ export function queryPatterns(db: Database.Database, store: EvidenceStore, catal
       found.set(`${kind}\0${key}`, { kind, verdict: 'static_only', symbol_id: l.symbol_id, symbol_key: key, qualified_name: l.qualified_name, path: l.path, line: l.line, static: { evidence: 'inferred', call: l.call, entity: l.entity, ...reach }, observed: null })
     }
   }
-  for (const t of queryObservations(db, store, catalog, repositoryId, { loads }).tables) {
+  for (const t of repeated ? queryObservations(db, store, catalog, repositoryId, { loads }).tables : []) {
     for (const q of t.queries) {
       if (!q.repeats || q.stale || !q.site?.symbol_id) continue
       const key = q.site.symbol_key!, seen = at('n_plus_one', key)

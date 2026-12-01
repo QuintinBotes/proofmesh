@@ -3750,6 +3750,14 @@ symbol_key?: string
 qualified_name: string
 path: string
 /**
+ * The ORM the entity belongs to.
+ */
+orm: ("typeorm" | "prisma" | "sqlalchemy")
+/**
+ * The table the entity maps to, by its qualified name; null when none resolved. With the column name it is the key a column symbol will compose with.
+ */
+table: (string | null)
+/**
  * The line of the query call.
  */
 line: number
@@ -3790,18 +3798,114 @@ returned: boolean
  */
 over_fetch: boolean
 /**
- * The call sits inside a loop or an iteration callback of its function (inferred from source by pattern).
+ * The function's reads of the loaded entity are resolved: true for TypeORM. False for Prisma and SQLAlchemy, whose read, unread and over_fetch are then not judged.
+ */
+reads_tracked: boolean
+/**
+ * The call sits inside a loop or an iteration callback of its function (inferred from source by pattern). TypeORM only: false for Prisma and SQLAlchemy loads.
  */
 in_loop: boolean
 /**
- * The call loads many rows (find, findBy, getMany) with no take or limit.
+ * The call loads many rows (find, findBy, getMany) with no take or limit. TypeORM only: false for Prisma and SQLAlchemy loads.
  */
 unbounded: boolean
 }[]
 /**
- * Mapped entity classes the load calls were matched against.
+ * Mapped entity classes (TypeORM, Prisma, SQLAlchemy) the calls were matched against.
  */
 entities: number
+/**
+ * Column writes: an insert, update, upsert or save naming columns, and properties assigned in a function that saves.
+ */
+writes: {
+/**
+ * The function or method that makes the call.
+ */
+symbol_id: string
+symbol_key?: string
+qualified_name: string
+path: string
+line: number
+/**
+ * The ORM the entity belongs to.
+ */
+orm: ("typeorm" | "prisma" | "sqlalchemy")
+/**
+ * The table the entity maps to, by its qualified name; null when none resolved. With the column name it is the key a column symbol will compose with.
+ */
+table: (string | null)
+/**
+ * Qualified name of the entity class written.
+ */
+entity: string
+/**
+ * The call that writes: create, update, save, insert().values and the like.
+ */
+call: string
+/**
+ * assign is a property assigned in a function that also saves.
+ */
+kind: ("insert" | "update" | "upsert" | "save" | "assign")
+/**
+ * Column names written, as the database names them.
+ */
+columns: string[]
+/**
+ * The written columns that DDL or a migration in the snapshot declares, each with its column symbol; a column not listed is keyed by table and column name alone.
+ */
+column_symbols: {
+column: string
+symbol_id: string
+symbol_key?: string
+}[]
+}[]
+/**
+ * Raw SQL statements: the columns each reads and writes, from a parser, and those it could not resolve.
+ */
+raw_sql: {
+/**
+ * The function or method that makes the call.
+ */
+symbol_id: string
+symbol_key?: string
+qualified_name: string
+path: string
+line: number
+/**
+ * The call that runs the statement: prisma.sql, prisma.unsafe, typeorm.query, sqlalchemy.text or execute.
+ */
+api: string
+/**
+ * select, insert, update or delete; null when unresolved.
+ */
+op: (string | null)
+tables: string[]
+columns: {
+/**
+ * The table, null when several tables are in scope and the name is unqualified.
+ */
+table: (string | null)
+/**
+ * A column name, or * for a star.
+ */
+column: string
+access: ("read" | "write")
+/**
+ * The column symbol, when DDL or a migration in the snapshot declares the column.
+ */
+symbol_id?: string
+symbol_key?: string
+}[]
+resolved: boolean
+/**
+ * dynamic: the text is assembled at run time. unparsed: the parser does not understand it.
+ */
+reason: ("dynamic" | "unparsed" | null)
+}[]
+/**
+ * Raw SQL statements whose columns could not be determined (dynamic text, or text the parser does not understand), counted over the whole answer.
+ */
+unresolved_sql: number
 }
 
 /**
@@ -5462,6 +5566,107 @@ generated?: boolean
  * The stable_key of the table (FR280): the key every tool takes as `key`, unique in the snapshot and the same in every tier. Absent when the id is no symbol, such as a file.
  */
 key?: string
+/**
+ * Present when DDL or a migration declares the table (#609): its columns, indexes, keys and triggers as the changes leave them, the ordered changes, and the mapped entities compared with the result.
+ */
+schema?: {
+kind: ("table" | "view")
+/**
+ * Present when the last change to the table in migration order drops it.
+ */
+dropped?: true
+columns: {
+name: string
+/**
+ * The type as the DDL or migration wrote it.
+ */
+type: string
+/**
+ * Null when the declaration does not say.
+ */
+nullable: (boolean | null)
+primary_key?: true
+path: string
+line: number
+}[]
+primary_key?: {
+name: (string | null)
+columns: string[]
+path: string
+line: number
+}
+indexes: {
+name: string
+columns: string[]
+unique: boolean
+path: string
+line: number
+}[]
+foreign_keys: {
+name: (string | null)
+columns: string[]
+ref_table: string
+ref_columns: string[]
+path: string
+line: number
+}[]
+triggers: {
+name: string
+timing: string
+path: string
+line: number
+}[]
+/**
+ * Every change to the table in the order applied: unversioned DDL first, then versioned migrations by version (an Alembic revision by its distance from the root of its chain), then Flyway repeatable scripts; within a file, source order.
+ */
+timeline: {
+n: number
+op: ("create_table" | "drop_table" | "rename_table" | "create_view" | "drop_view" | "add_column" | "drop_column" | "rename_column" | "alter_column" | "create_index" | "drop_index" | "add_foreign_key" | "add_primary_key" | "drop_constraint" | "create_trigger" | "drop_trigger")
+source: ("sql" | "alembic" | "ef")
+version?: string
+revision?: string
+column?: string
+to?: string
+type?: string
+name?: string
+columns?: string[]
+ref_table?: string
+path: string
+line: number
+}[]
+/**
+ * The entities mapped to the table, compared with the folded columns by member name. Inferred: see `note`.
+ */
+orm: {
+id: string
+qualified_name: string
+/**
+ * False when the snapshot declares no member symbols for the entity.
+ */
+compared: boolean
+/**
+ * Members with no column.
+ */
+entity_only: {
+member: string
+path: string
+line: number
+}[]
+/**
+ * Columns with no member.
+ */
+table_only: {
+column: string
+path: string
+line: number
+}[]
+note: string
+}[]
+/**
+ * mixed_sources: the changes come from more than one tool, whose versions have no order between them.
+ */
+order: ("by_version" | "mixed_sources")
+}
 }[]
 stopped_by: ("max_depth" | "node_budget" | null)
 }

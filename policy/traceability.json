@@ -2717,6 +2717,24 @@
     "FR3106": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
+    "FR3260": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3261": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3262": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3263": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3264": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3265": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
     "FR3110": [
       "packages/proofmesh/test/service-identity.test.ts"
     ],
@@ -3497,6 +3515,56 @@
     ],
     "FR4109": [
       "packages/proofmesh/test/n-plus-one.test.ts"
+    ],
+    "FR4000": [
+      "packages/proofmesh/test/column-sites.test.ts"
+    ],
+    "FR4001": [
+      "packages/proofmesh/test/column-sites.test.ts"
+    ],
+    "FR4002": [
+      "packages/proofmesh/test/column-sites.test.ts"
+    ],
+    "FR4003": [
+      "packages/proofmesh/test/column-sites.test.ts"
+    ],
+    "FR4004": [
+      "packages/proofmesh/test/column-sites.test.ts"
+    ],
+    "FR4005": [
+      "packages/proofmesh/test/column-sites.test.ts",
+      "packages/proofmesh/test/sql-parse.test.ts"
+    ],
+    "FR4006": [
+      "packages/proofmesh/test/column-sites.test.ts",
+      "packages/proofmesh/test/sql-parse.test.ts"
+    ],
+    "FR4007": [
+      "packages/proofmesh/test/column-sites.test.ts"
+    ],
+    "FR3600": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR3601": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR3602": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR3603": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR3604": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR3605": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR3606": [
+      "packages/proofmesh/test/schema-facts.test.ts"
+    ],
+    "FR3607": [
+      "packages/proofmesh/test/schema-facts.test.ts"
     ]
   },
   "manual": {

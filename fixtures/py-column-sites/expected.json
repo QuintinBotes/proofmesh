@@ -1,0 +1,236 @@
+{
+  "loads": [
+    {
+      "qualified_name": "store/service:kinds",
+      "path": "store/service.py",
+      "line": 7,
+      "orm": "sqlalchemy",
+      "table": "orders",
+      "entity": "store/models:Order",
+      "call": "query",
+      "select": [
+        "kind"
+      ],
+      "loaded": [
+        "kind"
+      ],
+      "read": [],
+      "used_in_query": [
+        "id"
+      ],
+      "unread": [],
+      "returned": true,
+      "over_fetch": false,
+      "reads_tracked": false
+    },
+    {
+      "qualified_name": "store/service:whole",
+      "path": "store/service.py",
+      "line": 11,
+      "orm": "sqlalchemy",
+      "table": "orders",
+      "entity": "store/models:Order",
+      "call": "select",
+      "select": null,
+      "loaded": [
+        "id",
+        "kind",
+        "memo"
+      ],
+      "read": [],
+      "used_in_query": [],
+      "unread": [],
+      "returned": false,
+      "over_fetch": false,
+      "reads_tracked": false
+    },
+    {
+      "qualified_name": "store/service:one",
+      "path": "store/service.py",
+      "line": 16,
+      "orm": "sqlalchemy",
+      "table": "orders",
+      "entity": "store/models:Order",
+      "call": "get",
+      "select": null,
+      "loaded": [
+        "id",
+        "kind",
+        "memo"
+      ],
+      "read": [],
+      "used_in_query": [],
+      "unread": [],
+      "returned": true,
+      "over_fetch": false,
+      "reads_tracked": false
+    },
+    {
+      "qualified_name": "store/service:rename",
+      "path": "store/service.py",
+      "line": 34,
+      "orm": "sqlalchemy",
+      "table": "orders",
+      "entity": "store/models:Order",
+      "call": "get",
+      "select": null,
+      "loaded": [
+        "id",
+        "kind",
+        "memo"
+      ],
+      "read": [],
+      "used_in_query": [],
+      "unread": [],
+      "returned": false,
+      "over_fetch": false,
+      "reads_tracked": false
+    }
+  ],
+  "writes": [
+    {
+      "qualified_name": "store/service:place",
+      "path": "store/service.py",
+      "line": 20,
+      "orm": "sqlalchemy",
+      "table": "orders",
+      "entity": "store/models:Order",
+      "call": "Order",
+      "kind": "insert",
+      "columns": [
+        "kind",
+        "memo"
+      ]
+    },
+    {
+      "qualified_name": "store/service:rush",
+      "path": "store/service.py",
+      "line": 25,
+      "orm": "sqlalchemy",
+      "table": "orders",
+      "entity": "store/models:RushOrder",
+      "call": "RushOrder",
+      "kind": "insert",
+      "columns": [
+        "kind"
+      ]
+    },
+    {
+      "qualified_name": "store/service:rename",
+      "path": "store/service.py",
+      "line": 35,
+      "orm": "sqlalchemy",
+      "table": "orders",
+      "entity": "store/models:Order",
+      "call": "order",
+      "kind": "assign",
+      "columns": [
+        "memo"
+      ]
+    },
+    {
+      "qualified_name": "store/service:bump",
+      "path": "store/service.py",
+      "line": 40,
+      "orm": "sqlalchemy",
+      "table": "orders",
+      "entity": "store/models:Order",
+      "call": "update().values",
+      "kind": "update",
+      "columns": [
+        "kind"
+      ]
+    },
+    {
+      "qualified_name": "store/service:bump",
+      "path": "store/service.py",
+      "line": 41,
+      "orm": "sqlalchemy",
+      "table": "orders",
+      "entity": "store/models:Order",
+      "call": "query().update",
+      "kind": "update",
+      "columns": [
+        "memo"
+      ]
+    },
+    {
+      "qualified_name": "store/service:bump",
+      "path": "store/service.py",
+      "line": 42,
+      "orm": "sqlalchemy",
+      "table": "orders",
+      "entity": "store/models:Order",
+      "call": "insert().values",
+      "kind": "insert",
+      "columns": [
+        "kind"
+      ]
+    }
+  ],
+  "raw_sql": [
+    {
+      "qualified_name": "store/service:raw",
+      "path": "store/service.py",
+      "line": 46,
+      "api": "sqlalchemy.text",
+      "op": "select",
+      "tables": [
+        "orders"
+      ],
+      "columns": [
+        "orders.id:read",
+        "orders.kind:read",
+        "orders.memo:read"
+      ],
+      "resolved": true,
+      "reason": null
+    },
+    {
+      "qualified_name": "store/service:dynamic",
+      "path": "store/service.py",
+      "line": 50,
+      "api": "sqlalchemy.text",
+      "op": null,
+      "tables": [],
+      "columns": [],
+      "resolved": false,
+      "reason": "dynamic"
+    },
+    {
+      "qualified_name": "store/service:concat",
+      "path": "store/service.py",
+      "line": 54,
+      "api": "sqlalchemy.text",
+      "op": null,
+      "tables": [],
+      "columns": [],
+      "resolved": false,
+      "reason": "dynamic"
+    },
+    {
+      "qualified_name": "store/service:variable",
+      "path": "store/service.py",
+      "line": 58,
+      "api": "sqlalchemy.text",
+      "op": null,
+      "tables": [],
+      "columns": [],
+      "resolved": false,
+      "reason": "dynamic"
+    },
+    {
+      "qualified_name": "store/service:maintenance",
+      "path": "store/service.py",
+      "line": 62,
+      "api": "sqlalchemy.text",
+      "op": null,
+      "tables": [],
+      "columns": [],
+      "resolved": false,
+      "reason": "unparsed"
+    }
+  ],
+  "unresolved_sql": 4,
+  "entities": 2
+}
