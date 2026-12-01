@@ -5,7 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { EvidenceStore } from '../src/evidence/store.js'
-import { fillMetrics } from '../src/indexer/metrics.js'
+import { startMetrics } from '../src/indexer/metrics.js'
 import { Catalog } from '../src/meshstore/catalog.js'
 import { lockHolder } from '../src/meshstore/index-lock.js'
 import { createStagingStore } from '../src/meshstore/snapshot.js'
@@ -17,7 +17,7 @@ async function until(ready: () => boolean, polls = 200): Promise<boolean> {
 }
 
 describe('FR2300 FR2301 FR265 FR274 metrics during a large index (#534)', () => {
-  it('sends one captured file at a time and keeps completed metrics when a silent worker ignores SIGTERM', async () => {
+  it('sends captured files no further ahead than its window (here one file) and keeps completed metrics when a silent worker ignores SIGTERM', async () => {
     const dir = tmpDir(), marker = path.join(dir, 'worker.pid'), entry = path.join(dir, 'metrics.mjs')
     fs.writeFileSync(entry, `
       import fs from 'node:fs'
@@ -44,7 +44,8 @@ describe('FR2300 FR2301 FR265 FR274 metrics during a large index (#534)', () => 
     })
     const read = vi.spyOn(store, 'read'), progress = vi.fn()
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    const metrics = fillMetrics(db, store, undefined, entry, undefined, progress)
+    // A window of one byte: a file is sent once the one before is answered.
+    const metrics = startMetrics(db, store, undefined, entry, undefined, 1).finish(progress)
     let completed = false
     void metrics.then(() => { completed = true }, () => { completed = true })
     try {
@@ -63,6 +64,36 @@ describe('FR2300 FR2301 FR265 FR274 metrics during a large index (#534)', () => 
       await metrics.catch(() => {})
       db.close()
     }
+  })
+})
+
+describe('FR3700 metrics are counted while the index writes the stages before them (#624)', () => {
+  it('sends the files within its window when it starts, before finish() is asked, and finish() writes their counts', async () => {
+    const dir = tmpDir(), seen = path.join(dir, 'seen.txt'), entry = path.join(dir, 'metrics.mjs')
+    fs.writeFileSync(entry, `
+      import fs from 'node:fs'
+      import readline from 'node:readline'
+      readline.createInterface({ input: process.stdin }).on('line', (line) => {
+        const { path, spans } = JSON.parse(line)
+        fs.appendFileSync(${JSON.stringify(seen)}, path + '\\n')
+        console.log(JSON.stringify({ path, metrics: { [spans[0].id]: [1, 1, 1, 0, 0] } }))
+      })
+    `)
+    const db = createStagingStore(path.join(dir, 'staging', 'facts.db')), store = new EvidenceStore(dir)
+    const insertFile = db.prepare("insert into file (id, path, content_hash, size, language, disposition, capabilities) values (?, ?, ?, ?, 'csharp', 'indexed', '{}')")
+    const insertSpan = db.prepare("insert into symbol (id, file_id, kind, name, qualified_name, start_byte, end_byte, start_line, end_line, stable_key, evidence_id) values (?, ?, 'method', ?, ?, 0, ?, 1, 1, ?, 'evidence')")
+    for (const name of ['a', 'b', 'c']) {
+      const source = Buffer.from(`int ${name}() { return 1; }\n`)
+      insertFile.run(name, `${name}.cs`, store.put(source), source.length)
+      insertSpan.run(name, name, name, name, source.length - 1, name)
+    }
+    try {
+      const measuring = startMetrics(db, store, undefined, entry)
+      // Nothing waits on the process yet: it has every file, as it would while the index writes doc comments and body hashes.
+      expect(await until(() => fs.existsSync(seen) && fs.readFileSync(seen, 'utf8') === 'a.cs\nb.cs\nc.cs\n')).toBe(true)
+      expect(await measuring.finish()).toEqual([])
+      expect(db.prepare('select id, lines from symbol order by id').all()).toEqual([{ id: 'a', lines: 1 }, { id: 'b', lines: 1 }, { id: 'c', lines: 1 }])
+    } finally { db.close() }
   })
 })
 
