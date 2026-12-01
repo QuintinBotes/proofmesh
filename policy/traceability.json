@@ -3715,6 +3715,24 @@
     ],
     "FR4806": [
       "packages/proofmesh/test/perf-gate.test.ts"
+    ],
+    "FR5100": [
+      "packages/proofmesh/test/n-plus-one-orms.test.ts"
+    ],
+    "FR5101": [
+      "packages/proofmesh/test/n-plus-one-orms.test.ts"
+    ],
+    "FR5102": [
+      "packages/proofmesh/test/n-plus-one-orms.test.ts"
+    ],
+    "FR5103": [
+      "packages/proofmesh/test/n-plus-one-orms.test.ts"
+    ],
+    "FR5104": [
+      "packages/proofmesh/test/n-plus-one-orms.test.ts"
+    ],
+    "FR5105": [
+      "packages/proofmesh/test/n-plus-one-orms.test.ts"
     ]
   },
   "manual": {

@@ -131,11 +131,11 @@
           },
           "in_loop": {
             "type": "boolean",
-            "description": "The call sits inside a loop or an iteration callback of its function (inferred from source by pattern). TypeORM only: false for Prisma and SQLAlchemy loads."
+            "description": "The call sits inside a loop or an iteration callback of its function (inferred from source by pattern). TypeORM, Prisma and SQLAlchemy; Entity Framework Core loads are not listed."
           },
           "unbounded": {
             "type": "boolean",
-            "description": "The call loads many rows (find, findBy, getMany) with no take or limit. TypeORM only: false for Prisma and SQLAlchemy loads."
+            "description": "The call loads many rows (TypeORM find, findBy, getMany; Prisma findMany; SQLAlchemy .all()) with no take or limit."
           }
         }
       }

@@ -8,7 +8,7 @@ export type Orm = 'typeorm' | 'prisma' | 'sqlalchemy'
 export type Entity = { id: string; name: string; qualified_name: string; orm: Orm; table: string | null; columns: Array<{ field: string; column: string }> }
 export type WriteKind = 'insert' | 'update' | 'upsert' | 'save' | 'assign'
 export type Found =
-  | { kind: 'load'; entity: Entity; call: string; index: number; select: string[] | null; used: string[]; variable?: string }
+  | { kind: 'load'; entity: Entity; call: string; index: number; select: string[] | null; used: string[]; variable?: string; /** Many rows, no bound (#668). */ unbounded?: boolean }
   | { kind: 'write'; entity: Entity; call: string; index: number; write: WriteKind; fields: string[] }
 export type RawSql = { api: string; index: number; op: string | null; tables: string[]; columns: SqlColumn[]; resolved: boolean; reason: 'dynamic' | 'unparsed' | null }
 
@@ -69,7 +69,7 @@ export function prismaFound(text: string, byAccessor: Map<string, Entity>): Foun
     const props = args.startsWith('{') ? objectProps(args) : new Map<string, string>()
     if (call.startsWith('find')) {
       const select = props.has('select') ? fieldsOf(entity, flagged(props.get('select'))) : null
-      out.push({ kind: 'load', entity, call, index: m.index, select, used: fieldsOf(entity, [...keysOf(props.get('where')), ...keysOf(props.get('orderBy'))]) })
+      out.push({ kind: 'load', entity, call, index: m.index, select, used: fieldsOf(entity, [...keysOf(props.get('where')), ...keysOf(props.get('orderBy'))]), unbounded: call === 'findMany' && !props.has('take') })
     } else {
       const create = call.startsWith('create') || call === 'upsert', update = call.startsWith('update') || call === 'upsert'
       const fields = fieldsOf(entity, call === 'upsert' ? [...dataKeys(props.get('create') ?? ''), ...dataKeys(props.get('update') ?? '')] : dataKeys(props.get('data') ?? ''))
@@ -136,7 +136,7 @@ export function sqlalchemyFound(text: string, byName: Map<string, Entity>): Foun
   }
   const column = (e: Entity, name: string) => e.columns.some((c) => c.field === name)
   const read = (entity: Entity, call: string, index: number, end: number, select: string[] | null) => {
-    const { calls } = chainFrom(text, end)
+    const { calls, end: chainEnd } = chainFrom(text, end)
     const update = calls.find(([n]) => n === 'update')
     if (update) { out.push({ kind: 'write', entity, call: `${call}().update`, index, write: 'update', fields: fieldsOf(entity, pyKeys(update[1])) }); return }
     if (calls.some(([n]) => n === 'delete')) return
@@ -147,7 +147,11 @@ export function sqlalchemyFound(text: string, byName: Map<string, Entity>): Foun
     }
     const variable = variableBefore(index)
     if (variable) bound.set(variable, entity)
-    out.push({ kind: 'load', entity, call, index, select, used: fieldsOf(entity, [...used]), variable })
+    // Many rows and no bound (#668): `.all()` without `.limit(...)`, also through `session.scalars(select(E)).all()`. Shortcut: a bare iteration of the query is not seen.
+    const tail = [...calls]
+    for (let pos = chainEnd, close: RegExpExecArray | null; (close = /^\s*\)/.exec(text.slice(pos))) && tail.length < 50;) { const more = chainFrom(text, pos + close[0].length); tail.push(...more.calls); pos = more.end }
+    const unbounded = tail.some(([n]) => n === 'all') && !tail.some(([n]) => n === 'limit' || n === 'slice')
+    out.push({ kind: 'load', entity, call, index, select, used: fieldsOf(entity, [...used]), variable, unbounded })
   }
   for (const m of text.matchAll(/\b(query|select)\s*\(/g)) {
     const open = m.index + m[0].length - 1, args = balanced(text, open), parts = splitTop(args.slice(1, -1))
