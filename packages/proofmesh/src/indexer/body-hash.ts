@@ -70,13 +70,15 @@ function declarationText(content: Buffer, start: number, end: number): string {
  * Fills `symbol.body_hash` and `body_tokens` from the captured content of each indexed file, at seal time, whatever adapter declared
  * the symbol. Returns the paths of files with symbols whose content was missing: their symbols stay null, and the snapshot says so.
  */
-export function fillBodyHashes(db: Database.Database, store: EvidenceStore, only?: Set<string>): string[] {
+export function fillBodyHashes(db: Database.Database, store: EvidenceStore, only?: Set<string>, progress?: (done: number, total: number) => void): string[] {
   const files = (db.prepare('select id, path, content_hash from file where content_hash is not null order by id').all() as Array<{ id: string; path: string; content_hash: string }>).filter((f) => !only || only.has(f.id))
+  progress?.(0, files.length)
   const symbols = db.prepare('select id, kind, name, start_byte, end_byte from symbol where file_id = ?')
   const set = db.prepare('update symbol set body_hash = ?, body_tokens = ? where id = ?')
   const missing: string[] = []
   db.transaction(() => {
-    for (const f of files) {
+    for (const [i, f] of files.entries()) {
+      if (i > 0 && i % 100 === 0) progress?.(i, files.length)
       const rows = symbols.all(f.id) as Array<{ id: string; kind: string; name: string; start_byte: number; end_byte: number }>
       if (!rows.length) continue
       const content = store.read(f.content_hash)
@@ -87,5 +89,6 @@ export function fillBodyHashes(db: Database.Database, store: EvidenceStore, only
       }
     }
   })()
+  progress?.(files.length, files.length)
   return missing.sort()
 }

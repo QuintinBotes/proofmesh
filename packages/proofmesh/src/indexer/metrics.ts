@@ -28,19 +28,22 @@ const spanKey = (s: Omit<Span, 'id'>) => `${s.start_byte}:${s.end_byte}:${s.star
  * Fills the metric columns of each measured symbol. A file whose content and spans are those of the `previous` snapshot keeps its
  * counts, so an index after a small edit parses only what changed. Returns the paths left unmeasured because the process failed.
  */
-export async function fillMetrics(db: Database.Database, store: EvidenceStore, previous?: Database.Database, entry = metricsEntry(), only?: Set<string>): Promise<string[]> {
+export async function fillMetrics(db: Database.Database, store: EvidenceStore, previous?: Database.Database, entry = metricsEntry(), only?: Set<string>, progress?: (done: number, total: number) => void): Promise<string[]> {
   const files = (db.prepare(`select f.id, f.path, f.language, f.content_hash from file f where f.content_hash is not null and f.language in (${marks(METRIC_LANGUAGES.length)})
     and exists (select 1 from symbol s where s.file_id = f.id and s.kind in (${marks(MEASURED_KINDS.length)})) order by f.path`).all(...METRIC_LANGUAGES, ...MEASURED_KINDS) as Array<{ id: string; path: string; language: string; content_hash: string }>).filter((f) => !only || only.has(f.id))
   const spans = db.prepare(`select id, start_byte, end_byte, start_line from symbol where file_id = ? and kind in (${marks(MEASURED_KINDS.length)}) order by start_byte, id`)
   const counted = (d: Database.Database) => { try { return hasMetrics(d) && JSON.parse((d.prepare("select value from meta where key = 'identity'").get() as { value: string }).value).metrics === METRICS_VERSION } catch { return false } }
   const before = previous && counted(previous) ? previous.prepare(`select s.start_byte, s.end_byte, s.start_line, ${METRICS.join(', ')} from symbol s join file f on f.id = s.file_id where f.path = ? and f.content_hash = ? and s.kind in (${marks(MEASURED_KINDS.length)})`) : undefined
   const found = new Map<string, number[]>(), todo: Array<typeof files[number] & { spans: Span[] }> = []
+  progress?.(0, files.length)
   for (const f of files) {
     const want = spans.all(f.id, ...MEASURED_KINDS) as Span[]
     const had = new Map((before?.all(f.path, f.content_hash, ...MEASURED_KINDS) as Array<Omit<Span, 'id'> & Record<string, number | null>> | undefined ?? []).map((r) => [spanKey(r), r]))
     if (!had.size || !want.every((w) => had.has(spanKey(w)))) { todo.push({ ...f, spans: want }); continue }
     for (const w of want) { const r = had.get(spanKey(w))!; if (r.lines !== null) found.set(w.id, METRICS.map((m) => r[m] as number)) }
   }
+  const reused = files.length - todo.length
+  progress?.(reused, files.length)
   if (!todo.length) return write(db, found, [])
   if (!entry) return write(db, found, todo.map((f) => f.path))
   const answered = new Set<string>()
@@ -56,6 +59,7 @@ export async function fillMetrics(db: Database.Database, store: EvidenceStore, p
         answered.add(r.path)
         for (const [id, m] of Object.entries(r.metrics)) if (m) found.set(id, m)
       } catch { /* not an answer */ }
+      if (answered.size % 100 === 0) progress?.(reused + answered.size, files.length)
     })
     // 'close', not 'exit': answers still in the pipe are read first.
     child.on('close', () => { clearTimeout(timer); resolve() })
@@ -69,6 +73,7 @@ export async function fillMetrics(db: Database.Database, store: EvidenceStore, p
     }
     child.stdin!.end()
   })
+  progress?.(reused + answered.size, files.length)
   return write(db, found, todo.filter((f) => !answered.has(f.path)).map((f) => f.path))
 }
 

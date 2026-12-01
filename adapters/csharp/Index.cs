@@ -17,12 +17,26 @@ public sealed class DeclarationIndex
     private readonly Dictionary<string, List<FactSymbol>> symbolsByPath = [];
     private readonly Dictionary<string, string> moduleByPath = [];
     private readonly HashSet<SyntaxTree> indexed = [];
+    private readonly Dictionary<Compilation, Dictionary<INamespaceSymbol, string[]>> namespaceImports = [];
 
     public IReadOnlyDictionary<string, List<FactSymbol>> SymbolsByPath => symbolsByPath;
     private readonly Dictionary<string, string> pathById = [];
     public string? PathOfId(string id) => pathById.GetValueOrDefault(id);
     public string? ModuleOf(string path) => moduleByPath.GetValueOrDefault(path);
     public bool Has(SyntaxTree tree) => files.ContainsKey(tree);
+
+    // Namespace membership and symbol binding can differ between compilations, even for the same linked file.
+    internal IReadOnlyList<string> NamespacePaths(Compilation compilation, INamespaceSymbol ns)
+    {
+        if (!namespaceImports.TryGetValue(compilation, out var byNamespace))
+            namespaceImports.Add(compilation, byNamespace = new(SymbolEqualityComparer.Default));
+        if (!byNamespace.TryGetValue(ns, out var paths))
+        {
+            paths = ns.GetTypeMembers().Select(LocalIdOf).OfType<string>().Select(PathOfId).OfType<string>().Distinct().ToArray();
+            byNamespace.Add(ns, paths);
+        }
+        return paths;
+    }
 
     public void AddTree(SyntaxTree tree, string path, byte[] bytes)
     {
@@ -81,6 +95,7 @@ public sealed class DeclarationIndex
     public void IndexDeclarations(SemanticModel? model, SyntaxTree tree)
     {
         if (!indexed.Add(tree)) return;
+        namespaceImports.Clear();
         var path = files[tree].Path;
         var list = symbolsByPath.TryGetValue(path, out var existing) ? existing : symbolsByPath[path] = [];
         var root = tree.GetRoot();

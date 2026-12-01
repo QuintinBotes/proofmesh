@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+C# cold indexing reports file loading, declarations and framework progress, and reuses project and namespace lookups across analysis batches. The write phase reports relationship sites, search terms and database indexes as they are built (#514).
+
 The Observatory's Terrain is a force layout clustered by area (#451; FR1220, FR1400 to FR1408): symbols are points, resolved relationships are links that pull linked code together, and each area is a cluster inside a soft hull with its name. Positions come from the server, deterministic and cached per snapshot (Galaxy payload format 10; seeded by each symbol's file and name, so a commit moves no symbol more than 2% of the map's width). Zoom names the busiest symbols first; pointing at a symbol lights it and its neighbours. The Terrain's legend no longer says nearness is no relationship: it says what nearness means. The pointer's tip no longer clips at the right edge. `get_symbol_card` no longer fails its own schema for a TypeScript overload, which broke opening such a symbol from the Terrain.
 The Observatory's memory bar (#426, #47 SC-005) is restated as app-attributable memory: the browser's total resident memory minus a baseline the bench measures in the same run (a blank page, the same flags), at most 150 MB at TypeORM scale and 300 MB at 250,000 symbols. `pnpm bench:observatory --check` measures the baseline per cold run, reports `app_rss_mb`, and fails when it is over the bar; the old 300 MB and 600 MB totals are no longer budgets.
 

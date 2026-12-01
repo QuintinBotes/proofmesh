@@ -6977,6 +6977,14 @@ depends_on?: string[]
 export interface LogNotification {
 level: ("debug" | "info" | "warning" | "error")
 message: string
+/**
+ * Optional counters for work during the initialize request. Counts apply to the named stage.
+ */
+initialize?: {
+stage: ("loading" | "declarations" | "framework")
+done: number
+total: number
+}
 }
 
 export interface ShutdownRequest {

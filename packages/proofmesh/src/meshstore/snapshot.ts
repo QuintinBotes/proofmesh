@@ -37,8 +37,13 @@ const deferred = (): string[] => readSql(`snapshot-format/${FORMAT_VERSION}.sql`
 export function deferIndexes(db: Database.Database): void {
   for (const sql of deferred()) db.exec(`drop index if exists ${/^CREATE INDEX (\w+)/.exec(sql)![1]}`)
 }
-export function restoreIndexes(db: Database.Database): void {
-  for (const sql of deferred()) db.exec(sql.replace('CREATE INDEX', 'CREATE INDEX IF NOT EXISTS'))
+export function restoreIndexes(db: Database.Database, progress?: (done: number, total: number) => void): void {
+  const indexes = deferred()
+  progress?.(0, indexes.length)
+  for (const [i, sql] of indexes.entries()) {
+    db.exec(sql.replace('CREATE INDEX', 'CREATE INDEX IF NOT EXISTS'))
+    progress?.(i + 1, indexes.length)
+  }
 }
 
 /** A staging file survives a crash of the indexing process with every committed batch intact, so an interrupted run can resume it. */

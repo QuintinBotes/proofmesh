@@ -14,9 +14,11 @@ JSON-RPC 2.0, one JSON object per line. Requests and answers go over standard ou
 | `workspace` | core to adapter | Asked once per index, before any batch, and never cached: facts that span files, such as a dependency-injection container or a service registry. |
 | `analyze` | core to adapter | A batch of paths. The adapter answers with symbols, relationships, one file result per path, and diagnostics, for those paths only. |
 | `shutdown` | core to adapter | Answer it, then exit. |
-| `log` | adapter to core | A notification with a level and a message. |
+| `log` | adapter to core | A notification with a level and a message. During initialization it can include an `initialize` object with `stage`, `done` and `total` counters. |
 
 The adapter reads files from the workspace directory, which holds exactly the captured content, never from the live repository. It may read the external inputs it declares (installed packages, SDK reference assemblies) read-only, and names each in `external_inputs`, so their versions join snapshot identity.
+
+Initialization counters restart at zero for each stage. The C# adapter reports source files loaded, files whose declarations were indexed, and framework rule work completed. The core displays the counters and keeps them out of the snapshot.
 
 ## Versions (A22)
 

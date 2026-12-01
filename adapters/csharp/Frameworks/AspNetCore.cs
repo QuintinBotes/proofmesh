@@ -49,7 +49,7 @@ public sealed class AspNetCore : IExtractor
 
     public void Extract(ExtractionContext context)
     {
-        foreach (var tree in context.Trees)
+        foreach (var tree in context.VisitTrees())
         {
             var model = context.Compilation.GetSemanticModel(tree, ignoreAccessibility: true);
             foreach (var node in tree.GetRoot().DescendantNodes())

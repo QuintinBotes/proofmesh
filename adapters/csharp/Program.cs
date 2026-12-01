@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Diagnostics;
 using Microsoft.CodeAnalysis;
 using Proofmesh.Adapter.CSharp;
 using CapturedWorkspace = Proofmesh.Adapter.CSharp.CapturedWorkspace;
@@ -16,6 +17,16 @@ void Send(object message) { var bytes = JsonSerializer.SerializeToUtf8Bytes(mess
 // deadlocked process stops writing and is still caught.
 var current = new WorkState();
 void Progress(string message) => current.Message = message;
+string? initStage = null;
+long lastInitReport = 0;
+void InitializeProgress(string stage, int done, int total)
+{
+    var changed = initStage != stage;
+    initStage = stage;
+    if (!changed && done != total && Stopwatch.GetElapsedTime(lastInitReport) < TimeSpan.FromSeconds(1)) return;
+    lastInitReport = Stopwatch.GetTimestamp();
+    Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = "initializing", initialize = new { stage, done, total } } });
+}
 using var heartbeat = new Timer(_ =>
 {
     if (current.Busy) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"working: {current.Message}" } });
@@ -29,6 +40,7 @@ JsonNode? conventions = null;
 var index = new DeclarationIndex();
 var treeByPath = new Dictionary<string, SyntaxTree>();
 List<LoadedProject>? projects = null;
+var projectOf = new Dictionary<SyntaxTree, LoadedProject>();
 var pendingProjectFacts = new AnalyzeResult();
 var loadDiagnostics = new List<Proofmesh.Adapter.CSharp.Diagnostic>();
 var extensionFacts = new AnalyzeResult();
@@ -39,31 +51,50 @@ string? roslynVersion = typeof(Compilation).Assembly.GetName().Version?.ToString
 async Task EnsureLoadedAsync()
 {
     if (projects is not null) return;
+    InitializeProgress("loading", 0, workspace!.SourceFiles.Count);
+    var loaded = 0;
+    void TreeLoaded() => InitializeProgress("loading", ++loaded, workspace.SourceFiles.Count);
     projects = mode == "trusted_build"
-        ? await TrustedLoader.LoadAsync(workspace!, index, treeByPath, loadDiagnostics, Progress)
-        : NoExecutionLoader.Load(workspace!, index, treeByPath, loadDiagnostics, Progress, externalInputs);
+        ? await TrustedLoader.LoadAsync(workspace, index, treeByPath, loadDiagnostics, Progress, TreeLoaded)
+        : NoExecutionLoader.Load(workspace, index, treeByPath, loadDiagnostics, Progress, externalInputs, TreeLoaded);
+    InitializeProgress("declarations", 0, treeByPath.Count);
     foreach (var p in projects)
         foreach (var tree in p.Trees)
         {
+            // A linked tree may appear in several compilations. Keep the first owner, as in the analysis response.
+            if (!projectOf.TryAdd(tree, p)) continue;
             Progress($"indexing declarations in {p.Name}");
             index.IndexDeclarations(p.Compilation.GetSemanticModel(tree, ignoreAccessibility: true), tree);
+            InitializeProgress("declarations", projectOf.Count, treeByPath.Count);
         }
     Extractor.ProjectFacts(projects, workspace!, index, pendingProjectFacts);
     var extractors = Frameworks.BuiltIn(conventions).Concat(ExtensionLoader.Load(extensionPaths, loadDiagnostics)).ToList();
     var declared = new HashSet<string>(StringComparer.Ordinal);
     var registry = new ServiceRegistry();
     var dispatches = new DispatchRegistry();
+    var frameworkTotal = projects.Sum(p => p.Trees.Count) * extractors.Count + extractors.Count;
+    var frameworkDone = 0;
+    InitializeProgress("framework", frameworkDone, frameworkTotal);
     foreach (var p in projects)
         foreach (var x in extractors)
         {
             Progress($"framework rules {x.Id} in {p.Name}");
-            try { x.Extract(new ExtractionContext(p.Compilation, new ProjectFacts(p.Name, p.ProjectPath, p.Directory), p.Trees, index, extensionFacts.Symbols.Add, extensionFacts.Relationships.Add, declared, registry, dispatches)); }
+            var start = frameworkDone;
+            var context = new ExtractionContext(p.Compilation, new ProjectFacts(p.Name, p.ProjectPath, p.Directory), p.Trees, index, extensionFacts.Symbols.Add, extensionFacts.Relationships.Add, declared, registry, dispatches)
+            {
+                TreeFinished = done => InitializeProgress("framework", start + done, frameworkTotal),
+            };
+            try { x.Extract(context); }
             catch (Exception ex) { loadDiagnostics.Add(new Proofmesh.Adapter.CSharp.Diagnostic("error", $"extension {x.Id} failed on {p.Name}: {ex.GetType().Name}: {ex.Message}")); }
+            finally { context.TreeFinished = null; }
+            frameworkDone += p.Trees.Count;
+            InitializeProgress("framework", frameworkDone, frameworkTotal);
         }
     foreach (var x in extractors)
     {
         try { x.Finish(); }
         catch (Exception ex) { loadDiagnostics.Add(new Proofmesh.Adapter.CSharp.Diagnostic("error", $"extension {x.Id} failed to finish: {ex.GetType().Name}: {ex.Message}")); }
+        InitializeProgress("framework", ++frameworkDone, frameworkTotal);
     }
 }
 
@@ -71,7 +102,6 @@ async Task<AnalyzeResult> AnalyzeAsync(IReadOnlyList<string> paths)
 {
     await EnsureLoadedAsync();
     var result = new AnalyzeResult();
-    var projectOf = projects!.SelectMany(p => p.Trees.Select(t => (t, p))).GroupBy(x => x.t).ToDictionary(g => g.Key, g => g.First().p);
     foreach (var path in paths)
     {
         if (!treeByPath.TryGetValue(path, out var tree) || !projectOf.TryGetValue(tree, out var project))
