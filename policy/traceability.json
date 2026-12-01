@@ -3761,6 +3761,27 @@
     "FR5105": [
       "packages/proofmesh/test/n-plus-one-orms.test.ts"
     ],
+    "FR5400": [
+      "packages/proofmesh/test/transaction-boundaries.test.ts"
+    ],
+    "FR5401": [
+      "packages/proofmesh/test/transaction-boundaries.test.ts"
+    ],
+    "FR5402": [
+      "packages/proofmesh/test/transaction-boundaries.test.ts"
+    ],
+    "FR5403": [
+      "packages/proofmesh/test/transaction-boundaries.test.ts"
+    ],
+    "FR5404": [
+      "packages/proofmesh/test/transaction-boundaries.test.ts"
+    ],
+    "FR5405": [
+      "packages/proofmesh/test/transaction-boundaries.test.ts"
+    ],
+    "FR5406": [
+      "packages/proofmesh/test/transaction-boundaries.test.ts"
+    ],
     "FR5000": [
       "packages/proofmesh/test/deps-suggest.test.ts"
     ],
