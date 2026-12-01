@@ -57,7 +57,7 @@ test('#46 S1 FR1402 FR1407 at fit: areas with their names and counts, no symbol 
 test('FR1404 the overview creates no WebGL context until a search or zoom needs the camera, and one context then serves every later frame', async () => {
   const probe = await context.newPage()
   try {
-    await probe.setViewportSize({ width: 760, height: 540 })
+    await probe.setViewportSize({ width: 940, height: 540 })
     await probe.addInitScript(() => {
       const getContext = HTMLCanvasElement.prototype.getContext
       Object.assign(window, { contexts: 0 })

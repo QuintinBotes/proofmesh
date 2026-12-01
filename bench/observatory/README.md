@@ -28,6 +28,7 @@ Frame, palette, evidence and stability percentiles use nearest rank. For 20 orde
 | `--runs N` | 3 | Measured cold runs. One more, the machine's first, runs before them and is reported apart. |
 | `--budgets <file>` | `budgets.json` | |
 | `--inject-task-ms N` | | A main-thread task of N ms right after the first draw: a stand-in for a slowed build, to show `--check` catches one. |
+| `--mobile` | | A 390 x 844 touch viewport with the CPU slowed 4x (#565); the same budgets apply. |
 | `--query <text>` | `order` | The search timed. |
 | `--data-dir <dir>` | | Measure an indexed data directory as it is (`--workspace W --repository R` opens one member). No stability step. |
 
