@@ -299,10 +299,14 @@ describe('FR218 a language listed as supported for a tier has its Rosetta sectio
   const copyDocs = (extraRow?: string, from = ROSETTA, into = tmpDir('pm-rosetta-')): string => {
     const root = into
     fs.cpSync(from, path.join(root, 'fixtures', 'rosetta'), { recursive: true, filter: (s) => !path.relative(from, s).split(path.sep).includes('repo') })
+    // A tier the benchmark table marks supported is read against its committed results (FR3036).
+    fs.cpSync(path.join(ROOT, 'bench', 'graph-bench', 'results'), path.join(root, 'bench', 'graph-bench', 'results'), { recursive: true })
     fs.mkdirSync(path.join(root, 'docs', 'proofmesh'), { recursive: true })
     let doc = fs.readFileSync(path.join(ROOT, 'docs', 'proofmesh', 'languages.md'), 'utf8')
     if (extraRow) doc = doc.replace(/(\| `typescript` \| precise \|.*\n)/, `$1${extraRow}\n`)
     fs.writeFileSync(path.join(root, 'docs', 'proofmesh', 'languages.md'), doc)
+    // A benchmark row marked supported is checked against the committed results, so the copy keeps them.
+    fs.cpSync(path.join(ROOT, 'bench', 'graph-bench', 'results'), path.join(root, 'bench', 'graph-bench', 'results'), { recursive: true })
     return root
   }
   const run = (root: string) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'check-languages.mjs'), root], { encoding: 'utf8' })
