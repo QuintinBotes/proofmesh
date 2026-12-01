@@ -3565,6 +3565,30 @@
     ],
     "FR4309": [
       "packages/proofmesh/test/deploy-events.test.ts"
+    ],
+    "FR4200": [
+      "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4201": [
+      "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4202": [
+      "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4203": [
+      "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4204": [
+      "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4205": [
+      "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4206": [
+      "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4207": [
+      "packages/proofmesh/test/migration-safety.test.ts"
     ]
   },
   "manual": {

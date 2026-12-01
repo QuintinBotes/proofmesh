@@ -98,6 +98,21 @@ Cancellation has a limit. Queries run synchronously against SQLite, so the serve
 
 A table's row carries a `schema` when DDL or a migration declares it (SQL, Flyway, Alembic or EF Core migrations; see `languages.md`): the columns, indexes, primary key, foreign keys and triggers the changes leave, each with its file and line; the `timeline` of changes in the order they were applied (`order` is `mixed_sources` when more than one tool changed the table, whose versions have no order between them); and, per mapped entity, the members with no column (`entity_only`) and the columns with no member (`table_only`), inferred by name. The section is absent for a table only an ORM mapping declares. It is what the files say, read without running them, so it can differ from the live database.
 
+## Migration safety findings (#611; FR4200 to FR4205)
+
+`get_findings` also lists Proofmesh's own findings about the migrations a table went through, after strong_migrations and Atlas lint. They have tool `proofmesh migration-safety` and import `proofmesh`, and answer to `paths` and `subject_ids` like an imported finding. Each change of the folded timeline (SQL, Flyway, Alembic, EF Core) is judged against the table as it stood before it; a table the same file creates is empty, so nothing on it is flagged.
+
+| rule | flagged | base level |
+| --- | --- | --- |
+| `non_concurrent_index` | `CREATE INDEX` without `CONCURRENTLY` (SQL), an Alembic `create_index` without `postgresql_concurrently` | note |
+| `backfill_in_ddl_transaction` | an `UPDATE`, `DELETE FROM` or `INSERT ... SELECT` in a versioned migration that also changes the table's structure | note |
+| `drop_column` | a column dropped | warning |
+| `rename_column` | `RENAME COLUMN`, MySQL `CHANGE`, an `alter_column` with a new name | warning |
+| `add_not_null` | a column added NOT NULL with no default (SQL, Alembic), or set NOT NULL | warning |
+| `type_change` | a column's type changed to a different one | warning |
+
+The `migration` object of a finding carries the table, the position `n` of the change in the `schema.timeline` of `get_table_reach` (whose entries show their `findings`), and `severity`: the level rises one step for each of `shared` (a sealed workspace link file says another repository reaches the table, #610) and `hot` (imported query statements on the table add up to 1,000 calls, #608), to `error` at most. A dropped or renamed column lists `readers`, the code that references a property of an entity mapped to the table whose name matches the column, and `observed_queries`, the imported statements that name it. Not read: the SQL dialect (the index rule is PostgreSQL's), raw SQL in code, reflection and query keys, EF Core index concurrency and column defaults, lock timeouts and live row counts.
+
 ## Relationship basis (FR181 to FR190)
 
 Every relationship row `get_relationships` answers, and every dependent, test and path hop reached through relationships, carries `basis`: `observed` when a compiler, an index or a declared configuration proves the relationship, `inferred` when a convention, a name match or a contract match suggests it. It is derived when the answer is built, not stored: a row is `inferred` when its resolution is `candidate` or `ambiguous`, its origin is `contract_match`, `documentation` or `model_hypothesis`, or its `detail.inferred` is set. `resolved_external` rows are observed. An unresolved boundary is no relationship and has no `basis`.
