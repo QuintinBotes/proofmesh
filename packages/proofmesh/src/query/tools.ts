@@ -150,6 +150,8 @@ const CONTINUED = 'Results were truncated; pass completion.next_cursor as cursor
 type DiagramContext = { traceEnds?: string[]; impact: Map<string, DiagramHop & { to: string }>; completeness: Map<string, DiagramHop> }
 type Ctx = { boundaryPolicy?: Policy; diagram?: DiagramContext; edit?: Envelope['edit']; dataDir: string; db: Database.Database; catalog: Catalog; snapshot: SnapshotRow; limits: AppliedLimits; started: number; store: EvidenceStore; repo: { id: string; name: string; root: string }; page: { offset: number; query: string }; compact: boolean; lean: boolean }
 /** Lean leaves out the standing notes, so a lean answer that asks for references says what the snapshot records of them. */
+/** An interface or a type alias: code uses it by naming it as a type, which is a reference and never a call. */
+const isTypeSubject = (db: Database.Database, id: string): boolean => !!db.prepare("select 1 from symbol where id = ? and kind in ('interface', 'type_alias')").get(id)
 const leanReferencesNote = (ctx: Ctx, types: readonly string[]): string[] => {
   const note = ctx.lean && types.includes('references') ? referencesNote(snapshotSummary(ctx.db, ctx.snapshot.id).capabilities.references) : null
   return note ? [note] : []
@@ -923,7 +925,7 @@ function tracePaths(ctx: Ctx, input: Record<string, unknown>, ws: Workspace | nu
     if (!ctx.db.prepare('select 1 from symbol where id = ?').get(id) && !sideOf(String(id))) throw new ProofmeshError('NOT_FOUND', `symbol ${String(id)} is not in snapshot ${ctx.snapshot.id}${ws ? ' nor in a linked workspace member' : ''}`)
     return String(id)
   }
-  const types = (input.types as string[]) ?? ['calls', ...DISPATCH_TYPES]
+  const types = (input.types as string[]) ?? ['calls', 'dispatches_to', ...DISPATCH_TYPES]
   const resolutions = (input.resolutions as string[]) ?? ['resolved']
   // A file and its module symbol are one node (FR090): imports run between files, calls from the module, so a path is
   // traced over both and shows the module symbol.
@@ -1116,6 +1118,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const languages = censusRows
     const cycles = (meta.module_cycles ? JSON.parse(meta.module_cycles) : []) as ModuleCycle[]
     const docMentions = { ...mentionCounts(ctx.db), stale: meta.doc_links ? (JSON.parse(meta.doc_links) as { stale: unknown[] }).stale.length : 0 }
+    const failedFiles = ctx.db.prepare("select path, coalesce(disposition_detail, 'adapter_failure') as reason from file where disposition = 'failed' order by path").all() as Array<{ path: string; reason: string }>
     const fileSummary = [...groups.values()].sort((a, b) => b.files - a.files || (a.extension < b.extension ? -1 : 1)).slice(0, 50)
     const extensionRanking = [...unsupported].map(([extension, files]) => ({ extension, files }))
       .sort((a, b) => b.files - a.files || (a.extension < b.extension ? -1 : 1))
@@ -1143,6 +1146,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         },
         files,
         file_summary: fileSummary,
+        ...(failedFiles.length ? { failed_files: failedFiles.slice(0, ctx.limits.max_rows) } : {}),
         unsupported_extensions: extensionRanking.slice(0, ctx.limits.max_rows),
         languages,
         // The FFI seams by mechanism (FR467); empty for a snapshot sealed before the FFI rules, or with none.
@@ -1212,7 +1216,9 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const env = subjects.some((id) => ctx.db.prepare("select 1 from symbol where id = ? and kind = 'env_var'").get(id))
     // A changed file reaches the files that import it, so a file subject follows imports unless the caller names the types.
     const files = subjects.every((id) => id.startsWith('file_') || fileAlias(ctx.db, id) !== undefined)
-    const types = (input.types as string[] | undefined) ?? [...IMPACT_TYPES, ...(env ? ['reads_env'] : []), ...(files ? ['imports'] : [])]
+    // An interface or a type alias is used as a type, which only a reference edge records: its subjects follow references by default.
+    const typeOnly = subjects.every((id) => isTypeSubject(ctx.db, id))
+    const types = (input.types as string[] | undefined) ?? [...IMPACT_TYPES, ...(env ? ['reads_env'] : []), ...(files ? ['imports'] : []), ...(typeOnly ? ['references'] : [])]
     const follow = resolveFollow(ctx.db, input.include_inferred, subjects)
     const across = input.include_workspace === true
     const { reached_by, sites, ...r } = analyzeImpact(ctx.db, ctx.snapshot.id, subjects, types, ctx.limits.max_depth, across || input.include_observed === true ? Number.MAX_SAFE_INTEGER : ctx.limits.max_rows, undefined, follow.on)
@@ -1629,7 +1635,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       for (const a of symbols.ambiguous) { markGenerated(a.removed, was); markGenerated(a.added, now) }
       const inHead = (p: string) => !!ctx.db.prepare('select 1 from file where path = ?').get(p)
       for (const c of files.disposition_changes) if ((inHead(c.path) ? now : was).has(c.path)) c.generated = true
-      return { data: r.data, stop_reasons: r.truncated ? ['max_rows'] : [], limitations: [...partialLimitations(db, base.id), 'Symbols are matched by kind and qualified name; a removed and an added symbol that match by body hash are paired instead.', ...r.limitations] }
+      return { data: r.data, stop_reasons: r.truncated ? ['max_rows'] : [], shrink: ['symbols.changed', 'symbols.added', 'symbols.removed', 'symbols.paired', 'symbols.ambiguous', 'files.changed', 'files.added', 'files.removed', 'files.disposition_changes'], limitations: [...partialLimitations(db, base.id), 'Symbols are matched by kind and qualified name; a removed and an added symbol that match by body hash are paired instead.', ...r.limitations] }
     } finally {
       db.close()
     }
@@ -2158,6 +2164,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const limitations = [
       'A symbol is unused when no resolved relationship from another symbol uses it (a call, reference, import, inheritance or injection). A use by reflection, configuration, a string or a call that did not resolve is not seen, so read possibly_used and the unresolved calls before deleting anything.',
       ...(refs ? [refs] : []),
+      ...(rows.some((r) => r.group === 'possibly_used' && r.path.endsWith('.rb') && r.kind === 'class') ? ['Ruby classes are never listed as unused: the syntax tier does not resolve constants or autoloading, so a use of a class is not seen; search for the constant before deleting.'] : []),
       ...(totals.reachable_only_by.public_export ? ['public_export: exported (export, or an export list) from a file that a package.json main, module, types or exports names, or that such a file re-exports; a file re-exported by name counts whole.'] : []),
       ...(input.include_tests === true ? [] : ['Test code was not checked; a symbol only test code uses is listed under reachable_only_by test.']),
       ...generatedNote(ctx, 'dead code', input),
@@ -2195,6 +2202,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       'Framework entry points are the endpoints and jobs the snapshot records; package entries come from package.json main, module, types, exports and bin, mapped to the indexed file they name (a .js path to its .ts source), else shown at the manifest as not_indexed. A deploy entry is a module a Dockerfile, Compose service, Kubernetes workload or CI job runs, inferred from the command its deploy file writes.',
       ...generatedNote(ctx, 'entry points', input),
     ]
+    // No endpoint although ASP.NET Core actions were seen and left unrouted: say why, so an empty answer is not read as none exist.
+    if (!totals.endpoint && (ctx.db.prepare("select count(*) as n from assertion where type = 'exposes' and resolution = 'unresolved'").get() as { n: number }).n) limitations.push('No endpoint was recorded, but some controller actions were found whose route is not known (conventional routing with no constant MapControllerRoute template, a route that is not a constant, or a route token the rules do not model); see get_relationships on an action for the reason.')
     if (search) limitations.push('Static reachability on this snapshot through resolved calls, registered handlers, jobs and possible dispatch. Unresolved sites and search limits can hide other roots. Each witness lists its call sites in order.')
     const entries = rows.slice(ctx.page.offset, end)
     const witnesses = (entries: typeof rows) => search ? [...new Set((entries as typeof search.hits).flatMap((r) => r.witnesses.flat().flatMap((h) => h.evidence_ids)))] : []
@@ -2492,7 +2501,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     // An environment variable answers who reads it and where it is set (FR2264).
     const envVar = !isFile && !isExternal ? (ctx.db.prepare("select name from symbol where id = ? and kind = 'env_var'").get(subject) as { name: string } | undefined) : undefined
     const env = envVar ? envFacts(ctx.db, [subject]).get(subject)! : undefined
-    const types = (input.types as string[]) ?? (env ? ['reads_env', 'defines_env'] : [isFile ? 'imports' : 'calls'])
+    const types = (input.types as string[]) ?? (env ? ['reads_env', 'defines_env'] : [isFile ? 'imports' : 'calls', ...(isTypeSubject(ctx.db, subject) ? ['references'] : [])])
     // Outbound rows default to code in the repository: calls into frameworks and libraries are most of a method's calls and rarely the question.
     // Only calls into frameworks and libraries are left out by default; a type whose targets are external by nature, such as a package
     // dependency, keeps them.
@@ -2595,7 +2604,11 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     })
     const truncated = relationships.length > ctx.limits.max_rows
     const dynamicReads = env ? (ctx.db.prepare("select count(*) as n from assertion where type = 'reads_env' and resolution = 'unresolved'").get() as { n: number }).n : 0
+    // A subclass or implementer the resolver could not bind (a module it has no declared dependency on this one) is no row here, and says so.
+    const unboundHeritage = direction !== 'out' && !isFile && !isExternal && types.some((t) => t === 'implements' || t === 'inherits')
+      ? (ctx.db.prepare(`select count(*) as n from assertion a join symbol s on s.id = ? where a.type in ('implements', 'inherits') and a.resolution = 'unresolved' and (json_extract(a.detail, '$.name') = s.name or json_extract(a.detail, '$.name') like '%.' || s.name)`).get(subject) as { n: number }).n : 0
     const limitations = [
+      ...(unboundHeritage ? [`${unboundHeritage} unresolved implements or inherits site${unboundHeritage === 1 ? ' names' : 's name'} this symbol's name but could not be bound to it (often a module with no declared dependency on this one), so the implementers and subclasses listed may be incomplete.`] : []),
       ...(env ? [`${envVar!.name} is read at ${env.reads} site${env.reads === 1 ? '' : 's'} by ${env.readers} symbol${env.readers === 1 ? '' : 's'} and defined at ${env.defined} place${env.defined === 1 ? '' : 's'} in the repository${env.undefined_in_repository ? '; it is undefined_in_repository, so it must come from the environment the code runs in' : ''}${env.unread ? '; it is unread by any literal-name read in code' : ''}.`] : []),
       ...(dynamicReads ? [`${dynamicReads} read${dynamicReads === 1 ? '' : 's'} in this snapshot name${dynamicReads === 1 ? 's' : ''} its variable dynamically (dynamic_name) and could also read this one.`] : []),
       // Lean rows leave the boundaries out, so its note counts those calling the subject's name and says how to list them.

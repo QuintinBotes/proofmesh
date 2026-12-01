@@ -67,4 +67,18 @@ describe('FR019 FR063 compare_snapshots: two sealed files of one repository, rea
     expect(r.data.symbols.counts.removed).toBeGreaterThan(1)
     expect(r.completion).toMatchObject({ truncated: true, stop_reasons: ['max_rows'] })
   }, 240000)
+
+  it('#484 cuts rows to fit max_bytes instead of refusing, and says so', () => {
+    const repo = tmpDir(), d = tmpDir()
+    const fns = (n: number) => Array.from({ length: n }, (_, i) => `export function f${i}(a: number): number {\n  return a + ${i}\n}\n`).join('')
+    fs.writeFileSync(path.join(repo, 'a.ts'), fns(120))
+    for (const args of [['init'], ['repo', 'add', repo]]) expect(cli(['--data-dir', d, ...args]).status).toBe(0)
+    const base = index(d, repo)
+    fs.writeFileSync(path.join(repo, 'a.ts'), `// shift\n${fns(120)}`)
+    index(d, repo)
+    const r = tool(d, 'compare_snapshots', { base_snapshot_id: base, limits: { max_bytes: 30000 } }) as any
+    expect(r.completion.stop_reasons).toContain('max_bytes')
+    expect(r.data.symbols.counts.changed).toBeGreaterThan(r.data.symbols.changed.length)
+    expect(JSON.stringify(r).length).toBeLessThanOrEqual(30000)
+  }, 240000)
 })

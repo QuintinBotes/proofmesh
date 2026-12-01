@@ -103,6 +103,14 @@ describe('the standing references limitation follows the snapshot\'s capability'
     expect(tool(dataDir, 'find_symbols', { text: 'Cart' }).limitations).toContain('References other than calls and imports are recorded only where an adapter supports them (C# uses of repository declarations, TypeScript uses of repository types, Python uses of repository classes and functions); elsewhere a missing reference is not evidence of no use.')
   })
 
+  it('#537 an interface used only as a type has dependents and relationships by default; a function subject keeps its types', async () => {
+    const { dataDir } = await indexedRepo({ 'src/Unit.ts': 'export interface Unit { a: number }\nexport function f(): number { return 1 }\n', 'src/use.ts': "import { Unit } from './Unit'\nexport const u: Unit = { a: 1 }\n" })
+    const unit = symbolId(dataDir, 'src/Unit:Unit')
+    expect((tool(dataDir, 'analyze_impact', { subject_ids: [unit] }).data.dependents as Array<{ name: string }>).map((d) => d.name)).toEqual(['u'])
+    expect((tool(dataDir, 'get_relationships', { subject_id: unit, direction: 'in' }).data.relationships as unknown[])).toHaveLength(1)
+    expect(tool(dataDir, 'analyze_impact', { subject_ids: [symbolId(dataDir, 'src/Unit:f')] }).data.dependents).toHaveLength(0)
+  })
+
   it('FR1640 says references are partial for a snapshot of Python alone that records none, as the adapter looked for them', async () => {
     const { dataDir } = await indexedRepo({ 'shop/cart.py': 'class Cart:\n    pass\n', 'shop/app.py': 'from shop.cart import Cart\n\n\ndef make() -> None:\n    Cart()\n' })
     expect(tool(dataDir, 'get_relationships', { subject_id: symbolId(dataDir, 'shop/cart:Cart'), types: ['references'] }).data.relationships).toHaveLength(0)
