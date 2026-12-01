@@ -607,14 +607,14 @@ PHP's truth is scip-php 0.0.1 (Slim 4.14.0) and C#'s is scip-dotnet 0.2.16 (Medi
 |---|---|---|
 | `c` | syntax | supported |
 | `c` | scip | supported |
-| `csharp` | syntax | experimental |
+| `csharp` | syntax | supported |
 | `csharp` | precise | supported |
 | `go` | syntax | supported |
 | `go` | scip | supported |
 | `java` | syntax | supported |
 | `java` | scip | supported |
 | `php` | syntax | supported |
-| `php` | scip | experimental |
+| `php` | scip | supported |
 | `python` | syntax | supported |
 | `python` | precise | supported |
 | `ruby` | syntax | experimental |

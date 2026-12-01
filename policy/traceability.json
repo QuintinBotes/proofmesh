@@ -3957,6 +3957,21 @@
     "FR6106": [
       "packages/proofmesh/test/efcore-sites.test.ts"
     ],
+    "FR6600": [
+      "packages/proofmesh/test/csharp-imports.test.ts"
+    ],
+    "FR6601": [
+      "packages/proofmesh/test/csharp-imports.test.ts"
+    ],
+    "FR6602": [
+      "packages/proofmesh/test/php-scip-imports.test.ts"
+    ],
+    "FR6603": [
+      "packages/proofmesh/test/php-scip-imports.test.ts"
+    ],
+    "FR6604": [
+      "packages/proofmesh/test/constrained.test.ts"
+    ],
     "FR6000": [
       "packages/proofmesh/test/practice-benchmark.test.ts"
     ],

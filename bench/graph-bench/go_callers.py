@@ -97,7 +97,8 @@ def grade_class(cls, expected, answer, facts, documents, tier, home=None):
         valid = len(hops) > 1 and all(pair in edges for pair in zip(hops, hops[1:]))
         return {**base, "found": bool(hops), "valid": valid, "hops": len(hops) - 1 if hops else None, "shortest": expected["shortest"]}
     symbolic = cls in ("implementers", "callers3", "tests")
-    rows = [r for r in answer["rows"] if r["path"] in documents]
+    # A file the compiler wrote no document for is outside what it can judge, unless the truth itself lists it (scip-php indexes no document for tests/bootstrap.php, and the truth reads its `use` lines from source).
+    rows = [r for r in answer["rows"] if r["path"] in documents or (not symbolic and r["path"] in expected["items"])]
     outside = len(answer["rows"]) - len(rows)
     if cls == "type_users":
         # The truth lists the files that use a type other than the one declaring it, and from a compiler's index only observed uses: a doc-comment link is no use of it.
