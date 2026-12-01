@@ -169,7 +169,7 @@ describe('#31 an index of a few edited TypeScript files patches the newest snaps
     sameAsClean(repo, d, second.id)
   }, 300000)
 
-  describe('FR6400 #686 an edit that removes a symbol patches the snapshot, which equals a clean index', () => {
+  describe('FR6400 FR6401 FR6402 FR6403 #686 an edit that removes a symbol patches the snapshot, which equals a clean index', () => {
     const REMOVED = 'export function removable(): number {\n  return 1;\n}\n'
     const CLASS = 'export class Money {\n  cents = 0;\n  first(): number {\n    return this.cents;\n  }\n  second(): number {\n    return 2;\n  }\n}\n'
     const TYPE = 'export interface Rounding {\n  mode: string;\n}\n'
