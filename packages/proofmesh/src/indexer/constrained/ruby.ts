@@ -1,5 +1,5 @@
 // Ruby's rules for binding a name (FR887 to FR889). `require_relative` names a file by its path from the requiring file, `require` a
-// file under a `lib/` directory (or the repository root) by the end of its path. A file sees the constants and methods of itself and of
+// file under a `lib/` directory (or the repository root) by the end of its path, and from a file under `spec/` also one in that directory. A file sees the constants and methods of itself and of
 // the files it requires, directly or through each other. A constant is looked up through the lexical nesting of modules and classes
 // around the site, innermost first, then at the top level. `C.new` binds the class `C`; `C.f` and `C::f` the singleton methods of `C`
 // (`def self.f`); a bare call or `self.f` the methods of the enclosing class or module, singleton or instance as the site is, then its
@@ -10,6 +10,8 @@ import path from 'node:path'
 import { bind, group, undeclared, type Model, type Rel, type Sym } from './common.js'
 
 const NAMESPACES = new Set(['class', 'namespace'])
+/** The `detail.relation` of an `inherits` row that mixes a module in (`include` and `prepend`); no relation is a superclass. */
+const MIXINS = new Set(['include', 'prepend'])
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 export function resolveRuby(m: Model, rels: Rel[]): Map<Rel, Rel> {
@@ -72,7 +74,9 @@ export function resolveRuby(m: Model, rels: Rel[]): Map<Rel, Rel> {
     if (!written) continue
     const relative = /^require_relative\b/.test(text(r.site.path, r.site.range.start_byte, r.site.range.end_byte).trimStart())
     const target = written.endsWith('.rb') ? written : `${written}.rb`
-    const found = relative ? [path.posix.normalize(path.posix.join(path.posix.dirname(r.site.path), target))].filter((f) => files.has(f)) : (byBase.get(path.posix.basename(target)) ?? []).filter((f) => f === target || f === `lib/${target}` || f.endsWith(`/lib/${target}`))
+    // A file under `spec/` also sees that directory, as RSpec's default `-I spec` puts it on the load path (`require 'spec_helper'`).
+    const spec = /^(?:.*?\/)?spec(?=\/)/.exec(r.site.path)?.[0]
+    const found = relative ? [path.posix.normalize(path.posix.join(path.posix.dirname(r.site.path), target))].filter((f) => files.has(f)) : (byBase.get(path.posix.basename(target)) ?? []).filter((f) => f === target || f === `lib/${target}` || f.endsWith(`/lib/${target}`) || (!!spec && f === `${spec}/${target}`))
     if (!found.length) continue
     required.set(r, { files: found, rule: relative ? 'ruby_require_relative' : 'ruby_require' })
     // A file of a gem the requiring gem does not depend on, or only for development, is required but brings nothing into reach.
@@ -120,7 +124,7 @@ export function resolveRuby(m: Model, rels: Rel[]): Map<Rel, Rel> {
   for (const r of mine.filter((x) => x.type === 'inherits')) {
     const sub = r.source.symbol ? byLocal.get(r.source.symbol) : undefined, name = r.detail?.name
     if (!sub || !name) continue
-    supers.set(pathOf(sub), [...(supers.get(pathOf(sub)) ?? []), { path: resolveConst(r.site.path, r.site.range.start_byte, name, false), include: r.detail?.relation === 'include' }])
+    supers.set(pathOf(sub), [...(supers.get(pathOf(sub)) ?? []), { path: resolveConst(r.site.path, r.site.range.start_byte, name, false), include: MIXINS.has(r.detail?.relation ?? '') }])
   }
   /** A constant an ancestor of a class or module declares, as its path. */
   const viaAncestors = (from: string, owner: string, name: string, seen = new Set<string>()): string | undefined => {
@@ -165,7 +169,7 @@ export function resolveRuby(m: Model, rels: Rel[]): Map<Rel, Rel> {
     }
     if (rel.type === 'inherits') {
       const name = rel.detail?.name, found = name ? resolveConst(file, rel.site.range.start_byte, name) : undefined
-      const list = found ? defined(file, found).filter((s) => (rel.detail?.relation === 'include' ? s.kind === 'namespace' : s.kind === 'class')) : []
+      const list = found ? defined(file, found).filter((s) => (MIXINS.has(rel.detail?.relation ?? '') ? s.kind === 'namespace' : s.kind === 'class')) : []
       if (list.length) out.set(rel, bind(rel, ranked(list), 'ruby_constant'))
       continue
     }
