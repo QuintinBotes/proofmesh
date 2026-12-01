@@ -1838,6 +1838,7 @@ commit: (string | null)
 definition: {
 source: ("repository" | "starter")
 hash: string
+detector_version: string
 }
 unanalysed_files: number
 totals: {

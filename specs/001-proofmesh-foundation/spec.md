@@ -1847,3 +1847,14 @@ From #607. `proofmesh docs <repository> --out <dir>` (`packages/proofmesh/src/qu
 - FR5705: MUST state in a Limits section of each file what the graph could not say: endpoints with no resolved handler, tables with no declared schema, sections with nothing to list, rows a limit cut (`max_rows`, per-area and table caps), the searches a limit stopped, and that unresolved calls, dynamic channel names and SQL assembled at run time are not in the graph; and MUST say in the header of each file that the files stay on this machine and are not covered by the export allowlist and redaction (#596).
 - FR5706: MUST take its answers from the query tools and the service map, with no SQL of its own and no execution of repository code, and MUST pin every query to the one snapshot it names.
 - FR5707: MUST give each of FR5700 to FR5706 an entry in `policy/traceability.json` and a line here.
+
+### Practice detection benchmark (#595)
+
+From #595. A hand-labelled benchmark (`fixtures/practice-cs`, `practice-cs-config`, `practice-ts`, `practice-py`; `packages/proofmesh/test/practice-benchmark.test.ts`) measures how well `find_practice` detects a practice, so an adoption aggregate ("7 of 9 services") is not taken on trust.
+
+- FR6000: MUST label, per language (C#, TypeScript, Python), the outbound-call sites that have each of circuit breaker, retry, timeout and bulkhead, in each form the detector reads: a library call, an annotation or decorator, repository configuration, and a call wrapped by the library.
+- FR6001: MUST include negative cases in every language: a wrapper named like a breaker or a retry that is declared in the repository, and a retry loop with no library. None is detected. A call that resolved to a declaration in the repository matches a `call` pattern by its qualified name only, never by its bare name.
+- FR6002: MUST report precision and recall per practice and language, where a detection is a covered site, and fail `pnpm test` (so `pnpm verify`) when either falls below the floor in the language's `expected.json`, when the sites found differ from the labelled truth less its declared `missed` plus its declared `false_positives`, or when either number moves. A floor is set from the measured numbers, never lowered to pass.
+- FR6003: MUST ship a `bulkhead` starter practice (Polly bulkhead, cockatiel and p-limit, Python semaphores and aiolimiter) beside circuit breaker, retry, timeout and idempotency.
+- FR6004: MUST carry the detector version (`PRACTICE_DETECTOR_VERSION`, bumped when the matching rules or the starter definitions change what a site or a cover is) in the `definition` of every `find_practice` row and on each practice summary fact of the entities and utopia exports (`<practice>_sites` and `<practice>_covered` per practice, with `detector_version`, and in its `fact_id`).
+- FR6005: MUST give each of FR6000 to FR6004 an entry in `policy/traceability.json` and a line here.

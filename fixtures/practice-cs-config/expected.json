@@ -1,0 +1,10 @@
+{
+  "language": "csharp",
+  "truth": {
+    "circuit-breaker": ["Rates.cs:14"],
+    "retry": ["Rates.cs:14"],
+    "timeout": ["Rates.cs:14"]
+  },
+  "missed": {},
+  "false_positives": {}
+}

@@ -10,6 +10,7 @@ import { openSnapshot } from '../meshstore/snapshot.js'
 import { hasBodyHash, pairUp, type Sym } from '../query/compare.js'
 import { EvidenceStore } from '../evidence/store.js'
 import { terrainArea } from '../query/galaxy.js'
+import { PRACTICE_DETECTOR_VERSION, practiceSites, repositoryDefinitions, starter, type Practice } from '../query/practices.js'
 import { loadPiiRules, piiColumns } from '../query/pii.js'
 import { findTables } from '../query/table-reach.js'
 import { sameCommit } from '../observations/deploys.js'
@@ -23,14 +24,14 @@ import { label, may, named, type ExportPolicy, type Withheld } from './export-po
 // otherwise counted in `withheld`. A repository the allowlist does not name is called by its catalog id in every key.
 /** Where and when a fact's commit was live (#592): per service and environment, from its deploy to the next deploy of another commit (null while it is live). */
 export type Environment = { service: string; env: string; valid_from: string; valid_to: string | null }
-export type Fact = { service?: string; practice: string; value: number; fact_id: string; definition_hash: string; tool_version: string; evidence: string; environments?: Environment[] | null }
+export type Fact = { service?: string; practice: string; value: number; fact_id: string; definition_hash: string; tool_version: string; detector_version?: string; evidence: string; environments?: Environment[] | null }
 export type Entity = { pii?: string[]; key: string; kind: string; name: string; path: string | null; sites: number | null; from: string | null; to: string | null; rule: string | null; type: string | null; confidence: number | null; fact: Fact | null }
 type Stamp = { snapshot: string; commit: string | null; commit_time: string | null; link_file: string | null }
 const KINDS = ['endpoint', 'channel', 'table', 'env_var', 'workload']
 const blank = { path: null, sites: null, from: null, to: null, rule: null, type: null, confidence: null, fact: null }
 
 // Summary facts (#589): counts the graph answers in one hop. The definition is its SQL, so changing it changes the definition hash.
-// shortcut: no read/write split of tables (the graph has none) and no practice coverage or conformance (#584, #585 are not on main); add a definition here when they land.
+// Practice adoption (#595) is two facts per practice, below: its sites and the covered ones, each carrying the detector version. shortcut: no read/write split of tables (the graph has none) and no conformance (#585); add a definition here when it lands.
 // A fact is scoped to the files under a directory (@scope, '' for the whole repository); a channel is placed by the file of its publishing or consuming site.
 const within = (column: string) => `(@scope = '' or ${column} = @scope or substr(${column}, 1, length(@scope) + 1) = @scope || '/')`
 const FACTS: Record<string, { sql: string; kinds: string[] }> = {
@@ -78,6 +79,10 @@ function snapshotEntities(db: Database.Database, repo: RepositoryRow, snapshot: 
   // One fact set per declared service (#638), over the files under its path, so a monorepo's services each have their own counts and deployments. A repository that declares none, or whose
   // allowlist does not name its `service` kind (a service id is a name), has one set for the whole repository, keyed by its name.
   const sets = mine.length ? mine.map((s) => ({ name: s.id, scope: path.posix.normalize(s.path).replace(/^\.$|^\.\/|\/$/g, ''), service: s.id })) : [{ name, scope: '', service: undefined }]
+  // A repository's own practices.yaml overrides a starter of the same name; one that breaks its schema is find_practice's to report, so the starter stands here.
+  let mineOwn: Practice[] = []
+  try { mineOwn = repositoryDefinitions(repo) } catch { /* the starter stands */ }
+  const adopted = [...starter().filter((s) => !mineOwn.some((o) => o.name === s.name)), ...mineOwn].map((def) => ({ def, sites: practiceSites(db, def, false).sites }))
   for (const set of sets) {
     const own = environments && set.service ? environments.filter((e) => e.service === set.service) : environments
     for (const [practice, f] of Object.entries(FACTS)) {
@@ -85,6 +90,16 @@ function snapshotEntities(db: Database.Database, repo: RepositoryRow, snapshot: 
       const evidence = JSON.stringify({ tool: 'find_symbols', arguments: { repository_id: repo.id, snapshot_id: snapshot.id, kinds: f.kinds, ...(set.scope ? { path_prefix: set.scope } : {}) } })
       const fact = { ...(set.service ? { service: set.service } : {}), practice, value: db.prepare(f.sql).pluck().get({ scope: set.scope }) as number, fact_id: sha256(canonicalJson([set.name, practice, commit, definition_hash, toolVersion])), definition_hash, tool_version: toolVersion, evidence, ...(own === undefined ? {} : { environments: own }) }
       add({ key: `summary:${set.name}:${practice}`, kind: 'summary', name: practice, fact })
+    }
+    for (const { def, sites } of adopted) {
+      const inScope = sites.filter((s) => set.scope === '' || s.path === set.scope || s.path.startsWith(`${set.scope}/`))
+      const definition_hash = sha256(JSON.stringify(def))
+      const evidence = JSON.stringify({ tool: 'find_practice', arguments: { practice: def.name, repository_id: repo.id } })
+      for (const [suffix, value] of [['sites', inScope.length], ['covered', inScope.filter((s) => s.coverage === 'covered').length]] as const) {
+        const practice = `${def.name.replaceAll('-', '_')}_${suffix}`
+        const fact = { ...(set.service ? { service: set.service } : {}), practice, value, fact_id: sha256(canonicalJson([set.name, practice, commit, definition_hash, toolVersion, PRACTICE_DETECTOR_VERSION])), definition_hash, tool_version: toolVersion, detector_version: PRACTICE_DETECTOR_VERSION, evidence, ...(own === undefined ? {} : { environments: own }) }
+        add({ key: `summary:${set.name}:${practice}`, kind: 'summary', name: practice, fact })
+      }
     }
   }
   return { entities: out, shapes }
@@ -178,7 +193,7 @@ function utopia(e: Entity, repo: string, stamp: Stamp, removed: boolean, superse
   const quals = { snapshot: stamp.snapshot, ...(renamedFrom ? { renamed_from: renamedFrom } : {}), ...(stamp.commit ? { commit: stamp.commit } : {}), ...(e.path ? { path: e.path } : {}), ...(e.rule ? { rule: e.rule } : {}), ...(e.confidence != null ? { confidence: String(e.confidence) } : {}), ...(e.pii ? { pii: e.pii.join(',') } : {}) }
   if (e.kind === 'link') return { ...body, e: [[e.from, e.from!.split(':')[0], true], [e.to, e.to!.split(':')[0], true]], s: [[null, e.from, PHRASE[e.type!] ?? e.type!.replaceAll('_', ' '), e.to, null, quals, null, null]], n: [] }
   // The same external_id sent again at a later doc_time is the next version of the fact, so the supersession travels as a qualifier.
-  if (e.fact) { const f = e.fact; return { ...body, e: [f.service ? [f.service, 'service', true] : [`repository:${repo}`, 'repository', true]], s: [[null, f.service ?? `repository:${repo}`, f.practice.replaceAll('_', ' '), null, String(f.value), { ...quals, ...Object.fromEntries((f.environments ?? []).map((x) => [`deployed:${x.service}:${x.env}`, `${x.valid_from}/${x.valid_to ?? ''}`])), fact_id: f.fact_id, definition_hash: f.definition_hash, tool_version: f.tool_version, evidence: f.evidence, ...(supersedes ? { supersedes } : {}) }, null, null]], n: [] } }
+  if (e.fact) { const f = e.fact; return { ...body, e: [f.service ? [f.service, 'service', true] : [`repository:${repo}`, 'repository', true]], s: [[null, f.service ?? `repository:${repo}`, f.practice.replaceAll('_', ' '), null, String(f.value), { ...quals, ...Object.fromEntries((f.environments ?? []).map((x) => [`deployed:${x.service}:${x.env}`, `${x.valid_from}/${x.valid_to ?? ''}`])), fact_id: f.fact_id, definition_hash: f.definition_hash, tool_version: f.tool_version, ...(f.detector_version ? { detector_version: f.detector_version } : {}), evidence: f.evidence, ...(supersedes ? { supersedes } : {}) }, null, null]], n: [] } }
   if (e.kind === 'repository') return { ...body, e: [[e.key, 'repository', true]], s: [[null, e.key, 'has commit', null, stamp.commit ?? '', quals, null, null]], n: [] }
   return { ...body, e: [[e.key, e.kind, true], [`repository:${repo}`, 'repository', true]], s: [[null, e.key, 'belongs to', `repository:${repo}`, null, quals, null, null]], n: [] }
 }
