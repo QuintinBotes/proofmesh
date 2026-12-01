@@ -109,6 +109,15 @@
       "signature": null
     },
     {
+      "kind": "constructor",
+      "qualified_name": "Main.Main",
+      "lines": [
+        1,
+        1
+      ],
+      "signature": null
+    },
+    {
       "kind": "method",
       "qualified_name": "Main.run",
       "lines": [
@@ -575,6 +584,60 @@
         23
       ],
       "signature": null
+    },
+    {
+      "kind": "field",
+      "qualified_name": "customers.id",
+      "lines": [
+        3,
+        3
+      ],
+      "signature": "column INT not null primary key"
+    },
+    {
+      "kind": "field",
+      "qualified_name": "customers.name",
+      "lines": [
+        4,
+        4
+      ],
+      "signature": "column TEXT not null"
+    },
+    {
+      "kind": "field",
+      "qualified_name": "sales.orders.id",
+      "lines": [
+        8,
+        8
+      ],
+      "signature": "column INT not null primary key"
+    },
+    {
+      "kind": "field",
+      "qualified_name": "sales.orders.customer_id",
+      "lines": [
+        9,
+        9
+      ],
+      "signature": "column INT"
+    },
+    {
+      "kind": "property",
+      "qualified_name": "sales.orders.fk_orders_customer_id",
+      "lines": [
+        9,
+        9
+      ],
+      "signature": "foreign key (customer_id) references customers (id)"
+    },
+    {
+      "kind": "field",
+      "qualified_name": "sales.orders.total",
+      "lines": [
+        10,
+        10
+      ],
+      "signature": "column INT"
     }
   ],
   "calls": [

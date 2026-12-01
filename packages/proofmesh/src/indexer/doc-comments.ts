@@ -7,7 +7,7 @@ import type { EvidenceStore } from '../evidence/store.js'
 import type { Raw } from './doc-links.js'
 
 /** Part of snapshot identity: a change to the attachment, summary or marker rules indexes again. */
-export const DOC_COMMENTS_VERSION = '1'
+export const DOC_COMMENTS_VERSION = '2'
 /** The longest summary or deprecation message kept, in characters; the evidence range covers the whole comment, whose text stays in the file. */
 export const SUMMARY_MAX = 200
 
@@ -185,6 +185,8 @@ export function fillDocComments(db: Database.Database, store: EvidenceStore, evi
     for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) starts.push(i + 1)
     const lineOf = (byte: number) => { let lo = 0, hi = starts.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid]! <= byte) lo = mid; else hi = mid - 1 } return lo + 1 }
     for (const s of rows) {
+      // A constructor that is no more than its name is the default one the compiler adds: the comment above the class is the class's, not its own.
+      if (s.kind === 'constructor' && !text.slice(s.start_byte, s.end_byte).includes('(')) continue
       const d = docComment(f.language, text, s.start_byte, s.end_byte)
       if (!d) continue
       const detail = s.detail ? (JSON.parse(s.detail) as Record<string, unknown>) : {}

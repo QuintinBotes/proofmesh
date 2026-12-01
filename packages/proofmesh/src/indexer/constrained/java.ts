@@ -1,7 +1,8 @@
 // Java's rules for binding a name (FR174, FR175): a simple type name is a type of the same file, else a single-type import (which
 // hides a same-package type of that name), else a type of the same package, else a type of a wildcard import's package; a member
 // is reachable by its modifier (private within the top-level class, package-private within the package, protected in the package or
-// by inheritance, public); a variable in scope hides a type of the same name; a type name binds a type and a method name a method.
+// by inheritance, public); a variable in scope hides a type of the same name; a type name binds a type and a method name a method;
+// a call on a variable whose declaration writes its type (`T x`, a parameter, a field, `this.x`) binds the methods of that type.
 import { bind, undeclared, unresolved, type Model, type Project, type Rel, type Sym } from './common.js'
 
 type Vis = 'public' | 'protected' | 'package' | 'private'
@@ -222,13 +223,15 @@ export function resolveJava(m: Model, rels: Rel[]): Map<Rel, Rel> {
     // `T.m()`: a type, by the same rules that name it, then the methods of it that the site may reach. A variable of that name hides the
     // type, and a receiver of any other kind has a type the tier cannot know: both bind to nothing, for a method of that name on any type
     // the file sees would be a guess.
-    if (shadowed || rel.detail?.receiver === 'expression') continue
-    const named = resolveType(from, qualifier)
+    // A variable whose declaration writes its type is the exception: its methods are those of that type, as a compiler binds them.
+    const declared = rel.detail?.receiver_type
+    if (!declared && (shadowed || rel.detail?.receiver === 'expression')) continue
+    const named = resolveType(from, declared ?? qualifier)
     if (named.types.length) {
       const r = named.types.map((t) => methodsOf(t, callee, from, site, false))
       const found = r.flatMap((x) => x.found)
       const inherited = found.length && named.types.every((t) => !(membersOf.get(t) ?? []).some((s) => found.includes(s)))
-      if (found.length) out.set(rel, bind(rel, found, inherited ? 'java_inherited' : named.rule, { ambiguous: r.some((x) => !x.complete) }))
+      if (found.length) out.set(rel, bind(rel, found, inherited ? 'java_inherited' : declared ? 'java_declared_type' : named.rule, { ambiguous: r.some((x) => !x.complete) }))
       else if (r.every((x) => x.complete)) out.set(rel, unresolved(rel, 'unknown_name', { type: named.types[0]!.qualified_name }))
     } else if (named.hidden.length) out.set(rel, undeclared(rel, named.hidden))
   }

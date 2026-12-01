@@ -9,9 +9,11 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { createRequire } from 'node:module'
 import { Parser, type Node } from 'web-tree-sitter'
+import { alembicFacts } from './alembic.js'
+import { ranger, schemaFacts } from './schema.js'
 import { byteOffsets, lastLine, parser, send, toolchain, type Range } from './common.js'
 
-const VERSION = '0.1.1'
+const VERSION = '0.2.0'
 type Sym = { local_id: string; path: string; kind: string; name: string; qualified_name: string; range: Range; signature: string | null; roles?: string[] }
 type Location = { uri?: string; targetUri?: string; range?: { start: { line: number; character: number } }; targetSelectionRange?: { start: { line: number; character: number } } }
 
@@ -20,6 +22,8 @@ let pythonFiles = new Set<string>()
 let sitePackages: string | null = null
 let shadow: string | null = null
 let extraPaths: string[] = []
+/** Workspace folders an absolute import is also searched in: `src` when the repository uses that layout. */
+let sourceRoots: string[] = []
 let installed = new Set<string>()
 const pyrightRoot = path.dirname(createRequire(import.meta.url).resolve('pyright/package.json'))
 const pyrightVersion = JSON.parse(fs.readFileSync(path.join(pyrightRoot, 'package.json'), 'utf8')).version as string
@@ -230,10 +234,30 @@ function importRefs(file: string, f: FileFacts): ImportRef[] {
   return out
 }
 
+/** The file that declares `name` at module level, found through the from-imports (and star imports) that re-export it from `file`. */
+async function declaringFile(file: string, name: string, depth = 4): Promise<string | undefined> {
+  const f = await readFacts(file)
+  if (f.symbols.some((s) => s.qualified_name === `${moduleOf(file)}:${name}`)) return file
+  if (!depth) return undefined
+  for (const r of importRefs(file, f)) {
+    if (r.node.type !== 'import_from_statement') continue
+    const bound = r.node.childrenForFieldName('name').find((c) => (c.type === 'aliased_import' ? c.childForFieldName('alias')! : c).text === name)
+    const original = bound ? (bound.type === 'aliased_import' ? bound.childForFieldName('name')! : bound).text : r.node.namedChildren.some((c) => c.type === 'wildcard_import') ? name : undefined
+    if (!original) continue
+    for (const m of targets({ ...r, names: [] })) { const found = await declaringFile(m, original, depth - 1); if (found) return found }
+  }
+  return undefined
+}
+
 /** The repository files an import names. `from . import x` imports submodule x when there is one; otherwise a name from the package. */
 function targets(r: ImportRef): string[] {
-  const subs = r.names.map((n) => moduleFile([r.dotted, n].filter(Boolean).join('.'), r.base)).filter((x): x is string => !!x)
-  return subs.length ? subs : [moduleFile(r.dotted, r.base)].filter((x): x is string => !!x)
+  // An absolute import is searched from the workspace root, then from the source folder (the src layout), as Pyright is told to.
+  for (const base of r.relative ? [r.base] : ['', ...sourceRoots]) {
+    const subs = r.names.map((n) => moduleFile([r.dotted, n].filter(Boolean).join('.'), base)).filter((x): x is string => !!x)
+    const found = subs.length ? subs : [moduleFile(r.dotted, base)].filter((x): x is string => !!x)
+    if (found.length) return found
+  }
+  return []
 }
 
 /** Every workspace file Pyright may read to resolve this file's imports: each package on a dotted path and the module itself, as
@@ -715,6 +739,27 @@ async function tables(): Promise<{ symbols: Sym[]; relationships: unknown[] }> {
   return { symbols, relationships }
 }
 
+// ---- Migrations (#609): Alembic revisions, read as the schema changes the SQL reader reports ----
+async function migrations(): Promise<{ symbols: Sym[]; relationships: unknown[] }> {
+  const symbols: Sym[] = [], relationships: unknown[] = []
+  for (const file of [...pythonFiles].sort()) {
+    if (!/(^|\/)versions\//.test(file)) continue
+    const f = await readFacts(file), found = alembicFacts(f.tree.rootNode)
+    if (!found) continue
+    const tables = new Set<string>()
+    const range = ranger(f.text)
+    for (const op of found.ops) if (op.op === 'create_table' && !tables.has(op.table.toLowerCase())) {
+      const id = `fw#migration#table#${op.table}`
+      tables.add(op.table.toLowerCase())
+      symbols.push({ local_id: id, path: file, kind: 'table', name: op.table.split('.').at(-1)!, qualified_name: op.table, range: range(op.at), signature: null })
+    }
+    const out = schemaFacts(found.ops, { file, source: 'alembic', range, origin: 'framework_adapter', revision: found.revision, down: found.down, localId: (kind, name) => `fw#migration#${file}#${kind}#${name}` })
+    symbols.push(...(out.symbols as Sym[]))
+    relationships.push(...out.relationships)
+  }
+  return { symbols, relationships }
+}
+
 // ---- Entry points (A9, A7): FastAPI, Flask and Django routes and Celery tasks, in the shapes the ASP.NET Core and hosted-service rules give ----
 /** What routes or tasks hang off: an application, a router, a blueprint, a URLconf module, or a Celery app; `own` is its own prefix, null when not a literal. */
 type Container = { kind: 'fastapi' | 'router' | 'flask' | 'blueprint' | 'urls' | 'celery' | 'registry'; own: string | null; file: string }
@@ -955,7 +1000,12 @@ async function analyseWithPyright(file: string) {
   const asked = new Set([...declaredHere, ...importedHere])
   const isField = (n: Node, type: string, field: string) => n.parent?.type === type && !!n.parent.childForFieldName(field)?.equals(n)
   const inImport = (n: Node) => { for (let p = n.parent; p; p = p.parent) if (p.type === 'import_from_statement' || p.type === 'import_statement') return true; return false }
-  const uses = f.tree.rootNode.descendantsOfType('identifier').filter((n) => asked.has(n.text) && !isField(n, 'call', 'function') && !isField(n, 'attribute', 'attribute') && !isField(n, 'class_definition', 'name') && !isField(n, 'function_definition', 'name') && !isField(n, 'keyword_argument', 'name') && !inImport(n))
+  // A name a module alias qualifies (`click.Command`), and a re-export (`from .core import Command as Command`), are uses too; the callee of a call is a use only when it names a class (an object created).
+  const moduleNames = new Set(f.tree.rootNode.descendantsOfType('import_statement').flatMap((n) => n.namedChildren.map((c) => (c.type === 'aliased_import' ? c.childForFieldName('alias')! : c).text.split('.')[0]!)))
+  const moduleAttribute = (n: Node) => isField(n, 'attribute', 'attribute') && n.parent!.childForFieldName('object')?.type === 'identifier' && moduleNames.has(n.parent!.childForFieldName('object')!.text)
+  const reexport = (n: Node) => isField(n, 'aliased_import', 'alias') && n.parent!.childForFieldName('name')?.text === n.text && n.parent!.parent?.type === 'import_from_statement'
+  const callee = (n: Node) => isField(n, 'call', 'function') || (n.parent?.type === 'attribute' && isField(n.parent, 'call', 'function') && isField(n, 'attribute', 'attribute'))
+  const uses = f.tree.rootNode.descendantsOfType('identifier').filter((n) => !isField(n, 'class_definition', 'name') && !isField(n, 'function_definition', 'name') && !isField(n, 'keyword_argument', 'name') && (reexport(n) || (!inImport(n) && (moduleAttribute(n) || (asked.has(n.text) && !isField(n, 'attribute', 'attribute'))))))
   // A name inside a string annotation or a typing.cast type is a use too. Pyright does not resolve names in every such string, so the name
   // is resolved through the import or definition that binds it in this file, and the pseudo-node keeps the string's place as the use site.
   const binder = (name: string) => f.tree.rootNode.descendantsOfType(['import_from_statement', 'class_definition', 'function_definition']).flatMap((d) => d.type === 'import_from_statement' ? d.childrenForFieldName('name').map((c) => (c.type === 'aliased_import' ? c.childForFieldName('alias')! : c)) : [d.childForFieldName('name')!]).find((n) => n.text === name)
@@ -971,14 +1021,14 @@ async function analyseWithPyright(file: string) {
   for (let i = 0; i < uses.length; i += 50) {
     usedAs.push(...await Promise.all(uses.slice(i, i + 50).map(async (n) => {
       const ids = [...new Set(await Promise.all(((await definitionsOf(file, (n as Node & { via?: Node }).via ?? n)) ?? []).filter(inRepository).map(declaredAt)))]
-      return ids.length === 1 ? ids[0] : undefined
+      return ids.length === 1 && ids[0] && (!callee(n) || (await readFacts(fileOf(ids[0]))).classes.has(ids[0])) ? ids[0] : undefined
     })))
   }
   const used = new Map<string, { site: Range; more: Range[]; how: Set<string>; returned?: Range; depends?: Range }>()
   for (const [k, n] of uses.entries()) {
     const target = usedAs[k], owner = within(n)
     if (!target || target === owner) continue
-    let how = 'value'
+    let how = reexport(n) ? 'reexport' : callee(n) ? 'create' : 'value'
     for (let p = n.parent; p; p = p.parent) if (p.type === 'type') { how = 'type'; break }
     const u = used.get(`${owner}\n${target}`)
     const dep = n.parent?.type === 'argument_list' && n.parent.parent?.type === 'call' ? n.parent.parent.childForFieldName('function') : null
@@ -991,12 +1041,26 @@ async function analyseWithPyright(file: string) {
     relationships.push({ type: 'references', origin: 'semantic_resolver', source: { symbol: owner }, site: { path: file, range: u.site }, ...(u.more.length ? { sites: u.more } : {}), resolution: 'resolved', target: { symbol: target }, detail: { use: [...u.how].sort().join(',') } })
     // FastAPI runs a `Depends(fn)` dependency when it serves the route, so the route reaches it.
     if (u.depends) relationships.push({ type: 'calls', origin: 'semantic_resolver', source: { symbol: owner }, site: { path: file, range: u.depends }, resolution: 'resolved', target: { symbol: target }, detail: { rule: 'fastapi_depends' } })
-    // A decorator factory returns the function it defines: whoever calls the factory and applies the result runs that function, so the factory reaches it.
+    // A function a function defines and hands on (a decorator factory returns it, a call takes it as a callback) is run by whoever receives it, so its definer reaches it.
     const own = f.symbols.find((x) => x.local_id === owner), inner = f.symbols.find((x) => x.local_id === target)
-    if (u.returned && own && inner?.kind === 'function' && own.range.start_byte < inner.range.start_byte && inner.range.end_byte <= own.range.end_byte) relationships.push({ type: 'calls', origin: 'semantic_resolver', source: { symbol: owner }, site: { path: file, range: u.returned }, resolution: 'resolved', target: { symbol: target }, detail: { callee: inner.name, returned: 'true' } })
+    const handed = u.returned ?? (u.how.size === 1 && u.how.has('type') ? undefined : u.site)
+    if (handed && own && inner?.kind === 'function' && own.range.start_byte < inner.range.start_byte && inner.range.end_byte <= own.range.end_byte) relationships.push({ type: 'calls', origin: 'semantic_resolver', source: { symbol: owner }, site: { path: file, range: handed }, resolution: 'resolved', target: { symbol: target }, detail: { callee: inner.name, ...(u.returned ? { returned: 'true' } : { passed: 'true' }) } })
   }
   const refs = importRefs(file, f)
   for (const r of refs) for (const to of targets(r)) relationships.push({ type: 'imports', origin: 'semantic_resolver', source: { file }, site: { path: file, range: rangeOf(f, r.node) }, resolution: 'resolved', target: { file: to } })
+  // A name imported from a module that re-exports it (`from click import Option`) depends on the file that declares it.
+  const through = new Set<string>()
+  for (const r of refs) {
+    const direct = r.node.type === 'import_from_statement' ? targets(r) : []
+    for (const c of direct.length ? r.node.childrenForFieldName('name') : []) {
+      for (const t of direct) {
+        const to = await declaringFile(t, (c.type === 'aliased_import' ? c.childForFieldName('name')! : c).text)
+        if (!to || to === file || direct.includes(to) || through.has(`${r.node.startIndex}\n${to}`)) continue
+        through.add(`${r.node.startIndex}\n${to}`)
+        relationships.push({ type: 'imports', origin: 'semantic_resolver', source: { file }, site: { path: file, range: rangeOf(f, r.node) }, resolution: 'resolved', target: { file: to } })
+      }
+    }
+  }
   await inheritedTestRoles(file, f)
   for (const id of f.classes.keys()) {
     // A base outside the repository is named, unresolved, as the syntax tier names one; the gRPC server rule reads it (FR403).
@@ -1069,7 +1133,9 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
       sitePackages = findSitePackages(req.params.repository_root)
       const distributions = sitePackages ? fs.readdirSync(sitePackages).filter((d) => d.endsWith('.dist-info')).map((d) => d.replace(/\.dist-info$/, '')).sort() : []
       installed = new Set(sitePackages ? fs.readdirSync(sitePackages).filter((d) => !d.includes('.') || d.endsWith('.py')).map((d) => d.replace(/\.py$/, '')) : [])
-      extraPaths = sitePackages ? searchPaths(sitePackages, req.params.repository_root) : []
+      // The src layout: `import pkg` names src/pkg, as Pyright's own autoSearchPaths would find it (which any extra path switches off).
+      sourceRoots = [...pythonFiles].some((p) => p.startsWith('src/')) ? ['src'] : []
+      extraPaths = [...sourceRoots.map((r) => path.join(workspace, r)), ...(sitePackages ? searchPaths(sitePackages, req.params.repository_root) : [])]
       await startSession()
       reply({
         adapter: { id: 'python', version: VERSION, protocol_version: '1.3', languages: ['python'], toolchain: { ...toolchain(['python']), pyright: PYRIGHT_OFF ? 'off' : pyrightVersion, pyright_unannotated: unannotated } },
@@ -1078,7 +1144,7 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     } else if (req.method === 'workspace') {
       // A mistake in the table or entry-point rules costs their facts, not the index.
       const out = { symbols: [] as unknown[], relationships: [] as unknown[], file_results: [], diagnostics: [] as unknown[] }
-      for (const [what, rules] of [['table mappings', tables], ['entry points', entryPoints]] as const) {
+      for (const [what, rules] of [['table mappings', tables], ['migrations', migrations], ['entry points', entryPoints]] as const) {
         const t = await waitingOnPyright(`the ${what}`, rules).catch((e: Error) => e)
         if (t instanceof Error) out.diagnostics.push({ level: 'error', message: `could not read ${what}: ${t.message}` })
         else { out.symbols.push(...t.symbols); out.relationships.push(...t.relationships) }

@@ -532,6 +532,507 @@
           }
         }
       }
+    },
+    "gaps": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "filter",
+        "totals",
+        "groups",
+        "rows",
+        "rows_omitted"
+      ],
+      "description": "Present with the gaps input: the three-way report over practice sites. totals and groups count every site (the denominator); rows are those matching the filter.",
+      "properties": {
+        "filter": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "declared",
+            "static",
+            "observed",
+            "hot"
+          ],
+          "properties": {
+            "declared": {
+              "enum": [
+                "yes",
+                "no",
+                "unknown",
+                null
+              ]
+            },
+            "static": {
+              "enum": [
+                "yes",
+                "no",
+                "unknown",
+                null
+              ]
+            },
+            "observed": {
+              "enum": [
+                "yes",
+                "no",
+                "unknown",
+                null
+              ]
+            },
+            "hot": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        },
+        "totals": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "sites",
+            "declared",
+            "static",
+            "observed",
+            "matched",
+            "complete"
+          ],
+          "properties": {
+            "sites": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Practice sites checked: the denominator of every count."
+            },
+            "declared": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "yes",
+                "no",
+                "unknown"
+              ],
+              "properties": {
+                "yes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "no": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "unknown": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Sites this verdict could not be given for: a no is a no only among the sites minus these."
+                }
+              }
+            },
+            "static": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "yes",
+                "no",
+                "unknown"
+              ],
+              "properties": {
+                "yes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "no": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "unknown": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Sites this verdict could not be given for: a no is a no only among the sites minus these."
+                }
+              }
+            },
+            "observed": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "yes",
+                "no",
+                "unknown"
+              ],
+              "properties": {
+                "yes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "no": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "unknown": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Sites this verdict could not be given for: a no is a no only among the sites minus these."
+                }
+              }
+            },
+            "matched": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Rows matching the filter, before max_rows."
+            },
+            "complete": {
+              "type": "boolean",
+              "description": "false when any site has an unknown static or observed verdict: an absence is then not coverage-complete."
+            }
+          }
+        },
+        "groups": {
+          "type": "array",
+          "description": "Per rule and repository.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "rule",
+              "repository_id",
+              "name",
+              "sites",
+              "declared",
+              "static",
+              "observed",
+              "matched",
+              "complete"
+            ],
+            "properties": {
+              "rule": {
+                "type": "string"
+              },
+              "repository_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "sites": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "declared": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "yes",
+                  "no",
+                  "unknown"
+                ],
+                "properties": {
+                  "yes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "no": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Sites this verdict could not be given for: a no is a no only among the sites minus these."
+                  }
+                }
+              },
+              "static": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "yes",
+                  "no",
+                  "unknown"
+                ],
+                "properties": {
+                  "yes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "no": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Sites this verdict could not be given for: a no is a no only among the sites minus these."
+                  }
+                }
+              },
+              "observed": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "yes",
+                  "no",
+                  "unknown"
+                ],
+                "properties": {
+                  "yes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "no": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Sites this verdict could not be given for: a no is a no only among the sites minus these."
+                  }
+                }
+              },
+              "matched": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "complete": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "rows": {
+          "type": "array",
+          "description": "By rule, repository, then path and line.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "rule",
+              "service",
+              "repository_id",
+              "site",
+              "declared",
+              "static",
+              "observed"
+            ],
+            "properties": {
+              "rule": {
+                "type": "string"
+              },
+              "service": {
+                "type": "string",
+                "description": "The repository name."
+              },
+              "repository_id": {
+                "type": "string"
+              },
+              "site": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "path",
+                  "line",
+                  "in",
+                  "site"
+                ],
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "line": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "in": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string"
+                  }
+                }
+              },
+              "declared": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "verdict",
+                  "detail",
+                  "evidence"
+                ],
+                "properties": {
+                  "verdict": {
+                    "enum": [
+                      "yes",
+                      "no",
+                      "unknown"
+                    ]
+                  },
+                  "detail": {
+                    "type": "string"
+                  },
+                  "evidence": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "ref",
+                      "evidence_id"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "standard",
+                          "observed",
+                          "inferred",
+                          "runtime",
+                          "none"
+                        ],
+                        "description": "standard: the declaring rule; observed or inferred: the static site by its basis; runtime: imported call observations; none: nothing to point at."
+                      },
+                      "ref": {
+                        "type": "string",
+                        "description": "The rule (repository:file#id (source ref)), the file:line of the site, or the observation sources and window."
+                      },
+                      "evidence_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Readable with read_evidence for a static site; null otherwise."
+                      }
+                    }
+                  }
+                }
+              },
+              "static": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "verdict",
+                  "detail",
+                  "evidence"
+                ],
+                "properties": {
+                  "verdict": {
+                    "enum": [
+                      "yes",
+                      "no",
+                      "unknown"
+                    ]
+                  },
+                  "detail": {
+                    "type": "string"
+                  },
+                  "evidence": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "ref",
+                      "evidence_id"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "standard",
+                          "observed",
+                          "inferred",
+                          "runtime",
+                          "none"
+                        ],
+                        "description": "standard: the declaring rule; observed or inferred: the static site by its basis; runtime: imported call observations; none: nothing to point at."
+                      },
+                      "ref": {
+                        "type": "string",
+                        "description": "The rule (repository:file#id (source ref)), the file:line of the site, or the observation sources and window."
+                      },
+                      "evidence_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Readable with read_evidence for a static site; null otherwise."
+                      }
+                    }
+                  }
+                }
+              },
+              "observed": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "verdict",
+                  "detail",
+                  "evidence",
+                  "calls",
+                  "hot"
+                ],
+                "properties": {
+                  "verdict": {
+                    "enum": [
+                      "yes",
+                      "no",
+                      "unknown"
+                    ]
+                  },
+                  "detail": {
+                    "type": "string"
+                  },
+                  "evidence": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "ref",
+                      "evidence_id"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "standard",
+                          "observed",
+                          "inferred",
+                          "runtime",
+                          "none"
+                        ],
+                        "description": "standard: the declaring rule; observed or inferred: the static site by its basis; runtime: imported call observations; none: nothing to point at."
+                      },
+                      "ref": {
+                        "type": "string",
+                        "description": "The rule (repository:file#id (source ref)), the file:line of the site, or the observation sources and window."
+                      },
+                      "evidence_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Readable with read_evidence for a static site; null otherwise."
+                      }
+                    }
+                  },
+                  "calls": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "hot": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "rows_omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
     }
   }
 }
