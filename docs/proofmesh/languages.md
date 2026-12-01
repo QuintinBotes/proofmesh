@@ -194,7 +194,7 @@ The same pass binds Rust, C and C++ names by their own rules (FR750 to FR758), w
 | rule | what it binds |
 |---|---|
 | `rust_same_module` | a bare `f()` to a function of the caller's own module (its file, or the inline `mod x { }` it is in); a trait name to a trait of it |
-| `rust_use` | a bare `f()` to the item a `use` of the module names, by its alias or last segment (grouped entries too); a `use` itself to the item, module or glob it names |
+| `rust_use` | a bare `f()` to the item a `use` of the module names, by its alias or last segment (grouped entries too); a `use` itself to the item, module or glob it names, and to each module its path walks through (`use crate::map::Walk` is also a use of `map`), every name of a list an import and none cut for the cap (FR6800) |
 | `rust_glob_use` | a bare `f()` to the public functions a glob `use a::*` brings (`use super::*` in a test module brings the parent's own) |
 | `rust_path` | `p::f()` through `crate`, `self`, `super`, a child module (`a.rs`, `a/mod.rs` or inline), a name a `use` brought (also one a module has only through its own `use`, as `super::Bucket` does), or a library crate of the repository, to a function of that module or an associated function of a type in it (`Widget::new()`), also when the path is handed on as a value (`.map(Bucket::refs)`, whose last name is lowercase); a trait an `impl` names by path |
 | `rust_self` | `Self::f()` and `self.f()` to the methods of the impl's own type, from the impl blocks of its file |
@@ -208,7 +208,7 @@ The same pass binds Rust, C and C++ names by their own rules (FR750 to FR758), w
 | `cpp_namespace` | `ns::f()` to the functions `f` of included headers that open `namespace ns` |
 
 - Rust privacy (FR752): `pub` reaches everywhere, `pub(crate)`, `pub(super)` and `pub(in ...)` their crate, and a private item its own module and the modules inside it; a trait's items and a trait impl's methods are as visible as the trait. A function or type the path names that the caller may not see is `unresolved` `unknown_name` with `detail.visibility` `private` or `crate`.
-- Rust crates (FR753): a path into another crate of the repository binds only when the caller's crate declares a direct compile-scope dependency on it. With no dependency of that name at all it is `dependency_missing` naming the crate; a crate declared only as a dev or build dependency, or a name a crate outside the repository also has, keeps the row. A crate is found by its package name, `-` read as `_`; a dependency renamed with `package =` is not followed.
+- Rust crates (FR753): a path into another crate of the repository binds only when the caller's crate declares a direct compile-scope dependency on it. With no dependency of that name at all it is `dependency_missing` naming the crate; a crate declared only as a dev dependency is seen from test code, a file of `tests/`, `examples/` or `benches/`, one that opens with `#![cfg(test)]`, or a `#[cfg(test)] mod` (FR6801), and a crate declared only as a build dependency, or a name a crate outside the repository also has, keeps the row. A crate is found by its package name, `-` read as `_`; a dependency renamed with `package =` is not followed.
 - A call on any receiver but `self` (`w.paint()`, `o.run()`, `p->run()`) binds to nothing, as in Go and Java. A C function only declared, with no definition in the repository, keeps its row: its body is in a library or across a foreign-function interface, which the FFI seams link (FR465).
 - Crates and modules: `lib.rs`, `main.rs` and each file of `src/bin/`, `tests/`, `examples/` and `benches/` is a crate root whose `mod x;` children sit beside it, so `crate::` in `src/main.rs` is the binary's own root even beside `src/lib.rs`, which the binary names by its package name. A name a module declares with `mod`, or a child module a glob `use` brings, is never read as a crate. In C++, a member the method's class declares hides every free function of the name, also when the repository holds no body for it.
 - Not followed yet: `pub use` re-exports, an impl block in another file than its type, a `use` inside a function body (its import row is bound, no call through it is), a local closure named like a function, a C++ member inherited from a base class, and the namespaces of a C++ bare call.
@@ -621,8 +621,8 @@ PHP's truth is scip-php 0.0.1 (Slim 4.14.0) and C#'s is scip-dotnet 0.2.16 (Medi
 | `python` | precise | supported |
 | `ruby` | syntax | experimental |
 | `ruby` | scip | experimental |
-| `rust` | syntax | experimental |
-| `rust` | scip | experimental |
+| `rust` | syntax | supported |
+| `rust` | scip | supported |
 
 ## Other languages
 

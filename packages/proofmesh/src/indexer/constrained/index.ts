@@ -26,7 +26,7 @@ import { resolveRust } from './rust.js'
 export type { Sym } from './common.js'
 
 /** Bump when a rule changes what is bound: it is part of a snapshot's identity, so an older snapshot is never reused. A test keeps the hash of this directory's sources in resolution.lock.json beside it. */
-export const RESOLUTION_VERSION = 18
+export const RESOLUTION_VERSION = 19
 /** The conventional place of test sources in a Maven or Gradle module. */
 const RECENT_FILES = 64
 const LANGUAGES = /\.(go|java|rs|c|h|m|cc|cpp|cxx|hpp|hh|hxx|kt|php|rb|lua|zig|dart|ex|exs|cs|py|pyi)$/
@@ -80,10 +80,10 @@ export function constrain<P extends { id: string }>(symbols: Sym[], items: Array
   const model: Model = {
     symbols: symbols.filter((s) => s.producer === 'syntax' || s.producer === 'python'),
     projectOf: (file, eco) => { const p = containing.get(file); return p && eco.includes(p.eco) ? p : undefined },
-    sees: (from, to, file) => {
+    sees: (from, to, file, test) => {
       if (from === to) return true
       const scopes = from && to ? deps.get(from.id)?.get(to.id) : undefined
-      return !!scopes && (scopes.has('') || (scopes.has('test') && (TEST_SOURCES.test(file) || !!devDirs.get(from!.id)?.some((d) => file.startsWith(d)))))
+      return !!scopes && (scopes.has('') || (scopes.has('test') && (test || TEST_SOURCES.test(file) || !!devDirs.get(from!.id)?.some((d) => file.startsWith(d)))))
     },
     declares: (from, name) => !!from && !!named.get(from.id)?.has(name.replace(/-/g, '_')),
     read: cachedRead,

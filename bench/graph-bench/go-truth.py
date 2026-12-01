@@ -177,11 +177,40 @@ def index_with_compiler(cache, work, mounts):
             copy + "cp -a /vendor vendor && cp /lock/composer.lock . && scip-php >&2 && cp index.scip /out/index.scip && php /extents.php /src > /out/extents.json")
     else:
         extra, code = [(cache / "cargo", "/usr/local/cargo/registry"), (cache / "Cargo.lock", "/lock/Cargo.lock:ro")], (
-            "export LD_LIBRARY_PATH=$(rustc --print sysroot)/lib && " + copy + "cp /lock/Cargo.lock . && /tool/rust-analyzer scip . --output /out/index.scip >&2")
+            "export LD_LIBRARY_PATH=$(rustc --print sysroot)/lib && " + copy + "cp /lock/Cargo.lock . && /tool/rust-analyzer scip . --output /out/index.scip >&2 && "
+            # rust-analyzer records no implementation relationship, so rustdoc's JSON (the compiler's own list of each trait's impls, private items included) supplies them.
+            "RUSTC_BOOTSTRAP=1 cargo rustdoc --offline --locked --lib -- --document-private-items -Z unstable-options --output-format json >&2 && "
+            f"cp target/doc/{GO['crate']}.json /out/rustdoc.json")
     subprocess.run(docker(cache, [*mounts, *extra], "-c", code, offline=True, entrypoint="sh"), check=True, stdout=subprocess.DEVNULL)
 
 
-def fact_lines(index, extents=None, infer=False, internal_only=False, skip=None):
+def rustdoc_implementations(rustdoc, index, crate):
+    """The `impl Trait for Type` pairs of rustdoc's JSON as relationship rows between rust-analyzer's own symbols: the crate's traits and types,
+    never a blanket impl, a synthetic auto-trait impl or one for an outside type. A path rustdoc names (`map::core::IndexMapCore`) is the symbol
+    `<package> map/core/IndexMapCore#`; it must match exactly one symbol the index defines, or the run fails rather than guess."""
+    defined = {o["symbol"]: d["relative_path"] for d in index["documents"] for o in d.get("occurrences", []) if o.get("symbol_roles", 0) & 1}
+
+    def symbol(item):
+        where = rustdoc["paths"].get(str(item))
+        if not where or where["crate_id"] != 0:
+            return None
+        tail = "/".join(where["path"][1:]) + "#"
+        found = [s for s in defined if re.fullmatch(rf"rust-analyzer cargo {re.escape(crate)} \S+ {re.escape(tail)}", s)]
+        if len(found) != 1:
+            raise ValueError(f"rustdoc names {'::'.join(where['path'])}, which matches {len(found)} symbols of the index")
+        return found[0]
+    rows = []
+    for item in rustdoc["index"].values():
+        impl = item["inner"].get("impl")
+        if not impl or not impl.get("trait") or impl.get("is_synthetic") or impl.get("blanket_impl") or "resolved_path" not in impl["for"]:
+            continue
+        trait, kind = symbol(impl["trait"]["id"]), symbol(impl["for"]["resolved_path"]["id"])
+        if trait and kind:
+            rows.append(["relationship", defined[kind], kind, {"symbol": trait, "is_implementation": True}])
+    return rows
+
+
+def fact_lines(index, extents=None, infer=False, internal_only=False, skip=None, extra_rows=()):
     docs = index.get("documents", [])
     if not docs or not any(d.get("occurrences") for d in docs):
         raise ValueError("SCIP produced no documents or occurrences")
@@ -214,7 +243,7 @@ def fact_lines(index, extents=None, infer=False, internal_only=False, skip=None)
             rows.append(["symbol", path, symbol["symbol"], kind, symbol.get("display_name", "")])
             for rel in symbol.get("relationships", []):
                 rows.append(["relationship", path, symbol["symbol"], rel])
-    return sorted(json.dumps(row, sort_keys=True, ensure_ascii=False, separators=(",", ":")) for row in rows)
+    return sorted(json.dumps(row, sort_keys=True, ensure_ascii=False, separators=(",", ":")) for row in [*rows, *extra_rows])
 
 
 def run(cache, output, index_output=None):
@@ -243,7 +272,9 @@ def run(cache, output, index_output=None):
             if tool["name"] != producer or tool["version"] != GO["tools"][producer]["version"]:
                 raise ValueError(f"Unexpected compiler producer: {tool}")
             extents = work / "extents.json"
-            facts = fact_lines(index, json.loads(extents.read_text()) if extents.exists() else None, LANG in INFER, LANG == "c", GO.get("drop_symbols"))
+            rustdoc = work / "rustdoc.json"
+            implementations = rustdoc_implementations(json.loads(rustdoc.read_text()), index, GO["crate"]) if rustdoc.exists() else ()
+            facts = fact_lines(index, json.loads(extents.read_text()) if extents.exists() else None, LANG in INFER, LANG == "c", GO.get("drop_symbols"), implementations)
             candidate = work / "facts.jsonl"
             candidate.write_bytes(("\n".join(facts) + "\n").encode("utf-8"))
             digests.append(sha256(candidate))
