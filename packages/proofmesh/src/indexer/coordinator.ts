@@ -36,7 +36,7 @@ import { ffiCensus, FFI_PRODUCER, FFI_SEAMS_VERSION, linkFfi } from './seams-ffi
 import { moduleCycles } from './module-cycles.js'
 import { DOC_LINKS_VERSION, isDoc, resolveMentions, scanDoc, staleMentions, type Mention, type Stale } from './doc-links.js'
 import { DOC_COMMENTS_VERSION, fillDocComments, type DocRef } from './doc-comments.js'
-import { envFile, envRows, ENV_VARS_VERSION, envCandidate, isEnvDefiner, redactValues, READ_LANGUAGES, type EnvRow } from './env-vars.js'
+import { envFile, envRows, reads, ENV_VARS_VERSION, envCandidate, isEnvDefiner, redactValues, READ_LANGUAGES, type EnvRow } from './env-vars.js'
 
 export type IndexResult = {
   snapshotId: string
@@ -367,6 +367,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           identity, paths: discovered.map((d) => d.path), hashes: new Map(captured.map((c) => [c.path, c.hash])),
           docs: Object.fromEntries(docs.map((d) => [d.path, d.hash])), envFiles: Object.fromEntries(envFiles.map((e) => [e.path, e.hash])),
           runs: runs.map((r) => ({ id: r.spec.id, sources: r.sources.map((s) => s.path), keys: r.keys! })), cached: (key) => cache!.has(key),
+          readsEnv: (p) => { const c = captured.find((x) => x.path === p); return !!c?.language && READ_LANGUAGES.has(c.language) && reads(c.path, c.language, store.read(c.hash)?.toString('utf8') ?? '').length > 0 },
         })
         if (typeof plan === 'string') log('debug', 'snapshot not patched', { reason: plan })
         else if (plan) { patch = { base, ...plan, side: side! }; log('debug', 'patching snapshot', { from: base.id, files: plan.files.size }) }
