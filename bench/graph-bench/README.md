@@ -257,7 +257,7 @@ Every syntax row says `inferred` and every SCIP row `observed`. Per target the s
 - Go's SCIP tier misses 11 of 33 files using `Command` (Q9). The Java syntax tier records no type references.
 - Java's SCIP tier returns one extra row in Q7 and Q9 and two extra call sites in Q3: the extra Q7 and Q3 rows are at overriding methods (`ArrayTypeName.emit`, `ParameterizedTypeName.emit`) that the SCIP tier appears to count as calls of the base method, and Q9 includes the defining file's own uses (the Orbit truth excludes it, as here).
 - The call sites the truth and the syntax answer both hold are all kept by the SCIP answer (Go 116 of 116, Java 53 of 53).
-- Before this change a scip-java index could not be imported: type parameters (`Box#[T]`) and overloaded constructors (`<init>(+1)`) collided on one symbol id (FR3033).
+- Before this change a scip-java index could not be imported: type parameters (`Box#[T]`) and overloaded constructors (`<init>(+1)`) collided on one symbol id (FR3244).
 
 ### Python, Ruby, C and Rust (#9)
 
@@ -296,7 +296,7 @@ Results (2026-11-30), precision / recall over all questions of a class, as for G
 - A SCIP call is a call site the syntax tier found, resolved through the index, so the SCIP tier's caller recall is capped by the syntax tier's: Ruby 37% against 19%.
 - C's SCIP tier first reported its call sites at line 1 of the file (the module), so no caller matched (0 of 85; #437). scip-clang gives no enclosing range and the syntax tier spans a C function at its declarator, so a call in the body fell outside every definition. The importer now takes the caller from the function the syntax tier found the call in, and Q1 is 98.8% / 98.8%.
 - Python's Pyright tier recalls 10.5% of the callers of Q1 to Q3 and 18.6% of Q7 at 78.5% precision; its Q8 path is not valid.
-- Importing a scip-ruby index failed on parameter symbols (`run().(lint)`): the importer made one symbol for the method and one for each parameter at the same span and the second collided with the first (`UNIQUE constraint failed: symbol.id`). A parameter is now treated as a type parameter is (FR3033).
+- Importing a scip-ruby index failed on parameter symbols (`run().(lint)`): the importer made one symbol for the method and one for each parameter at the same span and the second collided with the first (`UNIQUE constraint failed: symbol.id`). A parameter is now treated as a type parameter is (FR3244).
 
 ### PHP and C# (#9)
 
