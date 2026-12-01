@@ -94,10 +94,13 @@ function padded(d: GalaxyData, t: Model, v: View, k: number, pad: number): { poi
  * symbols and bundles too, which the renderer draws once it is there. The hull of the area the pointer rests on is brighter.
  */
 function drawBackdrop(cv: HTMLCanvasElement, v: View, d: GalaxyData, t: Model, o: { hover: number | null; lite: boolean; strokes: Stroke[]; overlay?: Uint8Array | null; cells: number[]; top: number; groups: GroupSet }) {
-  const ratio = window.devicePixelRatio || 1
-  cv.width = Math.round(v.width * ratio); cv.height = Math.round(v.height * ratio)
+  // Half resolution: the halos are soft, and a full-size canvas held about 10 MB more than the 150 MB budget allows (#575).
+  const ratio = (window.devicePixelRatio || 1) * 0.5
   const g = cv.getContext('2d')
   if (!g) return
+  // Resizing a canvas reallocates its backing store, and this runs on every render: resize only when the box has, else clear.
+  const w = Math.round(v.width * ratio), h = Math.round(v.height * ratio)
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h } else { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h) }
   g.setTransform(ratio, 0, 0, ratio, 0, 0)
   const onScreen = (q: { left: number; top: number; width: number; height: number }) => q.left < v.width && q.top < v.height && q.left + q.width > 0 && q.top + q.height > 0
   const side = symbolSide(d, v)
@@ -114,10 +117,9 @@ function drawBackdrop(cv: HTMLCanvasElement, v: View, d: GalaxyData, t: Model, o
     const fill = g.createRadialGradient(cx, cy, 0, cx, cy, Math.max(radius, 1))
     fill.addColorStop(0, areaCss(k, hot ? 0.26 : 0.17)); fill.addColorStop(0.7, areaCss(k, hot ? 0.16 : 0.09)); fill.addColorStop(1, areaCss(k, hot ? 0.12 : 0.06))
     g.fillStyle = fill; g.fill()
-    g.save()
-    g.shadowColor = areaCss(k, hot ? 0.9 : 0.5); g.shadowBlur = hot ? 22 : 12
+    // The glow is a wider, fainter stroke under the edge, not a shadow blur: blur surfaces held tens of MB of GPU memory (#575).
+    g.strokeStyle = areaCss(k, hot ? 0.3 : 0.14); g.lineWidth = hot ? 9 : 5; g.stroke()
     g.strokeStyle = areaCss(k, hot ? 0.95 : 0.42); g.lineWidth = hot ? 2 : 1.25; g.stroke()
-    g.restore()
   })
   // A large area not yet zoomed into is drawn as its folders and files, packed without overlap, then the bundles between them (#527).
   const peak = Math.max(1, ...o.groups.groups.map((c) => c.count))
