@@ -3974,6 +3974,12 @@
     ],
     "FR6005": [
       "packages/proofmesh/test/practice-benchmark.test.ts"
+    ],
+    "FR6500": [
+      "packages/proofmesh/test/typescript-navigation-kinds.test.ts"
+    ],
+    "FR6501": [
+      "packages/proofmesh/test/typescript-navigation-kinds.test.ts"
     ]
   },
   "manual": {
