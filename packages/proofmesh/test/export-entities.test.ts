@@ -134,7 +134,7 @@ describe('FR3100 FR3101 FR3102 FR3103 FR3104 FR3105 FR3106 versioned entity expo
     expect(lines(path.join(out, 'stale.jsonl'))[0]).toMatchObject({ stale: true, commit: ihead!.commit })
   }, 240000)
 
-  it('FR3300 FR3301 FR3302 keeps an entity id across a re-index of one commit; a rename or move under --since links the new key to the old with renamed_from, and the old key is removed with renamed_to, pinned across two commits', async () => {
+  it('FR3300 FR3301 FR3302 FR3303 keeps an entity id across a re-index of one commit; a rename or move under --since links the new key to the old with renamed_from, and the old key is removed with renamed_to, pinned across two commits', async () => {
     const repo = tmpDir('pm-ids-git-')
     fs.mkdirSync(path.join(repo, 'src/billing'), { recursive: true })
     fs.writeFileSync(path.join(repo, 'tsconfig.json'), tsconfig)
