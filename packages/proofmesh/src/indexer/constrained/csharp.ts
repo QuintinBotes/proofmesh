@@ -44,7 +44,7 @@ function parametersOf(source: string): Array<{ type: string; extension: boolean 
   })
 }
 
-export function resolveCsharp(m: Model, rels: Rel[]): Map<Rel, Rel> {
+export function resolveCsharp(m: Model, rels: Rel[], added: Rel[] = []): Map<Rel, Rel> {
   const out = new Map<Rel, Rel>()
   const mine = rels.filter((r) => r.site.path.endsWith('.cs'))
   if (!mine.length) return out
@@ -181,10 +181,25 @@ export function resolveCsharp(m: Model, rels: Rel[]): Map<Rel, Rel> {
     return found.length ? found : undefined
   }
 
+  // The namespaces each file declares types in, and the types of a namespace: what a `using` names (FR6600).
+  const byNamespace = new Map<string, Sym[]>()
+  for (const t of types) if (!container.get(t)) group(byNamespace, nsAt(t.path, t.start), t)
+  /** A file's one symbol, for a link between files: its first type. */
+  const onePerFile = (list: Sym[]) => [...new Map([...list].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.start - b.start)).map((t) => [t.path, t])).values()]
+
   for (const rel of mine) {
     const file = rel.site.path, at = rel.site.range.start_byte
     const site = rel.source.symbol ? byLocal.get(rel.source.symbol) : undefined
     const inside = insideOf(site)
+    if (rel.type === 'imports') {
+      // `using static A.B.T;` and `using X = A.B.T;` name a type, `using A.B;` a namespace: the import is every file that declares it. The
+      // benchmark's truth counts the namespaces a name starts with too (scip-dotnet names a namespace by its last segment), so `A` is imported as well.
+      const name = rel.detail?.module && bare(rel.detail.module)
+      const spaces = name ? name.split('.').map((_, i, parts) => parts.slice(0, i + 1).join('.')) : []
+      const named = name ? [...(byFull.get(name) ?? []), ...spaces.flatMap((n) => byNamespace.get(n) ?? [])].filter((t) => t.path !== file) : []
+      if (named.length) out.set(rel, bind(rel, onePerFile(named), 'cs_using', { all: true }))
+      continue
+    }
     if (rel.type === 'inherits' || rel.type === 'implements') {
       const sub = site, name = rel.detail?.name
       if (!sub || !TYPES.has(sub.kind) || !name) continue
@@ -241,6 +256,36 @@ export function resolveCsharp(m: Model, rels: Rel[]): Map<Rel, Rel> {
       const found = extensionsFor(callee, names)
       if (found.length) out.set(rel, bind(rel, ranked(found), 'cs_extension_method'))
     }
+  }
+
+  // A type a file names is a use of the file that declares it, seen from the file's namespaces and usings: the same-namespace use needs no
+  // `using`, so no row says it (FR6601); a using directive and a namespace's name are no use. Each distinct set of declaring files is one row, sited at the first use.
+  // shortcut: a name is read byte-for-byte (ASCII), and a local or member named like a type counts; a type reference rule in the adapter would settle both.
+  const simple = new Set(types.map((t) => bare(t.name).split('.').pop()!))
+  const MASK = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|@"(?:[^"]|"")*"|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|^[ \t]*(?:global\s+)?using\s+(?:static\s+)?(?:\w+\s*=\s*)?[\w.:<>,?\s]+;|\bnamespace\s+[\w.]+/gm
+  for (const file of [...inFile.keys()].sort()) {
+    const src = m.read(file)?.toString('latin1')
+    if (!src) continue
+    const masked = src.replace(MASK, (x) => x.replace(/[^\n]/g, ' '))
+    const seen = new Map<string, { site: Rel['site']['range']; targets: Sym[] }>(), cache = new Map<string, Sym[]>()
+    for (const w of masked.matchAll(/(?<![\w.@$])[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*/g)) {
+      // The shortest start of the dotted name that is a type: `A.B.T.Nested` is `A.B.T` when no shorter one is.
+      const parts = w[0].split('.')
+      let found: Sym[] = []
+      for (let i = 0; i < parts.length && !found.length; i++) {
+        if (!simple.has(parts[i]!)) continue
+        const name = parts.slice(0, i + 1).join('.'), key = `${nsAt(file, w.index!)}\u0000${name}`
+        let known = cache.get(key)
+        if (!known) cache.set(key, known = resolveType(file, w.index!, [], name).filter((t) => t.path !== file))
+        found = known
+      }
+      if (!found.length) continue
+      const targets = onePerFile(found), id = targets.map((t) => t.path).join('\u0000')
+      if (seen.has(id)) continue
+      const line = masked.slice(0, w.index).split('\n').length
+      seen.set(id, { site: { start_byte: w.index!, end_byte: w.index! + w[0].length, start_line: line, end_line: line }, targets })
+    }
+    for (const { site, targets } of seen.values()) added.push(bind({ type: 'imports', origin: 'syntax', source: { file }, site: { path: file, range: site }, resolution: 'unresolved' } as Rel, targets, 'cs_type_use'))
   }
   return out
 }

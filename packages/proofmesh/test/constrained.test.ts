@@ -320,7 +320,7 @@ describe('FR172 FR173 FR174 FR177 FR180 review of the first version: precision w
     expect(actual(`${B('Use.java')}:3`, 'a.Util')).toMatchObject({ resolution: 'candidate', rule: 'java_import' })
   }, 240000)
 
-  it('FR180 review 8: the rules\' version is bumped whenever the rules change: the hash of constrained/*.ts is kept beside it in resolution.lock.json', () => {
+  it('FR180 FR6604 review 8: the rules\' version is bumped whenever the rules change: the hash of constrained/*.ts is kept beside it in resolution.lock.json', () => {
     const dir = path.join(ROOT, 'packages', 'proofmesh', 'src', 'indexer', 'constrained')
     const hash = createHash('sha256')
     for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.ts')).sort()) hash.update(`${f}\n${fs.readFileSync(path.join(dir, f), 'utf8').replace(/\r\n/g, '\n')}\n`)

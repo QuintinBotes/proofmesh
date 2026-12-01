@@ -54,11 +54,11 @@
      "class": "importers"
     },
     "Q6": {
-     "hits": 17,
-     "reported": 17,
+     "hits": 18,
+     "reported": 18,
      "expected": 18,
      "precision": 1.0,
-     "recall": 0.9444444444444444,
+     "recall": 1.0,
      "class": "dependents"
     },
     "Q7": {
@@ -199,11 +199,11 @@
      "class": "importers"
     },
     "Q6": {
-     "hits": 17,
-     "reported": 17,
+     "hits": 18,
+     "reported": 18,
      "expected": 18,
      "precision": 1.0,
-     "recall": 0.9444444444444444,
+     "recall": 1.0,
      "class": "dependents"
     },
     "Q7": {

@@ -26,7 +26,7 @@ import { resolveRust } from './rust.js'
 export type { Sym } from './common.js'
 
 /** Bump when a rule changes what is bound: it is part of a snapshot's identity, so an older snapshot is never reused. A test keeps the hash of this directory's sources in resolution.lock.json beside it. */
-export const RESOLUTION_VERSION = 17
+export const RESOLUTION_VERSION = 18
 /** The conventional place of test sources in a Maven or Gradle module. */
 const RECENT_FILES = 64
 const LANGUAGES = /\.(go|java|rs|c|h|m|cc|cpp|cxx|hpp|hh|hxx|kt|php|rb|lua|zig|dart|ex|exs|cs|py|pyi)$/
@@ -35,7 +35,7 @@ const ECO: Array<[RegExp, Project['eco']]> = [[/^go\.mod$/, 'go'], [/^pom\.xml$/
 const ecoOf = (manifest: string): Project['eco'] => ECO.find(([re]) => re.test(path.posix.basename(manifest)))?.[1] ?? 'npm'
 
 /** Binds what the rules can bind; every other item is returned as it came. */
-export function constrain<P extends { id: string }>(symbols: Sym[], items: Array<Item<P>>, read: (file: string) => Buffer | undefined): Array<Item<P>> {
+export function constrain<P extends { id: string }>(symbols: Sym[], items: Array<Item<P>>, read: (file: string) => Buffer | undefined): Array<Item<P> & { qualified?: true }> {
   const syntaxRels = items.filter((i) => (i.rel.origin === 'syntax' && (i.producer.id === 'syntax' || (i.producer.id === 'scip' && i.rel.type === 'imports' && i.rel.reason === 'import_unresolved'))) ||
     // Python with Pyright off leaves every call, base and class use unresolved, and says so.
     (i.producer.id === 'python' && i.rel.resolution === 'unresolved' && i.rel.detail?.why === 'pyright_off')).map((i) => i.rel)
@@ -89,8 +89,24 @@ export function constrain<P extends { id: string }>(symbols: Sym[], items: Array
     read: cachedRead,
     autoload,
   }
-  const replaced = new Map<Rel, Rel>()
-  for (const resolve of [resolveGo, resolveJava, resolveRust, resolveC, resolveKotlin, resolvePhp, resolveRuby, resolveLua, resolveZig, resolveDart, resolveElixir, resolveObjc, resolveCsharp, resolvePython]) for (const [from, to] of resolve(model, syntaxRels)) replaced.set(from, to)
+  const replaced = new Map<Rel, Rel>(), added: Rel[] = []
+  // The index owns the symbols of the PHP files it has a document for (the syntax tier's are dropped), and a `use` of one of its classes is a name
+  // PHP's rules can bind: the class is a candidate under the index's own id, so the row's ids are then written as `<producer>:<id>` (FR6602).
+  const scipPhp = new Map(symbols.filter((s) => s.producer === 'scip' && s.path.endsWith('.php')).map((s) => [s.local_id, s]))
+  const phpModel: Model = { ...model, symbols: [...model.symbols, ...scipPhp.values()] }
+  const resolvers: Array<(m: Model, rels: Rel[], added: Rel[]) => Map<Rel, Rel>> = [resolveGo, resolveJava, resolveRust, resolveC, resolveKotlin, (_, rels) => resolvePhp(phpModel, rels), resolveRuby, resolveLua, resolveZig, resolveDart, resolveElixir, resolveObjc, resolveCsharp, resolvePython]
+  for (const resolve of resolvers) for (const [from, to] of resolve(model, syntaxRels, added)) replaced.set(from, to)
+  const syntaxIds = new Set(model.symbols.map((s) => s.local_id))
+  const viaIndex = (rel: Rel) => !!rel.candidates?.some((c) => scipPhp.has(c) && !syntaxIds.has(c))
+  const qualify = (rel: Rel): Rel => ({ ...rel, ...(rel.source.symbol ? { source: { ...rel.source, symbol: `syntax:${rel.source.symbol}` } } : {}), candidates: rel.candidates!.map((c) => (scipPhp.has(c) && !syntaxIds.has(c) ? `scip:${c}` : `syntax:${c}`)) })
   // An index import bound here is the syntax tier's row, not the index's, and its candidates are the syntax tier's module symbols.
-  return replaced.size ? items.map((i) => (replaced.has(i.rel) ? { ...i, rel: replaced.get(i.rel)!, producer: i.producer.id === 'scip' ? { ...i.producer, id: 'syntax' } : i.producer } : i)) : items
+  const result: Array<Item<P> & { qualified?: true }> = replaced.size ? items.map((i) => {
+    const rel = replaced.get(i.rel)
+    if (!rel) return i
+    const producer = i.producer.id === 'scip' ? { ...i.producer, id: 'syntax' } : i.producer
+    return viaIndex(rel) ? { ...i, rel: qualify(rel), producer, qualified: true as const } : { ...i, rel, producer }
+  }) : items
+  // A row a rule adds is the syntax tier's, written by the producer of the rows it read.
+  const producer = items.find((i) => i.producer.id === 'syntax' && i.rel.site.path.endsWith('.cs'))?.producer
+  return producer && added.length ? [...result, ...added.map((rel) => ({ rel, producer }))] : result
 }
