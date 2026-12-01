@@ -48,7 +48,16 @@
       "over_fetch": false,
       "reads_tracked": false,
       "in_loop": false,
-      "unbounded": true
+      "unbounded": true,
+      "all_columns": false,
+      "column_reads": [
+        {
+          "column": "email",
+          "via": [
+            "select"
+          ]
+        }
+      ]
     },
     {
       "qualified_name": "src/customers:nameOf",
@@ -74,7 +83,222 @@
       "over_fetch": false,
       "reads_tracked": false,
       "in_loop": false,
-      "unbounded": false
+      "unbounded": false,
+      "all_columns": true,
+      "column_reads": [
+        {
+          "column": "id",
+          "via": [
+            "all_columns",
+            "used_in_query"
+          ]
+        },
+        {
+          "column": "email",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "full_name",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "notes",
+          "via": [
+            "all_columns"
+          ]
+        }
+      ]
+    },
+    {
+      "qualified_name": "src/customers:book",
+      "path": "src/customers.ts",
+      "line": 51,
+      "orm": "prisma",
+      "table": "customers",
+      "entity": "prisma/schema:Customer",
+      "call": "findMany",
+      "select": null,
+      "loaded": [
+        "id",
+        "email",
+        "full_name",
+        "notes"
+      ],
+      "read": [],
+      "used_in_query": [
+        "email",
+        "full_name",
+        "notes"
+      ],
+      "unread": [],
+      "returned": true,
+      "over_fetch": false,
+      "reads_tracked": false,
+      "in_loop": false,
+      "unbounded": true,
+      "all_columns": true,
+      "column_reads": [
+        {
+          "column": "id",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "email",
+          "via": [
+            "all_columns",
+            "used_in_query"
+          ]
+        },
+        {
+          "column": "full_name",
+          "via": [
+            "all_columns",
+            "used_in_query"
+          ]
+        },
+        {
+          "column": "notes",
+          "via": [
+            "all_columns",
+            "used_in_query"
+          ]
+        }
+      ]
+    },
+    {
+      "qualified_name": "src/customers:book",
+      "path": "src/customers.ts",
+      "line": 51,
+      "orm": "prisma",
+      "table": "orders",
+      "entity": "prisma/schema:Order",
+      "call": "findMany.orders",
+      "select": [
+        "total"
+      ],
+      "loaded": [
+        "total"
+      ],
+      "read": [],
+      "used_in_query": [
+        "status"
+      ],
+      "unread": [],
+      "returned": true,
+      "over_fetch": false,
+      "reads_tracked": false,
+      "in_loop": false,
+      "unbounded": false,
+      "all_columns": false,
+      "column_reads": [
+        {
+          "column": "total",
+          "via": [
+            "select"
+          ]
+        },
+        {
+          "column": "status",
+          "via": [
+            "used_in_query"
+          ]
+        }
+      ]
+    },
+    {
+      "qualified_name": "src/customers:trimmed",
+      "path": "src/customers.ts",
+      "line": 59,
+      "orm": "prisma",
+      "table": "customers",
+      "entity": "prisma/schema:Customer",
+      "call": "findFirst",
+      "select": [
+        "id",
+        "email",
+        "full_name"
+      ],
+      "loaded": [
+        "id",
+        "email",
+        "full_name"
+      ],
+      "read": [],
+      "used_in_query": [],
+      "unread": [],
+      "returned": true,
+      "over_fetch": false,
+      "reads_tracked": false,
+      "in_loop": false,
+      "unbounded": false,
+      "all_columns": false,
+      "column_reads": [
+        {
+          "column": "id",
+          "via": [
+            "select"
+          ]
+        },
+        {
+          "column": "email",
+          "via": [
+            "select"
+          ]
+        },
+        {
+          "column": "full_name",
+          "via": [
+            "select"
+          ]
+        }
+      ]
+    },
+    {
+      "qualified_name": "src/lookup:names",
+      "path": "src/lookup.ts",
+      "line": 3,
+      "orm": "prisma",
+      "table": "customers",
+      "entity": "prisma/schema:Customer",
+      "call": "findMany",
+      "select": [
+        "full_name"
+      ],
+      "loaded": [
+        "full_name"
+      ],
+      "read": [],
+      "used_in_query": [
+        "id"
+      ],
+      "unread": [],
+      "returned": true,
+      "over_fetch": false,
+      "reads_tracked": false,
+      "in_loop": false,
+      "unbounded": true,
+      "all_columns": false,
+      "column_reads": [
+        {
+          "column": "full_name",
+          "via": [
+            "select"
+          ]
+        },
+        {
+          "column": "id",
+          "via": [
+            "used_in_query"
+          ]
+        }
+      ],
+      "inferred": true
     }
   ],
   "writes": [

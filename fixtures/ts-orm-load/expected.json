@@ -36,7 +36,53 @@
       "table": "product",
       "reads_tracked": true,
       "in_loop": false,
-      "unbounded": true
+      "unbounded": true,
+      "all_columns": true,
+      "column_reads": [
+        {
+          "column": "id",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "name",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "sku",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "description",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "price",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "stock",
+          "via": [
+            "all_columns",
+            "used_in_query"
+          ]
+        },
+        {
+          "column": "notes",
+          "via": [
+            "all_columns"
+          ]
+        }
+      ]
     },
     {
       "qualified_name": "src/products:ProductService.names",
@@ -61,7 +107,16 @@
       "table": "product",
       "reads_tracked": true,
       "in_loop": false,
-      "unbounded": true
+      "unbounded": true,
+      "all_columns": false,
+      "column_reads": [
+        {
+          "column": "name",
+          "via": [
+            "select"
+          ]
+        }
+      ]
     },
     {
       "qualified_name": "src/products:ProductService.titleOf",
@@ -99,7 +154,53 @@
       "table": "product",
       "reads_tracked": true,
       "in_loop": false,
-      "unbounded": false
+      "unbounded": false,
+      "all_columns": true,
+      "column_reads": [
+        {
+          "column": "id",
+          "via": [
+            "all_columns",
+            "used_in_query"
+          ]
+        },
+        {
+          "column": "name",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "sku",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "description",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "price",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "stock",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "notes",
+          "via": [
+            "all_columns"
+          ]
+        }
+      ]
     },
     {
       "qualified_name": "src/products:ProductService.prices",
@@ -124,7 +225,16 @@
       "table": "product",
       "reads_tracked": true,
       "in_loop": false,
-      "unbounded": true
+      "unbounded": true,
+      "all_columns": false,
+      "column_reads": [
+        {
+          "column": "price",
+          "via": [
+            "select"
+          ]
+        }
+      ]
     },
     {
       "qualified_name": "src/products:ProductService.skus",
@@ -149,7 +259,16 @@
       "table": "product",
       "reads_tracked": true,
       "in_loop": false,
-      "unbounded": true
+      "unbounded": true,
+      "all_columns": false,
+      "column_reads": [
+        {
+          "column": "sku",
+          "via": [
+            "select"
+          ]
+        }
+      ]
     },
     {
       "qualified_name": "src/products:ProductService.everything",
@@ -184,7 +303,52 @@
       "table": "product",
       "reads_tracked": true,
       "in_loop": false,
-      "unbounded": true
+      "unbounded": true,
+      "all_columns": true,
+      "column_reads": [
+        {
+          "column": "id",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "name",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "sku",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "description",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "price",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "stock",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "notes",
+          "via": [
+            "all_columns"
+          ]
+        }
+      ]
     },
     {
       "qualified_name": "src/products:ProductService.findAll",
@@ -219,7 +383,52 @@
       "table": "product",
       "reads_tracked": true,
       "in_loop": false,
-      "unbounded": true
+      "unbounded": true,
+      "all_columns": true,
+      "column_reads": [
+        {
+          "column": "id",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "name",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "sku",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "description",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "price",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "stock",
+          "via": [
+            "all_columns"
+          ]
+        },
+        {
+          "column": "notes",
+          "via": [
+            "all_columns"
+          ]
+        }
+      ]
     }
   ]
 }

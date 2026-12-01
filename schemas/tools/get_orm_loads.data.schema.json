@@ -35,7 +35,9 @@
           "table",
           "reads_tracked",
           "in_loop",
-          "unbounded"
+          "unbounded",
+          "all_columns",
+          "column_reads"
         ],
         "properties": {
           "symbol_id": {
@@ -136,11 +138,52 @@
           },
           "inferred": {
             "type": "boolean",
-            "description": "Present and true when the entity's table is inferred: an Entity Framework DbSet that did not bind (no package restored) and was matched by name on a context class, or an EF6 pluralized name."
+            "description": "Present and true when the load rests on a match by name: an Entity Framework DbSet that did not bind (no package restored) or an EF6 pluralized name, a Prisma accessor or SQLAlchemy session in a file that does not import the ORM, or a Prisma select that is not an object literal."
           },
           "unbounded": {
             "type": "boolean",
             "description": "The call loads many rows (TypeORM find, findBy, getMany; Prisma findMany; SQLAlchemy .all(); Entity Framework ToList, ToArray or a foreach over a query) with no take or limit."
+          },
+          "all_columns": {
+            "type": "boolean",
+            "description": "The query reads every column of the entity: it has no select, load_only or other projection naming a subset, so loaded lists them all (#612)."
+          },
+          "column_reads": {
+            "type": "array",
+            "description": "Each column the query reads, by the name the database has: the columns it loads (a select, load_only or defer, or all of them) and those only a where, orderBy, filter or order_by names. A column symbol is linked where DDL or a migration declares one; otherwise the table and column name are the key.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "column",
+                "via"
+              ],
+              "properties": {
+                "column": {
+                  "type": "string"
+                },
+                "via": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "select",
+                      "all_columns",
+                      "used_in_query"
+                    ]
+                  },
+                  "description": "select: the query names the column; all_columns: it is read because the query has no projection; used_in_query: a where, order or filter clause names it."
+                },
+                "symbol_id": {
+                  "type": "string",
+                  "description": "The column symbol a DDL file or migration in the snapshot declares (#658), matching the table and column ignoring case. Absent when none does or several match."
+                },
+                "symbol_key": {
+                  "type": "string",
+                  "description": "The stable_key of the column symbol (symbol_id) (FR280). Absent when there is no symbol_id."
+                }
+              }
+            }
           }
         }
       }

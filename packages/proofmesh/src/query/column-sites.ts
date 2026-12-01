@@ -5,10 +5,10 @@ import { parseSql, type SqlColumn } from './sql-parse.js'
 
 export type Orm = 'typeorm' | 'prisma' | 'sqlalchemy' | 'efcore'
 /** A mapped entity: the columns by the name code uses (`field`) and the name the database has (`column`). */
-export type Entity = { id: string; name: string; qualified_name: string; orm: Orm; table: string | null; /** The table mapping rests on a convention or a name match, not a compiler (Entity Framework). */ inferred?: boolean; columns: Array<{ field: string; column: string }> }
+export type Entity = { id: string; name: string; qualified_name: string; orm: Orm; table: string | null; /** The table mapping rests on a convention or a name match, not a compiler (Entity Framework). */ inferred?: boolean; columns: Array<{ field: string; column: string }>; /** Prisma relation fields: the field name and the model it points to, for a nested `include` or `select` (#612). */ relations?: Map<string, string> }
 export type WriteKind = 'insert' | 'update' | 'upsert' | 'save' | 'assign' | 'delete'
 export type Found =
-  | { kind: 'load'; entity: Entity; call: string; index: number; select: string[] | null; used: string[]; variable?: string; /** Many rows, no bound (#668). */ unbounded?: boolean }
+  | { kind: 'load'; entity: Entity; call: string; index: number; select: string[] | null; used: string[]; variable?: string; /** Many rows, no bound (#668). */ unbounded?: boolean; /** The receiver is matched by name, not known to be the ORM's client or session (#612). */ inferred?: boolean }
   | { kind: 'write'; entity: Entity; call: string; index: number; write: WriteKind; fields: string[] }
 export type RawSql = { api: string; index: number; op: string | null; tables: string[]; columns: SqlColumn[]; resolved: boolean; reason: 'dynamic' | 'unparsed' | null }
 
@@ -55,22 +55,41 @@ const dataKeys = (value: string): string[] => {
   return v.startsWith('[') ? [...new Set(splitTop(v.slice(1, -1)).flatMap((o) => [...objectProps(o).keys()]))] : v.startsWith('{') ? [...objectProps(v).keys()] : []
 }
 const flagged = (value: string | undefined): string[] => (value?.trim().startsWith('{') ? [...objectProps(value).entries()].filter(([, v]) => v === 'true').map(([k]) => k) : [])
-const keysOf = (value: string | undefined): string[] => (value?.trim().startsWith('{') ? [...objectProps(value).keys()].filter((k) => !['AND', 'OR', 'NOT'].includes(k)) : [])
 const fieldsOf = (e: Entity, names: string[]) => e.columns.filter((c) => names.includes(c.field)).map((c) => c.field)
 
 // ---- Prisma Client: `prisma.user.findMany({ select: { id: true } })`, `tx.order.create({ data: { total } })`.
 const PRISMA = /\.\s*(\w+)\s*\.\s*(findMany|findFirstOrThrow|findFirst|findUniqueOrThrow|findUnique|createManyAndReturn|createMany|create|updateMany|update|upsert)\s*\(/g
-export function prismaFound(text: string, byAccessor: Map<string, Entity>): Found[] {
-  const out: Found[] = []
+/** The field names a `where`, `orderBy`, `cursor` or `distinct` value names, through `AND`, `OR`, `NOT` and arrays. Shortcut: a relation filter (`orders: { some: ... }`) names the relation, whose columns are not listed. */
+function queryKeys(value: string | undefined): string[] {
+  const v = value?.trim() ?? ''
+  if (v.startsWith('[')) return splitTop(v.slice(1, -1)).flatMap((x) => (/^['"]\w+['"]$/.test(x) ? [x.slice(1, -1)] : queryKeys(x)))
+  return v.startsWith('{') ? [...objectProps(v)].flatMap(([k, x]) => (['AND', 'OR', 'NOT'].includes(k) ? queryKeys(x) : [k])) : []
+}
+/** The load of `entity` a Prisma `find` argument object makes, and, for each relation its `include` or nested `select` names, the load of the model that relation points to. */
+function prismaLoads(entity: Entity, props: Map<string, string>, call: string, index: number, byModel: Map<string, Entity>, inferred: boolean, depth = 0): Found[] {
+  const object = (v: string | undefined) => (v?.trim().startsWith('{') ? objectProps(v) : null)
+  const selected = object(props.get('select')), included = object(props.get('include')), omitted = flagged(props.get('omit'))
+  // No `select` reads every scalar field, less those an `omit` leaves out.
+  const select = selected ? fieldsOf(entity, [...selected].filter(([, v]) => v === 'true').map(([k]) => k)) : omitted.length ? entity.columns.map((c) => c.field).filter((f) => !omitted.includes(f)) : null
+  const used = fieldsOf(entity, ['where', 'orderBy', 'cursor', 'distinct'].flatMap((k) => queryKeys(props.get(k))))
+  // A `select` that is not an object literal is a variable: what it names is not known, so the load reads as whole and inferred.
+  const guess = inferred || (props.has('select') && !selected)
+  const out: Found[] = [{ kind: 'load', entity, call, index, select, used, unbounded: depth === 0 && call === 'findMany' && !props.has('take'), ...(guess ? { inferred: true } : {}) }]
+  for (const [relation, value] of [...(selected ?? []), ...(included ?? [])]) {
+    const target = byModel.get(entity.relations?.get(relation) ?? '')
+    if (target && value !== 'false' && depth < 4) out.push(...prismaLoads(target, object(value) ?? new Map(), `${call}.${relation}`, index, byModel, inferred, depth + 1))
+  }
+  return out
+}
+export function prismaFound(text: string, byAccessor: Map<string, Entity>, certain = true): Found[] {
+  const out: Found[] = [], byModel = new Map([...byAccessor.values()].map((e) => [e.name, e]))
   for (const m of text.matchAll(PRISMA)) {
     const entity = byAccessor.get(m[1]!)
     if (!entity) continue
     const call = m[2]!, args = balanced(text, m.index + m[0].length - 1).slice(1, -1).trim()
     const props = args.startsWith('{') ? objectProps(args) : new Map<string, string>()
-    if (call.startsWith('find')) {
-      const select = props.has('select') ? fieldsOf(entity, flagged(props.get('select'))) : null
-      out.push({ kind: 'load', entity, call, index: m.index, select, used: fieldsOf(entity, [...keysOf(props.get('where')), ...keysOf(props.get('orderBy'))]), unbounded: call === 'findMany' && !props.has('take') })
-    } else {
+    if (call.startsWith('find')) out.push(...prismaLoads(entity, props, call, m.index, byModel, !certain))
+    else {
       const create = call.startsWith('create') || call === 'upsert', update = call.startsWith('update') || call === 'upsert'
       const fields = fieldsOf(entity, call === 'upsert' ? [...dataKeys(props.get('create') ?? ''), ...dataKeys(props.get('update') ?? '')] : dataKeys(props.get('data') ?? ''))
       out.push({ kind: 'write', entity, call, index: m.index, write: create && update ? 'upsert' : create ? 'insert' : 'update', fields })
@@ -127,7 +146,7 @@ function chainFrom(text: string, pos: number): { calls: Array<[string, string]>;
     pos = open + args.length
   }
 }
-export function sqlalchemyFound(text: string, byName: Map<string, Entity>): Found[] {
+export function sqlalchemyFound(text: string, byName: Map<string, Entity>, certain = true): Found[] {
   const out: Found[] = [], saves = SAVE.test(text), bound = new Map<string, Entity>()
   const variableBefore = (index: number) => {
     const statement = text.slice(0, index).replace(/(?:[\w$]+\s*\.\s*)*(?:(?:scalars|execute|scalar)\(\s*)?[\w$]*$/, '')
@@ -141,25 +160,40 @@ export function sqlalchemyFound(text: string, byName: Map<string, Entity>): Foun
     if (update) { out.push({ kind: 'write', entity, call: `${call}().update`, index, write: 'update', fields: fieldsOf(entity, pyKeys(update[1])) }); return }
     if (calls.some(([n]) => n === 'delete')) return
     const used = new Set<string>()
-    for (const [n, a] of calls) {
+    // `.options(...)` chooses what is loaded, not what the query filters on.
+    for (const [n, a] of calls.filter(([n]) => n !== 'options')) {
       for (const u of a.matchAll(new RegExp(`\\b${entity.name}\\.(\\w+)`, 'g'))) used.add(u[1]!)
       if (n === 'filter_by') pyKeys(a).forEach((k) => used.add(k))
     }
+    // `.options(load_only(Order.kind, "note"))` narrows the load to those columns and `defer(Order.note)` leaves one out. Shortcut: SQLAlchemy always loads the primary key, which is not added here; an `options=` keyword of `session.get` is not seen.
+    const option = (name: string) => calls.flatMap(([n, a]) => (n === 'options' ? [...a.matchAll(new RegExp(`\\b${name}\\s*\\(`, 'g'))].flatMap((o) => splitTop(balanced(a, o.index + o[0].length - 1).slice(1, -1)).flatMap((x) => { const r = /^(?:(\w+)\.(\w+)|['"](\w+)['"])$/.exec(x); const col = r && (r[3] ?? (r[1] === entity.name ? r[2] : undefined)); return col ? [col] : [] })) : []))
+    const only = option('load_only'), deferred = option('defer')
+    if (select === null && only.length) select = fieldsOf(entity, only)
+    else if (select === null && deferred.length) select = entity.columns.map((c) => c.field).filter((f) => !deferred.includes(f))
     const variable = variableBefore(index)
     if (variable) bound.set(variable, entity)
     // Many rows and no bound (#668): `.all()` without `.limit(...)`, also through `session.scalars(select(E)).all()`. Shortcut: a bare iteration of the query is not seen.
     const tail = [...calls]
     for (let pos = chainEnd, close: RegExpExecArray | null; (close = /^\s*\)/.exec(text.slice(pos))) && tail.length < 50;) { const more = chainFrom(text, pos + close[0].length); tail.push(...more.calls); pos = more.end }
     const unbounded = tail.some(([n]) => n === 'all') && !tail.some(([n]) => n === 'limit' || n === 'slice')
-    out.push({ kind: 'load', entity, call, index, select, used: fieldsOf(entity, [...used]), variable, unbounded })
+    out.push({ kind: 'load', entity, call, index, select, used: fieldsOf(entity, [...used]), variable, unbounded, ...(certain ? {} : { inferred: true }) })
   }
   for (const m of text.matchAll(/\b(query|select)\s*\(/g)) {
-    const open = m.index + m[0].length - 1, args = balanced(text, open), parts = splitTop(args.slice(1, -1))
-    const refs = parts.flatMap((p) => { const r = /^(\w+)(?:\.(\w+))?$/.exec(p); const e = r && byName.get(r[1]!); return e ? [{ e, attr: r![2] }] : [] })
-    const entity = refs[0]?.e
-    if (!entity) continue
-    const columns = refs.filter((r) => r.e === entity)
-    read(entity, m[1]!, m.index, open + args.length, columns.every((r) => r.attr && column(entity, r.attr)) ? fieldsOf(entity, columns.map((r) => r.attr!)) : null)
+    const open = m.index + m[0].length - 1, args = balanced(text, open)
+    // Each mapped class the arguments name: a bare class reads every column of it, `Model.col` (also inside `func.count(Model.col)` or `.label(...)`) reads that column, and any other attribute (a relationship) reads the whole class.
+    const named = new Map<Entity, { whole: boolean; attrs: string[] }>()
+    const of = (e: Entity) => named.get(e) ?? named.set(e, { whole: false, attrs: [] }).get(e)!
+    for (const part of splitTop(args.slice(1, -1))) {
+      const bare = byName.get(/^\w+$/.test(part) ? part : '')
+      if (bare) { of(bare).whole = true; continue }
+      for (const r of part.matchAll(/\b(\w+)\.(\w+)\b(?!\s*\()/g)) {
+        const e = byName.get(r[1]!)
+        if (!e) continue
+        if (column(e, r[2]!)) of(e).attrs.push(r[2]!)
+        else of(e).whole = true
+      }
+    }
+    for (const [entity, n] of named) read(entity, m[1]!, m.index, open + args.length, n.whole ? null : fieldsOf(entity, n.attrs))
   }
   for (const m of text.matchAll(/\.get\(\s*(\w+)\s*,/g)) { const e = byName.get(m[1]!); if (e) read(e, 'get', m.index, m.index + m[0].length, null) }
   for (const m of text.matchAll(/\b(\w+)\.query\b(?!\s*\()/g)) { const e = byName.get(m[1]!); if (e) read(e, 'query', m.index, m.index + m[0].length, null) }

@@ -9,6 +9,7 @@
     "loaded_not_used",
     "unread_mapped_properties",
     "static_reads",
+    "column_reads",
     "static_analysis",
     "static_bound",
     "comparison"
@@ -194,6 +195,83 @@
           "symbol_key": {
             "type": "string",
             "description": "The stable_key of the mapped property (symbol_id) (FR280): the key every tool takes as `key`, unique in the snapshot and the same in every tier. Absent when the id is no symbol, such as a file."
+          }
+        }
+      }
+    },
+    "column_reads": {
+      "type": "array",
+      "description": "With an endpoint: the columns Prisma and SQLAlchemy queries read in code on a resolved path from the endpoint (#612). The queries are matched from source by pattern, so a row is inferred where its receiver is matched by name; a query that loads the whole entity names every column (via all_columns). TypeORM and Entity Framework reads are in static_reads.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "orm",
+          "entity",
+          "table",
+          "column",
+          "via",
+          "read_by",
+          "depth",
+          "inferred"
+        ],
+        "properties": {
+          "orm": {
+            "type": "string",
+            "enum": [
+              "prisma",
+              "sqlalchemy"
+            ]
+          },
+          "entity": {
+            "type": "string",
+            "description": "The mapped entity the query loads."
+          },
+          "table": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The table the entity maps to, by its qualified name."
+          },
+          "column": {
+            "type": "string",
+            "description": "The column, as the database names it."
+          },
+          "via": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "select",
+                "all_columns",
+                "used_in_query"
+              ]
+            }
+          },
+          "symbol_id": {
+            "type": "string",
+            "description": "The column symbol a DDL file or migration declares (#658), where one does."
+          },
+          "symbol_key": {
+            "type": "string",
+            "description": "The stable_key of the column symbol (symbol_id) (FR280)."
+          },
+          "read_by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Up to five functions reached from the endpoint whose query reads it."
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Hops from the endpoint to the nearest such function."
+          },
+          "inferred": {
+            "type": "boolean",
+            "description": "Every query behind the row has a receiver matched by name, not known to be the ORM's client or session."
           }
         }
       }

@@ -4068,6 +4068,27 @@
     "FR6501": [
       "packages/proofmesh/test/typescript-navigation-kinds.test.ts"
     ],
+    "FR6900": [
+      "packages/proofmesh/test/column-sites.test.ts"
+    ],
+    "FR6901": [
+      "packages/proofmesh/test/column-sites.test.ts"
+    ],
+    "FR6902": [
+      "packages/proofmesh/test/column-sites.test.ts"
+    ],
+    "FR6903": [
+      "packages/proofmesh/test/column-sites.test.ts"
+    ],
+    "FR6904": [
+      "packages/proofmesh/test/column-sites.test.ts"
+    ],
+    "FR6905": [
+      "packages/proofmesh/test/column-sites.test.ts"
+    ],
+    "FR6906": [
+      "packages/proofmesh/test/column-sites.test.ts"
+    ],
     "FR6300": [
       "packages/proofmesh/test/python-constrained.test.ts"
     ],

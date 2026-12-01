@@ -18,9 +18,14 @@ export type OrmLoad = {
   in_loop: boolean
   /** The call loads many rows (find, findBy, getMany, findMany, `.all()`) with no take or limit (#613, #668). */
   unbounded: boolean
-  /** The entity's table is inferred: an Entity Framework DbSet that did not bind, or an EF6 pluralized name. Absent otherwise. */
+  /** The load reads every column of the entity: no `select`, `load_only` or narrowing projection names a subset (#612). */
+  all_columns: boolean
+  /** Each column the query reads, by the name the database has: the columns it loads (a `select`, or all of them) and those only its where, order and filter clauses name, with the column symbol where DDL or a migration declares one (#658). */
+  column_reads: ColumnRead[]
+  /** The entity's table is inferred (an Entity Framework DbSet that did not bind, or an EF6 pluralized name), or the receiver is matched by name (a Prisma accessor or SQLAlchemy session in a file that does not import the ORM). Absent otherwise. */
   inferred?: boolean
 }
+export type ColumnRead = { column: string; via: Array<'select' | 'all_columns' | 'used_in_query'>; symbol_id?: string }
 type Site = { symbol_id: string; qualified_name: string; path: string; line: number }
 /** A written column the snapshot declares by DDL or a migration (#609): the column symbol. A column it does not declare is keyed by its table and name alone. */
 export type ColumnSymbol = { column: string; symbol_id: string }
@@ -148,8 +153,10 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
       continue
     }
     if (orm === 'prisma') {
+      entity.relations = new Map()
       entity.columns = textOf(c).split('\n').slice(1).flatMap((line) => {
         const m = PRISMA_FIELD.exec(line.replace(/\/\/.*$/, ''))
+        if (m && prismaModels.has(m[2]!)) entity.relations!.set(m[1]!, m[2]!)
         return !m || prismaModels.has(m[2]!) ? [] : [{ field: m[1]!, column: /@map\(\s*(?:name:\s*)?"([^"]+)"/.exec(m[3]!)?.[1] ?? m[1]! }]
       })
       continue
@@ -240,15 +247,16 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
       loads.push({
         ...where(m.index), orm: 'typeorm', table: entity.table, entity: entity.qualified_name, call, select,
         loaded, read: loaded.filter((c) => read.has(c)), used_in_query: columns.filter((c) => inQuery.has(c)), unread, returned, over_fetch: !returned && unread.length > 0, reads_tracked: true, in_loop: loops.some(([a, b]) => m.index >= a && m.index < b), unbounded,
+        all_columns: false, column_reads: [],
       })
     }
     const found: Found[] = [
-      ...(typeScript && prismaByAccessor.size ? prismaFound(text, prismaByAccessor) : []),
+      ...(typeScript && prismaByAccessor.size ? prismaFound(text, prismaByAccessor, /\bPrismaClient\b|@prisma\/client/.test(whole)) : []),
       ...(typeScript && typeormByName.size ? typeormWriteFound(text, typeormByName, repos) : []),
-      ...(python && pyByName.size ? sqlalchemyFound(text, pyByName) : []),
+      ...(python && pyByName.size ? sqlalchemyFound(text, pyByName, /\b(?:sqlalchemy|sqlmodel|flask_sqlalchemy)\b/.test(whole)) : []),
     ]
     for (const f of found) {
-      const site = `${siteOf(f.index)}:${f.kind}`
+      const site = `${siteOf(f.index)}:${f.kind}:${f.entity.id}:${f.call}`
       if (!wanted(f.entity) || claimed.has(site)) continue
       claimed.add(site)
       if (f.kind === 'load') {
@@ -257,6 +265,7 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
           ...where(f.index), orm: f.entity.orm, table: f.entity.table, entity: f.entity.qualified_name, call: f.call, select: select && select.map((x) => colName(f.entity, x)),
           loaded: (select ?? f.entity.columns.map((c) => c.field)).map((x) => colName(f.entity, x)), read: [], used_in_query: f.used.map((x) => colName(f.entity, x)), unread: [],
           returned: returnedAt(f.index), over_fetch: false, reads_tracked: false, in_loop: loops.some(([a, b]) => f.index >= a && f.index < b), unbounded: f.unbounded ?? false,
+          all_columns: false, column_reads: [], ...(f.inferred ? { inferred: true } : {}),
         })
       } else writes.push({ ...where(f.index), orm: f.entity.orm, table: f.entity.table, entity: f.entity.qualified_name, call: f.call, kind: f.write, columns: f.fields.map((x) => colName(f.entity, x)), column_symbols: [], saved: true })
     }
@@ -298,10 +307,38 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
     const short = declared.get(`${table.split('.').pop()}.${column}`.toLowerCase())
     return short?.length === 1 ? short[0] : undefined
   }
+  // What each query reads, named as the database does, linked to a column symbol where one is declared (#612).
+  for (const l of loads) {
+    l.all_columns = l.select === null
+    const via = new Map<string, ColumnRead['via']>()
+    for (const [names, how] of [[l.loaded, l.all_columns ? 'all_columns' : 'select'], [l.used_in_query, 'used_in_query']] as const) for (const c of names) via.set(c, [...(via.get(c) ?? []), how])
+    l.column_reads = [...via].map(([column, v]) => { const symbol_id = columnSymbol(l.table, column); return { column, via: v, ...(symbol_id ? { symbol_id } : {}) } })
+  }
   for (const w of writes) w.column_symbols = w.columns.flatMap((column) => { const symbol_id = columnSymbol(w.table, column); return symbol_id ? [{ column, symbol_id }] : [] })
   for (const r of raw) r.columns = r.columns.map((c) => { const symbol_id = columnSymbol(c.table, c.column); return symbol_id ? { ...c, symbol_id } : c })
   const order = <T extends Site>(a: T, b: T) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line)
   return { loads: loads.sort(order), writes: writes.sort(order), raw: raw.sort(order), entities: classes.length, unresolved_sql: raw.filter((r) => !r.resolved).length, unmapped_sites }
+}
+
+/** A column read that code on a resolved path from an endpoint makes through Prisma or SQLAlchemy, whose property reads no compiler resolves (#612). TypeORM and Entity Framework reads reach `get_property_reads` as resolved property references instead. */
+export type ReachedColumnRead = { orm: Orm; entity: string; table: string | null; column: string; symbol_id?: string; via: ColumnRead['via']; read_by: string[]; depth: number; inferred: boolean }
+export function reachedColumnReads(loads: OrmLoad[], depthOf: Map<string, number>): ReachedColumnRead[] {
+  const rows = new Map<string, ReachedColumnRead>()
+  for (const l of loads) {
+    const depth = depthOf.get(l.symbol_id)
+    if (depth === undefined || (l.orm !== 'prisma' && l.orm !== 'sqlalchemy')) continue
+    for (const c of l.column_reads) {
+      const key = `${l.entity}\0${c.column}`, seen = rows.get(key)
+      if (!seen) rows.set(key, { orm: l.orm, entity: l.entity, table: l.table, column: c.column, ...(c.symbol_id ? { symbol_id: c.symbol_id } : {}), via: [...c.via], read_by: [l.qualified_name], depth, inferred: l.inferred === true })
+      else {
+        for (const v of c.via) if (!seen.via.includes(v)) seen.via.push(v)
+        if (!seen.read_by.includes(l.qualified_name) && seen.read_by.length < 5) seen.read_by.push(l.qualified_name)
+        seen.depth = Math.min(seen.depth, depth)
+        seen.inferred &&= l.inferred === true
+      }
+    }
+  }
+  return [...rows.values()].sort((a, b) => (a.entity < b.entity ? -1 : a.entity > b.entity ? 1 : a.column < b.column ? -1 : a.column > b.column ? 1 : 0))
 }
 
 type EfSite = { detail: string; target: string; byte: number; id: string; qualified_name: string; path: string; hash: string | null }
@@ -328,7 +365,7 @@ function efcoreSites(db: Database.Database, store: EvidenceStore, entities: Enti
       const select = d.select ? names(entity, list(d.select)) : null
       loads.push({
         ...site, orm: 'efcore', table: entity.table, entity: entity.qualified_name, call: d.call!, select, loaded: select ?? entity.columns.map((c) => c.column), read: [], used_in_query: names(entity, list(d.used)), unread: [],
-        returned: d.returned === 'true', over_fetch: false, reads_tracked: false, in_loop: d.in_loop === 'true', unbounded: d.unbounded === 'true', ...(entity.inferred ? { inferred: true } : {}),
+        returned: d.returned === 'true', over_fetch: false, reads_tracked: false, in_loop: d.in_loop === 'true', unbounded: d.unbounded === 'true', all_columns: false, column_reads: [], ...(entity.inferred ? { inferred: true } : {}),
       })
     } else writes.push({ ...site, orm: 'efcore', table: entity.table, entity: entity.qualified_name, call: d.call!, kind: d.kind as WriteKind, columns: names(entity, list(d.columns)), column_symbols: [], saved: d.saved === 'true', ...(entity.inferred ? { inferred: true } : {}) })
   }

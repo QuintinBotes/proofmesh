@@ -4444,13 +4444,35 @@ reads_tracked: boolean
  */
 in_loop: boolean
 /**
- * Present and true when the entity's table is inferred: an Entity Framework DbSet that did not bind (no package restored) and was matched by name on a context class, or an EF6 pluralized name.
+ * Present and true when the load rests on a match by name: an Entity Framework DbSet that did not bind (no package restored) or an EF6 pluralized name, a Prisma accessor or SQLAlchemy session in a file that does not import the ORM, or a Prisma select that is not an object literal.
  */
 inferred?: boolean
 /**
  * The call loads many rows (TypeORM find, findBy, getMany; Prisma findMany; SQLAlchemy .all(); Entity Framework ToList, ToArray or a foreach over a query) with no take or limit.
  */
 unbounded: boolean
+/**
+ * The query reads every column of the entity: it has no select, load_only or other projection naming a subset, so loaded lists them all (#612).
+ */
+all_columns: boolean
+/**
+ * Each column the query reads, by the name the database has: the columns it loads (a select, load_only or defer, or all of them) and those only a where, orderBy, filter or order_by names. A column symbol is linked where DDL or a migration declares one; otherwise the table and column name are the key.
+ */
+column_reads: {
+column: string
+/**
+ * select: the query names the column; all_columns: it is read because the query has no projection; used_in_query: a where, order or filter clause names it.
+ */
+via: ("select" | "all_columns" | "used_in_query")[]
+/**
+ * The column symbol a DDL file or migration in the snapshot declares (#658), matching the table and column ignoring case. Absent when none does or several match.
+ */
+symbol_id?: string
+/**
+ * The stable_key of the column symbol (symbol_id) (FR280). Absent when there is no symbol_id.
+ */
+symbol_key?: string
+}[]
 }[]
 /**
  * Mapped entity classes (TypeORM, Prisma, SQLAlchemy, Entity Framework) the calls were matched against.
@@ -4746,6 +4768,45 @@ depth: number
  * The stable_key of the mapped property (symbol_id) (FR280): the key every tool takes as `key`, unique in the snapshot and the same in every tier. Absent when the id is no symbol, such as a file.
  */
 symbol_key?: string
+}[]
+/**
+ * With an endpoint: the columns Prisma and SQLAlchemy queries read in code on a resolved path from the endpoint (#612). The queries are matched from source by pattern, so a row is inferred where its receiver is matched by name; a query that loads the whole entity names every column (via all_columns). TypeORM and Entity Framework reads are in static_reads.
+ */
+column_reads: {
+orm: ("prisma" | "sqlalchemy")
+/**
+ * The mapped entity the query loads.
+ */
+entity: string
+/**
+ * The table the entity maps to, by its qualified name.
+ */
+table: (string | null)
+/**
+ * The column, as the database names it.
+ */
+column: string
+via: ("select" | "all_columns" | "used_in_query")[]
+/**
+ * The column symbol a DDL file or migration declares (#658), where one does.
+ */
+symbol_id?: string
+/**
+ * The stable_key of the column symbol (symbol_id) (FR280).
+ */
+symbol_key?: string
+/**
+ * Up to five functions reached from the endpoint whose query reads it.
+ */
+read_by: string[]
+/**
+ * Hops from the endpoint to the nearest such function.
+ */
+depth: number
+/**
+ * Every query behind the row has a receiver matched by name, not known to be the ORM's client or session.
+ */
+inferred: boolean
 }[]
 /**
  * With an endpoint, why static_reads is what it is (FR390): ran, the walk from the endpoint finished; cut_by_depth or cut_by_rows, it stopped at max_depth or at its node cap, and static_reads holds the reads found before the cut; not_available_in_mode, the snapshot has no such endpoint and an adapter fell back to the syntax tier, which records no endpoints and no property reads; no_endpoint, the snapshot has no such endpoint. Null without an endpoint.
