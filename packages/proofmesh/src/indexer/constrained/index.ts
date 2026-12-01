@@ -1,5 +1,5 @@
 // Constrained name matching (FR171 to FR180): the syntax tier names a call, a supertype or an import and never binds it; this pass binds
-// the ones the language's own rules allow, for Go, Java, Rust, C, C++, Objective-C, Kotlin, PHP, Ruby, Lua, Zig, Dart, Elixir and C#, from facts the other adapters already recorded: the module graph (the
+// the ones the language's own rules allow, for Go, Java, Rust, C, C++, Objective-C, Kotlin, PHP, Ruby, Lua, Zig, Dart, Elixir, C# and Python without Pyright, from facts the other adapters already recorded: the module graph (the
 // build adapter's `contains` and `depends_on`), each file's imports and package, and visibility. It runs once over every index, on
 // the per-file facts the syntax adapter answered (cached or not), so an incremental index equals a clean one (FR014).
 //
@@ -19,23 +19,26 @@ import { resolveObjc } from './objc.js'
 import { resolveZig } from './zig.js'
 import { resolveLua } from './lua.js'
 import { resolvePhp } from './php.js'
+import { resolvePython } from './python.js'
 import { resolveRuby } from './ruby.js'
 import { resolveRust } from './rust.js'
 
 export type { Sym } from './common.js'
 
 /** Bump when a rule changes what is bound: it is part of a snapshot's identity, so an older snapshot is never reused. A test keeps the hash of this directory's sources in resolution.lock.json beside it. */
-export const RESOLUTION_VERSION = 16
+export const RESOLUTION_VERSION = 17
 /** The conventional place of test sources in a Maven or Gradle module. */
 const RECENT_FILES = 64
-const LANGUAGES = /\.(go|java|rs|c|h|m|cc|cpp|cxx|hpp|hh|hxx|kt|php|rb|lua|zig|dart|ex|exs|cs)$/
+const LANGUAGES = /\.(go|java|rs|c|h|m|cc|cpp|cxx|hpp|hh|hxx|kt|php|rb|lua|zig|dart|ex|exs|cs|py|pyi)$/
 const TEST_SOURCES = /(^|\/)src\/[^/]*[tT]est[^/]*\//
 const ECO: Array<[RegExp, Project['eco']]> = [[/^go\.mod$/, 'go'], [/^pom\.xml$/, 'maven'], [/^(settings|build)\.gradle(\.kts)?$/, 'gradle'], [/^Cargo\.toml$/, 'cargo'], [/^composer\.json$/, 'composer'], [/\.gemspec$/, 'gem']]
 const ecoOf = (manifest: string): Project['eco'] => ECO.find(([re]) => re.test(path.posix.basename(manifest)))?.[1] ?? 'npm'
 
 /** Binds what the rules can bind; every other item is returned as it came. */
 export function constrain<P extends { id: string }>(symbols: Sym[], items: Array<Item<P>>, read: (file: string) => Buffer | undefined): Array<Item<P>> {
-  const syntaxRels = items.filter((i) => i.rel.origin === 'syntax' && (i.producer.id === 'syntax' || (i.producer.id === 'scip' && i.rel.type === 'imports' && i.rel.reason === 'import_unresolved'))).map((i) => i.rel)
+  const syntaxRels = items.filter((i) => (i.rel.origin === 'syntax' && (i.producer.id === 'syntax' || (i.producer.id === 'scip' && i.rel.type === 'imports' && i.rel.reason === 'import_unresolved'))) ||
+    // Python with Pyright off leaves every call, base and class use unresolved, and says so.
+    (i.producer.id === 'python' && i.rel.resolution === 'unresolved' && i.rel.detail?.why === 'pyright_off')).map((i) => i.rel)
   if (!syntaxRels.some((r) => LANGUAGES.test(r.site.path))) return items
   // The module graph: a project's files, and the projects it declares a dependency on.
   const projects = new Map(symbols.filter((s) => s.producer === 'build' && s.kind === 'project').map((s) => [s.local_id, { id: s.local_id, name: s.name, manifest: s.path, dir: path.posix.dirname(s.path) === '.' ? '' : path.posix.dirname(s.path), eco: ecoOf(s.path) } satisfies Project]))
@@ -75,7 +78,7 @@ export function constrain<P extends { id: string }>(symbols: Sym[], items: Array
     return buf
   }
   const model: Model = {
-    symbols: symbols.filter((s) => s.producer === 'syntax'),
+    symbols: symbols.filter((s) => s.producer === 'syntax' || s.producer === 'python'),
     projectOf: (file, eco) => { const p = containing.get(file); return p && eco.includes(p.eco) ? p : undefined },
     sees: (from, to, file) => {
       if (from === to) return true
@@ -87,7 +90,7 @@ export function constrain<P extends { id: string }>(symbols: Sym[], items: Array
     autoload,
   }
   const replaced = new Map<Rel, Rel>()
-  for (const resolve of [resolveGo, resolveJava, resolveRust, resolveC, resolveKotlin, resolvePhp, resolveRuby, resolveLua, resolveZig, resolveDart, resolveElixir, resolveObjc, resolveCsharp]) for (const [from, to] of resolve(model, syntaxRels)) replaced.set(from, to)
+  for (const resolve of [resolveGo, resolveJava, resolveRust, resolveC, resolveKotlin, resolvePhp, resolveRuby, resolveLua, resolveZig, resolveDart, resolveElixir, resolveObjc, resolveCsharp, resolvePython]) for (const [from, to] of resolve(model, syntaxRels)) replaced.set(from, to)
   // An index import bound here is the syntax tier's row, not the index's, and its candidates are the syntax tier's module symbols.
   return replaced.size ? items.map((i) => (replaced.has(i.rel) ? { ...i, rel: replaced.get(i.rel)!, producer: i.producer.id === 'scip' ? { ...i.producer, id: 'syntax' } : i.producer } : i)) : items
 }

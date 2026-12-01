@@ -3891,6 +3891,18 @@
     "FR5803": [
       "packages/proofmesh/test/patch-validate.test.ts"
     ],
+    "FR6400": [
+      "packages/proofmesh/test/snapshot-patch.test.ts"
+    ],
+    "FR6401": [
+      "packages/proofmesh/test/snapshot-patch.test.ts"
+    ],
+    "FR6402": [
+      "packages/proofmesh/test/snapshot-patch.test.ts"
+    ],
+    "FR6403": [
+      "packages/proofmesh/test/snapshot-patch.test.ts"
+    ],
     "FR5900": [
       "packages/proofmesh/test/table-reach.navigation.test.ts"
     ],
@@ -3980,6 +3992,24 @@
     ],
     "FR6501": [
       "packages/proofmesh/test/typescript-navigation-kinds.test.ts"
+    ],
+    "FR6300": [
+      "packages/proofmesh/test/python-constrained.test.ts"
+    ],
+    "FR6301": [
+      "packages/proofmesh/test/python-constrained.test.ts"
+    ],
+    "FR6302": [
+      "packages/proofmesh/test/python-constrained.test.ts"
+    ],
+    "FR6303": [
+      "packages/proofmesh/test/python-constrained.test.ts"
+    ],
+    "FR6304": [
+      "packages/proofmesh/test/python-constrained.test.ts"
+    ],
+    "FR6305": [
+      "scripts/check-languages.mjs"
     ]
   },
   "manual": {

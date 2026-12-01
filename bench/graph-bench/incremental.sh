@@ -59,8 +59,8 @@ timed graphify-leaf-revert graphify update "$REPO"
 timed proofmesh-leaf-revert "$PM" index "$REPO"
 
 # The same two edits made in place (#625): a comment line inside the first function of the file, so its body changes and the declarations after
-# it move, and nothing is added. The appended functions above make their revert delete a symbol, which a patch refuses, so that revert is a whole
-# build and the edit after it patches a snapshot that still holds the probe; these edits and their reverts all patch.
+# it move, and nothing is added. The appended functions above make their revert delete a symbol, which patches too since #686 (it was a whole
+# build before, and the edit after it patched a snapshot that still held the probe); these edits and their reverts all patch.
 edit_fn() { # file
   awk -v tag="// bench run $RUN_TAG" '!done && /^export (async )?function .*\{$/ { print; print "  " tag; done = 1; next } { print }' "$1" > "$1.new" && mv "$1.new" "$1"
 }

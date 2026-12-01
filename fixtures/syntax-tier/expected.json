@@ -645,8 +645,8 @@
       "from": "python/app:Greeter.greet",
       "line": 3,
       "site_text": "format_name(name)",
-      "resolution": "unresolved",
-      "reason": "outside_capability"
+      "resolution": "candidate",
+      "reason": "candidate"
     },
     {
       "from": "python/app:format_name",
