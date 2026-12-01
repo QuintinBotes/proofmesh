@@ -214,7 +214,11 @@ function classify(root: string, rel: string, ignored: (rel: string) => boolean, 
   return ((found.status === 'capture' && found.role === 'source') || isDoc(found)) && (attrs.generated ?? isGeneratedFile(name, head)) ? { ...found, generated: true } : found
 }
 
+/** The service identity map (#590). It is kept in the snapshot (#638), so a map is read from the snapshot that answers and an edit to it indexes again. */
+export const SERVICE_MAP = '.proofmesh/services.yaml'
+
 function classifyCaptured(root: string, rel: string, name: string, head: string, size: number, registry: Registry): Discovered {
+  if (rel === SERVICE_MAP) return { path: rel, size, status: 'capture', detail: null, language: 'service-map', role: 'registry' }
   if (registry.serviceRegistries.includes(rel)) return { path: rel, size, status: 'capture', detail: null, language: 'service-registry', role: 'registry' }
   if ((CODEOWNERS_PATHS as readonly string[]).includes(rel)) return { path: rel, size, status: 'capture', detail: null, language: 'codeowners', role: 'ownership' }
   // A source stays a source when another adapter also reads it as configuration, as the TypeScript adapter reads Prisma schemas (A36)

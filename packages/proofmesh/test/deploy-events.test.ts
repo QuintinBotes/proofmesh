@@ -113,7 +113,7 @@ describe('FR4300 FR4301 FR4302 FR4303 FR4304 FR4305 FR4306 FR4307 FR4308 FR4309 
     // The utopia contract carries them as qualifiers of the statement.
     const out = path.join(tmpDir(), 'u.jsonl')
     ok('export', ids.orders!, '--out', out, '--format', 'utopia', '--include-names')
-    const body = lines(out).find((b) => b.external_id === 'summary:orders:tables')!
+    const body = lines(out).find((b) => b.external_id === 'summary:service:shop/orders:tables')!
     expect(body.s[0][5]).toMatchObject({ 'deployed:service:shop/orders:prod': '2026-01-10T09:00:00Z/2026-01-12T09:00:00Z', 'deployed:service:shop/orders:staging': '2026-01-05T09:00:00Z/' })
   })
 

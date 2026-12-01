@@ -63,6 +63,7 @@ describe('FR3110 FR3111 FR3112 FR3113 FR3114 FR3115 a declared service identity 
     const { d, b } = declared()
     const before = linked(d)
     write(b, '.proofmesh/services.yaml', MAP.replace('aliases: [catalog-api]', 'aliases: [catalog-api, orders-service]'))
+    run(d, 'index', b)
     const after = linked(d)
     expect(after).not.toBe(before)
     const dup = rowsOf(d, after, 'service_name').filter((r) => r.detail?.services.length === 2)
@@ -103,6 +104,7 @@ describe('FR3110 FR3111 FR3112 FR3113 FR3114 FR3115 a declared service identity 
     expect(r.stdout).toMatch(/0 mapped, 2 unmapped, 2 unknown_service, 1 clashes/)
     // With the clash gone only the exact (namespace, name) pair maps, to the repository that holds the service.
     write(b, '.proofmesh/services.yaml', MAP)
+    run(d, 'index', b)
     const ok = JSON.parse(run(d, 'services', 'check', 'services', otlp, '--json'))
     expect(ok.findings).toEqual([])
     expect(ok.telemetry[0].mapped).toEqual([{ namespace: 'shop', name: 'orders', spans: 1, service: 'service:shop/orders', repository: 'orders' }])
@@ -125,8 +127,10 @@ services:
     // The same service in two repositories, a name outside the schema and a file that is not a map are refused.
     const { d: d2, a } = declared()
     write(a, '.proofmesh/services.yaml', 'schema_version: "0.1"\nservices:\n  - { id: "service:shop/orders", repository: orders }\n')
+    run(d2, 'index', a)
     expect(cli(['--data-dir', d2, 'services', 'check', 'services']).stderr).toMatch(/service:shop\/orders is declared in (?:orders and in storefront|storefront and in orders): a service is declared once/)
     write(a, '.proofmesh/services.yaml', 'schema_version: "0.1"\nservices:\n  - { id: orders, repository: orders }\n')
+    run(d2, 'index', a)
     expect(cli(['--data-dir', d2, 'services', 'check', 'services']).stderr).toMatch(/storefront: \.proofmesh\/services\.yaml: \/services\/0\/id must match pattern/)
   }, 300000)
 

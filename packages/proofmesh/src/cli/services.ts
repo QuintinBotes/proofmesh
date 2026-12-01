@@ -13,7 +13,7 @@ export function runServices(catalog: Catalog, opts: string[], json: boolean): nu
   if (verb !== 'check' || !scope) throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh services check <workspace | repository> [<otlp.json>...] [--json]')
   const ws = catalog.workspaces().find((w) => w.name === scope)
   const repos = ws ? ws.members.map((id) => catalog.repository(id)) : [catalog.repository(scope)]
-  const map = loadServiceMap(repos), findings = verifyMap(map, repos)
+  const map = loadServiceMap(catalog, repos), findings = verifyMap(map, repos)
   const telemetry = files.map((file) => ({ file, ...mapTelemetry(map, telemetryNames(file)) }))
   const failed = findings.length > 0 || telemetry.some((t) => t.clashes.length > 0)
   if (json) { console.log(JSON.stringify({ services: map.services.length, digest: map.digest, findings, telemetry }, null, 2)); return failed ? 1 : 0 }

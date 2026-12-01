@@ -124,7 +124,7 @@ export function suggestDeps(dataDir: string, repository: string, opts: { org?: s
     const members = new Map([repo, ...catalog.workspaces().filter((w) => w.members.includes(repo.id)).flatMap((w) => w.members.map((m) => catalog.repository(m)))].map((r) => [r.id, r]))
     const have = new Set([...members.values()].map((r) => githubName(r.root)?.toLowerCase()).filter(Boolean))
     const org = opts.org ?? process.env.PROOFMESH_ORG ?? githubName(repo.root)?.split('/')[0] ?? null
-    const map = loadServiceMap([...members.values()])
+    const map = loadServiceMap(catalog, [...members.values()].filter((m) => catalog.currentSnapshot(m.id)))
     const reaches: Array<Reach & { github: string }> = []
     const db = openSnapshot(catalog, snapshot)
     try {
