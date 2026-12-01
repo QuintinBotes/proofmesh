@@ -734,13 +734,18 @@ function endpointOf(verb: string, route: string): string {
     .replace(/\{(\w+):path\}/g, '{*$1}').replace(/\/+/g, '/').replace(/^\/|\/$/g, '')
   return `${verb} ${path || '/'}`
 }
+/** A file's module-level `NAME = "literal"` assignments. */
+const moduleStrings = (f: { tree: { rootNode: Node } }) => new Map(f.tree.rootNode.namedChildren.flatMap((s) => {
+  const a = s.type === 'expression_statement' ? s.namedChildren[0] : undefined, left = a?.type === 'assignment' ? a.childForFieldName('left') : null, value = stringLiteral(a?.childForFieldName('right'))
+  return left?.type === 'identifier' && value !== null ? [[left.text, value] as const] : []
+}))
 const keyword = (call: Node, name: string) => call.childForFieldName('arguments')?.namedChildren.find((a) => a.type === 'keyword_argument' && a.childForFieldName('name')!.text === name)?.childForFieldName('value') ?? undefined
 /** A prefix argument: undefined when absent, null when not a literal. */
 const prefixOf = (n: Node | undefined) => (n === undefined ? undefined : stringLiteral(n))
 /** The name Pyright is asked about for a name or a member access. */
 const lastName = (n: Node) => (n.type === 'attribute' ? n.childForFieldName('attribute')! : n)
 
-type Route = { container: Container; file: string; site: Node; rule: string; route: string; targets: Array<{ verb: string; handler: string }>; why?: string }
+type Route = { container: Container; file: string; site: Node; rule: string; route: string; inferred?: string; targets: Array<{ verb: string; handler: string }>; why?: string }
 type Mount = { parent: Container; child: Container; prefix: string | null | undefined }
 type Mounted = { path: string; inferred?: string } | { why: string }
 
@@ -807,11 +812,15 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
         if (container?.kind === 'celery' && method === 'task') { jobs.push({ file, site: expr, rule: 'celery_task', fn: fn(def) }); continue }
         if (container?.kind === 'registry') { if (REGISTERS.test(method)) jobs.push({ file, site: expr, rule: 'registration_decorator', fn: fn(def) }); continue }
         if (!routeish || !call || method === 'task' || !container || container.kind === 'celery') continue
-        const route = stringLiteral(positional(call)[0]), methods = keyword(call, 'methods')
+        // A path that is a name is a route all the same: the module constant's string, else the name in braces. Other expressions stay unread.
+        const arg = positional(call)[0], named = arg?.type === 'identifier' || arg?.type === 'attribute', constant = arg?.type === 'identifier' ? moduleStrings(f).get(arg.text) : undefined
+        const route = stringLiteral(arg) ?? constant ?? (named ? `{${arg!.text}}` : null)
+        const inferred = constant !== undefined ? 'the route path is a module constant' : named ? 'the route path is a name the rules cannot resolve' : undefined
+        const methods = keyword(call, 'methods')
         const listed = methods ? (['list', 'tuple', 'set'].includes(methods.type) ? methods.namedChildren.filter((c) => c.type !== 'comment').map(stringLiteral) : [null]) : []
         const verbs = HTTP_VERBS.has(method) ? [method] : listed.length ? listed : ['GET']
         const why = route === null ? 'the route is not a string literal' : verbs.includes(null) ? 'the methods are not string literals' : undefined
-        routes.push({ container, file, site: expr, rule: container.kind === 'flask' || container.kind === 'blueprint' ? 'flask_route' : 'fastapi_route', route: route ?? '', targets: verbs.map((v) => ({ verb: (v ?? '').toUpperCase(), handler: fn(def).local_id })), ...(why ? { why } : {}) })
+        routes.push({ container, file, site: expr, rule: container.kind === 'flask' || container.kind === 'blueprint' ? 'flask_route' : 'fastapi_route', route: route ?? '', ...(inferred ? { inferred } : {}), targets: verbs.map((v) => ({ verb: (v ?? '').toUpperCase(), handler: fn(def).local_id })), ...(why ? { why } : {}) })
       }
       for (const call of registrations) {
         const callee = call.childForFieldName('function')!
@@ -866,7 +875,7 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
         if ('why' in m) { relate({ type: 'exposes', origin: 'framework_adapter', source: { symbol: t.handler }, site, resolution: 'unresolved', reason: 'outside_capability', detail: { rule: r.rule, why: m.why } }); continue }
         const endpoint = endpointOf(t.verb, `${m.path}/${r.route}`), id = `fw#endpoint#${endpoint}`
         declare({ local_id: id, path: r.file, kind: 'endpoint', name: endpoint, qualified_name: endpoint, range: site.range, signature: null })
-        relate({ type: 'exposes', origin: 'framework_adapter', source: { symbol: id }, site, resolution: 'resolved', target: { symbol: t.handler }, detail: { rule: r.rule, ...(m.inferred ? { inferred: m.inferred } : {}) } })
+        relate({ type: 'exposes', origin: 'framework_adapter', source: { symbol: id }, site, resolution: 'resolved', target: { symbol: t.handler }, detail: { rule: r.rule, ...((r.inferred ?? m.inferred) ? { inferred: r.inferred ?? m.inferred } : {}) } })
       }
     }
   }
