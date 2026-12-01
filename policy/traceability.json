@@ -2717,6 +2717,24 @@
     "FR3106": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
+    "FR3260": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3261": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3262": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3263": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3264": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3265": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
     "FR3110": [
       "packages/proofmesh/test/service-identity.test.ts"
     ],
