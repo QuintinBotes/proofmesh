@@ -13,7 +13,7 @@ export const hasObservations = (catalog: Catalog) => !!catalog.db.prepare('selec
 export const NO_OBSERVATIONS = 'No runtime call observations are imported (observe import), so nothing says whether any site is exercised.'
 
 /** The sites' runtime verdicts for one repository. A site's calls are those from its function that name its line, else those into its function. */
-export function joinRuntime(catalog: Catalog, repo: RepositoryRow, db: Database.Database, sites: RuntimeSite[], input: Record<string, unknown>, maxRows: number): Runtime {
+export function joinRuntime(catalog: Catalog, repo: RepositoryRow, db: Database.Database, sites: RuntimeSite[], input: Record<string, unknown>, maxRows: number, visit?: (site: RuntimeSite, calls: number, hot: boolean) => void): Runtime {
   const minCalls = Number(input.runtime_min_calls ?? 100), hotTop = Number(input.runtime_hot ?? 5)
   const all = runtimeCalls(catalog, repo.id, db), current = all.filter((c) => !c.stale)
   const calls = current.reduce((n, c) => n + c.count, 0), enough = calls >= minCalls
@@ -24,6 +24,7 @@ export function joinRuntime(catalog: Catalog, repo: RepositoryRow, db: Database.
     return { s, calls: (named.length ? named : current.filter((c) => own(c.to))).reduce((n, c) => n + c.count, 0) }
   })
   const hot = new Set(counted.filter((c) => c.calls > 0).sort((a, b) => b.calls - a.calls || (a.s.path < b.s.path ? -1 : a.s.path > b.s.path ? 1 : a.s.line - b.s.line)).slice(0, hotTop).map((c) => c.s))
+  if (visit) for (const c of counted) visit(c.s, c.calls, hot.has(c.s))
   const claim = (of: typeof counted, holds: (c: (typeof counted)[number]) => boolean) => {
     const yes = enough ? of.filter(holds) : []
     return { yes: yes.length, no: enough ? of.length - yes.length : 0, unknown: enough ? 0 : of.length,

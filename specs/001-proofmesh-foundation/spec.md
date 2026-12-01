@@ -1530,6 +1530,17 @@ From #586. Where the practice sites meet the imported runtime call observations:
 - FR3223: MUST leave circuit-breaker and retry metrics to a later import (#593) and say that a protection that never tripped is not told from one that never ran.
 - FR3224: MUST trace FR3220 to FR3223 in `policy/traceability.json` to the tests that check them.
 
+### Three-way gap report (#594)
+
+From #594. One row per practice site with what the standard declares, what the code does and what production shows, as an option of `check_conformance` (`gaps`), not a tool of its own. It composes the declared rules (#585), the static cover (#584) and the runtime join (#586). The tests are in `packages/proofmesh/test/three-way-gaps.test.ts`, on `fixtures/practices`.
+
+- FR3900: MUST, only when `check_conformance` is given `gaps`, add `gaps` to its data: for each practice rule checked, one row per practice site with `rule`, `service` (the repository), `site`, and the verdicts `declared`, `static` and `observed`, each `yes`, `no` or `unknown` with a `detail` and its own `evidence` (`kind`, `ref`, `evidence_id`); and MUST add nothing without it.
+- FR3901: MUST give `declared` as `yes` where the rule requires the practice at the site's path and `no` where its scope leaves the site out (kind `standard`, the rule and its source); `static` as `yes` covered, `no` uncovered and `unknown` found by name only or with arguments unread (kind `observed` or `inferred` by the site's basis, with the site's evidence id); and `observed` as `yes` when imported call observations reached the site, `no` when enough evidence says none did, with its call count and whether it is hot (kind `runtime`, sources and window).
+- FR3902: MUST filter the rows by `gaps.declared`, `gaps.static`, `gaps.observed` and `gaps.hot` (all that are given must hold), so that required, uncovered and hot is one filter.
+- FR3903: MUST count, in `gaps.totals` and per rule and repository in `gaps.groups`, every site checked (the denominator) and the `yes`, `no` and `unknown` of each axis, whatever the filter, with `matched` for the rows that match and `complete` false while any static or observed verdict is unknown, so an absence is never read as coverage-complete.
+- FR3904: MUST give `observed` as `unknown`, never `no`, below `runtime_min_calls` observed calls or when nothing is imported for the repository, with evidence kind `none`; MUST hold rows to `limits.max_rows` and cut them by `limits.max_bytes`, saying so in `rows_omitted` and `stop_reasons`; and MUST say in `limitations` that only practice rules are joined.
+- FR3905: MUST trace FR3900 to FR3904 in `policy/traceability.json` to the tests that check them.
+
 ### Environment variables as symbols (#251)
 
 Who reads each environment variable and where the repository sets it, found by the core after the adapters over captured text and the symbols they declared, with no adapter protocol change. The read forms are listed in `docs/proofmesh/languages.md`. The tests are in `packages/proofmesh/test/env-vars.test.ts` over `fixtures/env-vars`.
