@@ -10,7 +10,7 @@ import { declaredFacts, type ClientRule } from './declared-clients.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.22'
+const VERSION = '0.2.23'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
@@ -102,12 +102,56 @@ const installedPath = (abs: string): string | undefined => {
   const r = path.relative(workspace, abs)
   return repoRoot && !r.startsWith('..') && !path.isAbsolute(r) && r.split(path.sep).includes('node_modules') ? path.join(repoRoot, r) : undefined
 }
+/** Workspace member name to its directory in the workspace, from the manifests as they stand: what an install would link into node_modules (#712). */
+let members = new Map<string, string>()
+const globRegex = (g: string) => new RegExp(`^${g.replace(/^\.\//, '').replace(/\/$/, '').replace(/[.+^${}()|[\]\\?]/g, '\\$&').replace(/\*\*\/?/g, '\0').replace(/\*/g, '[^/]*').replace(/\0/g, '(?:.*/)?')}$`)
+function findMembers(): void {
+  members = new Map()
+  const manifests = files.filter((f) => path.posix.basename(f.path) === 'package.json').map((f) => f.path)
+  for (const root of manifests) {
+    const dir = path.posix.dirname(root)
+    let globs: unknown = readJson(path.join(workspace, root))?.workspaces
+    if (globs && !Array.isArray(globs)) globs = (globs as { packages?: unknown }).packages
+    // pnpm lists its packages in pnpm-workspace.yaml: the `- glob` lines under `packages:`, read without a YAML parser.
+    const yaml = ts.sys.readFile(path.join(workspace, dir, 'pnpm-workspace.yaml')) ?? (repoRoot ? ts.sys.readFile(path.join(repoRoot, dir, 'pnpm-workspace.yaml')) : undefined)
+    if (yaml !== undefined) globs = [...(Array.isArray(globs) ? globs : []), ...(/^packages:\s*\n((?:[ \t]+-.*\n?|\s*#.*\n?)*)/m.exec(yaml)?.[1] ?? '').split('\n').map((l) => /^\s*-\s*['"]?([^'"#]+?)['"]?\s*(?:#.*)?$/.exec(l)?.[1]).filter((g): g is string => !!g)]
+    if (!Array.isArray(globs)) continue
+    const inc = globs.filter((g): g is string => typeof g === 'string' && !g.startsWith('!')).map(globRegex), exc = globs.filter((g): g is string => typeof g === 'string' && g.startsWith('!')).map((g) => globRegex(g.slice(1)))
+    for (const m of manifests) {
+      const mdir = path.posix.dirname(m), within = dir === '.' ? mdir : mdir.startsWith(`${dir}/`) ? mdir.slice(dir.length + 1) : undefined
+      if (within === undefined || within === '.' || !inc.some((r) => r.test(within)) || exc.some((r) => r.test(within))) continue
+      const name = readJson(path.join(workspace, m))?.name
+      if (typeof name === 'string' && !members.has(name)) members.set(name, mdir)
+    }
+  }
+}
+/** The member directory's own file for a path through a member's name in some node_modules, which is where an install would put it. */
+function memberPath(abs: string): string | undefined {
+  if (!members.size || !abs.startsWith(workspace + path.sep)) return undefined
+  const parts = abs.split(path.sep), i = parts.lastIndexOf('node_modules')
+  if (i < 0 || !parts[i + 1]) return undefined
+  const n = parts[i + 1]!.startsWith('@') ? 2 : 1, name = parts.slice(i + 1, i + 1 + n).join('/'), dir = members.get(name)
+  // An install that reaches the importing file, at any directory above it, answers instead.
+  const above = path.relative(workspace, parts.slice(0, i).join(path.sep)).split(path.sep).join('/') || '.'
+  return dir === undefined || installed(above, name) ? undefined : path.join(workspace, dir, ...parts.slice(i + 1 + n))
+}
+/** Reads that fall back to the member's directory where no installed copy answers, so an installed package still wins; the node_modules folders above a member exist for the compiler's lookups. */
+const withMembers = (r: ReturnType<typeof compilerReads>) => {
+  const via = <T>(read: (p: string) => T, p: string): T | undefined => { const m = memberPath(p); return m === undefined ? undefined : read(m) }
+  return {
+    ...r,
+    fileExists: (p: string) => r.fileExists(p) || via(r.fileExists, p) === true,
+    readFile: (p: string) => r.readFile(p) ?? via(r.readFile, p),
+    directoryExists: (p: string) => r.directoryExists(p) || via(r.directoryExists, p) === true || scopeFolder(p),
+  }
+}
+const scopeFolder = (p: string) => members.size > 0 && p.startsWith(workspace + path.sep) && (path.basename(p) === 'node_modules' || (path.basename(path.dirname(p)) === 'node_modules' && [...members.keys()].some((n) => n.startsWith(`${path.basename(p)}/`))))
 /** A package linked into node_modules from the repository itself, as npm workspaces link them, is read from the captured copy. */
 function realpath(abs: string): string {
   const installed = installedPath(abs)
-  if (!installed) return abs
+  if (!installed) return memberPath(abs) ?? abs
   let real: string
-  try { real = fs.realpathSync(installed) } catch { return abs }
+  try { real = fs.realpathSync(installed) } catch { return memberPath(abs) ?? abs }
   const r = path.relative(repoRoot, real)
   return !r.startsWith('..') && !path.isAbsolute(r) && !r.split(path.sep).includes('node_modules') ? path.join(workspace, r) : abs
 }
@@ -185,7 +229,7 @@ function createProject(rootNames: string[], options: TS.CompilerOptions, progres
   for (const k of ['traceResolution', 'extendedDiagnostics', 'diagnostics', 'listFiles', 'listFilesOnly', 'listEmittedFiles', 'explainFiles', 'generateTrace', 'generateCpuProfile', 'pretty']) delete (options as Record<string, unknown>)[k]
   const host = ts.createCompilerHost(options)
   host.trace = undefined
-  Object.assign(host, compilerReads(), { realpath })
+  Object.assign(host, withMembers(compilerReads()), { realpath })
   const getSourceFile = host.getSourceFile.bind(host)
   host.getSourceFile = (fileName, languageVersion, onError, shouldCreate) => {
     progress()
@@ -247,6 +291,7 @@ function buildProjects(): void {
   let lapAt = performance.now()
   const lap = (name: string) => { const now = performance.now(); send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `phase ${name} ${Math.round(now - lapAt)} ms` } }); lapAt = now }
   process.chdir(workspace)
+  findMembers()
   const parseHost = { ...ts.sys, ...compilerReads() }
   const configs = files.map((f) => f.path).filter((p) => /^(tsconfig|jsconfig)\.json$/.test(path.posix.basename(p)))
   const dirOf = (c: string) => path.posix.dirname(c)
@@ -1829,6 +1874,13 @@ function importBindings(node: TS.Node, specifier: TS.Node, sf: TS.SourceFile): s
   return anchors.length ? JSON.stringify(anchors) : undefined
 }
 
+/** Whether an import by a workspace member's name was read from the manifests, because no installed copy of the member is reachable from the importing file (#712). */
+function fromManifest(spec: TS.Node | undefined, p: string): boolean {
+  if (!spec || !ts.isStringLiteralLike(spec) || spec.text.startsWith('.')) return false
+  const parts = spec.text.split('/'), name = members.has(parts[0]!) ? parts[0]! : members.has(`${parts[0]}/${parts[1]}`) ? `${parts[0]}/${parts[1]}` : undefined
+  return name !== undefined && !installed(path.posix.dirname(p), name)
+}
+
 /** What an import specifier names: a Node.js built-in (FR093), a file this adapter indexes, a package, or why none of them. */
 function importTarget(spec: string, p: string, sf: TS.SourceFile, project: Project): Resolution {
   const resolve = () => resolveModule(spec, sf.fileName, program!.getCompilerOptions(), project.host)
@@ -1904,7 +1956,7 @@ function analyze(paths: string[]) {
         const r = ts.isStringLiteralLike(spec) ? importTarget(spec.text, p, sf, project) : { resolution: 'unresolved', reason: 'dynamic_specifier' }
         if (r.resolution === 'unresolved') unresolvedImports++
         const bindings = importBindings(node, spec, sf)
-        relationships.push({ type: 'imports', origin: 'semantic_resolver', source: { file: p }, site: { path: p, range: range(sf, node.getStart(sf), node.getEnd()) }, ...r, detail: { kind, ...(r.resolution === 'unresolved' && ts.isStringLiteralLike(spec) && /^[a-zA-Z@]/.test(spec.text) ? { package_specifier: spec.text } : {}), ...(bindings ? { definition_bindings: bindings } : {}) } })
+        relationships.push({ type: 'imports', origin: 'semantic_resolver', source: { file: p }, site: { path: p, range: range(sf, node.getStart(sf), node.getEnd()) }, ...r, detail: { kind, ...(r.resolution === 'unresolved' && ts.isStringLiteralLike(spec) && /^[a-zA-Z@]/.test(spec.text) ? { package_specifier: spec.text } : {}), ...(bindings ? { definition_bindings: bindings } : {}), ...(r.resolution === 'resolved' && fromManifest(spec, p) ? { basis: 'workspace_manifest' } : {}) } })
       }
       if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
         const from = owner(node) ?? declLocal.get(keyOf(sf))
