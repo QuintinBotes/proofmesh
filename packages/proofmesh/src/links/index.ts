@@ -496,8 +496,8 @@ export function buildLinkFile(catalog: Catalog, dataDir: string, workspace: stri
     // The registries a workspace names are inputs too: naming another one must seal another file.
     const registries = catalog.workspaceRegistries(workspace), store = new EvidenceStore(dataDir)
     for (const m of members) { const p = registries.get(m.repository_id); if (p !== undefined) m.registry = readRegistry(m, store, p) }
-    // The service map is an input too (#590): it is read from the members' working trees, so its digest joins the identity.
-    const services = loadServiceMap(ws.members.map((id) => catalog.repository(id)))
+    // The service map is an input too (#590): it is read from the members' linked snapshots (#638), so its digest joins the identity.
+    const services = loadServiceMap(catalog, ws.members.map((id) => catalog.repository(id)), new Map(members.map((m) => [m.repository_id, catalog.snapshot(m.snapshot_id)!])))
     const identity = canonicalJson({ format: LINK_FORMAT_VERSION, members: members.map((m) => ({ repository_id: m.repository_id, snapshot_id: m.snapshot_id })), rules: RULES, ...(registries.size ? { registries: Object.fromEntries(registries) } : {}), ...(services.services.length ? { services: services.digest } : {}) })
     const id = `link_${sha256(identity).slice(0, 24)}`
     const existing = catalog.linkFile(id)

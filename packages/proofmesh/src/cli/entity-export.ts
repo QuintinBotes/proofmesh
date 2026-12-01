@@ -23,7 +23,7 @@ import { label, may, named, type ExportPolicy, type Withheld } from './export-po
 // otherwise counted in `withheld`. A repository the allowlist does not name is called by its catalog id in every key.
 /** Where and when a fact's commit was live (#592): per service and environment, from its deploy to the next deploy of another commit (null while it is live). */
 export type Environment = { service: string; env: string; valid_from: string; valid_to: string | null }
-export type Fact = { practice: string; value: number; fact_id: string; definition_hash: string; tool_version: string; evidence: string; environments?: Environment[] | null }
+export type Fact = { service?: string; practice: string; value: number; fact_id: string; definition_hash: string; tool_version: string; evidence: string; environments?: Environment[] | null }
 export type Entity = { pii?: string[]; key: string; kind: string; name: string; path: string | null; sites: number | null; from: string | null; to: string | null; rule: string | null; type: string | null; confidence: number | null; fact: Fact | null }
 type Stamp = { snapshot: string; commit: string | null; commit_time: string | null; link_file: string | null }
 const KINDS = ['endpoint', 'channel', 'table', 'env_var', 'workload']
@@ -31,11 +31,13 @@ const blank = { path: null, sites: null, from: null, to: null, rule: null, type:
 
 // Summary facts (#589): counts the graph answers in one hop. The definition is its SQL, so changing it changes the definition hash.
 // shortcut: no read/write split of tables (the graph has none) and no practice coverage or conformance (#584, #585 are not on main); add a definition here when they land.
+// A fact is scoped to the files under a directory (@scope, '' for the whole repository); a channel is placed by the file of its publishing or consuming site.
+const within = (column: string) => `(@scope = '' or ${column} = @scope or substr(${column}, 1, length(@scope) + 1) = @scope || '/')`
 const FACTS: Record<string, { sql: string; kinds: string[] }> = {
-  endpoints_exposed: { sql: "select count(distinct qualified_name) from symbol where kind = 'endpoint'", kinds: ['endpoint'] },
-  tables: { sql: "select count(distinct lower(qualified_name)) from symbol where kind = 'table'", kinds: ['table'] },
-  channels_published: { sql: "select count(distinct t.id) from assertion a join symbol t on t.id = a.target_id where a.type = 'publishes' and t.kind = 'channel'", kinds: ['channel'] },
-  channels_consumed: { sql: "select count(distinct t.id) from assertion a join symbol t on t.id = a.target_id where a.type = 'consumes' and t.kind = 'channel'", kinds: ['channel'] },
+  endpoints_exposed: { sql: `select count(distinct s.qualified_name) from symbol s join file f on f.id = s.file_id where s.kind = 'endpoint' and ${within('f.path')}`, kinds: ['endpoint'] },
+  tables: { sql: `select count(distinct lower(s.qualified_name)) from symbol s join file f on f.id = s.file_id where s.kind = 'table' and ${within('f.path')}`, kinds: ['table'] },
+  channels_published: { sql: `select count(distinct t.id) from assertion a join symbol t on t.id = a.target_id where a.type = 'publishes' and t.kind = 'channel' and ${within('a.site_path')}`, kinds: ['channel'] },
+  channels_consumed: { sql: `select count(distinct t.id) from assertion a join symbol t on t.id = a.target_id where a.type = 'consumes' and t.kind = 'channel' and ${within('a.site_path')}`, kinds: ['channel'] },
 }
 
 // What rename detection compares (#591): each entity as the `compare_snapshots` symbol that pairs a rename or move by body hash (#7).
@@ -73,11 +75,17 @@ function snapshotEntities(db: Database.Database, repo: RepositoryRow, snapshot: 
   const deployed = environmentsOf(events, commit), allowed = may(p, repo, 'deployment')
   if (deployed?.length && !allowed) w.kinds.deployment = (w.kinds.deployment ?? 0) + deployed.length
   const environments = deployed && !allowed ? undefined : deployed
-  for (const [practice, f] of Object.entries(FACTS)) {
-    const definition_hash = sha256(f.sql)
-    const evidence = JSON.stringify({ tool: 'find_symbols', arguments: { repository_id: repo.id, snapshot_id: snapshot.id, kinds: f.kinds } })
-    const fact = { practice, value: db.prepare(f.sql).pluck().get() as number, fact_id: sha256(canonicalJson([name, practice, commit, definition_hash, toolVersion])), definition_hash, tool_version: toolVersion, evidence, ...(environments === undefined ? {} : { environments }) }
-    add({ key: `summary:${name}:${practice}`, kind: 'summary', name: practice, fact })
+  // One fact set per declared service (#638), over the files under its path, so a monorepo's services each have their own counts and deployments. A repository that declares none, or whose
+  // allowlist does not name its `service` kind (a service id is a name), has one set for the whole repository, keyed by its name.
+  const sets = mine.length ? mine.map((s) => ({ name: s.id, scope: path.posix.normalize(s.path).replace(/^\.$|^\.\/|\/$/g, ''), service: s.id })) : [{ name, scope: '', service: undefined }]
+  for (const set of sets) {
+    const own = environments && set.service ? environments.filter((e) => e.service === set.service) : environments
+    for (const [practice, f] of Object.entries(FACTS)) {
+      const definition_hash = sha256(f.sql)
+      const evidence = JSON.stringify({ tool: 'find_symbols', arguments: { repository_id: repo.id, snapshot_id: snapshot.id, kinds: f.kinds, ...(set.scope ? { path_prefix: set.scope } : {}) } })
+      const fact = { ...(set.service ? { service: set.service } : {}), practice, value: db.prepare(f.sql).pluck().get({ scope: set.scope }) as number, fact_id: sha256(canonicalJson([set.name, practice, commit, definition_hash, toolVersion])), definition_hash, tool_version: toolVersion, evidence, ...(own === undefined ? {} : { environments: own }) }
+      add({ key: `summary:${set.name}:${practice}`, kind: 'summary', name: practice, fact })
+    }
   }
   return { entities: out, shapes }
 }
@@ -170,7 +178,7 @@ function utopia(e: Entity, repo: string, stamp: Stamp, removed: boolean, superse
   const quals = { snapshot: stamp.snapshot, ...(renamedFrom ? { renamed_from: renamedFrom } : {}), ...(stamp.commit ? { commit: stamp.commit } : {}), ...(e.path ? { path: e.path } : {}), ...(e.rule ? { rule: e.rule } : {}), ...(e.confidence != null ? { confidence: String(e.confidence) } : {}), ...(e.pii ? { pii: e.pii.join(',') } : {}) }
   if (e.kind === 'link') return { ...body, e: [[e.from, e.from!.split(':')[0], true], [e.to, e.to!.split(':')[0], true]], s: [[null, e.from, PHRASE[e.type!] ?? e.type!.replaceAll('_', ' '), e.to, null, quals, null, null]], n: [] }
   // The same external_id sent again at a later doc_time is the next version of the fact, so the supersession travels as a qualifier.
-  if (e.fact) { const f = e.fact; return { ...body, e: [[`repository:${repo}`, 'repository', true]], s: [[null, `repository:${repo}`, f.practice.replaceAll('_', ' '), null, String(f.value), { ...quals, ...Object.fromEntries((f.environments ?? []).map((x) => [`deployed:${x.service}:${x.env}`, `${x.valid_from}/${x.valid_to ?? ''}`])), fact_id: f.fact_id, definition_hash: f.definition_hash, tool_version: f.tool_version, evidence: f.evidence, ...(supersedes ? { supersedes } : {}) }, null, null]], n: [] } }
+  if (e.fact) { const f = e.fact; return { ...body, e: [f.service ? [f.service, 'service', true] : [`repository:${repo}`, 'repository', true]], s: [[null, f.service ?? `repository:${repo}`, f.practice.replaceAll('_', ' '), null, String(f.value), { ...quals, ...Object.fromEntries((f.environments ?? []).map((x) => [`deployed:${x.service}:${x.env}`, `${x.valid_from}/${x.valid_to ?? ''}`])), fact_id: f.fact_id, definition_hash: f.definition_hash, tool_version: f.tool_version, evidence: f.evidence, ...(supersedes ? { supersedes } : {}) }, null, null]], n: [] } }
   if (e.kind === 'repository') return { ...body, e: [[e.key, 'repository', true]], s: [[null, e.key, 'has commit', null, stamp.commit ?? '', quals, null, null]], n: [] }
   return { ...body, e: [[e.key, e.kind, true], [`repository:${repo}`, 'repository', true]], s: [[null, e.key, 'belongs to', `repository:${repo}`, null, quals, null, null]], n: [] }
 }
@@ -184,9 +192,10 @@ export function exportEntities(catalog: Catalog, repo: RepositoryRow, snapshot: 
     linkFile = catalog.latestLinkFile(ws.name)?.id ?? null
     if (!linkFile) throw new ProofmeshError('SNAPSHOT_UNAVAILABLE', `no link file for workspace ${ws.name}; run "proofmesh workspace link ${ws.name}" first`)
   }
-  // The map is read from the working trees of the repositories in scope, so --since compares both sides against the same map.
-  const services = loadServiceMap(o.workspace ? catalog.workspace(o.workspace).members.map((id) => catalog.repository(id)) : [repo])
-  const now = gather(catalog, repo, snapshot, linkFile, o.version, services, o.policy, withheld)
+  // The map is read from the snapshots of the repositories in scope (#638): the exported one for the repository itself, so an export of a snapshot is reproducible from it; --since reads the earlier snapshot's own map.
+  const scope = o.workspace ? catalog.workspace(o.workspace).members.map((id) => catalog.repository(id)) : [repo]
+  const mapAt = (s: SnapshotRow) => loadServiceMap(catalog, scope, new Map([[repo.id, s]]))
+  const now = gather(catalog, repo, snapshot, linkFile, o.version, mapAt(snapshot), o.policy, withheld)
   let before: Map<string, Entity> | null = null
   // Old key -> new key for each entity a rename or move carried to another key (#591), by the pairing compare_snapshots uses.
   const renamed = new Map<string, string>()
@@ -205,7 +214,7 @@ export function exportEntities(catalog: Catalog, repo: RepositoryRow, snapshot: 
     if (!old || old.repository_id !== repo.id) throw new ProofmeshError('NOT_FOUND', `snapshot ${base.snapshot} is not a retained snapshot of ${repo.name}; export in full instead`)
     // A link file that is gone or was not exported is compared as empty: its links are sent again, none removed.
     const baseLinks = linkFile && base.link_file && catalog.linkFile(base.link_file) ? base.link_file : null
-    const was = gather(catalog, repo, old, baseLinks, base.tool_version, services, o.policy, { kinds: {}, repositories: new Set() })
+    const was = gather(catalog, repo, old, baseLinks, base.tool_version, mapAt(old), o.policy, { kinds: {}, repositories: new Set() })
     before = was.entities
     const gone = [...was.shapes.values()].filter((x) => !now.shapes.has(x.id)), came = [...now.shapes.values()].filter((x) => !was.shapes.has(x.id))
     for (const pair of pairUp(came, gone).paired) renamed.set(pair.base.id, pair.head.id)
