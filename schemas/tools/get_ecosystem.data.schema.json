@@ -46,6 +46,34 @@
         }
       }
     },
+    "shared_tables": {
+      "type": "array",
+      "description": "Only with shared_tables or table (#610): the tables reached from two or more members, computed when the link file was sealed, ordered by key.",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["key", "name", "basis", "identity", "repositories"],
+        "properties": {
+          "key": { "type": "string", "description": "The qualified name lower-cased, the key get_table_reach gives a table." }, "name": { "type": "string" },
+          "basis": { "enum": ["observed", "inferred"], "description": "inferred when identity rests on a name that is bare, spelled differently or only a convention; observed when every member spells it with one schema and maps it explicitly." },
+          "identity": { "enum": ["schema_qualified_name", "bare_name", "case_insensitive_name", "convention_name"] },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "type": "object", "additionalProperties": false, "required": ["repository", "repository_id", "qualified_name", "symbol_id", "path", "services", "readers", "writers", "unclassified"],
+              "properties": {
+                "repository": { "type": "string" }, "repository_id": { "type": "string" }, "qualified_name": { "type": "string", "description": "This member's spelling of the table." }, "symbol_id": { "type": "string" }, "path": { "type": "string", "description": "Where this member declares the table first." },
+                "services": { "type": "array", "items": { "type": "string" }, "description": "Services the identity map names for this member's declarations and sites." },
+                "readers": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["symbol_id", "source_key", "qualified_name", "path", "line", "operation", "role", "basis", "service"],
+                "properties": { "symbol_id": { "type": "string" }, "source_key": { "type": "string", "description": "The stable_key of the site's symbol in its member snapshot (FR280)." }, "qualified_name": { "type": "string" }, "path": { "type": "string" }, "line": { "type": "integer" }, "operation": { "type": ["string", "null"], "description": "The operation the access names (a Prisma Client findMany or create); null when the snapshot does not record one." }, "role": { "enum": ["reader", "writer", "unclassified"] }, "basis": { "enum": ["observed", "inferred"] }, "service": { "type": ["string", "null"], "description": "The service the identity map (#590) names for the site's path, or null." } } } },
+                "writers": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["symbol_id", "source_key", "qualified_name", "path", "line", "operation", "role", "basis", "service"],
+                "properties": { "symbol_id": { "type": "string" }, "source_key": { "type": "string", "description": "The stable_key of the site's symbol in its member snapshot (FR280)." }, "qualified_name": { "type": "string" }, "path": { "type": "string" }, "line": { "type": "integer" }, "operation": { "type": ["string", "null"], "description": "The operation the access names (a Prisma Client findMany or create); null when the snapshot does not record one." }, "role": { "enum": ["reader", "writer", "unclassified"] }, "basis": { "enum": ["observed", "inferred"] }, "service": { "type": ["string", "null"], "description": "The service the identity map (#590) names for the site's path, or null." } } } },
+                "unclassified": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["symbol_id", "source_key", "qualified_name", "path", "line", "operation", "role", "basis", "service"],
+                "properties": { "symbol_id": { "type": "string" }, "source_key": { "type": "string", "description": "The stable_key of the site's symbol in its member snapshot (FR280)." }, "qualified_name": { "type": "string" }, "path": { "type": "string" }, "line": { "type": "integer" }, "operation": { "type": ["string", "null"], "description": "The operation the access names (a Prisma Client findMany or create); null when the snapshot does not record one." }, "role": { "enum": ["reader", "writer", "unclassified"] }, "basis": { "enum": ["observed", "inferred"] }, "service": { "type": ["string", "null"], "description": "The service the identity map (#590) names for the site's path, or null." } } }, "description": "Accesses whose operation the snapshot does not record, such as a DbSet property read." }
+              }
+            }
+          }
+        }
+      }
+    },
     "boundaries": {
       "type": "array",
       "description": "Unresolved links: client facts that matched nothing in the workspace, by repository and type (A7).",

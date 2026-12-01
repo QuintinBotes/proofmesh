@@ -2883,6 +2883,101 @@ rule: string
 }[]
 }[]
 /**
+ * Only with shared_tables or table (#610): the tables reached from two or more members, computed when the link file was sealed, ordered by key.
+ */
+shared_tables?: {
+/**
+ * The qualified name lower-cased, the key get_table_reach gives a table.
+ */
+key: string
+name: string
+/**
+ * inferred when identity rests on a name that is bare, spelled differently or only a convention; observed when every member spells it with one schema and maps it explicitly.
+ */
+basis: ("observed" | "inferred")
+identity: ("schema_qualified_name" | "bare_name" | "case_insensitive_name" | "convention_name")
+repositories: {
+repository: string
+repository_id: string
+/**
+ * This member's spelling of the table.
+ */
+qualified_name: string
+symbol_id: string
+/**
+ * Where this member declares the table first.
+ */
+path: string
+/**
+ * Services the identity map names for this member's declarations and sites.
+ */
+services: string[]
+readers: {
+symbol_id: string
+/**
+ * The stable_key of the site's symbol in its member snapshot (FR280).
+ */
+source_key: string
+qualified_name: string
+path: string
+line: number
+/**
+ * The operation the access names (a Prisma Client findMany or create); null when the snapshot does not record one.
+ */
+operation: (string | null)
+role: ("reader" | "writer" | "unclassified")
+basis: ("observed" | "inferred")
+/**
+ * The service the identity map (#590) names for the site's path, or null.
+ */
+service: (string | null)
+}[]
+writers: {
+symbol_id: string
+/**
+ * The stable_key of the site's symbol in its member snapshot (FR280).
+ */
+source_key: string
+qualified_name: string
+path: string
+line: number
+/**
+ * The operation the access names (a Prisma Client findMany or create); null when the snapshot does not record one.
+ */
+operation: (string | null)
+role: ("reader" | "writer" | "unclassified")
+basis: ("observed" | "inferred")
+/**
+ * The service the identity map (#590) names for the site's path, or null.
+ */
+service: (string | null)
+}[]
+/**
+ * Accesses whose operation the snapshot does not record, such as a DbSet property read.
+ */
+unclassified: {
+symbol_id: string
+/**
+ * The stable_key of the site's symbol in its member snapshot (FR280).
+ */
+source_key: string
+qualified_name: string
+path: string
+line: number
+/**
+ * The operation the access names (a Prisma Client findMany or create); null when the snapshot does not record one.
+ */
+operation: (string | null)
+role: ("reader" | "writer" | "unclassified")
+basis: ("observed" | "inferred")
+/**
+ * The service the identity map (#590) names for the site's path, or null.
+ */
+service: (string | null)
+}[]
+}[]
+}[]
+/**
  * Unresolved links: client facts that matched nothing in the workspace, by repository and type (A7).
  */
 boundaries: {
@@ -2905,7 +3000,7 @@ reason: string
 }
 
 /**
- * The ecosystem overview of a workspace (A11): its repositories as nodes with their member snapshots, the cross-repository links between them by type with match confidence, and the client facts that matched nothing, as unresolved boundaries. Answers from the workspace's sealed link file; run `proofmesh workspace link <name>` to build one.
+ * The ecosystem overview of a workspace (A11): its repositories as nodes with their member snapshots, the cross-repository links between them by type with match confidence, and the client facts that matched nothing, as unresolved boundaries; with shared_tables, the tables two or more members reach. Answers from the workspace's sealed link file; run `proofmesh workspace link <name>` to build one.
  */
 export interface GetEcosystemInput {
 /**
@@ -2916,6 +3011,14 @@ workspace: string
  * Pin a sealed link file; default is the latest sealed for the workspace.
  */
 link_file_id?: string
+/**
+ * Also list the tables reached from two or more members, with reader and writer sites per repository and the services the identity map names (#610). Computed when the link file was sealed.
+ */
+shared_tables?: boolean
+/**
+ * Only the shared table with this name, bare or qualified, without case; implies shared_tables.
+ */
+table?: string
 limits?: {
 timeout_ms?: number
 max_rows?: number

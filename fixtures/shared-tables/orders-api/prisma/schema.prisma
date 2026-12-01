@@ -1,0 +1,36 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  schemas  = ["sales", "audit"]
+}
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["multiSchema"]
+}
+
+model Order {
+  id    Int     @id
+  total Decimal
+
+  @@map("orders")
+  @@schema("sales")
+}
+
+model Customer {
+  id   Int    @id
+  name String
+}
+
+model Invoice {
+  id Int @id
+
+  @@map("invoices")
+}
+
+model Event {
+  id Int @id
+
+  @@map("events")
+  @@schema("audit")
+}
