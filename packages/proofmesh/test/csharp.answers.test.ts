@@ -39,6 +39,7 @@ describe('C# answers (#708, #710, #718)', () => {
     const at = (path: string) => (tool(dataDir, 'get_symbol', { symbol_id: { name: 'Demo.Ctl', path } }).data as { symbol: { qualified_name: string; path: string } }).symbol
     expect([at('Ctl.Items.cs').qualified_name, at('Ctl.Items.cs').path]).toEqual(['Demo.Ctl', 'Ctl.cs'])
     expect(at('Ctl.cs')).toEqual(at('Ctl.Items.cs'))
+    expect((tool(dataDir, 'get_symbol', { symbol_id: { name: 'Ctl', path: 'Ctl.Items.cs' } }).data as { symbol: { qualified_name: string } }).symbol.qualified_name).toBe('Demo.Ctl')
     expect(() => tool(dataDir, 'get_symbol', { symbol_id: { name: 'Demo.Nope', path: 'Ctl.Items.cs' } })).toThrow(/no symbol named Demo.Nope/)
   })
 

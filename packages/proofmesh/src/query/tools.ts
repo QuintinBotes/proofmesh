@@ -635,9 +635,8 @@ const endsWithName = (s: SymbolRow, name: string) => name.includes('.') && leanN
 
 /** The one type a name names whose symbol sits at another file, when this file holds members of it: a part of a partial C# type, which is one symbol located at the part with its header (#708). */
 function partialTypeWithPart(db: Database.Database, inFile: SymbolRow[], name: string): string | undefined {
-  if (!name.includes('.')) return undefined
   const types = (db.prepare(`${SYMBOL_SQL} where s.name = ? and s.kind in ('class', 'struct', 'interface')`).all(name.slice(name.lastIndexOf('.') + 1)) as SymbolRow[])
-    .filter((t) => (leanName(t) === name || endsWithName(t, name)) && inFile.some((m) => m.qualified_name.startsWith(`${t.qualified_name}.`)))
+    .filter((t) => (!name.includes('.') || leanName(t) === name || endsWithName(t, name)) && inFile.some((m) => m.qualified_name.startsWith(`${t.qualified_name}.`)))
   return types.length === 1 ? types[0]!.id : undefined
 }
 
@@ -645,7 +644,7 @@ function partialTypeWithPart(db: Database.Database, inFile: SymbolRow[], name: s
 function symbolNamed(db: Database.Database, named: { name: string; path: string }): string {
   const inFile = db.prepare(`${SYMBOL_SQL} where f.path = ? order by s.start_line, s.start_byte, s.qualified_name, s.kind, s.id`).all(named.path) as SymbolRow[]
   const exact = inFile.filter((s) => leanName(s) === named.name)
-  const part = exact.length ? undefined : partialTypeWithPart(db, inFile, named.name)
+  const part = exact.length || (!named.name.includes('.') && inFile.some((s) => s.name === named.name)) ? undefined : partialTypeWithPart(db, inFile, named.name)
   if (part) return part
   const hits = exact.length ? exact : inFile.some((s) => s.name === named.name) ? inFile.filter((s) => s.name === named.name) : inFile.filter((s) => endsWithName(s, named.name))
   if (hits.length === 1) return hits[0]!.id
