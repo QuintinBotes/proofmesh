@@ -2212,7 +2212,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
   },
 
   find_unused(ctx, input) {
-    const kinds = (input.kinds as string[] | undefined) ?? ['function', 'class', 'interface', 'type_alias', 'enum', 'variable']
+    const kinds = (input.kinds as string[] | undefined) ?? ['function', 'class', 'struct', 'interface', 'type_alias', 'enum', 'variable']
     const { rows, checked } = findUnused(ctx.db, ctx.store, { kinds, pathPrefix: input.path_prefix as string | undefined, topLevelOnly: input.top_level_only !== false, includeTests: input.include_tests === true, includeGenerated: input.include_generated === true })
     const count = (f: (r: UnusedRow) => boolean) => rows.filter(f).length
     const by = (b: UnusedRow['by']) => count((r) => r.by === b)

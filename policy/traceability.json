@@ -4001,6 +4001,21 @@
     "FR7107": [
       "packages/proofmesh/test/ef-raw-ddl.test.ts"
     ],
+    "FR7200": [
+      "packages/proofmesh/test/kinds-and-more.test.ts"
+    ],
+    "FR7201": [
+      "packages/proofmesh/test/kinds-and-more.test.ts"
+    ],
+    "FR7203": [
+      "packages/proofmesh/test/kinds-and-more.test.ts"
+    ],
+    "FR7202": [
+      "packages/proofmesh/test/kinds-and-more.test.ts"
+    ],
+    "FR7204": [
+      "packages/proofmesh/test/kinds-and-more.test.ts"
+    ],
     "FR6100": [
       "packages/proofmesh/test/efcore-sites.test.ts",
       "adapters/csharp/test/EfCoreSitesTests.cs"

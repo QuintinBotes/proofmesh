@@ -1975,3 +1975,13 @@ From #659. The C# adapter cannot call the SQL reader of the syntax adapter, so a
 - FR7105: MUST resolve each change an EF Core migration (builder call or raw SQL) and each change an Alembic revision makes to a table symbol the run declares (a `CreateTable`, a mapped entity, an Alembic `create_table`, raw DDL), whatever its case and wherever the declaring file is, as a `resolved` `references` from the migration file to that symbol; a table no rule of the run declares stays unresolved and is matched by name.
 - FR7106: MUST have the `get_table_reach` timeline and schema, the migration-safety findings, and the `migrations` sites of a shared table take a change's table from its edge where it has one, and from the table named in its `detail` where it has none.
 - FR7107: MUST give each of FR7100 to FR7106 an entry in `policy/traceability.json` and a line here, and say in `docs/proofmesh/languages.md` and `docs/proofmesh/mcp.md` what is read and what is not.
+
+### Doc mention candidates and struct kinds (#700, #704)
+
+From #700 and #704. A documentation mention that names more than five candidates failed `get_relationships` with `INTERNAL_ERROR` because its `detail.more` was a number where the schema wants a string, and a Rust struct was indexed as kind `class`, so `find_symbols` with `kinds: ["struct"]` found none.
+
+- FR7200: MUST write the `detail.more` of a documentation mention that names more than five candidates as a string, as every other writer of `detail.more` does, so `get_relationships` lists the ambiguous mention instead of failing its schema check; every other `detail` field of a `mentions` assertion is a string.
+- FR7201: MUST index a Rust `struct` and `union` as kind `struct` and an `enum` as kind `enum`, as Go, C#, Swift and Zig structs are, so `find_symbols` with `kinds: ["struct"]` or `["enum"]` finds them; a trait stays `interface`.
+- FR7202: MUST index a C or C++ `struct` as kind `struct` and an `enum` (including a C++ `enum class`) as kind `enum`, not `class` or `type_alias`; a C++ `class` stays `class`. The syntax adapter's version is 0.7.0, so a snapshot sealed with 0.6.0 is re-analysed.
+- FR7203: MUST check `struct` symbols in `find_unused` by default, as it checks classes, so a Rust or C struct that moved from `class` to `struct` is still reported when nothing uses it.
+- FR7204: MUST give each of FR7200 to FR7203 an entry in `policy/traceability.json` and a line here.

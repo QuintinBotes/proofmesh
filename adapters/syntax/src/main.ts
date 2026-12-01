@@ -22,7 +22,7 @@ import { goLiteralInitializer, goMethodResult } from './go-scope.js'
 import { zigCalls } from './zig.js'
 import { elixirCall } from './elixir.js'
 
-const VERSION = '0.6.0'
+const VERSION = '0.7.0'
 const SYNTAX_LANGUAGES = Object.keys(manifest).filter((l) => l !== 'hcl')
 // Tags kinds this tier keeps; variables, fields and properties are mostly locals and parameters, so they are left out. Proofmesh's
 // own queries name a property declared in a type's body `member`, and a database table or view `table`.
@@ -236,7 +236,7 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
       // A node two patterns match is one definition; a method beats a plain function (Rust matches both inside an impl).
       const seen = symbols.find((s) => s.local_id === id)
       // A Go type_spec is also matched as the struct or interface it declares, which is the more exact kind.
-      if (seen) { if (kind === 'method' || (seen.kind === 'type_alias' && (kind === 'struct' || kind === 'interface')) || (seen.kind === 'class' && kind === 'struct') || (seen.kind === 'variable' && kind === 'function')) seen.kind = kind; continue }
+      if (seen) { if (kind === 'method' || (seen.kind === 'type_alias' && (kind === 'struct' || kind === 'interface')) || ((seen.kind === 'class' || seen.kind === 'type_alias') && (kind === 'struct' || kind === 'enum')) || (seen.kind === 'variable' && kind === 'function')) seen.kind = kind; continue }
       const parts = kind === 'table' ? dbName(name) : null
       if (kind === 'table' && (!parts || symbols.some((s) => s.kind === 'table' && s.qualified_name === parts.join('.')))) continue
       const body = lang === 'dart' && def.node.nextNamedSibling?.type === 'function_body' ? def.node.nextNamedSibling : undefined

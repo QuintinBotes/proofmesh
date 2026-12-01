@@ -2913,7 +2913,7 @@ envelope?: ("full" | "compact" | "lean")
  */
 cursor?: string
 /**
- * Symbol kinds to check. Default function, class, interface, type_alias, enum and variable. module checks files: a file no other file imports and none of whose symbols another file uses.
+ * Symbol kinds to check. Default function, class, struct, interface, type_alias, enum and variable. module checks files: a file no other file imports and none of whose symbols another file uses.
  * 
  * @minItems 1
  */

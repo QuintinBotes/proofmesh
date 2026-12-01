@@ -7,3 +7,7 @@
 (call_expression function: (field_expression field: [(field_identifier) (template_method) (dependent_name)] @name)) @reference.call
 ; A method defined outside its template class, `A<T>::f`, is named under the class like `A::f`.
 (function_declarator declarator: (qualified_identifier scope: (template_type) name: (identifier) @name)) @definition.method
+; A struct or union is a struct and an enum an enum, not a class or a type alias (FR7201).
+(struct_specifier name: (type_identifier) @name body: (_)) @definition.struct
+(declaration type: (union_specifier name: (type_identifier) @name)) @definition.struct
+(enum_specifier name: (type_identifier) @name) @definition.enum
