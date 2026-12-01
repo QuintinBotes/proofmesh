@@ -68,3 +68,22 @@ describe('FR016 the core reads the effective CODEOWNERS into team symbols and ow
     })
   })
 })
+
+describe('FR016 FR3040 repeated owners in one CODEOWNERS rule', () => {
+  it('publishes one assertion per distinct owner with evidence from the matching rule (#526)', async () => {
+    const { indexedRepo, withSnapshot } = await import('./helpers.js')
+    const { dataDir } = await indexedRepo({
+      '.github/CODEOWNERS': '* @example/default\n/scripts/check.sh @example/tools @example/review @example/tools\n',
+      'scripts/check.sh': '#!/bin/bash\ncheck() { :; }\n',
+    })
+    withSnapshot(dataDir, (db) => {
+      expect(db.prepare(`select t.name as owner, f.path as evidence_file, e.start_line as line from assertion a
+        join symbol t on t.id = a.target_id join assertion_evidence ae on ae.assertion_id = a.id
+        join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id
+        where a.type = 'owned_by' order by owner`).all()).toEqual([
+        { owner: '@example/review', evidence_file: '.github/CODEOWNERS', line: 2 },
+        { owner: '@example/tools', evidence_file: '.github/CODEOWNERS', line: 2 },
+      ])
+    })
+  })
+})
