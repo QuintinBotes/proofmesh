@@ -227,65 +227,74 @@ function cloudResources(m: Member, store: EvidenceStore): CloudResource[] {
 
 /** Relationship types the package_symbol rule extends: a site whose target is a symbol of an installed package. */
 export const PACKAGE_SYMBOL_TYPES = ['calls', 'inherits', 'implements', 'references']
-type NpmPackage = { name: string; version: string | null; symbols: Map<string, string[]> }
+/** The ecosystems package_symbol reads: the adapter whose sites resolve into packages, and how its snapshot names an installed version. */
+const ECOSYSTEMS = { npm: { adapter: 'typescript', input: /^npm:(.+)\/([^/ ]+)$/ }, nuget: { adapter: 'csharp', input: /^nuget:([^/ ]+)\/([^/ ]+) sha512:/ } } as const
+type Ecosystem = keyof typeof ECOSYSTEMS
+type BuiltPackage = { ecosystem: Ecosystem; name: string; version: string | null; symbols: Map<string, string[]> }
 /**
- * The npm packages a member builds (#28): each `package.json` its snapshot declares a project for, with the version its captured bytes
- * name, and the symbols under that manifest's directory by their name inside their file (`Point.norm` for `src/point:Point.norm`), which is
- * how an installed declaration file names them.
+ * The packages a member builds (#28, #621): each `package.json` its snapshot declares a project for (npm), and each `.csproj` (NuGet, whose
+ * package id is taken to be the project's assembly name), with the version its captured bytes name, and the symbols under that manifest's
+ * directory by their name inside their file (`Point.norm` for `src/point:Point.norm`, which is how an installed declaration file names
+ * them; a C# symbol's qualified name is the one its assembly's metadata gives).
  */
-function npmPackages(m: Member, store: EvidenceStore): NpmPackage[] {
-  const out: NpmPackage[] = []
-  for (const p of q<{ name: string; path: string; content_hash: string }>(m.db, "select s.qualified_name as name, f.path, f.content_hash from symbol s join file f on f.id = s.file_id where s.kind in ('project', 'package') and (f.path = 'package.json' or f.path like '%/package.json') and f.content_hash is not null")) {
-    const bytes = captured(store, p.content_hash, `manifest ${p.path} of ${m.name}`)
+// shortcut: a project's `<PackageId>` is not read and `<Version>` is read as written (no `$(Property)`), so such a package is not matched; read them if they prove common.
+function builtPackages(m: Member, store: EvidenceStore): BuiltPackage[] {
+  const out: BuiltPackage[] = []
+  for (const p of q<{ name: string; path: string; content_hash: string }>(m.db, "select s.qualified_name as name, f.path, f.content_hash from symbol s join file f on f.id = s.file_id where s.kind in ('project', 'package') and (f.path = 'package.json' or f.path like '%/package.json' or f.path like '%.csproj') and f.content_hash is not null")) {
+    const bytes = captured(store, p.content_hash, `manifest ${p.path} of ${m.name}`).toString('utf8')
+    const ecosystem: Ecosystem = p.path.endsWith('.csproj') ? 'nuget' : 'npm'
     let version: unknown = null
     // A manifest that does not parse names no version, so every site into it is inferred.
-    try { version = (JSON.parse(bytes.toString('utf8')) as { version?: unknown }).version } catch { version = null }
+    try { version = ecosystem === 'npm' ? (JSON.parse(bytes) as { version?: unknown }).version : /<Version>\s*([^<\s]+)\s*<\/Version>/.exec(bytes)?.[1] } catch { version = null }
     const dir = path.posix.dirname(p.path), symbols = new Map<string, string[]>()
     for (const s of q<Sym>(m.db, "select s.id, s.qualified_name from symbol s join file f on f.id = s.file_id where s.kind not in ('module', 'project', 'package') and (? = '.' or f.path like ? || '/%') order by f.path, s.start_byte", dir, dir)) {
-      const local = s.qualified_name.slice(s.qualified_name.indexOf(':') + 1)
+      const local = ecosystem === 'npm' ? s.qualified_name.slice(s.qualified_name.indexOf(':') + 1) : s.qualified_name
       symbols.set(local, [...(symbols.get(local) ?? []), s.id])
     }
-    out.push({ name: p.name, version: typeof version === 'string' ? version : null, symbols })
+    out.push({ ecosystem, name: p.name, version: typeof version === 'string' ? version : null, symbols })
   }
   return out
 }
 
-/** The versions of each npm package a member's TypeScript adapter read when its snapshot was built, from its external inputs (A2). */
-function installedVersions(m: Member): Map<string, string[]> {
+/** The versions of each package a member's adapter read when its snapshot was built, from its external inputs (A2). */
+function installedVersions(m: Member, ecosystem: Ecosystem): Map<string, string[]> {
   const out = new Map<string, string[]>()
   const adapters = JSON.parse((m.db.prepare("select value from meta where key = 'adapters'").get() as { value: string } | undefined)?.value ?? '[]') as Array<{ id: string; external_inputs?: string[] }>
-  for (const input of adapters.find((a) => a.id === 'typescript')?.external_inputs ?? []) {
-    const hit = /^npm:(.+)\/([^/ ]+)$/.exec(input)
+  for (const input of adapters.find((a) => a.id === ECOSYSTEMS[ecosystem].adapter)?.external_inputs ?? []) {
+    const hit = ECOSYSTEMS[ecosystem].input.exec(input)
     if (hit) out.set(hit[1]!, [...(out.get(hit[1]!) ?? []), hit[2]!])
   }
   return out
 }
 
 /**
- * package_symbol: a TypeScript site whose target resolved to a symbol of an installed npm package, to that symbol in the member that builds
- * the package. The same version installed as built is observed (1.0); another or an unknown version is inferred (0.8), and the detail
- * names both. Two members building the package, or several symbols of the name, make a candidate; a package no other member builds is no
- * link, so the site stays resolved_external.
+ * package_symbol: a site whose target resolved to a symbol of an installed package (TypeScript: npm; C#: NuGet), to that symbol in the
+ * member that builds the package. The same version installed as built is observed (1.0); another or an unknown version is inferred (0.8),
+ * and the detail names both. Two members building the package, or several symbols of the name, make a candidate; a package no other
+ * member builds is no link, so the site stays resolved_external.
  */
 // shortcut: a symbol is matched by its name inside its file, not by the declaration file's path, so two files of a package declaring one
 // name are candidates; map declaration files to sources through the manifest's types and the tsconfig's outDir if that proves common.
-function packageSymbolLinks(m: Member, members: Member[], packages: Map<Member, NpmPackage[]>): Link[] {
+function packageSymbolLinks(m: Member, members: Member[], packages: Map<Member, BuiltPackage[]>): Link[] {
   const links: Link[] = []
-  const own = new Set(packages.get(m)!.map((p) => p.name))
-  const installed = installedVersions(m)
   const types = PACKAGE_SYMBOL_TYPES.map((t) => `'${t}'`).join(', ')
-  for (const f of q<Fact & { type: string; module: string }>(m.db, `select a.id as assertion_id, a.source_id, a.type, x.module, x.name from assertion a join external_symbol x on x.id = a.target_id where a.resolution = 'resolved_external' and a.adapter = 'typescript' and a.source_kind = 'symbol' and a.type in (${types})`)) {
-    if (own.has(f.module)) continue
-    const builders = members.filter((o) => o !== m).flatMap((o) => packages.get(o)!.filter((p) => p.name === f.module).map((p) => ({ o, p })))
-    if (!builders.length) continue
-    const versions = [...new Set(installed.get(f.module) ?? [])], used = versions.length === 1 ? versions[0]! : null
-    const targets = builders.flatMap(({ o, p }) => (p.symbols.get(f.name) ?? []).map((symbol_id) => ({ repository_id: o.repository_id, symbol_id, confidence: used !== null && used === p.version ? 1 : 0.8 })))
-    const built = builders.length === 1 ? builders[0]!.p.version : null
-    const mismatch = builders.length === 1 && (used === null || used !== built)
-    links.push({
-      type: f.type, rule: 'package_symbol', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets, ambiguous: targets.length > 1,
-      detail: { package: f.module, name: f.name, installed: versions.length ? versions.join(', ') : null, built, ...(mismatch ? { inferred: 'version_mismatch' } : {}) },
-    })
+  for (const ecosystem of Object.keys(ECOSYSTEMS) as Ecosystem[]) {
+    const mine = (o: Member) => packages.get(o)!.filter((p) => p.ecosystem === ecosystem)
+    const own = new Set(mine(m).map((p) => p.name))
+    const installed = installedVersions(m, ecosystem)
+    for (const f of q<Fact & { type: string; module: string }>(m.db, `select a.id as assertion_id, a.source_id, a.type, x.module, x.name from assertion a join external_symbol x on x.id = a.target_id where a.resolution = 'resolved_external' and a.adapter = '${ECOSYSTEMS[ecosystem].adapter}' and a.source_kind = 'symbol' and a.type in (${types})`)) {
+      if (own.has(f.module)) continue
+      const builders = members.filter((o) => o !== m).flatMap((o) => mine(o).filter((p) => p.name === f.module).map((p) => ({ o, p })))
+      if (!builders.length) continue
+      const versions = [...new Set(installed.get(f.module) ?? [])], used = versions.length === 1 ? versions[0]! : null
+      const targets = builders.flatMap(({ o, p }) => (p.symbols.get(f.name) ?? []).map((symbol_id) => ({ repository_id: o.repository_id, symbol_id, confidence: used !== null && used === p.version ? 1 : 0.8 })))
+      const built = builders.length === 1 ? builders[0]!.p.version : null
+      const mismatch = builders.length === 1 && (used === null || used !== built)
+      links.push({
+        type: f.type, rule: 'package_symbol', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets, ambiguous: targets.length > 1,
+        detail: { package: f.module, name: f.name, installed: versions.length ? versions.join(', ') : null, built, ...(mismatch ? { inferred: 'version_mismatch' } : {}) },
+      })
+    }
   }
   return links
 }
@@ -345,7 +354,7 @@ function matchAll(members: Member[], store: EvidenceStore): Link[] {
     return [m, byName]
   }))
   const resources = new Map(members.map((m) => [m, cloudResources(m, store)]))
-  const packages = new Map(members.map((m) => [m, npmPackages(m, store)]))
+  const packages = new Map(members.map((m) => [m, builtPackages(m, store)]))
   for (const m of members) {
     // http_route: an outbound HTTP client fact to an endpoint another member exposes.
     const own = exposed.get(m)!
