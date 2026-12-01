@@ -90,6 +90,7 @@ Usage: proofmesh [--data-dir DIR] <command>
   observe convert --from otlp-json <file>   convert a local trace export to observations JSON
   observe import <repository> <file.json> | observe list <repository> | observe validate <file.json>   import runtime observations (schemas/observations/0.4) to show beside static reach
   observe import-queries <repository> <file> --format otlp-json|pg-stat-statements|mysql-digest|slow-log [--source NAME] [--server NAME] [--from T --to T]   import database query observations from a trace export, a pg_stat_statements or MySQL digest export or a slow-query log, linked to tables and code; nothing is fetched
+  observe import-deploys <workspace | repository> <file.json | file.csv> [--source NAME]   import (service, env, commit, deployed_at) deployment events, mapped through the service identity map; nothing is fetched
   observe import <repository> <report> --format lcov|cobertura|jacoco|go-cover [--source NAME] [--test NAME] [--strip-prefix P]   import a coverage report a test run wrote, to show beside static test reach; Proofmesh runs no test (observe validate takes --format too)
   discover --anchor <repository> [--org ORG] [--limit N] [--json]   rank related GitHub repositories by this one's evidence, through read-only gh queries
   clone <owner/repo> --into <dir> [--add [--workspace NAME]]   gh repo clone one repository, and optionally register it

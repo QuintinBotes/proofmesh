@@ -4,6 +4,7 @@
 import type Database from 'better-sqlite3'
 import type { FindPracticeData } from '../core/generated.js'
 import type { Catalog, RepositoryRow } from '../meshstore/catalog.js'
+import { liveDuring, snapshotCommit } from '../observations/deploys.js'
 import { runtimeCalls } from '../observations/calls.js'
 
 export type Runtime = NonNullable<FindPracticeData['repositories'][number]['runtime']>
@@ -37,7 +38,7 @@ export function joinRuntime(catalog: Catalog, repo: RepositoryRow, db: Database.
   const note = !all.length ? `No imported observation covers ${repo.name}, so no site's runtime behaviour is known.`
     : !enough ? `${calls} observed call${calls === 1 ? '' : 's'} in ${from} to ${to} is under the ${minCalls} needed, so every verdict is unknown.`
     : `From ${calls} observed calls in ${from} to ${to}, sampling rate not recorded. A site with no observed calls may still run: traces are sampled and a call counts only between two indexed symbols.`
-  return { observed: all.length > 0, window: from && to ? { from, to } : null, sources: [...new Set(current.map((c) => c.source))].sort(), sample_rate: null, calls, stale_calls: all.length - current.length,
+  return { observed: all.length > 0, window: from && to ? { from, to } : null, sources: [...new Set(current.map((c) => c.source))].sort(), sample_rate: null, deployed: from && to ? liveDuring(catalog.deployments(repo.id), { from, to }, snapshotCommit(db)) : null, calls, stale_calls: all.length - current.length,
     enough, min_calls: minCalls, hot_top: hotTop, configured_never_fires: never, unprotected_hot: unprotected, note }
 }
 

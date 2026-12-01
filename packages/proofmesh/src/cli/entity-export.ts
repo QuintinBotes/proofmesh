@@ -5,10 +5,11 @@ import type Database from 'better-sqlite3'
 import { ProofmeshError } from '../core/errors.js'
 import { canonicalJson, sha256 } from '../core/hash.js'
 import { openLinkFile } from '../links/index.js'
-import { Catalog, type RepositoryRow, type SnapshotRow } from '../meshstore/catalog.js'
+import { Catalog, type Deployment, type RepositoryRow, type SnapshotRow } from '../meshstore/catalog.js'
 import { openSnapshot } from '../meshstore/snapshot.js'
 import { hasBodyHash, pairUp, type Sym } from '../query/compare.js'
 import { terrainArea } from '../query/galaxy.js'
+import { sameCommit } from '../observations/deploys.js'
 import { loadServiceMap, type ServiceMap } from '../services/identity.js'
 import { label, may, named, type ExportPolicy, type Withheld } from './export-policy.js'
 
@@ -17,7 +18,9 @@ import { label, may, named, type ExportPolicy, type Withheld } from './export-po
 // declares (#590) is keyed by its canonical id, `service:<namespace>/<name>`, and its workloads by that id in place of the repository name.
 // Redaction (#596): the repository record and the summary facts are counts and always leave; any other entity leaves only when the allowlist names its repository and kind, and is
 // otherwise counted in `withheld`. A repository the allowlist does not name is called by its catalog id in every key.
-export type Fact = { practice: string; value: number; fact_id: string; definition_hash: string; tool_version: string; evidence: string }
+/** Where and when a fact's commit was live (#592): per service and environment, from its deploy to the next deploy of another commit (null while it is live). */
+export type Environment = { service: string; env: string; valid_from: string; valid_to: string | null }
+export type Fact = { practice: string; value: number; fact_id: string; definition_hash: string; tool_version: string; evidence: string; environments?: Environment[] | null }
 export type Entity = { key: string; kind: string; name: string; path: string | null; sites: number | null; from: string | null; to: string | null; rule: string | null; type: string | null; confidence: number | null; fact: Fact | null }
 type Stamp = { snapshot: string; commit: string | null; commit_time: string | null; link_file: string | null }
 const KINDS = ['endpoint', 'channel', 'table', 'env_var', 'workload']
@@ -37,7 +40,7 @@ const FACTS: Record<string, { sql: string; kinds: string[] }> = {
 type Shapes = Map<string, Sym>
 const shape = (key: string, kind: string, name: string, path: string, body_hash: string | null, body_tokens: number | null): Sym => ({ id: key, name, qualified_name: name, kind, path, stable_key: key, body_hash, body_tokens, signature: null, start_line: 0, end_line: 0 })
 
-function snapshotEntities(db: Database.Database, repo: RepositoryRow, snapshot: SnapshotRow, commit: string | null, toolVersion: string, services: ServiceMap, p: ExportPolicy, w: Withheld): { entities: Map<string, Entity>; shapes: Shapes } {
+function snapshotEntities(db: Database.Database, repo: RepositoryRow, snapshot: SnapshotRow, commit: string | null, toolVersion: string, services: ServiceMap, p: ExportPolicy, w: Withheld, events: Deployment[]): { entities: Map<string, Entity>; shapes: Shapes } {
   const out = new Map<string, Entity>()
   const shapes: Shapes = new Map()
   const add = (e: Partial<Entity> & Pick<Entity, 'key' | 'kind' | 'name'>) => out.set(e.key, { ...blank, ...e })
@@ -60,10 +63,14 @@ function snapshotEntities(db: Database.Database, repo: RepositoryRow, snapshot: 
     const key = `${r.kind}:${(r.kind === 'workload' ? mine.find((s) => s.workloads.includes(r.name.split('/').pop()!))?.id : undefined) ?? name}:${r.name}`
     put({ key, kind: r.kind, name: r.name, path: r.path, sites: r.sites }, shape(key, r.kind, r.name, r.path, r.hash, r.tokens))
   }
+  // Redaction (#596): environments and deploy times leave only with the `deployment` kind of a listed repository, and are otherwise counted.
+  const deployed = environmentsOf(events, commit), allowed = may(p, repo, 'deployment')
+  if (deployed?.length && !allowed) w.kinds.deployment = (w.kinds.deployment ?? 0) + deployed.length
+  const environments = deployed && !allowed ? undefined : deployed
   for (const [practice, f] of Object.entries(FACTS)) {
     const definition_hash = sha256(f.sql)
     const evidence = JSON.stringify({ tool: 'find_symbols', arguments: { repository_id: repo.id, snapshot_id: snapshot.id, kinds: f.kinds } })
-    const fact = { practice, value: db.prepare(f.sql).pluck().get() as number, fact_id: sha256(canonicalJson([name, practice, commit, definition_hash, toolVersion])), definition_hash, tool_version: toolVersion, evidence }
+    const fact = { practice, value: db.prepare(f.sql).pluck().get() as number, fact_id: sha256(canonicalJson([name, practice, commit, definition_hash, toolVersion])), definition_hash, tool_version: toolVersion, evidence, ...(environments === undefined ? {} : { environments }) }
     add({ key: `summary:${name}:${practice}`, kind: 'summary', name: practice, fact })
   }
   return { entities: out, shapes }
@@ -113,14 +120,34 @@ function commitTime(root: string, commit: string | null): string | null {
   return r.status === 0 ? r.stdout.trim() || null : null
 }
 
+/**
+ * The environments a commit was live in, from the imported deploy events: each run of deploys of the commit in a service and environment is one entry. `null` when no event is imported,
+ * so a fact that was never deployed (`[]`) is told from one nobody can say anything about.
+ */
+export function environmentsOf(events: Deployment[], commit: string | null): Environment[] | null {
+  if (!events.length) return null
+  const out: Environment[] = [], groups = new Map<string, Deployment[]>()
+  for (const e of events) { const k = JSON.stringify([e.service, e.env]); groups.set(k, [...(groups.get(k) ?? []), e]) }
+  for (const g of groups.values()) {
+    const sorted = g.sort((a, b) => Date.parse(a.deployed_at) - Date.parse(b.deployed_at))
+    for (let i = 0; i < sorted.length; i++) {
+      if (!commit || !sameCommit(sorted[i]!.commit, commit) || (i > 0 && sameCommit(sorted[i - 1]!.commit, commit))) continue
+      const next = sorted.slice(i + 1).find((e) => !sameCommit(e.commit, commit))
+      out.push({ service: sorted[i]!.service, env: sorted[i]!.env, valid_from: sorted[i]!.deployed_at, valid_to: next?.deployed_at ?? null })
+    }
+  }
+  return out.sort((a, b) => (`${a.service}/${a.env}/${a.valid_from}` < `${b.service}/${b.env}/${b.valid_from}` ? -1 : 1))
+}
+
 const digest = (e: Entity) => sha256(canonicalJson(e))
 
 function gather(catalog: Catalog, repo: RepositoryRow, snapshot: SnapshotRow, linkFile: string | null, toolVersion: string, services: ServiceMap, p: ExportPolicy, w: Withheld) {
+  const events = catalog.deployments(repo.id)
   const db = openSnapshot(catalog, snapshot)
   try {
     const git = db.prepare("select value from meta where key = 'git'").pluck().get() as string | undefined
     const commit: string | null = JSON.parse(git ?? '{}').commit ?? null
-    const { entities, shapes } = snapshotEntities(db, repo, snapshot, commit, toolVersion, services, p, w)
+    const { entities, shapes } = snapshotEntities(db, repo, snapshot, commit, toolVersion, services, p, w, events)
     if (!named(p, repo)) w.repositories.add(repo.id)
     if (linkFile) for (const [k, v] of linkEntities(catalog, linkFile, repo, p, w)) entities.set(k, v)
     return { entities, shapes, stamp: { snapshot: snapshot.id, commit, commit_time: commitTime(repo.root, commit), link_file: linkFile } as Stamp }
@@ -137,7 +164,7 @@ function utopia(e: Entity, repo: string, stamp: Stamp, removed: boolean, superse
   const quals = { snapshot: stamp.snapshot, ...(renamedFrom ? { renamed_from: renamedFrom } : {}), ...(stamp.commit ? { commit: stamp.commit } : {}), ...(e.path ? { path: e.path } : {}), ...(e.rule ? { rule: e.rule } : {}), ...(e.confidence != null ? { confidence: String(e.confidence) } : {}) }
   if (e.kind === 'link') return { ...body, e: [[e.from, e.from!.split(':')[0], true], [e.to, e.to!.split(':')[0], true]], s: [[null, e.from, PHRASE[e.type!] ?? e.type!.replaceAll('_', ' '), e.to, null, quals, null, null]], n: [] }
   // The same external_id sent again at a later doc_time is the next version of the fact, so the supersession travels as a qualifier.
-  if (e.fact) { const f = e.fact; return { ...body, e: [[`repository:${repo}`, 'repository', true]], s: [[null, `repository:${repo}`, f.practice.replaceAll('_', ' '), null, String(f.value), { ...quals, fact_id: f.fact_id, definition_hash: f.definition_hash, tool_version: f.tool_version, evidence: f.evidence, ...(supersedes ? { supersedes } : {}) }, null, null]], n: [] } }
+  if (e.fact) { const f = e.fact; return { ...body, e: [[`repository:${repo}`, 'repository', true]], s: [[null, `repository:${repo}`, f.practice.replaceAll('_', ' '), null, String(f.value), { ...quals, ...Object.fromEntries((f.environments ?? []).map((x) => [`deployed:${x.service}:${x.env}`, `${x.valid_from}/${x.valid_to ?? ''}`])), fact_id: f.fact_id, definition_hash: f.definition_hash, tool_version: f.tool_version, evidence: f.evidence, ...(supersedes ? { supersedes } : {}) }, null, null]], n: [] } }
   if (e.kind === 'repository') return { ...body, e: [[e.key, 'repository', true]], s: [[null, e.key, 'has commit', null, stamp.commit ?? '', quals, null, null]], n: [] }
   return { ...body, e: [[e.key, e.kind, true], [`repository:${repo}`, 'repository', true]], s: [[null, e.key, 'belongs to', `repository:${repo}`, null, quals, null, null]], n: [] }
 }
