@@ -46,19 +46,19 @@
      "class": "implementers"
     },
     "Q5": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 17,
+     "reported": 17,
      "expected": 17,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
      "class": "importers"
     },
     "Q6": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 38,
+     "reported": 38,
      "expected": 38,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
      "class": "dependents"
     },
     "Q7": {
@@ -143,7 +143,7 @@
     "extra": [],
     "not_scored": {}
    },
-   "cross_module_edges": 497
+   "cross_module_edges": 0
   },
   "precise": {
    "questions": {

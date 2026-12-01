@@ -462,9 +462,9 @@ Each run now also scores the syntax tier's symbols and cross-module edges, the t
 | c | 358 / 358 | 100.0% | 100.0% (358 of 358) | 0 |
 | rust | 735 / 769 | 95.6% | 99.1% (735 of 742) | 0 |
 | php | 705 / 705 | 100.0% | 99.7% (705 of 707) | 0 |
-| csharp | 466 / 466 | 100.0% | 100.0% (466 of 466) | 497 |
+| csharp | 466 / 466 | 100.0% | 100.0% (466 of 466) | 0 (497 before the C# importers below) |
 
-The bar is recall 95% and precision 98% with no edge across modules, import recall 95% (Q5) and the caller floors of Q1 to Q3. Go, Java, Python, C, Ruby, PHP and C# pass the symbol figures; Rust's recall is 95.6% (above the bar). After the module visibility of #597, every language but C# has no cross-module edge; C# has 497 because its imports are unresolved in the syntax tier, so no file imports what its new candidate calls and types reach, and its Q5 is 0. Python's syntax tier fails Q1 to Q3 (no name matching, #634) and Rust's fails Q5 (87.5%). So the `syntax` rows of Go, Java, C and PHP meet every bar and are `supported` in `docs/proofmesh/languages.md`; the others are `experimental`. Examples of the symbols each side lacks are in `symbols.missing` and `symbols.extra` (the first 20) of every committed result.
+The bar is recall 95% and precision 98% with no edge across modules, import recall 95% (Q5) and the caller floors of Q1 to Q3. Go, Java, Python, C, Ruby, PHP and C# pass the symbol figures; Rust's recall is 95.6% (above the bar). After the module visibility of #597, every language but C# has no cross-module edge; C# had 497 because its imports were unresolved in the syntax tier, so no file imported what its new candidate calls and types reach, and its Q5 was 0 (fixed, see "C# importers and a PHP use in the index" below). Python's syntax tier fails Q1 to Q3 (no name matching, #634) and Rust's fails Q5 (87.5%). So the `syntax` rows of Go, Java, C and PHP meet every bar and are `supported` in `docs/proofmesh/languages.md`; the others are `experimental`. Examples of the symbols each side lacks are in `symbols.missing` and `symbols.extra` (the first 20) of every committed result.
 
 Each language's 30-row spot-check sample is `reviewed/<language>-sample.json` (`agree` records the owner's check). The owner spot-checked all eight samples on 30 Nov 2026: 238 of 240 rows agreed, and the 2 wrong ones were fixed in this PR. C Q7b listed `main` in `test.c` as a 3-hop caller of `parse_value`, because every test's `main` shares one scip-clang symbol (the corpus now sets `scope_redefined`, which scopes a symbol defined in several files to each). PHP Q12 listed `Slim/Routing/Route.php` as imported by nothing, because scip-php emits no occurrences for some test files, so a top-level `use` in any tracked PHP file now counts as an import. Both truths were regenerated (identical across two runs) and rescored; `results/c.json` and `results/php.json` are updated. The reviewed samples keep the rows the owner saw. `pnpm check:languages` reads `results/<language>.json`, the committed copy of a run's `summary.json`, against the bars in `docs/proofmesh/languages.md`; the `supported` rows are listed there.
 
@@ -559,3 +559,26 @@ The Pyright tier is unchanged on every question the bar reads (Q12 expects one e
 - A pytest fixture is not bound. With the `runner` fixture of click's `conftest.py` (`return CliRunner()`) typed, Q2 returned 190 callers, 175 more than the truth's 15, because scip-python cannot know that an untyped test parameter is that fixture. They are real callers by pytest's rules and a compiler does not see them, so the tier leaves them out and Q2 is 100% / 100%; the receiver is bound where a constructor call or an annotation says its class.
 - The reviewed spot-check sample `reviewed/python-sample.json` is the one of the previous facts digest.
 
+
+### C# importers and a PHP use in the index
+
+C# has no file imports: a `using` names a namespace, and a type of the same or an enclosing namespace needs no `using` at all. The truth (`scip_truth.py`) says what an importer is for C#: a file whose top-level `using A.B;` names a namespace that a file declares (or one `A.B` starts with, because scip-dotnet names a namespace by its last segment), or that uses a type another file declares, same namespace or not. The syntax tier had no rule for either (FR6600, FR6601): a `using` is now bound to the files that declare what it names (`cs_using`), and a type a file names, through the file's namespaces, the ones enclosing them and its usings, is an import of the file that declares it (`cs_type_use`, one row per set of declaring files, sited at the first use; comments, strings, using directives and names after a `.` are not read). The project is the module (`visibility` `project`), so a call between two files of one build project was never across modules, and one between projects now has the import.
+
+| MediatR 12.4.1, syntax tier | Before | After |
+|---|---|---|
+| Q5 importers of `INotificationPublisher.cs` | 0 of 17 | 17 of 17 (precision 100%) |
+| Q6 dependents | 0 of 38 | 38 of 38 (precision 100%) |
+| edges across modules | 497 | 0 |
+| symbols, Q1 to Q4, Q7 to Q9, Qt | as committed | unchanged |
+
+Every bar of the `syntax` row now passes (symbols 100% / 100%, Q5 recall 100%, Q1 to Q3 100% / 100%, no edge across modules), so `csharp` `syntax` is `supported`. The rule is a name match, not a compiler fact: a local or a member named like a type counts as a use (the rows say `inferred`), and a non-ASCII identifier is not read.
+
+PHP's SCIP tier missed `tests/bootstrap.php` among the 18 dependents of `RouteParserInterface.php` (Q6 17 of 18). Two causes, both on the path to that one row. The scorer dropped answers outside the compiler's documents, and scip-php writes no document for `bootstrap.php`, though the truth lists it from its `use` lines (FR6603): the syntax tier's answer had it all along, and its Q6 was 17 of 18 for that reason alone. And in the SCIP tier the syntax tier's own PHP symbols are only those of files the index has no document for, so `use Slim\Routing\RouteCollector;` in `bootstrap.php` found no class to bind to, and the dependents walk (which follows a candidate import onto a class of another file) had nothing to follow (FR6602). The `use` now binds to the index's class, and the row names its candidate by the index's own id. The shared dependents walk is unchanged, so no other language's rows moved: Go, Java, C, Rust, Python and Ruby re-ran with identical facts digests and identical scores.
+
+| Slim 4.14.0 | Before | After |
+|---|---|---|
+| Q6 dependents of `RouteParserInterface.php`, syntax | 17 of 18 | 18 of 18 |
+| Q6, SCIP fidelity | 17 of 18 | 18 of 18 |
+| every other question and edges across modules | as committed | unchanged |
+
+Every bar of PHP's `scip` row passes, so it is `supported`. `RESOLUTION_VERSION` is 18.
