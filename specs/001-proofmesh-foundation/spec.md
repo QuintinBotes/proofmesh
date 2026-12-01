@@ -2058,3 +2058,4 @@ From #716. A call through `IRepo<City>` and the `implements` edge of a class tha
 - FR7912: MUST build whole when a failed file's content changed or a file newly fails, as before.
 - FR7913: MUST print `snapshot built whole: <reason>` as one line in the output of an index, and keep the reason in the job result, whenever the repository had an earlier snapshot and this one was not patched; the reason names what differs (for identity, the keys and the adapters that differ) and holds no file contents. A first index prints no such line.
 - FR7914: MUST give each of FR7910 to FR7913 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR7900: MUST keep the quotes of a quoted item in a Compose `environment:` list when its value is blanked (FR2263), so the file parses and its service and variable names are recorded.
