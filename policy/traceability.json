@@ -3944,6 +3944,24 @@
     ],
     "FR6106": [
       "packages/proofmesh/test/efcore-sites.test.ts"
+    ],
+    "FR6000": [
+      "packages/proofmesh/test/practice-benchmark.test.ts"
+    ],
+    "FR6001": [
+      "packages/proofmesh/test/practice-benchmark.test.ts"
+    ],
+    "FR6002": [
+      "packages/proofmesh/test/practice-benchmark.test.ts"
+    ],
+    "FR6003": [
+      "packages/proofmesh/test/practice-benchmark.test.ts"
+    ],
+    "FR6004": [
+      "packages/proofmesh/test/practice-benchmark.test.ts"
+    ],
+    "FR6005": [
+      "packages/proofmesh/test/practice-benchmark.test.ts"
     ]
   },
   "manual": {

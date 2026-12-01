@@ -68,8 +68,8 @@ describe('FR2500 FR2501 FR2502 FR2503 FR2504 FR2505 FR2506 practice queries', ()
 
   it('FR2504 FR2505 names what it can answer for an unknown practice, scopes by workspace, repository or all, and holds the limits', () => {
     let err: ProofmeshError | undefined
-    try { ask({ practice: 'bulkhead' }) } catch (e) { err = e as ProofmeshError }
-    expect(err).toMatchObject({ code: 'NOT_FOUND', message: expect.stringContaining('circuit-breaker, idempotency, retry, timeout') })
+    try { ask({ practice: 'quorum' }) } catch (e) { err = e as ProofmeshError }
+    expect(err).toMatchObject({ code: 'NOT_FOUND', message: expect.stringContaining('bulkhead, circuit-breaker, idempotency, retry, timeout') })
     expect(() => ask({ practice: 'retry', repository_id: ids.jobs })).toThrow(/not both/)
     expect(data({ practice: 'retry', workspace: undefined, repository_id: ids.jobs }).repositories.map((r) => r.name)).toEqual(['jobs'])
     expect(data({ practice: 'retry', workspace: undefined }).repositories).toHaveLength(3)

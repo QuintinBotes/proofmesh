@@ -1,0 +1,20 @@
+{
+  "language": "python",
+  "truth": {
+    "circuit-breaker": ["breaker.py:7", "breaker_annotation.py:7"],
+    "retry": ["retry_tenacity.py:7", "retry_backoff.py:7", "retry_wrapped.py:8", "retry_config.py:6"],
+    "timeout": ["timeout.py:7", "timeout_option.py:5"],
+    "bulkhead": ["bulkhead.py:9", "bulkhead_inline.py:7"]
+  },
+  "missed": {
+    "retry": ["retry_config.py:6"],
+    "timeout": ["timeout_option.py:5"]
+  },
+  "false_positives": {},
+  "floor": {
+    "circuit-breaker": { "precision": 1, "recall": 1 },
+    "retry": { "precision": 1, "recall": 0.75 },
+    "timeout": { "precision": 1, "recall": 0.5 },
+    "bulkhead": { "precision": 1, "recall": 1 }
+  }
+}

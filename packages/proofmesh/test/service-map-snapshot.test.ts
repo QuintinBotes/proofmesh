@@ -34,7 +34,8 @@ let d: string, root: string, id: string, commit: string
 const run = (...args: string[]) => cli(['--data-dir', d, ...args])
 const ok = (...args: string[]) => { const r = run(...args); expect(r.status, r.stderr).toBe(0); return r.stdout }
 const exported = (name: string, ...flags: string[]) => { const out = path.join(tmpDir(), name); ok('export', id, '--out', out, '--format', 'entities', ...flags); return lines(out) }
-const summaries = (rows: Array<Record<string, any>>) => rows.filter((r) => r.kind === 'summary')
+// The four structural counts; the practice facts (#595) are checked in export-entities.test.ts.
+const summaries = (rows: Array<Record<string, any>>) => rows.filter((r) => r.kind === 'summary' && !r.fact.detector_version)
 const write = (file: string, text: string) => { const f = path.join(tmpDir(), file); fs.writeFileSync(f, text); return f }
 const otlp = (...resources: Array<Array<[string, string]>>) => write('queries.json', JSON.stringify({ resourceSpans: resources.map((attributes, i) => ({
   resource: { attributes: attributes.map(([key, stringValue]) => ({ key, value: { stringValue } })) },
