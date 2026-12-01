@@ -146,7 +146,7 @@ describe('FR3100 FR3101 FR3102 FR3103 FR3104 FR3105 FR3106 versioned entity expo
     git(repo, 'commit', '-qm', 'one')
     const { dataDir, repoId, snapshotId } = await indexedDataDir(repo)
     const out = tmpDir('pm-ids-')
-    const run = (name: string, ...flags: string[]) => expect(cli(['--data-dir', dataDir, 'export', repoId, '--format', 'entities', '--out', path.join(out, name), ...flags]).status).toBe(0)
+    const run = (name: string, ...flags: string[]) => expect(cli(['--data-dir', dataDir, 'export', repoId, '--format', 'entities', '--include-names', '--out', path.join(out, name), ...flags]).status).toBe(0)
     const ids = (f: string) => lines(path.join(out, f)).filter((r) => r.record === 'entity' && r.kind !== 'summary').map((r) => `${r.key}=${r.digest}`).sort()
     run('one.jsonl')
     const name = lines(path.join(out, 'one.jsonl'))[0]!.repository as string
