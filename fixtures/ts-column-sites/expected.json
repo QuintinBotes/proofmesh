@@ -46,7 +46,9 @@
       "unread": [],
       "returned": true,
       "over_fetch": false,
-      "reads_tracked": false
+      "reads_tracked": false,
+      "in_loop": false,
+      "unbounded": false
     },
     {
       "qualified_name": "src/customers:nameOf",
@@ -70,7 +72,9 @@
       "unread": [],
       "returned": false,
       "over_fetch": false,
-      "reads_tracked": false
+      "reads_tracked": false,
+      "in_loop": false,
+      "unbounded": false
     }
   ],
   "writes": [
