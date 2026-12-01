@@ -273,14 +273,14 @@ Per class, over all its questions (callers count distinct callers): hit / return
 | dependents (Q6) | 0/0/11, - / 0% | - / 0% | 0/0/16, - / 0% | 100% / 100% |
 | callers to 3 hops (Q7, 3 targets) | 201/201/268, 100% / 75.0% | 100% / 99.6% | 91/91/146, 100% / 62.3% | 99.3% / 100% |
 | call path (Q8) | valid, 2 hops (shortest 2) | valid, 2 hops | no path (shortest 6) | valid, 6 hops |
-| type users (Q9) | 1/2/33, 50% / 3.0% | 95.7% / 66.7% | 0/0/19, - / 0% | 95.0% / 100% |
+| type users (Q9) | 2/2/33, 100% / 6.1% | 100% / 100% | 0/0/19, - / 0% | 95.0% / 100% |
 | entry points (Q12) | 1/35/1, 2.9% / 100% | 3.0% / 100% | 36/39/36, 92.3% / 100% | 100% / 100% |
 | tests that reach (Qt, 3 targets) | 140/140/177, 100% / 79.1% | 100% / 99.4% | 86/86/114, 100% / 75.4% | 100% / 100% |
 
 Every syntax row says `inferred` and every SCIP row `observed`. Per target the syntax tier ranges widely: Go Q7 recalls 1.5%, 100% and 99.3%; Java Q7 0%, 100% and 9.1%; Java callers Q2 10% and Q3 20%.
 
 - Go has no import edges in either tier for a package imported by file (Q5, Q6 at 0%), so Q12 lists 33 to 35 files for a truth of one. Java's SCIP tier has them (100%).
-- Go's SCIP tier misses 11 of 33 files using `Command` (Q9). The Java syntax tier records no type references.
+- Go's SCIP tier finds all 33 files using `Command` (Q9). Eleven of them (the `*_test.go` files) use it only as a composite literal, `&Command{...}`, which the adapter records as a call to the type (FR168) and now also as a reference to it (FR3054); it found 22 before. The Java syntax tier records no type references.
 - Java's SCIP tier returns one extra row in Q7 and Q9 and two extra call sites in Q3: the extra Q7 and Q3 rows are at overriding methods (`ArrayTypeName.emit`, `ParameterizedTypeName.emit`) that the SCIP tier appears to count as calls of the base method, and Q9 includes the defining file's own uses (the Orbit truth excludes it, as here).
 - The call sites the truth and the syntax answer both hold are all kept by the SCIP answer (Go 116 of 116, Java 53 of 53).
 - Before this change a scip-java index could not be imported: type parameters (`Box#[T]`) and overloaded constructors (`<init>(+1)`) collided on one symbol id (FR3244).
@@ -309,19 +309,21 @@ Results (2026-11-30), precision / recall over all questions of a class, as for G
 
 | Class, precision / recall | Python syntax | Python Pyright | Ruby syntax | Ruby SCIP fidelity | C syntax | C SCIP fidelity | Rust syntax | Rust SCIP fidelity |
 |---|---|---|---|---|---|---|---|---|
-| callers (Q1 to Q3) | - / 0% | 96.2% / 10.5% | 100% / 18.6% | 100% / 37.2% | 98.8% / 100% | 98.8% / 98.8% | 100% / 62.9% | 100% / 74.3% |
-| implementers (Q4) | - / 0% | 81.8% / 75% | n/a | n/a | n/a | n/a | n/a | n/a |
-| importers (Q5) | 100% / 72.7% | 100% / 72.7% | n/a | n/a | - / 0% | 100% / 100% | - / 0% | 100% / 56.2% |
-| dependents (Q6) | 100% / 23.5% | 100% / 23.5% | n/a | n/a | - / 0% | 100% / 100% | - / 0% | 100% / 83.3% |
-| callers to 3 hops (Q7) | - / 0% | 78.5% / 18.6% | 100% / 63.6% | 100% / 90.9% | 0% / 0% | 0% / 0% | 97.9% / 41.1% | 100% / 99.1% |
-| call path (Q8) | no valid path (shortest 7) | no valid path (shortest 7) | no valid path (shortest 4) | no valid path (shortest 4) | valid (shortest 3) | valid (shortest 3) | no valid path (shortest 7) | valid (shortest 7) |
-| type users (Q9) | 50% / 4.3% | 50% / 4.3% | - / 0% | 96% / 100% | - / 0% | 95% / 100% | 66.7% / 40% | 83.3% / 100% |
-| entry points (Q12) | 0% / 0% | 0% / 0% | n/a | n/a | 100% / 100% | 100% / 100% | 0% / - | - / - |
-| tests that reach (Qt) | - / 0% | - / 0% | - / 0% | 100% / 66.7% | 100% / 68.9% | 77.8% / 14.9% | - / 0% | 50% / 1.3% |
+| callers (Q1 to Q3) | - / 0% | 97.9% / 98.7% | 100% / 97.7% | 100% / 100% | 98.8% / 100% | 98.8% / 98.8% | 100% / 88.6% | 100% / 100% |
+| implementers (Q4) | - / 0% | 100% / 100% | n/a | n/a | n/a | n/a | n/a | n/a |
+| importers (Q5) | 100% / 100% | 100% / 100% | n/a | n/a | 100% / 100% | 100% / 100% | 100% / 87.5% | 100% / 56.2% |
+| dependents (Q6) | 100% / 100% | 100% / 100% | n/a | n/a | 100% / 100% | 100% / 100% | 100% / 83.3% | 100% / 83.3% |
+| callers to 3 hops (Q7) | - / 0% | 91.9% / 98% | 100% / 63.6% | 100% / 90.9% | 11.8% / 1.1% | 12.5% / 1.1% | 97.9% / 41.1% | 100% / 99.1% |
+| call path (Q8) | no valid path (shortest 7) | valid (shortest 7) | no valid path (shortest 4) | valid (shortest 4) | valid (shortest 3) | valid (shortest 3) | no valid path (shortest 7) | valid (shortest 7) |
+| type users (Q9) | 100% / 4.3% | 100% / 100% | - / 0% | 100% / 100% | - / 0% | 100% / 100% | 75% / 40% | 100% / 100% |
+| entry points (Q12) | 0% / 0% | 0% / 0% | n/a | n/a | 100% / 100% | 100% / 100% | 0% / - | n/a |
+| tests that reach (Qt) | - / 0% | 96.2% / 73.5% | - / 0% | 100% / 66.7% | 100% / 66.9% | 96.2% / 37.5% | 0% / 0% | 50% / 1.3% |
 
 - A SCIP call is a call site the syntax tier found, resolved through the index, so the SCIP tier's caller recall is capped by the syntax tier's: Ruby 37% against 19%.
 - C's SCIP tier first reported its call sites at line 1 of the file (the module), so no caller matched (0 of 85; #437). scip-clang gives no enclosing range and the syntax tier spans a C function at its declarator, so a call in the body fell outside every definition. The importer now takes the caller from the function the syntax tier found the call in, and Q1 is 98.8% / 98.8%.
-- Python's Pyright tier recalls 10.5% of the callers of Q1 to Q3 and 18.6% of Q7 at 78.5% precision; its Q8 path is not valid.
+- Python's Pyright tier recalled 10.5% of the callers of Q1 to Q3 and 18.6% of Q7, and Q8 had no valid path (#633). Pyright was given no `src` search path, so `import click` and `from click.utils import echo` (every test and example) resolved to nothing, and the file imports had the same blind spot; both now search `src/` when the repository has Python files in it, which took Q1 from 7.9% to 98.6% recall. Q5 and Q6 follow a name imported through a re-export (`from click import Option`, declared in `core.py`) to the declaring file, as the truth does. Q9 counts the uses a test makes of a class through a module alias (`click.Command`), an object created (`Command(...)`) and a re-export. Q8 needs the edge from `get_help_option` to the nested `show_help` it passes as `callback=`, which the truth counts and the adapter now records as a call with `detail.passed`.
+- The Q4 truth lacked `File(ParamType)` and `Path(ParamType)` (`types.py` lines 642 and 764): scip-python wrote no implementation relationship for those two classes, though its index references `ParamType#` at the base-list position of each header. The truth now also reads a class referenced in a `class Name(...)` base list as a base (the same repair as PHP's). Its expected implementers went from 12 to 14, the facts digest did not change, and ProofMesh's answer was right all along (14 rows).
+- Python's `precise` tier now meets every bar (Q1 97.7% / 98.6%, Q2 and Q3 100%, Q4 to Q6 100%, Q8 valid at 7 hops, Q9 95.8% / 100%) and is marked `supported`. Its `syntax` tier does not: Q1 to Q3 need name matching for Python (#634), the 95.5% symbol precision is scip-python leaving out overloaded and redefined functions, and Q9 needs type references.
 - Importing a scip-ruby index failed on parameter symbols (`run().(lint)`): the importer made one symbol for the method and one for each parameter at the same span and the second collided with the first (`UNIQUE constraint failed: symbol.id`). A parameter is now treated as a type parameter is (FR3244).
 
 ### PHP and C# (#9)
@@ -339,37 +341,99 @@ Results (2026-11-30), precision / recall over all questions of a class, as for G
 - Neither indexer gives a symbol kind or an enclosing range: a callable is a symbol ending `).`, and its body comes from `extents.php` (PHP's own tokenizer, run in the container) or from `extents.py csharp` (a brace matcher, run on the host because the SDK image has no Python).
 - PHP's dependencies are installed once online from `php-composer.lock` (committed; it is the lockfile Slim's `composer install` produced), then the index runs offline. C#'s NuGet packages are fetched once online and the index runs offline with `NuGetAudit=false`.
 - scip-php records no implementation relationship, so PHP's Q4 truth reads a type named after `implements` or `extends` in a class or interface header as one (`php_heritage` in `scip_truth.py`); a SCIP tier that reads the same index finds none of them (0%). scip-dotnet records namespaces, not files, so C#'s imports are a namespace named on a `using` line, resolved to the files declaring a type in it (`imports: csharp`); entry points are the files nothing imports.
+- PHP's syntax tier finds all 7 callers of `CallableResolverInterface::resolve` (Q3; 0 before): each is `$this->callableResolver->resolve(...)` on a property typed as the interface, which the PHP rules now bind through the declared type (`php_declared_type`, FR3055). PHP's SCIP tier misses one of the 18 dependents of `RouteParserInterface.php` (Q6, 94.4%, under the 95% bar): `tests/bootstrap.php`, a file scip-php indexes no document for, whose `use` statements stay with the syntax tier as candidates onto class symbols, and a dependents walk does not follow those to a file.
+- The type-users question asks for files other than the one declaring the type, as the truth counts them; before the run applied that, every language's Q9 had one extra row, the declaring file (PHP `RouteContext.php`, Go `command.go`). The Go and PHP results were re-run with it; the other languages' committed results predate it.
 - A language with a semantic adapter never reads a SCIP index for its files, so C#'s second tier is the Roslyn adapter, and the syntax tier is that adapter switched off (`PROOFMESH_CS_ADAPTER` naming a file that is not there).
+- The Roslyn tier reads the packages the compiler run restored (`NUGET_PACKAGES` of `second_env` is `{cache}/nuget`). It read `$HOME/.nuget/packages` before, so a machine without MediatR's test packages (SimpleInjector, Lamar) could not bind `container.GetInstance<IMediator>()` and Q3 answered 0 rows (#603).
+- scip-dotnet names a type by its last namespace segment, so `MediatR.Tests.PipelineTests.InnerBehavior`, the same type of `...DependencyInjection.Tests` and a generic type of the same name are one symbol, declared in several places. The truth counts each declaration (`declarations: all` in the corpus's `truth` profile): Q4 expects the 24 implementers of `IPipelineBehavior`, where the first declaration of each symbol gave 17 (`facts.def_sites` in `scip_truth.py`). The seven declarations the first-declaration truth lacked are nested classes of the two `PipelineTests.cs` files, each written `: IPipelineBehavior<...>`.
+- scip-dotnet reports every call of a generic method instance on the first overload of that name: `IPublisher.Publish(+1).` (the generic one) has no call site while `IPublisher.Publish().` has 16, and Roslyn binds `mediator.Publish(new Ping())` to `Publish<Ping>` (`A_base_list_names_a_reference_to_each_type_it_lists_and_a_call_of_a_generic_instance_binds_to_the_generic_overload` in `adapters/csharp/test`). Q3's target lists both overloads (`overloads` in the corpus), so its callers are those of the method, 15 of them, and a tier is asked for both (`ask.mjs`).
 
 Precision / recall over all questions of a class:
 
 | Class, precision / recall | PHP syntax | PHP SCIP fidelity | C# syntax | C# Roslyn |
 |---|---|---|---|---|
-| callers (Q1 to Q3) | 100.0% / 68.2% | 100.0% / 100.0% | - / 0.0% | 100.0% / 78.6% |
-| implementers (Q4) | 100.0% / 100.0% | - / 0.0% | - / 0.0% | 70.8% / 100.0% |
-| importers (Q5) | - / 0.0% | 100.0% / 100.0% | - / 0.0% | - / 0.0% |
-| dependents (Q6) | - / 0.0% | 100.0% / 100.0% | - / 0.0% | - / 0.0% |
-| callers to 3 hops (Q7) | 100.0% / 100.0% | 100.0% / 100.0% | - / 0.0% | 88.9% / 100.0% |
-| type users (Q9) | - / 0.0% | 85.7% / 100.0% | 0.0% / 0.0% | 96.0% / 92.3% |
-| entry points (Q12) | 34.1% / 100.0% | 100.0% / 100.0% | 8.1% / 100.0% | 8.1% / 100.0% |
-| call path (Q8) | no valid path (shortest 3) | valid (shortest 3) | no valid path (shortest 3) | valid (shortest 3) |
-| tests that reach (Qt) | 100.0% / 100.0% | 100.0% / 100.0% | - / 0.0% | 100.0% / 100.0% |
+| callers (Q1 to Q3) | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% |
+| implementers (Q4) | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% |
+| importers (Q5) | 100.0% / 100.0% | 100.0% / 100.0% | - / 0.0% | 100.0% / 100.0% |
+| dependents (Q6) | 100.0% / 94.4% | 100.0% / 94.4% | - / 0.0% | 100.0% / 100.0% |
+| callers to 3 hops (Q7) | 97.0% / 100.0% | 100.0% / 100.0% | 70.6% / 85.7% | 93.3% / 100.0% |
+| call path (Q8) | valid (shortest 3) | valid (shortest 3) | no valid path (shortest 3) | valid (shortest 3) |
+| type users (Q9) | - / 0.0% | 100.0% / 100.0% | 0.0% / 0.0% | 100.0% / 100.0% |
+| entry points (Q12) | 30.1% / 100.0% | 88.1% / 100.0% | 9.7% / 100.0% | 85.7% / 100.0% |
+| tests that reach (Qt) | 100.0% / 100.0% | 100.0% / 100.0% | 72.7% / 100.0% | 76.1% / 87.5% |
 
 ### Syntax tier symbols and cross-module edges (#9)
 
-Each run now also scores the syntax tier's symbols and cross-module edges, the two figures the syntax bar needs. The truth is every callable the compiler declares in a tracked file; the syntax tier's side is its `function`, `method` and `constructor` symbols, matched by file and declaration line. A cross-module edge is a resolved or candidate call, reference, inheritance or implementation between files of different directories where the source file imports neither the target file nor a file of its directory (`syntax_structure` in `go_callers.py`; it reads the snapshot with `proofmesh export --format csv`).
+Each run now also scores the syntax tier's symbols and cross-module edges, the two figures the syntax bar needs. The truth is every callable the compiler declares in a tracked file; the syntax tier's side is its `function`, `method` and `constructor` symbols, matched by file and declaration line (C#: each declaration is matched to the callable symbol whose span holds it, since the compiler declares a method at its name and the tier's symbol begins at its attributes; `spans.mjs` finds it through `get_symbols_at`). A cross-module edge is a resolved or candidate call, reference, inheritance or implementation between files of different directories where the source file imports neither the target file nor a file of its directory (`syntax_structure` in `go_callers.py`; it reads the snapshot with `proofmesh export --format csv`).
 
 | Language | Symbols found / expected | Symbol recall | Symbol precision | Edges across modules |
 |---|---|---|---|---|
 | go | 566 / 566 | 100.0% | 100.0% (566 of 566) | 0 |
-| java | 776 / 924 | 84.0% | 95.6% (776 of 812) | 1269 |
-| python | 1185 / 1203 | 98.5% | 95.5% (1185 of 1241) | 0 |
-| ruby | 1540 / 1570 | 98.1% | 70.8% (1540 of 2176) | 79 |
-| c | 339 / 340 | 99.7% | 73.1% (339 of 464) | 486 |
-| rust | 726 / 760 | 95.5% | 95.9% (726 of 757) | 32 |
-| php | 705 / 705 | 100.0% | 99.6% (705 of 708) | 22 |
-| csharp | 308 / 436 | 70.6% | 66.1% (308 of 466) | 7 |
+| java | 923 / 924 | 99.9% | 100.0% (923 of 923) | 0 |
+| python | 1186 / 1204 | 98.5% | 95.9% (1186 of 1237) | 0 |
+| ruby | 1586 / 1596 | 99.4% | 98.9% (1586 of 1604) | 0 |
+| c | 358 / 358 | 100.0% | 100.0% (358 of 358) | 0 |
+| rust | 735 / 769 | 95.6% | 99.1% (735 of 742) | 0 |
+| php | 705 / 705 | 100.0% | 99.7% (705 of 707) | 0 |
+| csharp | 466 / 466 | 100.0% | 100.0% (466 of 466) | 497 |
 
-The bar is recall 95% and precision 98% with no edge across modules. Only Go passes the symbol figures; PHP passes them at 100% and 99.6% and has 22 cross-module edges. No `syntax` tier qualifies, because Q5 (import recall 95%) also fails for each, and none is marked `supported`. Examples of the symbols each side lacks are in `symbols.missing` and `symbols.extra` (the first 20) of every committed result.
+The bar is recall 95% and precision 98% with no edge across modules, import recall 95% (Q5) and the caller floors of Q1 to Q3. Go, Java, C, Ruby, PHP and C# pass the symbol figures; Rust's recall is 95.6% (above the bar) and Python's precision is 95.9% (below it: scip-python leaves out overloaded and redefined functions). After the module visibility of #597, every language but C# has no cross-module edge; C# has 497 because its imports are unresolved in the syntax tier, so no file imports what its new candidate calls and types reach, and its Q5 is 0. Python's syntax tier fails Q1 to Q3 (no name matching, #634) and Rust's fails Q5 (87.5%). So the `syntax` rows of Go, Java, C and PHP meet every bar and are `supported` in `docs/proofmesh/languages.md`; the others are `experimental`. Examples of the symbols each side lacks are in `symbols.missing` and `symbols.extra` (the first 20) of every committed result.
 
-Each language's 30-row spot-check sample is `reviewed/<language>-sample.json` (`agree` records the owner's check). The owner spot-checked all eight samples on 30 Nov 2026: 238 of 240 rows agreed, and the 2 wrong ones were fixed in this PR. C Q7b listed `main` in `test.c` as a 3-hop caller of `parse_value`, because every test's `main` shares one scip-clang symbol (the corpus now sets `scope_redefined`, which scopes a symbol defined in several files to each). PHP Q12 listed `Slim/Routing/Route.php` as imported by nothing, because scip-php emits no occurrences for some test files, so a top-level `use` in any tracked PHP file now counts as an import. Both truths were regenerated (identical across two runs) and rescored; `results/c.json` and `results/php.json` are updated. The reviewed samples keep the rows the owner saw. `pnpm check:languages` reads `results/<language>.json`, the committed copy of a run's `summary.json`, against the bars in `docs/proofmesh/languages.md`; no tier is `supported` yet.
+Each language's 30-row spot-check sample is `reviewed/<language>-sample.json` (`agree` records the owner's check). The owner spot-checked all eight samples on 30 Nov 2026: 238 of 240 rows agreed, and the 2 wrong ones were fixed in this PR. C Q7b listed `main` in `test.c` as a 3-hop caller of `parse_value`, because every test's `main` shares one scip-clang symbol (the corpus now sets `scope_redefined`, which scopes a symbol defined in several files to each). PHP Q12 listed `Slim/Routing/Route.php` as imported by nothing, because scip-php emits no occurrences for some test files, so a top-level `use` in any tracked PHP file now counts as an import. Both truths were regenerated (identical across two runs) and rescored; `results/c.json` and `results/php.json` are updated. The reviewed samples keep the rows the owner saw. `pnpm check:languages` reads `results/<language>.json`, the committed copy of a run's `summary.json`, against the bars in `docs/proofmesh/languages.md`; the `supported` rows are listed there.
+
+### Importers, dependents and cross-module edges (#597)
+
+Q5 and Q6 were empty for most syntax tiers because the answer was in the snapshot and the question could not reach it, not because the import edges were missing. The syntax tier binds an import only as a `candidate` or `ambiguous` row (FR215), and its candidates are symbols: a whole-file import (a C `#include`, a Go package) names the module symbols, but `import static p.Util.f`, `use a::Map` and `use Slim\Interfaces\X` name a member or a type. `get_relationships` on a file looked the candidates up by the file and its module symbol only, and `analyze_impact` over `imports` followed candidate edges for calls and supertypes alone. Both now read a candidate import by any symbol of the file, and a Go package import lists every file of its package instead of the first five (FR3060). A SCIP import of a Go package resolved to one file, the first alphabetically, because scip-go also defines the package in one of its files; it now links every file that declares in it (FR3061). A Rust `use` of a name the crate root re-exports (`pub use crate::map::IndexMap;`) leads to the file that declares it.
+
+The cross-module figure counted any use across directories with no import of the target's directory. It now takes the module each language declares (FR3062, `visibility` in `corpus.json`): C `#include` and Ruby `require` load what the imported file loads, so a file reaches what its imports reach; Java, Rust, PHP and C# share names inside one build project, so the module is the project the build graph put the file in. Go and Python stay by directory. The truth is unchanged: the `facts_sha256` of each result is the one it had.
+
+| Syntax tier, found / returned / expected | Q5 before | Q5 after | Q6 before | Q6 after | Cross-module edges before | after |
+|---|---|---|---|---|---|---|
+| go | 0 / 0 / 11 | 11 / 11 / 11 | 0 / 0 / 11 | 11 / 11 / 11 | 0 | 0 |
+| java | 0 / 0 / 15 | 15 / 15 / 15 | 0 / 0 / 16 | 16 / 16 / 16 | 1269 | 0 |
+| c | 0 / 0 / 3 | 3 / 3 / 3 | 0 / 0 / 22 | 22 / 22 / 22 | 486 | 0 |
+| php | 0 / 0 / 9 | 9 / 9 / 9 | 0 / 0 / 18 | 17 / 17 / 18 | 22 | 0 |
+| rust | 0 / 0 / 16 | 14 / 14 / 16 | 0 / 0 / 24 | 20 / 20 / 24 | 32 | 0 |
+| ruby | n/a | n/a | n/a | n/a | 79 | 0 |
+| csharp | 0 / 0 / 17 | 0 / 0 / 17 | 0 / 0 / 38 | 0 / 0 / 38 | 7 | 7 |
+
+Go's SCIP tier went from 0 / 0 / 11 to 11 / 11 / 11 on Q5 and Q6. Left over: the C# syntax tier has no constrained import rules, so a `using` stays unresolved and Q5 is still 0 (its precise tier is 17 of 17); Rust's two missing Q5 files are `test-serde/src/lib.rs`, whose `use indexmap::...` names a crate it lists only as a dev-dependency, and `src/set/mutable.rs` (not investigated), and its SCIP tier finds 9 of 16 (7 files missing, unchanged by this work; not investigated). With these results Go's syntax tier meets every bar and is `supported`; the other tiers still miss bars outside this change (symbols, callers, type users).
+
+### Java, Rust, Ruby and C: symbol and caller gaps closed (#617 to #620)
+
+Precision / recall, before to after:
+
+| Question | Java syntax | Rust syntax | Rust SCIP | Ruby syntax | Ruby SCIP | C syntax |
+|---|---|---|---|---|---|---|
+| symbols | 95.6% / 84.0% to 100% / 99.9% | 95.9% / 95.5% to 99.1% / 95.6% | | 70.8% / 98.1% to 98.9% / 99.4% | | 73.1% / 94.7% to 100% / 100% |
+| Q2 instance-method callers | 100% / 10% to 90.9% / 100% | 0 rows to 100% / 75.0% | 100% / 25.0% to 100% / 100% | 0 rows to 100% / 87.5% | 100% / 100% | |
+| Q3 base-method callers | 50% / 20% to 83.3% / 100% | 100% / 93.3% | 100% / 100% | 0 rows to 100% / 100% | 0 rows to 100% / 100% | |
+| Q9 files using a type | 0 rows | 66.7% / 40% to 75% / 40% | 83.3% / 100% to 100% / 100% | 0 rows | 96% / 100% to 100% / 100% | 0 rows |
+| Q8 call path | not valid | not found | valid | not found | none to valid (4 hops) | valid |
+
+The Java SCIP tier was 100% on Q1 to Q6 and Q8 and 95% precision on Q9, and is 100% on all of them, so `java` `scip` is `supported` in `docs/proofmesh/languages.md`. No other row changes, because no other tier passes every bar: Rust's SCIP Q5 is 56.2% and its Q4 is unmeasured, Ruby's Q4 to Q6 are unmeasured, C's SCIP Q9 is 100% but its Q2 to Q4 are not applicable and its Q7 is 1.5%, and every syntax tier still fails Q5 and the cross-module count. Facts SHA-256 and truth are unchanged for all four languages. Cross-module edges rose for Java (1269 to 1620) and Ruby (79 to 147) because more calls now bind, and fell for Rust (32 to 11); they are not the target of this change.
+
+What was wrong, language by language:
+
+- Java: the tags query named no constructor, so 41 explicit ones were missing, and scip-java also declares the default constructor a class or enum without one has, at its name (52 more); both are symbols now, the default one with no body hash and no documentation. Annotation type elements (25) are methods. A call on a variable whose declaration writes its type (`NameAllocator x`, a parameter, a field, `this.field`) binds the methods of that type (`java_declared_type`); `var`, lambda and varargs variables, arrays and fields of a supertype still bind nothing. The SCIP importer matched a class definition to the narrowest declaration of its name, which is now the default constructor, so it never matches a type to a constructor.
+- Rust: 9 of the 12 callers of `Bucket::refs` pass it as a value (`.map(Bucket::refs)`). A path in an argument list whose last name is lowercase is a call site (FR167 already treats a method value as the call), and a name a module has only through its own `use` is followed. The 3 callers left in the syntax tier take `Bucket` from a slice pattern or a call result.
+- Ruby: an identifier that no variable in scope names is a call (`options[:x]`, all 41 sites of Q3), `attr_*` declare methods, `autoload :Base, 'rack/protection/base'` is a require, and `stream = Stream.new; stream.each` binds through `Stream = Sinatra::Helpers::Stream`. `run-lang.sh ruby` had failed before this change: `attr_reader :app, :options` puts two symbols on one line and the question harness found its target by line, so it picked `app`; `ask.mjs` now picks the symbol of the compiler's name. Ruby's SCIP tier also sat at the 256 MB adapter budget (254 MiB) and more call sites tip it over, so the Ruby corpus sets `PROOFMESH_ADAPTER_MEMORY_MB` to 512.
+- C: with a macro between the return type and the name (`int CJSON_CDECL main(void)`) the grammar reads `main` as a type, so 19 `main`s were missing.
+
+How symbols are scored now (`symbol_scope` in `go_callers.py`; `symbols.not_scored` in each result counts what is left out):
+
+- The truth is every definition occurrence of a callable in the index, not the first of each symbol: a producer gives one symbol to `def magic` defined in many RSpec blocks, and to a trait method named in several `impl` blocks.
+- A syntax symbol is matched to the first declaration inside its span, as the caller questions already are, since a method's span also holds the `@Override` before it (36 Java methods were one false and one missing symbol).
+- Left out, only where the truth tool has no representation of the thing, by the same rule for every language and counted by kind in `symbols.not_scored` of each result. A left-out symbol is never one the truth also declares: it is dropped from the reported side only, so it can raise precision and never recall. Measured on the committed results:
+
+  | Kind | What the truth tool does | C | Ruby | Rust | PHP | Java | Go, Python, C# |
+  |---|---|---|---|---|---|---|---|
+  | `declarations_without_body` | scip-clang gives the name of a C prototype one occurrence with role 0 (a reference), no definition and no forward-definition role (checked on all 111: `cJSON.h` `cJSON_Parse` and the rest); the definition is in the `.c` file and is scored | 111 | 2 | | | 1 | 0 |
+  | `named_examples` | an RSpec `it "does x" do` is a block, not a method, so scip-ruby (Sorbet) declares none; Sorbet does declare a Minitest spec's `it`, and those are scored | | 557 | | | | 0 |
+  | `macro_rules` | the callables of the truth are functions and methods, and a `macro_rules!` item is neither | | | 7 | | | 0 |
+  | `not_compiled` | no occurrence of any symbol inside the span: the build never compiled it (a `#if` branch, a `#[cfg(feature)]` item) | 14 | 9 | 8 | 1 | | 0 |
+
+  Go, Python and C# leave out nothing. With nothing left out, C's precision would be 74.1% and Ruby's 73.0%, so C's and Ruby's symbol scores depend on this list; Ruby's syntax tier still fails Q5 and is not marked `supported`, and C's is, because its precision over what the compiler has a representation of is 100%. A reviewer who disagrees with a row removes its branch in `symbol_scope` and the score falls.
+- Q9 scores observed rows other than the declaring file's, as the truth lists the files that use a type other than the one declaring it: a doc-comment link is an inferred row, not a use.
+
+Still short: Rust's functions inside the `quickcheck! { }` macro (34, which rust-analyzer expands) keep Rust's symbol recall at 95.6%, 5 symbols above the bar; Ruby's `it { }` and `example do` blocks with no description (18 symbols) are unmatched.

@@ -102,6 +102,7 @@
     "image": "sourcegraph/scip-java@sha256:2ad40207c69b0758fc0be783314fbb802232358acd648b5ecc2f870e372ee618",
     "platform": "linux/amd64",
     "suffix": ".java",
+    "visibility": "project",
     "env": {
       "JVM_VERSION": "17"
     },
@@ -207,7 +208,8 @@
     },
     "truth": {
       "test": "(^|/)tests?/",
-      "imports": "python"
+      "imports": "python",
+      "implements": "python"
     },
     "index_env": {
       "PROOFMESH_PYRIGHT": "off"
@@ -291,8 +293,10 @@
     "platform": "linux/amd64",
     "producer": "scip-ruby",
     "suffix": ".rb",
+    "visibility": "transitive",
     "drop_symbols": "`@",
     "package": "sinatra@4.1.1",
+    "index_env": { "PROOFMESH_ADAPTER_MEMORY_MB": "512" },
     "env": {},
     "offline_env": {},
     "tools": {
@@ -379,6 +383,7 @@
     "platform": "linux/amd64",
     "producer": "scip-clang",
     "suffix": ".c",
+    "visibility": "transitive",
     "drop_symbols": "!$",
     "index_env": {
       "PROOFMESH_PYRIGHT": "off"
@@ -471,6 +476,7 @@
     "platform": "linux/amd64",
     "producer": "rust-analyzer",
     "suffix": ".rs",
+    "visibility": "project",
     "env": {},
     "offline_env": {
       "CARGO_NET_OFFLINE": "true"
@@ -563,6 +569,7 @@
     "platform": "linux/amd64",
     "producer": "scip-php",
     "suffix": ".php",
+    "visibility": "project",
     "package": "slim@4.14.0",
     "env": {},
     "offline_env": {},
@@ -655,6 +662,7 @@
     "platform": "linux/arm64",
     "producer": "scip-dotnet",
     "suffix": ".cs",
+    "visibility": "project",
     "projects": [
       "src/MediatR/MediatR.csproj",
       "test/MediatR.Tests/MediatR.Tests.csproj"
@@ -680,7 +688,8 @@
     },
     "truth": {
       "test": "^test/",
-      "imports": "csharp"
+      "imports": "csharp",
+      "declarations": "all"
     },
     "questions": {
       "Q1": {
@@ -693,7 +702,8 @@
       },
       "Q3": {
         "class": "callers",
-        "symbol": "scip-dotnet nuget . . MediatR/IPublisher#Publish()."
+        "symbol": "scip-dotnet nuget . . MediatR/IPublisher#Publish().",
+        "overloads": ["scip-dotnet nuget . . MediatR/IPublisher#Publish(+1)."]
       },
       "Q4": {
         "class": "implementers",
@@ -751,6 +761,7 @@
     "second_tier": "precise",
     "second_env": {
       "PROOFMESH_CS_ADAPTER": "{root}/adapters/csharp/bin/Release/net10.0/Proofmesh.Adapter.CSharp.dll",
+      "NUGET_PACKAGES": "{cache}/nuget",
       "PROOFMESH_ADAPTER_MEMORY_MB": "1024"
     }
   }

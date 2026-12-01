@@ -14,3 +14,5 @@
 (call_expression function: (scoped_identifier name: (identifier) @name)) @reference.call
 ; A turbofish call, `f::<T>()`, `x.f::<T>()` or `a::f::<T>()`, wraps the function in generic_function; the callee is the same name (FR600).
 (call_expression function: (generic_function function: [(identifier) @name (scoped_identifier name: (identifier) @name) (field_expression field: (field_identifier) @name)])) @reference.call
+; A function or method named by a path and passed as an argument, `.map(Bucket::refs)`, is called by whatever it is handed to: its path is a call site of its last name. A CamelCase or UPPER_CASE last name is a variant, a type or a constant, not a function.
+(arguments (scoped_identifier name: (identifier) @name) @reference.value (#match? @name "^[a-z_][a-z0-9_]*$"))
