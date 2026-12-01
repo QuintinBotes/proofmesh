@@ -1,6 +1,7 @@
 // What the generated-code policy asks of a query (FR292, FR298, FR299). Answer rows from a generated file say `generated: true`; a tool
 // that lists hubs, dead code or entry points leaves generated files out unless asked, and says how many it left out.
 import type Database from 'better-sqlite3'
+import { perSnapshot } from './per-snapshot.js'
 
 /**
  * The listings that leave generated files out unless `include_generated` is passed: the hubs of `workspace_status` and `find_hubs`,
@@ -15,7 +16,7 @@ export const excludeGeneratedSql = (): string => `coalesce(${IS_GENERATED}, 0) =
 
 /** The files of a snapshot flagged generated. */
 export const generatedPaths = (db: Database.Database): Set<string> =>
-  new Set((db.prepare(`select f.path from file f where ${IS_GENERATED}`).all() as Array<{ path: string }>).map((r) => r.path))
+  perSnapshot(db, 'generated', () => new Set((db.prepare(`select f.path from file f where ${IS_GENERATED}`).all() as Array<{ path: string }>).map((r) => r.path)))
 
 /** The note a listing carries when it left generated files out; null when there were none or they were asked for. */
 export const generatedLeftOut = (listing: string, count: number, included: boolean): string | null =>

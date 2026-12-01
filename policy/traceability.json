@@ -4001,6 +4001,24 @@
     "FR7107": [
       "packages/proofmesh/test/ef-raw-ddl.test.ts"
     ],
+    "FR7400": [
+      "packages/proofmesh/test/lookup-latency.test.ts"
+    ],
+    "FR7401": [
+      "packages/proofmesh/test/lookup-latency.test.ts"
+    ],
+    "FR7402": [
+      "packages/proofmesh/test/lookup-latency.test.ts"
+    ],
+    "FR7403": [
+      "packages/proofmesh/test/lookup-latency.test.ts"
+    ],
+    "FR7404": [
+      "packages/proofmesh/test/lookup-latency.test.ts"
+    ],
+    "FR7406": [
+      "packages/proofmesh/test/lookup-latency.test.ts"
+    ],
     "FR6100": [
       "packages/proofmesh/test/efcore-sites.test.ts",
       "adapters/csharp/test/EfCoreSitesTests.cs"
@@ -4148,6 +4166,7 @@
     "FR1409": "pnpm bench:observatory --fixture synthetic --nodes 250000 --check on a machine with a GPU: the pan and zoom p95 is within its 33 ms budget (bench/observatory/README.md records the run)",
     "FR1455": "A maintainer runs pnpm bench:observatory --fixture synthetic --nodes 50000 --check and pnpm bench:observatory --fixture synthetic --nodes 250000 --check (bench/observatory/README.md); both exit 0 and both tables show Longest main-thread task, cold within its 100 ms budget. The results for #208 are in bench/observatory/README.md.",
     "FR3036": "A maintainer runs node bench/agent/run.mjs --arms builtin,serena,proofmesh --runs 3 with PROOFMESH_AGENT_CAP_USD set; it runs one headless Claude Sonnet session per task, arm and repetition over the TypeORM parity fixture, stops before a run that could pass the cap, and writes bench/agent/out/results.md with pass rate, tokens and cost per arm (bench/agent/results.md records the run for #35).",
+    "FR7405": "A maintainer indexes a shallow clone of kubernetes (about a million call sites) into a scratch data directory, starts proofmesh mcp and times find_symbols, get_symbol and get_relationships (inbound) for Scheduler, Kubelet and Framework three times each, then times the same calls from a fresh process each; the p95 of each is under 300 ms. The pull request that closes #705 records the table, the machine and its load.",
     "FR2307": "A maintainer indexes the TypeORM parity fixture (bench/parity/fixture.sh builds it at commit 3d55188c), copies the sealed snapshot, drops the five metric columns from the copy, vacuums both and compares their sizes: the growth stays within 1% (bench/parity/README.md records the run)."
   }
 }
