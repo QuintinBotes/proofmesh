@@ -4,7 +4,7 @@
 export interface Envelope {
 schema_version: "0.1"
 query_id: string
-tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_definitions_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters" | "export_graph" | "check_boundaries" | "get_advisories" | "get_orm_loads" | "get_query_observations" | "find_hotspots" | "get_history" | "find_practice")
+tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_definitions_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters" | "export_graph" | "check_boundaries" | "get_advisories" | "get_orm_loads" | "get_query_observations" | "find_hotspots" | "get_history" | "find_practice" | "query_set")
 /**
  * The sealed snapshot or link file that answered; null for a catalog tool, which answers from the list of registered repositories.
  */
@@ -5736,6 +5736,107 @@ freshness?: ("snapshot" | "strict")
  * lean, the default over MCP: plain text with no JSON and no structuredContent. A header `# <tool> · <n> rows · <snapshot> current` (stale when the snapshot is older than the repository's current one), one `<name> <path>:<line>` row per result, then `# ` lines for the limitations of this answer and `# more: cursor <c>` when a next page exists. The line is the call, import or reference site for relationship, impact and path rows and the declaration for symbol rows; tags follow: in or out when both directions are asked, depth=<n>, dispatch, external, candidate, ambiguous, unresolved:<reason>, and the relationship type when the query mixes types. A name or path with a space, quote or # is quoted as JSON. For query_graph, the header also names the snapshot's commit (`# query_graph · commit <sha> · <n> rows · ...`); each row is its first node, relationship or path (a path a row per node, depth=<n>), the other columns as column=value tags, then inferred when any hop is inferred. compact: the JSON envelope without the snapshot-wide parts an earlier answer gave (coverage, unresolved reasons, standing limitations). full: the whole JSON envelope. Ask for compact or full for ids, evidence and totals.
  */
 envelope?: ("full" | "compact" | "lean")
+}
+
+export interface QuerySetData {
+tool: string
+totals: {
+pairs: number
+answered: number
+not_found: number
+refused: number
+no_snapshot: number
+not_reached: number
+/**
+ * The sum of the counts of the answered rows.
+ */
+count: number
+}
+rows: {
+repository_id: string
+repository: string
+/**
+ * The subject as asked: an id, path#name, a path or a practice name.
+ */
+subject: string
+status: ("answered" | "not_found" | "refused" | "no_snapshot")
+message?: string
+snapshot_id?: string
+count?: number
+counts?: {
+[k: string]: number
+}
+truncated?: boolean
+stop_reasons?: ("max_rows" | "max_depth" | "max_bytes" | "timeout")[]
+query_id?: string
+next_cursor?: (string | null)
+/**
+ * The call that lists this row's detail rows, pinned to the snapshot; add next_cursor as cursor for the next page.
+ */
+drill?: {
+tool: string
+input: {
+
+}
+}
+}[]
+/**
+ * Subjects not asked of a repository because a limit stopped the set; ask them again as a smaller set.
+ */
+not_reached: {
+repository_id: string
+subjects: string[]
+}[]
+}
+
+/**
+ * Ask get_relationships, analyze_impact, find_tests or find_practice of many subjects across many repositories in one call. One row per subject and repository, with counts, the snapshot it answered from, and the exact call (drill) that lists the detail rows; a subject a repository lacks is not_found, and pairs the limits cut are listed as not_reached.
+ */
+export interface QuerySetInput {
+/**
+ * The query to ask of each subject.
+ */
+tool: ("get_relationships" | "analyze_impact" | "find_tests" | "find_practice")
+/**
+ * A symbol or file id, { name, path } for a symbol, { path } for a file, or for find_practice a practice name. Each is asked of every repository.
+ * 
+ * @minItems 1
+ * @maxItems 100
+ */
+subjects: [(string | {
+name?: string
+path: string
+}), ...((string | {
+name?: string
+path: string
+}))[]]
+/**
+ * Ask the members of this workspace. Neither workspace nor repository_ids: every registered repository.
+ */
+workspace?: string
+/**
+ * Ask these repositories.
+ * 
+ * @minItems 1
+ * @maxItems 100
+ */
+repository_ids?: [string, ...(string)[]]
+/**
+ * The other fields of the query, such as types, direction, include_tests, include_inferred or limits, as the tool takes them. Not its subject, repository_id, snapshot_id, cursor or envelope.
+ */
+input?: {
+
+}
+limits?: {
+timeout_ms?: number
+max_rows?: number
+max_bytes?: number
+max_depth?: number
+}
+/**
+ * compact leaves out the snapshot-wide parts of the envelope (unresolved reasons, standing limitations) that an earlier answer from the same snapshot already gave; query-specific limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ */
+envelope?: ("full" | "compact")
 }
 
 export interface ReadEvidenceData {

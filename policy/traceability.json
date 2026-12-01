@@ -2717,6 +2717,45 @@
     "FR3106": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
+    "FR3110": [
+      "packages/proofmesh/test/service-identity.test.ts"
+    ],
+    "FR3111": [
+      "packages/proofmesh/test/service-identity.test.ts"
+    ],
+    "FR3112": [
+      "packages/proofmesh/test/service-identity.test.ts"
+    ],
+    "FR3113": [
+      "packages/proofmesh/test/service-identity.test.ts"
+    ],
+    "FR3114": [
+      "packages/proofmesh/test/service-identity.test.ts"
+    ],
+    "FR3115": [
+      "packages/proofmesh/test/service-identity.test.ts"
+    ],
+    "FR3200": [
+      "packages/proofmesh/test/set-queries.test.ts"
+    ],
+    "FR3201": [
+      "packages/proofmesh/test/set-queries.test.ts"
+    ],
+    "FR3202": [
+      "packages/proofmesh/test/set-queries.test.ts"
+    ],
+    "FR3203": [
+      "packages/proofmesh/test/set-queries.test.ts"
+    ],
+    "FR3204": [
+      "packages/proofmesh/test/set-queries.test.ts"
+    ],
+    "FR3205": [
+      "packages/proofmesh/test/set-queries.test.ts"
+    ],
+    "FR3206": [
+      "packages/proofmesh/test/set-queries.test.ts"
+    ],
     "FR2140": [
       "packages/proofmesh/test/completeness-report.test.ts"
     ],

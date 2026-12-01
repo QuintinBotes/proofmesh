@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "query_set.data.schema.json",
+  "title": "query_set data",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tool",
+    "totals",
+    "rows",
+    "not_reached"
+  ],
+  "properties": {
+    "tool": {
+      "type": "string"
+    },
+    "totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pairs",
+        "answered",
+        "not_found",
+        "refused",
+        "no_snapshot",
+        "not_reached",
+        "count"
+      ],
+      "properties": {
+        "pairs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "answered": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "not_found": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "refused": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "no_snapshot": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "not_reached": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The sum of the counts of the answered rows."
+        }
+      }
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "repository_id",
+          "repository",
+          "subject",
+          "status"
+        ],
+        "properties": {
+          "repository_id": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string",
+            "description": "The subject as asked: an id, path#name, a path or a practice name."
+          },
+          "status": {
+            "enum": [
+              "answered",
+              "not_found",
+              "refused",
+              "no_snapshot"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "snapshot_id": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "stop_reasons": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "max_rows",
+                "max_depth",
+                "max_bytes",
+                "timeout"
+              ]
+            }
+          },
+          "query_id": {
+            "type": "string"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "drill": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tool",
+              "input"
+            ],
+            "properties": {
+              "tool": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              }
+            },
+            "description": "The call that lists this row's detail rows, pinned to the snapshot; add next_cursor as cursor for the next page."
+          }
+        }
+      }
+    },
+    "not_reached": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "repository_id",
+          "subjects"
+        ],
+        "properties": {
+          "repository_id": {
+            "type": "string"
+          },
+          "subjects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "description": "Subjects not asked of a repository because a limit stopped the set; ask them again as a smaller set."
+    }
+  }
+}

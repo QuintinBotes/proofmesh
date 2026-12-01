@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "services/0.1.schema.json",
+  "title": "Service identity map",
+  "description": "Declares each service once: its canonical id, where its code lives, and every name it goes by (workload, OpenTelemetry resource, client, alias). Declared, then verified; a name that is not listed here is never matched to a service by similarity.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "services"],
+  "properties": {
+    "schema_version": { "const": "0.1" },
+    "services": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "repository"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^service:[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$", "description": "The canonical id, service:<namespace>/<name>." },
+          "repository": { "type": "string", "minLength": 1, "description": "The registered name of the repository that holds the service's code." },
+          "path": { "type": "string", "minLength": 1, "description": "The directory of the service inside the repository (a monorepo holds many); the root when absent." },
+          "workloads": { "$ref": "#/$defs/names", "description": "Deployed workload names (a Kubernetes deployment, a container app, a compose service)." },
+          "telemetry": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name"],
+              "properties": {
+                "name": { "type": "string", "minLength": 1, "description": "OpenTelemetry service.name." },
+                "namespace": { "type": "string", "minLength": 1, "description": "OpenTelemetry service.namespace; a telemetry name with none only matches an entry with none." }
+              }
+            }
+          },
+          "clients": { "$ref": "#/$defs/names", "description": "Names callers use for the service: a named HTTP client, a configuration key." },
+          "aliases": { "$ref": "#/$defs/names", "description": "Any other exact name the service is called." }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "names": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+  }
+}
