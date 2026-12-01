@@ -121,6 +121,9 @@ export function App() {
   const [reviewRow, setReviewRow] = useState<{ row: Row; tests: Awaited<ReturnType<typeof testsOf>> | null | Error } | null>(null)
   const reviewTerrain = useMemo(() => (review ? { ...review.terrain, pairs: [] } : null), [review])
   const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null)
+  // The registered repositories, when there are several and none is chosen yet: the page asks which to open (#523).
+  const [choices, setChoices] = useState<Array<{ id: string; name: string; root: string }> | null>(null)
+  const [picked, setPicked] = useState<string | null>(null)
   const [workspace, setWorkspace] = useState<string>('')
   const [ecosystem, setEcosystem] = useState<Ecosystem | null>(null)
   // The member the ecosystem view colours the others by, and whose links it shows; null until a workspace loads.
@@ -373,9 +376,16 @@ export function App() {
       .then(() => {
         const repository = param('repository')
         if (param('change') && repository) setRepository(repository)
+        if (picked) { setRepository(picked); return callTool('workspace_status', { limits: { max_rows: 1 } }) }
+        // Asked first, so that several repositories are met with a list to pick from and not with a refused request.
+        if (!param('change')) return callTool('list_repositories').then((r) => {
+          const all = (r.data?.repositories ?? []) as Array<{ id: string; name: string; root: string }>
+          if (all.length > 1) { setChoices(all); setError(null); return null }
+          return callTool('workspace_status', { limits: { max_rows: 1 } })
+        })
         return callTool('workspace_status', { limits: { max_rows: 1 } })
       })
-      .then((s) => { setStatus(s); setError(null); listSnapshots().then(setSnapshots).catch(report); const f = focusFromUrl(), c = parseRange(param('change')); if (f) loadFocus(f, false); else if (c) reviewChange(c, Number(param('depth')) || 1, false, param('open')); else setAnswered((n) => n + 1) })
+      .then((s) => { if (!s) return; setChoices(null); setStatus(s); setError(null); listSnapshots().then(setSnapshots).catch(report); const f = focusFromUrl(), c = parseRange(param('change')); if (f) loadFocus(f, false); else if (c) reviewChange(c, Number(param('depth')) || 1, false, param('open')); else setAnswered((n) => n + 1) })
       // Several repositories registered: there is no single one to show until a person picks a workspace member.
       .catch((e) => { if (e instanceof ToolError && e.code === 'INVALID_ARGUMENT' && /repository_id is required/.test(e.message)) { setMode('ecosystem'); setError(null) } else report(e) })
     const onPop = () => {
@@ -391,7 +401,7 @@ export function App() {
     window.addEventListener('hashchange', connect)
     window.addEventListener('popstate', onPop)
     return () => { window.removeEventListener('hashchange', connect); window.removeEventListener('popstate', onPop) }
-  }, [reducedMotion, report, loadFocus, drillInto, loadEcosystem, reviewChange])
+  }, [reducedMotion, report, loadFocus, drillInto, loadEcosystem, reviewChange, picked])
   useEffect(() => {
     // The palette searches the Terrain's names, so opening it loads them in any view.
     if ((mode !== 'terrain' && !palette) || !status || galaxyAsked.current) return
@@ -811,6 +821,15 @@ export function App() {
         )}
         {mode !== 'terrain' && mode !== 'explore' && scene && !noWebGl && !tableView && <GraphView scene={scene} reducedMotion={reducedMotion} onNode={onNode} onWebGlFailure={() => setNoWebGl(true)} />}
         {mode === 'explore' && card && focus?.id === card.symbol.id && !tableView && <ProofLens card={card} chain={chain} onClear={clearPath} onOpen={setEvidence} onFocus={(id) => void loadFocus(id)} onMore={(side) => void loadMore(side)} hover={hover} />}
+        {choices && !status && mode === 'terrain' && (
+          <section className="start" aria-label="Choose a repository">
+            <h2>Choose a repository</h2>
+            <p className="dim">Several repositories are registered here. Pick the one to open.</p>
+            <ul>
+              {choices.map((r) => <li key={r.id}><button type="button" onClick={() => setPicked(r.id)}>{visible(r.name)} <span className="dim">{visible(r.root)}</span></button></li>)}
+            </ul>
+          </section>
+        )}
         {mode === 'ecosystem' && !ecosystem && !loading && <p className="hint">Pick a workspace to see its repositories and the links between them.</p>}
         {ecosystem && mode === 'ecosystem' && (tableView || noWebGl) && (
           <section className="table-view" aria-label="Ecosystem table">
