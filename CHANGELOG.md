@@ -5,6 +5,9 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 ## Unreleased
 
 A CODEOWNERS rule that lists the same owner twice now produces one ownership assertion per distinct owner, so the index can publish its snapshot (#526).
+Snapshot export and import now round-trip newly sealed snapshots with failed files (#510). Cached results without a matching sealed file hash stay local. Import errors identify the adapter, path and reason for an invalid replay binding.
+The TypeScript adapter reports progress while initializing large workspaces, preventing active project loading and cache-key computation from triggering the idle timeout and falling back to the syntax tier (#502, FR263).
+
 TypeScript indexing now publishes a snapshot when a class repeats a method implementation after its overloads (#506). Each declaration gets its own navigation key while the method keeps one graph symbol.
 
 The Observatory's Terrain is a force layout clustered by area (#451; FR1220, FR1400 to FR1408): symbols are points, resolved relationships are links that pull linked code together, and each area is a cluster inside a soft hull with its name. Positions come from the server, deterministic and cached per snapshot (Galaxy payload format 10; seeded by each symbol's file and name, so a commit moves no symbol more than 2% of the map's width). Zoom names the busiest symbols first; pointing at a symbol lights it and its neighbours. The Terrain's legend no longer says nearness is no relationship: it says what nearness means. The pointer's tip no longer clips at the right edge. `get_symbol_card` no longer fails its own schema for a TypeScript overload, which broke opening such a symbol from the Terrain.
