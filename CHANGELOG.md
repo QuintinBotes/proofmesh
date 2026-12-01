@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+The plugin's session-start message for a missing CLI now says to reconnect the server with `/mcp` after installing, since Claude Code caches a failed MCP start (#557, #418). A test pins the shape of the plugin's MCP server entry: an executable as `command`, never the transport name.
+
 Terrain caps the number of symbol links drawn when zoom reveals a dense area, giving priority to links of the hovered or selected symbol (#515, FR1410).
 A CODEOWNERS rule that lists the same owner twice now produces one ownership assertion per distinct owner, so the index can publish its snapshot (#526).
 Snapshot export and import now round-trip newly sealed snapshots with failed files (#510). Cached results without a matching sealed file hash stay local. Import errors identify the adapter, path and reason for an invalid replay binding.
