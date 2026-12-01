@@ -51,6 +51,7 @@ import { Definitions } from './definition-at.js'
 import { innermost } from './symbol-at.js'
 import { findingDetails, attachFindings, findingCounts } from './findings.js'
 import { ormLoads } from './orm-loads.js'
+import { queryObservations } from './query-observations.js'
 import { advisoryCounts, classifyAdvisories, CLASSES as ADVISORY_CLASSES, staleFiles, type AdvisoryRow } from './advisories.js'
 import { DEFAULT_THRESHOLDS, historyHeader, historyNotes, leanPartner, partners, type Partner, type Thresholds } from './cochanges.js'
 import { readHistory, type Window } from '../indexer/history.js'
@@ -75,7 +76,7 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
-export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_definitions_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters', 'export_graph', 'check_boundaries', 'get_advisories', 'get_orm_loads', 'find_hotspots', 'get_history'] as const
+export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_definitions_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters', 'export_graph', 'check_boundaries', 'get_advisories', 'get_orm_loads', 'find_hotspots', 'get_history', 'get_query_observations'] as const
 export type ToolName = (typeof TOOLS)[number]
 /** The query tools whose results are code locations: they answer in the lean envelope on request, and by default over MCP (FR099). */
 export const LEAN = new Set<string>(['find_symbols', 'search_concepts', 'get_symbol', 'get_symbols_at', 'get_definitions_at', 'get_relationships', 'trace_paths', 'analyze_impact', 'find_tests', 'get_session_trail', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'search_structure', 'query_graph', 'get_cochanges', 'find_duplicates', 'find_clusters', 'check_boundaries', 'find_hotspots', 'get_history'])
@@ -93,7 +94,7 @@ export const CAPABILITY: Record<ToolName, ListQueriesData['tools'][number]['capa
   verify_claim: 'read', request_index: 'management', get_job: 'read', get_claims: 'read', save_memory: 'management', get_table_reach: 'read',
   get_property_reads: 'read', get_external_usage: 'read', find_query_source: 'read', compare_snapshots: 'read', list_queries: 'read',
   get_ecosystem: 'read', prepare_verification: 'management', get_verification: 'read', impact_completeness: 'management', get_symbols_at: 'read', get_definitions_at: 'read', get_session_trail: 'read', find_stale_mentions: 'read',
-  find_unused: 'read', find_cycles: 'read', find_entry_points: 'read', find_hubs: 'read', get_context_map: 'read', plan_rename: 'read', plan_move: 'read', search_structure: 'read', search_concepts: 'read', get_symbol_card: 'read', query_graph: 'read', get_findings: 'read', get_cochanges: 'read', find_duplicates: 'read', find_clusters: 'read', export_graph: 'read', check_boundaries: 'read', get_advisories: 'read', get_orm_loads: 'read', find_hotspots: 'read', get_history: 'read',
+  find_unused: 'read', find_cycles: 'read', find_entry_points: 'read', find_hubs: 'read', get_context_map: 'read', plan_rename: 'read', plan_move: 'read', search_structure: 'read', search_concepts: 'read', get_symbol_card: 'read', query_graph: 'read', get_findings: 'read', get_cochanges: 'read', find_duplicates: 'read', find_clusters: 'read', export_graph: 'read', check_boundaries: 'read', get_advisories: 'read', get_orm_loads: 'read', find_hotspots: 'read', get_history: 'read', get_query_observations: 'read',
 }
 
 /**
@@ -123,6 +124,8 @@ export const PROFILE: Record<ToolName, ListQueriesData['tools'][number]['profile
   get_cochanges: 'extra', find_duplicates: 'extra', find_clusters: 'extra', export_graph: 'extra', check_boundaries: 'extra',
   // Imported OSV advisories (#246); analyze_impact rows in core already carry their count.
   get_advisories: 'extra', get_orm_loads: 'extra',
+  // Imported database query observations (#583), set against the tables and ORM call sites the snapshot knows.
+  get_query_observations: 'extra',
   // Files and symbols that change most, from git history (#238), weighed by dependents like find_hubs.
   find_hotspots: 'extra',
   // The commits that changed a symbol or file, followed through moves (#240).
@@ -2356,6 +2359,20 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(r.entities ? [] : ['The snapshot maps no TypeORM entity, so there is nothing to match loads against.']),
     ]
     return { data: { loads: r.loads.slice(0, ctx.limits.max_rows), entities: r.entities }, stop_reasons: r.loads.length > ctx.limits.max_rows ? ['max_rows'] : [], limitations, shrink: 'loads', total: r.loads.length }
+  },
+  get_query_observations(ctx, input) {
+    const r = queryObservations(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, { table: input.table as string | undefined })
+    const all = r.tables.flatMap((t) => [...t.queries, ...t.observed_only]), stale = all.some((q) => q.stale) || r.tables.some((t) => t.sites.some((s) => s.status === 'stale'))
+    const limitations = [
+      'Observed in an imported window, not load derived from code: a query that is absent ran in no imported file, or was not seen, and may still run. Nothing is fetched.',
+      'Tables and columns are read from the statement text by pattern, not parsed: a comma join, a CTE name or a computed select item is not understood. Percentiles are of the spans or log entries in the file; a pg_stat_statements export has none.',
+      ...(r.imports.length ? [] : ['No query import exists for this repository: tables, queries and sites come only from `proofmesh observe import-queries`.']),
+      ...(r.tables.some((t) => t.observed_only.length) ? ['observed_only queries have no code site: no span named the code and no single static ORM query has the same columns. A code path outside the indexed languages or an ORM Proofmesh does not read looks the same.'] : []),
+      ...(r.tables.some((t) => t.sites.some((s) => s.status === 'static_only')) ? ['static_only sites are code that queries the table and matched no observed query in any imported window; they may well run, and a linked query is matched only from a span code attribute or a TypeORM load shape.'] : []),
+      ...(stale ? ['stale rows name code whose file changed since the import (or that is outside this repository); import a new file to refresh them.'] : []),
+      ...(input.table && !r.tables.length ? [`No table named ${String(input.table)} is in the snapshot or in an imported query.`] : []),
+    ]
+    return { data: { imports: r.imports, tables: r.tables.slice(0, ctx.limits.max_rows), no_table: r.no_table.slice(0, ctx.limits.max_rows) }, stop_reasons: r.tables.length > ctx.limits.max_rows ? ['max_rows'] : [], limitations, shrink: ['tables', 'no_table'], total: r.tables.length }
   },
   get_external_usage(ctx, input) {
     const r = externalUsage(ctx.db, { module: input.module as string | undefined, prefix: input.name_prefix as string | undefined, groupBy: (input.group_by as UsageGroup | undefined) ?? 'member', fold: input.fold_generics !== false, includeTests: input.include_tests !== false, pathPrefix: input.path_prefix as string | undefined })
