@@ -532,6 +532,95 @@ evidence_id: string
 new: (boolean | null)
 }[]
 sites_omitted: number
+/**
+ * Imported runtime call observations joined to the sites. Traces are sampled and an import does not record the rate, so a verdict rests on the window and call count given here; with too little evidence it is unknown, never no.
+ */
+runtime?: {
+/**
+ * false when no imported observation covers this repository.
+ */
+observed: boolean
+/**
+ * The span of the observation windows the verdicts rest on.
+ */
+window: ({
+from: string
+to: string
+} | null)
+sources: string[]
+/**
+ * Null: imported observations do not record a sampling rate.
+ */
+sample_rate: (number | null)
+/**
+ * Observed calls into or out of this repository in the window (current ones only).
+ */
+calls: number
+/**
+ * Observed calls left out because the code they name changed since they were imported.
+ */
+stale_calls: number
+/**
+ * Whether calls reach min_calls; when false every verdict is unknown.
+ */
+enough: boolean
+min_calls: number
+/**
+ * A site is hot when it is among the hot_top observed sites by calls.
+ */
+hot_top: number
+/**
+ * Covered sites the observations never saw run: the protection is configured but nothing exercised it. A breaker or retry that did not trip is not told from one that did not run (resilience metrics are separate).
+ */
+configured_never_fires: {
+yes: number
+no: number
+/**
+ * Sites the observations are too thin, or too absent, to settle.
+ */
+unknown: number
+/**
+ * The sites where the claim holds (verdict yes), up to limits.max_rows.
+ */
+sites: {
+path: string
+line: number
+in: string
+site: string
+/**
+ * Observed calls attributed to the site in the window: calls from its function that name its line, else calls into its function.
+ */
+calls: number
+evidence_id: string
+}[]
+}
+/**
+ * Uncovered sites among the hot_top most-called sites.
+ */
+unprotected_hot: {
+yes: number
+no: number
+/**
+ * Sites the observations are too thin, or too absent, to settle.
+ */
+unknown: number
+/**
+ * The sites where the claim holds (verdict yes), up to limits.max_rows.
+ */
+sites: {
+path: string
+line: number
+in: string
+site: string
+/**
+ * Observed calls attributed to the site in the window: calls from its function that name its line, else calls into its function.
+ */
+calls: number
+evidence_id: string
+}[]
+}
+note: string
+}
 }[]
 }[]
 }
@@ -556,6 +645,14 @@ rule?: string
  * Count sites in test code too.
  */
 include_tests?: boolean
+/**
+ * Observed calls a repository needs before runtime verdicts are given; fewer, and they are unknown.
+ */
+runtime_min_calls?: number
+/**
+ * How many of the most-called sites count as hot.
+ */
+runtime_hot?: number
 limits?: {
 timeout_ms?: number
 max_rows?: number
@@ -1434,6 +1531,95 @@ evidence_id: string
  * Sites counted in totals but not listed.
  */
 sites_omitted: number
+/**
+ * Imported runtime call observations joined to the sites. Traces are sampled and an import does not record the rate, so a verdict rests on the window and call count given here; with too little evidence it is unknown, never no.
+ */
+runtime?: {
+/**
+ * false when no imported observation covers this repository.
+ */
+observed: boolean
+/**
+ * The span of the observation windows the verdicts rest on.
+ */
+window: ({
+from: string
+to: string
+} | null)
+sources: string[]
+/**
+ * Null: imported observations do not record a sampling rate.
+ */
+sample_rate: (number | null)
+/**
+ * Observed calls into or out of this repository in the window (current ones only).
+ */
+calls: number
+/**
+ * Observed calls left out because the code they name changed since they were imported.
+ */
+stale_calls: number
+/**
+ * Whether calls reach min_calls; when false every verdict is unknown.
+ */
+enough: boolean
+min_calls: number
+/**
+ * A site is hot when it is among the hot_top observed sites by calls.
+ */
+hot_top: number
+/**
+ * Covered sites the observations never saw run: the protection is configured but nothing exercised it. A breaker or retry that did not trip is not told from one that did not run (resilience metrics are separate).
+ */
+configured_never_fires: {
+yes: number
+no: number
+/**
+ * Sites the observations are too thin, or too absent, to settle.
+ */
+unknown: number
+/**
+ * The sites where the claim holds (verdict yes), up to limits.max_rows.
+ */
+sites: {
+path: string
+line: number
+in: string
+site: string
+/**
+ * Observed calls attributed to the site in the window: calls from its function that name its line, else calls into its function.
+ */
+calls: number
+evidence_id: string
+}[]
+}
+/**
+ * Uncovered sites among the hot_top most-called sites.
+ */
+unprotected_hot: {
+yes: number
+no: number
+/**
+ * Sites the observations are too thin, or too absent, to settle.
+ */
+unknown: number
+/**
+ * The sites where the claim holds (verdict yes), up to limits.max_rows.
+ */
+sites: {
+path: string
+line: number
+in: string
+site: string
+/**
+ * Observed calls attributed to the site in the window: calls from its function that name its line, else calls into its function.
+ */
+calls: number
+evidence_id: string
+}[]
+}
+note: string
+}
 }[]
 }
 
@@ -1457,6 +1643,14 @@ repository_id?: string
  * Count sites in test code too.
  */
 include_tests?: boolean
+/**
+ * Observed calls a repository needs before runtime verdicts are given; fewer, and they are unknown.
+ */
+runtime_min_calls?: number
+/**
+ * How many of the most-called sites count as hot.
+ */
+runtime_hot?: number
 limits?: {
 timeout_ms?: number
 max_rows?: number

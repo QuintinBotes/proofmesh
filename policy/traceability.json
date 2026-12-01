@@ -2762,6 +2762,21 @@
     "FR3211": [
       "packages/proofmesh/test/tool-profiles.test.ts"
     ],
+    "FR3220": [
+      "packages/proofmesh/test/runtime-practices.test.ts"
+    ],
+    "FR3221": [
+      "packages/proofmesh/test/runtime-practices.test.ts"
+    ],
+    "FR3222": [
+      "packages/proofmesh/test/runtime-practices.test.ts"
+    ],
+    "FR3223": [
+      "packages/proofmesh/test/runtime-practices.test.ts"
+    ],
+    "FR3224": [
+      "packages/proofmesh/test/runtime-practices.test.ts"
+    ],
     "FR2140": [
       "packages/proofmesh/test/completeness-report.test.ts"
     ],
