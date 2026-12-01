@@ -10,7 +10,7 @@ import type { AnalyzeResponse, InitializeResponse } from '../core/generated.js'
 import { Catalog, type SnapshotRow } from '../meshstore/catalog.js'
 import { acquireIndexLock, type HeldLock } from '../meshstore/index-lock.js'
 import { changedKeys, trackChanges } from '../meshstore/delta.js'
-import { cloneStagingStore, createStagingStore, deferIndexes, faultPoint, FORMAT_VERSION, metaValue, openSnapshot, openStagingStore, restoreIndexes, sealAndPublish, sealedPath, stagingDir } from '../meshstore/snapshot.js'
+import { capturedFileHashes, cloneStagingStore, createStagingStore, deferIndexes, faultPoint, FORMAT_VERSION, metaValue, openSnapshot, openStagingStore, restoreIndexes, sealAndPublish, sealedPath, stagingDir } from '../meshstore/snapshot.js'
 import { CAPS, computeSummary } from '../query/summary.js'
 import { fillAggregates } from '../query/overview.js'
 import { readSql } from '../core/schemas.js'
@@ -781,7 +781,10 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const partialResult: IndexResult['partial'] = partial.size ? { adapters: [...partial.keys()].sort(), missing, files: runs.filter((r) => partial.has(r.spec.id)).reduce((n, r) => n + r.sources.length, 0) } : undefined
       if (partialResult) db.prepare("insert into meta (key, value) values ('partial', ?)").run(canonicalJson({ ...partialResult, paths: [...partial.values()].flatMap((p) => p.paths).sort().slice(0, 20), reason: [...partial].map(([a, p]) => `${a}: ${p.reason}`).join('; ') }))
       progress({ phase: 'seal', done: 0, total: 0 })
-      const portable = runs.filter(r => r !== late && !r.unstartable && !r.initFailure && !r.dead).flatMap(r => cache!.snapshotRows(r.spec.id, r.keys!, hashOf))
+      // Failed results can be reused locally even when the sealed file row has no content hash to bind their facts to.
+      const sealedHashes = capturedFileHashes(db)
+      const portable = runs.filter(r => r !== late && !r.unstartable && !r.initFailure && !r.dead)
+        .flatMap(r => cache!.snapshotRows(r.spec.id, r.keys!, hashOf).filter(row => sealedHashes.get(row.path) === row.content))
       db.prepare("insert into meta (key, value) values ('replay_facts', ?)").run(canonicalJson(portable))
       await Promise.all([durable, cache.flush()])
       await sealAndPublish(catalog, db, stagingFile, snapshotId, repo.id, keepCurrent, patch && { base: patch.base.id, keys: changedKeys(db) })

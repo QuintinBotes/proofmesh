@@ -4,6 +4,7 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+Snapshot export and import now round-trip newly sealed snapshots with failed files (#510). Cached results without a matching sealed file hash stay local. Import errors identify the adapter, path and reason for an invalid replay binding.
 The TypeScript adapter reports progress while initializing large workspaces, preventing active project loading and cache-key computation from triggering the idle timeout and falling back to the syntax tier (#502, FR263).
 
 TypeScript indexing now publishes a snapshot when a class repeats a method implementation after its overloads (#506). Each declaration gets its own navigation key while the method keeps one graph symbol.
