@@ -830,6 +830,10 @@
                       ],
                       "description": "The entity member that maps to the column.",
                       "properties": {
+                        "key": {
+                          "type": "string",
+                          "description": "The stable_key of the symbol (FR280)."
+                        },
                         "id": {
                           "type": "string",
                           "pattern": "^sym_[0-9a-z]+$"
@@ -856,6 +860,10 @@
                       ],
                       "description": "The column symbol a DDL file or migration declares.",
                       "properties": {
+                        "key": {
+                          "type": "string",
+                          "description": "The stable_key of the symbol (FR280)."
+                        },
                         "id": {
                           "type": "string",
                           "pattern": "^sym_[0-9a-z]+$"

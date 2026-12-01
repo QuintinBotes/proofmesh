@@ -6418,6 +6418,10 @@ sources: string[]
  * The entity member that maps to the column.
  */
 property?: {
+/**
+ * The stable_key of the symbol (FR280).
+ */
+key?: string
 id: string
 qualified_name: string
 path: string
@@ -6427,6 +6431,10 @@ line: number
  * The column symbol a DDL file or migration declares.
  */
 column_symbol?: {
+/**
+ * The stable_key of the symbol (FR280).
+ */
+key?: string
 id: string
 path: string
 line: number
