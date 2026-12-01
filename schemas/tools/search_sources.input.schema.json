@@ -84,7 +84,7 @@
         "full",
         "compact"
       ],
-      "description": "compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for."
+      "description": "compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for."
     }
   }
 }

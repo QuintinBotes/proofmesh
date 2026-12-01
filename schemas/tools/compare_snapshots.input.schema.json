@@ -49,7 +49,7 @@
         "full",
         "compact"
       ],
-      "description": "compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for."
+      "description": "compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for."
     }
   },
   "description": "What changed between two sealed snapshots of one repository: symbols added, removed and changed (matched by kind and qualified name), relationships added and removed by type, and files added, removed, changed or re-dispositioned. The base snapshot is attached as a second read-only file; the envelope's snapshot is the head."

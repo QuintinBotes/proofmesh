@@ -660,7 +660,7 @@ max_bytes?: number
 max_depth?: number
 }
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -804,7 +804,7 @@ max_bytes?: number
 max_depth?: number
 }
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -1658,7 +1658,7 @@ max_bytes?: number
 max_depth?: number
 }
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -1755,7 +1755,7 @@ max_depth?: number
  */
 freshness?: ("snapshot" | "strict")
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -1813,7 +1813,7 @@ max_bytes?: number
 max_depth?: number
 }
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -2466,7 +2466,7 @@ max_depth?: number
  */
 freshness?: ("snapshot" | "strict")
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -2923,7 +2923,7 @@ max_bytes?: number
 max_depth?: number
 }
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -3012,7 +3012,7 @@ max_depth?: number
  */
 freshness?: ("snapshot" | "strict")
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -3349,7 +3349,7 @@ job_id: string
  */
 freshness?: ("snapshot" | "strict")
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -3427,7 +3427,7 @@ query?: string
  */
 freshness?: ("snapshot" | "strict")
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -3597,7 +3597,7 @@ text?: string
  */
 freshness?: ("snapshot" | "strict")
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 include_clusters?: boolean
@@ -3746,7 +3746,7 @@ max_depth?: number
  */
 freshness?: ("snapshot" | "strict")
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 })
@@ -5099,7 +5099,7 @@ max_depth?: number
  */
 freshness?: ("snapshot" | "strict")
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -5165,7 +5165,7 @@ max_depth?: number
 freshness?: ("snapshot" | "strict")
 verification_id: string
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -5582,7 +5582,7 @@ max_bytes?: number
 max_depth?: number
 }
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -5610,7 +5610,7 @@ ref: (string | null)
  */
 export interface ListRepositoriesInput {
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 /**
@@ -5660,7 +5660,7 @@ export interface ListSnapshotsInput {
  */
 repository_id?: string
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -5680,7 +5680,7 @@ name: string
  */
 export interface ListWorkspacesInput {
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -5787,7 +5787,7 @@ max_bytes?: number
 max_depth?: number
 }
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -5918,7 +5918,7 @@ max_bytes?: number
 max_depth?: number
 }
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -6004,7 +6004,7 @@ max_output_kb?: number
  */
 expires_in_s?: number
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -6160,7 +6160,7 @@ max_bytes?: number
 max_depth?: number
 }
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -6235,7 +6235,7 @@ evidence_ids: [string, ...(string)[]]
  */
 freshness?: ("snapshot" | "strict")
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -6326,7 +6326,7 @@ max_depth?: number
  */
 freshness?: ("snapshot" | "strict")
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -6368,7 +6368,7 @@ body: string
  */
 freshness?: ("snapshot" | "strict")
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -6549,7 +6549,7 @@ freshness?: ("snapshot" | "strict")
  */
 cursor?: string
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -7074,7 +7074,7 @@ max_depth?: number
  */
 freshness?: ("snapshot" | "strict")
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 }
@@ -7460,7 +7460,7 @@ max_depth?: number
  */
 freshness?: ("snapshot" | "strict")
 /**
- * compact omits parts already sent. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ * compact omits the snapshot-wide parts already sent; this answer's own limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
  */
 envelope?: ("full" | "compact")
 /**
