@@ -68,7 +68,7 @@ function startPyright() {
 }
 
 // ---- Declarations ----
-type FileFacts = { text: string; at: Uint32Array; tree: { rootNode: Node }; symbols: Sym[]; byName: Map<string, string>; classes: Map<string, Node>; constants: Map<string, string> }
+type FileFacts = { text: string; at: Uint32Array; tree: { rootNode: Node }; symbols: Sym[]; byName: Map<string, string>; classes: Map<string, Node>; constants: Map<string, string>; ids: Map<number, string> }
 const facts = new Map<string, Promise<FileFacts>>()
 const moduleOf = (file: string) => file.replace(/\.pyi?$/, '')
 
@@ -123,18 +123,22 @@ function readFacts(file: string): Promise<FileFacts> {
       const byName = new Map<string, string>()
       const classes = new Map<string, Node>()
       const declared: Array<{ id: string; node: Node; top: boolean; owner?: string }> = []
+      // A declaration's local id names no byte position, so an edit that moves it leaves the facts of the files that name it valid; a redefinition takes an ordinal.
+      const ids = new Map<number, string>(), taken = new Map<string, number>()
       const walk = (n: Node, chain: string[], inClass: boolean, ownerId?: string) => {
         for (const c of n.namedChildren) {
           const d = c.type === 'decorated_definition' ? c.childForFieldName('definition') ?? c : c
           if (d.type === 'class_definition' || d.type === 'function_definition') {
-            const name = d.childForFieldName('name')!.text, id = `${file}#${d.startIndex}`
+            const name = d.childForFieldName('name')!.text
             // A property is its getter; its setter and deleter share the name, so they take their parameters as a suffix (FR146).
             const decorators = c.type === 'decorated_definition' ? c.namedChildren.filter((x) => x.type === 'decorator').map((x) => x.text.replace(/^@\s*/, '')) : []
             const accessor = inClass && d.type === 'function_definition' && decorators.some((t) => /^\w+\.(setter|deleter)\b/.test(t))
             const property = accessor || (inClass && d.type === 'function_definition' && (decorators.some((t) => /^(?:[\w.]+\.)?(?:property|cached_property)$/.test(t)) || decoratedAs({ tree }, c, /^(?:[\w.]+\.)?(?:property|cached_property)$/)))
             const kind = d.type === 'class_definition' ? 'class' : property ? 'property' : inClass ? 'method' : 'function'
             const params = accessor ? `(${(d.childForFieldName('parameters')?.namedChildren ?? []).slice(1).map((p) => (p.childForFieldName('name') ?? p.namedChildren[0] ?? p).text).join(',')})` : ''
-            symbols.push({ local_id: id, path: file, kind, name, qualified_name: `${module}:${[...chain, name].join('.')}${params}`, range: rangeOf({ at }, d), signature: header(d) })
+            const qualified = `${module}:${[...chain, name].join('.')}${params}`, again = taken.get(qualified) ?? 0, id = `${file}#${qualified}${again ? `~${again}` : ''}`
+            taken.set(qualified, again + 1); ids.set(d.startIndex, id)
+            symbols.push({ local_id: id, path: file, kind, name, qualified_name: qualified, range: rangeOf({ at }, d), signature: header(d) })
             const nameNode = d.childForFieldName('name')!
             byName.set(`${nameNode.startPosition.row}:${nameNode.startPosition.column}`, id)
             if (d.type === 'class_definition') classes.set(id, d)
@@ -153,7 +157,7 @@ function readFacts(file: string): Promise<FileFacts> {
         const l = a?.type === 'assignment' ? a.childForFieldName('left') : null, r = a?.type === 'assignment' ? a.childForFieldName('right') : null
         if (l?.type === 'identifier' && r?.type === 'string') constants.set(l.text, stringValue(r))
       }
-      return { text, at, tree, symbols, byName, classes, constants }
+      return { text, at, tree, symbols, byName, classes, constants, ids }
     })()
     facts.set(file, f)
   }
@@ -253,11 +257,35 @@ function dependencies(file: string, f: FileFacts): string[] {
   return [...out].sort()
 }
 
-/** Units (A16): the import graph's strongly connected groups. Each id carries a hash of every Python path, because adding or removing
- *  a module can change what any import resolves to; an edit to a file's text reanalyses only the files that import it, directly or not. */
+const ASSIGNS_ATTRIBUTE = /\b(?:self|cls)\.\w+[^\n(]*=(?!=)/
+/**
+ * A file as an importer can observe it: its text without comments and without the body of a function that has a written return type
+ * and assigns no attribute of self or cls, since neither can change what an importer resolves or infers.
+ * shortcut: a body that is not left out (no return annotation, or an attribute assigned in it) counts whole, so an edit in one
+ * re-analyses every importer; Pyright infers an unannotated return type, and an attribute's type, from such bodies.
+ */
+function outline(f: FileFacts): string {
+  const skip: Array<[number, number]> = []
+  for (const n of f.tree.rootNode.descendantsOfType(['comment', 'function_definition'])) {
+    if (n.type === 'comment') { skip.push([n.startIndex, n.endIndex]); continue }
+    const body = n.childForFieldName('body')
+    if (body && n.childForFieldName('return_type') && !ASSIGNS_ATTRIBUTE.test(body.text)) skip.push([body.startIndex, body.endIndex])
+  }
+  skip.sort((a, b) => a[0] - b[0])
+  let out = '', at = 0
+  for (const [a, b] of skip) { if (a < at) continue; out += f.text.slice(at, a); at = b }
+  return out + f.text.slice(at)
+}
+
+/** Units (A16): one per file, keyed by its own text and a digest of the outlines of every file it imports, directly or not (the import
+ *  graph's strongly connected groups, each digested over its dependencies' digests). The id also carries a hash of every Python path,
+ *  because adding or removing a module can change what any import resolves to. An edit that leaves a file's outline alone re-analyses
+ *  that file only; one that changes it re-analyses the files that import it, directly or not. */
 async function units(): Promise<Array<{ id: string; files: string[]; depends_on: string[] }>> {
   const files = [...pythonFiles].sort()
-  const deps = new Map(await Promise.all(files.map(async (p) => [p, dependencies(p, await readFacts(p))] as const)))
+  const all = await Promise.all(files.map(readFacts))
+  const deps = new Map(files.map((p, i) => [p, dependencies(p, all[i]!)] as const))
+  const outlines = new Map(files.map((p, i) => [p, createHash('sha256').update(outline(all[i]!)).digest('hex')] as const))
   const paths = createHash('sha256').update(files.join('\n')).digest('hex').slice(0, 16)
   const index = new Map<string, number>(), low = new Map<string, number>(), stack: string[] = [], onStack = new Set<string>(), groups: string[][] = []
   // Tarjan's algorithm. shortcut: recursive, so an import chain thousands of modules deep could exhaust the stack; make it iterative then.
@@ -274,9 +302,14 @@ async function units(): Promise<Array<{ id: string; files: string[]; depends_on:
     }
   }
   for (const p of files) if (!index.has(p)) visit(p)
-  const unitOf = new Map(groups.flatMap((g) => g.map((p) => [p, `${paths}:${g[0]}`] as const)))
-  return groups.map((g) => ({ id: unitOf.get(g[0]!)!, files: g, depends_on: [...new Set(g.flatMap((p) => deps.get(p)!.map((d) => unitOf.get(d)!)))].filter((u) => u !== unitOf.get(g[0]!)).sort() }))
-    .sort((a, b) => (a.id < b.id ? -1 : 1))
+  // A group is listed after every group it imports, so each digest finds its dependencies' digests made.
+  const digestOf = new Map<string, string>()
+  for (const g of groups) {
+    const imported = [...new Set(g.flatMap((p) => deps.get(p)!.filter((d) => !g.includes(d)).map((d) => digestOf.get(d)!)))].sort()
+    const digest = createHash('sha256').update(JSON.stringify([g.map((p) => [p, outlines.get(p)]), imported])).digest('hex').slice(0, 16)
+    for (const p of g) digestOf.set(p, digest)
+  }
+  return files.map((p) => ({ id: `${paths}:${p}:${digestOf.get(p)}`, files: [p], depends_on: [] }))
 }
 
 // ---- Calls ----
@@ -328,6 +361,14 @@ async function inOpenFile<T>(file: string, fn: () => Promise<T>): Promise<T> {
 
 type Resolution = { resolution: 'resolved'; target: { symbol: string } } | { resolution: 'resolved_external'; target: { external: { module: string; name: string } } } | { resolution: 'unresolved'; reason: string; detail?: Record<string, string> } | { resolution: 'candidate'; target?: undefined; candidates: string[] }
 
+/** Whether the repository has a Python module or package of this top-level name, at its root or under a source folder. */
+const workspaceRoots = new Map<string, boolean>()
+function isWorkspaceModule(root: string): boolean {
+  let r = workspaceRoots.get(root)
+  if (r === undefined) { r = [...pythonFiles].some((p) => p.startsWith(`${root}/`) || p === `${root}.py` || p.includes(`/${root}/`) || p.endsWith(`/${root}.py`)); workspaceRoots.set(root, r) }
+  return r
+}
+
 async function resolveCall(file: string, f: FileFacts, call: Node): Promise<Resolution> {
   const fn = call.childForFieldName('function')!
   const name = fn.type === 'identifier' ? fn : fn.type === 'attribute' ? fn.childForFieldName('attribute') : null
@@ -338,7 +379,12 @@ async function resolveCall(file: string, f: FileFacts, call: Node): Promise<Reso
   if (PYRIGHT_OFF) return { resolution: 'unresolved', reason: 'outside_capability', detail: { why: 'pyright_off' } }
   const locations = await definitionsOf(file, name)
   if (!locations) return { resolution: 'unresolved', reason: 'outside_capability', detail: { why: 'pyright_timeout' } }
-  if (!locations.length) return { resolution: 'unresolved', reason: fn.type === 'attribute' ? 'untyped_receiver' : 'unknown_name' }
+  if (!locations.length) {
+    // A call on a module an import binds (`models.DateTimeField`) is a module call whose package is not here, not a receiver of unknown type.
+    const viaImport = fn.type === 'attribute' ? dotted(f, fn) : undefined
+    if (viaImport && !isWorkspaceModule(viaImport.split('.')[0]!)) return { resolution: 'unresolved', reason: 'outside_capability', detail: { why: 'module_not_installed', module: viaImport.slice(0, viaImport.lastIndexOf('.')) } }
+    return { resolution: 'unresolved', reason: fn.type === 'attribute' ? 'untyped_receiver' : 'unknown_name' }
+  }
   const inWorkspace = locations.filter(inRepository)
   if (inWorkspace.length) {
     const ids = [...new Set(await Promise.all(inWorkspace.map(declaredAt)))].filter((x): x is string => !!x)
@@ -457,7 +503,7 @@ async function inheritedTestRoles(file: string, f: FileFacts): Promise<void> {
     bySymbol.get(id)!.roles = ['test_support']
     for (const c of node.childForFieldName('body')?.namedChildren ?? []) {
       const d = c.type === 'decorated_definition' ? c.childForFieldName('definition') ?? c : c
-      const s = d.type === 'function_definition' ? bySymbol.get(`${file}#${d.startIndex}`) : undefined
+      const s = d.type === 'function_definition' ? bySymbol.get(f.ids.get(d.startIndex)!) : undefined
       if (s) s.roles = /^test/.test(d.childForFieldName('name')!.text) ? ['test'] : ['test_support']
     }
   }
@@ -469,7 +515,7 @@ async function methodsOf(id: string): Promise<Map<string, { id: string; name: No
   const owner = cls.childForFieldName('name')!.text.replace(/^_+/, '')
   for (const c of cls.childForFieldName('body')?.namedChildren ?? []) {
     const d = c.type === 'decorated_definition' ? c.childForFieldName('definition') ?? c : c
-    const mid = `${fileOf(id)}#${d.startIndex}`
+    const mid = f.ids.get(d.startIndex)!
     if (d.type !== 'function_definition' || kinds.get(mid) !== 'method' || decoratedAs(f, c, /^(?:[\w.]+\.)?staticmethod$/)) continue
     const name = d.childForFieldName('name')!
     // A private name (`__x`, not `__x__`) is mangled with its class, so it is never the same name in two classes.
@@ -671,12 +717,16 @@ async function tables(): Promise<{ symbols: Sym[]; relationships: unknown[] }> {
 
 // ---- Entry points (A9, A7): FastAPI, Flask and Django routes and Celery tasks, in the shapes the ASP.NET Core and hosted-service rules give ----
 /** What routes or tasks hang off: an application, a router, a blueprint, a URLconf module, or a Celery app; `own` is its own prefix, null when not a literal. */
-type Container = { kind: 'fastapi' | 'router' | 'flask' | 'blueprint' | 'urls' | 'celery'; own: string | null; file: string }
+type Container = { kind: 'fastapi' | 'router' | 'flask' | 'blueprint' | 'urls' | 'celery' | 'registry'; own: string | null; file: string }
 /** What each framework constructor makes, by the dotted path its file's imports give the callee, and the argument that holds its prefix. */
 const CONSTRUCTORS = new Map<string, { kind: Container['kind']; prefix?: string }>([
   ['fastapi.FastAPI', { kind: 'fastapi' }], ['fastapi.APIRouter', { kind: 'router', prefix: 'prefix' }], ['fastapi.routing.APIRouter', { kind: 'router', prefix: 'prefix' }],
   ['flask.Flask', { kind: 'flask' }], ['flask.Blueprint', { kind: 'blueprint', prefix: 'url_prefix' }], ['celery.Celery', { kind: 'celery' }],
 ])
+/** A decorator such as `@mcp.tool()` or `@app.command()` on an object a package made registers the function with that framework, which calls it: an entry point.
+ *  shortcut: a fixed list of registering names, and a wrapping decorator of the same name on such an object counts too; extend the list for another framework. */
+const REGISTER_NAMES = 'tool|resource|prompt|command|group|on|on_event|event|listener|subscribe|handler|callback|middleware|errorhandler|exception_handler'
+const REGISTERS = new RegExp(`^(${REGISTER_NAMES})$`), REGISTERING_DECORATOR = new RegExp(`^@\\s*[\\w.]+\\.(${REGISTER_NAMES})\\b`)
 const HTTP_VERBS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options'])
 /** An endpoint as the ASP.NET Core rules name it: `<int:id>`, `<id>` and a path converter become `{id:int}`, `{id}` and the catch-all `{*rest}`, slashes single and trimmed. */
 function endpointOf(verb: string, route: string): string {
@@ -701,15 +751,17 @@ type Mounted = { path: string; inferred?: string } | { why: string }
  * verbs, which Django dispatches each verb to. A Celery task is a job that runs its function.
  */
 async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[] }> {
-  if (!(await importsPackage(/^(fastapi|flask|django|celery)(\.|$)/))) return { symbols: [], relationships: [] }
   const files = [...pythonFiles].sort()
+  if (!(await importsPackage(/^(fastapi|flask|django|celery)(\.|$)/)) && !(await Promise.all(files.map(readFacts))).some((f) => f.tree.rootNode.descendantsOfType('decorator').some((d) => REGISTERING_DECORATOR.test(d.text)))) return { symbols: [], relationships: [] }
   // Each framework object by where its name is assigned, as Pyright reports a definition: `file:line:column`.
   const containers = new Map<string, Container>(), urlconfs = new Map<string, Container>(), roots = new Set<string>()
   for (const file of files) {
     const f = await readFacts(file)
     for (const a of f.tree.rootNode.descendantsOfType('assignment')) {
       const left = a.childForFieldName('left')!, right = a.childForFieldName('right')
-      const made = right?.type === 'call' ? CONSTRUCTORS.get(dotted(f, right.childForFieldName('function')!) ?? '') : undefined
+      const callee = right?.type === 'call' ? dotted(f, right.childForFieldName('function')!) : undefined
+      // An object a package outside the repository makes (`FastMCP("x")`) may register functions by decorator.
+      const made = callee === undefined ? undefined : CONSTRUCTORS.get(callee) ?? (moduleFile(callee.split('.').slice(0, -1).join('.')) ? undefined : { kind: 'registry' as const, prefix: undefined })
       const own = made?.prefix ? prefixOf(keyword(right!, made.prefix)) : undefined
       if (left.type === 'identifier' && made) containers.set(`${file}:${left.startPosition.row}:${left.startPosition.column}`, { kind: made.kind, own: own === undefined ? '' : own, file })
     }
@@ -734,7 +786,7 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
   const routes: Route[] = [], mounts: Mount[] = [], includes: Array<{ parent: Container; file: string; prefix: string | null }> = [], jobs: Array<{ file: string; site: Node; rule: string; fn: Sym }> = []
   for (const file of files) {
     const f = await readFacts(file)
-    const fn = (def: Node) => f.symbols.find((s) => s.local_id === `${file}#${def.startIndex}`)!
+    const fn = (def: Node) => f.symbols.find((s) => s.local_id === f.ids.get(def.startIndex))!
     const decorators = f.tree.rootNode.descendantsOfType('decorated_definition').filter((d) => d.childForFieldName('definition')!.type === 'function_definition')
       .flatMap((d) => d.namedChildren.filter((c) => c.type === 'decorator').map((c) => ({ def: d.childForFieldName('definition')!, expr: c.namedChildren[0]! })))
     const registrations = f.tree.rootNode.descendantsOfType('call').filter((c) => c.childForFieldName('function')!.type === 'attribute' && ['include_router', 'register_blueprint'].includes(calleeName(c).text) && positional(c).length)
@@ -749,10 +801,12 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
         const call = expr.type === 'call' ? expr : null, callee = call ? call.childForFieldName('function')! : expr
         if (dotted(f, callee) === 'celery.shared_task') { jobs.push({ file, site: expr, rule: 'shared_task', fn: fn(def) }); continue }
         const method = callee.type === 'attribute' ? callee.childForFieldName('attribute')!.text : ''
-        if (method !== 'task' && method !== 'route' && method !== 'api_route' && !HTTP_VERBS.has(method)) continue
+        const routeish = method === 'task' || method === 'route' || method === 'api_route' || HTTP_VERBS.has(method)
+        if (!routeish && !REGISTERS.test(method)) continue
         const container = await containerAt(file, callee.childForFieldName('object')!)
         if (container?.kind === 'celery' && method === 'task') { jobs.push({ file, site: expr, rule: 'celery_task', fn: fn(def) }); continue }
-        if (!call || method === 'task' || !container || container.kind === 'celery') continue
+        if (container?.kind === 'registry') { if (REGISTERS.test(method)) jobs.push({ file, site: expr, rule: 'registration_decorator', fn: fn(def) }); continue }
+        if (!routeish || !call || method === 'task' || !container || container.kind === 'celery') continue
         const route = stringLiteral(positional(call)[0]), methods = keyword(call, 'methods')
         const listed = methods ? (['list', 'tuple', 'set'].includes(methods.type) ? methods.namedChildren.filter((c) => c.type !== 'comment').map(stringLiteral) : [null]) : []
         const verbs = HTTP_VERBS.has(method) ? [method] : listed.length ? listed : ['GET']
@@ -900,18 +954,26 @@ async function analyseWithPyright(file: string) {
       return ids.length === 1 ? ids[0] : undefined
     })))
   }
-  const used = new Map<string, { site: Range; more: Range[]; how: Set<string> }>()
+  const used = new Map<string, { site: Range; more: Range[]; how: Set<string>; returned?: Range; depends?: Range }>()
   for (const [k, n] of uses.entries()) {
     const target = usedAs[k], owner = within(n)
     if (!target || target === owner) continue
     let how = 'value'
     for (let p = n.parent; p; p = p.parent) if (p.type === 'type') { how = 'type'; break }
     const u = used.get(`${owner}\n${target}`)
-    if (u) { u.more.push(rangeOf(f, n)); u.how.add(how) } else used.set(`${owner}\n${target}`, { site: rangeOf(f, n), more: [], how: new Set([how]) })
+    const dep = n.parent?.type === 'argument_list' && n.parent.parent?.type === 'call' ? n.parent.parent.childForFieldName('function') : null
+    const depends = dep && /^(?:\w+\.)?(?:Depends|Security)$/.test(dep.text) && n.parent!.namedChild(0)?.equals(n) ? rangeOf(f, n) : undefined
+    const returned = n.parent?.type === 'return_statement' ? rangeOf(f, n) : undefined
+    if (u) { u.more.push(rangeOf(f, n)); u.how.add(how); u.returned ??= returned; u.depends ??= depends } else used.set(`${owner}\n${target}`, { site: rangeOf(f, n), more: [], how: new Set([how]), returned, depends })
   }
   for (const [key, u] of used) {
     const [owner, target] = key.split('\n')
     relationships.push({ type: 'references', origin: 'semantic_resolver', source: { symbol: owner }, site: { path: file, range: u.site }, ...(u.more.length ? { sites: u.more } : {}), resolution: 'resolved', target: { symbol: target }, detail: { use: [...u.how].sort().join(',') } })
+    // FastAPI runs a `Depends(fn)` dependency when it serves the route, so the route reaches it.
+    if (u.depends) relationships.push({ type: 'calls', origin: 'semantic_resolver', source: { symbol: owner }, site: { path: file, range: u.depends }, resolution: 'resolved', target: { symbol: target }, detail: { rule: 'fastapi_depends' } })
+    // A decorator factory returns the function it defines: whoever calls the factory and applies the result runs that function, so the factory reaches it.
+    const own = f.symbols.find((x) => x.local_id === owner), inner = f.symbols.find((x) => x.local_id === target)
+    if (u.returned && own && inner?.kind === 'function' && own.range.start_byte < inner.range.start_byte && inner.range.end_byte <= own.range.end_byte) relationships.push({ type: 'calls', origin: 'semantic_resolver', source: { symbol: owner }, site: { path: file, range: u.returned }, resolution: 'resolved', target: { symbol: target }, detail: { callee: inner.name, returned: 'true' } })
   }
   const refs = importRefs(file, f)
   for (const r of refs) for (const to of targets(r)) relationships.push({ type: 'imports', origin: 'semantic_resolver', source: { file }, site: { path: file, range: rangeOf(f, r.node) }, resolution: 'resolved', target: { file: to } })

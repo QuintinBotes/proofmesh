@@ -73,6 +73,8 @@ export function testReach(db: Database.Database, snapshotId: string, subjects: s
   // What a call to a node may run of it: a subject type's own members, and by dispatch the members of the interfaces it implements;
   // for a member, the interface and base members it implements or overrides. A type reached on the way runs only what reached it.
   const above = db.prepare(`select e.dst, ${inferredSql()} as inferred from edge e join assertion a on a.id = e.assertion_id where e.src = ? and e.type in ('implements', 'overrides') and e.resolution = 'resolved'`)
+  // A handler runs when its request is sent, so the request's tests reach the handler by dispatch (MediatR, from the handles edge).
+  const handled = db.prepare(`select e.dst, ${inferredSql()} as inferred from edge e join assertion a on a.id = e.assertion_id where e.src = ? and e.type = 'handles' and e.resolution = 'resolved'`)
   load(subjects)
   // A test does not test itself: a subject in test code has no rows.
   const roots = subjects.filter((id) => infos.has(id) && !testCode(infos.get(id)!))
@@ -82,8 +84,9 @@ export function testReach(db: Database.Database, snapshotId: string, subjects: s
     let sawInferred = false
     const peers = (id: string, subject: boolean): Array<{ id: string; dispatch: boolean }> => {
       const up = (above.all(id) as Array<{ dst: string; inferred: number }>).filter((r) => { if (r.inferred) sawInferred = true; return !(observedOnly && r.inferred) }).map((r) => r.dst)
+      const requests = subject && TYPE_KINDS.has(kindOf.get(id) ?? '') ? (handled.all(id) as Array<{ dst: string; inferred: number }>).filter((r) => { if (r.inferred) sawInferred = true; return !(observedOnly && r.inferred) }).map((r) => ({ id: r.dst, dispatch: true })) : []
       if (!TYPE_KINDS.has(kindOf.get(id) ?? '')) return up.map((m) => ({ id: m, dispatch: true }))
-      return subject ? [...(membersOf.get(id) ?? []).map((m) => ({ id: m, dispatch: false })), ...up.flatMap((i) => (membersOf.get(i) ?? []).map((m) => ({ id: m, dispatch: true })))] : []
+      return subject ? [...requests, ...(membersOf.get(id) ?? []).map((m) => ({ id: m, dispatch: false })), ...up.flatMap((i) => (membersOf.get(i) ?? []).map((m) => ({ id: m, dispatch: true })))] : []
     }
     const states = new Map<string, State>()
     // A state is kept only when no state of its node is as strong; breadth first, the kept one is the shortest of its mode.

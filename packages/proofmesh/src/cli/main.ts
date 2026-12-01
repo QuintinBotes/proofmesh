@@ -655,6 +655,7 @@ export async function main(argv: string[]): Promise<number> {
         // Observatory's Galaxy reads this; building it now keeps opening the view instant. It is a cache, so failure only costs time later.
         try { await terrainPayload(dataDir, galaxyFor(dataDir, { repositoryId: repoId, snapshotId: r.snapshotId }).gz) } catch { /* rebuilt on first view */ }
         console.log(`discovered ${r.counts.discovered}, indexed ${r.counts.indexed}, excluded ${r.counts.excluded_by_rule}, unsupported ${r.counts.unsupported}, failed ${r.counts.failed}`)
+        if (r.counts.failed) for (const f of ((runTool(dataDir, 'workspace_status', { repository_id: repoId }).data.failed_files ?? []) as Array<{ path: string; reason: string }>).slice(0, 20)) console.log(`failed ${f.path}: ${f.reason}`)
         console.log(`index host heap ${heapLimitMb()} MB`)
         const budgets = Object.entries(r.adapterBudgets)
         if (budgets.length) console.log(`adapter memory budget ${budgets.map(([id, b]) => `${id} ${b.mb} MB (${b.source === 'setting' ? 'set' : 'half of this machine\'s memory, 8 to 32 GB'})`).join(', ')}`)
@@ -718,6 +719,7 @@ export async function main(argv: string[]): Promise<number> {
           const specs = registryFor(dataDir, named).specs, down = specs.filter((s) => !s.entry())
           console.log(`adapters available: ${specs.filter((s) => !down.includes(s)).map((s) => s.id).join(', ')}${down.length ? `; unavailable: ${down.map((s) => `${s.id} (${s.missing?.() ?? s.unavailable()})`).join(', ')}` : ''}`)
           const d = env.coverage!.dispositions
+          for (const f of ((env.data.failed_files ?? []) as Array<{ path: string; reason: string }>).slice(0, 20)) console.log(`failed ${f.path}: ${f.reason}`)
           console.log(`snapshot ${env.snapshot!.id} (${env.snapshot!.analysis_mode})${env.snapshot!.commit ? ` of commit ${env.snapshot!.commit} (${env.snapshot!.ref})` : ''}, published ${env.snapshot!.published_at}`)
           console.log(`files ${env.coverage!.files_discovered}: indexed ${d.indexed}, excluded ${d.excluded_by_rule}, unsupported ${d.unsupported}, failed ${d.failed}, pending ${d.pending}`)
           console.log(`capabilities ${Object.entries(env.coverage!.capabilities).map(([k, v]) => `${k}=${v}`).join(' ')}`)
