@@ -2699,6 +2699,27 @@
     "FR3103": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
+    "FR3110": [
+      "packages/proofmesh/test/csharp-constrained.test.ts"
+    ],
+    "FR3111": [
+      "packages/proofmesh/test/csharp-constrained.test.ts"
+    ],
+    "FR3112": [
+      "packages/proofmesh/test/csharp-constrained.test.ts"
+    ],
+    "FR3113": [
+      "packages/proofmesh/test/csharp-constrained.test.ts"
+    ],
+    "FR3114": [
+      "packages/proofmesh/test/type-subject-dispatch.test.ts"
+    ],
+    "FR3115": [
+      "adapters/csharp/test/AdapterUnitTests.cs"
+    ],
+    "FR3116": [
+      "packages/proofmesh/test/go-benchmark.test.ts"
+    ],
     "FR2140": [
       "packages/proofmesh/test/completeness-report.test.ts"
     ],

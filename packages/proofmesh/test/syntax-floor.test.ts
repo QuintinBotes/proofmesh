@@ -72,11 +72,11 @@ describe('FR310 FR311 FR312 FR316 FR319 without the .NET SDK the syntax tier rea
     expect(found.find((s) => s.qn === 'Orders.Core.OrderService.PlaceOrder')!.key).toBe('src/Orders.Core/OrderService.cs#Orders.Core.OrderService.PlaceOrder#method')
   }, 240000)
 
-  it('FR311 scenario 1: its calls are unresolved, each with the name it calls and no target', () => {
+  it('FR311 scenario 1: its calls each name the callee and are never resolved: one a name rule binds is a candidate, any other stays unresolved outside_capability (FR3110 to FR3113)', () => {
     const found = calls(setup())
     expect(found.map((c) => [c.from, c.site])).toEqual(CS_SYNTAX_CALLS)
     expect([...new Set(found.map((c) => c.callee))].sort()).toEqual(['AuditClient', 'Calculate', 'PlaceOrder', 'Post', 'Round', 'Run', 'Send'])
-    expect(found.every((c) => c.resolution === 'unresolved' && c.reason === 'outside_capability' && c.origin === 'syntax')).toBe(true)
+    expect(found.every((c) => c.origin === 'syntax' && (c.resolution === 'unresolved' ? c.reason === 'outside_capability' : c.resolution === 'candidate' || c.resolution === 'ambiguous'))).toBe(true)
   }, 240000)
 
   it('FR312 scenario 1: the census row for C# reads tier syntax, reason adapter_unavailable:csharp, with the SDK remedy', () => {

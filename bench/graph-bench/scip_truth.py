@@ -51,11 +51,14 @@ class Facts:
         self.kind = {r[2]: r[3] for r in rows if r[0] == "symbol"}
         self.implements = [(r[2], r[3]["symbol"]) for r in rows if r[0] == "relationship" and r[3].get("is_implementation")]
         self.defs = {}  # symbol -> (path, 1-based line) of its declaration
+        self.def_sites = defaultdict(list)  # symbol -> every (path, line) that declares it: scip-dotnet gives same-named types one symbol
         self.callables = defaultdict(list)  # path -> (first, last, decl line, symbol)
         for _, path, _, symbol, roles, span, enclosing in self.sites:
             if roles & 1:
                 line = positions(span)[0][0] + 1
                 self.defs.setdefault(symbol, (path, line))
+                if (path, line) not in self.def_sites[symbol]:
+                    self.def_sites[symbol].append((path, line))
                 if enclosing and self.kind.get(symbol) in CALLABLE:
                     first, last = positions(enclosing)
                     self.callables[path].append((first, last, line, symbol))
@@ -246,13 +249,16 @@ def derive(facts, question):
     """The expected answer of one question: a dict whose `items` are what a correct answer lists."""
     cls = question["class"]
     if cls == "callers":
-        sites = facts.callers_of(question["symbol"])
+        # `overloads` are the compiler's symbols for the other overloads of one method: scip-dotnet puts every call of a generic instantiation on the first of them.
+        sites = sum((facts.callers_of(s) for s in [question["symbol"], *question.get("overloads", [])]), Counter())
         return {"sites": sites, "items": {s[:2] for s in sites}}
     if cls in ("callers3", "tests"):
         items = {facts.defs[s] for s in facts.reaching(question["symbol"], DEPTH) if s in facts.defs}
         return {"items": {i for i in items if facts.test.search(i[0]) or cls == "callers3"}}
     if cls == "implementers":
-        return {"items": {facts.defs[s] for s, t in facts.implements if t == question["symbol"] and facts.kind.get(s) not in CALLABLE and s in facts.defs}}
+        found = {s for s, t in facts.implements if t == question["symbol"] and facts.kind.get(s) not in CALLABLE and s in facts.defs}
+        # scip-dotnet names a type by its last namespace segment, so same-named types of `A.Tests` and `B.Tests` share one symbol: each declaration of it is an implementer.
+        return {"items": {d for s in found for d in (facts.def_sites[s] if facts.profile.get("declarations") == "all" else [facts.defs[s]])}}
     if cls == "importers":
         return {"items": {f for f, ts in facts.imports.items() if question["path"] in ts}}
     if cls == "dependents":

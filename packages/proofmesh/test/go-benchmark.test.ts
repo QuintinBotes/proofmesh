@@ -170,3 +170,30 @@ describe('FR3038 C# truth extents and the syntax tier structure figures of every
     }
   })
 })
+
+describe('FR3116 the C# truth counts what scip-dotnet merges: same-named types, and the overloads a generic instance is reported on', () => {
+  const dir = path.join(ROOT, 'bench/graph-bench')
+  const py = (body: string, input: unknown) => spawnSync('python3', ['-B', '-c', `import json, sys\nsys.path.insert(0, ${JSON.stringify(dir)})\n${body}`], { input: JSON.stringify(input), encoding: 'utf8' })
+  const def = (file: string, name: string, line: number, end: number) => ['site', file, 0, name, 1, [line, 4, 9], [line, 0, end, 1]]
+  const use = (file: string, name: string, line: number) => ['site', file, 0, name, 0, [line, 8, 12], null]
+  const symbol = (file: string, name: string, kind: number) => ['symbol', file, name, kind, name]
+  // `T/Beh#` names the types of two namespaces that end in T: one symbol, declared in both files. `P#Publish().` has the calls of both overloads, `Publish(+1).` none.
+  const rows = [
+    symbol('a.cs', 'I#', 7), symbol('a.cs', 'T/Beh#', 7), symbol('b.cs', 'T/Beh#', 7), symbol('a.cs', 'P#Publish().', 26), symbol('a.cs', 'P#Publish(+1).', 26), symbol('a.cs', 'U#Run().', 26),
+    ['relationship', 'a.cs', 'T/Beh#', { symbol: 'I#', is_implementation: true }],
+    def('a.cs', 'I#', 0, 1), def('a.cs', 'T/Beh#', 3, 4), def('b.cs', 'T/Beh#', 5, 6), def('a.cs', 'P#Publish().', 8, 8), def('a.cs', 'P#Publish(+1).', 9, 9), def('a.cs', 'U#Run().', 11, 14),
+    use('a.cs', 'P#Publish().', 12), use('a.cs', 'P#Publish().', 13),
+  ]
+  const run = (profile: object) => py(`from scip_truth import Facts, derive\nfacts = Facts(json.load(sys.stdin), {'a.cs', 'b.cs'}, lambda p, n: '', ${JSON.stringify(profile)})\nprint(json.dumps({'implementers': sorted(derive(facts, {'class': 'implementers', 'symbol': 'I#'})['items']), 'callers': sorted(map(list, derive(facts, {'class': 'callers', 'symbol': 'P#Publish(+1).', 'overloads': ['P#Publish().']})['sites']))}))`, rows)
+
+  it('FR3116 each declaration of an implementing symbol is an implementer under declarations: all, and only its first one otherwise', () => {
+    const all = run({ declarations: 'all' }), first = run({})
+    expect(all.status, all.stderr).toBe(0)
+    expect(JSON.parse(all.stdout).implementers).toEqual([['a.cs', 4], ['b.cs', 6]])
+    expect(JSON.parse(first.stdout).implementers).toEqual([['a.cs', 4]])
+  })
+
+  it('FR3116 the callers of a method are those of every overload the question names, so calls the index put on the other overload still count', () => {
+    expect(JSON.parse(run({}).stdout).callers).toEqual([['a.cs', 12, 'a.cs', 13], ['a.cs', 12, 'a.cs', 14]])
+  })
+})

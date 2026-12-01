@@ -44,7 +44,19 @@ try {
     const subject = { subject_id: target?.id }
     let result, rows
     switch (q.class) {
-      case 'callers': result = await call('get_relationships', { ...subject, direction: 'in', types: ['calls'], include_tests: true }); rows = result.json.data.relationships; break
+      case 'callers': {
+        // The overloads the compiler's index merges with the target are asked too, and their callers are the target's.
+        const others = q.overloads ?? []
+        await resolve(others.map((o) => `${o.path}:${o.line}`))
+        const answers = []
+        for (const id of [target.id, ...others.map((o) => spans.get(`${o.path}:${o.line}`)?.id)]) {
+          if (!id) throw new Error(`${q.class}: an overload of ${at} is missing`)
+          answers.push(await call('get_relationships', { subject_id: id, direction: 'in', types: ['calls'], include_tests: true }))
+        }
+        result = { ...answers[0], bytes: answers.reduce((n, a) => n + a.bytes, 0) }
+        rows = answers.flatMap((a) => a.json.data.relationships)
+        break
+      }
       case 'implementers': result = await call('get_relationships', { ...subject, direction: 'in', types: ['implements', 'inherits'], include_tests: true }); rows = result.json.data.relationships.map((r) => r.other); break
       case 'type_users': result = await call('get_relationships', { ...subject, direction: 'in', types: ['references'], include_tests: true }); rows = result.json.data.relationships.map((r) => r.other); break
       case 'importers': result = await call('get_relationships', { path: q.path, direction: 'in', types: ['imports'], include_tests: true }); rows = result.json.data.relationships.map((r) => r.other?.path ? r.other : r.site); break

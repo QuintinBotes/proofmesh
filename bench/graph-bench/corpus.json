@@ -680,7 +680,8 @@
     },
     "truth": {
       "test": "^test/",
-      "imports": "csharp"
+      "imports": "csharp",
+      "declarations": "all"
     },
     "questions": {
       "Q1": {
@@ -693,7 +694,8 @@
       },
       "Q3": {
         "class": "callers",
-        "symbol": "scip-dotnet nuget . . MediatR/IPublisher#Publish()."
+        "symbol": "scip-dotnet nuget . . MediatR/IPublisher#Publish().",
+        "overloads": ["scip-dotnet nuget . . MediatR/IPublisher#Publish(+1)."]
       },
       "Q4": {
         "class": "implementers",
@@ -751,6 +753,7 @@
     "second_tier": "precise",
     "second_env": {
       "PROOFMESH_CS_ADAPTER": "{root}/adapters/csharp/bin/Release/net10.0/Proofmesh.Adapter.CSharp.dll",
+      "NUGET_PACKAGES": "{cache}/nuget",
       "PROOFMESH_ADAPTER_MEMORY_MB": "1024"
     }
   }
