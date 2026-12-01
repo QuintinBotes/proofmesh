@@ -8,7 +8,7 @@ import path from 'node:path'
 import { ProofmeshError } from '../core/errors.js'
 import { Catalog, noSnapshot } from '../meshstore/catalog.js'
 import { openSnapshot } from '../meshstore/snapshot.js'
-import { packageUse } from '../query/external-usage.js'
+import { packageImportCounts } from '../query/external-usage.js'
 import { loadServiceMap, servicesNamed } from '../services/identity.js'
 import { serviceMatches } from '../links/index.js'
 import { githubName, nameTokens } from './index.js'
@@ -132,10 +132,11 @@ export function suggestDeps(dataDir: string, repository: string, opts: { org?: s
         where a.type = 'depends_on_package' order by x.module, x.name, a.site_path`).all() as Dep[]
       const seen = new Map<string, { dep: Dep; declarations: number }>()
       for (const d of deps) { const k = `${d.module}:${d.name}`, e = seen.get(k); if (e) e.declarations++; else seen.set(k, { dep: d, declarations: 1 }) }
+      const importsOf = { npm: packageImportCounts(db, 'npm'), go: packageImportCounts(db, 'go') }
       for (const { dep, declarations } of seen.values()) {
         const found = RESOLVERS[dep.module]?.(dep, repo.root)
         if (!found) continue
-        const imports = dep.module === 'npm' || dep.module === 'go' ? packageUse(db, dep.module, dep.name).imports.length : 0
+        const imports = dep.module === 'npm' || dep.module === 'go' ? importsOf[dep.module](dep.name) : 0
         reaches.push({ kind: 'package', name: dep.name, ecosystem: dep.module, sites: imports || declarations, source: cite(repo.root, found.file), inferred: false, via: `${dep.module} metadata`, github: found.github })
       }
       const named = new Map<string, number>()
