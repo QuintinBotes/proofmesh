@@ -1,0 +1,12 @@
+{
+  "corpus": { "fixtures": ["ts-invoicing", "cs-orders", "py-shop", "syntax-tier"], "copies": 8 },
+  "budgets": { "cold_ms": 27300, "edit_ms": 9700, "peak_mb": 890, "cold_disk_mb": 3.45, "edit_disk_mb": 0.61 },
+  "measurement": {
+    "date": "2026-12-01",
+    "machine": "darwin arm64, 18 CPUs, Node 26.13.1",
+    "load1": 69.17,
+    "runs": 3,
+    "medians": { "cold_ms": 27307, "edit_ms": 9655, "peak_mb": 887, "cold_disk_mb": 3.449, "edit_disk_mb": 0.605 },
+    "note": "First baseline, taken on a machine at 1-minute load 52 to 69 on 18 CPUs (cold runs 21.2, 27.3 and 41.0 s) because it never fell below 36. The budgets are therefore loose for time; tighten them with a measurement from a quiet machine, in a pull request that shows it."
+  }
+}

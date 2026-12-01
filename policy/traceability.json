@@ -3643,6 +3643,27 @@
     ],
     "FR4207": [
       "packages/proofmesh/test/migration-safety.test.ts"
+    ],
+    "FR4800": [
+      "packages/proofmesh/test/perf-gate.test.ts"
+    ],
+    "FR4801": [
+      "packages/proofmesh/test/perf-gate.test.ts"
+    ],
+    "FR4802": [
+      "packages/proofmesh/test/perf-gate.test.ts"
+    ],
+    "FR4803": [
+      "packages/proofmesh/test/perf-gate.test.ts"
+    ],
+    "FR4804": [
+      "packages/proofmesh/test/perf-gate.test.ts"
+    ],
+    "FR4805": [
+      "packages/proofmesh/test/perf-gate.test.ts"
+    ],
+    "FR4806": [
+      "packages/proofmesh/test/perf-gate.test.ts"
     ]
   },
   "manual": {
