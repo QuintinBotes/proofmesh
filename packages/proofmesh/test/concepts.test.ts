@@ -143,7 +143,7 @@ describe('FR584 the edge cases of concept search', () => {
 })
 
 describe('FR585 the localisation harness under bench/localise', () => {
-  it('FR585 indexes Python without Pyright under PROOFMESH_PYRIGHT=off: calls unresolved, and the toolchain says so', async () => {
+  it('FR585 indexes Python without Pyright under PROOFMESH_PYRIGHT=off: calls are syntax-tier rows (bound only through the import, #634), and the toolchain says so', async () => {
     const files = { 'shop/cart.py': 'from shop.prices import price\n\ndef total(items):\n    return sum(price(i) for i in items)\n', 'shop/prices.py': 'def price(item):\n    return item\n' }
     process.env.PROOFMESH_PYRIGHT = 'off'
     let off: string
@@ -154,7 +154,7 @@ describe('FR585 the localisation harness under bench/localise', () => {
       symbols: (db.prepare("select qualified_name from symbol where kind = 'function' order by 1").all() as Array<{ qualified_name: string }>).map((r) => r.qualified_name),
     }))
     const { dataDir: on } = await indexedRepo(files)
-    expect(facts(off)).toEqual({ calls: [{ resolution: 'unresolved', why: 'pyright_off' }], pyright: 'off', symbols: ['shop/cart:total', 'shop/prices:price'] })
+    expect(facts(off)).toEqual({ calls: [{ resolution: 'candidate', why: 'pyright_off' }], pyright: 'off', symbols: ['shop/cart:total', 'shop/prices:price'] })
     expect(facts(on).pyright).toMatch(/^\d+\.\d+\.\d+$/)
     expect(facts(on).symbols).toEqual(facts(off).symbols)
   }, 180000)

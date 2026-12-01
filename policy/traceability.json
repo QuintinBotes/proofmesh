@@ -3974,6 +3974,24 @@
     ],
     "FR6005": [
       "packages/proofmesh/test/practice-benchmark.test.ts"
+    ],
+    "FR6300": [
+      "packages/proofmesh/test/python-constrained.test.ts"
+    ],
+    "FR6301": [
+      "packages/proofmesh/test/python-constrained.test.ts"
+    ],
+    "FR6302": [
+      "packages/proofmesh/test/python-constrained.test.ts"
+    ],
+    "FR6303": [
+      "packages/proofmesh/test/python-constrained.test.ts"
+    ],
+    "FR6304": [
+      "packages/proofmesh/test/python-constrained.test.ts"
+    ],
+    "FR6305": [
+      "scripts/check-languages.mjs"
     ]
   },
   "manual": {
