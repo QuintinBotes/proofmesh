@@ -2804,6 +2804,24 @@
     "FR3224": [
       "packages/proofmesh/test/runtime-practices.test.ts"
     ],
+    "FR3900": [
+      "packages/proofmesh/test/three-way-gaps.test.ts"
+    ],
+    "FR3901": [
+      "packages/proofmesh/test/three-way-gaps.test.ts"
+    ],
+    "FR3902": [
+      "packages/proofmesh/test/three-way-gaps.test.ts"
+    ],
+    "FR3903": [
+      "packages/proofmesh/test/three-way-gaps.test.ts"
+    ],
+    "FR3904": [
+      "packages/proofmesh/test/three-way-gaps.test.ts"
+    ],
+    "FR3905": [
+      "packages/proofmesh/test/three-way-gaps.test.ts"
+    ],
     "FR3230": [
       "packages/proofmesh/test/csharp.component-property.test.ts"
     ],
