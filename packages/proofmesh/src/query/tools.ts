@@ -2393,11 +2393,17 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
   get_orm_loads(ctx, input) {
     const r = ormLoads(ctx.db, ctx.store, { entity: input.entity as string | undefined, pathPrefix: input.path_prefix as string | undefined })
     const limitations = [
-      'The load side is matched from source by pattern, not resolved: TypeORM repository and manager finds and query builders ending in getMany or getOne, on a repository field annotated Repository<Entity>, getRepository(Entity) or an entity passed as the first argument. Other ORMs, relations and raw queries are not seen.',
-      'Reads are the entity properties the same function reads. A result returned whole is marked returned and not judged; one passed to another function, serialized, or read in a callee is not followed, so over_fetch can name a column the caller reads.',
-      ...(r.entities ? [] : ['The snapshot maps no TypeORM entity, so there is nothing to match loads against.']),
+      'The load and write sides are matched from source by pattern, not resolved: TypeORM repository and manager finds and query builders ending in getMany or getOne, on a repository field annotated Repository<Entity>, getRepository(Entity) or an entity passed as the first argument; Prisma Client calls on an accessor named after a model; SQLAlchemy query, select, get and insert/update on a mapped class. Entity Framework, other ORMs, relations and the columns of a relation include are not seen.',
+      'Reads are the entity properties the same function reads, and only TypeORM entities resolve them: a Prisma or SQLAlchemy load has reads_tracked false and its read, unread and over_fetch are not judged. A result returned whole is marked returned and not judged; one passed to another function, serialized, or read in a callee is not followed, so over_fetch can name a column the caller reads.',
+      'Writes list the columns an insert, update, upsert or save names as object keys or keyword arguments, and a property assigned (assign) in a function that also saves. A spread, a computed key, an object built elsewhere and a delete name no column. Columns are named as the database does (a Prisma @map or a SQLAlchemy Column name) and keyed by table and column name; a column that DDL or a migration in the snapshot declares also carries its column symbol (column_symbols on a write, symbol_id on a raw_sql column), and one it does not declare has only the table and name.',
+      'Raw SQL is parsed (select, insert, update, delete and WITH, with joins, aliases, subqueries and CTEs), not matched by pattern. A statement whose text is assembled at run time (concatenation, a format string, interpolation outside a Prisma tagged template, a variable) or that the parser does not understand is unresolved and counted in unresolved_sql, never guessed. A column named with no table to resolve it against has table null.',
+      ...(r.entities ? [] : ['The snapshot maps no TypeORM, Prisma or SQLAlchemy entity, so there is nothing to match loads and writes against; raw SQL is still read.']),
     ]
-    return { data: { loads: r.loads.slice(0, ctx.limits.max_rows), entities: r.entities }, stop_reasons: r.loads.length > ctx.limits.max_rows ? ['max_rows'] : [], limitations, shrink: 'loads', total: r.loads.length }
+    const total = r.loads.length + r.writes.length + r.raw.length, max = ctx.limits.max_rows
+    return {
+      data: { loads: r.loads.slice(0, max), writes: r.writes.slice(0, max), raw_sql: r.raw.slice(0, max), unresolved_sql: r.unresolved_sql, entities: r.entities },
+      stop_reasons: r.loads.length > max || r.writes.length > max || r.raw.length > max ? ['max_rows'] : [], limitations, shrink: ['loads', 'writes', 'raw_sql'], total,
+    }
   },
   get_query_observations(ctx, input) {
     const r = queryObservations(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, { table: input.table as string | undefined })
