@@ -46,11 +46,11 @@ function sitesOf(m: Member, ids: string[], map: ServiceMap | undefined, key: str
   const viaSet = accessors.length ? all<typeof direct[number]>(m.db, `${select}, null as operation ${from} where a.type = 'references' and a.resolution = 'resolved' and a.source_kind = 'symbol' and a.target_id in (${marks(accessors)})`, ...accessors.map((a) => a.id)) : []
   // One site per symbol, role and operation; it is inferred only when every assertion behind it is.
   const sites = new Map<string, Site>()
-  // The files whose migrations alter the table (#659): a migration names its table, unresolved in the file's own graph, so it is matched here by the key every member's table has.
+  // The files whose migrations alter the table (#659): a migration an adapter resolved to a table symbol (EF Core, Alembic) is an edge to it; the rest name their table, so they are matched here by the key every member's table has.
   // Only a versioned migration or an Alembic revision is one: a baseline DDL file declares the table. One site per file: its changes in order as the operation, at its first one.
   const altered = all<{ id: string; path: string; op: string; line: number }>(m.db,
     `select f.id, f.path, json_extract(a.detail, '$.op') as op, min(e.start_line) as line from assertion a join file f on f.id = a.source_id join assertion_evidence ae on ae.assertion_id = a.id join evidence e on e.id = ae.evidence_id
-     where a.type = 'references' and a.source_kind = 'file' and json_extract(a.detail, '$.rule') = 'migration' and coalesce(json_extract(a.detail, '$.version'), json_extract(a.detail, '$.revision')) is not null and lower(json_extract(a.detail, '$.table')) = ? group by a.id order by f.path, e.start_byte`, key)
+     where a.type = 'references' and a.source_kind = 'file' and json_extract(a.detail, '$.rule') = 'migration' and coalesce(json_extract(a.detail, '$.version'), json_extract(a.detail, '$.revision')) is not null and (a.target_id in (${marks(ids)}) or (a.target_id is null and lower(json_extract(a.detail, '$.table')) = ?)) group by a.id order by f.path, e.start_byte`, ...ids, key)
   const files = new Map<string, { id: string; line: number; ops: string[] }>()
   for (const r of altered) { const known = files.get(r.path) ?? files.set(r.path, { id: r.id, line: r.line, ops: [] }).get(r.path)!; known.line = Math.min(known.line, r.line); if (!known.ops.includes(r.op)) known.ops.push(r.op) }
   for (const [file, f] of files) sites.set(`${f.id}\u0000migration`, { source_symbol_id: f.id, source_key: file, qualified_name: file, path: file, line: f.line, operation: f.ops.join(','), role: 'migration', basis: 'observed', service: serviceAt(map, m.name, file) })

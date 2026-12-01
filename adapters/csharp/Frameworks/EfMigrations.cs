@@ -11,11 +11,14 @@ namespace Proofmesh.Adapter.CSharp;
 /// RenameTable) and each column or constraint a CreateTable declares is a change to a table, in the shape the SQL and Alembic readers give
 /// (<c>references</c> from the file, rule <c>migration</c>); a column, index, foreign key or primary key is also a symbol named <c>table.member</c>.
 /// Read from syntax, so it needs no EF package; a name that is not a string literal, a lambda or <c>new[] { ... }</c> of them is skipped. The migration's
-/// place in the order is the digits that begin its <c>[Migration("20240101000000_Name")]</c> id. <c>Sql(...)</c> and <c>Down</c> are not read. An index is concurrent when an <c>.Annotation("...:Online" or "...:CreatedConcurrently", true)</c> is chained to it, and an added column has a default when it names <c>defaultValue</c>, <c>defaultValueSql</c> or <c>computedColumnSql</c> or carries an identity annotation (#666).
+/// place in the order is the digits that begin its <c>[Migration("20240101000000_Name")]</c> id. <c>Down</c> is not read. A <c>Sql(...)</c> call is passed to the core to read as DDL (#659). An index is concurrent when an <c>.Annotation("...:Online" or "...:CreatedConcurrently", true)</c> is chained to it, and an added column has a default when it names <c>defaultValue</c>, <c>defaultValueSql</c> or <c>computedColumnSql</c> or carries an identity annotation (#666).
 /// </summary>
 public sealed class EfMigrations : IExtractor
 {
     public string Id => "ef_migrations";
+
+    // Each change is held until every project has been read, so the table a migration alters is found whichever file, project or extractor declares it (#659).
+    private readonly List<(ExtractionContext Context, string Table, FactRelationship Relationship)> pending = [];
 
     // The positional parameters of each builder method, for the call that does not name its arguments.
     private static readonly Dictionary<string, string[]> Parameters = new()
@@ -39,15 +42,28 @@ public sealed class EfMigrations : IExtractor
                 var builder = up.ParameterList.Parameters[0].Identifier.ValueText;
                 var id = type.AttributeLists.SelectMany(l => l.Attributes).FirstOrDefault(a => a.Name.ToString() is "Migration" or "MigrationAttribute")?.ArgumentList?.Arguments.FirstOrDefault()?.Expression is LiteralExpressionSyntax l2 ? l2.Token.ValueText : null;
                 var digits = id is null ? "" : new string(id.TakeWhile(char.IsAsciiDigit).ToArray());
-                var emit = new Emit(context, path, digits, id);
+                var emit = new Emit(context, path, digits, id, pending);
                 foreach (var call in up.DescendantNodes().OfType<InvocationExpressionSyntax>())
-                    if (call.Expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax r, Name: var name } && r.Identifier.ValueText == builder && Parameters.ContainsKey(name.Identifier.ValueText))
-                        Read(emit, call, name.Identifier.ValueText);
+                    if (call.Expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax r, Name: var name } && r.Identifier.ValueText == builder)
+                    {
+                        if (name.Identifier.ValueText == "Sql") RawSql(context, emit, call);
+                        else if (Parameters.ContainsKey(name.Identifier.ValueText)) Read(emit, call, name.Identifier.ValueText);
+                    }
             }
         }
     }
 
-    private sealed class Emit(ExtractionContext context, string path, string version, string? revision)
+    /// <summary>A change to a table the run declares a symbol for (from a CreateTable, or the model a DbContext maps) is a resolved edge to it; any other stays unresolved and is matched by the table's name.</summary>
+    public void Finish()
+    {
+        var tables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (context, _, _) in pending.Take(1)) foreach (var id in context.Declared("table")) tables.TryAdd(id["fw#table#".Length..], id);
+        foreach (var (context, table, relationship) in pending)
+            context.AddRelationship(tables.TryGetValue(table, out var id) ? relationship with { Resolution = "resolved", Target = FactRef.Sym(id), Reason = null } : relationship);
+        pending.Clear();
+    }
+
+    private sealed class Emit(ExtractionContext context, string path, string version, string? revision, List<(ExtractionContext Context, string Table, FactRelationship Relationship)> pending)
     {
         private int seq;
         private readonly HashSet<string> symbols = new(StringComparer.Ordinal);
@@ -59,6 +75,16 @@ public sealed class EfMigrations : IExtractor
             if (version.Length > 0) detail["version"] = version;
             if (revision is not null) detail["revision"] = revision;
             if (op == "create_table") context.Declare("table", table, at, table.Split('.')[^1]);
+            pending.Add((context, table, new FactRelationship("references", "framework_adapter", FactRef.OfFile(path), new FactSite(path, context.RangeOf(at)), "unresolved", Reason: "outside_capability", Detail: detail)));
+        }
+
+        public void Raw(SyntaxNode at, string? sql, string? offset)
+        {
+            var detail = new Dictionary<string, string> { ["rule"] = "migration_raw_sql", ["source"] = "ef" };
+            if (sql is not null) detail["sql"] = sql; else detail["why"] = "the SQL given to migrationBuilder.Sql is not a compile-time constant string, so it is not read";
+            if (offset is not null) detail["offset"] = offset;
+            if (version.Length > 0) detail["version"] = version;
+            if (revision is not null) detail["revision"] = revision;
             context.AddRelationship(new FactRelationship("references", "framework_adapter", FactRef.OfFile(path), new FactSite(path, context.RangeOf(at)), "unresolved", Reason: "outside_capability", Detail: detail));
         }
 
@@ -68,6 +94,27 @@ public sealed class EfMigrations : IExtractor
             if (!symbols.Add($"{kind}\u0000{qn}")) return;
             context.AddSymbol(new FactSymbol($"{path}#{kind}#{qn}#{at.SpanStart}", path, kind, name, qn, context.RangeOf(at), signature));
         }
+    }
+
+    /// <summary>The most characters of raw SQL carried to the core, which reads it with the SQL reader.</summary>
+    private const int MaxSql = 200_000;
+
+    /// <summary>
+    /// <c>migrationBuilder.Sql(sql)</c> (#659): this adapter cannot read SQL, so the compile-time value of the string (a literal, a joined literal, a constant) rides on an
+    /// unresolved <c>references</c> of rule <c>migration_raw_sql</c>, and the core reads it as DDL and puts the changes on the migration's timeline. <c>offset</c> is where the
+    /// string's text starts in the literal when it sits there unchanged (no escape); a string that is not a constant is left unresolved, with no <c>sql</c>.
+    /// </summary>
+    private static void RawSql(ExtractionContext context, Emit emit, InvocationExpressionSyntax call)
+    {
+        var args = call.ArgumentList.Arguments;
+        var arg = args.FirstOrDefault(a => a.NameColon is null) ?? args.FirstOrDefault(a => a.NameColon?.Name.Identifier.ValueText == "sql");
+        if (arg is null) return;
+        var value = context.Compilation.GetSemanticModel(call.SyntaxTree).GetConstantValue(arg.Expression);
+        string? sql = value.HasValue && value.Value is string v && v.Length <= MaxSql ? v : null;
+        string? offset = null;
+        if (sql is not null && arg.Expression is LiteralExpressionSyntax lit)
+            offset = lit.Token.Text == $"\"{sql}\"" ? "1" : lit.Token.Text == $"@\"{sql}\"" ? "2" : null;
+        emit.Raw(arg.Expression, sql, offset);
     }
 
     private static string? Str(ExpressionSyntax? e) => e switch

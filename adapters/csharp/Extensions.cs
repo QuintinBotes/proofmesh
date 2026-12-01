@@ -34,6 +34,8 @@ public sealed class ExtractionContext(Compilation compilation, ProjectFacts proj
 {
     internal ServiceRegistry Registry => registry;
     internal DispatchRegistry Dispatches => dispatches;
+    /// <summary>The local IDs of the framework symbols of a kind declared so far in the whole run (shared by every project).</summary>
+    internal IEnumerable<string> Declared(string kind) => declared.Where(d => d.StartsWith($"fw#{kind}#", StringComparison.Ordinal));
 
     /// <summary>
     /// Records a call that hands a request to its handlers, by the request's static type. Call it during Extract; in Finish the built-in

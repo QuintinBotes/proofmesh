@@ -98,6 +98,13 @@ describe('FR3800 FR3801 FR3802 FR3803 FR3804 FR3807 shared tables across the rep
     expect([warehouse!.readers, warehouse!.writers, warehouse!.unclassified]).toEqual([[], [], []])
   })
 
+  it('FR7106 an Alembic revision that creates and alters a shared table is a migration site found through its edges to the table symbol it declares (#659)', () => {
+    const invoices = shared.find((t) => t.key === 'invoices')!
+    const [api, warehouse] = invoices.repositories
+    expect(api!.migrations).toEqual([])
+    expect(warehouse!.migrations.map((s) => [s.path, s.line, s.operation, s.role, s.basis])).toEqual([['service/alembic/versions/7e1a_invoice_memo.py', 10, 'create_table,add_column', 'migration', 'observed']])
+  })
+
   it('FR3805 is computed when the link file is sealed: linking again over the same snapshots is unchanged', () => {
     expect(run(ws.d, 'workspace', 'link', 'shop')).toMatch(/^link file link_\w+ unchanged /)
   })
