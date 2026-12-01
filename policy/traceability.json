@@ -3082,6 +3082,27 @@
     "FR2174": [
       "policy/check-traceability.mjs"
     ],
+    "FR2190": [
+      "packages/proofmesh/test/query-observations.test.ts"
+    ],
+    "FR2191": [
+      "packages/proofmesh/test/query-observations.test.ts"
+    ],
+    "FR2192": [
+      "packages/proofmesh/test/query-observations.test.ts"
+    ],
+    "FR2193": [
+      "packages/proofmesh/test/query-observations.test.ts"
+    ],
+    "FR2194": [
+      "packages/proofmesh/test/query-observations.test.ts"
+    ],
+    "FR2195": [
+      "packages/proofmesh/test/query-observations.test.ts"
+    ],
+    "FR2196": [
+      "packages/proofmesh/test/query-observations.test.ts"
+    ],
     "FR2340": [
       "packages/proofmesh/test/doc-comments.test.ts"
     ],

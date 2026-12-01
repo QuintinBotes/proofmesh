@@ -906,6 +906,18 @@ From #98: a static property-read answer cannot say what a request loads from the
 - FR2173: MUST mark a load whose result is returned directly, or through the variable it was assigned to, `returned` and never `over_fetch`, since its reads belong to the caller.
 - FR2174: MUST say in every answer that the load side is matched by pattern and the read side is the one function, so other ORMs, relations, raw queries and results passed on are not seen, and MUST give each of these requirements an entry in `policy/traceability.json` and a line here.
 
+### Runtime database query observations
+
+From #583: ProofMesh knows tables, ORM call sites and loaded columns statically, but not which queries run, how often or how slowly. This imports that from files a person provides, as runtime calls are (#408), and sets it against the static facts.
+
+- FR2190: MUST normalise each imported statement (lower case, comments removed, literals and parameters as `?`, whitespace collapsed) and give it a fingerprint, so the same query from an OTLP span, a `pg_stat_statements` row and a slow-query log entry has one identity, with its operation, tables and columns read from the text.
+- FR2191: MUST provide `proofmesh observe import-queries <repository> <file> --format otlp-json|pg-stat-statements|slow-log [--source N] [--from T --to T]`, reading only the given file, checking the result against `schemas/observations/queries.0.1.schema.json` before storing anything, rejecting an invalid file with nothing stored, and replacing the rows of the same source and window as one transaction.
+- FR2192: MUST store, per fingerprint and code site, the calls and total, mean, min and max latency, and for spans and log entries the p50, p95 and p99 by nearest rank, with percentiles null where the source gives none.
+- FR2193: MUST link a query to its code site from the span's `code.*` attributes, else those of its nearest named ancestor span, else, for a select naming exactly the columns of one static TypeORM load of the table, that load, saying which of `span`, `parent_span` or `shape` was used, and MUST leave a query with several equally matching loads unlinked and name them.
+- FR2194: MUST provide `get_query_observations(table, limits)`, in the `extra` profile with capability `read`, answering per table the observed queries with counts and latency, the `observed_only` queries with no code site, and the static sites that query the table as `observed`, `stale` or `static_only`.
+- FR2195: MUST apply the staleness rule of runtime calls: a row linked to a symbol records the file's content hash, and is `stale` once the snapshot's file differs, and a site is then not `observed` by it.
+- FR2196: MUST say in every answer that observation is a window and not load derived from code, that `observed_only` and `static_only` are not proof that a query cannot run or that code is dead, and that tables and columns are read by pattern, and MUST give each of FR2190 to FR2196 an entry in `policy/traceability.json` and a line here.
+
 ### Impact completeness
 
 - FR108: MUST provide `impact_completeness` with `base`, a commit-ish, optional `head` (omitted, the working tree), `depth` (default 1, at most 5), `include_tests` and the usual limits, and the CLI `proofmesh completeness <repository> <base>[..<head>] [--depth N] [--json]`.

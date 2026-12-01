@@ -80,6 +80,7 @@
         "check_boundaries",
         "get_advisories",
         "get_orm_loads",
+        "get_query_observations",
         "find_hotspots",
         "get_history",
         "find_practice"

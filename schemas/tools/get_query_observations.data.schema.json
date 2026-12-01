@@ -1,0 +1,763 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "get_query_observations.data.schema.json",
+  "title": "get_query_observations data",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "imports",
+    "tables",
+    "no_table"
+  ],
+  "properties": {
+    "imports": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "format",
+          "window",
+          "queries",
+          "imported_by",
+          "imported_at"
+        ],
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "window": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "from",
+              "to"
+            ],
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            }
+          },
+          "queries": {
+            "type": "integer"
+          },
+          "imported_by": {
+            "type": "string"
+          },
+          "imported_at": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "tables": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "symbol_id",
+          "in_snapshot",
+          "queries",
+          "observed_only",
+          "sites"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "symbol_id": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "in_snapshot": {
+            "type": "boolean"
+          },
+          "queries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "fingerprint",
+                "statement",
+                "op",
+                "tables",
+                "columns",
+                "selected",
+                "source",
+                "format",
+                "window",
+                "calls",
+                "total_ms",
+                "mean_ms",
+                "min_ms",
+                "max_ms",
+                "p50_ms",
+                "p95_ms",
+                "p99_ms",
+                "stale"
+              ],
+              "properties": {
+                "fingerprint": {
+                  "type": "string"
+                },
+                "statement": {
+                  "type": "string",
+                  "description": "Normalised: literals and parameters are ?."
+                },
+                "op": {
+                  "type": "string"
+                },
+                "tables": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "selected": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                },
+                "source": {
+                  "type": "string"
+                },
+                "format": {
+                  "enum": [
+                    "otlp-json",
+                    "pg-stat-statements",
+                    "slow-log"
+                  ]
+                },
+                "window": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "properties": {
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "calls": {
+                  "type": "integer"
+                },
+                "total_ms": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "mean_ms": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "min_ms": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  ]
+                },
+                "max_ms": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "p50_ms": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  ]
+                },
+                "p95_ms": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  ]
+                },
+                "p99_ms": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  ]
+                },
+                "stale": {
+                  "type": "boolean"
+                },
+                "site": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "symbol_id",
+                    "qualified_name",
+                    "path",
+                    "line",
+                    "evidence"
+                  ],
+                  "properties": {
+                    "symbol_id": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "symbol_key": {
+                      "type": "string"
+                    },
+                    "qualified_name": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "integer"
+                    },
+                    "evidence": {
+                      "enum": [
+                        "span",
+                        "parent_span",
+                        "shape"
+                      ],
+                      "description": "span: the database span carried code attributes. parent_span: the nearest named ancestor span did. shape: a select naming exactly the columns of one TypeORM load (inferred)."
+                    }
+                  }
+                },
+                "candidates": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "observed_only": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "fingerprint",
+                "statement",
+                "op",
+                "tables",
+                "columns",
+                "selected",
+                "source",
+                "format",
+                "window",
+                "calls",
+                "total_ms",
+                "mean_ms",
+                "min_ms",
+                "max_ms",
+                "p50_ms",
+                "p95_ms",
+                "p99_ms",
+                "stale"
+              ],
+              "properties": {
+                "fingerprint": {
+                  "type": "string"
+                },
+                "statement": {
+                  "type": "string",
+                  "description": "Normalised: literals and parameters are ?."
+                },
+                "op": {
+                  "type": "string"
+                },
+                "tables": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "selected": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                },
+                "source": {
+                  "type": "string"
+                },
+                "format": {
+                  "enum": [
+                    "otlp-json",
+                    "pg-stat-statements",
+                    "slow-log"
+                  ]
+                },
+                "window": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "properties": {
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "calls": {
+                  "type": "integer"
+                },
+                "total_ms": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "mean_ms": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "min_ms": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  ]
+                },
+                "max_ms": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "p50_ms": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  ]
+                },
+                "p95_ms": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  ]
+                },
+                "p99_ms": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  ]
+                },
+                "stale": {
+                  "type": "boolean"
+                },
+                "site": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "symbol_id",
+                    "qualified_name",
+                    "path",
+                    "line",
+                    "evidence"
+                  ],
+                  "properties": {
+                    "symbol_id": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "symbol_key": {
+                      "type": "string"
+                    },
+                    "qualified_name": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "integer"
+                    },
+                    "evidence": {
+                      "enum": [
+                        "span",
+                        "parent_span",
+                        "shape"
+                      ],
+                      "description": "span: the database span carried code attributes. parent_span: the nearest named ancestor span did. shape: a select naming exactly the columns of one TypeORM load (inferred)."
+                    }
+                  }
+                },
+                "candidates": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "description": "Observed queries with no code site; candidates names the static loads that matched equally when the match was ambiguous."
+          },
+          "sites": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "symbol_id",
+                "symbol_key",
+                "qualified_name",
+                "path",
+                "line",
+                "via",
+                "status",
+                "fingerprints"
+              ],
+              "properties": {
+                "symbol_id": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "symbol_key": {
+                  "type": "string"
+                },
+                "qualified_name": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "integer"
+                },
+                "via": {
+                  "enum": [
+                    "orm_load",
+                    "reference"
+                  ]
+                },
+                "call": {
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "observed",
+                    "stale",
+                    "static_only"
+                  ]
+                },
+                "fingerprints": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "no_table": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fingerprint",
+          "statement",
+          "op",
+          "tables",
+          "columns",
+          "selected",
+          "source",
+          "format",
+          "window",
+          "calls",
+          "total_ms",
+          "mean_ms",
+          "min_ms",
+          "max_ms",
+          "p50_ms",
+          "p95_ms",
+          "p99_ms",
+          "stale"
+        ],
+        "properties": {
+          "fingerprint": {
+            "type": "string"
+          },
+          "statement": {
+            "type": "string",
+            "description": "Normalised: literals and parameters are ?."
+          },
+          "op": {
+            "type": "string"
+          },
+          "tables": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "selected": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "otlp-json",
+              "pg-stat-statements",
+              "slow-log"
+            ]
+          },
+          "window": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "from",
+              "to"
+            ],
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            }
+          },
+          "calls": {
+            "type": "integer"
+          },
+          "total_ms": {
+            "type": "number",
+            "minimum": 0
+          },
+          "mean_ms": {
+            "type": "number",
+            "minimum": 0
+          },
+          "min_ms": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              }
+            ]
+          },
+          "max_ms": {
+            "type": "number",
+            "minimum": 0
+          },
+          "p50_ms": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              }
+            ]
+          },
+          "p95_ms": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              }
+            ]
+          },
+          "p99_ms": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              }
+            ]
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "site": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "symbol_id",
+              "qualified_name",
+              "path",
+              "line",
+              "evidence"
+            ],
+            "properties": {
+              "symbol_id": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "symbol_key": {
+                "type": "string"
+              },
+              "qualified_name": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer"
+              },
+              "evidence": {
+                "enum": [
+                  "span",
+                  "parent_span",
+                  "shape"
+                ],
+                "description": "span: the database span carried code attributes. parent_span: the nearest named ancestor span did. shape: a select naming exactly the columns of one TypeORM load (inferred)."
+              }
+            }
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "description": "Imported queries whose text names no table."
+    }
+  }
+}
