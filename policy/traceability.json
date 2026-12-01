@@ -2687,6 +2687,18 @@
       "packages/proofmesh/test/export-graph.test.ts",
       "packages/proofmesh/test/query-diagrams.test.ts"
     ],
+    "FR3100": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3101": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3102": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3103": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
     "FR2140": [
       "packages/proofmesh/test/completeness-report.test.ts"
     ],
@@ -2756,6 +2768,27 @@
     ],
     "FR2046": [
       "packages/proofmesh/test/history.test.ts"
+    ],
+    "FR2500": [
+      "packages/proofmesh/test/practices.test.ts"
+    ],
+    "FR2501": [
+      "packages/proofmesh/test/practices.test.ts"
+    ],
+    "FR2502": [
+      "packages/proofmesh/test/practices.test.ts"
+    ],
+    "FR2503": [
+      "packages/proofmesh/test/practices.test.ts"
+    ],
+    "FR2504": [
+      "packages/proofmesh/test/practices.test.ts"
+    ],
+    "FR2505": [
+      "packages/proofmesh/test/practices.test.ts"
+    ],
+    "FR2506": [
+      "packages/proofmesh/test/practices.test.ts"
     ],
     "FR2020": [
       "packages/proofmesh/test/cochanges.test.ts"

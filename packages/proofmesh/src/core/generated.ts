@@ -4,7 +4,7 @@
 export interface Envelope {
 schema_version: "0.1"
 query_id: string
-tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_definitions_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters" | "export_graph" | "check_boundaries" | "get_advisories" | "get_orm_loads" | "get_query_observations" | "find_hotspots" | "get_history")
+tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_definitions_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters" | "export_graph" | "check_boundaries" | "get_advisories" | "get_orm_loads" | "get_query_observations" | "find_hotspots" | "get_history" | "find_practice")
 /**
  * The sealed snapshot or link file that answered; null for a catalog tool, which answers from the list of registered repositories.
  */
@@ -1229,6 +1229,112 @@ include_tests?: boolean
  * With a metric in by: only symbols with at least this fan_in.
  */
 min_fan_in?: number
+}
+
+export interface FindPracticeData {
+practice: string
+summary: (string | null)
+totals: {
+sites: number
+covered: number
+uncovered: number
+unknown: number
+/**
+ * Of covered, how many rest on an inferred match.
+ */
+covered_inferred: number
+}
+repositories: {
+repository_id: string
+name: string
+status: ("checked" | "no_snapshot")
+snapshot_id: (string | null)
+commit: (string | null)
+definition: {
+source: ("repository" | "starter")
+hash: string
+}
+unanalysed_files: number
+totals: {
+sites: number
+covered: number
+uncovered: number
+unknown: number
+/**
+ * Of covered, how many rest on an inferred match.
+ */
+covered_inferred: number
+}
+sites: {
+path: string
+line: number
+/**
+ * The function or file the site is in.
+ */
+in: string
+/**
+ * The site pattern that matched.
+ */
+site: string
+coverage: ("covered" | "uncovered" | "unknown")
+/**
+ * inferred when the site or its cover was matched by name on a call that did not resolve, by a guessed name, or as a decorator.
+ */
+basis: ("observed" | "inferred")
+/**
+ * Why a site is unknown.
+ */
+reason?: string
+/**
+ * Read it with read_evidence and the repository's id.
+ */
+evidence_id: string
+covered_by?: {
+pattern: string
+within: ("symbol" | "file" | "repository")
+basis: ("observed" | "inferred")
+path: string
+line: number
+evidence_id: string
+}
+}[]
+/**
+ * Sites counted in totals but not listed.
+ */
+sites_omitted: number
+}[]
+}
+
+/**
+ * Where a coding practice (circuit-breaker, retry, timeout, idempotency, or one a repository defines in .proofmesh/practices.yaml) is adopted: per repository of a workspace, its sites (such as each outbound HTTP call), whether the practice covers each with file:line evidence, the totals and the uncovered sites. A site seen by name only is inferred, and one the tier cannot see is unknown.
+ */
+export interface FindPracticeInput {
+/**
+ * The practice's name in a repository's .proofmesh/practices.yaml or in the starter definitions.
+ */
+practice: string
+/**
+ * Answer for the members of this workspace. Neither workspace nor repository_id: every registered repository.
+ */
+workspace?: string
+/**
+ * Answer for this repository only.
+ */
+repository_id?: string
+/**
+ * Count sites in test code too.
+ */
+include_tests?: boolean
+limits?: {
+timeout_ms?: number
+max_rows?: number
+max_bytes?: number
+max_depth?: number
+}
+/**
+ * compact leaves out the snapshot-wide parts of the envelope (unresolved reasons, standing limitations) that an earlier answer from the same snapshot already gave; query-specific limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ */
+envelope?: ("full" | "compact")
 }
 
 export interface FindQuerySourceData {
