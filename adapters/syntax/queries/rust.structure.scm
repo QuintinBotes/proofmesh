@@ -16,3 +16,7 @@
 (call_expression function: (generic_function function: [(identifier) @name (scoped_identifier name: (identifier) @name) (field_expression field: (field_identifier) @name)])) @reference.call
 ; A function or method named by a path and passed as an argument, `.map(Bucket::refs)`, is called by whatever it is handed to: its path is a call site of its last name. A CamelCase or UPPER_CASE last name is a variant, a type or a constant, not a function.
 (arguments (scoped_identifier name: (identifier) @name) @reference.value (#match? @name "^[a-z_][a-z0-9_]*$"))
+; A struct, enum or union is the kind it is written as, not a class (FR7200); a union is a struct, as in Zig.
+(struct_item name: (type_identifier) @name) @definition.struct
+(union_item name: (type_identifier) @name) @definition.struct
+(enum_item name: (type_identifier) @name) @definition.enum

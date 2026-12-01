@@ -2002,3 +2002,13 @@ From the per-language benchmark: scip-ruby 0.5.1 records no occurrence for a req
 - FR7005: MUST score an implementers row at any reopening of a Ruby class as the class's first declaration (`reopened` in the corpus's truth profile), so one class is one implementer however many files open it.
 - FR7006: MUST record a Ruby `prepend` of a module inside a class or module as an `inherits` row with `detail.relation` `prepend`, as `include` is `include`; `extend` is not recorded.
 - FR7007: MUST bump `RESOLUTION_VERSION` and the hash in `resolution.lock.json` with these rules, trace FR7000 to FR7006 in `policy/traceability.json` to the tests that check them, and mark the `ruby` `syntax` and `scip` rows `supported` only while every bar passes in `bench/graph-bench/results/ruby.json`.
+
+### Doc mention candidates and struct kinds (#700, #704)
+
+From #700 and #704. A documentation mention that names more than five candidates failed `get_relationships` with `INTERNAL_ERROR` because its `detail.more` was a number where the schema wants a string, and a Rust struct was indexed as kind `class`, so `find_symbols` with `kinds: ["struct"]` found none.
+
+- FR7200: MUST write the `detail.more` of a documentation mention that names more than five candidates as a string, as every other writer of `detail.more` does, so `get_relationships` lists the ambiguous mention instead of failing its schema check; every other `detail` field of a `mentions` assertion is a string.
+- FR7201: MUST index a Rust `struct` and `union` as kind `struct` and an `enum` as kind `enum`, as Go, C#, Swift and Zig structs are, so `find_symbols` with `kinds: ["struct"]` or `["enum"]` finds them; a trait stays `interface`. `RESOLUTION_VERSION` is 21, as the Rust rules take a struct as a type.
+- FR7202: MUST index a C or C++ `struct` as kind `struct` and an `enum` (including a C++ `enum class`) as kind `enum`, not `class` or `type_alias`; a C++ `class` stays `class`. The syntax adapter's version is 0.7.0, so a snapshot sealed with 0.6.0 is re-analysed.
+- FR7203: MUST check `struct` symbols in `find_unused` by default, as it checks classes, so a Rust or C struct that moved from `class` to `struct` is still reported when nothing uses it.
+- FR7204: MUST give each of FR7200 to FR7203 an entry in `policy/traceability.json` and a line here.

@@ -40,7 +40,7 @@ type Use = { scope: Scope; segs: string[]; name: string; glob: boolean; local: b
 type Place = { module: Scope } | { type: Sym } | { undeclared: Project } | undefined
 type Vis = 'pub' | 'crate' | 'private'
 
-const TYPES = new Set(['class', 'interface', 'enum', 'type_alias'])
+const TYPES = new Set(['class', 'struct', 'interface', 'enum', 'type_alias'])
 /** Where Cargo builds code for `cargo test` alone, and so where a `[dev-dependencies]` crate is in scope. */
 const CARGO_TEST = /(^|\/)(tests|examples|benches)\//
 
