@@ -4,6 +4,7 @@ import path from 'node:path'
 import Database from 'better-sqlite3'
 import { describe, expect, it } from 'vitest'
 import { canonicalJson, sha256 } from '../src/core/hash.js'
+import { replayFacts } from '../src/indexer/fact-cache.js'
 import { Catalog } from '../src/meshstore/catalog.js'
 import { runTool } from '../src/query/tools.js'
 import { cli, FIXTURE, tmpDir, tool } from './helpers.js'
@@ -263,6 +264,21 @@ describe('FR1080 to FR1085 start from a snapshot built elsewhere for the same co
     // The manifest's file list must be the snapshot's own.
     const files = forge(file, () => {}, (m) => { m.files['packages/extra.ts'] = 'a'.repeat(64) })
     expect(refusal(cli(['--data-dir', b, 'snapshot', 'import', clone, files]))).toMatch(/the manifest does not match the snapshot it carries/)
+    expect(state(b)).toEqual(before)
+  })
+
+  it('FR1081 a replay binding refusal names the adapter, path and mismatched field', () => {
+    const { file, clone, b } = exported()
+    const before = state(b)
+    const forged = forge(file, (db) => {
+      const rows = replayFacts(db)
+      const row = rows.find(row => row.path === 'packages/billing/src/invoice.ts')!
+      row.content = '0'.repeat(64)
+      db.prepare("update meta set value = ? where key = 'replay_facts'").run(JSON.stringify(rows))
+    })
+    expect(refusal(cli(['--data-dir', b, 'snapshot', 'import', clone, forged]))).toContain(
+      'invalid replay binding ["typescript","packages/billing/src/invoice.ts"] (content hash differs from the manifest); nothing changed',
+    )
     expect(state(b)).toEqual(before)
   })
 

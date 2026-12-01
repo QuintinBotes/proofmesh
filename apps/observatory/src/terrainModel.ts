@@ -1,7 +1,7 @@
 // The Terrain's model (FR1400 to FR1407): which cell each area is, the bundles between areas, and what a given zoom draws and
 // labels. Pure, no DOM, so it is testable; Terrain.tsx draws what it returns. The layout is a force layout clustered by area (#451):
 // an area's cell is the box of its symbols, and its hull is the soft outline Terrain.tsx draws round them.
-import { areaFog, areaLabel, shortName, type GalaxyArea, type GalaxyData } from './galaxyData'
+import { areaFog, areaLabels, shortName, type GalaxyArea, type GalaxyData } from './galaxyData'
 import { MIN_SITES } from './share'
 import { plural } from './plural'
 
@@ -13,6 +13,8 @@ export const LABEL_PX = 26
 export const HATCH_SHARE = 0.04
 /** At most this many bundles are drawn between areas at rest, plus every inferred one (FR1402). */
 export const DRAWN_BUNDLES = 12
+/** Bound the number of curves submitted to the renderer when zoom reveals a dense area (#515). */
+export const DRAWN_SYMBOL_LINKS = 2048
 export const SYMBOL = '#aab4c8', MATCH = '#ffd36e'
 export const STROKE = { observed: '#7fd4ff', inferred: '#c79bff' } as const
 /** An area's colour as red, green and blue in 0 to 1 (k is its index, largest area first): golden-angle hues keep neighbours apart, and colour only tells areas apart, never carries a meaning (FR057). */
@@ -96,6 +98,28 @@ export function drawnStrokes(pairs: Pair[], hover: number | null): Stroke[] {
     const touched = hover !== null && (p.from === hover || p.to === hover)
     if (p.observed && (strongest.has(p) || touched)) out.push({ pair: p, basis: 'observed', count: p.observed })
     if (p.inferred) out.push({ pair: p, basis: 'inferred', count: p.inferred })
+  }
+  return out
+}
+
+/** Link offsets in payload order. Keep the lit symbol's links first in the budget, then sample the rest evenly. */
+export function drawnSymbolLinks(links: Uint32Array, shown: (i: number) => boolean, focus = -1): number[] {
+  const counts = [0, 0]
+  for (let j = 0; j < links.length; j += 2) {
+    const a = links[j]!, b = links[j + 1]!
+    if (shown(a) && shown(b)) counts[Number(a === focus || b === focus)]!++
+  }
+  const lit = Math.min(counts[1]!, DRAWN_SYMBOL_LINKS)
+  const quota = [Math.min(counts[0]!, DRAWN_SYMBOL_LINKS - lit), lit]
+  const progress = [0, 0], out: number[] = []
+  for (let j = 0; j < links.length; j += 2) {
+    const a = links[j]!, b = links[j + 1]!
+    if (!shown(a) || !shown(b)) continue
+    const group = Number(a === focus || b === focus)
+    progress[group]! += quota[group]!
+    if (progress[group]! < counts[group]!) continue
+    progress[group]! -= counts[group]!
+    out.push(j)
   }
   return out
 }
@@ -206,7 +230,7 @@ export function labels(d: GalaxyData, t: Terrain, v: View, o: LabelOptions = {})
     if (c < 0) return
     const r = cellRect(d, v, c)
     if (r.width < LABEL_PX || r.height < LABEL_PX || !onScreen(r)) return
-    const text = `${areaLabel(a.name).replace(/ /g, ' ')} ${a.count.toLocaleString('en')}`, width = text.length * CHAR_PX + 8
+    const text = `${areaLabels(d.areas)[k]!.replace(/ /g, ' ')} ${a.count.toLocaleString('en')}`, width = text.length * CHAR_PX + 8
     const [lx, ly] = areaCentre(d, t, k)
     // The middle of the hull, pulled into view while some of the hull is in view, so a name stays beside the code being read.
     const inL = Math.max(r.left, 0), inR = Math.min(r.left + r.width, v.width), inT = Math.max(r.top, 0), inB = Math.min(r.top + r.height, v.height)
