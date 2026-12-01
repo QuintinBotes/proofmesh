@@ -2708,24 +2708,6 @@
     "FR3106": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
-    "FR3110": [
-      "packages/proofmesh/test/service-identity.test.ts"
-    ],
-    "FR3111": [
-      "packages/proofmesh/test/service-identity.test.ts"
-    ],
-    "FR3112": [
-      "packages/proofmesh/test/service-identity.test.ts"
-    ],
-    "FR3113": [
-      "packages/proofmesh/test/service-identity.test.ts"
-    ],
-    "FR3114": [
-      "packages/proofmesh/test/service-identity.test.ts"
-    ],
-    "FR3115": [
-      "packages/proofmesh/test/service-identity.test.ts"
-    ],
     "FR3200": [
       "packages/proofmesh/test/set-queries.test.ts"
     ],
@@ -2963,6 +2945,18 @@
       "packages/proofmesh/test/scip-calls.test.ts"
     ],
     "FR3038": [
+      "packages/proofmesh/test/go-benchmark.test.ts"
+    ],
+    "FR3150": [
+      "packages/proofmesh/test/python-src-layout.test.ts"
+    ],
+    "FR3151": [
+      "packages/proofmesh/test/python-src-layout.test.ts"
+    ],
+    "FR3152": [
+      "packages/proofmesh/test/python-src-layout.test.ts"
+    ],
+    "FR3153": [
       "packages/proofmesh/test/go-benchmark.test.ts"
     ],
     "FR3019": [

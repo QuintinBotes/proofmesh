@@ -12,27 +12,6 @@ Proofmesh never connects to a metrics system or a running service (A30). A perso
 
 `proofmesh observe validate <file>` checks a file without importing it.
 
-## Service identity (#590, FR3110 to FR3114)
-
-Telemetry, workloads, clients and code join on one id per service, `service:<namespace>/<name>`, which a person declares and Proofmesh verifies. It never infers one. Each repository may check in `.proofmesh/services.yaml` (`schemas/services/0.1.schema.json`); a workspace's map is the union of its members' files, so one file can declare the services of several repositories, and a service declared twice is refused.
-
-```yaml
-schema_version: "0.1"
-services:
-  - id: service:shop/orders
-    repository: orders          # the registered name
-    path: services/orders       # a monorepo holds many services; the root when absent
-    workloads: [orders-web]
-    telemetry:
-      - { namespace: shop, name: orders }   # OpenTelemetry service.namespace and service.name
-    clients: [OrdersClient]
-    aliases: [orders-service]
-```
-
-- `proofmesh workspace link` resolves a `calls_service` name or a registry entry that the map declares to that service's repository at confidence 1, with the service ids in the link's `detail`. A declared name wins over name matching, which is used only for names the map does not declare. A name two services declare is a candidate, never a pick. The map's digest joins the link file's identity, so a changed map seals a new file.
-- `proofmesh services check <workspace | repository> [<otlp.json>...] [--json]` verifies the declarations (a repository that is not registered, a path that is not a directory, two services in one place, a telemetry or other name claimed twice) and maps each OTLP resource's `service.namespace` and `service.name` through the map. A name is mapped only by an exact declaration. `unknown_service` and `unknown_service:*`, names the map does not declare (including one that differs only by namespace) and names two services declare are listed for review and never merged. It exits 1 on a bad declaration or a clash.
-- `proofmesh export` keys a declared service by its canonical id (`service:shop/orders`), keys its declared workloads by that id in place of the repository name, and ends a resolved service link at the service id.
-
 ## Queries
 
 - `get_table_reach` lists the reads of the entities mapped to a table beside the static reach.

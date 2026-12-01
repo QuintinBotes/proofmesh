@@ -303,6 +303,8 @@ describe('FR218 a language listed as supported for a tier has its Rosetta sectio
     let doc = fs.readFileSync(path.join(ROOT, 'docs', 'proofmesh', 'languages.md'), 'utf8')
     if (extraRow) doc = doc.replace(/(\| `typescript` \| precise \|.*\n)/, `$1${extraRow}\n`)
     fs.writeFileSync(path.join(root, 'docs', 'proofmesh', 'languages.md'), doc)
+    // A row the documentation marks supported is held to the committed benchmark results.
+    fs.cpSync(path.join(ROOT, 'bench', 'graph-bench', 'results'), path.join(root, 'bench', 'graph-bench', 'results'), { recursive: true })
     return root
   }
   const run = (root: string) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'check-languages.mjs'), root], { encoding: 'utf8' })

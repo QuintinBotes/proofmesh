@@ -9,11 +9,10 @@ import { EvidenceStore } from '../evidence/store.js'
 import { readSql } from '../core/schemas.js'
 import { Catalog, noSnapshot, type LinkFileRecord } from '../meshstore/catalog.js'
 import { openSnapshot } from '../meshstore/snapshot.js'
-import { loadServiceMap, servicesNamed, type Service, type ServiceMap } from '../services/identity.js'
 
 export const LINK_FORMAT_VERSION = '0.3'
 /** Each rule's version, and the link format's, join the link file's identity: a changed rule or format seals a new file. */
-export const RULES = { http_route: '3', messaging: '1', package: '1', service_name: '2', service_registry: '2', cloud_deploy: '1', cloud_messaging: '1', package_symbol: '1' } as const
+export const RULES = { http_route: '3', messaging: '1', package: '1', service_name: '1', service_registry: '1', cloud_deploy: '1', cloud_messaging: '1', package_symbol: '1' } as const
 export const linkPath = (dataDir: string, id: string) => path.join(dataDir, 'links', `${id}.db`)
 
 type Member = { repository_id: string; snapshot_id: string; name: string; db: Database.Database; registry?: Registry }
@@ -57,29 +56,22 @@ export function registryScore(entry: RegistryEntry, repositoryName: string): num
  * entry, not a code fact, is the link's source: its id is `<path>#<name>`. An entry no member is stays a boundary on the registry's
  * member; an entry whose best match is the registry's own repository says nothing across repositories.
  */
-export function registryLinks(members: Array<Pick<Member, 'repository_id' | 'name' | 'registry'>>, services?: ServiceMap): Link[] {
+export function registryLinks(members: Array<Pick<Member, 'repository_id' | 'name' | 'registry'>>): Link[] {
   const links: Link[] = []
   for (const m of members) {
     const seen = new Set<string>()
     for (const e of m.registry?.entries ?? []) {
       if (seen.has(e.name)) continue
       seen.add(e.name)
-      // A name the service map declares is resolved from it, never scored by similarity (#590).
-      const declared = declaredServices(services, e.service, e.name)
-      const scored = members.map((o) => ({ member: o, repository_id: o.repository_id, confidence: declared.length ? (declared.some((s) => s.repository === o.name) ? 1 : 0) : registryScore(e, o.name) })).filter((c) => c.confidence > 0)
+      const scored = members.map((o) => ({ member: o, repository_id: o.repository_id, confidence: registryScore(e, o.name) })).filter((c) => c.confidence > 0)
       const top = Math.max(0, ...scored.map((c) => c.confidence)), callers = scored.filter((c) => c.confidence === top)
       if (callers.some((c) => c.member === m)) continue
       const entry = { type: 'calls_service', rule: 'service_registry' as const, source_symbol_id: `${m.registry!.path}#${e.name}`, source_assertion_id: `service_registry:${m.repository_id}:${m.registry!.path}#${e.name}` }
       if (!callers.length) links.push({ ...entry, source_repository_id: m.repository_id, targets: [] })
-      for (const c of callers) links.push({ ...entry, source_repository_id: c.repository_id, targets: [{ repository_id: m.repository_id, symbol_id: null, confidence: c.confidence }], ambiguous: callers.length > 1, ...(declared.length ? { detail: { services: declared.map((s) => s.id) } } : {}) })
+      for (const c of callers) links.push({ ...entry, source_repository_id: c.repository_id, targets: [{ repository_id: m.repository_id, symbol_id: null, confidence: c.confidence }], ambiguous: callers.length > 1 })
     }
   }
   return links
-}
-
-/** The services the map declares under any of these names, once each. */
-function declaredServices(services: ServiceMap | undefined, ...names: Array<string | undefined>): Service[] {
-  return services ? [...new Map(names.flatMap((n) => (n ? servicesNamed(services, n) : [])).map((s) => [s.id, s])).values()] : []
 }
 
 /** A member's registry as its snapshot captured it, never the working tree, so the link file is reproducible. */
@@ -338,7 +330,7 @@ type Fact = { assertion_id: string; source_id: string; name: string }
 type Sym = { id: string; qualified_name: string }
 
 /** The link rules over the members: each outbound fact of one member against what the other members declare. */
-function matchAll(members: Member[], store: EvidenceStore, services?: ServiceMap): Link[] {
+function matchAll(members: Member[], store: EvidenceStore): Link[] {
   const links: Link[] = []
   const others = (m: Member) => members.filter((o) => o !== m)
   const bestOf = (scored: Target[]): Target[] => {
@@ -380,13 +372,6 @@ function matchAll(members: Member[], store: EvidenceStore, services?: ServiceMap
     }
     // service_name: a named downstream service to the member repository that is that service.
     for (const f of q<Fact>(m.db, "select a.id as assertion_id, a.source_id, t.qualified_name as name from assertion a join symbol t on t.id = a.target_id where a.type = 'calls_service' and t.kind = 'service'")) {
-      // A declared name is resolved through the service map; only a name the map does not declare falls back to matching by name (#590).
-      const declared = declaredServices(services, f.name)
-      if (declared.length) {
-        const repos = [...new Set(declared.map((s) => s.repository))], targets = members.filter((o) => repos.includes(o.name)).map((o) => ({ repository_id: o.repository_id, symbol_id: null, confidence: 1 }))
-        if (!targets.some((t) => t.repository_id === m.repository_id)) links.push({ type: 'calls_service', rule: 'service_name', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets, ambiguous: declared.length > 1, detail: { services: declared.map((s) => s.id) } })
-        continue
-      }
       if (serviceMatches(f.name, m.name)) continue
       const scored = others(m).filter((o) => serviceMatches(f.name, o.name)).map((o) => ({ repository_id: o.repository_id, symbol_id: null, confidence: 0.7 }))
       links.push({ type: 'calls_service', rule: 'service_name', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets: scored })
@@ -408,7 +393,7 @@ function matchAll(members: Member[], store: EvidenceStore, services?: ServiceMap
       if (across(best)) links.push({ type: 'uses_resource', rule: 'cloud_messaging', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets: best })
     }
   }
-  return [...links, ...registryLinks(members, services), ...members.flatMap((m) => packageSymbolLinks(m, members, packages))]
+  return [...links, ...registryLinks(members), ...members.flatMap((m) => packageSymbolLinks(m, members, packages))]
 }
 
 /** Seals the link file of a workspace's current member snapshots, or returns the one already sealed for the same identity. */
@@ -424,13 +409,11 @@ export function buildLinkFile(catalog: Catalog, dataDir: string, workspace: stri
     // The registries a workspace names are inputs too: naming another one must seal another file.
     const registries = catalog.workspaceRegistries(workspace), store = new EvidenceStore(dataDir)
     for (const m of members) { const p = registries.get(m.repository_id); if (p !== undefined) m.registry = readRegistry(m, store, p) }
-    // The service map is an input too (#590): it is read from the members' working trees, so its digest joins the identity.
-    const services = loadServiceMap(ws.members.map((id) => catalog.repository(id)))
-    const identity = canonicalJson({ format: LINK_FORMAT_VERSION, members: members.map((m) => ({ repository_id: m.repository_id, snapshot_id: m.snapshot_id })), rules: RULES, ...(registries.size ? { registries: Object.fromEntries(registries) } : {}), ...(services.services.length ? { services: services.digest } : {}) })
+    const identity = canonicalJson({ format: LINK_FORMAT_VERSION, members: members.map((m) => ({ repository_id: m.repository_id, snapshot_id: m.snapshot_id })), rules: RULES, ...(registries.size ? { registries: Object.fromEntries(registries) } : {}) })
     const id = `link_${sha256(identity).slice(0, 24)}`
     const existing = catalog.linkFile(id)
     if (existing) { openLinkFile(catalog, existing).close(); return { record: existing, created: false, counts: countLinks(catalog, existing) } }
-    const links = matchAll(members, store, services)
+    const links = matchAll(members, store)
     // A directory of its own per run: another run sealing the same link file must not have its staging removed or overwritten.
     const staging = path.join(dataDir, 'staging', `${id}.${process.pid}.${randomToken().slice(0, 8)}`, 'links.db')
     fs.mkdirSync(path.dirname(staging), { recursive: true })
@@ -452,8 +435,7 @@ export function buildLinkFile(catalog: Catalog, dataDir: string, workspace: stri
         else if (l.targets.length === 0) link.run(linkId, l.type, l.rule, l.source_repository_id, l.source_symbol_id, l.source_assertion_id, null, null, 1, 'unresolved', 'no_match', detail)
         else {
           link.run(linkId, l.type, l.rule, l.source_repository_id, l.source_symbol_id, l.source_assertion_id, null, null, only!.confidence, 'candidate', 'ambiguous', detail)
-          // A candidate with no symbol (a service the map or a registry names) is keyed by '', as a primary key cannot be null.
-          for (const t of l.targets) candidate.run(linkId, t.repository_id, t.symbol_id ?? '', t.confidence)
+          for (const t of l.targets) candidate.run(linkId, t.repository_id, t.symbol_id, t.confidence)
         }
       }
     })()

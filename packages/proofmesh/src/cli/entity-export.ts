@@ -8,11 +8,9 @@ import { openLinkFile } from '../links/index.js'
 import { Catalog, type RepositoryRow, type SnapshotRow } from '../meshstore/catalog.js'
 import { openSnapshot } from '../meshstore/snapshot.js'
 import { terrainArea } from '../query/galaxy.js'
-import { loadServiceMap, type ServiceMap } from '../services/identity.js'
 
 // An incremental feed of top-level entities for an organisational knowledge graph (#587). Keys are
-// `<kind>:<repository name>:<name>` and do not change between snapshots; nothing is sent anywhere. A service the repositories' service map
-// declares (#590) is keyed by its canonical id, `service:<namespace>/<name>`, and its workloads by that id in place of the repository name.
+// `<kind>:<repository name>:<name>` and do not change between snapshots; nothing is sent anywhere.
 export type Fact = { practice: string; value: number; fact_id: string; definition_hash: string; tool_version: string; evidence: string }
 export type Entity = { key: string; kind: string; name: string; path: string | null; sites: number | null; from: string | null; to: string | null; rule: string | null; type: string | null; confidence: number | null; fact: Fact | null }
 type Stamp = { snapshot: string; commit: string | null; commit_time: string | null; link_file: string | null }
@@ -28,18 +26,16 @@ const FACTS: Record<string, { sql: string; kinds: string[] }> = {
   channels_consumed: { sql: "select count(distinct t.id) from assertion a join symbol t on t.id = a.target_id where a.type = 'consumes' and t.kind = 'channel'", kinds: ['channel'] },
 }
 
-function snapshotEntities(db: Database.Database, repo: RepositoryRow, snapshot: SnapshotRow, commit: string | null, toolVersion: string, services: ServiceMap): Map<string, Entity> {
+function snapshotEntities(db: Database.Database, repo: RepositoryRow, snapshot: SnapshotRow, commit: string | null, toolVersion: string): Map<string, Entity> {
   const out = new Map<string, Entity>()
   const add = (e: Partial<Entity> & Pick<Entity, 'key' | 'kind' | 'name'>) => out.set(e.key, { ...blank, ...e })
   const name = repo.name
   add({ key: `repository:${name}`, kind: 'repository', name })
-  const mine = services.services.filter((s) => s.repository === name)
-  for (const s of mine) add({ key: s.id, kind: 'service', name: s.id, path: s.path })
   const areas = new Set((db.prepare("select path from file where disposition = 'indexed'").pluck().all() as string[]).map(terrainArea))
   for (const a of areas) add({ key: `area:${name}:${a}`, kind: 'area', name: a })
   const sql = `select s.kind, s.qualified_name as name, min(f.path) as path, count(*) as sites from symbol s join file f on f.id = s.file_id
     where s.kind in (${KINDS.map(() => '?').join(',')}) group by s.kind, s.qualified_name`
-  for (const r of db.prepare(sql).all(...KINDS) as Array<{ kind: string; name: string; path: string; sites: number }>) add({ key: `${r.kind}:${(r.kind === 'workload' ? mine.find((s) => s.workloads.includes(r.name.split('/').pop()!))?.id : undefined) ?? name}:${r.name}`, kind: r.kind, name: r.name, path: r.path, sites: r.sites })
+  for (const r of db.prepare(sql).all(...KINDS) as Array<{ kind: string; name: string; path: string; sites: number }>) add({ key: `${r.kind}:${name}:${r.name}`, kind: r.kind, name: r.name, path: r.path, sites: r.sites })
   for (const [practice, f] of Object.entries(FACTS)) {
     const definition_hash = sha256(f.sql)
     const evidence = JSON.stringify({ tool: 'find_symbols', arguments: { repository_id: repo.id, snapshot_id: snapshot.id, kinds: f.kinds } })
@@ -65,10 +61,8 @@ function linkEntities(catalog: Catalog, linkFileId: string, repo: RepositoryRow)
       return s ? `${s.kind}:${m!.name}:${s.name}` : null
     }
     const out = new Map<string, Entity>()
-    for (const l of links.prepare("select * from link where resolution = 'resolved' and (source_repository_id = ? or target_repository_id = ?)").all(repo.id, repo.id) as Array<{ type: string; rule: string; source_repository_id: string; source_symbol_id: string; target_repository_id: string; target_symbol_id: string; confidence: number; detail: string | null }>) {
-      // A link a declared service resolved has no target symbol: its end is the service's canonical id.
-      const declared = (JSON.parse(l.detail ?? '{}').services ?? []) as string[]
-      const from = keyOf(l.source_repository_id, l.source_symbol_id), to = keyOf(l.target_repository_id, l.target_symbol_id) ?? (declared.length === 1 ? declared[0]! : null)
+    for (const l of links.prepare("select * from link where resolution = 'resolved' and (source_repository_id = ? or target_repository_id = ?)").all(repo.id, repo.id) as Array<{ type: string; rule: string; source_repository_id: string; source_symbol_id: string; target_repository_id: string; target_symbol_id: string; confidence: number }>) {
+      const from = keyOf(l.source_repository_id, l.source_symbol_id), to = keyOf(l.target_repository_id, l.target_symbol_id)
       if (!from || !to) continue
       const key = `link:${l.rule}:${l.type}:${from}->${to}`
       out.set(key, { ...blank, key, kind: 'link', name: key, from, to, rule: l.rule, type: l.type, confidence: l.confidence })
@@ -88,12 +82,12 @@ function commitTime(root: string, commit: string | null): string | null {
 
 const digest = (e: Entity) => sha256(canonicalJson(e))
 
-function gather(catalog: Catalog, repo: RepositoryRow, snapshot: SnapshotRow, linkFile: string | null, toolVersion: string, services: ServiceMap) {
+function gather(catalog: Catalog, repo: RepositoryRow, snapshot: SnapshotRow, linkFile: string | null, toolVersion: string) {
   const db = openSnapshot(catalog, snapshot)
   try {
     const git = db.prepare("select value from meta where key = 'git'").pluck().get() as string | undefined
     const commit: string | null = JSON.parse(git ?? '{}').commit ?? null
-    const entities = snapshotEntities(db, repo, snapshot, commit, toolVersion, services)
+    const entities = snapshotEntities(db, repo, snapshot, commit, toolVersion)
     if (linkFile) for (const [k, v] of linkEntities(catalog, linkFile, repo)) entities.set(k, v)
     return { entities, stamp: { snapshot: snapshot.id, commit, commit_time: commitTime(repo.root, commit), link_file: linkFile } as Stamp }
   } finally { db.close() }
@@ -122,9 +116,7 @@ export function exportEntities(catalog: Catalog, repo: RepositoryRow, snapshot: 
     linkFile = catalog.latestLinkFile(ws.name)?.id ?? null
     if (!linkFile) throw new ProofmeshError('SNAPSHOT_UNAVAILABLE', `no link file for workspace ${ws.name}; run "proofmesh workspace link ${ws.name}" first`)
   }
-  // The map is read from the working trees of the repositories in scope, so --since compares both sides against the same map.
-  const services = loadServiceMap(o.workspace ? catalog.workspace(o.workspace).members.map((id) => catalog.repository(id)) : [repo])
-  const now = gather(catalog, repo, snapshot, linkFile, o.version, services)
+  const now = gather(catalog, repo, snapshot, linkFile, o.version)
   let before: Map<string, Entity> | null = null
   let sinceStamp: { snapshot: string; link_file: string | null } | null = null
   if (o.since) {
@@ -141,7 +133,7 @@ export function exportEntities(catalog: Catalog, repo: RepositoryRow, snapshot: 
     if (!old || old.repository_id !== repo.id) throw new ProofmeshError('NOT_FOUND', `snapshot ${base.snapshot} is not a retained snapshot of ${repo.name}; export in full instead`)
     // A link file that is gone or was not exported is compared as empty: its links are sent again, none removed.
     const baseLinks = linkFile && base.link_file && catalog.linkFile(base.link_file) ? base.link_file : null
-    before = gather(catalog, repo, old, baseLinks, base.tool_version, services).entities
+    before = gather(catalog, repo, old, baseLinks, base.tool_version).entities
     sinceStamp = { snapshot: old.id, link_file: baseLinks }
   }
   // A fact is never recomputed against a newer tree: the header says whether the checked-out commit has moved past the snapshot's.

@@ -40,25 +40,25 @@
     "Q4": {
      "hits": 0,
      "reported": 0,
-     "expected": 12,
+     "expected": 14,
      "precision": null,
      "recall": 0.0,
      "class": "implementers"
     },
     "Q5": {
-     "hits": 8,
-     "reported": 8,
+     "hits": 11,
+     "reported": 11,
      "expected": 11,
      "precision": 1.0,
-     "recall": 0.7272727272727273,
+     "recall": 1.0,
      "class": "importers"
     },
     "Q6": {
-     "hits": 12,
-     "reported": 12,
+     "hits": 51,
+     "reported": 51,
      "expected": 51,
      "precision": 1.0,
-     "recall": 0.23529411764705882,
+     "recall": 1.0,
      "class": "dependents"
     },
     "Q7": {
@@ -301,74 +301,74 @@
   "precise": {
    "questions": {
     "Q1": {
-     "hits": 17,
-     "reported": 18,
+     "hits": 211,
+     "reported": 216,
      "expected": 214,
-     "precision": 0.9444444444444444,
-     "recall": 0.0794392523364486,
+     "precision": 0.9768518518518519,
+     "recall": 0.985981308411215,
      "class": "callers"
     },
     "Q2": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 15,
+     "reported": 15,
      "expected": 15,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
      "class": "callers"
     },
     "Q3": {
-     "hits": 8,
-     "reported": 8,
+     "hits": 9,
+     "reported": 9,
      "expected": 9,
      "precision": 1.0,
-     "recall": 0.8888888888888888,
+     "recall": 1.0,
      "class": "callers"
     },
     "Q4": {
-     "hits": 9,
-     "reported": 11,
-     "expected": 12,
-     "precision": 0.8181818181818182,
-     "recall": 0.75,
+     "hits": 14,
+     "reported": 14,
+     "expected": 14,
+     "precision": 1.0,
+     "recall": 1.0,
      "class": "implementers"
     },
     "Q5": {
-     "hits": 8,
-     "reported": 8,
+     "hits": 11,
+     "reported": 11,
      "expected": 11,
      "precision": 1.0,
-     "recall": 0.7272727272727273,
+     "recall": 1.0,
      "class": "importers"
     },
     "Q6": {
-     "hits": 12,
-     "reported": 12,
+     "hits": 51,
+     "reported": 51,
      "expected": 51,
      "precision": 1.0,
-     "recall": 0.23529411764705882,
+     "recall": 1.0,
      "class": "dependents"
     },
     "Q7": {
-     "hits": 21,
-     "reported": 32,
+     "hits": 25,
+     "reported": 38,
      "expected": 26,
-     "precision": 0.65625,
-     "recall": 0.8076923076923077,
+     "precision": 0.6578947368421053,
+     "recall": 0.9615384615384616,
      "class": "callers3"
     },
     "Q8": {
-     "found": false,
-     "valid": false,
-     "hops": null,
+     "found": true,
+     "valid": true,
+     "hops": 7,
      "shortest": 7,
      "class": "path"
     },
     "Q9": {
-     "hits": 1,
-     "reported": 2,
+     "hits": 23,
+     "reported": 24,
      "expected": 23,
-     "precision": 0.5,
-     "recall": 0.043478260869565216,
+     "precision": 0.9583333333333334,
+     "recall": 1.0,
      "class": "type_users"
     },
     "Q12": {
@@ -380,43 +380,43 @@
      "class": "roots"
     },
     "Qt": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 7,
+     "reported": 7,
      "expected": 12,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 0.5833333333333334,
      "class": "tests"
     },
     "Q7b": {
-     "hits": 42,
-     "reported": 49,
+     "hits": 345,
+     "reported": 364,
      "expected": 352,
-     "precision": 0.8571428571428571,
-     "recall": 0.11931818181818182,
+     "precision": 0.9478021978021978,
+     "recall": 0.9801136363636364,
      "class": "callers3"
     },
     "Q7c": {
-     "hits": 10,
-     "reported": 12,
+     "hits": 14,
+     "reported": 16,
      "expected": 14,
-     "precision": 0.8333333333333334,
-     "recall": 0.7142857142857143,
+     "precision": 0.875,
+     "recall": 1.0,
      "class": "callers3"
     },
     "Qtb": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 12,
+     "reported": 13,
      "expected": 13,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 0.9230769230769231,
+     "recall": 0.9230769230769231,
      "class": "tests"
     },
     "Qtc": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 6,
+     "reported": 6,
      "expected": 9,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 0.6666666666666666,
      "class": "tests"
     }
    }

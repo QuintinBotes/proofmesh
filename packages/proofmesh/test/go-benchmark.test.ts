@@ -138,6 +138,18 @@ describe('FR3037 compiler truth for Python, Ruby, C and Rust from producers that
     expect(facts.filter((f) => f[0] === 'site').map((f) => f[3]).sort()).toEqual(['cxx . . $ `<file>/b.h`/', 'cxx . . $ f(1).'])
   })
 
+  it('FR3153 reads a Python class named in the base list of a header as implementing it, where scip-python wrote no relationship', () => {
+    const def = (name: string, line: number) => ['site', 'a.py', 0, name, 1, [line, 6, 7], null]
+    const ref = (name: string, line: number, col: number) => ['site', 'a.py', 0, name, 8, [line, col, col + 4], null]
+    const lines: Record<string, string> = { 'a.py:1': 'class Base:', 'a.py:2': 'class Kept(Base):', 'a.py:3': 'class Lost(', 'a.py:4': '    Other, Base,', 'a.py:5': '):', 'a.py:6': 'class Meta(metaclass=Base):', 'a.py:7': 'class Generic(Other[Base]):', 'a.py:8': 'class Other:' }
+    const rows = [def('P/Base#', 0), def('P/Kept#', 1), def('P/Lost#', 2), def('P/Meta#', 5), def('P/Generic#', 6), def('P/Other#', 7),
+      ref('P/Base#', 1, 11), ref('P/Other#', 3, 4), ref('P/Base#', 3, 11), ref('P/Base#', 5, 21), ref('P/Other#', 6, 14), ref('P/Base#', 6, 20),
+      ['relationship', 'a.py', 'P/Kept#', { symbol: 'P/Base#', is_implementation: true }]]
+    const out = py(`from scip_truth import Facts, derive\nlines = ${JSON.stringify(lines)}\nf = Facts(json.load(sys.stdin), {'a.py'}, lambda p, n: lines.get(f'{p}:{n}', ''), {'implements': 'python'})\nprint(json.dumps(sorted(derive(f, {'class': 'implementers', 'symbol': 'P/Base#'})['items'])))\n`, rows)
+    expect(out.status, out.stderr).toBe(0)
+    expect(JSON.parse(out.stdout)).toEqual([['a.py', 2], ['a.py', 3]])
+  })
+
   it('resolves imports to files for Python and Rust statements that span lines, and an #include for C, as the profile says', () => {
     const def = (file: string, name: string) => ['site', file, 0, name, 1, [0, 0, 1], null]
     const use = (file: string, name: string, line: number) => ['site', file, 0, name, 0, [line, 0, 1], null]

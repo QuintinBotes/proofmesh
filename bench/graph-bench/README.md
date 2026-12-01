@@ -283,19 +283,21 @@ Results (2026-11-30), precision / recall over all questions of a class, as for G
 
 | Class, precision / recall | Python syntax | Python Pyright | Ruby syntax | Ruby SCIP fidelity | C syntax | C SCIP fidelity | Rust syntax | Rust SCIP fidelity |
 |---|---|---|---|---|---|---|---|---|
-| callers (Q1 to Q3) | - / 0% | 96.2% / 10.5% | 100% / 18.6% | 100% / 37.2% | 98.8% / 100% | 98.8% / 98.8% | 100% / 62.9% | 100% / 74.3% |
-| implementers (Q4) | - / 0% | 81.8% / 75% | n/a | n/a | n/a | n/a | n/a | n/a |
-| importers (Q5) | 100% / 72.7% | 100% / 72.7% | n/a | n/a | - / 0% | 100% / 100% | - / 0% | 100% / 56.2% |
-| dependents (Q6) | 100% / 23.5% | 100% / 23.5% | n/a | n/a | - / 0% | 100% / 100% | - / 0% | 100% / 83.3% |
-| callers to 3 hops (Q7) | - / 0% | 78.5% / 18.6% | 100% / 63.6% | 100% / 90.9% | 0% / 0% | 0% / 0% | 97.9% / 41.1% | 100% / 99.1% |
-| call path (Q8) | no valid path (shortest 7) | no valid path (shortest 7) | no valid path (shortest 4) | no valid path (shortest 4) | valid (shortest 3) | valid (shortest 3) | no valid path (shortest 7) | valid (shortest 7) |
-| type users (Q9) | 50% / 4.3% | 50% / 4.3% | - / 0% | 96% / 100% | - / 0% | 95% / 100% | 66.7% / 40% | 83.3% / 100% |
+| callers (Q1 to Q3) | - / 0% | 97.9% / 98.7% | 100% / 18.6% | 100% / 37.2% | 98.8% / 100% | 98.8% / 98.8% | 100% / 62.9% | 100% / 74.3% |
+| implementers (Q4) | - / 0% | 100% / 100% | n/a | n/a | n/a | n/a | n/a | n/a |
+| importers (Q5) | 100% / 100% | 100% / 100% | n/a | n/a | - / 0% | 100% / 100% | - / 0% | 100% / 56.2% |
+| dependents (Q6) | 100% / 100% | 100% / 100% | n/a | n/a | - / 0% | 100% / 100% | - / 0% | 100% / 83.3% |
+| callers to 3 hops (Q7) | - / 0% | 91.9% / 98.0% | 100% / 63.6% | 100% / 90.9% | 0% / 0% | 0% / 0% | 97.9% / 41.1% | 100% / 99.1% |
+| call path (Q8) | no valid path (shortest 7) | valid (shortest 7) | no valid path (shortest 4) | no valid path (shortest 4) | valid (shortest 3) | valid (shortest 3) | no valid path (shortest 7) | valid (shortest 7) |
+| type users (Q9) | 50% / 4.3% | 95.8% / 100% | - / 0% | 96% / 100% | - / 0% | 95% / 100% | 66.7% / 40% | 83.3% / 100% |
 | entry points (Q12) | 0% / 0% | 0% / 0% | n/a | n/a | 100% / 100% | 100% / 100% | 0% / - | - / - |
-| tests that reach (Qt) | - / 0% | - / 0% | - / 0% | 100% / 66.7% | 100% / 68.9% | 77.8% / 14.9% | - / 0% | 50% / 1.3% |
+| tests that reach (Qt) | - / 0% | 96.2% / 73.5% | - / 0% | 100% / 66.7% | 100% / 68.9% | 77.8% / 14.9% | - / 0% | 50% / 1.3% |
 
 - A SCIP call is a call site the syntax tier found, resolved through the index, so the SCIP tier's caller recall is capped by the syntax tier's: Ruby 37% against 19%.
 - C's SCIP tier first reported its call sites at line 1 of the file (the module), so no caller matched (0 of 85; #437). scip-clang gives no enclosing range and the syntax tier spans a C function at its declarator, so a call in the body fell outside every definition. The importer now takes the caller from the function the syntax tier found the call in, and Q1 is 98.8% / 98.8%.
-- Python's Pyright tier recalls 10.5% of the callers of Q1 to Q3 and 18.6% of Q7 at 78.5% precision; its Q8 path is not valid.
+- Python's Pyright tier recalled 10.5% of the callers of Q1 to Q3 and 18.6% of Q7, and Q8 had no valid path (#633). Pyright was given no `src` search path, so `import click` and `from click.utils import echo` (every test and example) resolved to nothing, and the file imports had the same blind spot; both now search `src/` when the repository has Python files in it, which took Q1 from 7.9% to 98.6% recall. Q5 and Q6 follow a name imported through a re-export (`from click import Option`, declared in `core.py`) to the declaring file, as the truth does. Q9 counts the uses a test makes of a class through a module alias (`click.Command`), an object created (`Command(...)`) and a re-export. Q8 needs the edge from `get_help_option` to the nested `show_help` it passes as `callback=`, which the truth counts and the adapter now records as a call with `detail.passed`.
+- The Q4 truth lacked `File(ParamType)` and `Path(ParamType)` (`types.py` lines 642 and 764): scip-python wrote no implementation relationship for those two classes, though its index references `ParamType#` at the base-list position of each header. The truth now also reads a class referenced in a `class Name(...)` base list as a base (the same repair as PHP's). Its expected implementers went from 12 to 14, the facts digest did not change, and ProofMesh's answer was right all along (14 rows).
+- Python's `precise` tier now meets every bar (Q1 97.7% / 98.6%, Q2 and Q3 100%, Q4 to Q6 100%, Q8 valid at 7 hops, Q9 95.8% / 100%) and is marked `supported`. Its `syntax` tier does not: Q1 to Q3 need name matching for Python (#634), the 95.5% symbol precision is scip-python leaving out overloaded and redefined functions, and Q9 needs type references.
 - Importing a scip-ruby index failed on parameter symbols (`run().(lint)`): the importer made one symbol for the method and one for each parameter at the same span and the second collided with the first (`UNIQUE constraint failed: symbol.id`). A parameter is now treated as a type parameter is (FR3033).
 
 ### PHP and C# (#9)
