@@ -187,7 +187,7 @@ describe('#31 an index of a few edited TypeScript files patches the newest snaps
     const ask = (stored: Record<string, unknown>) => {
       db.exec('delete from meta')
       db.prepare("insert into meta values ('identity', ?)").run(JSON.stringify(stored))
-      return planPatch(db, { identity, paths: [], hashes: new Map(), docs: {}, envFiles: {}, runs: [], cached: () => true })
+      return planPatch(db, { identity, paths: [], hashes: new Map(), docs: {}, envFiles: {}, runs: [], cached: () => true, readsEnv: () => false })
     }
     expect(ask({ ...identity, format_version: '0.18' })).toBe('its identity differs beyond the manifest')
     expect(ask({ ...identity, metrics: 0 })).toBe('its identity differs beyond the manifest')

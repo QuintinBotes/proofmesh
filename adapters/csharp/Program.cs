@@ -42,7 +42,6 @@ var index = new DeclarationIndex();
 var treeByPath = new Dictionary<string, SyntaxTree>();
 var projectOf = new Dictionary<SyntaxTree, LoadedProject>();
 List<LoadedProject>? projects = null;
-var projectOf = new Dictionary<SyntaxTree, LoadedProject>();
 var pendingProjectFacts = new AnalyzeResult();
 var loadDiagnostics = new List<Proofmesh.Adapter.CSharp.Diagnostic>();
 var extensionFacts = new AnalyzeResult();
@@ -66,7 +65,6 @@ async Task EnsureLoadedAsync()
             // A linked tree may appear in several compilations. Keep the first owner, as in the analysis response.
             if (!projectOf.TryAdd(tree, p)) continue;
             Progress($"indexing declarations in {p.Name}");
-            projectOf.TryAdd(tree, p);
             index.IndexDeclarations(p.Compilation.GetSemanticModel(tree, ignoreAccessibility: true), tree);
             InitializeProgress("declarations", projectOf.Count, treeByPath.Count);
         }
