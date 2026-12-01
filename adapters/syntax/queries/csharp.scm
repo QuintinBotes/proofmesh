@@ -26,7 +26,7 @@
 ; Usings (FR115): the namespace or type as written, and the alias of `using A = B.C;`.
 (using_directive !name . [(identifier) (qualified_name)] @import.module) @import
 (using_directive name: (identifier) @import.alias . [(identifier) (qualified_name)] @import.module) @import
-; Supertypes: each type a base list names (FR3110). C# does not tell a base class from an interface in the list; the core names the relation once it has bound the type.
+; Supertypes: each type a base list names (FR3300). C# does not tell a base class from an interface in the list; the core names the relation once it has bound the type.
 (class_declaration (base_list [(identifier) (qualified_name) (generic_name)] @inherits))
 (struct_declaration (base_list [(identifier) (qualified_name) (generic_name)] @inherits))
 (record_declaration (base_list [(identifier) (qualified_name) (generic_name)] @inherits))

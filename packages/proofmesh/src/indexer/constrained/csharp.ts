@@ -1,4 +1,4 @@
-// C#'s rules for binding a name (FR3110 to FR3113). A type name is a type nested in an enclosing type (or one it inherits), else a type of an
+// C#'s rules for binding a name (FR3300 to FR3303). A type name is a type nested in an enclosing type (or one it inherits), else a type of an
 // enclosing namespace, innermost first, else a type of a namespace a `using` names (or an alias of one); a name written with its namespace is
 // that type. A member call binds to the methods of a type and, when it has none of that name, of its base types and interfaces: `F()` and
 // `this.F()` through the enclosing types, `base.F()` through the base types, `T.F()` through the type T, and `x.F()` through the type the source

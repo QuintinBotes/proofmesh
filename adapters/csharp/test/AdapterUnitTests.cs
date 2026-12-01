@@ -56,7 +56,7 @@ public class AdapterUnitTests
         Assert.Equal(ctx[0].LocalId, index.OwnerOf(partTwo.Members[0]));
     }
 
-    // FR3115: a base list's types are references; and compiler evidence for FR3116: Roslyn binds a generic instance to the generic overload.
+    // FR3305: a base list's types are references; and compiler evidence for FR3306: Roslyn binds a generic instance to the generic overload.
     [Fact]
     public void A_base_list_names_a_reference_to_each_type_it_lists_and_a_call_of_a_generic_instance_binds_to_the_generic_overload()
     {
