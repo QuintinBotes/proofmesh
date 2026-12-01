@@ -232,7 +232,6 @@ function answer(dataDir: string, tool: ToolName, input: Record<string, unknown>,
 }
 
 function catalogTool(catalog: Catalog, tool: ToolName, input: Record<string, unknown>): Envelope {
-  const started = Date.now()
   const { applied, limitations: clampNotes } = applyLimits(input.limits as Limits | undefined)
   let data: Record<string, unknown>, limitations: string[]
   if (tool === 'get_job') {
@@ -276,7 +275,7 @@ function catalogTool(catalog: Catalog, tool: ToolName, input: Record<string, unk
   return {
     schema_version: ENVELOPE_VERSION, query_id: queryId(), tool, snapshot: null, freshness: { mode: 'snapshot', status: 'catalog' }, coverage: null, data, evidence_ids: [],
     unresolved: { count: 0, scope: 'query', sample: [], by_reason: {} },
-    completion: { truncated: false, stop_reasons: Date.now() - started > applied.timeout_ms ? ['timeout'] : [], timed_out: false, next_cursor: null },
+    completion: { truncated: false, stop_reasons: [], timed_out: false, next_cursor: null },
     limits: { requested: (input.limits as Limits | undefined) ?? {}, applied }, limitations: [...clampNotes, ...limitations],
     ...(input.envelope === 'compact' ? { envelope: 'compact' as const } : {}),
   }

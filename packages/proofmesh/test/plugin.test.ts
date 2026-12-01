@@ -25,7 +25,10 @@ async function until(check: () => boolean, ms = 180000) {
 
 describe('A13 the Claude Code plugin: skill, MCP registration, commands, and hooks that keep the snapshot fresh after edits', () => {
   it('A13 the manifest, MCP registration, hooks and commands are well formed, and every command says what it does', () => {
-    expect(JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).name).toBe('proofmesh')
+    const manifest = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'))
+    expect(manifest.name).toBe('proofmesh')
+    // #554: with no version, Claude Code versions the plugin by its commit, so `claude plugin update` delivers every change; a hand-set one never moves.
+    expect(manifest).not.toHaveProperty('version')
     expect(JSON.parse(fs.readFileSync(path.join(PLUGIN, '.mcp.json'), 'utf8')).mcpServers.proofmesh).toEqual({ command: 'proofmesh', args: ['mcp', '--tools', 'core,data,claims'] })
     // FR421: every tool the skill and commands name is in a profile the registration loads.
     const docs = ['skills/proofmesh/SKILL.md', ...fs.readdirSync(path.join(PLUGIN, 'commands')).map((f) => `commands/${f}`)].map((f) => fs.readFileSync(path.join(PLUGIN, f), 'utf8')).join('\n')
