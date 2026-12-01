@@ -55,6 +55,11 @@ export function symbolResolver(catalog: Catalog, repo: RepositoryRow) {
           .all(file(line[1]!), Number(line[2])) as Array<End & { width: number }>
         rows = r.filter((x) => x.width === r[0]?.width).map(({ width, ...symbol }) => symbol)
       } else rows = find("s.kind='endpoint' and (s.name=? or s.qualified_name=?)", selector, selector)
+      // A sqlcommenter `controller#action` names a class and a method, not a file.
+      if (!rows.length && named) {
+        const method = `${named[1]}.${named[2]}`
+        rows = find("s.qualified_name=? or s.qualified_name like ? or substr(s.qualified_name,instr(s.qualified_name,':')+1)=?", method, `%.${method}`, method)
+      }
     }
     if (rows.length !== 1) return { reason: rows.length ? 'ambiguous' : 'not_indexed', candidates: rows.map((r) => r.stable_key).sort() }
     return { symbol: { ...rows[0]!, repository_id: owner.id } }

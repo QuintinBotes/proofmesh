@@ -1,0 +1,62 @@
+{
+ "resourceSpans": [
+  {
+   "scopeSpans": [
+    {
+     "spans": [
+      {
+       "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "spanId": "0000000000000001", "name": "SELECT product",
+       "startTimeUnixNano": "1767312001000000000", "endTimeUnixNano": "1767312001020000000",
+       "attributes": [
+        { "key": "db.collection.name", "value": { "stringValue": "public.Product" } },
+        { "key": "db.operation.name", "value": { "stringValue": "SELECT" } },
+        { "key": "db.query.summary", "value": { "stringValue": "SELECT product" } },
+        { "key": "server.address", "value": { "stringValue": "replica-1.db.example.test" } },
+        { "key": "server.port", "value": { "intValue": 5432 } },
+        { "key": "code.filepath", "value": { "stringValue": "src/products.ts" } },
+        { "key": "code.function", "value": { "stringValue": "names" } }
+       ]
+      },
+      {
+       "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "spanId": "0000000000000002", "name": "CALL",
+       "startTimeUnixNano": "1767312002000000000", "endTimeUnixNano": "1767312002050000000",
+       "attributes": [
+        { "key": "db.stored_procedure.name", "value": { "stringValue": "refresh_stock" } },
+        { "key": "server.address", "value": { "stringValue": "replica-1.db.example.test" } },
+        { "key": "server.port", "value": { "intValue": 5432 } }
+       ]
+      },
+      {
+       "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "spanId": "0000000000000003", "name": "SELECT",
+       "startTimeUnixNano": "1767312003000000000", "endTimeUnixNano": "1767312003010000000",
+       "attributes": [
+        { "key": "db.query.text", "value": { "stringValue": "SELECT price FROM product WHERE sku = 'secret-sku-1234' /*controller='ProductService',action='prices',route='%2Fproducts%2Fprices',traceparent='00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-0000000000000003-01'*/" } },
+        { "key": "server.address", "value": { "stringValue": "replica-1.db.example.test" } },
+        { "key": "server.port", "value": { "intValue": 5432 } }
+       ]
+      },
+      {
+       "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "spanId": "0000000000000004", "name": "SELECT",
+       "startTimeUnixNano": "1767312004000000000", "endTimeUnixNano": "1767312004030000000",
+       "attributes": [
+        { "key": "db.query.text", "value": { "stringValue": "SELECT p.id FROM product p JOIN orders o ON o.product_id = p.id WHERE o.total > 100" } },
+        { "key": "db.collection.name", "value": { "stringValue": "product" } },
+        { "key": "server.address", "value": { "stringValue": "replica-1.db.example.test" } },
+        { "key": "server.port", "value": { "intValue": 5432 } }
+       ]
+      },
+      {
+       "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "spanId": "0000000000000005", "name": "SELECT",
+       "startTimeUnixNano": "1767312005000000000", "endTimeUnixNano": "1767312005010000000",
+       "attributes": [
+        { "key": "db.query.text", "value": { "stringValue": "SELECT id FROM product WHERE name IN ('a', 'b', 'c" } },
+        { "key": "server.address", "value": { "stringValue": "replica-1.db.example.test" } },
+        { "key": "server.port", "value": { "intValue": 5432 } }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -8,10 +8,11 @@ import { findTables, type Table } from './table-reach.js'
 import { ormLoads } from './orm-loads.js'
 
 type Site = { symbol_id: string | null; symbol_key?: string; qualified_name: string; path: string; line: number }
-export type QuerySite = Site & { evidence: 'span' | 'parent_span' | 'shape' }
+export type QuerySite = Site & { evidence: 'span' | 'parent_span' | 'comment' | 'shape' }
 export type ObservedQuery = {
   fingerprint: string; statement: string; op: string; tables: string[]; columns: string[]; selected: string[] | null; source: string; format: string; window: { from: string; to: string }
   calls: number; total_ms: number; mean_ms: number; min_ms: number | null; max_ms: number; p50_ms: number | null; p95_ms: number | null; p99_ms: number | null
+  summary: string | null; procedure: string | null; tags: Record<string, string>; truncated: boolean
   stale: boolean; site?: QuerySite; candidates?: string[]
 }
 export type StaticSite = Site & { symbol_key: string; via: 'orm_load' | 'reference'; call?: string; status: 'observed' | 'stale' | 'static_only'; fingerprints: string[] }
@@ -56,7 +57,7 @@ export function queryObservations(db: Database.Database, store: EvidenceStore, c
     const stale = !!r.site && (r.site.repository_id !== repositoryId || !current || current.hash !== r.site.hash)
     return {
       fingerprint: r.fingerprint, statement: r.statement, op: r.op, tables: r.tables, columns: r.columns, selected: r.selected, source: r.source, format: r.format, window: { from: r.window_from, to: r.window_to },
-      calls: r.calls, total_ms: r.total_ms, mean_ms: r.mean_ms, min_ms: r.min_ms, max_ms: r.max_ms, p50_ms: r.p50_ms, p95_ms: r.p95_ms, p99_ms: r.p99_ms, stale,
+      calls: r.calls, total_ms: r.total_ms, mean_ms: r.mean_ms, min_ms: r.min_ms, max_ms: r.max_ms, p50_ms: r.p50_ms, p95_ms: r.p95_ms, p99_ms: r.p99_ms, summary: r.summary, procedure: r.procedure, tags: r.tags, truncated: r.truncated, stale,
       ...(r.site ? { site: { symbol_id: current?.id ?? null, symbol_key: r.site.stable_key, qualified_name: current?.qualified_name ?? r.site.name, path: current?.path ?? r.site.path, line: current?.line ?? r.site.start_line, evidence: r.site_evidence ?? 'span' } } : {}),
     }
   }
@@ -82,11 +83,12 @@ export function queryObservations(db: Database.Database, store: EvidenceStore, c
     }
     return { name, symbol_id: symbols[0]?.id ?? null, in_snapshot: symbols.length > 0, queries: linked, observed_only: unlinked, sites }
   })
-  const imports = new Map<string, { source: string; format: string; window: { from: string; to: string }; queries: number; imported_by: string; imported_at: string }>()
+  const windows = new Map(catalog.queryWindows(repositoryId).map((w) => [JSON.stringify([w.source, w.window_from, w.window_to]), w]))
+  const imports = new Map<string, { source: string; format: string; window: { from: string; to: string }; servers: string[]; dealloc: number | null; overflow: { calls: number; total_ms: number } | null; queries: number; imported_by: string; imported_at: string }>()
   for (const r of rows) {
     const k = JSON.stringify([r.source, r.window_from, r.window_to]), g = imports.get(k)
     if (g) g.queries++
-    else imports.set(k, { source: r.source, format: r.format, window: { from: r.window_from, to: r.window_to }, queries: 1, imported_by: r.imported_by, imported_at: r.imported_at })
+    else imports.set(k, { source: r.source, format: r.format, window: { from: r.window_from, to: r.window_to }, servers: windows.get(k)?.servers ?? [], dealloc: windows.get(k)?.dealloc ?? null, overflow: windows.get(k)?.overflow ?? null, queries: 1, imported_by: r.imported_by, imported_at: r.imported_at })
   }
   const noTable = wanted ? [] : rows.filter((r) => !r.tables.length).map(present)
   return { imports: [...imports.values()], tables, no_table: noTable }
