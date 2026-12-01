@@ -2,7 +2,7 @@ import type { Graph as Cosmos } from '@cosmos.gl/graph'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ghostAreas, matchIndices, shortName, type GalaxyData } from './galaxyData'
 import { OVERLAY_RGB } from './diff'
-import { adjacency, areaAt, areaCentre, areaCss, areaRGB, cellRect, coverageOf, drawnStrokes, FRAME, GHOST_SIDE, GHOST_Y, GHOSTS, ghostLeft, ghostRect, ghostTop, dotPx, hullScreen, labels as labelsOf, MATCH, pairText, RADIUS_PX, sizeOf, symbolSide, type Label, type Pair, type Stroke, type Terrain as Model, type View } from './terrainModel'
+import { CLUSTER_PX, LARGE_AREA, adjacency, areaAt, areaCentre, areaCss, areaRGB, cellRect, coverageOf, drawnStrokes, FRAME, GHOST_SIDE, GHOST_Y, GHOSTS, ghostLeft, ghostRect, ghostTop, dotPx, hullScreen, labels as labelsOf, MATCH, pairText, RADIUS_PX, sizeOf, symbolSide, symbolsDrawn, clustersOf, type Label, type Pair, type Stroke, type Terrain as Model, type View } from './terrainModel'
 import { visible } from './visible'
 import { plural } from './plural'
 import { UNDRAWN, type Mark } from './time'
@@ -116,6 +116,18 @@ function drawBackdrop(cv: HTMLCanvasElement, v: View, d: GalaxyData, t: Model, o
     g.strokeStyle = areaCss(k, hot ? 0.95 : 0.42); g.lineWidth = hot ? 2 : 1.25; g.stroke()
     g.restore()
   })
+  // A large area not yet zoomed into is drawn as clusters, its sub-areas and then its files, each tinted by its symbols (#527).
+  const clusters = clustersOf(d, t, v), peak = Math.max(1, ...clusters.map((c) => c.count))
+  for (const c of clusters) {
+    const q = c.rect, w = Math.max(1, q.width - 1), h = Math.max(1, q.height - 1)
+    g.fillStyle = areaCss(c.area, 0.12 + 0.5 * (Math.log(1 + c.count) / Math.log(1 + peak)))
+    g.fillRect(q.left, q.top, w, h)
+    if (w >= CLUSTER_PX && h >= CLUSTER_PX * 0.6) {
+      g.strokeStyle = areaCss(c.area, 0.5); g.lineWidth = 1; g.strokeRect(q.left + 0.5, q.top + 0.5, w - 1, h - 1)
+      g.fillStyle = 'rgba(255,255,255,0.9)'; g.font = '11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'
+      g.fillText(c.count.toLocaleString('en'), q.left + w / 2, q.top + h / 2)
+    }
+  }
   // The cells the palette opened, outlined where they lie.
   for (const c of o.cells) {
     const q = cellRect(d, v, c)
@@ -125,10 +137,11 @@ function drawBackdrop(cv: HTMLCanvasElement, v: View, d: GalaxyData, t: Model, o
   if (!o.lite) return
   // Symbols once they are POINTS_PX apart, and the links between them, then the bundles over them: the renderer's look, flat.
   if (side >= POINTS_PX) {
+    const drawn = d.areas.map((_, k) => t.areaCell[k]! < 0 || symbolsDrawn(d, t, v, k))
     const strokesBy = new Map<number, Path2D>()
     for (let j = 0; j < d.links.length; j += 2) {
       const a = d.links[j]!, b = d.links[j + 1]!
-      if (!d.names[a] || !d.names[b]) continue
+      if (!d.names[a] || !d.names[b] || !drawn[d.area[a]!]) continue
       let path = strokesBy.get(d.area[a]!)
       if (!path) strokesBy.set(d.area[a]!, (path = new Path2D()))
       path.moveTo(d.positions[a * 2]! * v.kx + v.bx, d.positions[a * 2 + 1]! * v.ky + v.by); path.lineTo(d.positions[b * 2]! * v.kx + v.bx, d.positions[b * 2 + 1]! * v.ky + v.by)
@@ -138,7 +151,7 @@ function drawBackdrop(cv: HTMLCanvasElement, v: View, d: GalaxyData, t: Model, o
     let from = 0
     d.areas.forEach((a, k) => {
       const to = from + a.count
-      if (a.count && (!d.more || d.more.has(k))) {
+      if (a.count && drawn[k] && (!d.more || d.more.has(k))) {
         for (let i = from; i < to; i++) {
           const mark = o.overlay?.[i]
           g.fillStyle = mark ? `rgb(${OVERLAY_RGB[mark]!.map((x) => Math.round(x * 255)).join()})` : areaCss(k, 0.95)
@@ -228,7 +241,7 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
       const pos = new Float32Array((N + A) * 2), colors = new Float32Array((N + A) * 4), sizes = new Float32Array(N + A)
       const shownAt = new Uint8Array(N)
       const loaded = new Set<number>(), placed = new Set<number>(), asking = new Set<number>()
-      let matches: Set<number> | null = null, g: Cosmos | undefined, dead = false, frame = 0, zoomK = 0, rest = 0, sideNow = 1, fade = 1
+      let detailNow = '', matches: Set<number> | null = null, g: Cosmos | undefined, dead = false, frame = 0, zoomK = 0, rest = 0, sideNow = 1, fade = 1
       try {
         g = new Graph(host, {
           backgroundColor: [0, 0, 0, 0], enableSimulation: false, enableDrag: false, fitViewOnInit: false, rescalePositions: false, transitionDuration: 0,
@@ -299,9 +312,11 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
         const searching = !!matches, top = topRef.current, spacing = dotPx(sideNow)
         nearby = lightSet()
         const moved = place()
+        const vNow = viewOf()
         let from = 0
         d.areas.forEach((a, area) => {
-          const to = from + a.count, on = a.count > 0 && loaded.has(area) && (!d.more || d.more.has(area)), rgb = areaRGB(area)
+          // A large area is clusters until its symbols are far enough apart (#527); the matches below still show.
+          const to = from + a.count, on = a.count > 0 && loaded.has(area) && (!d.more || d.more.has(area)) && symbolsDrawn(d, model.current, vNow, area), rgb = areaRGB(area)
           for (let i = from; i < to; i++) {
             // A point whose area has not arrived has no name yet, and is not drawn.
             const mark = pointOverlay.current?.[i]
@@ -394,7 +409,11 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
           const side = symbolSide(d, v), grown = Math.abs(dotPx(side) - dotPx(sideNow)) > dotPx(sideNow) * 0.12, faded = Math.abs(bundleFade(side) - fade) > 0.04
           sideNow = side
           if (faded) { fade = bundleFade(side); wire(strokesNow.current, model.current.pairs) }
-          if (loaded.size > before || resize || grown) paint()
+          // A large area changes between clusters and symbols as the zoom reaches its threshold (#527).
+          const detail = d.areas.map((a, k) => (a.count > LARGE_AREA && symbolsDrawn(d, model.current, v, k) ? 1 : 0)).join('')
+          const detailed = detail !== detailNow
+          detailNow = detail
+          if (loaded.size > before || resize || grown || detailed) paint()
         })
       }
       sync.current = {

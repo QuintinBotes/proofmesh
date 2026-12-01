@@ -2,7 +2,7 @@ import zlib from 'node:zlib'
 import fc from 'fast-check'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { parseGalaxy, type GalaxyArea, type GalaxyData } from '../src/galaxyData'
-import { adjacency, areaAt, areaCentre, cellRect, coverageOf, DRAWN_BUNDLES, drawnStrokes, FRAME, LABEL_PX, labels, terrainOf, type View } from '../src/terrainModel'
+import { adjacency, areaAt, clustersOf, symbolsDrawn, areaCentre, cellRect, coverageOf, DRAWN_BUNDLES, drawnStrokes, FRAME, LABEL_PX, labels, terrainOf, type View } from '../src/terrainModel'
 import { galaxyFor } from '../../../packages/proofmesh/src/query/galaxy.js'
 import { layoutPositions, packCells, type LayoutCell } from '../../../packages/proofmesh/src/query/layout.js'
 import { indexedDataDir } from '../../../packages/proofmesh/test/helpers.js'
@@ -163,5 +163,26 @@ describe('FR1405 coverage: hatching for unresolved calls, a ghost for files not 
     expect(coverageOf(area({ indexed: 3 }, 100, 5))).toEqual({ hatched: true, ghost: false, text: 'src/x: 5% of 100 calls unresolved' })
     expect(coverageOf(area({ indexed: 3 }, 19, 19)).hatched).toBe(false)
     expect(coverageOf(area({ indexed: 3, unsupported: 2 }, 0, 0, [['no_adapter:.rb', 2]]))).toEqual({ hatched: false, ghost: true, text: 'src/x: 2 files not analysed (no_adapter:.rb 2)' })
+  })
+})
+
+describe('#527 a large area is drawn as clusters until its symbols are far enough apart', () => {
+  it('an area of more than 300 symbols stands for its symbols by clusters whose counts add up to the area, down to files as the zoom grows; a small area draws its symbols', () => {
+    const big = synthetic(2, 50), t = terrainOf(big), small = synthetic(2, 10)
+    const counts = (v: View) => [0, 1].map((k) => clustersOf(big, t, v).filter((c) => c.area === k).reduce((n, c) => n + c.count, 0))
+    expect([0, 1].map((k) => symbolsDrawn(big, t, fit(50), k))).toEqual([false, false])
+    expect(counts(fit(50))).toEqual([400, 400])
+    // Zoomed in, the area's cluster splits into its sub-areas and files: more clusters, the same symbols.
+    const near = fit(120), far = clustersOf(big, t, fit(50)).length
+    expect(clustersOf(big, t, near).length).toBeGreaterThan(far)
+    expect(counts(near)).toEqual([400, 400])
+    expect(clustersOf(big, t, near).every((c) => c.cell >= 0)).toBe(true)
+    // Deterministic: the same view gives the same clusters.
+    expect(clustersOf(big, t, near)).toEqual(clustersOf(big, t, near))
+    // Close enough, its symbols are drawn and no cluster stands for them.
+    expect(symbolsDrawn(big, t, fit(40000), 0)).toBe(true)
+    expect(clustersOf(big, t, fit(40000))).toEqual([])
+    expect([0, 1].map((k) => symbolsDrawn(small, terrainOf(small), fit(120), k))).toEqual([true, true])
+    expect(clustersOf(small, terrainOf(small), fit(120))).toEqual([])
   })
 })

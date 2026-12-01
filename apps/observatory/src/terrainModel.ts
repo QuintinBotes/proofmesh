@@ -298,3 +298,46 @@ export function terrainSummary(g: GalaxyData, pairs: Pair[], drawn: number): str
   const seen = g.areas.filter((a) => a.count > 0).length, hidden = g.areas.length - seen
   return `${plural(g.n, 'symbol')} in ${plural(seen, 'area')}; ${drawn} of ${plural(pairs.length, 'bundle')} between areas drawn${hidden ? `; ${hidden} more area${hidden === 1 ? ' holds' : 's hold'} files the graph cannot see` : ''}. Search, zoom into an area, or open a bundle.`
 }
+
+/** An area of more symbols than this is drawn as clusters until its symbols are DETAIL_PX apart (#527); a smaller one always draws its symbols. */
+export const LARGE_AREA = 300
+/** Symbols of a large area are drawn once they are this many pixels apart, about, in the area's own cell. */
+export const DETAIL_PX = 8
+/** A cell is split into its children while one of them is this many pixels across on both sides. */
+export const CLUSTER_PX = 24
+
+/** Whether the symbols of an area are drawn at this zoom, or the clusters stand for them; a large area's spacing is its cell's, not the map's. */
+export function symbolsDrawn(d: GalaxyData, t: Terrain, v: View, k: number): boolean {
+  const a = d.areas[k]!, c = t.areaCell[k]!
+  if (a.count <= LARGE_AREA || c < 0) return true
+  const r = cellRect(d, v, c)
+  return Math.sqrt((r.width * r.height) / a.count) >= DETAIL_PX
+}
+
+export type Cluster = { cell: number; area: number; rect: Rect; count: number }
+/**
+ * The clusters of the large areas not drawn as symbols: from the area's cell, a cell stands for its symbols until one of its
+ * children is CLUSTER_PX across, and then its children do (sub-areas, then files). Deterministic: the order of the cells.
+ */
+export function clustersOf(d: GalaxyData, t: Terrain, v: View): Cluster[] {
+  const aggregated = (k: number) => k >= 0 && t.areaCell[k]! >= 0 && (!d.more || d.more.has(k)) && !symbolsDrawn(d, t, v, k)
+  const n = d.cells.parent.length
+  const rects: Rect[] = new Array(n)
+  const big = new Uint8Array(n), open = new Uint8Array(n)
+  for (let i = 0; i < n; i++) {
+    if (!aggregated(t.cellArea[i]!)) continue
+    rects[i] = cellRect(d, v, i)
+    const p = d.cells.parent[i]!
+    if (p >= 0 && rects[i]!.width >= CLUSTER_PX && rects[i]!.height >= CLUSTER_PX) big[p] = 1
+  }
+  const out: Cluster[] = []
+  for (let i = 0; i < n; i++) {
+    const r = rects[i], k = t.cellArea[i]!
+    if (!r) continue
+    const p = d.cells.parent[i]!
+    if (t.areaCell[k] === i || (p >= 0 && open[p] && big[p])) open[i] = 1
+    if (!open[i] || !(t.isFile[i] || !big[i]) || !d.cells.count[i]) continue
+    if (r.left < v.width && r.top < v.height && r.left + r.width > 0 && r.top + r.height > 0) out.push({ cell: i, area: k, rect: r, count: d.cells.count[i]! })
+  }
+  return out
+}
