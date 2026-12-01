@@ -1493,6 +1493,23 @@ From #588. A caller that holds X subjects must not loop X times N calls. The tes
 - FR3205: MUST report a subject a repository lacks as `not_found` and a repository with no published snapshot as `no_snapshot`, never as a count of zero.
 - FR3206: MUST provide `query_set` in the `extra` profile with capability `read`, as a workspace tool listed by `list_queries`, and trace each of FR3200 to FR3205 in `policy/traceability.json` and state it here (CONTRIBUTING.md).
 
+### Core tools/list headroom (#632)
+
+From #632. The core `tools/list` stood at 19,998 of FR420's 20,000 bytes, so no core tool could gain an input field. The test is in `packages/proofmesh/test/tool-profiles.test.ts`.
+
+- FR3210: MUST leave the core `tools/list` at least 1,000 bytes under the 20,000 bytes of FR420, asserted by a test that reports the headroom, so the next change to a core tool is not blocked by the budget. The budget stays 20,000.
+- FR3211: MUST make room by shortening descriptions, not by dropping fields: each core tool's listed description is its schema file's `description` and the listed input schema keeps every field, with the detail in the per-field descriptions that `--tools all` and `list_queries` give (FR420, FR421).
+
+### Runtime observations joined to practices (#586)
+
+From #586. Where the practice sites meet the imported runtime call observations: a protection configured but never seen to run, and an unprotected site among the hottest. Reuses the imported calls, imports nothing. The tests are in `packages/proofmesh/test/runtime-practices.test.ts`, on `fixtures/practices`.
+
+- FR3220: MUST, when any runtime call observation is imported, give each checked repository row of `find_practice`, and of a practice rule of `check_conformance`, a `runtime` section joined from the imported calls (no re-import), attributing to a site the calls from its function that name its line, else the calls into its function, and leaving out calls whose code changed since import; and MUST, when none is imported, add no section and say so in `limitations`.
+- FR3221: MUST report in `configured_never_fires` the covered sites with no observed calls, and in `unprotected_hot` the uncovered sites among the `runtime_hot` (default 5) most-called, each with `yes`, `no` and `unknown` counts, the `yes` sites listed with path, line, function, call count and evidence id, held to `limits.max_rows` and cut by `limits.max_bytes`.
+- FR3222: MUST state with every verdict the observation window, sources, observed call count and sampling rate (null: imports record none) and say traces are sampled; MUST give `unknown`, never `no`, for every site when the repository has fewer than `runtime_min_calls` (default 100) observed calls or none, and for a site of unknown coverage whatever the evidence.
+- FR3223: MUST leave circuit-breaker and retry metrics to a later import (#593) and say that a protection that never tripped is not told from one that never ran.
+- FR3224: MUST trace FR3220 to FR3223 in `policy/traceability.json` to the tests that check them.
+
 ### Environment variables as symbols (#251)
 
 Who reads each environment variable and where the repository sets it, found by the core after the adapters over captured text and the symbols they declared, with no adapter protocol change. The read forms are listed in `docs/proofmesh/languages.md`. The tests are in `packages/proofmesh/test/env-vars.test.ts` over `fixtures/env-vars`.
@@ -1553,3 +1570,12 @@ From #248 option A, after #434 measured the gap. The extension is `packages/proo
 - FR3302: MUST name in the block discover, capture, prepare, initialize and analyze for each adapter, each stage the write names (relationships, grouped imports, documentation comments, relationship sites, body hashes, metrics, search terms, database indexes), each stage check names (validate, aggregates, analyze, summary and census) and each stage seal names (replay facts, publish, patch record, cache prune), and the terrain payload the command builds for the Observatory once the snapshot is published.
 - FR3303: MUST also print, for an adapter that reports them, a block `adapter <id> phases in milliseconds, within the stages above` of the stages the adapter timed itself, sent as `phase <name> <ms> ms` debug log lines that the host adds up by name; an adapter that sends none prints no block and is not an error.
 - FR3304: MUST trace FR3300 to FR3303 in `policy/traceability.json` to the tests that check them, and MUST NOT let an index optimisation change a snapshot's facts: the facts digests before and after agree on the benchmark repository.
+
+
+### C# calls through a component property, and Type.Member names (#641, #642)
+
+From #641 and #642. A C# call `x.Property.Method(...)` whose `x` has no type (a lambda parameter of a delegate from a package that is not loaded) must still reach the method, and a `{ name, path }` subject must accept the `Type.Member` form that `find_symbols` rows show. The tests are in `packages/proofmesh/test/csharp.component-property.test.ts`, on `fixtures/cs-component-property`.
+
+- FR3230: MUST, in the C# adapter, when the receiver of `x.Property.Method(...)` has no type, take the declared type of the repository's properties named `Property` (in any project), and bind the call to that type's `Method` that takes the call's number of arguments: one target is a `resolved` call marked `inferred` (so `get_relationships` and the table reach follow it and label it inferred), several are `ambiguous` with their candidates (at most 5), more than that or none leave the call unresolved as before. It MUST NOT import a file for such a call.
+- FR3231: MUST, for a `{ name, path }` subject, when no symbol in that file has the name as its lean name or plain name, accept a dotted name that ends a symbol's lean name at a dot (`Type.Member`, `Namespace.Type.Member`, `Outer.Inner.Member`), and answer an ambiguous match (overloads) as the bare name does, listing each symbol.
+- FR3232: MUST trace FR3230 and FR3231 in `policy/traceability.json` to the tests that check them.
