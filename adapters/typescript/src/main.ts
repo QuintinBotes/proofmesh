@@ -696,7 +696,8 @@ function indexDeclarations(sf: TS.SourceFile): void {
       if (ts.isFunctionLike(node) && node.type === child) parts.unshift('<return>')
       const known = qualifiedNames.get(node)
       if (known) { scope = known; break }
-      if (ts.isParameter(node) || ts.isVariableDeclaration(node)) parts.unshift(node.name.getText(sf))
+      // A binding pattern has no stable name: its source text would key the symbol on destructuring order.
+      if ((ts.isParameter(node) || ts.isVariableDeclaration(node)) && ts.isIdentifier(node.name)) parts.unshift(node.name.text)
     }
     const stem = [scope, ...parts].join('.')
     const n = (inlineCounts.get(stem) ?? 0) + 1
