@@ -2708,6 +2708,27 @@
     "FR3106": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
+    "FR3200": [
+      "packages/proofmesh/test/set-queries.test.ts"
+    ],
+    "FR3201": [
+      "packages/proofmesh/test/set-queries.test.ts"
+    ],
+    "FR3202": [
+      "packages/proofmesh/test/set-queries.test.ts"
+    ],
+    "FR3203": [
+      "packages/proofmesh/test/set-queries.test.ts"
+    ],
+    "FR3204": [
+      "packages/proofmesh/test/set-queries.test.ts"
+    ],
+    "FR3205": [
+      "packages/proofmesh/test/set-queries.test.ts"
+    ],
+    "FR3206": [
+      "packages/proofmesh/test/set-queries.test.ts"
+    ],
     "FR2140": [
       "packages/proofmesh/test/completeness-report.test.ts"
     ],
