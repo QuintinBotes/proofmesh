@@ -61,9 +61,10 @@ describe('AC17 traversal matches an independent graphology oracle', () => {
     fc.assert(fc.property(graphArb, ([n, pairs]) => {
       const edges = pairs.filter(([a, b]) => a !== b).map(([a, b], i) => ({ src: `n${a}`, dst: `n${b}`, assertion_id: `as_${i}` }))
       const db = new Database(':memory:')
-      db.exec('create table edge (src text, type text, dst text, resolution text, assertion_id text)')
+      db.exec('create table edge (src text, type text, dst text, resolution text, assertion_id text); create table assertion (id text primary key, detail text)')
       const ins = db.prepare("insert into edge values (?, 'calls', ?, 'resolved', ?)")
-      for (const e of edges) ins.run(e.src, e.dst, e.assertion_id)
+      const assertion = db.prepare('insert into assertion (id) values (?)')
+      for (const e of edges) { ins.run(e.src, e.dst, e.assertion_id); assertion.run(e.assertion_id) }
       const nodes = Array.from({ length: n }, (_, i) => `n${i}`)
       const key = (e: E) => e.src + '|' + e.dst + '|' + e.assertion_id
       expect(new SqliteEdges(db).outEdges(nodes, ['calls'], ['resolved']).map(key).sort()).toEqual(memory(edges).outEdges(nodes, [], []).map(key).sort())

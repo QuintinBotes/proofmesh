@@ -11,7 +11,7 @@ export const meets = (x: string | null | undefined, y: string | null | undefined
 /** `meets` as a SQL condition on the assertion aliased `a`, with its parameters; empty when nothing is known, so such a query stays as it was. */
 export function meetsSql(closed: string, a = 'a'): { sql: string; params: string[] } {
   const types = closed ? closed.split('|') : []
-  return { sql: types.length ? ` and (${closedSql(a)} is null or ${types.map(() => `instr('|' || ${closedSql(a)} || '|', ?) > 0`).join(' or ')})` : '', params: types.map((t) => `|${t}|`) }
+  return { sql: types.length ? ` and (${types.map(() => `instr(coalesce('|' || ${closedSql(a)} || '|', ?), ?) > 0`).join(' or ')})` : '', params: types.flatMap((t) => [`|${t}|`, `|${t}|`]) }
 }
 
 /** A state of a walk: a node, with the constructed types it was reached through when they are known. A state with none is the node's id. */
