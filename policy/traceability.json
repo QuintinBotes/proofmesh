@@ -2393,6 +2393,9 @@
     "FR1408": [
       "apps/observatory/test/bundle.test.ts"
     ],
+    "FR1410": [
+      "apps/observatory/test/terrain-link-budget.test.ts"
+    ],
     "FR1450": [
       "packages/proofmesh/test/http.test.ts",
       "e2e/security.spec.ts",
