@@ -2799,6 +2799,27 @@
     "FR2506": [
       "packages/proofmesh/test/practices.test.ts"
     ],
+    "FR2510": [
+      "packages/proofmesh/test/standards.test.ts"
+    ],
+    "FR2511": [
+      "packages/proofmesh/test/standards.test.ts"
+    ],
+    "FR2512": [
+      "packages/proofmesh/test/standards.test.ts"
+    ],
+    "FR2513": [
+      "packages/proofmesh/test/standards.test.ts"
+    ],
+    "FR2514": [
+      "packages/proofmesh/test/standards.test.ts"
+    ],
+    "FR2515": [
+      "packages/proofmesh/test/standards.test.ts"
+    ],
+    "FR2516": [
+      "packages/proofmesh/test/standards.test.ts"
+    ],
     "FR2020": [
       "packages/proofmesh/test/cochanges.test.ts"
     ],

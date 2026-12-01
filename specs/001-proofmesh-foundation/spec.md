@@ -850,6 +850,18 @@ From #584. Where a practice (circuit breaker, retry, timeout, idempotency key) i
 - FR2505: MUST hold `limits.max_rows` per repository and `limits.max_bytes` on the whole answer, cutting covered sites first, saying `max_rows` or `max_bytes` in `stop_reasons` and the omitted count, with totals counting every site; MUST not page; and MUST say in the data, with the snapshot and definition hash it used, what it answered from.
 - FR2506: MUST trace each of FR2500 to FR2505 in `policy/traceability.json` and state it here (CONTRIBUTING.md).
 
+### Conformance: declared standards against the code
+
+From #585. The standards a team recorded (an ADR, a knowledge graph entry) as rules over practices, boundaries and data ownership, checked against the code with the gaps reported. The tests are in `packages/proofmesh/test/standards.test.ts`, on `fixtures/practices`.
+
+- FR2510: MUST provide `check_conformance(workspace | repository_id, rule, include_tests, limits)`, in the `extra` profile with capability `read`, a workspace tool answering from the current snapshot of each repository of the workspace (of the one repository, or of every registered repository); MUST read the rules from `.proofmesh/standards.yaml` inside each repository's root, validated by `schemas/standards/0.1.schema.json`, each naming a practice (a definition `find_practice` reads), a boundary (a rule of the repository's boundary rules) or a data-ownership rule, with its scope and its source (`ref` and `date`); and MUST report each rule's source and date.
+- FR2511: MUST report per rule and repository the compliant, violating and unknown sites with `file:line` evidence and the totals, violating first; MUST report a site found by name only, or of a practice that declares what the tier cannot see, as `unknown`, never violating; and MUST report a repository with no published snapshot as `no_snapshot`, never as compliant.
+- FR2512: MUST check a boundary rule as the violations of the named rule in the repository's boundary rules (a repository that does not define it is `no_rule`, unknown, never compliant), and a data-ownership rule as the declarations of its tables in any repository other than the owner.
+- FR2513: MUST mark each violating site as new or not against the repository's previous published snapshot, matched by function, relationship or table rather than line, and MUST report none as new, with `since` null, when there is no previous snapshot.
+- FR2514: MUST refuse a standards file that breaks the schema, a duplicate rule id, an unknown practice and an unregistered owner (`INVALID_ARGUMENT` or `NOT_FOUND`, naming the repository, file and path or the defined names), refuse both `workspace` and `repository_id`, and hold `limits.max_rows` per rule and repository and `limits.max_bytes` on the whole answer, cutting compliant sites first, saying so in `stop_reasons`, with totals counting every site.
+- FR2515: MUST be read-only and deterministic, MUST execute nothing a standards file holds, and MUST say when no repository of the answer has a standards file.
+- FR2516: MUST trace each of FR2510 to FR2515 in `policy/traceability.json` and state it here (CONTRIBUTING.md).
+
 ### Change coupling: files that change together
 
 From #239. Files that change together though no relationship links them, from the repository's local git history; co-change is never a relationship (FR023). The tests are in `packages/proofmesh/test/cochanges.test.ts`, on `fixtures/history`.

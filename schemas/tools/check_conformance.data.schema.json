@@ -1,0 +1,323 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "check_conformance.data.schema.json",
+  "title": "check_conformance data",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "standards",
+    "totals",
+    "rules"
+  ],
+  "properties": {
+    "standards": {
+      "type": "array",
+      "description": "The standards files read.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "repository",
+          "path",
+          "hash"
+        ],
+        "properties": {
+          "repository": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "hash": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rules",
+        "violating",
+        "unknown",
+        "new_violations"
+      ],
+      "properties": {
+        "rules": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "violating": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unknown": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "new_violations": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "kind",
+          "source",
+          "defined_in",
+          "totals",
+          "repositories"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "practice",
+              "boundary",
+              "data-ownership"
+            ]
+          },
+          "source": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "ref",
+              "date"
+            ],
+            "properties": {
+              "ref": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string"
+              }
+            }
+          },
+          "defined_in": {
+            "type": "string",
+            "description": "The repository holding the standards file."
+          },
+          "totals": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "compliant",
+              "violating",
+              "unknown",
+              "new_violations"
+            ],
+            "properties": {
+              "compliant": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "Null for a boundary rule: the relationships that obey it are not enumerated."
+              },
+              "violating": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unknown": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Sites the tier cannot decide: an inferred match, or a practice whose arguments are not read."
+              },
+              "new_violations": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Violating sites absent from the previous snapshot's violations. 0 when there is no previous snapshot."
+              }
+            }
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "repository_id",
+                "name",
+                "status",
+                "snapshot_id",
+                "commit",
+                "since",
+                "totals",
+                "sites",
+                "sites_omitted"
+              ],
+              "properties": {
+                "repository_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "checked",
+                    "no_snapshot",
+                    "no_rule"
+                  ],
+                  "description": "no_snapshot: nothing is known. no_rule: a boundary rule the repository's boundary rules do not define."
+                },
+                "snapshot_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "commit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "since": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "snapshot_id",
+                        "commit"
+                      ],
+                      "properties": {
+                        "snapshot_id": {
+                          "type": "string"
+                        },
+                        "commit": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    }
+                  ],
+                  "description": "The previous published snapshot the violations are compared with; null when there is none."
+                },
+                "totals": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "compliant",
+                    "violating",
+                    "unknown",
+                    "new_violations"
+                  ],
+                  "properties": {
+                    "compliant": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "description": "Null for a boundary rule: the relationships that obey it are not enumerated."
+                    },
+                    "violating": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "unknown": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Sites the tier cannot decide: an inferred match, or a practice whose arguments are not read."
+                    },
+                    "new_violations": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Violating sites absent from the previous snapshot's violations. 0 when there is no previous snapshot."
+                    }
+                  }
+                },
+                "sites": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "path",
+                      "line",
+                      "subject",
+                      "verdict",
+                      "basis",
+                      "detail",
+                      "evidence_id",
+                      "new"
+                    ],
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "line": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "subject": {
+                        "type": "string",
+                        "description": "The function, relationship or table the verdict is about."
+                      },
+                      "verdict": {
+                        "enum": [
+                          "compliant",
+                          "violating",
+                          "unknown"
+                        ]
+                      },
+                      "basis": {
+                        "enum": [
+                          "observed",
+                          "inferred"
+                        ]
+                      },
+                      "detail": {
+                        "type": "string",
+                        "description": "Why: the cover found, the missing cover, the dependency, or the owner."
+                      },
+                      "evidence_id": {
+                        "type": "string"
+                      },
+                      "new": {
+                        "type": [
+                          "boolean",
+                          "null"
+                        ],
+                        "description": "For a violating site, whether the previous snapshot had no such violation; null when there is no previous snapshot or the site is not violating."
+                      }
+                    }
+                  },
+                  "description": "Violating first, then unknown, then compliant, by path and line."
+                },
+                "sites_omitted": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
