@@ -22,6 +22,7 @@
     "test:csharp": "dotnet test adapters/csharp/test",
     "conformance": "node policy/conformance.mjs",
     "bench": "node bench/run.mjs",
+    "bench:perf": "node bench/perf/gate.mjs",
     "eval": "node bench/eval/run.mjs",
     "release:pack": "node release/pack.mjs",
     "release:image": "node release/image.mjs",
