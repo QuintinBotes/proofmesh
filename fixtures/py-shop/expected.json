@@ -268,6 +268,13 @@
       ]
     },
     {
+      "from": "app.py",
+      "to": "shop/cart.py",
+      "statement_lines": [
+        1
+      ]
+    },
+    {
       "from": "shop/__init__.py",
       "to": "shop/cart.py",
       "statement_lines": [

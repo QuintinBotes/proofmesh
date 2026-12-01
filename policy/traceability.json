@@ -2735,6 +2735,93 @@
     "FR3115": [
       "packages/proofmesh/test/service-identity.test.ts"
     ],
+    "FR3800": [
+      "packages/proofmesh/test/shared-tables.test.ts"
+    ],
+    "FR3801": [
+      "packages/proofmesh/test/shared-tables.test.ts"
+    ],
+    "FR3802": [
+      "packages/proofmesh/test/shared-tables.test.ts"
+    ],
+    "FR3803": [
+      "packages/proofmesh/test/shared-tables.test.ts"
+    ],
+    "FR3804": [
+      "packages/proofmesh/test/shared-tables.test.ts"
+    ],
+    "FR3805": [
+      "packages/proofmesh/test/shared-tables.test.ts"
+    ],
+    "FR3806": [
+      "packages/proofmesh/test/shared-tables.test.ts"
+    ],
+    "FR3807": [
+      "packages/proofmesh/test/shared-tables.test.ts"
+    ],
+    "FR3054": [
+      "packages/proofmesh/test/scip-calls.test.ts"
+    ],
+    "FR3055": [
+      "packages/proofmesh/test/constrained.test.ts"
+    ],
+    "FR3060": [
+      "packages/proofmesh/test/importers.test.ts"
+    ],
+    "FR3061": [
+      "packages/proofmesh/test/scip-calls.test.ts"
+    ],
+    "FR3062": [
+      "packages/proofmesh/test/go-benchmark.test.ts"
+    ],
+    "FR3070": [
+      "packages/proofmesh/test/syntax-bench-gaps.test.ts"
+    ],
+    "FR3071": [
+      "packages/proofmesh/test/syntax-bench-gaps.test.ts"
+    ],
+    "FR3072": [
+      "packages/proofmesh/test/syntax-bench-gaps.test.ts"
+    ],
+    "FR3073": [
+      "packages/proofmesh/test/syntax-bench-gaps.test.ts"
+    ],
+    "FR3074": [
+      "packages/proofmesh/test/syntax-bench-gaps.test.ts"
+    ],
+    "FR3150": [
+      "packages/proofmesh/test/python-src-layout.test.ts"
+    ],
+    "FR3151": [
+      "packages/proofmesh/test/python-src-layout.test.ts"
+    ],
+    "FR3152": [
+      "packages/proofmesh/test/python-src-layout.test.ts"
+    ],
+    "FR3153": [
+      "packages/proofmesh/test/go-benchmark.test.ts"
+    ],
+    "FR3400": [
+      "packages/proofmesh/test/csharp-constrained.test.ts"
+    ],
+    "FR3401": [
+      "packages/proofmesh/test/csharp-constrained.test.ts"
+    ],
+    "FR3402": [
+      "packages/proofmesh/test/csharp-constrained.test.ts"
+    ],
+    "FR3403": [
+      "packages/proofmesh/test/csharp-constrained.test.ts"
+    ],
+    "FR3404": [
+      "packages/proofmesh/test/type-subject-dispatch.test.ts"
+    ],
+    "FR3405": [
+      "adapters/csharp/test/AdapterUnitTests.cs"
+    ],
+    "FR3406": [
+      "packages/proofmesh/test/go-benchmark.test.ts"
+    ],
     "FR3500": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
@@ -2803,6 +2890,24 @@
     ],
     "FR3224": [
       "packages/proofmesh/test/runtime-practices.test.ts"
+    ],
+    "FR3900": [
+      "packages/proofmesh/test/three-way-gaps.test.ts"
+    ],
+    "FR3901": [
+      "packages/proofmesh/test/three-way-gaps.test.ts"
+    ],
+    "FR3902": [
+      "packages/proofmesh/test/three-way-gaps.test.ts"
+    ],
+    "FR3903": [
+      "packages/proofmesh/test/three-way-gaps.test.ts"
+    ],
+    "FR3904": [
+      "packages/proofmesh/test/three-way-gaps.test.ts"
+    ],
+    "FR3905": [
+      "packages/proofmesh/test/three-way-gaps.test.ts"
     ],
     "FR3230": [
       "packages/proofmesh/test/csharp.component-property.test.ts"

@@ -9,11 +9,12 @@ import { EvidenceStore } from '../evidence/store.js'
 import { readSql } from '../core/schemas.js'
 import { Catalog, noSnapshot, type LinkFileRecord } from '../meshstore/catalog.js'
 import { openSnapshot } from '../meshstore/snapshot.js'
+import { sharedTables, writeSharedTables } from './shared-tables.js'
 import { loadServiceMap, servicesNamed, type Service, type ServiceMap } from '../services/identity.js'
 
-export const LINK_FORMAT_VERSION = '0.3'
+export const LINK_FORMAT_VERSION = '0.4'
 /** Each rule's version, and the link format's, join the link file's identity: a changed rule or format seals a new file. */
-export const RULES = { http_route: '4', messaging: '2', package: '1', service_name: '3', service_registry: '2', cloud_deploy: '1', cloud_messaging: '1', package_symbol: '1' } as const
+export const RULES = { http_route: '4', messaging: '2', package: '1', service_name: '3', service_registry: '2', cloud_deploy: '1', cloud_messaging: '1', package_symbol: '1', shared_table: '1' } as const
 export const linkPath = (dataDir: string, id: string) => path.join(dataDir, 'links', `${id}.db`)
 
 type Member = { repository_id: string; snapshot_id: string; name: string; db: Database.Database; registry?: Registry }
@@ -334,6 +335,7 @@ function unevaluatedVersions(m: Member): Map<string, string[]> {
  */
 // shortcut: a symbol is matched by its name inside its file, not by the declaration file's path, so two files of a package declaring one
 // name are candidates; map declaration files to sources through the manifest's types and the tsconfig's outDir if that proves common.
+// A C# base list is also recorded as a reference from the type to each type it names (FR3405); the heritage link already links that site, so the reference is not linked twice.
 function packageSymbolLinks(m: Member, members: Member[], packages: Map<Member, BuiltPackage[]>): Link[] {
   const links: Link[] = []
   const types = PACKAGE_SYMBOL_TYPES.map((t) => `'${t}'`).join(', ')
@@ -344,7 +346,7 @@ function packageSymbolLinks(m: Member, members: Member[], packages: Map<Member, 
     const key = (id: string) => (ecosystem === 'nuget' ? id.toLowerCase() : id)
     const installed = new Map([...installedVersions(m, ecosystem)].map(([id, v]) => [key(id), v]))
     const consumerUnevaluated = ecosystem === 'nuget' ? unevaluatedVersions(m) : new Map<string, string[]>()
-    for (const f of q<Fact & { type: string; module: string }>(m.db, `select a.id as assertion_id, a.source_id, a.type, x.module, x.name from assertion a join external_symbol x on x.id = a.target_id where a.resolution = 'resolved_external' and a.adapter = '${ECOSYSTEMS[ecosystem].adapter}' and a.source_kind = 'symbol' and a.type in (${types})`)) {
+    for (const f of q<Fact & { type: string; module: string }>(m.db, `select a.id as assertion_id, a.source_id, a.type, x.module, x.name from assertion a join external_symbol x on x.id = a.target_id where a.resolution = 'resolved_external' and a.adapter = '${ECOSYSTEMS[ecosystem].adapter}' and a.source_kind = 'symbol' and a.type in (${types}) and not (a.type = 'references' and exists (select 1 from assertion h where h.source_id = a.source_id and h.target_id = a.target_id and h.type in ('inherits', 'implements')))`)) {
       if (own.has(f.module)) continue
       const builders = members.filter((o) => o !== m).flatMap((o) => mine(o).filter((p) => p.name === f.module).map((p) => ({ o, p })))
       if (!builders.length) continue
@@ -501,6 +503,7 @@ export function buildLinkFile(catalog: Catalog, dataDir: string, workspace: stri
     const existing = catalog.linkFile(id)
     if (existing) { openLinkFile(catalog, existing).close(); return { record: existing, created: false, counts: countLinks(catalog, existing) } }
     const links = matchAll(members, store, services)
+    const shared = sharedTables(members, services)
     // A directory of its own per run: another run sealing the same link file must not have its staging removed or overwritten.
     const staging = path.join(dataDir, 'staging', `${id}.${process.pid}.${randomToken().slice(0, 8)}`, 'links.db')
     fs.mkdirSync(path.dirname(staging), { recursive: true })
@@ -526,6 +529,7 @@ export function buildLinkFile(catalog: Catalog, dataDir: string, workspace: stri
           for (const t of l.targets) candidate.run(linkId, t.repository_id, t.symbol_id ?? '', t.confidence)
         }
       }
+      writeSharedTables(db, shared)
     })()
     db.pragma('journal_mode = DELETE')
     db.close()

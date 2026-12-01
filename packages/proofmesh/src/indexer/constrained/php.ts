@@ -118,6 +118,14 @@ export function resolvePhp(m: Model, rels: Rel[]): Map<Rel, Rel> {
     const v = visibilityOf(s), owner = container.get(s)!
     return v === 'public' || (!!from && (v === 'private' ? from === owner : lineOf(from).includes(owner) || lineOf(owner).includes(from)))
   }
+  /** The one class name a receiver is declared as: `$this->p` by a typed property of the class or its parents (a promoted constructor parameter included), `$p` by a typed parameter of the enclosing function; a union or scalar type, or two declarations that differ, give none. */
+  const declaredType = (receiver: string, fn: Sym | undefined, cls: Sym | undefined): string | undefined => {
+    const prop = /^\$this->(\w+)$/.exec(receiver)?.[1], param = /^\$(\w+)$/.exec(receiver)?.[1]
+    const found = prop && cls ? lineOf(cls).flatMap((t) => [...text(t.path, t.start, t.end).matchAll(new RegExp(String.raw`\b(?:public|protected|private|var)\s+(?:(?:static|readonly)\s+)*\??([\\\w]+)\s+\$${prop}\b`, 'gi'))])
+      : param && fn ? [...text(fn.path, fn.start, fn.end).split('{')[0]!.matchAll(new RegExp(String.raw`[(,\s]\??([\\\w]+)\s+\$${param}\b`, 'g'))] : []
+    const type = found[0]?.[1]
+    return type && new Set(found.map((x) => x[1]!.toLowerCase())).size === 1 && !/^(self|static|array|callable|iterable|mixed|object|string|int|float|bool)$/i.test(type) ? type : undefined
+  }
   const traits = new Map<Sym, boolean>()
   /** Whether a class body has a `use T;` of a trait (a closure's `use ($x)` is no such statement). */
   const usesTrait = (t: Sym) => {
@@ -174,10 +182,17 @@ export function resolvePhp(m: Model, rels: Rel[]): Map<Rel, Rel> {
     const form = callForm(text(file, rel.site.range.start_byte, rel.site.range.end_byte), callee)
     if (!form) continue
     if (form.form === 'member') {
-      // `$this->f()` only: any other receiver is a value whose class the tier cannot know.
-      if (form.before.replace(/\?$/, '') !== '$this' || !cls) continue
-      const r = methodsOf(cls, callee, cls)
-      if (r.found.length) out.set(rel, bind(rel, ranked(r.found), 'php_same_class', { ambiguous: !r.complete }))
+      // `$this->f()` is the class's own; `$this->p->f()` and `$p->f()` go to the class `p` is declared as; any other receiver is a value whose class the tier cannot know.
+      const receiver = form.before.replace(/\?$/, '')
+      if (receiver === '$this') {
+        if (!cls) continue
+        const r = methodsOf(cls, callee, cls)
+        if (r.found.length) out.set(rel, bind(rel, ranked(r.found), 'php_same_class', { ambiguous: !r.complete }))
+        continue
+      }
+      const declared = declaredType(receiver, site, cls)
+      const r = (declared ? resolveClass(file, at, declared).found : []).map((t) => methodsOf(t, callee, cls))
+      if (r.some((x) => x.found.length)) out.set(rel, bind(rel, ranked(r.flatMap((x) => x.found)), 'php_declared_type', { ambiguous: r.some((x) => !x.complete) }))
       continue
     }
     if (form.form === 'path' && qualifier) {
