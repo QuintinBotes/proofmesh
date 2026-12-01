@@ -103,6 +103,24 @@ export async function sealAndPublish(catalog: Catalog, db: Database.Database, st
   return digest
 }
 
+/**
+ * Deletes what the cache holds for a snapshot that is no longer published: its Galaxy and its patch side file. Terrain payloads are keyed by
+ * their own bytes, not by a snapshot, and are rebuilt when a view asks again, so they all go. Returns how many files went.
+ */
+export function pruneCache(dataDir: string, published: Set<string>): number {
+  const dir = path.join(dataDir, 'cache')
+  let n = 0
+  const drop = (f: string) => { fs.rmSync(f, { force: true }); n++ }
+  if (!fs.existsSync(dir)) return 0
+  for (const f of fs.readdirSync(dir)) {
+    const id = /^galaxy-v\d+-(snap_\w+)\.(?:bin\.gz|ids\.json)$/.exec(f)?.[1]
+    if (/^terrain-v\d+-[0-9a-f]+\.bin$/.test(f) || (id && !published.has(id))) drop(path.join(dir, f))
+  }
+  const side = path.join(dir, 'patch')
+  if (fs.existsSync(side)) for (const f of fs.readdirSync(side)) if (!published.has(/^(snap_\w+)\.json$/.exec(f)?.[1] ?? '')) drop(path.join(side, f))
+  return n
+}
+
 const verified = new Set<string>()
 
 function verifyDigest(catalog: Catalog, id: string, digest: string | null | undefined): void {
