@@ -76,6 +76,8 @@ class Facts:
         self.files = {p for p, _ in self.defs.values()}
         if self.profile.get("implements") == "php":
             self.php_heritage()
+        if self.profile.get("implements") == "python":
+            self.python_heritage()
         self.by_package = defaultdict(set)  # Go import path -> files declaring in it
         for symbol, (path, _) in self.defs.items():
             m = re.search(r"`([^`]+)`/", symbol)
@@ -162,6 +164,30 @@ class Facts:
             owner = [t for t in sorted(types[path]) if t[0] <= line + 1]
             if owner and owner[-1][1] != symbol:
                 self.implements.append((owner[-1][1], symbol))
+
+    def python_heritage(self):
+        """scip-python leaves out the implementation relationship of some classes (click's File and Path, each `class X(ParamType)`),
+        though its own index has a reference to the base at the class header. A class symbol referenced in the base list of a
+        `class Name(...)` header, a keyword argument such as `metaclass=` and a subscript such as `Base[T]` excluded, is read as a
+        base of the class that header declares, whether or not the producer wrote the relationship."""
+        types = {(path, symbol) for symbol, (path, _) in self.defs.items() if symbol.endswith("#")}
+        known = set(self.implements)
+        for _, path, _, symbol, roles, span, _ in self.sites:
+            if roles & 1 or not symbol.endswith("#"):
+                continue
+            (line, col), _ = positions(span)
+            head = self.read_line(path, line + 1)[:col]
+            for back in range(1, 6):
+                if re.search(r"\bclass\s+\w+\s*\(", head) or line + 1 - back < 1:
+                    break
+                head = self.read_line(path, line + 1 - back) + " " + head
+            header = re.search(r"\bclass\s+(\w+)\s*\(([^()]*)$", head)
+            if not header or not re.search(r"(^|,)\s*(\w+\.)*$", header.group(2)):
+                continue
+            owner = [s for p, s in types if p == path and re.search(rf"[/.]{header.group(1)}#$", s)]
+            if len(owner) == 1 and owner[0] != symbol and (owner[0], symbol) not in known:
+                self.implements.append((owner[0], symbol))
+                known.add((owner[0], symbol))
 
     def in_import(self, kind, path, line):
         """Whether a 1-based line is inside a Python or Rust import statement, which may span lines."""

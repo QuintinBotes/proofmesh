@@ -208,7 +208,8 @@
     },
     "truth": {
       "test": "(^|/)tests?/",
-      "imports": "python"
+      "imports": "python",
+      "implements": "python"
     },
     "index_env": {
       "PROOFMESH_PYRIGHT": "off"
