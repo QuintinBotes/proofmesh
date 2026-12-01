@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { check } from '../src/core/schemas.js'
-import { cli, fixtureRepo, indexedDataDir, ROOT, tmpDir, tool } from './helpers.js'
+import { cli, fixtureRepo, indexedDataDir, ROOT, tmpDir, tool, withSnapshot } from './helpers.js'
 
 // #611: migration safety findings, after strong_migrations and Atlas lint, on fixtures/migration-safety (Flyway SQL and a TypeORM entity, a second
 // repository for a shared table, a query import for a hot one) and on fixtures/schema-facts (Alembic and EF Core migrations).
@@ -19,7 +19,7 @@ const run = (d: string, ...args: string[]) => { const r = cli(['--data-dir', d, 
 const copy = (from: string) => { const to = tmpDir('pm-ms-'); fs.cpSync(from, to, { recursive: true }); return to }
 const SAMPLE = path.join(ROOT, 'fixtures', 'migration-safety')
 
-describe('FR4200 to FR4205 migration safety findings (#611, fixtures/migration-safety)', () => {
+describe('FR4200 to FR4207 migration safety findings (#611, fixtures/migration-safety)', () => {
   let dataDir: string, repoId: string, roots: { repo: string; warehouse: string }
   const findings = (input: Record<string, unknown> = {}) => {
     const env = tool(dataDir, 'get_findings', { repository_id: repoId, ...input })
@@ -49,6 +49,19 @@ describe('FR4200 to FR4205 migration safety findings (#611, fixtures/migration-s
     expect(all.some((f) => /V1__|V6__/.test(f.path))).toBe(false)
     expect(all.filter((f) => f.path.includes('V3__') && f.line === 2)).toEqual([])
     expect(all.filter((f) => f.path.includes('V2__') && f.line === 2)).toEqual([])
+  })
+
+  it('FR4206 the migration relationships record a backfill statement, CONCURRENTLY and a column default', () => {
+    withSnapshot(dataDir, (db) => {
+      const rows = db.prepare("select json_extract(detail, '$.op') as op, json_extract(detail, '$.statement') as statement, json_extract(detail, '$.concurrent') as concurrent, json_extract(detail, '$.default') as dflt, json_extract(detail, '$.column') as col, json_extract(detail, '$.constraint') as name, site_path as path from assertion where type = 'references' and json_extract(detail, '$.rule') = 'migration' and (json_extract(detail, '$.op') = 'backfill' or json_extract(detail, '$.concurrent') is not null or json_extract(detail, '$.default') is not null) order by site_path, id").all() as Array<Record<string, string | null>>
+      expect(rows.map((r) => [path.basename(r.path!).split('__')[0], r.op, r.statement, r.concurrent, r.dflt, r.col ?? r.name])).toEqual([
+        ['V1', 'add_column', null, null, 'true', 'stock'],
+        ['V2', 'create_index', null, 'true', null, 'ix_product_name'],
+        ['V3', 'add_column', null, null, 'true', 'region'],
+        ['V5', 'backfill', 'update', null, null, null],
+        ['V6', 'backfill', 'update', null, null, null],
+      ])
+    })
   })
 
   it('FR4201 each finding says what changed, where, and which symbol holds the line, as an imported finding does', () => {
