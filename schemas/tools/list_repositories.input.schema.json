@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "list_repositories.input.schema.json",
   "title": "list_repositories input",
-  "description": "The registered repositories, with the id every other tool takes as repository_id, the root, whether the root still exists (registrations whose root is gone are left out unless include_missing is true), the current snapshot and its commit. Needs no repository_id: call it first when several repositories are registered.",
+  "description": "The registered repositories, with the repository_id other tools take, the root, whether the root exists, the current snapshot and commit. Needs no repository_id: call it first when several are registered.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -15,7 +15,7 @@
     },
     "include_missing": {
       "type": "boolean",
-      "description": "Also list registrations whose root no longer exists (root_exists false). Default false: they are left out and the answer says how many."
+      "description": "Also list registrations whose root is gone (default: counted only)."
     }
   }
 }

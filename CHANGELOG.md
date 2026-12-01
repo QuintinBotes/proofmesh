@@ -4,7 +4,12 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+<<<<<<< HEAD
 `list_repositories` leaves out registrations whose root no longer exists, and says how many it left out; `include_missing: true` lists them (#555). Scratch directories from earlier runs no longer add noise to every multi-repository answer. Removing the registrations and their snapshots is not done yet.
+=======
+`list_repositories` no longer reports `stop_reasons: ["timeout"]` beside `timed_out: false` on an answer that completed (#556).
+The plugin manifest no longer sets a `version`, which stayed `0.1.0` so `claude plugin update` reported it up to date. Claude Code now versions the plugin by its commit, so each change to its skills, hooks or MCP registration reaches installed copies (#554).
+>>>>>>> origin/main
 
 Terrain caps the number of symbol links drawn when zoom reveals a dense area, giving priority to links of the hovered or selected symbol (#515, FR1410).
 A CODEOWNERS rule that lists the same owner twice now produces one ownership assertion per distinct owner, so the index can publish its snapshot (#526).

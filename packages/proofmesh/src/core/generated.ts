@@ -4999,7 +4999,7 @@ ref: (string | null)
 }
 
 /**
- * The registered repositories, with the id every other tool takes as repository_id, the root, whether the root still exists (registrations whose root is gone are left out unless include_missing is true), the current snapshot and its commit. Needs no repository_id: call it first when several repositories are registered.
+ * The registered repositories, with the repository_id other tools take, the root, whether the root exists, the current snapshot and commit. Needs no repository_id: call it first when several are registered.
  */
 export interface ListRepositoriesInput {
 /**
@@ -5007,7 +5007,7 @@ export interface ListRepositoriesInput {
  */
 envelope?: ("full" | "compact")
 /**
- * Also list registrations whose root no longer exists (root_exists false). Default false: they are left out and the answer says how many.
+ * Also list registrations whose root is gone (default: counted only).
  */
 include_missing?: boolean
 }
