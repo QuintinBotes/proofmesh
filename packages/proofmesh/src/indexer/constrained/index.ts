@@ -26,7 +26,7 @@ import { resolveRust } from './rust.js'
 export type { Sym } from './common.js'
 
 /** Bump when a rule changes what is bound: it is part of a snapshot's identity, so an older snapshot is never reused. A test keeps the hash of this directory's sources in resolution.lock.json beside it. */
-export const RESOLUTION_VERSION = 19
+export const RESOLUTION_VERSION = 20
 /** The conventional place of test sources in a Maven or Gradle module. */
 const RECENT_FILES = 64
 const LANGUAGES = /\.(go|java|rs|c|h|m|cc|cpp|cxx|hpp|hh|hxx|kt|php|rb|lua|zig|dart|ex|exs|cs|py|pyi)$/
@@ -94,11 +94,16 @@ export function constrain<P extends { id: string }>(symbols: Sym[], items: Array
   // PHP's rules can bind: the class is a candidate under the index's own id, so the row's ids are then written as `<producer>:<id>` (FR6602).
   const scipPhp = new Map(symbols.filter((s) => s.producer === 'scip' && s.path.endsWith('.php')).map((s) => [s.local_id, s]))
   const phpModel: Model = { ...model, symbols: [...model.symbols, ...scipPhp.values()] }
-  const resolvers: Array<(m: Model, rels: Rel[], added: Rel[]) => Map<Rel, Rel>> = [resolveGo, resolveJava, resolveRust, resolveC, resolveKotlin, (_, rels) => resolvePhp(phpModel, rels), resolveRuby, resolveLua, resolveZig, resolveDart, resolveElixir, resolveObjc, resolveCsharp, resolvePython]
+  // scip-ruby records no occurrence for a required file, so its `require` is a row the index leaves unresolved; the files the index has a document for
+  // are the targets a `require` can name, by their module symbol (FR7000).
+  const scipRuby = new Map(symbols.filter((s) => s.producer === 'scip' && s.path.endsWith('.rb') && s.kind === 'module').map((s) => [s.local_id, s] as const))
+  const rubyModel: Model = { ...model, symbols: [...model.symbols, ...scipRuby.values()] }
+  const scipOwned = new Map([...scipPhp, ...scipRuby])
+  const resolvers: Array<(m: Model, rels: Rel[], added: Rel[]) => Map<Rel, Rel>> = [resolveGo, resolveJava, resolveRust, resolveC, resolveKotlin, (_, rels) => resolvePhp(phpModel, rels), (_, rels) => resolveRuby(rubyModel, rels), resolveLua, resolveZig, resolveDart, resolveElixir, resolveObjc, resolveCsharp, resolvePython]
   for (const resolve of resolvers) for (const [from, to] of resolve(model, syntaxRels, added)) replaced.set(from, to)
   const syntaxIds = new Set(model.symbols.map((s) => s.local_id))
-  const viaIndex = (rel: Rel) => !!rel.candidates?.some((c) => scipPhp.has(c) && !syntaxIds.has(c))
-  const qualify = (rel: Rel): Rel => ({ ...rel, ...(rel.source.symbol ? { source: { ...rel.source, symbol: `syntax:${rel.source.symbol}` } } : {}), candidates: rel.candidates!.map((c) => (scipPhp.has(c) && !syntaxIds.has(c) ? `scip:${c}` : `syntax:${c}`)) })
+  const viaIndex = (rel: Rel) => !!rel.candidates?.some((c) => scipOwned.has(c) && !syntaxIds.has(c))
+  const qualify = (rel: Rel): Rel => ({ ...rel, ...(rel.source.symbol ? { source: { ...rel.source, symbol: `syntax:${rel.source.symbol}` } } : {}), candidates: rel.candidates!.map((c) => (scipOwned.has(c) && !syntaxIds.has(c) ? `scip:${c}` : `syntax:${c}`)) })
   // An index import bound here is the syntax tier's row, not the index's, and its candidates are the syntax tier's module symbols.
   const result: Array<Item<P> & { qualified?: true }> = replaced.size ? items.map((i) => {
     const rel = replaced.get(i.rel)

@@ -79,6 +79,10 @@ def grade(expected, answer, documents, tier):
 
 def declared(facts, row):
     """A symbol row (path, start and end line) as the compiler's declaration: the first one inside its span."""
+    if facts.profile.get("reopened"):
+        # A Ruby class is reopened in other files; a row at any of its reopenings names the one class, whose declaration is its first.
+        found = sorted((line, symbol) for symbol, v in facts.def_sites.items() for p, line in v if p == row["path"] and row["start_line"] <= line <= row["end_line"])
+        return facts.defs[found[0][1]] if found else (row["path"], row["start_line"])
     sites = (d for v in facts.def_sites.values() for d in v) if facts.profile.get("declarations") == "all" else facts.defs.values()
     lines = sorted(line for path, line in sites if path == row["path"] and row["start_line"] <= line <= row["end_line"])
     return row["path"], lines[0] if lines else row["start_line"]
