@@ -58,7 +58,8 @@ try {
         break
       }
       case 'implementers': result = await call('get_relationships', { ...subject, direction: 'in', types: ['implements', 'inherits'], include_tests: true }); rows = result.json.data.relationships.map((r) => r.other); break
-      case 'type_users': result = await call('get_relationships', { ...subject, direction: 'in', types: ['references'], include_tests: true }); rows = result.json.data.relationships.map((r) => r.other); break
+      // Files other than the one declaring the type, as the truth counts them: a type referenced in its own file is not another file using it.
+      case 'type_users': result = await call('get_relationships', { ...subject, direction: 'in', types: ['references'], include_tests: true }); rows = result.json.data.relationships.map((r) => r.other).filter((r) => r.path !== q.path); break
       case 'importers': result = await call('get_relationships', { path: q.path, direction: 'in', types: ['imports'], include_tests: true }); rows = result.json.data.relationships.map((r) => r.other?.path ? r.other : r.site); break
       case 'dependents': result = await call('analyze_impact', { paths: [q.path], types: ['imports'], include_inferred: true, limits: { max_depth: 12 } }); rows = result.json.data.dependents; break
       case 'callers3': result = await call('analyze_impact', { subject_ids: [target.id], types: ['calls'], include_inferred: true, limits: { max_depth: 3 } }); rows = result.json.data.dependents; break
