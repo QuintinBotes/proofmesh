@@ -23,7 +23,7 @@
       "over_fetch": false,
       "reads_tracked": false,
       "in_loop": false,
-      "unbounded": false
+      "unbounded": true
     },
     {
       "qualified_name": "store/service:whole",
@@ -46,7 +46,7 @@
       "over_fetch": false,
       "reads_tracked": false,
       "in_loop": false,
-      "unbounded": false
+      "unbounded": true
     },
     {
       "qualified_name": "store/service:one",

@@ -48,7 +48,7 @@
       "over_fetch": false,
       "reads_tracked": false,
       "in_loop": false,
-      "unbounded": false
+      "unbounded": true
     },
     {
       "qualified_name": "src/customers:nameOf",
