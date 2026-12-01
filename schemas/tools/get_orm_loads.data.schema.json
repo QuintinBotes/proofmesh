@@ -6,6 +6,9 @@
   "additionalProperties": false,
   "required": [
     "loads",
+    "writes",
+    "raw_sql",
+    "unresolved_sql",
     "entities"
   ],
   "properties": {
@@ -27,7 +30,10 @@
           "used_in_query",
           "unread",
           "returned",
-          "over_fetch"
+          "over_fetch",
+          "orm",
+          "table",
+          "reads_tracked"
         ],
         "properties": {
           "symbol_id": {
@@ -42,6 +48,22 @@
           },
           "path": {
             "type": "string"
+          },
+          "orm": {
+            "type": "string",
+            "enum": [
+              "typeorm",
+              "prisma",
+              "sqlalchemy"
+            ],
+            "description": "The ORM the entity belongs to."
+          },
+          "table": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The table the entity maps to, by its qualified name; null when none resolved. With the column name it is the key a column symbol will compose with."
           },
           "line": {
             "type": "integer",
@@ -100,13 +122,203 @@
           "over_fetch": {
             "type": "boolean",
             "description": "Some loaded columns are unread and the result is not returned whole."
+          },
+          "reads_tracked": {
+            "type": "boolean",
+            "description": "The function's reads of the loaded entity are resolved: true for TypeORM. False for Prisma and SQLAlchemy, whose read, unread and over_fetch are then not judged."
           }
         }
       }
     },
     "entities": {
       "type": "integer",
-      "description": "Mapped entity classes the load calls were matched against."
+      "description": "Mapped entity classes (TypeORM, Prisma, SQLAlchemy) the calls were matched against."
+    },
+    "writes": {
+      "type": "array",
+      "description": "Column writes: an insert, update, upsert or save naming columns, and properties assigned in a function that saves.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "symbol_id",
+          "qualified_name",
+          "path",
+          "line",
+          "orm",
+          "table",
+          "entity",
+          "call",
+          "kind",
+          "columns"
+        ],
+        "properties": {
+          "symbol_id": {
+            "type": "string",
+            "description": "The function or method that makes the call."
+          },
+          "symbol_key": {
+            "type": "string"
+          },
+          "qualified_name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "orm": {
+            "type": "string",
+            "enum": [
+              "typeorm",
+              "prisma",
+              "sqlalchemy"
+            ],
+            "description": "The ORM the entity belongs to."
+          },
+          "table": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The table the entity maps to, by its qualified name; null when none resolved. With the column name it is the key a column symbol will compose with."
+          },
+          "entity": {
+            "type": "string",
+            "description": "Qualified name of the entity class written."
+          },
+          "call": {
+            "type": "string",
+            "description": "The call that writes: create, update, save, insert().values and the like."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "insert",
+              "update",
+              "upsert",
+              "save",
+              "assign"
+            ],
+            "description": "assign is a property assigned in a function that also saves."
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Column names written, as the database names them."
+          }
+        }
+      }
+    },
+    "raw_sql": {
+      "type": "array",
+      "description": "Raw SQL statements: the columns each reads and writes, from a parser, and those it could not resolve.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "symbol_id",
+          "qualified_name",
+          "path",
+          "line",
+          "api",
+          "op",
+          "tables",
+          "columns",
+          "resolved",
+          "reason"
+        ],
+        "properties": {
+          "symbol_id": {
+            "type": "string",
+            "description": "The function or method that makes the call."
+          },
+          "symbol_key": {
+            "type": "string"
+          },
+          "qualified_name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "api": {
+            "type": "string",
+            "description": "The call that runs the statement: prisma.sql, prisma.unsafe, typeorm.query, sqlalchemy.text or execute."
+          },
+          "op": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "select, insert, update or delete; null when unresolved."
+          },
+          "tables": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "table",
+                "column",
+                "access"
+              ],
+              "properties": {
+                "table": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The table, null when several tables are in scope and the name is unqualified."
+                },
+                "column": {
+                  "type": "string",
+                  "description": "A column name, or * for a star."
+                },
+                "access": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "write"
+                  ]
+                }
+              }
+            }
+          },
+          "resolved": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "dynamic",
+              "unparsed",
+              null
+            ],
+            "description": "dynamic: the text is assembled at run time. unparsed: the parser does not understand it."
+          }
+        }
+      }
+    },
+    "unresolved_sql": {
+      "type": "integer",
+      "description": "Raw SQL statements whose columns could not be determined (dynamic text, or text the parser does not understand), counted over the whole answer."
     }
   }
 }

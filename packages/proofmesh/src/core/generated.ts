@@ -3442,6 +3442,14 @@ symbol_key?: string
 qualified_name: string
 path: string
 /**
+ * The ORM the entity belongs to.
+ */
+orm: ("typeorm" | "prisma" | "sqlalchemy")
+/**
+ * The table the entity maps to, by its qualified name; null when none resolved. With the column name it is the key a column symbol will compose with.
+ */
+table: (string | null)
+/**
  * The line of the query call.
  */
 line: number
@@ -3481,11 +3489,94 @@ returned: boolean
  * Some loaded columns are unread and the result is not returned whole.
  */
 over_fetch: boolean
+/**
+ * The function's reads of the loaded entity are resolved: true for TypeORM. False for Prisma and SQLAlchemy, whose read, unread and over_fetch are then not judged.
+ */
+reads_tracked: boolean
 }[]
 /**
- * Mapped entity classes the load calls were matched against.
+ * Mapped entity classes (TypeORM, Prisma, SQLAlchemy) the calls were matched against.
  */
 entities: number
+/**
+ * Column writes: an insert, update, upsert or save naming columns, and properties assigned in a function that saves.
+ */
+writes: {
+/**
+ * The function or method that makes the call.
+ */
+symbol_id: string
+symbol_key?: string
+qualified_name: string
+path: string
+line: number
+/**
+ * The ORM the entity belongs to.
+ */
+orm: ("typeorm" | "prisma" | "sqlalchemy")
+/**
+ * The table the entity maps to, by its qualified name; null when none resolved. With the column name it is the key a column symbol will compose with.
+ */
+table: (string | null)
+/**
+ * Qualified name of the entity class written.
+ */
+entity: string
+/**
+ * The call that writes: create, update, save, insert().values and the like.
+ */
+call: string
+/**
+ * assign is a property assigned in a function that also saves.
+ */
+kind: ("insert" | "update" | "upsert" | "save" | "assign")
+/**
+ * Column names written, as the database names them.
+ */
+columns: string[]
+}[]
+/**
+ * Raw SQL statements: the columns each reads and writes, from a parser, and those it could not resolve.
+ */
+raw_sql: {
+/**
+ * The function or method that makes the call.
+ */
+symbol_id: string
+symbol_key?: string
+qualified_name: string
+path: string
+line: number
+/**
+ * The call that runs the statement: prisma.sql, prisma.unsafe, typeorm.query, sqlalchemy.text or execute.
+ */
+api: string
+/**
+ * select, insert, update or delete; null when unresolved.
+ */
+op: (string | null)
+tables: string[]
+columns: {
+/**
+ * The table, null when several tables are in scope and the name is unqualified.
+ */
+table: (string | null)
+/**
+ * A column name, or * for a star.
+ */
+column: string
+access: ("read" | "write")
+}[]
+resolved: boolean
+/**
+ * dynamic: the text is assembled at run time. unparsed: the parser does not understand it.
+ */
+reason: ("dynamic" | "unparsed" | null)
+}[]
+/**
+ * Raw SQL statements whose columns could not be determined (dynamic text, or text the parser does not understand), counted over the whole answer.
+ */
+unresolved_sql: number
 }
 
 /**

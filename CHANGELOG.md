@@ -3,6 +3,8 @@
 All notable changes are listed here. The format follows Keep a Changelog; versions follow semantic versioning.
 
 ## Unreleased
+Column read and write sites beyond TypeORM (#612; FR4000 to FR4007). `get_orm_loads` now lists Prisma Client and SQLAlchemy loads beside TypeORM's (`orm`, `table`, `reads_tracked`: their reads are not resolved, so `read`, `unread` and `over_fetch` are not judged), a new `writes` array (an insert, update, upsert or save naming columns, and a column property assigned in a function that saves, for TypeORM, Prisma and SQLAlchemy), and a new `raw_sql` array with the columns each raw statement reads and writes, parsed (select, insert, update, delete and WITH with joins, aliases, CTEs and subqueries) rather than matched by pattern. Statements assembled at run time or that the parser does not read are counted in `unresolved_sql`, never guessed. Columns are named as the database does and each row has its table, so they are keyed by table and column name and compose with column symbols later. Entity Framework Core is not covered yet.
+
 `pnpm check:traceability` now fails when the spec defines one requirement number twice, and the later duplicates are renumbered (#651; FR3247). FR2400 and FR2401 (query_graph depth and resolved-only reads) stay; the embedding extension requirements are now FR3241 and FR3242. The scip-java overload rule is FR3244, the scip-clang `#include` binding FR3245, the supported-tier benchmark bar FR3246, and Go and Java compiler truth FR3243; Dart and Elixir keep FR3032 and FR3033, and the agent benchmark keeps FR3036.
 
 
