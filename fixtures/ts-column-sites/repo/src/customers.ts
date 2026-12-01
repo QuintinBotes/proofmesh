@@ -46,3 +46,15 @@ export function table(name: string) {
 export function fixed() {
   return prisma.$queryRawUnsafe('select email from customers where notes is not null')
 }
+
+export function book() {
+  return prisma.customer.findMany({
+    where: { OR: [{ email: 'a' }, { NOT: { notes: null } }] },
+    orderBy: [{ name: 'asc' }],
+    include: { orders: { select: { total: true }, where: { status: 'new' } } },
+  })
+}
+
+export function trimmed() {
+  return prisma.customer.findFirst({ omit: { notes: true } })
+}

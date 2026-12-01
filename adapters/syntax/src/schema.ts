@@ -3,7 +3,8 @@
 // grammar, which does not parse ALTER TABLE; Alembic reads its `op` calls with the Python grammar and EF Core migrations are read by the C# adapter,
 // both into the `Op` shape below. Nothing is run, and a statement this reader does not know is skipped, never guessed.
 import path from 'node:path'
-import { byteOffsets, type Range } from './common.js'
+import type { Range } from './common.js'
+import { byteOffsets } from './offsets.js'
 
 /** One change a migration makes, or one declaration a DDL file makes: `at` is the character range the fact cites. */
 export type Op = {
@@ -332,7 +333,7 @@ export function migrationOf(file: string): { version?: string; skip?: boolean } 
 }
 
 type Fact = Record<string, unknown>
-export type Emit = { file: string; source: string; range: (at: [number, number]) => Range; version?: string; down?: string; revision?: string; origin?: 'syntax' | 'framework_adapter'; localId: (kind: string, name: string) => string }
+export type Emit = { file: string; source: string; range: (at: [number, number]) => Range; version?: string; down?: string; revision?: string; origin?: 'syntax' | 'framework_adapter'; /** The local id of the table symbol a change's table names, when the run declares one: the change is then a resolved edge to it (#659). */ tableOf?: (table: string) => string | undefined; localId: (kind: string, name: string) => string }
 
 /**
  * The symbols and relationships of a file's ops. A column, index, foreign key or trigger is a symbol (kind field, property, property, function, with
@@ -367,9 +368,10 @@ export function schemaFacts(ops: Op[], e: Emit): { symbols: Fact[]; relationship
       ...(op.default ? { default: 'true' } : {}), ...(op.concurrent ? { concurrent: 'true' } : {}), ...(op.statement ? { statement: op.statement } : {}),
       ...(e.version ? { version: e.version } : {}), ...(e.down !== undefined ? { down: e.down } : {}), ...(e.revision ? { revision: e.revision } : {}),
     }
+    const declared = op.table ? e.tableOf?.(op.table) : undefined
     relationships.push({
       type: 'references', origin: e.origin ?? 'framework_adapter', source: { file: e.file }, site: { path: e.file, range: e.range(op.at) },
-      resolution: 'unresolved', reason: 'outside_capability',
+      ...(declared ? { resolution: 'resolved', target: { symbol: declared } } : { resolution: 'unresolved', reason: 'outside_capability' }),
       detail: { ...detail, name: op.table },
     })
   }

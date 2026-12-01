@@ -29,6 +29,8 @@ export type TableSchema = {
 export type Rule = 'non_concurrent_index' | 'drop_column' | 'rename_column' | 'add_not_null' | 'type_change' | 'backfill_in_ddl_transaction'
 export type Ev = Where & {
   op: string; source: string; table: string; seq: number
+  /** Where in its file the change starts, which orders the changes of one file whose sources (a builder call and a raw string) number them apart. */
+  byte: number
   column?: string; to?: string; type?: string; nullable?: boolean; primary_key?: boolean; constraint?: string
   columns?: string[]; ref_table?: string; ref_columns?: string[]; unique?: boolean; timing?: string
   version?: string; down?: string; revision?: string
@@ -56,11 +58,12 @@ function compareVersion(a: string, b: string): number {
 }
 
 function events(db: Database.Database): Ev[] {
-  const rows = db.prepare("select a.detail, a.site_path as path, min(e.start_line) as line from assertion a join assertion_evidence ae on ae.assertion_id = a.id join evidence e on e.id = ae.evidence_id where a.type = 'references' and json_extract(a.detail, '$.rule') = 'migration' group by a.id").all() as Array<{ detail: string; path: string; line: number }>
+  // A change an adapter resolved to a table symbol (EF Core and Alembic, #659) belongs to that table: the edge names it. The rest are matched by the name in their detail.
+  const rows = db.prepare("select a.detail, a.site_path as path, min(e.start_line) as line, min(e.start_byte) as byte, t.qualified_name as target from assertion a join assertion_evidence ae on ae.assertion_id = a.id join evidence e on e.id = ae.evidence_id left join symbol t on t.id = a.target_id and a.resolution = 'resolved' and a.target_kind = 'symbol' where a.type = 'references' and json_extract(a.detail, '$.rule') = 'migration' group by a.id").all() as Array<{ detail: string; path: string; line: number; byte: number; target: string | null }>
   return rows.map((r) => {
     const d = JSON.parse(r.detail) as Record<string, string>
     return {
-      path: r.path, line: r.line, op: d.op!, source: d.source ?? '', table: d.table!, seq: Number(d.seq ?? 0),
+      path: r.path, line: r.line, byte: r.byte, op: d.op!, source: d.source ?? '', table: r.target ?? d.table!, seq: Number(d.seq ?? 0),
       ...(d.column ? { column: d.column } : {}), ...(d.to ? { to: d.to } : {}), ...(d.type ? { type: d.type } : {}),
       ...(d.nullable ? { nullable: d.nullable === 'true' } : {}), ...(d.primary_key ? { primary_key: true } : {}), ...(d.constraint ? { constraint: d.constraint } : {}),
       ...(d.columns ? { columns: list(d.columns)! } : {}), ...(d.ref_table ? { ref_table: d.ref_table } : {}), ...(d.ref_columns !== undefined ? { ref_columns: list(d.ref_columns) ?? [] } : {}),
@@ -88,7 +91,7 @@ function ordered(all: Ev[]): Ev[] {
   }
   const version = (e: Ev): string | undefined => (e.source === 'alembic' && e.revision ? String(depthOf(e.revision)) : e.version)
   const rank = (e: Ev) => { const v = version(e); return v === undefined ? 0 : v === 'R' ? 2 : 1 }
-  return [...all].sort((a, b) => rank(a) - rank(b) || (rank(a) === 1 ? compareVersion(version(a)!, version(b)!) : 0) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) || a.seq - b.seq)
+  return [...all].sort((a, b) => rank(a) - rank(b) || (rank(a) === 1 ? compareVersion(version(a)!, version(b)!) : 0) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) || a.byte - b.byte || a.seq - b.seq)
 }
 
 /** The map with one entry replaced under a new key, in the same place. */

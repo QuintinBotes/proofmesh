@@ -35,6 +35,7 @@ import { constrain, RESOLUTION_VERSION, type Sym } from './constrained/index.js'
 import { type EndpointSym, linkHttp, SEAMS_VERSION } from './seams-http.js'
 import { isContract, linkSchemas, SCHEMA_SEAMS_VERSION } from './seams-schema.js'
 import { ffiCensus, FFI_PRODUCER, FFI_SEAMS_VERSION, linkFfi } from './seams-ffi.js'
+import { expandRawDdl, RAW_DDL_VERSION } from './raw-ddl.js'
 import { moduleCycles } from './module-cycles.js'
 import { CLIENT_ADAPTERS, clientsFor } from './clients.js'
 import { DOC_LINKS_VERSION, isDoc, resolveMentions, scanDoc, staleMentions, type Mention, type Stale } from './doc-links.js'
@@ -75,7 +76,7 @@ type Producer = { id: string; version: string; mode: Mode }
 type Relationship = { rel: Rel; producer: Producer; qualified?: boolean }
 const SEAMS = [FFI_PRODUCER, 'seams-http', 'seams-schema'], MENTIONS = ['doc-links', 'doc-comments']
 /** The versions of this build's analysis that a snapshot's identity names; an imported snapshot must name the same (FR1082). */
-export const analysisVersions = () => ({ format_version: FORMAT_VERSION, format_ddl: sha256(readSql(`snapshot-format/${FORMAT_VERSION}.sql`)), ownership: OWNERSHIP_VERSION, resolution: RESOLUTION_VERSION, seams: SEAMS_VERSION, schema_seams: SCHEMA_SEAMS_VERSION, ffi_seams: FFI_SEAMS_VERSION, doc_links: DOC_LINKS_VERSION, doc_comments: DOC_COMMENTS_VERSION, env_vars: ENV_VARS_VERSION, metrics: METRICS_VERSION, terms: TERMS_VERSION, site_key: 'span' })
+export const analysisVersions = () => ({ format_version: FORMAT_VERSION, format_ddl: sha256(readSql(`snapshot-format/${FORMAT_VERSION}.sql`)), ownership: OWNERSHIP_VERSION, resolution: RESOLUTION_VERSION, seams: SEAMS_VERSION, schema_seams: SCHEMA_SEAMS_VERSION, ffi_seams: FFI_SEAMS_VERSION, raw_ddl: RAW_DDL_VERSION, doc_links: DOC_LINKS_VERSION, doc_comments: DOC_COMMENTS_VERSION, env_vars: ENV_VARS_VERSION, metrics: METRICS_VERSION, terms: TERMS_VERSION, site_key: 'span' })
 
 /** Import kinds, strongest first: a file that imports another both for its values and for its types depends on it at run time. */
 const IMPORT_KINDS = ['static', 're_export', 'type_only']
@@ -495,7 +496,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           writer.remember(ws, producer)
         } else {
           try {
-            ws = run.unstartable || run.initFailure ? { symbols: [], relationships: [], file_results: [], diagnostics: [] } : await run.process!.workspace()
+            ws = run.unstartable || run.initFailure ? { symbols: [], relationships: [], file_results: [], diagnostics: [] } : expandRawDdl(await run.process!.workspace())
           } catch (e) {
             if (!(e instanceof AdapterProtocolError)) throw e
             if (!(e instanceof AdapterBudgetError)) {

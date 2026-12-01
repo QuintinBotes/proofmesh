@@ -789,18 +789,23 @@ async function columnMembers(m: Mapping): Promise<Sym[]> {
 // ---- Migrations (#609): Alembic revisions, read as the schema changes the SQL reader reports ----
 async function migrations(): Promise<{ symbols: Sym[]; relationships: unknown[] }> {
   const symbols: Sym[] = [], relationships: unknown[] = []
+  const read: Array<{ file: string; found: NonNullable<ReturnType<typeof alembicFacts>>; range: ReturnType<typeof ranger> }> = []
+  // The first revision that creates a table declares its symbol; every revision's change to the table is an edge to it, wherever the revision is (#659).
+  const declared = new Map<string, string>()
   for (const file of [...pythonFiles].sort()) {
     if (!/(^|\/)versions\//.test(file)) continue
     const f = await readFacts(file), found = alembicFacts(f.tree.rootNode)
     if (!found) continue
-    const tables = new Set<string>()
     const range = ranger(f.text)
-    for (const op of found.ops) if (op.op === 'create_table' && !tables.has(op.table.toLowerCase())) {
+    read.push({ file, found, range })
+    for (const op of found.ops) if (op.op === 'create_table' && !declared.has(op.table.toLowerCase())) {
       const id = `fw#migration#table#${op.table}`
-      tables.add(op.table.toLowerCase())
+      declared.set(op.table.toLowerCase(), id)
       symbols.push({ local_id: id, path: file, kind: 'table', name: op.table.split('.').at(-1)!, qualified_name: op.table, range: range(op.at), signature: null })
     }
-    const out = schemaFacts(found.ops, { file, source: 'alembic', range, origin: 'framework_adapter', revision: found.revision, down: found.down, localId: (kind, name) => `fw#migration#${file}#${kind}#${name}` })
+  }
+  for (const { file, found, range } of read) {
+    const out = schemaFacts(found.ops, { file, source: 'alembic', range, origin: 'framework_adapter', revision: found.revision, down: found.down, tableOf: (t) => declared.get(t.toLowerCase()), localId: (kind, name) => `fw#migration#${file}#${kind}#${name}` })
     symbols.push(...(out.symbols as Sym[]))
     relationships.push(...out.relationships)
   }
