@@ -134,6 +134,10 @@
             "type": "boolean",
             "description": "The call sits inside a loop or an iteration callback of its function (TypeORM, Prisma and SQLAlchemy: inferred from source by pattern; Entity Framework: read from the syntax tree by the C# adapter)."
           },
+          "inferred": {
+            "type": "boolean",
+            "description": "Present and true when the entity's table is inferred: an Entity Framework DbSet that did not bind (no package restored) and was matched by name on a context class, or an EF6 pluralized name."
+          },
           "unbounded": {
             "type": "boolean",
             "description": "The call loads many rows (TypeORM find, findBy, getMany; Prisma findMany; SQLAlchemy .all(); Entity Framework ToList, ToArray or a foreach over a query) with no take or limit."
@@ -225,6 +229,10 @@
               "type": "string"
             },
             "description": "Column names written, as the database names them."
+          },
+          "inferred": {
+            "type": "boolean",
+            "description": "Present and true when the entity's table is inferred: an Entity Framework DbSet that did not bind (no package restored) and was matched by name on a context class, or an EF6 pluralized name."
           },
           "saved": {
             "type": "boolean",

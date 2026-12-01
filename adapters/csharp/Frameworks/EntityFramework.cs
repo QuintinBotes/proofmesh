@@ -16,7 +16,7 @@ public sealed class EntityFramework : IExtractor
 {
     public string Id => "entity_framework";
 
-    private sealed record Convention(ExtractionContext Context, INamedTypeSymbol Entity, string EntityId, INamedTypeSymbol DbContext, PropertyDeclarationSyntax? Property, string PropertyName, bool Ef6, SyntaxNode? Registration = null)
+    private sealed record Convention(ExtractionContext Context, INamedTypeSymbol Entity, string EntityId, INamedTypeSymbol DbContext, PropertyDeclarationSyntax? Property, string PropertyName, bool Ef6, SyntaxNode? Registration = null, bool Unbound = false)
     {
         public SyntaxNode Site => Property ?? Registration!;
         public string Rule => Property is null ? "entity_convention" : "dbset_convention";
@@ -44,8 +44,8 @@ public sealed class EntityFramework : IExtractor
                 {
                     case PropertyDeclarationSyntax property
                         when model.GetDeclaredSymbol(property) is IPropertySymbol { ContainingType: { } dbContext, Type: INamedTypeSymbol type, Name: var propertyName }
-                             && DbSetFlavor(type) is { } ef6 && type.TypeArguments[0] is INamedTypeSymbol entity && context.LocalIdOf(entity) is { } entityId:
-                        conventions.Add(new Convention(context, entity, entityId, dbContext, property, propertyName, ef6));
+                             && (DbSetFlavor(type) ?? UnboundFlavor(type, dbContext)) is { } ef6 && type.TypeArguments[0] is INamedTypeSymbol entity && context.LocalIdOf(entity) is { } entityId:
+                        conventions.Add(new Convention(context, entity, entityId, dbContext, property, propertyName, ef6, Unbound: type.TypeKind == TypeKind.Error));
                         break;
                     case AttributeSyntax attribute
                         when model.GetSymbolInfo(attribute).Symbol is IMethodSymbol { ContainingType: var attributeType } && IsType(attributeType, "System.ComponentModel.DataAnnotations.Schema", "TableAttribute")
@@ -95,7 +95,7 @@ public sealed class EntityFramework : IExtractor
         foreach (var c in conventions.Where(c => !explicitlyMapped.Contains(Key(c.Entity))).OrderBy(c => c.Property is null))
         {
             if (!seen.Add(Key(c.Entity))) continue;
-            if (!c.Ef6) Map(c.Context, c.EntityId, c.Site, c.PropertyName, null, c.Rule, entity: c.Entity);
+            if (!c.Ef6) Map(c.Context, c.EntityId, c.Site, c.PropertyName, null, c.Rule, c.Unbound ? "the EF package is not restored, so DbSet<T> did not bind; matched by name on a context class" : null, c.Entity);
             else if (BaseTypes(c.DbContext).Select(Key).FirstOrDefault(customConventionContexts.Contains) is { } configured)
             {
                 if (lightweight.GetValueOrDefault(configured) is { } n && (n.AppliesTo is null || BaseTypes(c.Entity).Select(Key).Contains(n.AppliesTo)))
@@ -217,6 +217,13 @@ public sealed class EntityFramework : IExtractor
             _ => !type.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) && context.LocalIdOf(type) is null,
         };
     }
+
+    /// <summary>
+    /// Without the package nothing binds, so a <c>DbSet&lt;T&gt;</c> property of a class named *Context, or one with a base class named DbContext,
+    /// is taken as an EF Core DbSet by name (false), and its table is inferred. Any other class keeps no mapping.
+    /// </summary>
+    private static bool? UnboundFlavor(INamedTypeSymbol type, INamedTypeSymbol owner) =>
+        type is { TypeKind: TypeKind.Error, Name: "DbSet" or "IDbSet", TypeArguments.Length: 1 } && (owner.Name.EndsWith("Context", StringComparison.Ordinal) || BaseTypes(owner).Any(t => t.Name == "DbContext")) ? false : null;
 
     /// <summary>True for an EF6 DbSet, false for an EF Core one, null for anything else.</summary>
     private static bool? DbSetFlavor(INamedTypeSymbol type) => type.OriginalDefinition switch

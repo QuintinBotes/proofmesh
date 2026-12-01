@@ -87,3 +87,19 @@ describe('FR6100 FR6101 FR6102 FR6103 FR6104 FR6105 FR6106 get_orm_loads lists E
     expect(said).toMatch(/generic repository/)
   })
 })
+
+describe('FR6105 an index without the EF package still lists the sites of a DbSet matched by name, marked inferred, and counts the ones it cannot map (fixtures/cs-efcore-nopkg)', () => {
+  it('FR6105 a DbSet on a *Context class maps its entity to the property name as a table, and a site on an entity with no table is counted in a limitation', async () => {
+    const { dataDir } = await indexedDataDir(fixtureRepo('cs-efcore-nopkg'))
+    const env = tool(dataDir, 'get_orm_loads', {})
+    expect(check('tools/get_orm_loads.data.schema.json', env.data), JSON.stringify(env.data)).toBeUndefined()
+    const { loads, writes } = env.data as unknown as { loads: Array<Load & { inferred?: boolean }>; writes: Array<Write & { inferred?: boolean }> }
+    expect(loads.map((l) => `${last(l.qualified_name)} ${l.call} ${l.entity} ${l.table} inferred=${l.inferred} used=${l.used_in_query}`)).toEqual([
+      'Service.Open ToListAsync Shop.Order Orders inferred=true used=Total',
+      'Service.Rename FirstAsync Shop.Order Orders inferred=true used=Id',
+    ])
+    expect(writes.map((w) => `${last(w.qualified_name)} ${w.kind} [${w.columns}] inferred=${w.inferred}`)).toEqual(['Service.Rename assign [Note] inferred=true'])
+    // Audit has no DbSet: its Add and its Set<Audit>() chain cannot be mapped to a table.
+    expect(env.limitations.join(' ')).toMatch(/2 Entity Framework sites name an entity with no table mapped/)
+  }, 180000)
+})

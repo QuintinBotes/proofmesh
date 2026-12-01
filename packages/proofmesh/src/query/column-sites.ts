@@ -5,7 +5,7 @@ import { parseSql, type SqlColumn } from './sql-parse.js'
 
 export type Orm = 'typeorm' | 'prisma' | 'sqlalchemy' | 'efcore'
 /** A mapped entity: the columns by the name code uses (`field`) and the name the database has (`column`). */
-export type Entity = { id: string; name: string; qualified_name: string; orm: Orm; table: string | null; columns: Array<{ field: string; column: string }> }
+export type Entity = { id: string; name: string; qualified_name: string; orm: Orm; table: string | null; /** The table mapping rests on a convention or a name match, not a compiler (Entity Framework). */ inferred?: boolean; columns: Array<{ field: string; column: string }> }
 export type WriteKind = 'insert' | 'update' | 'upsert' | 'save' | 'assign' | 'delete'
 export type Found =
   | { kind: 'load'; entity: Entity; call: string; index: number; select: string[] | null; used: string[]; variable?: string; /** Many rows, no bound (#668). */ unbounded?: boolean }

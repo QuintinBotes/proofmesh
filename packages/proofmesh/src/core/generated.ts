@@ -4421,6 +4421,10 @@ reads_tracked: boolean
  */
 in_loop: boolean
 /**
+ * Present and true when the entity's table is inferred: an Entity Framework DbSet that did not bind (no package restored) and was matched by name on a context class, or an EF6 pluralized name.
+ */
+inferred?: boolean
+/**
  * The call loads many rows (TypeORM find, findBy, getMany; Prisma findMany; SQLAlchemy .all(); Entity Framework ToList, ToArray or a foreach over a query) with no take or limit.
  */
 unbounded: boolean
@@ -4465,6 +4469,10 @@ kind: ("insert" | "update" | "upsert" | "save" | "assign" | "delete")
  * Column names written, as the database names them.
  */
 columns: string[]
+/**
+ * Present and true when the entity's table is inferred: an Entity Framework DbSet that did not bind (no package restored) and was matched by name on a context class, or an EF6 pluralized name.
+ */
+inferred?: boolean
 /**
  * The write reaches the database from this function. False for an Entity Framework Add, Update or Remove in a function that never calls SaveChanges: its caller saves it.
  */
