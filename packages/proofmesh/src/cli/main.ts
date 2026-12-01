@@ -16,6 +16,7 @@ import { runAdvisories } from './advisories.js'
 import { gitOptions, sameRepository } from '../indexer/discovery.js'
 import { runWorkspaceLink } from './workspace-link.js'
 import { runServices } from './services.js'
+import { runDocs } from './docs.js'
 import { sha256File } from '../core/hash.js'
 import { normalizedDump, openSnapshot } from '../meshstore/snapshot.js'
 import { indexRepository, testMs } from '../indexer/coordinator.js'
@@ -95,6 +96,7 @@ Usage: proofmesh [--data-dir DIR] <command>
   observe import-deploys <workspace | repository> <file.json | file.csv> [--source NAME]   import (service, env, commit, deployed_at) deployment events, mapped through the service identity map; nothing is fetched
   observe import <repository> <report> --format lcov|cobertura|jacoco|go-cover [--source NAME] [--test NAME] [--strip-prefix P]   import a coverage report a test run wrote, to show beside static test reach; Proofmesh runs no test (observe validate takes --format too)
   discover --anchor <repository> [--org ORG] [--limit N] [--json]   rank related GitHub repositories by this one's evidence, through read-only gh queries
+  docs <repository> --out <dir>   render the architecture and API of the current snapshot as Markdown (architecture.md, api.md), every line cited at file:line, gaps listed as limits; no model, local files
   deps suggest <repository> [--org ORG] [--limit N] [--json]   the source repositories of the dependencies and services outside the workspace, read offline from metadata on disk (node_modules, the NuGet, Cargo and Maven caches, site-packages), ranked by the sites that reach them; services come from the service identity map or an org (inferred)
   deps decline <repository> <owner/repo>   stop suggesting one
   deps add <owner/repo> --into <dir> [--from <repository>] [--workspace NAME]   gh repo clone with your own credentials, register, index, add to the workspace and re-link; the only command that clones a suggestion
@@ -451,6 +453,7 @@ export async function main(argv: string[]): Promise<number> {
         console.log(json ? JSON.stringify(env, null, 2) : env.text)
         return 0
       }
+      case 'docs': return runDocs(dataDir, rest, take)
       case 'discover': return runDiscover(dataDir, rest, take, has)
       case 'tests': return runTests(dataDir, rest, take, has)
       case 'completeness': return runCompleteness(dataDir, rest, take, has)
