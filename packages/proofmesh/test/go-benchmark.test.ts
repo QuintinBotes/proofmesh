@@ -66,7 +66,7 @@ describe('FR3018 Go caller scores retain scoped occurrences, attribution and tie
   })
 })
 
-describe('FR3032 compiler truth for the graph question classes', () => {
+describe('FR3243 compiler truth for the graph question classes', () => {
   const scorer = path.join(ROOT, 'bench/graph-bench/scip_truth.py')
   const def = (file: string, name: string, line: number, end: number) => ['site', file, 0, name, 1, [line, 4, 9], [line, 0, end, 1]]
   const use = (file: string, name: string, line: number) => ['site', file, 0, name, 0, [line, 8, 12], null]

@@ -176,6 +176,23 @@ A knowledge graph that holds services, owners and decisions can link to implemen
 
 `--format utopia` writes the same entities as bodies for the `statements` source in Utopia's open extraction contract (`external_id` is the key, `doc_time` the commit time, `e` and `s` as the contract lays them out, `deleted: true` for a removal), one per line, each to be POSTed to `/api/v1/sources/{id}/statements` by you. The mapping follows Utopia's decision 0054 and has not been run against a live Utopia. Utopia stores no type or predicate id for a statement, so entity kinds travel as the contract's kind word and the type comes from its own alignment. Modules are exported as areas, and links whose candidates are ambiguous are not exported. Follow-up: mapping onto a named Utopia ontology, and a per-symbol feed.
 
+### Entity ids
+
+An id follows the shape of a SCIP symbol (scheme, package, version, descriptor) with the version taken out, because a version in the id would change it on every commit:
+
+| Part | In the entities export | Example |
+| --- | --- | --- |
+| scheme | the entity kind: `repository`, `service`, `area`, `endpoint`, `channel`, `table`, `env_var`, `workload`, `summary`, `link` | `endpoint` |
+| package | the repository name; a declared service and its workloads use the service's canonical id (`service:<namespace>/<name>`, #590) | `shop-api` |
+| version | not in the id: the record's `snapshot`, `commit` and `commit_time`, and its `digest` | |
+| descriptor | the entity's name as the snapshot records it: a route (`GET users/{id}`), a channel, a table, an env var, a workload, an area's first two directories | `GET users/{id}` |
+
+Read an id by splitting at the first two colons; a package that is a service id contains a colon of its own (`workload:service:shop/api:web`) and a descriptor may too. The symbol-level key (`stable_key`, #7) is a different id for a declaration inside a file; this export carries top-level entities only.
+
+An id is built from names alone, so it is the same on every export of one commit and across re-indexes of it, and an entity that did not change keeps its id and digest across commits. It changes only when its name does.
+
+With `--since`, an entity whose name changed is a new key and the old key is `removed`. The export links them when `compare_snapshots` would pair the two (same kind, one removed and one added, same normalised content, a different name or place): the new record has `renamed_from` (the old key) and the old key's `removed` record has `renamed_to` (the new key); in `--format utopia` the new body carries `renamed_from` among its qualifiers. A reader moves what it hung on the old id to the new one. What pairs: an area whose files (at least two) are all unchanged under a new name, and an endpoint, channel, table, env var or workload whose declaration is unchanged apart from its name and is at least 10 tokens long. Not paired, and left as a removal and an addition: an edited file in a renamed directory, a route whose path literal changed (it is part of the declaration's text), a declaration shorter than 10 tokens, and a name that has several candidates. A full export names no rename, since it has no earlier side. Links (`link:...`) and summaries are not followed through a rename.
+
 ### Summary facts
 
 The entities export also carries four summary facts per repository, so a knowledge graph answers "how many endpoints does this service expose" in one hop: `summary:<repository>:endpoints_exposed`, `tables`, `channels_published` and `channels_consumed`. Each has a `fact` with its `value`, a `fact_id` (a hash of repository, practice, commit, definition hash and tool version), the `definition_hash` (of the query that computes it), the `tool_version`, and `evidence`, a ProofMesh tool call (find_symbols over the snapshot) that lists what was counted. The record's `valid_from` is the commit time.
