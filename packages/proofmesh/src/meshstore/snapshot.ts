@@ -7,7 +7,7 @@ import { readSql } from '../core/schemas.js'
 import type { Catalog, SnapshotRow } from './catalog.js'
 import { deltaPath, finishCompaction, materialise, readDelta, startCompaction, type ChangedKeys } from './delta.js'
 
-export const FORMAT_VERSION = '0.19'
+export const FORMAT_VERSION = '0.20'
 
 export const stagingDir = (dataDir: string, snapshotId: string) => path.join(dataDir, 'staging', snapshotId)
 export const sealedPath = (dataDir: string, snapshotId: string) => path.join(dataDir, 'snapshots', `${snapshotId}.db`)
@@ -94,6 +94,7 @@ export async function sealAndPublish(catalog: Catalog, db: Database.Database, st
   fs.mkdirSync(path.dirname(target), { recursive: true })
   fs.renameSync(staging, target)
   fsyncPath(path.dirname(target))
+  markVerified(catalog.dataDir, snapshotId, digest, target)
   faultPoint('after_rename')
   // An earlier life of this id, kept as a delta, is not the file just sealed.
   fs.rmSync(deltaPath(catalog.dataDir, snapshotId), { force: true })
@@ -116,6 +117,8 @@ export function pruneCache(dataDir: string, published: Set<string>): number {
     const id = /^galaxy-v\d+-(snap_\w+)\.(?:bin\.gz|ids\.json)$/.exec(f)?.[1]
     if (/^terrain-v\d+-[0-9a-f]+\.bin$/.test(f) || (id && !published.has(id))) drop(path.join(dir, f))
   }
+  const checked = path.join(dir, 'verified')
+  if (fs.existsSync(checked)) for (const f of fs.readdirSync(checked)) if (!published.has(f)) drop(path.join(checked, f))
   const side = path.join(dir, 'patch')
   if (fs.existsSync(side)) for (const f of fs.readdirSync(side)) if (!published.has(/^(snap_\w+)\.json$/.exec(f)?.[1] ?? '')) drop(path.join(side, f))
   return n
@@ -123,9 +126,32 @@ export function pruneCache(dataDir: string, published: Set<string>): number {
 
 const verified = new Set<string>()
 
+/**
+ * A sealed file is read only and never rewritten, so a digest checked once holds while the file is the same one: same size, modification time and inode.
+ * The check is recorded beside the cache, and a later process skips hashing a file of several gigabytes that has not changed (#705). A file that changed
+ * is hashed in full, as before. The record is written only after a full hash, or by the seal that computed the digest, and a failure to write it costs only time.
+ */
+const verifiedMarker = (dataDir: string, id: string) => path.join(dataDir, 'cache', 'verified', id)
+const fileStamp = (file: string): string => { const st = fs.statSync(file); return `${st.size}:${st.mtimeMs}:${st.ino}` }
+function markVerified(dataDir: string, id: string, digest: string, file: string): void {
+  try {
+    const marker = verifiedMarker(dataDir, id)
+    fs.mkdirSync(path.dirname(marker), { recursive: true })
+    fs.writeFileSync(`${marker}.tmp${process.pid}`, `${digest}\n${fileStamp(file)}\n`)
+    fs.renameSync(`${marker}.tmp${process.pid}`, marker)
+  } catch { /* the next process hashes the file */ }
+}
+function recordedVerified(dataDir: string, id: string, digest: string | null | undefined, file: string): boolean {
+  try { return !!digest && fs.readFileSync(verifiedMarker(dataDir, id), 'utf8') === `${digest}\n${fileStamp(file)}\n` } catch { return false }
+}
+
 function verifyDigest(catalog: Catalog, id: string, digest: string | null | undefined): void {
   if (verified.has(id)) return
-  if (sha256File(sealedPath(catalog.dataDir, id)) !== digest) throw new ProofmeshError('SNAPSHOT_UNAVAILABLE', `snapshot ${id} does not match its recorded digest`, { detail: 'digest_mismatch' })
+  const file = sealedPath(catalog.dataDir, id)
+  if (!recordedVerified(catalog.dataDir, id, digest, file)) {
+    if (sha256File(file) !== digest) throw new ProofmeshError('SNAPSHOT_UNAVAILABLE', `snapshot ${id} does not match its recorded digest`, { detail: 'digest_mismatch' })
+    markVerified(catalog.dataDir, id, digest!, file)
+  }
   verified.add(id)
 }
 
