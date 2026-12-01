@@ -2914,7 +2914,8 @@
       "packages/proofmesh/test/definition-at.test.ts"
     ],
     "FR3028": [
-      "packages/proofmesh/test/definition-at.test.ts"
+      "packages/proofmesh/test/definition-at.test.ts",
+      "packages/proofmesh/test/ts-duplicate-declarations.test.ts"
     ],
     "FR3029": [
       "packages/proofmesh/test/definition-at.test.ts"
