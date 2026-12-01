@@ -1,5 +1,5 @@
-// Patching the newest snapshot (#31): an index that re-analyses a few TypeScript files copies the repository's newest sealed snapshot
-// and rewrites only the rows those files reach, instead of writing every fact again. Each rule here says when that seals the rows a
+// Patching the newest snapshot (#31, #513): an index can copy the repository's newest sealed snapshot
+// and rewrite only the rows affected by edited files. Each rule here says when that seals the rows a
 // clean index would; anything else, or a rule found broken once the files are analysed, builds the snapshot whole.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -39,13 +39,10 @@ export function writeSide(dataDir: string, side: PatchSide): void {
   }
 }
 
-/** The adapter whose files a patch rewrites: no constrained-resolution or FFI rule reads its facts, and its workspace facts are none. */
-export const PATCHED_ADAPTER = 'typescript'
-
 /**
  * The files to re-analyse and rewrite when the snapshot `prev` can be patched into this index's, or why it cannot. It can when its
- * identity differs only in the manifest, it holds the same files in the same order, and only TypeScript sources changed or need
- * analysing again: a file whose content or cache key differs from the one `prev` replayed, or whose facts are no longer cached.
+ * identity differs only in the manifest, it holds the same files in the same order, and only one supported adapter needs to analyse
+ * files again: a file whose content or cache key differs from the one `prev` replayed, or whose facts are no longer cached.
  * `same` holds, for each of those files whose content `prev` holds, the facts object it replayed: a file whose new facts are that
  * object again is written as `prev` holds it, as if replayed, however many files are analysed again.
  */
@@ -55,9 +52,9 @@ export function planPatch(prev: Database.Database, a: {
   hashes: Map<string, string>
   docs: Record<string, string>
   envFiles: Record<string, string>
-  runs: Array<{ id: string; sources: string[]; keys: Map<string, string> }>
+  runs: Array<{ id: string; sources: string[]; keys: Map<string, string>; rekey?: (hashes: Map<string, string>) => Map<string, string> }>
   cached: (key: string) => boolean
-}): { files: Set<string>; meta: Map<string, string>; same: Map<string, string> } | string {
+}): { adapter: string; files: Set<string>; meta: Map<string, string>; same: Map<string, string> } | string {
   const meta = new Map(prev.prepare('select key, value from meta').raw().all() as Array<[string, string]>)
   const bare = (identity: Record<string, unknown>) => canonicalJson({ ...identity, manifest_hash: null })
   if (bare(JSON.parse(meta.get('identity') ?? '{}') as Record<string, unknown>) !== bare(a.identity)) return 'its identity differs beyond the manifest'
@@ -68,12 +65,22 @@ export function planPatch(prev: Database.Database, a: {
   if (canonicalJson((JSON.parse(meta.get('env_vars') ?? '{}') as { files?: unknown }).files ?? {}) !== canonicalJson(a.envFiles)) return 'an environment file changed'
   const replay = JSON.parse(meta.get('replay_facts') ?? '[]') as Array<{ adapter: string; path: string; input: string; object: string }>
   const replayed = new Map(replay.map((r) => [`${r.adapter}\n${r.path}`, r.input]))
+  const content = new Map(rows.flatMap((r) => r.content_hash === null ? [] : [[r.path, r.content_hash]]))
   const files = new Set<string>()
+  let adapter: string | undefined
   for (const run of a.runs) {
+    let priorKeys: Map<string, string> | undefined
     for (const p of run.sources) {
       const key = run.keys.get(p)!
-      if (replayed.get(`${run.id}\n${p}`) === key && a.cached(key)) continue
-      if (run.id !== PATCHED_ADAPTER) return `${run.id} analyses ${p} again`
+      const prior = replayed.get(`${run.id}\n${p}`)
+      if (prior === key && a.cached(key)) continue
+      if (adapter && adapter !== run.id) return `${run.id} analyses ${p} again`
+      // For C#, a patch can change a file's own evidence while every compilation input stays the same.
+      if (run.id === 'csharp' && run.rekey) {
+        priorKeys ??= run.rekey(content)
+        if (prior === undefined || prior === key || prior !== priorKeys.get(p)) return `csharp compilation inputs changed or facts are missing for ${p}`
+      } else if (run.id !== 'typescript') return `${run.id} analyses ${p} again`
+      adapter = run.id
       files.add(p)
     }
   }
@@ -82,10 +89,9 @@ export function planPatch(prev: Database.Database, a: {
     if (now !== undefined && r.content_hash === null) return `${r.path} was not indexed`
     if (now !== undefined && now !== r.content_hash && !files.has(r.path)) return `${r.path} changed`
   }
-  if (!files.size) return 'no file is analysed again'
-  const content = new Map(rows.map((r) => [r.path, r.content_hash]))
-  const same = new Map(replay.filter((r) => r.adapter === PATCHED_ADAPTER && files.has(r.path) && content.get(r.path) === a.hashes.get(r.path)).map((r) => [r.path, r.object]))
-  return { files, meta, same }
+  if (!adapter) return 'no file is analysed again'
+  const same = new Map(replay.filter((r) => r.adapter === adapter && files.has(r.path) && content.get(r.path) === a.hashes.get(r.path)).map((r) => [r.path, r.object]))
+  return { adapter, files, meta, same }
 }
 
 /**

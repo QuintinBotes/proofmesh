@@ -26,7 +26,7 @@ import { analysisConfig, checkoutCommit, discoverAsync, gitInfo, type Discovered
 import { CONTRACT_NAME, registryFor, type AdapterSpec, type Registry } from './languages.js'
 import { dependencyFingerprint } from './dependency-fingerprint.js'
 import { buildCensus } from './census.js'
-import { dropUncited, mergeDisambiguated, NotPatchable, PATCHED_ADAPTER, planPatch, readSide, writeSide, type PatchSide } from './patch.js'
+import { dropUncited, mergeDisambiguated, NotPatchable, planPatch, readSide, writeSide, type PatchSide } from './patch.js'
 import { GENERATED_POLICY } from './generated-vendored.js'
 import { vendoredGoImports } from './vendored-imports.js'
 import { constrain, RESOLUTION_VERSION, type Sym } from './constrained/index.js'
@@ -63,7 +63,7 @@ export type IndexResult = {
 type Mode = 'no_execution' | 'trusted_build'
 type Captured = Discovered & { hash: string }
 type Rel = AnalyzeResponse['relationships'][number]
-type AdapterRun = { spec: AdapterSpec; sources: Discovered[]; configs: Discovered[]; process?: AdapterProcess; /** Set once the adapter has answered every batch and been asked to leave. */ closing?: Promise<void>; manifest?: InitializeResponse['adapter']; inputs?: string[]; mode: Mode; units?: InitializeResponse['units']; keys?: Map<string, string>; entrySha256?: string; budgetMb?: number; budgetSource?: 'setting' | 'machine'; config?: Record<string, unknown>; unstartable?: AdapterBudgetError; /** The failure an adapter died with: files it has no cached facts for are not asked of it again. */ dead?: AdapterProtocolError; cap?: number; streak?: number; /** Why a fallback adapter could not start or answer workspace: it is not asked again, and its files go to the syntax tier. */ initFailure?: AdapterProtocolError }
+type AdapterRun = { spec: AdapterSpec; sources: Discovered[]; configs: Discovered[]; process?: AdapterProcess; /** Set once the adapter has answered every batch and been asked to leave. */ closing?: Promise<void>; manifest?: InitializeResponse['adapter']; inputs?: string[]; mode: Mode; units?: InitializeResponse['units']; keys?: Map<string, string>; rekey?: (hashes: Map<string, string>) => Map<string, string>; entrySha256?: string; budgetMb?: number; budgetSource?: 'setting' | 'machine'; config?: Record<string, unknown>; unstartable?: AdapterBudgetError; /** The failure an adapter died with: files it has no cached facts for are not asked of it again. */ dead?: AdapterProtocolError; cap?: number; streak?: number; /** Why a fallback adapter could not start or answer workspace: it is not asked again, and its files go to the syntax tier. */ initFailure?: AdapterProtocolError }
 type Producer = { id: string; version: string; mode: Mode }
 /** The versions of this build's analysis that a snapshot's identity names; an imported snapshot must name the same (FR1082). */
 export const analysisVersions = () => ({ format_version: FORMAT_VERSION, format_ddl: sha256(readSql(`snapshot-format/${FORMAT_VERSION}.sql`)), ownership: OWNERSHIP_VERSION, resolution: RESOLUTION_VERSION, seams: SEAMS_VERSION, schema_seams: SCHEMA_SEAMS_VERSION, ffi_seams: FFI_SEAMS_VERSION, doc_links: DOC_LINKS_VERSION, doc_comments: DOC_COMMENTS_VERSION, env_vars: ENV_VARS_VERSION, metrics: METRICS_VERSION, terms: TERMS_VERSION, site_key: 'span' })
@@ -346,6 +346,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         externalInputs: run.inputs ?? [], configs: run.configs.map(c => ({ path: c.path, hash: hashOf.get(c.path)! })),
         sources: run.sources.map(s => s.path), units: run.units, hashOf: (p: string) => hashOf.get(p) }
       run.keys = fileKeys({ ...inputs, repository: repo.id })
+      if (run.spec.id === 'csharp' && run.units?.some((u) => u.fingerprint !== undefined)) {
+        run.rekey = (hashes) => fileKeys({ ...inputs, repository: repo.id, hashOf: (p) => hashes.get(p) })
+      }
       if (replay.length && imported) {
         const producer = fileKeys({ ...inputs, repository: imported.origin.repository_id })
         cache!.adopt(repo.id, run.spec.id, replay, run.keys, producer, hashOf)
@@ -355,9 +358,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     catalog.beginStaging(snapshotId, repo.id, sha256(identityJson), analysisMode)
     const stagingFile = path.join(stagingDir(dataDir, snapshotId), 'snapshot.db')
     const resume = resumable(stagingFile)
-    // A few re-analysed TypeScript files patch a copy of the repository's newest snapshot instead of writing every fact again (#31).
+    // Supported adapters can patch a copy of the repository's newest snapshot instead of writing every fact again.
     // The copy is the repository's one whole sealed snapshot, which is the current one unless a revert made an older one current again.
-    let patch: { base: SnapshotRow; files: Set<string>; meta: Map<string, string>; same: Map<string, string>; side: PatchSide } | undefined
+    let patch: { base: SnapshotRow; adapter: string; files: Set<string>; meta: Map<string, string>; same: Map<string, string>; side: PatchSide } | undefined
     const base = resume || lock.whole || retry || (headMeta && headMeta('dependencies') !== dependencies) ? undefined : [...(previous ? [previous] : []), ...catalog.publishedSnapshots(repo.id)].find((s) => fs.existsSync(sealedPath(dataDir, s.id)))
     if (base && !catalog.imported(base.id)) {
       const side = readSide(dataDir, base.id)
@@ -366,7 +369,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         const plan = prev && planPatch(prev, {
           identity, paths: discovered.map((d) => d.path), hashes: new Map(captured.map((c) => [c.path, c.hash])),
           docs: Object.fromEntries(docs.map((d) => [d.path, d.hash])), envFiles: Object.fromEntries(envFiles.map((e) => [e.path, e.hash])),
-          runs: runs.map((r) => ({ id: r.spec.id, sources: r.sources.map((s) => s.path), keys: r.keys! })), cached: (key) => cache!.has(key),
+          runs: runs.map((r) => ({ id: r.spec.id, sources: r.sources.map((s) => s.path), keys: r.keys!, rekey: r.rekey })), cached: (key) => cache!.has(key),
         })
         if (typeof plan === 'string') log('debug', 'snapshot not patched', { reason: plan })
         else if (plan) { patch = { base, ...plan, side: side! }; log('debug', 'patching snapshot', { from: base.id, files: plan.files.size }) }
@@ -552,7 +555,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           reuse.reused += cached.size
           reuse.analysed += missing.length
           // A file whose content and facts are those the copy holds keeps its rows, as a replayed file does: only facts that changed are written.
-          if (patch && run.spec.id === PATCHED_ADAPTER) for (const p of missing) if (patch.same.get(p) === sha256(JSON.stringify(fresh.get(p)))) patch.files.delete(p)
+          if (patch && run.spec.id === patch.adapter) for (const p of missing) if (patch.same.get(p) === sha256(JSON.stringify(fresh.get(p)))) patch.files.delete(p)
           return assemble(batch.map((p) => cached.get(p) ?? fresh.get(p)!))
         }
         for (let i = 0; i < run.sources.length; i += batchSize) {
@@ -595,7 +598,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
               writer.mapSymbols(response.symbols.filter((x) => !mine(x.path)), producer)
               patched.symbols.push(...response.symbols.filter((x) => mine(x.path)))
               patched.results.push(...response.file_results.filter((f) => mine(f.path)))
-              if (run.spec.id === PATCHED_ADAPTER) patched.producer = producer
+              if (run.spec.id === patch.adapter) patched.producer = producer
             } else {
               writeJournal(journal, raw)
               db.transaction(() => { writer.symbols(response.symbols, producer); writer.positionFacts(response.file_results, producer); markDone.run(run.spec.id, number) })()

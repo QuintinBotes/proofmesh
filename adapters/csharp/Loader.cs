@@ -252,7 +252,7 @@ public static class NoExecutionLoader
         if (treeByPath.TryGetValue(rel, out var existing)) return existing;
         var bytes = File.ReadAllBytes(System.IO.Path.Combine(ws.Root, rel));
         var tree = CSharpSyntaxTree.ParseText(SourceText.From(bytes, bytes.Length, Encoding.UTF8, canBeEmbedded: false), Parse, System.IO.Path.Combine(ws.Root, rel));
-        index.AddTree(tree, rel, bytes);
+        index.AddTree(tree, rel, bytes, fingerprint: true);
         treeByPath[rel] = tree;
         return tree;
     }

@@ -6970,6 +6970,10 @@ analysis_mode?: ("no_execution" | "trusted_build")
 units?: {
 id: string
 files: string[]
+/**
+ * Optional fingerprint of all inputs from this unit's own files that can affect another file's facts. Replaces the unit's raw file hashes. Each file's own raw hash still keys its facts. Send only when requested via config.unit_fingerprints.
+ */
+fingerprint?: string
 depends_on?: string[]
 }[]
 }
