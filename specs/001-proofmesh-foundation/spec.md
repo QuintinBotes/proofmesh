@@ -1577,6 +1577,15 @@ From #248 option A, after #434 measured the gap. The extension is `packages/proo
 - FR3304: MUST trace FR3300 to FR3303 in `policy/traceability.json` to the tests that check them, and MUST NOT let an index optimisation change a snapshot's facts: the facts digests before and after agree on the benchmark repository.
 
 
+### Stable entity ids that survive renames (#591)
+
+From #591. The entity export's keys follow SCIP's scheme, package, version and descriptor shape, and carry a rename or move across a key change.
+
+- FR3500: MUST document the grammar of an entity id, `<scheme>:<package>:<descriptor>` (scheme the entity kind, package the repository name or, for a declared service and its workloads, the service's canonical id, descriptor the entity's name), with its version (snapshot and commit) held in the record beside the id and never in it (docs/proofmesh/operations.md).
+- FR3501: MUST give an entity the same id on every export of one commit, however many times it is indexed.
+- FR3502: MUST, with `--since`, give an entity record `renamed_from` (the earlier key) and the earlier key's `removed` record `renamed_to` (the new key) when `compare_snapshots` would pair the two as renamed or moved with a different key: an area whose files (two or more) all keep their content under a new name, or an endpoint, channel, table, env var or workload whose declaration keeps its normalised content (at least 10 tokens, one on each side) under a new name; any other pair is never guessed.
+- FR3503: MUST trace FR3500 to FR3502 in `policy/traceability.json` to the tests that check them.
+
 ### C# calls through a component property, and Type.Member names (#641, #642)
 
 From #641 and #642. A C# call `x.Property.Method(...)` whose `x` has no type (a lambda parameter of a delegate from a package that is not loaded) must still reach the method, and a `{ name, path }` subject must accept the `Type.Member` form that `find_symbols` rows show. The tests are in `packages/proofmesh/test/csharp.component-property.test.ts`, on `fixtures/cs-component-property`.

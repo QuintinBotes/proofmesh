@@ -2735,6 +2735,18 @@
     "FR3115": [
       "packages/proofmesh/test/service-identity.test.ts"
     ],
+    "FR3500": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3501": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3502": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3503": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
     "FR3200": [
       "packages/proofmesh/test/set-queries.test.ts"
     ],
