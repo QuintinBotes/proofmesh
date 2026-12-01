@@ -33,8 +33,10 @@ t0=$(now); (cd "$COPY" && /usr/bin/time $TIMEV graphify update "$COPY") > "$OUT/
 echo "graphify full build $((t1 - t0)) ms, peak RSS $(rss "$OUT/build-graphify.log"), $(du -sh "$COPY/graphify-out" | cut -f1) on disk" | tee -a "$OUT/build.txt"
 "$HERE/pm" init >/dev/null 2>&1 || true
 "$HERE/pm" repo add "$COPY" >/dev/null 2>&1 || true
-t0=$(now); /usr/bin/time $TIMEV "$HERE/pm" index "$COPY" > "$OUT/build-proofmesh.log" 2>&1; t1=$(now)
+t0=$(now); /usr/bin/time $TIMEV "$HERE/pm" index --timings "$COPY" > "$OUT/build-proofmesh.log" 2>&1; t1=$(now)
 echo "proofmesh full build $((t1 - t0)) ms (cold only on a new data directory), peak RSS $(rss "$OUT/build-proofmesh.log"), $(du -sh "${PM_DATA_DIR:-$HERE/../../.bench-data}" | cut -f1) on disk" | tee -a "$OUT/build.txt"
+# Where the build's time went, stage by stage (index --timings, #624): the stage lines, then the adapters' own phases.
+awk '/^timings in milliseconds/ { on = 1 } /^phases / { on = 0 } on' "$OUT/build-proofmesh.log" | tee -a "$OUT/build.txt"
 
 node "$HERE/truth.mjs" "$COPY" "$OUT/truth.json"
 node "$HERE/run.mjs" --repo "$COPY"

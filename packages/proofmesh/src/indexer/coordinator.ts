@@ -55,6 +55,8 @@ export type IndexResult = {
   commit?: string
   /** The largest resident set size each adapter process reached, in KiB, where it could be sampled. */
   adapterPeakRssKb: Record<string, number>
+  /** Milliseconds per stage each adapter reported of its own work, for `index --timings`; empty for an adapter that reports none. */
+  adapterPhaseMs: Record<string, Record<string, number>>
   /** The memory budget each adapter ran under, in MB, and whether a setting or the machine's size chose it. */
   adapterBudgets: Record<string, { mb: number; source: 'setting' | 'machine' }>
   /** Per adapter whose files the syntax tier read because it could not analyse them: how many files, and why (stored words, no adapter output). */
@@ -265,7 +267,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     const headFallbacks = headMeta ? (JSON.parse(headMeta('fallbacks') ?? '{"handoffs":[]}') as { handoffs: Array<{ adapter: string; files: number; reason: string; kind: string }> }).handoffs : []
     if (head && headMeta && headMeta('early_key') === earlyKey && headMeta('partial') === undefined && !headFallbacks.some((h) => h.kind === 'failed')) {
       log('debug', 'unchanged before any adapter started', { snapshot: head.id })
-      return settle({ snapshotId: head.id, status: 'unchanged', analysisMode: headMeta('analysis_mode') as Mode, counts: countDispositions(discovered.map((d) => (d.status === 'capture' ? 'indexed' : DISPOSITION[d.status]))), commit: checkout?.git.commit, adapterPeakRssKb: {}, adapterBudgets: Object.fromEntries(runs.map((r) => [r.spec.id, { mb: r.budgetMb!, source: r.budgetSource! }])), ...(headFallbacks.length ? { fallbacks: headFallbacks.map(said) } : {}) })
+      return settle({ snapshotId: head.id, status: 'unchanged', analysisMode: headMeta('analysis_mode') as Mode, counts: countDispositions(discovered.map((d) => (d.status === 'capture' ? 'indexed' : DISPOSITION[d.status]))), commit: checkout?.git.commit, adapterPeakRssKb: {}, adapterPhaseMs: {}, adapterBudgets: Object.fromEntries(runs.map((r) => [r.spec.id, { mb: r.budgetMb!, source: r.budgetSource! }])), ...(headFallbacks.length ? { fallbacks: headFallbacks.map(said) } : {}) })
     }
 
     const workspace = path.join(jobDir, 'workspace')
@@ -330,6 +332,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       snapshotId = `snap_${sha256(identityJson).slice(0, 24)}`
     }
     const adapterBudgets = Object.fromEntries(runs.map((r) => [r.spec.id, { mb: r.budgetMb!, source: r.budgetSource! }]))
+    const phases = () => Object.fromEntries(runs.flatMap((r) => (r.process && Object.keys(r.process.phaseMs).length ? [[r.spec.id, r.process.phaseMs]] : [])))
     const peaks = async () => {
       await Promise.all(runs.map((r) => r.process?.sampleRss()))
       return Object.fromEntries(runs.flatMap((r) => (r.process?.peakRssKb ? [[r.spec.id, r.process.peakRssKb]] : [])))
@@ -338,7 +341,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     const existing = catalog.snapshot(snapshotId)
     if (existing?.state === 'published') {
       if (catalog.currentSnapshot(repo.id)?.id !== snapshotId) catalog.publish(snapshotId, repo.id, existing.store_digest!, keepCurrent)
-      return settle({ snapshotId, status: 'unchanged', analysisMode, counts: countDispositions(discovered.map((d) => (d.status === 'capture' ? 'indexed' : DISPOSITION[d.status]))), commit: checkout?.git.commit, adapterPeakRssKb: await peaks(), adapterBudgets, ...(recorded(snapshotId).length ? { fallbacks: recorded(snapshotId).map(said) } : {}) })
+      return settle({ snapshotId, status: 'unchanged', analysisMode, counts: countDispositions(discovered.map((d) => (d.status === 'capture' ? 'indexed' : DISPOSITION[d.status]))), commit: checkout?.git.commit, adapterPeakRssKb: await peaks(), adapterPhaseMs: phases(), adapterBudgets, ...(recorded(snapshotId).length ? { fallbacks: recorded(snapshotId).map(said) } : {}) })
     }
     cache = new FactCache(dataDir)
     const previous = catalog.currentSnapshot(repo.id)
@@ -804,13 +807,16 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const cycles = moduleCycles(db)
       db.prepare("insert into meta (key, value) values ('ffi_seams', ?)").run(ffiCensus(ffi))
       if (cycles.length) db.prepare("insert into meta (key, value) values ('module_cycles', ?)").run(canonicalJson(cycles))
-      progress({ phase: 'check', done: 0, total: 0 })
+      progress({ phase: 'check', stage: 'validate', done: 0, total: 0 })
       validate(db, store, !!patch)
+      progress({ phase: 'check', stage: 'aggregates', done: 0, total: 0 })
       // Planner statistics are part of the sealed file, so queries on large snapshots choose the selective index.
       db.exec('drop table resume_batch; drop table resume_meta')
       if (patch) db.exec('delete from file_link; delete from file_stat')
       fillAggregates(db)
+      progress({ phase: 'check', stage: 'analyze', done: 0, total: 0 })
       db.exec('ANALYZE')
+      progress({ phase: 'check', stage: 'summary and census', done: 0, total: 0 })
       db.prepare("insert into meta (key, value) values ('summary', ?)").run(canonicalJson(computeSummary(db)))
       // The language census (FR136): every discovered file in exactly one row, from the final disposition of each.
       const labels = new Map(discovered.map((d) => [d.path, d.census!]))
@@ -824,19 +830,22 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const missing = [...partial.values()].reduce((n, p) => n + p.paths.length, 0)
       const partialResult: IndexResult['partial'] = partial.size ? { adapters: [...partial.keys()].sort(), missing, files: runs.filter((r) => partial.has(r.spec.id)).reduce((n, r) => n + r.sources.length, 0) } : undefined
       if (partialResult) db.prepare("insert into meta (key, value) values ('partial', ?)").run(canonicalJson({ ...partialResult, paths: [...partial.values()].flatMap((p) => p.paths).sort().slice(0, 20), reason: [...partial].map(([a, p]) => `${a}: ${p.reason}`).join('; ') }))
-      progress({ phase: 'seal', done: 0, total: 0 })
+      progress({ phase: 'seal', stage: 'replay facts', done: 0, total: 0 })
       // Failed results can be reused locally even when the sealed file row has no content hash to bind their facts to.
       const sealedHashes = capturedFileHashes(db)
       const portable = runs.filter(r => r !== late && !r.unstartable && !r.initFailure && !r.dead)
         .flatMap(r => cache!.snapshotRows(r.spec.id, r.keys!, hashOf).filter(row => sealedHashes.get(row.path) === row.content))
       db.prepare("insert into meta (key, value) values ('replay_facts', ?)").run(canonicalJson(portable))
       await Promise.all([durable, cache.flush()])
+      progress({ phase: 'seal', stage: 'publish', done: 0, total: 0 })
       await sealAndPublish(catalog, db, stagingFile, snapshotId, repo.id, keepCurrent, patch && { base: patch.base.id, keys: changedKeys(db) })
+      progress({ phase: 'seal', stage: 'patch record', done: 0, total: 0 })
       fs.rmSync(stagingDir(dataDir, snapshotId), { recursive: true, force: true })
       // What the next index needs to patch this snapshot; a snapshot without it is built whole.
       try { writeSide(dataDir, { v: 1, snapshot: snapshotId, workspace: workspaceDigests, doc_refs: Object.fromEntries(refsByFile), relationships }) } catch (e) { log('warning', 'patch record not written; the next index builds whole', { error: String(e) }) }
+      progress({ phase: 'seal', stage: 'cache prune', done: 0, total: 0 })
       for (const run of runs) cache.prune(repo.id, run.spec.id, run.keys!.values())
-      return settle({ snapshotId, status: 'published', analysisMode, counts, reuse: lock.reuse ?? reuse, commit: checkout?.git.commit, adapterPeakRssKb: await peaks(), adapterBudgets, ...(memoryRestarts.length ? { memoryRestarts } : {}), ...(fallbacks.length ? { fallbacks } : {}), ...(batches.done ? { resumed: batches } : {}), ...(partialResult ? { partial: partialResult } : {}) })
+      return settle({ snapshotId, status: 'published', analysisMode, counts, reuse: lock.reuse ?? reuse, commit: checkout?.git.commit, adapterPeakRssKb: await peaks(), adapterPhaseMs: phases(), adapterBudgets, ...(memoryRestarts.length ? { memoryRestarts } : {}), ...(fallbacks.length ? { fallbacks } : {}), ...(batches.done ? { resumed: batches } : {}), ...(partialResult ? { partial: partialResult } : {}) })
     } catch (e) {
       // The batches the checkpoint holds survive the failure: the next index resumes them, and their facts are in the cache.
       if (db.open && !analysed && e instanceof ProofmeshError && e.details.failed_adapter) {
