@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "check_conformance.input.schema.json",
+  "title": "check_conformance input",
+  "description": "Check the standards a workspace's repositories declare in .proofmesh/standards.yaml (a practice, a boundary or a data-ownership rule, with its scope and source) against their current snapshots: per rule and repository, the compliant, violating and unknown sites with file:line evidence, and the violations that are new since the repository's previous snapshot.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "workspace": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+$",
+      "description": "Check the members of this workspace. Neither workspace nor repository_id: every registered repository."
+    },
+    "repository_id": {
+      "type": "string",
+      "pattern": "^repo_[0-9a-z]+$",
+      "description": "Check this repository only."
+    },
+    "rule": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Check only the rule with this id."
+    },
+    "include_tests": {
+      "type": "boolean",
+      "default": false,
+      "description": "Count sites in test code too."
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_rows": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_depth": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "envelope": {
+      "enum": [
+        "full",
+        "compact"
+      ],
+      "description": "compact leaves out the snapshot-wide parts of the envelope (unresolved reasons, standing limitations) that an earlier answer from the same snapshot already gave; query-specific limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for."
+    }
+  }
+}
