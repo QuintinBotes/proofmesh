@@ -752,8 +752,38 @@ async function tables(): Promise<{ symbols: Sym[]; relationships: unknown[] }> {
     const table = `fw#table#${m.table}`
     if (!declared.has(table)) { declared.add(table); symbols.push({ local_id: table, path: m.file, kind: 'table', name: m.table, qualified_name: m.table, range: site.range, signature: null }) }
     relationships.push({ type: 'maps_to', origin: 'framework_adapter', source: { symbol: m.entity }, site, resolution: 'resolved', target: { symbol: table }, detail: { rule: m.rule, ...(m.inferred ? { inferred: m.inferred } : {}) } })
+    symbols.push(...(await columnMembers(m)))
   }
   return { symbols, relationships }
+}
+
+/**
+ * The columns a mapped class's body declares (#659), as `field` symbols named as the database names them, so the ORM comparison of `get_table_reach` can
+ * set them against the migrated schema. SQLAlchemy: `x = Column(...)` and `x: Mapped[T] = mapped_column(...)`, named by a leading string literal or `name=`.
+ * Django: a field class ending in `Field` (and `ForeignKey`), named by `db_column`, a foreign key's `<name>_id`; a `ManyToManyField` has no column, and neither has a
+ * `relationship(...)`. A name or call this does not read is left out, and Django's implicit `id` has no line to cite.
+ */
+async function columnMembers(m: Mapping): Promise<Sym[]> {
+  const f = await readFacts(m.file), cls = f.classes.get(m.entity), owner = f.symbols.find((s) => s.local_id === m.entity)
+  if (!cls || !owner || 'why' in m) return []
+  const django = m.rule === 'db_table' || m.rule === 'django_convention'
+  const out: Sym[] = []
+  for (const s of cls.childForFieldName('body')?.namedChildren ?? []) {
+    const a = s.type === 'expression_statement' ? s.namedChildren[0] : undefined
+    const left = a?.type === 'assignment' ? a.childForFieldName('left') : null, right = a?.type === 'assignment' ? a.childForFieldName('right') : null
+    if (left?.type !== 'identifier' || right?.type !== 'call') continue
+    const callee = calleeName(right).text, first = stringLiteral(positional(right)[0]), db = stringLiteral(keyword(right, django ? 'db_column' : 'name'))
+    let column: string | undefined
+    if (django) {
+      if (callee === 'ManyToManyField' || !/Field$|^ForeignKey$/.test(callee)) continue
+      column = db ?? (/^(ForeignKey|OneToOneField)$/.test(callee) ? `${left.text}_id` : left.text)
+    } else {
+      if (callee !== 'Column' && callee !== 'mapped_column') continue
+      column = db ?? first ?? left.text
+    }
+    out.push({ local_id: `${m.entity}#column#${column}`, path: m.file, kind: 'field', name: column, qualified_name: `${owner.qualified_name}.${column}`, range: rangeOf(f, s), signature: `${callee} ${left.text}` })
+  }
+  return out
 }
 
 // ---- Migrations (#609): Alembic revisions, read as the schema changes the SQL reader reports ----

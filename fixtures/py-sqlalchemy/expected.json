@@ -35,6 +35,6 @@
     { "table": "order_lines", "path": "store/models.py", "entities": [["store/models:OrderLine", "maps_to"], ["store/models:order_lines", "maps_to"]], "reach": [] }
   ],
   "impact": {
-    "orders": [["store/models:Order", 1], ["store/models:Refund", 2], ["store/models:RushOrder", 2], ["store/service:place", 2], ["store/api:create_order", 3], ["store/service:checkout", 3], ["store/service:rush", 3], ["POST api/orders", 4], ["store/api:checkout_order", 4], ["store/tasks:expedite", 4], ["POST api/orders/{order_id}/checkout", 5], ["store/tasks:expedite", 5]]
+    "orders": [["store/models:Order", 1],  ["store/models:Order.id", 1],  ["store/models:Order.kind", 1],  ["store/models:Refund", 2],  ["store/models:Refund.id", 2],  ["store/models:RushOrder", 2],  ["store/service:place", 2],  ["store/api:create_order", 3],  ["store/service:checkout", 3],  ["store/service:rush", 3],  ["POST api/orders", 4],  ["store/api:checkout_order", 4],  ["store/tasks:expedite", 4],  ["POST api/orders/{order_id}/checkout", 5],  ["store/tasks:expedite", 5]]
   }
 }

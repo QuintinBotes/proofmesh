@@ -33,6 +33,33 @@
       "signature": "model User"
     },
     {
+      "kind": "field",
+      "qualified_name": "prisma/schema/main:User.id",
+      "lines": [
+        14,
+        14
+      ],
+      "signature": "Int id"
+    },
+    {
+      "kind": "field",
+      "qualified_name": "prisma/schema/main:User.email",
+      "lines": [
+        15,
+        15
+      ],
+      "signature": "String email"
+    },
+    {
+      "kind": "field",
+      "qualified_name": "prisma/schema/main:User.role",
+      "lines": [
+        16,
+        16
+      ],
+      "signature": "Role role"
+    },
+    {
       "kind": "table",
       "qualified_name": "auth.users",
       "lines": [
@@ -49,6 +76,24 @@
         30
       ],
       "signature": "model Profile"
+    },
+    {
+      "kind": "field",
+      "qualified_name": "prisma/schema/main:Profile.id",
+      "lines": [
+        25,
+        25
+      ],
+      "signature": "Int id"
+    },
+    {
+      "kind": "field",
+      "qualified_name": "prisma/schema/main:Profile.userId",
+      "lines": [
+        27,
+        27
+      ],
+      "signature": "Int userId"
     },
     {
       "kind": "table",
@@ -78,6 +123,33 @@
       "signature": "model Post"
     },
     {
+      "kind": "field",
+      "qualified_name": "prisma/schema/blog:Post.id",
+      "lines": [
+        2,
+        2
+      ],
+      "signature": "Int id"
+    },
+    {
+      "kind": "field",
+      "qualified_name": "prisma/schema/blog:Post.title",
+      "lines": [
+        3,
+        3
+      ],
+      "signature": "String title"
+    },
+    {
+      "kind": "field",
+      "qualified_name": "prisma/schema/blog:Post.author_id",
+      "lines": [
+        5,
+        5
+      ],
+      "signature": "Int authorId"
+    },
+    {
       "kind": "table",
       "qualified_name": "public.Post",
       "lines": [
@@ -96,6 +168,15 @@
       "signature": "model Tag"
     },
     {
+      "kind": "field",
+      "qualified_name": "prisma/schema/blog:Tag.name",
+      "lines": [
+        12,
+        12
+      ],
+      "signature": "String name"
+    },
+    {
       "kind": "table",
       "qualified_name": "public.post_tags",
       "lines": [
@@ -112,6 +193,24 @@
         25
       ],
       "signature": "view PostCount"
+    },
+    {
+      "kind": "field",
+      "qualified_name": "prisma/schema/blog:PostCount.authorId",
+      "lines": [
+        20,
+        20
+      ],
+      "signature": "Int authorId"
+    },
+    {
+      "kind": "field",
+      "qualified_name": "prisma/schema/blog:PostCount.posts",
+      "lines": [
+        21,
+        21
+      ],
+      "signature": "Int posts"
     },
     {
       "kind": "table",
@@ -141,6 +240,15 @@
       "signature": "model Actor"
     },
     {
+      "kind": "field",
+      "qualified_name": "services/audit/schema:Actor.id",
+      "lines": [
+        7,
+        7
+      ],
+      "signature": "Int id"
+    },
+    {
       "kind": "table",
       "qualified_name": "actors",
       "lines": [
@@ -157,6 +265,24 @@
         17
       ],
       "signature": "model AuditEvent"
+    },
+    {
+      "kind": "field",
+      "qualified_name": "services/audit/schema:AuditEvent.id",
+      "lines": [
+        14,
+        14
+      ],
+      "signature": "Int id"
+    },
+    {
+      "kind": "field",
+      "qualified_name": "services/audit/schema:AuditEvent.actorId",
+      "lines": [
+        16,
+        16
+      ],
+      "signature": "Int actorId"
     },
     {
       "kind": "table",

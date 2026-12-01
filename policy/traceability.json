@@ -3945,6 +3945,33 @@
     "FR5707": [
       "packages/proofmesh/test/docs.test.ts"
     ],
+    "FR6200": [
+      "packages/proofmesh/test/schema-followups.test.ts"
+    ],
+    "FR6201": [
+      "packages/proofmesh/test/schema-followups.test.ts"
+    ],
+    "FR6202": [
+      "packages/proofmesh/test/schema-followups.test.ts"
+    ],
+    "FR6203": [
+      "packages/proofmesh/test/schema-followups.test.ts"
+    ],
+    "FR6204": [
+      "packages/proofmesh/test/schema-followups.test.ts"
+    ],
+    "FR6205": [
+      "packages/proofmesh/test/schema-followups.test.ts"
+    ],
+    "FR6206": [
+      "packages/proofmesh/test/schema-followups.test.ts"
+    ],
+    "FR6207": [
+      "packages/proofmesh/test/shared-tables.test.ts"
+    ],
+    "FR6208": [
+      "packages/proofmesh/test/schema-followups.test.ts"
+    ],
     "FR6100": [
       "packages/proofmesh/test/efcore-sites.test.ts",
       "adapters/csharp/test/EfCoreSitesTests.cs"

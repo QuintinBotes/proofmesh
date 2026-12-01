@@ -169,7 +169,7 @@ function fold(db: Database.Database): Map<string, State> {
 
 const cache = new WeakMap<Database.Database, Map<string, State>>()
 const norm = (s: string) => lc(s).replace(/_/g, '')
-const ORM_NOTE = 'members are matched to columns by name, ignoring case and underscores, and a member whose type is a mapped entity is taken as a navigation; [Column] and HasColumnName renames, [NotMapped], owned types and value converters are not read'
+const ORM_NOTE = 'members are matched to columns by name, ignoring case and underscores, and a member whose type is a mapped entity is taken as a navigation; [Column] and HasColumnName renames, [NotMapped], owned types and value converters are not read, and a Prisma @map, a SQLAlchemy Column name and a Django db_column or foreign key are read from the model; Prisma fields of a type no file here declares, SQLAlchemy Core tables and the implicit id of a Django model are not'
 
 /** Mapped entities compared with the migrated columns, by member name. Entities whose members the snapshot does not declare are listed, not compared. */
 function compare(db: Database.Database, table: Table, state: State): OrmEntity[] {
@@ -179,7 +179,7 @@ function compare(db: Database.Database, table: Table, state: State): OrmEntity[]
   const members = db.prepare("select s.name, s.qualified_name, s.signature, f.path, s.start_line as line from symbol s join file f on f.id = s.file_id where s.kind in ('property', 'field') and s.qualified_name like ? escape '\\' order by s.start_byte")
   return entities.map((e) => {
     const own = (members.all(`${e.qualified_name.replace(/[\\%_]/g, (c) => `\\${c}`)}.%`) as Array<{ name: string; qualified_name: string; signature: string | null; path: string; line: number }>)
-      .filter((m) => !m.qualified_name.slice(e.qualified_name.length + 1).includes('.'))
+      .filter((m) => !m.qualified_name.slice(e.qualified_name.length + 1).includes('.') && !/^(async )?def /.test(m.signature ?? ''))
       .filter((m) => { const type = (m.signature ?? '').slice(0, Math.max(0, (m.signature ?? '').lastIndexOf(' '))); return ![...mapped].some((n) => new RegExp(`\\b${n}\\b`).test(type)) })
     if (!own.length) return { id: e.id, qualified_name: e.qualified_name, compared: false, entity_only: [], table_only: [], note: 'the snapshot declares no member symbols for this entity, so it is not compared' }
     const columns = new Map([...state.columns.values()].map((c) => [norm(c.name), c]))

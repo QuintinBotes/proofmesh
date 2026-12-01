@@ -22,7 +22,7 @@ const KEYED: Partial<Record<ToolName, Array<[string, string, string]>>> = {
   get_overview: [['children[]', 'key', 'symbol_key'], ['links[]', 'from', 'from_key'], ['links[]', 'to', 'to_key']],
   get_orm_loads: [['loads[]', 'symbol_id', 'symbol_key'], ['writes[]', 'symbol_id', 'symbol_key'], ['raw_sql[]', 'symbol_id', 'symbol_key'], ['writes[].column_symbols[]', 'symbol_id', 'symbol_key'], ['raw_sql[].columns[]', 'symbol_id', 'symbol_key']],
   get_property_reads: [['reads[]', 'symbol_id', 'symbol_key'], ['unread_mapped_properties[]', 'symbol_id', 'symbol_key'], ['static_reads[]', 'symbol_id', 'symbol_key']],
-  get_table_reach: [['tables[]', 'id', 'key'], ['tables[].symbols[]', 'id', 'key'], ['tables[].entities[]', 'id', 'key'], ['tables[].reach[]', 'id', 'key'], ['tables[].accessors[]', 'id', 'key'], ['tables[].property_reads[]', 'symbol_id', 'symbol_key']],
+  get_table_reach: [['tables[]', 'id', 'key'], ['tables[].symbols[]', 'id', 'key'], ['tables[].entities[]', 'id', 'key'], ['tables[].reach[]', 'id', 'key'], ['tables[].accessors[]', 'id', 'key'], ['tables[].property_reads[]', 'symbol_id', 'symbol_key'], ['tables[].pii.columns[].property', 'id', 'key'], ['tables[].pii.columns[].column_symbol', 'id', 'key']],
 }
 
 /** The objects at a path of `data`, with the id each carries. */

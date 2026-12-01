@@ -63,7 +63,7 @@ CREATE TABLE shared_table_member (
   PRIMARY KEY (key, repository_id)
 ) STRICT;
 -- One code symbol of a member that reaches the table. reader and writer are read from the operation the access names (a Prisma Client
--- findMany, create); unclassified is an access whose operation the snapshot does not record (a DbSet property read).
+-- findMany, create); unclassified is an access whose operation the snapshot does not record (a DbSet property read); migration is a file whose changes alter the table (#659, rule version 2), its operations in order.
 CREATE TABLE shared_table_site (
   key TEXT NOT NULL REFERENCES shared_table(key),
   repository_id TEXT NOT NULL REFERENCES member(repository_id),
@@ -73,7 +73,7 @@ CREATE TABLE shared_table_site (
   path TEXT NOT NULL,
   line INTEGER NOT NULL,
   operation TEXT NOT NULL,
-  role TEXT NOT NULL CHECK (role IN ('reader','writer','unclassified')),
+  role TEXT NOT NULL CHECK (role IN ('reader','writer','unclassified','migration')),
   basis TEXT NOT NULL CHECK (basis IN ('observed','inferred')),
   service TEXT,
   PRIMARY KEY (key, repository_id, source_symbol_id, role, operation)
