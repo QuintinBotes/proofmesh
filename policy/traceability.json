@@ -3879,6 +3879,24 @@
     "FR5604": [
       "packages/proofmesh/test/rule-changes.test.ts"
     ],
+    "FR5900": [
+      "packages/proofmesh/test/table-reach.navigation.test.ts"
+    ],
+    "FR5901": [
+      "packages/proofmesh/test/table-reach.navigation.test.ts"
+    ],
+    "FR5902": [
+      "packages/proofmesh/test/table-reach.navigation.test.ts"
+    ],
+    "FR5903": [
+      "packages/proofmesh/test/table-reach.navigation.test.ts"
+    ],
+    "FR5904": [
+      "packages/proofmesh/test/table-reach.navigation.test.ts"
+    ],
+    "FR5905": [
+      "packages/proofmesh/test/table-reach.navigation.test.ts"
+    ],
     "FR5700": [
       "packages/proofmesh/test/docs.test.ts"
     ],

@@ -208,7 +208,7 @@ type Partial = {
 }
 
 /** Tools whose shrink list has a total order and honours ctx.page.offset, so a cursor continues it with no omission or duplicate. */
-const PAGED = new Set<ToolName>(['get_symbols_at', 'get_definitions_at', 'find_symbols', 'get_relationships', 'search_sources', 'workspace_status', 'find_tests', 'impact_completeness', 'find_unused', 'find_cycles', 'find_entry_points', 'get_context_map', 'search_structure', 'find_duplicates', 'find_clusters', 'check_boundaries', 'find_hotspots', 'get_history', 'find_rules'])
+const PAGED = new Set<ToolName>(['get_symbols_at', 'get_definitions_at', 'find_symbols', 'get_relationships', 'search_sources', 'workspace_status', 'find_tests', 'impact_completeness', 'find_unused', 'find_cycles', 'find_entry_points', 'get_context_map', 'search_structure', 'find_duplicates', 'find_clusters', 'check_boundaries', 'find_hotspots', 'get_history', 'find_rules', 'get_table_reach'])
 /** Tools that answer over a workspace's link file rather than one repository snapshot (A28). None yet in this file; get_ecosystem joins at integration. */
 export const WORKSPACE_SCOPED = new Set<ToolName>(['find_practice', 'query_set', 'check_conformance'])
 
@@ -520,7 +520,7 @@ function envelope(ctx: Ctx, tool: ToolName, requested: Limits | undefined, r: Pa
   const finish = (): Answer => {
     // A page continues only from a whole, ordered prefix: never after a timeout, and never from an empty page, unless the
     // tool computed the continuation itself from whole units.
-    const shown = keys.length ? (listAt(keys[0]!)?.length ?? 0) : 0
+    const shown = keys.length ? listsAt(keys[0]!).reduce((n, l) => n + l.length, 0) : 0
     const next_cursor = PAGED.has(tool) && (r.next_offset != null || (r.next_offset === undefined && cut && shown > 0 && !stop.has('timeout')))
       ? sealCursor(ctx.dataDir, { tool, repo: ctx.snapshot.repository_id, snap: ctx.snapshot.id, query: ctx.page.query, offset: r.next_offset ?? ctx.page.offset + shown })
       : null
@@ -2367,7 +2367,12 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       const known = (ctx.db.prepare("select count(*) as n from symbol where kind = 'table'").get() as { n: number }).n
       throw new ProofmeshError('NOT_FOUND', `no table named ${String(input.table)} in snapshot ${ctx.snapshot.id} (${known} tables known; tables come from the EF Core, EF6, SQLAlchemy, Django, TypeORM and Prisma rules, from SQL table and view declarations, and from installed extensions, see "proofmesh extension list"${known ? '' : '; this snapshot has none, so the repository may need an extension for its data layer'})`, { tables_known: known })
     }
-    const reached = tables.map((t) => tableReach(ctx.db, ctx.snapshot.id, t, ctx.limits.max_depth, ctx.limits.max_rows))
+    // The whole reach is found and ordered, then paged: a cursor continues it, so max_rows cuts a page and never the search (#662).
+    const reached = tables.map((t) => tableReach(ctx.db, ctx.snapshot.id, t, ctx.limits.max_depth, Number.MAX_SAFE_INTEGER))
+    const total = reached.reduce((n, t) => n + t.reach.length, 0), end = ctx.page.offset + ctx.limits.max_rows, more = total > end
+    const lowerBound = !reached.some((t) => t.reach.some((x) => x.basis === 'inferred'))
+    let before = 0
+    for (const t of reached) { const from = before; before += t.reach.length; t.reach = t.reach.slice(Math.max(0, ctx.page.offset - from), Math.max(0, end - from)) }
     const observed = ctx.catalog.observations(ctx.repo.id, 'table')
     const safety = migrationFindings(ctx.db, ctx.store, ctx.catalog, ctx.repo.id)
     const schemas = new Map(tables.map((t) => [t.id, tableSchema(ctx.db, t, safety.timeline.get(t.qualified_name.toLowerCase()))] as const))
@@ -2393,11 +2398,15 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       // What DDL and migration files declare for the table, folded in migration order, with the mapped entities compared (#609); absent when none does.
       ...(schemas.get(t.id) ? { schema: { ...schemas.get(t.id)!, columns: schemas.get(t.id)!.columns.map((c) => { const p = tagged(t.id, c.name); return p ? { ...c, pii: { tags: p.tags, basis: p.basis } } : c }) } } : {}),
     }))
-    const stopped = reached.map((t) => t.stopped_by).find((x) => x) ?? null
+    const searchStopped = reached.map((t) => t.stopped_by).find((x) => x) ?? null
+    // What ended this answer: the page, when rows were left for a cursor, else the search's own limit.
+    const stopped = more ? 'max_rows' as const : searchStopped
     const limitations = [
       'static reach, not load',
       'Static reach only: code that reaches the table through unresolved calls, raw SQL, reflection, or configuration is missed.',
-      ...(reached.some((t) => t.horizon) ? ['A limit stopped the search; the reach is a lower bound.'] : []),
+      ...(reached.some((t) => t.horizon) ? [lowerBound ? 'A limit stopped the search; the reach is a lower bound.' : 'A limit stopped the search, so the reach is incomplete.'] : []),
+      // A name-matched row may not reach the table, so with one the list is neither a lower nor an upper bound.
+      ...(lowerBound ? [] : ['Rows with basis inferred rest on a name match, not a resolved call chain, so they may not reach the table: the reach is a lower bound only for its observed rows.']),
       ...(data.some((t) => t.observed.length) ? ['observed in window, not load from code: observation counts come from a metrics file a person imported, not from the code.'] : []),
       ...(data.some((t) => t.property_reads.length) ? [PROPERTY_READS_NOTE] : []),
       ...(data.some((t) => 'schema' in t) ? [SCHEMA_NOTE] : []),
@@ -2405,7 +2414,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(access.size ? [ACCESS_NOTE] : []),
       ...(safety.findings.length && data.some((t) => (t.schema?.timeline ?? []).some((e) => e.findings)) ? [`A timeline entry with findings breaks a migration safety rule (get_findings lists each with its readers). ${MIGRATION_NOTE}`] : []),
     ]
-    return { data: { tables: data, stopped_by: stopped }, stop_reasons: [...(stopped === 'max_depth' ? ['max_depth' as const] : []), ...(reached.some((t) => t.horizon && t.stopped_by !== 'max_depth') ? ['max_rows' as const] : [])], limitations, shrink: ['tables[].access.scans', 'tables[].property_reads', 'tables[].pii.endpoints', 'tables[].reach', 'tables[].accessors', 'tables[].entities', 'tables[].symbols', 'tables[].schema.timeline'] }
+    return { data: { tables: data, stopped_by: stopped }, total, more, stop_reasons: [...(more || searchStopped === 'node_budget' ? ['max_rows' as const] : []), ...(searchStopped === 'max_depth' ? ['max_depth' as const] : [])], limitations, shrink: ['tables[].reach', 'tables[].access.scans', 'tables[].property_reads', 'tables[].pii.endpoints', 'tables[].accessors', 'tables[].entities', 'tables[].symbols', 'tables[].schema.timeline'] }
   },
 
   get_property_reads(ctx, input) {

@@ -30,7 +30,9 @@ public static class Trellis
 
 public class Store
 {
-    public Order Order(int id) => new Order { Id = id };
-    public bool IsOpen(Order order) => order.State == OrderState.Open && Trellis.Twine("open");
-    public Customer Customer(int id) => new Customer { Id = id };
+    private readonly ShopContext context = new ShopContext();
+
+    public Order Order(int id) => context.Orders.Find(id)!;
+    public bool IsOpen(Order order) => context.Orders.Find(order.Id) is { State: OrderState.Open } && Trellis.Twine("open");
+    public Customer Customer(int id) => context.Customers.Find(id)!;
 }
