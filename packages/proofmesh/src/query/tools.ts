@@ -39,6 +39,7 @@ import { coverageOf, type Coverage } from './coverage.js'
 import { gitInfo } from '../indexer/discovery.js'
 import { findTables, tableReach } from './table-reach.js'
 import { tableSchema } from './table-schema.js'
+import { MIGRATION_NOTE, migrationFindings } from './migration-safety.js'
 import { searchSources } from './sources.js'
 import { planRename, publicEntry } from './rename.js'
 import { planMove } from './move.js'
@@ -1700,7 +1701,11 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     for (const id of ids) if (!ctx.db.prepare('select 1 from symbol where id = ?').get(id)) throw new ProofmeshError('NOT_FOUND', `symbol ${id} is not in snapshot ${ctx.snapshot.id}`)
     const paths = new Set(((input.paths as string[] | undefined) ?? []).map((p) => fileAt(ctx, p).path))
     const imports = ctx.catalog.sarifImports(ctx.repo.id)
-    const all = attachFindings(ctx.db, imports).filter((f) => (!ids.size && !paths.size) || paths.has(f.path) || (f.symbol !== null && ids.has(f.symbol.id)))
+    // Migration safety findings (#611) are Proofmesh's own, read from the folded migrations, and sit among the imported ones.
+    const migration = migrationFindings(ctx.db, ctx.catalog, ctx.repo.id)
+    const all = [...attachFindings(ctx.db, imports), ...migration.findings]
+      .filter((f) => (!ids.size && !paths.size) || paths.has(f.path) || (f.symbol !== null && ids.has(f.symbol.id)))
+      .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) || (a.line ?? 0) - (b.line ?? 0) || (a.import < b.import ? -1 : a.import > b.import ? 1 : 0))
     const stale = all.filter((f) => f.stale).length
     const findings = findingDetails(ctx.db, ctx.store, imports, all.slice(0, ctx.limits.max_rows), input.flow_steps as number | undefined)
     return {
@@ -1711,6 +1716,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       },
       limitations: [
         imports.length ? 'Findings are what the analysers named in each SARIF file reported when it was produced; Proofmesh runs no analyser and checks none of them.' : 'No SARIF file is imported for this repository; proofmesh sarif add <repository> <file.sarif> imports one.',
+        ...(migration.findings.length ? [`Findings of tool "proofmesh migration-safety" are Proofmesh's own and import "proofmesh". ${MIGRATION_NOTE}`] : []),
+        ...migration.unavailable.map((w) => `The link file of workspace ${w} could not be opened, so its shared tables are not weighed in the migration safety findings.`),
         ...(stale ? [`${stale} finding${stale === 1 ? ' is' : 's are'} in a file changed since its SARIF file was imported, so ${stale === 1 ? 'its line' : 'their lines'} may have moved (stale: sarif_stale:<name>); import a new SARIF file to refresh ${stale === 1 ? 'it' : 'them'}.`] : []),
         ...imports.filter((i) => i.unattached.length).map((i) => {
           const by = new Map<string, number>()
@@ -2315,7 +2322,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     }
     const reached = tables.map((t) => tableReach(ctx.db, ctx.snapshot.id, t, ctx.limits.max_depth, ctx.limits.max_rows))
     const observed = ctx.catalog.observations(ctx.repo.id, 'table')
-    const schemas = new Map(tables.map((t) => [t.id, tableSchema(ctx.db, t)] as const))
+    const safety = migrationFindings(ctx.db, ctx.catalog, ctx.repo.id)
+    const schemas = new Map(tables.map((t) => [t.id, tableSchema(ctx.db, t, safety.timeline.get(t.qualified_name.toLowerCase()))] as const))
     const propertyOf = ctx.db.prepare("select id from symbol where kind in ('property', 'field') and qualified_name = ?")
     const data = reached.map(({ stopped_by, ...t }) => ({
       ...t,
@@ -2333,6 +2341,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(data.some((t) => t.observed.length) ? ['observed in window, not load from code: observation counts come from a metrics file a person imported, not from the code.'] : []),
       ...(data.some((t) => t.property_reads.length) ? [PROPERTY_READS_NOTE] : []),
       ...(data.some((t) => 'schema' in t) ? [SCHEMA_NOTE] : []),
+      ...(safety.findings.length && data.some((t) => (t.schema?.timeline ?? []).some((e) => e.findings)) ? [`A timeline entry with findings breaks a migration safety rule (get_findings lists each with its readers). ${MIGRATION_NOTE}`] : []),
     ]
     return { data: { tables: data, stopped_by: stopped }, stop_reasons: [...(stopped === 'max_depth' ? ['max_depth' as const] : []), ...(reached.some((t) => t.horizon && t.stopped_by !== 'max_depth') ? ['max_rows' as const] : [])], limitations, shrink: ['tables[].property_reads', 'tables[].reach', 'tables[].accessors', 'tables[].entities', 'tables[].symbols', 'tables[].schema.timeline'] }
   },
