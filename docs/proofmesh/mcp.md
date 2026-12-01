@@ -100,7 +100,7 @@ A table's row carries a `schema` when DDL or a migration declares it (SQL, Flywa
 
 ## Migration safety findings (#611; FR4200 to FR4205)
 
-`get_findings` also lists Proofmesh's own findings about the migrations a table went through, after [strong_migrations](https://github.com/ankane/strong_migrations) and [Atlas lint](https://atlasgo.io/lint/analyzers). They have tool `proofmesh migration-safety` and import `proofmesh`, and answer to `paths` and `subject_ids` like an imported finding. Each change of the folded timeline (SQL, Flyway, Alembic, EF Core) is judged against the table as it stood before it; a table the same file creates is empty, so nothing on it is flagged.
+`get_findings` also lists Proofmesh's own findings about the migrations a table went through, after strong_migrations and Atlas lint. They have tool `proofmesh migration-safety` and import `proofmesh`, and answer to `paths` and `subject_ids` like an imported finding. Each change of the folded timeline (SQL, Flyway, Alembic, EF Core) is judged against the table as it stood before it; a table the same file creates is empty, so nothing on it is flagged.
 
 | rule | flagged | base level |
 | --- | --- | --- |
