@@ -311,7 +311,8 @@
     },
     "truth": {
       "test": "(^|/)test/",
-      "imports": "none"
+      "imports": "ruby",
+      "reopened": true
     },
     "questions": {
       "Q1": {
@@ -327,13 +328,16 @@
         "symbol": "scip-ruby gem sinatra 4.1.1 Rack#Protection#Base#options()."
       },
       "Q4": {
-        "unmeasured": "scip-ruby 0.5.1 records no implementation relationship, so a compiler truth for implementers does not exist"
+        "class": "implementers",
+        "symbol": "scip-ruby gem sinatra 4.1.1 Rack#Protection#Base#"
       },
       "Q5": {
-        "unmeasured": "scip-ruby records no occurrence for a required file, so the compiler gives no import edge"
+        "class": "importers",
+        "path": "lib/sinatra/base.rb"
       },
       "Q6": {
-        "unmeasured": "scip-ruby records no occurrence for a required file, so the compiler gives no import edge"
+        "class": "dependents",
+        "path": "lib/sinatra/base.rb"
       },
       "Q7": {
         "class": "callers3",
@@ -349,7 +353,16 @@
         "symbol": "scip-ruby gem sinatra 4.1.1 Sinatra#Base#"
       },
       "Q12": {
-        "unmeasured": "entry points are the files nothing imports, and the compiler gives no import edge"
+        "class": "roots",
+        "prefix": ""
+      },
+      "Q4b": {
+        "class": "implementers",
+        "symbol": "scip-ruby gem sinatra 4.1.1 Sinatra#Capture#"
+      },
+      "Q4c": {
+        "class": "implementers",
+        "symbol": "scip-ruby gem sinatra 4.1.1 Sinatra#Base#"
       },
       "Qt": {
         "class": "tests",
