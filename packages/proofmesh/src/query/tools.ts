@@ -54,6 +54,7 @@ import { openCursor, queryHash, sealCursor } from './cursor.js'
 import { addKeys } from './keys.js'
 import { leanName, leanRow, leanText, quote } from './lean.js'
 import { leanQueryRows, parseGraphQuery, runGraphQuery, type Param, type QueryRow } from './graph-query.js'
+import { perSnapshot } from './per-snapshot.js'
 import { generatedLeftOut, generatedPaths, markGenerated, withGeneratedPaths } from './generated-policy.js'
 import { Definitions } from './definition-at.js'
 import { innermost } from './symbol-at.js'
@@ -612,13 +613,8 @@ function withRoles<T extends { id: string }>(db: Database.Database, symbols: T[]
   const stored = new Map((db.prepare(`select id, roles from symbol where id in (${symbols.map(() => '?').join(',')}) and roles is not null`).all(...symbols.map((s) => s.id)) as Array<{ id: string; roles: string }>).map((r) => [r.id, parseRoles(r.roles)!]))
   return symbols.map((s) => (stored.has(s.id) ? { ...s, roles: stored.get(s.id)! } : s))
 }
-const deprecatedOf = new WeakMap<Database.Database, Set<string>>()
 /** The symbols a deprecation marker names (FR2343), read once per open snapshot; a row that ends at one says so (FR2344). */
-function deprecatedIds(db: Database.Database): Set<string> {
-  let hit = deprecatedOf.get(db)
-  if (!hit) deprecatedOf.set(db, (hit = new Set(hasRoles(db) ? (db.prepare(`select id from symbol where roles like '%"deprecated"%'`).all() as Array<{ id: string }>).map((r) => r.id) : [])))
-  return hit
-}
+const deprecatedIds = (db: Database.Database): Set<string> => perSnapshot(db, 'deprecated', () => new Set(hasRoles(db) ? (db.prepare(`select id from symbol where roles like '%"deprecated"%'`).all() as Array<{ id: string }>).map((r) => r.id) : []))
 const deprecatedTag = (db: Database.Database, id: string | null | undefined) => (id && deprecatedIds(db).has(id) ? { deprecated: true as const } : {})
 const hasDetail = (db: Database.Database) => !!db.prepare("select 1 from pragma_table_info('symbol') where name = 'detail'").get()
 /** Each symbol's documentation summary (FR2342), where it has one; a snapshot sealed before format 0.11 holds none. */
@@ -802,8 +798,10 @@ function incomingBoundaries(ctx: Ctx, subject: string, via: Map<string, string>)
   const nameMatched = (db.prepare(`select count(*) as n ${byName}`).get(subj.name) as { n: number }).n
   const matched = db.prepare(`select a.id, a.type, a.resolution, a.reason, a.source_id, (json_extract(a.detail, '$.arity') = ?) as _arity, ${siteCols(db)} ${byName} order by _arity desc, ${siteOrder(db)} limit ?`).all(arity === null ? null : String(arity), subj.name, limit) as Row[]
   const dir = subj.path.slice(0, subj.path.lastIndexOf('/') + 1)
-  const nearest = (prefix: string, n: number, exclude: string[]): Row[] => n <= 0 ? [] : db.prepare(`select a.id, a.type, a.resolution, a.reason, a.source_id from assertion a join assertion_evidence ae on ae.assertion_id = a.id join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id
-    where a.resolution = 'unresolved' and a.type = 'calls' and a.source_id <> ? and coalesce(json_extract(a.detail, '$.callee'), '') <> ? and f.path like ? escape '\\'${exclude.length ? ` and a.id not in (${exclude.map(() => '?').join(',')})` : ''} group by a.id order by min(f.path), min(e.start_byte), (select s.qualified_name from symbol s where s.id = a.source_id), a.id limit ?`).all(subject, subj.name, `${prefix.replace(/[\\%_]/g, (c) => `\\${c}`)}%`, ...exclude, n) as Row[]
+  // A directory is a range of the site path, which the unresolved-site index serves in order; a prefix is a directory (ends in '/') or empty.
+  const nearest = (prefix: string, n: number, exclude: string[]): Row[] => n <= 0 ? [] : !hasSites(db) ? db.prepare(`select a.id, a.type, a.resolution, a.reason, a.source_id from assertion a join assertion_evidence ae on ae.assertion_id = a.id join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id
+    where a.resolution = 'unresolved' and a.type = 'calls' and a.source_id <> ? and coalesce(json_extract(a.detail, '$.callee'), '') <> ? and f.path like ? escape '\\'${exclude.length ? ` and a.id not in (${exclude.map(() => '?').join(',')})` : ''} group by a.id order by min(f.path), min(e.start_byte), (select s.qualified_name from symbol s where s.id = a.source_id), a.id limit ?`).all(subject, subj.name, `${prefix.replace(/[\\%_]/g, (c) => `\\${c}`)}%`, ...exclude, n) as Row[] : db.prepare(`select a.id, a.type, a.resolution, a.reason, a.source_id from assertion a
+    where a.resolution = 'unresolved' and a.type = 'calls' and a.source_id <> ? and coalesce(json_extract(a.detail, '$.callee'), '') <> ? and a.site_path >= ?${prefix ? ' and a.site_path < ?' : ''}${exclude.length ? ` and a.id not in (${exclude.map(() => '?').join(',')})` : ''} order by a.site_path, a.site_byte, (select s.qualified_name from symbol s where s.id = a.source_id), a.id limit ?`).all(subject, subj.name, prefix, ...(prefix ? [`${prefix.slice(0, -1)}${String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1)}`] : []), ...exclude, n) as Row[]
   const callers = new Set(matched.map((r) => r.id))
   const others = Math.min(UNRESOLVED_SHOWN, limit - matched.length)
   const near = nearest(dir, others, [])
@@ -1222,12 +1220,13 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     if (input.text === undefined && !input.kinds) throw new ProofmeshError('INVALID_ARGUMENT', 'give text, or kinds to list every symbol of those kinds')
     const text = String(input.text ?? '')
     const escape = (t: string) => t.replace(/[\\%_]/g, (c) => `\\${c}`)
-    const lower = text.toLowerCase()
+    const lower = text.toLowerCase(), trigram = [...text].length >= 3
     const kinds = input.kinds as string[] | undefined
     const prefix = input.path_prefix as string | undefined
-    // Ranked and limited in SQL: a broad term matches thousands of symbols through their namespace on a large repository.
+    // Ranked and limited in SQL: a broad term matches thousands of symbols through their namespace on a large repository. A term of three or more
+    // characters is first matched in the trigram index, which only narrows the candidates: the LIKE tests still decide, so escaping and case are unchanged.
     const rows = ctx.db.prepare(`${SYMBOL_SQL}
-      where s.id in (select symbol_id from symbol_fts where name like @like escape '\\' or qualified_name like @like escape '\\')
+      where s.id in (select symbol_id from symbol_fts where ${trigram ? 'symbol_fts match @phrase and ' : ''}(name like @like escape '\\' or qualified_name like @like escape '\\'))
       ${kinds ? `and s.kind in (${kinds.map((_, i) => `@k${i}`).join(',')})` : ''}
       ${input.include_tests === false ? `and pm_is_test(f.path, ${rolesSql(ctx.db)}) = 0` : ''}
       ${prefix ? "and f.path like @path escape '\\'" : ''}
@@ -1235,7 +1234,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         case s.kind when 'project' then 0 when 'module' then 2 when 'method' then 3 when 'function' then 3 when 'property' then 3 when 'field' then 3
           when 'constructor' then 3 when 'variable' then 3 else 1 end,
         s.qualified_name, f.path, s.start_line, s.start_byte, s.kind, s.id
-      limit @limit offset @offset`).all({ like: `%${escape(text)}%`, prefix: `${escape(lower)}%`, lower, limit: ctx.limits.max_rows + 1, offset: ctx.page.offset, ...(prefix ? { path: `${escape(prefix)}%` } : {}), ...Object.fromEntries((kinds ?? []).map((k, i) => [`k${i}`, k])) }) as SymbolRow[]
+      limit @limit offset @offset`).all({ like: `%${escape(text)}%`, ...(trigram ? { phrase: `"${text.replace(/"/g, '""')}"` } : {}), prefix: `${escape(lower)}%`, lower, limit: ctx.limits.max_rows + 1, offset: ctx.page.offset, ...(prefix ? { path: `${escape(prefix)}%` } : {}), ...Object.fromEntries((kinds ?? []).map((k, i) => [`k${i}`, k])) }) as SymbolRow[]
     const notebooks = notebookLocations(ctx)
     const docs = input.include === 'doc' ? summaries(ctx.db, rows.map((s) => s.id)) : new Map<string, string>()
     const env = rows.some((s) => s.kind === 'env_var') ? envFacts(ctx.db, rows.filter((s) => s.kind === 'env_var').map((s) => s.id)) : new Map<string, EnvFacts>()
