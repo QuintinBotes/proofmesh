@@ -157,7 +157,18 @@ export function resolveRust(m: Model, rels: Rel[]): Map<Rel, Rel> {
     }
     return place
   }
-  const typeIn = (sc: Scope, name: string): Place => { const t = itemsIn(sc, name, 'type'); return t.length === 1 ? { type: t[0]! } : undefined }
+  const resolving = new Set<string>()
+  const typeIn = (sc: Scope, name: string): Place => {
+    const t = itemsIn(sc, name, 'type')
+    // Two declarations of one name in a module are `cfg` alternatives of one type, in one file: either names it.
+    if (t.length) return { type: t[0]! }
+    // A type the module re-exports (`pub use crate::map::IndexMap;`) is the one the re-export leads to; a re-export that leads back here leads nowhere.
+    const again = reexported(sc, name), at = `${key(sc)}\u0000${name}`
+    if (!again || resolving.has(at)) return undefined
+    resolving.add(at)
+    try { return follow(again.scope, again.segs, true) } finally { resolving.delete(at) }
+  }
+  const reexported = (sc: Scope, name: string) => (uses.get(key(sc)) ?? []).find((u) => !u.glob && !u.local && u.name === name && /^\s*pub\b/.test(text(u.rel.site.path, u.rel.site.range.start_byte, u.rel.site.range.end_byte)))
   /** A child module of a module: an inline `mod x { }` in its file, else the file of `mod x;`. */
   const child = (sc: Scope, name: string): Place => {
     const inline = `${prefix(sc)}${name}`
@@ -168,13 +179,19 @@ export function resolveRust(m: Model, rels: Rel[]): Map<Rel, Rel> {
   }
   type At = { found: Sym[] } | { hidden: Sym[] } | { undeclared: Project } | undefined
   /** The functions (or types) a path names, visible from a module, or why there are none. */
-  const itemAt = (from: Scope, segs: string[], name: string, kind: 'fn' | 'type' = 'fn'): At => {
+  const itemAt = (from: Scope, segs: string[], name: string, kind: 'fn' | 'type' = 'fn', reexports = 0): At => {
     const place = follow(from, segs)
     if (!place) return undefined
     if ('undeclared' in place) return place
     const all = 'module' in place ? itemsIn(place.module, name, kind) : kind === 'fn' ? methodsOf(place.type, name) : []
     const found = all.filter((s) => visible(s, from))
-    return found.length ? { found } : all.length ? { hidden: all } : undefined
+    if (found.length) return { found }
+    // A module that declares no such item may re-export it (`pub use crate::map::IndexMap;`): the item is where the re-export leads.
+    const again = !all.length && 'module' in place && reexports < 8
+      ? reexported(place.module, name)
+      : undefined
+    if (again) return itemAt(again.scope, again.segs.slice(0, -1), again.segs.at(-1)!, kind, reexports + 1)
+    return all.length ? { hidden: all } : undefined
   }
   /** A bare name: the module's own item, else the one a `use` names, else the ones glob `use`s bring (a glob never hides an item). */
   const lookup = (scope: Scope, name: string, kind: 'fn' | 'type'): { at: At; rule: string } | undefined => {

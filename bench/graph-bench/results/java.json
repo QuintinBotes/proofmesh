@@ -46,19 +46,19 @@
      "class": "implementers"
     },
     "Q5": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 15,
+     "reported": 15,
      "expected": 15,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
      "class": "importers"
     },
     "Q6": {
-     "hits": 0,
-     "reported": 0,
+     "hits": 16,
+     "reported": 16,
      "expected": 16,
-     "precision": null,
-     "recall": 0.0,
+     "precision": 1.0,
+     "recall": 1.0,
      "class": "dependents"
     },
     "Q7": {
@@ -304,7 +304,7 @@
      ]
     ]
    },
-   "cross_module_edges": 1269
+   "cross_module_edges": 0
   },
   "SCIP fidelity": {
    "questions": {

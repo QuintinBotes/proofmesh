@@ -902,6 +902,14 @@ const fileAlias = (db: Database.Database, id: string): string | undefined => id.
   ? (db.prepare("select id from symbol where file_id = ? and kind = 'module' order by id limit 1").get(id) as { id: string } | undefined)?.id
   : (db.prepare("select file_id as id from symbol where id = ? and kind = 'module'").get(id) as { id: string } | undefined)?.id
 
+/**
+ * The symbols of a file when imports are asked for: an import binds the module symbol, a type or a member the file declares (`use a::Map`,
+ * `import static p.Util.f`), and only the syntax tier's candidate rows name it, so the file's importers are the sites naming any of them.
+ */
+const fileSymbols = (db: Database.Database, fileId: string | undefined, types: readonly string[]): string[] => fileId?.startsWith('file_') && types.includes('imports')
+  ? (db.prepare('select id from symbol where file_id = ?').all(fileId) as Array<{ id: string }>).map((r) => r.id)
+  : []
+
 /** The note a structure listing carries when it left generated files under its prefix out (FR299). */
 const generatedNote = (ctx: Ctx, listing: string, input: Record<string, unknown>): string[] => {
   const prefix = String(input.path_prefix ?? '')
@@ -2557,7 +2565,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     // Inbound: assertions that target the subject, and candidate or ambiguous calls whose candidates name it (A18). A call or reference
     // to a member the subject implements or overrides may dispatch to it, so those come too, each saying which member it named.
     const via = !isFile && !isExternal && direction !== 'out' ? dispatchedFrom(ctx.db, subject) : new Map<string, string>()
-    const dispatched = types.filter((t) => t === 'calls' || t === 'references'), named = [subject, ...via.keys()]
+    const dispatched = types.filter((t) => t === 'calls' || t === 'references'), named = [...new Set([...ids, ...via.keys(), ...fileSymbols(ctx.db, isFile ? subject : alias, types)])]
     const vp = [...via.keys()].map(() => '?').join(','), dp = dispatched.map(() => '?').join(','), np = named.map(() => '?').join(',')
     const inbound = `select * from assertion where (target_id in (${sp}) and type in (${tp})${via.size && dispatched.length ? ` or target_id in (${vp}) and type in (${dp})` : ''}) and resolution in (${rp})${notTest('assertion.source_id')} union select a.* from assertion_candidate c join assertion a on a.id = c.assertion_id where c.symbol_id in (${np}) and a.type in (${tp}) and a.resolution in (${rp})${notTest('a.source_id')}`
     const inboundParams = [...ids, ...types, ...(via.size && dispatched.length ? [...via.keys(), ...dispatched] : []), ...resolutions, ...named, ...types, ...resolutions]

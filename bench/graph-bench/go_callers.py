@@ -113,9 +113,56 @@ def index(repo, env):
 SYMBOL_KINDS = {"function", "method", "constructor"}  # what the syntax tier names that a compiler also declares as callable
 
 
-def syntax_structure(repo, env, facts, documents):
-    """The syntax tier's symbol recall and precision against the compiler's callables, and the edges that cross modules without a
-    declared dependency (a module is a directory; a dependency is the source file importing the target file or a file of its directory)."""
+def cross_module(edges, visibility="import"):
+    """The [path, line, target] of each call, reference, inheritance or implementation that crosses modules without a declared dependency.
+    A module is a directory and a dependency is the source file importing a file of the target's module, which is all a language that
+    needs an import for every cross-directory use (Go, Python) allows. `visibility` says what else the language declares: `transitive`
+    (C `#include` and Ruby `require` load what the imported file loads, so a file reaches every file its imports reach) and `project`
+    (Java, Rust, PHP and C# share names inside one build project, a Maven module, crate, Composer package or project, with no import,
+    so the module is the project the build graph put the file in, and a dependency between two is a `depends_on` the build declares)."""
+    target = lambda e: {k.split("#")[0] for k in json.loads(e["candidate_keys"] or "[]")} or ({e["target"].split(":", 1)[1].split("#")[0]} if e["target"].startswith(("symbol:", "file:")) else set())
+    imported = defaultdict(set)
+    project, built = {}, defaultdict(set)
+    for e in edges:
+        if e["type"] == "imports":
+            imported[e["path"]] |= target(e)
+        elif e["type"] == "contains" and e["source"].endswith("#project") and e["target"].startswith("symbol:"):
+            project[e["target"].split(":", 1)[1].split("#")[0]] = e["source"]
+        elif e["type"] == "depends_on" and e["source"].endswith("#project") and e["target"].endswith("#project"):
+            built[e["source"]].add(e["target"])
+    module = (lambda f: project.get(f) or posixpath.dirname(f)) if visibility == "project" else posixpath.dirname
+
+    def declared(a):
+        """The modules a file may use: those of the files it imports (and they import, when transitive), and the projects its project depends on."""
+        seen, queue = set(), list(imported[a])
+        while queue:
+            f = queue.pop()
+            if f not in seen:
+                seen.add(f)
+                if visibility == "transitive":
+                    queue.extend(imported[f])
+        deps = {module(f) for f in seen}
+        if visibility == "project" and a in project:
+            queue = list(built[project[a]])
+            while queue:
+                p = queue.pop()
+                if p not in deps:
+                    deps.add(p)
+                    queue.extend(built[p])
+        return deps
+    reach, crossing = {}, []
+    for e in edges:
+        if e["type"] not in ("calls", "references", "inherits", "implements"):
+            continue
+        for b in target(e):
+            a = e["path"]
+            if b != a and module(b) != module(a) and module(b) not in reach.setdefault(a, declared(a)):
+                crossing.append([a, int(e["line"]), b])
+    return crossing
+
+
+def syntax_structure(repo, env, facts, documents, visibility="import"):
+    """The syntax tier's symbol recall and precision against the compiler's callables, and its edges across modules (`cross_module`)."""
     with TemporaryDirectory() as tmp:
         subprocess.run([HERE / "pm", "export", repo, "--format", "csv", "--out", str(Path(tmp) / "x")], check=True, env=env, stdout=sys.stderr)
         nodes = list(csv.DictReader(open(Path(tmp) / "x" / "nodes.csv", newline="")))
@@ -123,19 +170,7 @@ def syntax_structure(repo, env, facts, documents):
     got = {(n["path"], int(n["line"])) for n in nodes if n["entity"] == "symbol" and n["kind"] in SYMBOL_KINDS and n["path"] in documents}
     want = {facts.defs[s] for s, k in facts.kind.items() if k in CALLABLE and s in facts.defs and facts.defs[s][0] in documents}
     hits = len(got & want)
-    target = lambda e: {k.split("#")[0] for k in json.loads(e["candidate_keys"] or "[]")} or ({e["target"].split(":", 1)[1].split("#")[0]} if e["target"].startswith(("symbol:", "file:")) else set())
-    imported = defaultdict(set)
-    for e in edges:
-        if e["type"] == "imports":
-            imported[e["path"]] |= target(e)
-    crossing = []
-    for e in edges:
-        if e["type"] not in ("calls", "references", "inherits", "implements"):
-            continue
-        for b in target(e):
-            a = e["path"]
-            if b != a and posixpath.dirname(b) != posixpath.dirname(a) and not any(posixpath.dirname(i) == posixpath.dirname(b) for i in imported[a]):
-                crossing.append([a, int(e["line"]), b])
+    crossing = cross_module(edges, visibility)
     return {"symbols": {"hits": hits, "reported": len(got), "expected": len(want), "precision": hits / len(got) if got else None, "recall": hits / len(want) if want else None,
                         "missing": sorted(want - got)[:20], "extra": sorted(got - want)[:20]},
             "cross_module_edges": len(crossing), "cross_module_examples": sorted(crossing)[:20]}
@@ -264,7 +299,7 @@ def score(cfg, cache, output, produce, language):
             build = index(repo, env)
             (work / "asked.json").write_text(json.dumps(asked))
             answers = json.loads(subprocess.check_output(["node", HERE / "ask.mjs", data, repo, data.name, work / "asked.json"], env=env))
-            report["tiers"][tier] = {**build, **(syntax_structure(repo, env, compiled, documents) if tier == "syntax" else {}), "questions": {q: grade_class(asked[q]["class"], e, answers[q], compiled, documents, tier) for q, e in expected.items()}}
+            report["tiers"][tier] = {**build, **(syntax_structure(repo, env, compiled, documents, cfg.get("visibility", "import")) if tier == "syntax" else {}), "questions": {q: grade_class(asked[q]["class"], e, answers[q], compiled, documents, tier) for q, e in expected.items()}}
         report["by_class"] = {}
         for tier, result in report["tiers"].items():
             totals = report["by_class"][tier] = {}
