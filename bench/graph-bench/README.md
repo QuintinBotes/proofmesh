@@ -52,7 +52,7 @@ Graphify 0.9.108; ProofMesh 0.1.0 from this repository; truth: TypeScript 6.0.3 
 | Files using a type | Q9 | 0% | **100%** |
 | Full build | | 50 s, 1.6 GB peak | **29 s, 0.3 GB** |
 | Rebuild after a one-function edit | | 27–59 s (re-analyses 902 of 905 files) | **12–19 s** |
-| Disk | | 254 MB, plus 157 MB per rebuild | **20 MB** |
+| Disk | | 254 MB, plus 157 MB per rebuild (2026-12-01: 608 MiB, plus 2 to 18 MiB per rebuild, see "Disk per rebuild") | **20 MB** |
 | Answer size | | ~15x larger, some rows without line numbers | **smaller** |
 | Time per question | | **10–220 ms** | 0.5–3.3 s |
 
@@ -94,7 +94,22 @@ Peak memory is the largest single process `/usr/bin/time` reports (for ProofMesh
 Two reruns of `run-all.sh` on 2026-11-16, each with a new data directory, reproduced every recall, precision and byte
 figure above (ProofMesh sealed the same snapshot id each time). Times varied on the same machine: full build Graphify
 19 s (307 MB), ProofMesh 30–33 s (1.6 GB); rebuild after an edit Graphify 12–22 s, ProofMesh 25–52 s; ProofMesh's data
-directory grew 161–224 MB per rebuild. Compare times as the median of several runs.
+directory grew 161–224 MB per rebuild (before #428 kept older snapshots as deltas; see the next section for the figure now). Compare times as the median of several runs.
+
+## Disk per rebuild (2026-12-01, #626)
+
+`incremental.sh` now prints, for each ProofMesh rebuild, the data directory's size and what that rebuild added (`du -sk`, from the cold build's size). Target (#626): a one-edit rebuild adds under 5% of a cold snapshot. Same Orbit copy at `5bd5dffa`, a new data directory, the build of this branch, macOS, run beside a full test run (times are inflated; sizes are not):
+
+| Rebuild | Before (README of 2026-11-15, no deltas) | Now |
+|---|---|---|
+| Cold build | 254 MB (an earlier build) | 608 MiB (432 MiB sealed snapshot, 174 MiB evidence and fact objects, 2 MiB caches) |
+| No change | not recorded | +1 MiB |
+| One-function edit to `src/core/hash.ts` (imported everywhere) | +157 to 224 MB | +17 MiB (2.9% of the cold data directory) |
+| One-function edit to a leaf file | +161 to 224 MB | +18 MiB (2.9%) |
+| Revert of either | not recorded | -13 to -14 MiB (the whole file is rebuilt smaller) |
+| Ten one-line edits to a leaf file, one after another | not recorded | +2 MiB (5 times), +18 MiB (4 times), -30 MiB (once: a full rebuild, whose file is smaller) |
+
+What was duplicated: every snapshot was a full 440 to 470 MiB SQLite file, and evidence and fact objects were already content-addressed, so they were shared. Since #428 only the newest snapshot stays whole and each older one is a gzip delta of about 150 KiB (`<id>.delta`); a rebuild adds that, about 110 KiB of new objects, and about 1.9 MiB of per-snapshot cache (Galaxy 0.4 MiB, its id list 0.7 MiB, one terrain payload 0.4 MiB, patch side file). The rest of a rebuild's growth is the new whole file being 3 to 11 MiB larger than the one it replaced when it was patched from it (the copy's b-trees take the new rows unevenly); `du` shows that in 16 MiB steps on this volume, hence 18 MiB on some edits and 2 MiB on the others. That is 0.7% to 2.4% of the sealed file, within the 5% target. The cache of a retired snapshot was never deleted; `proofmesh gc` now deletes it (FR4403).
 
 ## Where a cold index spends its time (2026-12-01, #624)
 

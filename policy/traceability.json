@@ -2249,6 +2249,21 @@
     "FR3044": [
       "packages/proofmesh/test/snapshot-patch.test.ts"
     ],
+    "FR4400": [
+      "packages/proofmesh/test/shared-storage.test.ts"
+    ],
+    "FR4401": [
+      "packages/proofmesh/test/shared-storage.test.ts"
+    ],
+    "FR4402": [
+      "packages/proofmesh/test/shared-storage.test.ts"
+    ],
+    "FR4403": [
+      "packages/proofmesh/test/shared-storage.test.ts"
+    ],
+    "FR4404": [
+      "packages/proofmesh/test/shared-storage.test.ts"
+    ],
     "FR3045": [
       "packages/proofmesh/test/snapshot-patch.test.ts"
     ],
