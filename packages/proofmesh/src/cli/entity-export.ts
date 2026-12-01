@@ -8,7 +8,10 @@ import { openLinkFile } from '../links/index.js'
 import { Catalog, type RepositoryRow, type SnapshotRow } from '../meshstore/catalog.js'
 import { openSnapshot } from '../meshstore/snapshot.js'
 import { hasBodyHash, pairUp, type Sym } from '../query/compare.js'
+import { EvidenceStore } from '../evidence/store.js'
 import { terrainArea } from '../query/galaxy.js'
+import { loadPiiRules, piiColumns } from '../query/pii.js'
+import { findTables } from '../query/table-reach.js'
 import { loadServiceMap, type ServiceMap } from '../services/identity.js'
 import { label, may, named, type ExportPolicy, type Withheld } from './export-policy.js'
 
@@ -18,7 +21,7 @@ import { label, may, named, type ExportPolicy, type Withheld } from './export-po
 // Redaction (#596): the repository record and the summary facts are counts and always leave; any other entity leaves only when the allowlist names its repository and kind, and is
 // otherwise counted in `withheld`. A repository the allowlist does not name is called by its catalog id in every key.
 export type Fact = { practice: string; value: number; fact_id: string; definition_hash: string; tool_version: string; evidence: string }
-export type Entity = { key: string; kind: string; name: string; path: string | null; sites: number | null; from: string | null; to: string | null; rule: string | null; type: string | null; confidence: number | null; fact: Fact | null }
+export type Entity = { pii?: string[]; key: string; kind: string; name: string; path: string | null; sites: number | null; from: string | null; to: string | null; rule: string | null; type: string | null; confidence: number | null; fact: Fact | null }
 type Stamp = { snapshot: string; commit: string | null; commit_time: string | null; link_file: string | null }
 const KINDS = ['endpoint', 'channel', 'table', 'env_var', 'workload']
 const blank = { path: null, sites: null, from: null, to: null, rule: null, type: null, confidence: null, fact: null }
@@ -37,7 +40,7 @@ const FACTS: Record<string, { sql: string; kinds: string[] }> = {
 type Shapes = Map<string, Sym>
 const shape = (key: string, kind: string, name: string, path: string, body_hash: string | null, body_tokens: number | null): Sym => ({ id: key, name, qualified_name: name, kind, path, stable_key: key, body_hash, body_tokens, signature: null, start_line: 0, end_line: 0 })
 
-function snapshotEntities(db: Database.Database, repo: RepositoryRow, snapshot: SnapshotRow, commit: string | null, toolVersion: string, services: ServiceMap, p: ExportPolicy, w: Withheld): { entities: Map<string, Entity>; shapes: Shapes } {
+function snapshotEntities(db: Database.Database, repo: RepositoryRow, snapshot: SnapshotRow, commit: string | null, toolVersion: string, services: ServiceMap, p: ExportPolicy, w: Withheld, store: EvidenceStore): { entities: Map<string, Entity>; shapes: Shapes } {
   const out = new Map<string, Entity>()
   const shapes: Shapes = new Map()
   const add = (e: Partial<Entity> & Pick<Entity, 'key' | 'kind' | 'name'>) => out.set(e.key, { ...blank, ...e })
@@ -53,12 +56,15 @@ function snapshotEntities(db: Database.Database, repo: RepositoryRow, snapshot: 
   for (const [a, hashes] of areas) {
     put({ key: `area:${name}:${a}`, kind: 'area', name: a }, hashes.length > 1 ? shape(`area:${name}:${a}`, 'area', a, '', sha256(hashes.sort().join('\n')), Number.MAX_SAFE_INTEGER) : undefined)
   }
+  const rules = may(p, repo, 'table') ? loadPiiRules(repo.root, repo.name) : undefined
   const hashes = hasBodyHash(db) ? 'min(s.body_hash) as hash, min(s.body_tokens) as tokens' : 'null as hash, null as tokens'
   const sql = `select s.kind, s.qualified_name as name, min(f.path) as path, count(*) as sites, ${hashes} from symbol s join file f on f.id = s.file_id
     where s.kind in (${KINDS.map(() => '?').join(',')}) group by s.kind, s.qualified_name`
   for (const r of db.prepare(sql).all(...KINDS) as Array<{ kind: string; name: string; path: string; sites: number; hash: string | null; tokens: number | null }>) {
     const key = `${r.kind}:${(r.kind === 'workload' ? mine.find((s) => s.workloads.includes(r.name.split('/').pop()!))?.id : undefined) ?? name}:${r.name}`
-    put({ key, kind: r.kind, name: r.name, path: r.path, sites: r.sites }, shape(key, r.kind, r.name, r.path, r.hash, r.tokens))
+    // PII tags (#614) ride on the table record, so they leave only when the allowlist lets the table leave: the tags of its columns, never a column name.
+    const pii = r.kind === 'table' && may(p, repo, 'table') ? [...new Set(findTables(db, r.name.split('.').pop()!, true).filter((t) => t.qualified_name === r.name).flatMap((t) => piiColumns(db, store, rules!, t).flatMap((c) => c.tags)))].sort() : []
+    put({ key, kind: r.kind, name: r.name, path: r.path, sites: r.sites, ...(pii.length ? { pii } : {}) }, shape(key, r.kind, r.name, r.path, r.hash, r.tokens))
   }
   for (const [practice, f] of Object.entries(FACTS)) {
     const definition_hash = sha256(f.sql)
@@ -120,7 +126,7 @@ function gather(catalog: Catalog, repo: RepositoryRow, snapshot: SnapshotRow, li
   try {
     const git = db.prepare("select value from meta where key = 'git'").pluck().get() as string | undefined
     const commit: string | null = JSON.parse(git ?? '{}').commit ?? null
-    const { entities, shapes } = snapshotEntities(db, repo, snapshot, commit, toolVersion, services, p, w)
+    const { entities, shapes } = snapshotEntities(db, repo, snapshot, commit, toolVersion, services, p, w, new EvidenceStore(catalog.dataDir))
     if (!named(p, repo)) w.repositories.add(repo.id)
     if (linkFile) for (const [k, v] of linkEntities(catalog, linkFile, repo, p, w)) entities.set(k, v)
     return { entities, shapes, stamp: { snapshot: snapshot.id, commit, commit_time: commitTime(repo.root, commit), link_file: linkFile } as Stamp }
@@ -134,7 +140,7 @@ const PHRASE: Record<string, string> = { calls_endpoint: 'calls', messages: 'mes
 function utopia(e: Entity, repo: string, stamp: Stamp, removed: boolean, supersedes: string | null = null, renamedFrom: string | null = null) {
   const body = { external_id: e.key, ...(stamp.commit_time ? { doc_time: stamp.commit_time } : {}) }
   if (removed) return { ...body, deleted: true, e: [], s: [], n: [] }
-  const quals = { snapshot: stamp.snapshot, ...(renamedFrom ? { renamed_from: renamedFrom } : {}), ...(stamp.commit ? { commit: stamp.commit } : {}), ...(e.path ? { path: e.path } : {}), ...(e.rule ? { rule: e.rule } : {}), ...(e.confidence != null ? { confidence: String(e.confidence) } : {}) }
+  const quals = { snapshot: stamp.snapshot, ...(renamedFrom ? { renamed_from: renamedFrom } : {}), ...(stamp.commit ? { commit: stamp.commit } : {}), ...(e.path ? { path: e.path } : {}), ...(e.rule ? { rule: e.rule } : {}), ...(e.confidence != null ? { confidence: String(e.confidence) } : {}), ...(e.pii ? { pii: e.pii.join(',') } : {}) }
   if (e.kind === 'link') return { ...body, e: [[e.from, e.from!.split(':')[0], true], [e.to, e.to!.split(':')[0], true]], s: [[null, e.from, PHRASE[e.type!] ?? e.type!.replaceAll('_', ' '), e.to, null, quals, null, null]], n: [] }
   // The same external_id sent again at a later doc_time is the next version of the fact, so the supersession travels as a qualifier.
   if (e.fact) { const f = e.fact; return { ...body, e: [[`repository:${repo}`, 'repository', true]], s: [[null, `repository:${repo}`, f.practice.replaceAll('_', ' '), null, String(f.value), { ...quals, fact_id: f.fact_id, definition_hash: f.definition_hash, tool_version: f.tool_version, evidence: f.evidence, ...(supersedes ? { supersedes } : {}) }, null, null]], n: [] } }

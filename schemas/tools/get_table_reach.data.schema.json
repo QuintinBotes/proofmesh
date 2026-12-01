@@ -390,6 +390,31 @@
                     "line": {
                       "type": "integer",
                       "minimum": 1
+                    },
+                    "pii": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "tags",
+                        "basis"
+                      ],
+                      "properties": {
+                        "tags": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "What marks the column: an annotation's name in snake_case (personal_data) or a name rule's tag (email)."
+                        },
+                        "basis": {
+                          "enum": [
+                            "declared",
+                            "inferred"
+                          ],
+                          "description": "declared when an annotation on the entity member says so; inferred when only the column name does."
+                        }
+                      },
+                      "description": "Present when the column is tagged as personal data (#614)."
                     }
                   }
                 }
@@ -746,6 +771,208 @@
               }
             },
             "description": "Present when DDL or a migration declares the table (#609): its columns, indexes, keys and triggers as the changes leave them, the ordered changes, and the mapped entities compared with the result."
+          },
+          "pii": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "columns",
+              "endpoints",
+              "horizon"
+            ],
+            "description": "Present when the table has a tagged column (#614): the tagged columns, and the endpoints that read or write them. Values are never read.",
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "column",
+                    "tags",
+                    "basis",
+                    "sources"
+                  ],
+                  "properties": {
+                    "column": {
+                      "type": "string"
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "What marks the column: an annotation's name in snake_case (personal_data) or a name rule's tag (email)."
+                    },
+                    "basis": {
+                      "enum": [
+                        "declared",
+                        "inferred"
+                      ],
+                      "description": "declared when an annotation on the entity member says so; inferred when only the column name does."
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "annotation:<name> or name:<tag>, one per mark."
+                    },
+                    "property": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "id",
+                        "qualified_name",
+                        "path",
+                        "line"
+                      ],
+                      "description": "The entity member that maps to the column.",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^sym_[0-9a-z]+$"
+                        },
+                        "qualified_name": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "line": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      }
+                    },
+                    "column_symbol": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "id",
+                        "path",
+                        "line"
+                      ],
+                      "description": "The column symbol a DDL file or migration declares.",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^sym_[0-9a-z]+$"
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "line": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "endpoints": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "endpoint",
+                    "column",
+                    "tags",
+                    "tag_basis",
+                    "access",
+                    "via",
+                    "evidence"
+                  ],
+                  "properties": {
+                    "endpoint": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "id",
+                        "qualified_name",
+                        "path",
+                        "line"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "Null for an endpoint an imported run named that the snapshot does not have."
+                        },
+                        "qualified_name": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "line": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        }
+                      }
+                    },
+                    "column": {
+                      "type": "string"
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "What marks the column: an annotation's name in snake_case (personal_data) or a name rule's tag (email)."
+                    },
+                    "tag_basis": {
+                      "enum": [
+                        "declared",
+                        "inferred"
+                      ],
+                      "description": "declared when an annotation on the entity member says so; inferred when only the column name does."
+                    },
+                    "access": {
+                      "enum": [
+                        "read",
+                        "write"
+                      ]
+                    },
+                    "via": {
+                      "type": "array",
+                      "items": {
+                        "enum": [
+                          "static_read",
+                          "observed_read",
+                          "observed_load",
+                          "load",
+                          "raw_sql",
+                          "write"
+                        ]
+                      },
+                      "description": "static_read: resolved paths read the entity member; observed_read and observed_load: an imported run saw it; load: a load returned whole or selecting the column; raw_sql: a parsed statement names it; write: an insert, update or save names it."
+                    },
+                    "evidence": {
+                      "enum": [
+                        "resolved",
+                        "inferred",
+                        "observed"
+                      ],
+                      "description": "The best evidence among via: observed by an imported run, resolved by the compiler or index, or inferred by pattern or name."
+                    }
+                  }
+                }
+              },
+              "horizon": {
+                "type": "boolean",
+                "description": "A limit stopped the search for endpoints, so the list is a lower bound."
+              }
+            }
           }
         }
       }

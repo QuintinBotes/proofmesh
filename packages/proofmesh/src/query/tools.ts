@@ -56,6 +56,7 @@ import { Definitions } from './definition-at.js'
 import { innermost } from './symbol-at.js'
 import { findingDetails, attachFindings, findingCounts, type Attached } from './findings.js'
 import { patternFinding, queryPatterns } from './query-patterns.js'
+import { loadPiiRules, piiColumns, piiFindings, piiOfSymbol, piiReaders } from './pii.js'
 import { ormLoads } from './orm-loads.js'
 import { queryObservations } from './query-observations.js'
 import { advisoryCounts, classifyAdvisories, CLASSES as ADVISORY_CLASSES, staleFiles, type AdvisoryRow } from './advisories.js'
@@ -83,7 +84,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 /** What a table's `schema` is and is not (#609). */
-const SCHEMA_NOTE = 'schema: columns, indexes, keys and triggers come from DDL and migration files (SQL, Flyway, Alembic, EF Core) read without running them, folded in migration order; a statement or call the readers do not know, a value that is not a literal, and anything a script does conditionally or procedurally is missed, so the schema can differ from the live database. The ORM comparison is by member name and inferred.'
+const PII_NOTE = 'pii: a column is tagged from an annotation on its entity member (declared) or from its name (inferred), never from its values; .proofmesh/pii.yaml adds annotations and name rules. Endpoints are those whose resolved paths read the tagged member, those an imported run saw read it, and those running a load that is returned whole or selects the column, or raw SQL that names it; a column the ORM does not map to a member, a rename by [Column] or HasColumnName, reflection and serialization of a whole entity are not seen.'
+const SCHEMA_NOTE ='schema: columns, indexes, keys and triggers come from DDL and migration files (SQL, Flyway, Alembic, EF Core) read without running them, folded in migration order; a statement or call the readers do not know, a value that is not a literal, and anything a script does conditionally or procedurally is missed, so the schema can differ from the live database. The ORM comparison is by member name and inferred.'
 export const TOOLS = ['workspace_status', 'list_repositories', 'list_snapshots', 'list_workspaces', 'find_symbols', 'get_symbol', 'get_relationships', 'trace_paths', 'read_evidence', 'get_overview', 'analyze_impact', 'find_tests', 'search_sources', 'get_memory', 'verify_claim', 'request_index', 'get_job', 'get_claims', 'save_memory', 'get_table_reach', 'get_property_reads', 'get_external_usage', 'find_query_source', 'compare_snapshots', 'list_queries', 'get_ecosystem', 'prepare_verification', 'get_verification', 'impact_completeness', 'get_symbols_at', 'get_definitions_at', 'get_session_trail', 'find_stale_mentions', 'find_unused', 'find_cycles', 'find_entry_points', 'find_hubs', 'get_context_map', 'plan_rename', 'plan_move', 'search_structure', 'search_concepts', 'get_symbol_card', 'query_graph', 'get_findings', 'get_cochanges', 'find_duplicates', 'find_clusters', 'export_graph', 'check_boundaries', 'get_advisories', 'get_orm_loads', 'find_hotspots', 'get_history', 'find_practice', 'get_query_observations', 'check_conformance', 'query_set'] as const
 export type ToolName = (typeof TOOLS)[number]
 /** The query tools whose results are code locations: they answer in the lean envelope on request, and by default over MCP (FR099). */
@@ -1705,7 +1707,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     // Proofmesh's own findings sit among the imported ones: migration safety (#611) read from the folded migrations, and N+1 and unbounded queries (#613).
     const migration = migrationFindings(ctx.db, ctx.catalog, ctx.repo.id)
     const own = queryPatterns(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, { maxDepth: ctx.limits.max_depth }).map(patternFinding)
-    const all = [...attachFindings(ctx.db, imports), ...migration.findings, ...own]
+    const personal = piiFindings(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, ctx.snapshot.id, loadPiiRules(ctx.repo.root, ctx.repo.name), ctx.limits.max_depth, ctx.limits.max_rows)
+    const all = [...attachFindings(ctx.db, imports), ...migration.findings, ...own, ...personal]
       .filter((f) => (!ids.size && !paths.size) || paths.has(f.path) || (f.symbol !== null && ids.has(f.symbol.id)))
       .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) || (a.line ?? 0) - (b.line ?? 0) || (a.import < b.import ? -1 : a.import > b.import ? 1 : 0))
     const stale = all.filter((f) => f.stale).length
@@ -1719,6 +1722,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       limitations: [
         ...(own.length ? ['Findings from import proofmesh are Proofmesh\'s own, not SARIF: static ones (evidence inferred) read a loop or a missing take or limit from source by pattern, in TypeORM code an endpoint or job reaches through resolved calls; observed ones are five or more sequential spans of one statement under one parent span in an imported trace. verdict says which side saw the site; neither proves the other absent.'] : []),
         imports.length ? 'Findings are what the analysers named in each SARIF file reported when it was produced; Proofmesh runs no analyser and checks none of them.' : 'No SARIF file is imported for this repository; proofmesh sarif add <repository> <file.sarif> imports one.',
+        ...(personal.length ? [`Findings of rule pii_exposure are Proofmesh's own (tool "proofmesh pii", import "proofmesh"): one per endpoint and table that reads a tagged column. ${PII_NOTE}`] : []),
         ...(migration.findings.length ? [`Findings of tool "proofmesh migration-safety" are Proofmesh's own and import "proofmesh". ${MIGRATION_NOTE}`] : []),
         ...migration.unavailable.map((w) => `The link file of workspace ${w} could not be opened, so its shared tables are not weighed in the migration safety findings.`),
         ...(stale ? [`${stale} finding${stale === 1 ? ' is' : 's are'} in a file changed since its SARIF file was imported, so ${stale === 1 ? 'its line' : 'their lines'} may have moved (stale: sarif_stale:<name>); import a new SARIF file to refresh ${stale === 1 ? 'it' : 'them'}.`] : []),
@@ -2328,13 +2332,23 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const safety = migrationFindings(ctx.db, ctx.catalog, ctx.repo.id)
     const schemas = new Map(tables.map((t) => [t.id, tableSchema(ctx.db, t, safety.timeline.get(t.qualified_name.toLowerCase()))] as const))
     const propertyOf = ctx.db.prepare("select id from symbol where kind in ('property', 'field') and qualified_name = ?")
+    // Tagged columns and the endpoints reading them (#614), for the tables that have a tagged column.
+    const rules = loadPiiRules(ctx.repo.root, ctx.repo.name)
+    const pii = new Map(tables.flatMap((t) => {
+      const columns = piiColumns(ctx.db, ctx.store, rules, t)
+      if (!columns.length) return []
+      const { readers, horizon } = piiReaders(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, ctx.snapshot.id, t, columns, ctx.limits.max_depth, ctx.limits.max_rows)
+      return [[t.id, { columns, endpoints: readers, horizon }] as const]
+    }))
+    const tagged = (id: string, name: string) => pii.get(id)?.columns.find((c) => c.column.toLowerCase().replace(/_/g, '') === name.toLowerCase().replace(/_/g, ''))
     const data = reached.map(({ stopped_by, ...t }) => ({
       ...t,
+      ...(pii.get(t.id) ? { pii: pii.get(t.id)! } : {}),
       observed: observed.filter((o) => o.subject_name === t.qualified_name || o.subject_name === t.name).map((o) => ({ source: o.source, window: { from: o.window_from, to: o.window_to }, metric: o.metric, value: o.value })),
       // Observed reads of the mapped entities' properties, per endpoint, with the property symbol when the snapshot has one.
       property_reads: ctx.catalog.propertyReads(ctx.repo.id, t.entities.map((e) => e.qualified_name)).map((r) => propertyReadRow(r, propertyOf)),
       // What DDL and migration files declare for the table, folded in migration order, with the mapped entities compared (#609); absent when none does.
-      ...(schemas.get(t.id) ? { schema: schemas.get(t.id)! } : {}),
+      ...(schemas.get(t.id) ? { schema: { ...schemas.get(t.id)!, columns: schemas.get(t.id)!.columns.map((c) => { const p = tagged(t.id, c.name); return p ? { ...c, pii: { tags: p.tags, basis: p.basis } } : c }) } } : {}),
     }))
     const stopped = reached.map((t) => t.stopped_by).find((x) => x) ?? null
     const limitations = [
@@ -2344,9 +2358,10 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(data.some((t) => t.observed.length) ? ['observed in window, not load from code: observation counts come from a metrics file a person imported, not from the code.'] : []),
       ...(data.some((t) => t.property_reads.length) ? [PROPERTY_READS_NOTE] : []),
       ...(data.some((t) => 'schema' in t) ? [SCHEMA_NOTE] : []),
+      ...(pii.size ? [PII_NOTE] : []),
       ...(safety.findings.length && data.some((t) => (t.schema?.timeline ?? []).some((e) => e.findings)) ? [`A timeline entry with findings breaks a migration safety rule (get_findings lists each with its readers). ${MIGRATION_NOTE}`] : []),
     ]
-    return { data: { tables: data, stopped_by: stopped }, stop_reasons: [...(stopped === 'max_depth' ? ['max_depth' as const] : []), ...(reached.some((t) => t.horizon && t.stopped_by !== 'max_depth') ? ['max_rows' as const] : [])], limitations, shrink: ['tables[].property_reads', 'tables[].reach', 'tables[].accessors', 'tables[].entities', 'tables[].symbols', 'tables[].schema.timeline'] }
+    return { data: { tables: data, stopped_by: stopped }, stop_reasons: [...(stopped === 'max_depth' ? ['max_depth' as const] : []), ...(reached.some((t) => t.horizon && t.stopped_by !== 'max_depth') ? ['max_rows' as const] : [])], limitations, shrink: ['tables[].property_reads', 'tables[].pii.endpoints', 'tables[].reach', 'tables[].accessors', 'tables[].entities', 'tables[].symbols', 'tables[].schema.timeline'] }
   },
 
   get_property_reads(ctx, input) {
@@ -2504,9 +2519,13 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const cell = notebookLocations(ctx).forSymbol(s), commits = commitsOf(ctx, [s.id])
     // A function, method or constructor carries its metrics, each not_available where none was counted (FR2301, FR2302).
     const metrics = metricsOf(ctx.db, [s.id]).get(s.id)
+    // A column symbol or an entity member that is tagged as personal data (#614).
+    const pii = s.kind === 'field' || s.kind === 'property'
+      ? piiOfSymbol(ctx.db, ctx.store, loadPiiRules(ctx.repo.root, ctx.repo.name), { id: s.id, kind: s.kind, qualified_name: s.qualified_name, signature: s.signature }, (name) => findTables(ctx.db, name.split('.').pop()!, true).find((t) => t.qualified_name.toLowerCase() === name.toLowerCase()))
+      : undefined
     const uncounted = metrics && METRICS.some((m) => metrics[m] === 'not_available') ? [hasMetrics(ctx.db) ? 'A metric is not_available where the language has no metric mapping (docs/proofmesh/languages.md), the declaration has no body, or the parser could not read it.' : METRICS_BEFORE] : []
     return {
-      data: { ...(navigation.length ? { generation: navigation } : {}), symbol: { ...withRoles(ctx.db, [s])[0]!, ...cell, ...identity, ...(Object.keys(rest).length ? { detail: rest } : {}), ...(deprecated ? { deprecated } : {}), ...(doc ? { doc } : {}), ...(commits ? { commits: commits.get(s.id) } : {}), ...(metrics ? { metrics } : {}) }, ...(cov ? { coverage: coverageData(cov) } : {}) }, evidence_ids: [s.evidence_id, ...(doc ? [doc.evidence_id] : [])], ...(doc?.lines ? { shrink: 'symbol.doc.lines' } : {}),
+      data: { ...(navigation.length ? { generation: navigation } : {}), symbol: { ...withRoles(ctx.db, [s])[0]!, ...cell, ...identity, ...(Object.keys(rest).length ? { detail: rest } : {}), ...(deprecated ? { deprecated } : {}), ...(doc ? { doc } : {}), ...(commits ? { commits: commits.get(s.id) } : {}), ...(metrics ? { metrics } : {}), ...(pii ? { pii } : {}) }, ...(cov ? { coverage: coverageData(cov) } : {}) }, evidence_ids: [s.evidence_id, ...(doc ? [doc.evidence_id] : [])], ...(doc?.lines ? { shrink: 'symbol.doc.lines' } : {}),
       limitations: [...(!sealed ? ['This snapshot was sealed before body hashes existed, so body_hash is null; index again to compute it.']
         : identity.body_hash ? []
         : unreadableFiles(ctx.db).paths.includes(s.path) ? [`The content of ${s.path} was unavailable when the snapshot was sealed, so body_hash is null.`]

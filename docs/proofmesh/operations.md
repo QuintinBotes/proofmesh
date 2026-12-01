@@ -192,6 +192,8 @@ kinds: [endpoint, table, link]       # service, area, endpoint, channel, table, 
 
 A record leaves with its name and path only when both its repository and its kind are listed; a repository that is not listed is still called by its id. A `link` needs both of its repositories listed (and `service` listed when an end is a declared service). `--include-names` is the explicit one-off alternative for a machine with no file: it allows every kind of every repository, and is refused beside a `.proofmesh/export.yaml`, which always decides. An invalid file stops the export.
 
+A `table` record also carries `pii`, the sorted tags of its columns that `.proofmesh/pii.yaml` and the defaults assign (`email`, `personal_data`, ...; see mcp.md), and never a column name. The tags ride on the table record, so they leave only when both the repository and the `table` kind are listed (or with `--include-names`) and are otherwise withheld with it.
+
 Every export says what it held back. The entities header has `withheld` (`kinds`: a count per kind, `repositories`: the ids of repositories whose names were not given); a utopia export adds one `withheld:<repository>` body whose statement value is the same JSON; and the command prints the total. `--since` compares against a baseline cut under the same allowlist, so a kind that is newly allowed arrives as new entities and one that is newly denied is not sent at all.
 
 `--format graphml|csv` and `bundle export` are not filtered: they are the explicit, per-repository dumps whose purpose is the names and paths (a graph tool on this machine, evidence for a reviewer), `bundle export` already withholds source without consent, and neither feeds a shared knowledge graph by itself.

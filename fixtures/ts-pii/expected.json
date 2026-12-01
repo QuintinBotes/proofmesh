@@ -1,0 +1,12 @@
+{
+  "table": "users",
+  "columns": [
+    { "column": "date_of_birth", "tags": ["date_of_birth"], "basis": "inferred", "member": "src/user:User.dateOfBirth" },
+    { "column": "display_name", "tags": ["pii"], "basis": "declared", "member": "src/user:User.displayName" },
+    { "column": "email", "tags": ["email"], "basis": "inferred", "member": "src/user:User.email" }
+  ],
+  "static_readers": [
+    { "endpoint": "GET users/contact", "column": "email" },
+    { "endpoint": "GET users/label", "column": "display_name" }
+  ]
+}
