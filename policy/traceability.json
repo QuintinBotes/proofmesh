@@ -2756,6 +2756,15 @@
     "FR3206": [
       "packages/proofmesh/test/set-queries.test.ts"
     ],
+    "FR3220": [
+      "packages/proofmesh/test/csharp.component-property.test.ts"
+    ],
+    "FR3221": [
+      "packages/proofmesh/test/csharp.component-property.test.ts"
+    ],
+    "FR3222": [
+      "packages/proofmesh/test/csharp.component-property.test.ts"
+    ],
     "FR2140": [
       "packages/proofmesh/test/completeness-report.test.ts"
     ],
