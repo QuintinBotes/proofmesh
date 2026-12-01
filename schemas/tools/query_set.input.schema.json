@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "query_set.input.schema.json",
+  "title": "query_set input",
+  "description": "Ask get_relationships, analyze_impact, find_tests or find_practice of many subjects across many repositories in one call. One row per subject and repository, with counts, the snapshot it answered from, and the exact call (drill) that lists the detail rows; a subject a repository lacks is not_found, and pairs the limits cut are listed as not_reached.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tool",
+    "subjects"
+  ],
+  "properties": {
+    "tool": {
+      "enum": [
+        "get_relationships",
+        "analyze_impact",
+        "find_tests",
+        "find_practice"
+      ],
+      "description": "The query to ask of each subject."
+    },
+    "subjects": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "oneOf": [
+          {
+            "type": "string",
+            "minLength": 1
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        ]
+      },
+      "description": "A symbol or file id, { name, path } for a symbol, { path } for a file, or for find_practice a practice name. Each is asked of every repository."
+    },
+    "workspace": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+$",
+      "description": "Ask the members of this workspace. Neither workspace nor repository_ids: every registered repository."
+    },
+    "repository_ids": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "type": "string",
+        "pattern": "^repo_[0-9a-z]+$"
+      },
+      "description": "Ask these repositories."
+    },
+    "input": {
+      "type": "object",
+      "description": "The other fields of the query, such as types, direction, include_tests, include_inferred or limits, as the tool takes them. Not its subject, repository_id, snapshot_id, cursor or envelope."
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_rows": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_depth": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "envelope": {
+      "enum": [
+        "full",
+        "compact"
+      ],
+      "description": "compact leaves out the snapshot-wide parts of the envelope (unresolved reasons, standing limitations) that an earlier answer from the same snapshot already gave; query-specific limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for."
+    }
+  }
+}

@@ -2708,6 +2708,45 @@
     "FR3106": [
       "packages/proofmesh/test/export-entities.test.ts"
     ],
+    "FR3110": [
+      "packages/proofmesh/test/service-identity.test.ts"
+    ],
+    "FR3111": [
+      "packages/proofmesh/test/service-identity.test.ts"
+    ],
+    "FR3112": [
+      "packages/proofmesh/test/service-identity.test.ts"
+    ],
+    "FR3113": [
+      "packages/proofmesh/test/service-identity.test.ts"
+    ],
+    "FR3114": [
+      "packages/proofmesh/test/service-identity.test.ts"
+    ],
+    "FR3115": [
+      "packages/proofmesh/test/service-identity.test.ts"
+    ],
+    "FR3200": [
+      "packages/proofmesh/test/set-queries.test.ts"
+    ],
+    "FR3201": [
+      "packages/proofmesh/test/set-queries.test.ts"
+    ],
+    "FR3202": [
+      "packages/proofmesh/test/set-queries.test.ts"
+    ],
+    "FR3203": [
+      "packages/proofmesh/test/set-queries.test.ts"
+    ],
+    "FR3204": [
+      "packages/proofmesh/test/set-queries.test.ts"
+    ],
+    "FR3205": [
+      "packages/proofmesh/test/set-queries.test.ts"
+    ],
+    "FR3206": [
+      "packages/proofmesh/test/set-queries.test.ts"
+    ],
     "FR2140": [
       "packages/proofmesh/test/completeness-report.test.ts"
     ],
@@ -2799,23 +2838,44 @@
     "FR2506": [
       "packages/proofmesh/test/practices.test.ts"
     ],
-    "FR2510": [
+    "FR3120": [
       "packages/proofmesh/test/declared-clients.test.ts"
+    ],
+    "FR3121": [
+      "packages/proofmesh/test/declared-clients.test.ts"
+    ],
+    "FR3122": [
+      "packages/proofmesh/test/declared-clients.test.ts"
+    ],
+    "FR3123": [
+      "packages/proofmesh/test/declared-clients.test.ts"
+    ],
+    "FR3124": [
+      "packages/proofmesh/test/declared-clients.test.ts"
+    ],
+    "FR3125": [
+      "packages/proofmesh/test/declared-clients.test.ts"
+    ],
+    "FR2510": [
+      "packages/proofmesh/test/standards.test.ts"
     ],
     "FR2511": [
-      "packages/proofmesh/test/declared-clients.test.ts"
+      "packages/proofmesh/test/standards.test.ts"
     ],
     "FR2512": [
-      "packages/proofmesh/test/declared-clients.test.ts"
+      "packages/proofmesh/test/standards.test.ts"
     ],
     "FR2513": [
-      "packages/proofmesh/test/declared-clients.test.ts"
+      "packages/proofmesh/test/standards.test.ts"
     ],
     "FR2514": [
-      "packages/proofmesh/test/declared-clients.test.ts"
+      "packages/proofmesh/test/standards.test.ts"
     ],
     "FR2515": [
-      "packages/proofmesh/test/declared-clients.test.ts"
+      "packages/proofmesh/test/standards.test.ts"
+    ],
+    "FR2516": [
+      "packages/proofmesh/test/standards.test.ts"
     ],
     "FR2020": [
       "packages/proofmesh/test/cochanges.test.ts"

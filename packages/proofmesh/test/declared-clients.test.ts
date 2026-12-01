@@ -56,30 +56,30 @@ describe('#622 declared in-house HTTP and messaging wrappers (fixtures/declared-
   let d: string, dir: { storefront: string; billing: string }
   beforeAll(() => { ({ d, dir } = workspace()) }, 600000)
 
-  it('FR2511 FR2514 a declared C# and TypeScript call, and a named Refit client, make the facts a built-in client makes, each citing its declaring rule, as written by hand', () => {
+  it('FR3121 FR3124 a declared C# and TypeScript call, and a named Refit client, make the facts a built-in client makes, each citing its declaring rule, as written by hand', () => {
     expect(facts(d, 'storefront')).toEqual([...EXPECTED.facts.storefront].sort(order))
     expect(facts(d, 'billing')).toEqual([...EXPECTED.facts.billing].sort(order))
   }, 300000)
 
-  it('FR2512 a declared value that is not a constant is counted unresolved with its reason, never guessed', () => {
+  it('FR3122 a declared value that is not a constant is counted unresolved with its reason, never guessed', () => {
     const open = [...facts(d, 'storefront'), ...facts(d, 'billing')].filter((f) => f.resolution === 'unresolved')
     expect(open.length).toBe(EXPECTED.unresolved)
     for (const f of open) expect(f.why, `${f.type} ${f.from}`).toMatch(/is not known|Refit|not a compile-time constant/)
   })
 
-  it('FR2513 workspace link makes calls_endpoint, calls_service and messages links from declared sites, each citing the declaring rule', () => {
+  it('FR3123 workspace link makes calls_endpoint, calls_service and messages links from declared sites, each citing the declaring rule', () => {
     const out = run(d, 'workspace', 'link', 'shop')
     const id = /^link file (link_\w+) sealed/.exec(out)![1]!
     expect(links(d, id)).toEqual([...EXPECTED.links].sort(order))
   }, 300000)
 
-  it('FR2512 FR2513 an environment prefix does not keep a publisher from its consumer, and a shared event type name is the channel', () => {
+  it('FR3122 FR3123 an environment prefix does not keep a publisher from its consumer, and a shared event type name is the channel', () => {
     const id = /link_\w+/.exec(run(d, 'workspace', 'link', 'shop'))![0]
     const matched = links(d, id).filter((l) => l.type === 'messages' && l.resolution === 'resolved').map((l) => `${l.source_repository}:${l.source}`).sort()
     expect(matched).toEqual(['billing:PaymentCaptured', 'storefront:kafka:orders.placed', 'storefront:kafka:stock-low', 'storefront:kafka:stock-reserved'])
   })
 
-  it('FR2510 the declarations are part of snapshot identity: editing the file indexes again, and a file that is not valid is refused', () => {
+  it('FR3120 the declarations are part of snapshot identity: editing the file indexes again, and a file that is not valid is refused', () => {
     const before = snapshot(d, 'billing')
     const file = path.join(dir.billing, '.proofmesh', 'clients.yaml')
     const text = fs.readFileSync(file, 'utf8')
@@ -94,7 +94,7 @@ describe('#622 declared in-house HTTP and messaging wrappers (fixtures/declared-
     fs.writeFileSync(file, text)
   }, 300000)
 
-  it('FR2510 a clients file registered for a repository applies as its own file does, and its own rule of the same name wins', () => {
+  it('FR3120 a clients file registered for a repository applies as its own file does, and its own rule of the same name wins', () => {
     const shared = path.join(tmpDir(), 'shared.yaml')
     fs.writeFileSync(shared, 'schema_version: "0.1"\nclients:\n  - name: shared-send\n    kind: http\n    match: { type: acmeHttp, method: send }\n    service: { arg: 0 }\n  - name: bus-publish\n    kind: publish\n    match: { type: EventBus, method: publish }\n    channel: shadowed\n')
     expect(run(d, 'repo', 'clients', 'billing', shared)).toContain('clients registered for billing')
@@ -109,7 +109,7 @@ describe('#622 declared in-house HTTP and messaging wrappers (fixtures/declared-
     expect(facts(d, 'billing').some((f) => f.rule === 'declared:shared-send')).toBe(false)
   }, 300000)
 
-  it('FR2510 FR2515 the schema refuses a client that names no site, a channel without a channel, a service on a publisher and a capture that is no regular expression', () => {
+  it('FR3120 FR3125 the schema refuses a client that names no site, a channel without a channel, a service on a publisher and a capture that is no regular expression', () => {
     const file = (clients: unknown) => ({ schema_version: '0.1', clients })
     const site = { name: 'a', kind: 'http', match: { method: 'send' } }
     expect(check('clients/0.1.schema.json', file([{ ...site, path: { arg: 0 } }]))).toBeUndefined()

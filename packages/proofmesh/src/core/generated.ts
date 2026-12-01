@@ -4,7 +4,7 @@
 export interface Envelope {
 schema_version: "0.1"
 query_id: string
-tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_definitions_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters" | "export_graph" | "check_boundaries" | "get_advisories" | "get_orm_loads" | "get_query_observations" | "find_hotspots" | "get_history" | "find_practice")
+tool: ("workspace_status" | "list_repositories" | "list_snapshots" | "list_workspaces" | "find_symbols" | "get_symbol" | "get_relationships" | "trace_paths" | "read_evidence" | "get_overview" | "analyze_impact" | "find_tests" | "search_sources" | "get_memory" | "verify_claim" | "request_index" | "get_job" | "get_claims" | "save_memory" | "get_table_reach" | "get_property_reads" | "get_external_usage" | "find_query_source" | "compare_snapshots" | "list_queries" | "get_ecosystem" | "prepare_verification" | "get_verification" | "impact_completeness" | "get_symbols_at" | "get_definitions_at" | "get_session_trail" | "find_stale_mentions" | "find_unused" | "find_cycles" | "find_entry_points" | "find_hubs" | "get_context_map" | "plan_rename" | "plan_move" | "search_structure" | "search_concepts" | "get_symbol_card" | "query_graph" | "get_findings" | "get_cochanges" | "find_duplicates" | "find_clusters" | "export_graph" | "check_boundaries" | "get_advisories" | "get_orm_loads" | "get_query_observations" | "find_hotspots" | "get_history" | "find_practice" | "check_conformance" | "query_set")
 /**
  * The sealed snapshot or link file that answered; null for a catalog tool, which answers from the list of registered repositories.
  */
@@ -434,6 +434,138 @@ cursor?: string
 from?: string
 to?: string
 observed_only?: boolean
+}
+
+export interface CheckConformanceData {
+/**
+ * The standards files read.
+ */
+standards: {
+repository: string
+path: string
+hash: string
+}[]
+totals: {
+rules: number
+violating: number
+unknown: number
+new_violations: number
+}
+rules: {
+id: string
+title: (string | null)
+kind: ("practice" | "boundary" | "data-ownership")
+source: {
+ref: string
+date: string
+}
+/**
+ * The repository holding the standards file.
+ */
+defined_in: string
+totals: {
+/**
+ * Null for a boundary rule: the relationships that obey it are not enumerated.
+ */
+compliant: (number | null)
+violating: number
+/**
+ * Sites the tier cannot decide: an inferred match, or a practice whose arguments are not read.
+ */
+unknown: number
+/**
+ * Violating sites absent from the previous snapshot's violations. 0 when there is no previous snapshot.
+ */
+new_violations: number
+}
+repositories: {
+repository_id: string
+name: string
+/**
+ * no_snapshot: nothing is known. no_rule: a boundary rule the repository's boundary rules do not define.
+ */
+status: ("checked" | "no_snapshot" | "no_rule")
+snapshot_id: (string | null)
+commit: (string | null)
+/**
+ * The previous published snapshot the violations are compared with; null when there is none.
+ */
+since: (null | {
+snapshot_id: string
+commit: (string | null)
+})
+totals: {
+/**
+ * Null for a boundary rule: the relationships that obey it are not enumerated.
+ */
+compliant: (number | null)
+violating: number
+/**
+ * Sites the tier cannot decide: an inferred match, or a practice whose arguments are not read.
+ */
+unknown: number
+/**
+ * Violating sites absent from the previous snapshot's violations. 0 when there is no previous snapshot.
+ */
+new_violations: number
+}
+/**
+ * Violating first, then unknown, then compliant, by path and line.
+ */
+sites: {
+path: string
+line: number
+/**
+ * The function, relationship or table the verdict is about.
+ */
+subject: string
+verdict: ("compliant" | "violating" | "unknown")
+basis: ("observed" | "inferred")
+/**
+ * Why: the cover found, the missing cover, the dependency, or the owner.
+ */
+detail: string
+evidence_id: string
+/**
+ * For a violating site, whether the previous snapshot had no such violation; null when there is no previous snapshot or the site is not violating.
+ */
+new: (boolean | null)
+}[]
+sites_omitted: number
+}[]
+}[]
+}
+
+/**
+ * Check the standards a workspace's repositories declare in .proofmesh/standards.yaml (a practice, a boundary or a data-ownership rule, with its scope and source) against their current snapshots: per rule and repository, the compliant, violating and unknown sites with file:line evidence, and the violations that are new since the repository's previous snapshot.
+ */
+export interface CheckConformanceInput {
+/**
+ * Check the members of this workspace. Neither workspace nor repository_id: every registered repository.
+ */
+workspace?: string
+/**
+ * Check this repository only.
+ */
+repository_id?: string
+/**
+ * Check only the rule with this id.
+ */
+rule?: string
+/**
+ * Count sites in test code too.
+ */
+include_tests?: boolean
+limits?: {
+timeout_ms?: number
+max_rows?: number
+max_bytes?: number
+max_depth?: number
+}
+/**
+ * compact leaves out the snapshot-wide parts of the envelope (unresolved reasons, standing limitations) that an earlier answer from the same snapshot already gave; query-specific limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ */
+envelope?: ("full" | "compact")
 }
 
 export type Metric = (number | "not_available")
@@ -5736,6 +5868,107 @@ freshness?: ("snapshot" | "strict")
  * lean, the default over MCP: plain text with no JSON and no structuredContent. A header `# <tool> · <n> rows · <snapshot> current` (stale when the snapshot is older than the repository's current one), one `<name> <path>:<line>` row per result, then `# ` lines for the limitations of this answer and `# more: cursor <c>` when a next page exists. The line is the call, import or reference site for relationship, impact and path rows and the declaration for symbol rows; tags follow: in or out when both directions are asked, depth=<n>, dispatch, external, candidate, ambiguous, unresolved:<reason>, and the relationship type when the query mixes types. A name or path with a space, quote or # is quoted as JSON. For query_graph, the header also names the snapshot's commit (`# query_graph · commit <sha> · <n> rows · ...`); each row is its first node, relationship or path (a path a row per node, depth=<n>), the other columns as column=value tags, then inferred when any hop is inferred. compact: the JSON envelope without the snapshot-wide parts an earlier answer gave (coverage, unresolved reasons, standing limitations). full: the whole JSON envelope. Ask for compact or full for ids, evidence and totals.
  */
 envelope?: ("full" | "compact" | "lean")
+}
+
+export interface QuerySetData {
+tool: string
+totals: {
+pairs: number
+answered: number
+not_found: number
+refused: number
+no_snapshot: number
+not_reached: number
+/**
+ * The sum of the counts of the answered rows.
+ */
+count: number
+}
+rows: {
+repository_id: string
+repository: string
+/**
+ * The subject as asked: an id, path#name, a path or a practice name.
+ */
+subject: string
+status: ("answered" | "not_found" | "refused" | "no_snapshot")
+message?: string
+snapshot_id?: string
+count?: number
+counts?: {
+[k: string]: number
+}
+truncated?: boolean
+stop_reasons?: ("max_rows" | "max_depth" | "max_bytes" | "timeout")[]
+query_id?: string
+next_cursor?: (string | null)
+/**
+ * The call that lists this row's detail rows, pinned to the snapshot; add next_cursor as cursor for the next page.
+ */
+drill?: {
+tool: string
+input: {
+
+}
+}
+}[]
+/**
+ * Subjects not asked of a repository because a limit stopped the set; ask them again as a smaller set.
+ */
+not_reached: {
+repository_id: string
+subjects: string[]
+}[]
+}
+
+/**
+ * Ask get_relationships, analyze_impact, find_tests or find_practice of many subjects across many repositories in one call. One row per subject and repository, with counts, the snapshot it answered from, and the exact call (drill) that lists the detail rows; a subject a repository lacks is not_found, and pairs the limits cut are listed as not_reached.
+ */
+export interface QuerySetInput {
+/**
+ * The query to ask of each subject.
+ */
+tool: ("get_relationships" | "analyze_impact" | "find_tests" | "find_practice")
+/**
+ * A symbol or file id, { name, path } for a symbol, { path } for a file, or for find_practice a practice name. Each is asked of every repository.
+ * 
+ * @minItems 1
+ * @maxItems 100
+ */
+subjects: [(string | {
+name?: string
+path: string
+}), ...((string | {
+name?: string
+path: string
+}))[]]
+/**
+ * Ask the members of this workspace. Neither workspace nor repository_ids: every registered repository.
+ */
+workspace?: string
+/**
+ * Ask these repositories.
+ * 
+ * @minItems 1
+ * @maxItems 100
+ */
+repository_ids?: [string, ...(string)[]]
+/**
+ * The other fields of the query, such as types, direction, include_tests, include_inferred or limits, as the tool takes them. Not its subject, repository_id, snapshot_id, cursor or envelope.
+ */
+input?: {
+
+}
+limits?: {
+timeout_ms?: number
+max_rows?: number
+max_bytes?: number
+max_depth?: number
+}
+/**
+ * compact leaves out the snapshot-wide parts of the envelope (unresolved reasons, standing limitations) that an earlier answer from the same snapshot already gave; query-specific limits stay. Over MCP, answers after the first full one per snapshot are compact unless full is asked for.
+ */
+envelope?: ("full" | "compact")
 }
 
 export interface ReadEvidenceData {

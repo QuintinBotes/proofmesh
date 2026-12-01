@@ -6,7 +6,6 @@ import path from 'node:path'
 import type Database from 'better-sqlite3'
 import { parse } from 'yaml'
 import { ProofmeshError } from '../core/errors.js'
-import { readRootFile } from '../core/root-file.js'
 import type { Envelope, FindPracticeData, Limits } from '../core/generated.js'
 import { queryId, sha256 } from '../core/hash.js'
 import { applyLimits } from '../core/limits.js'
@@ -38,15 +37,28 @@ function definitions(text: string, source: string): Practice[] {
 }
 
 let starters: Practice[] | undefined
-const starter = () => (starters ??= definitions(fs.readFileSync(path.join(schemasDir(), 'practices/starter.yaml'), 'utf8'), 'the starter practices'))
+export const starter = () => (starters ??= definitions(fs.readFileSync(path.join(schemasDir(), 'practices/starter.yaml'), 'utf8'), 'the starter practices'))
 
-/** The repository's own .proofmesh/practices.yaml, which must stay inside its root; none is no practices. */
-function repositoryDefinitions(repo: RepositoryRow): Practice[] {
-  const text = readRootFile(repo.root, DEFINITIONS, repo.name)
+/** A file inside a repository's registered root (it must stay inside, and is at most 1 MiB); none is undefined. */
+export function repositoryFile(repo: RepositoryRow, file: string): string | undefined {
+  try {
+    const real = fs.realpathSync(path.join(repo.root, file))
+    if (path.relative(fs.realpathSync(repo.root), real).split(path.sep)[0] === '..') invalid(`${repo.name}: ${file} points outside the registered root`)
+    if (fs.statSync(real).size > 1048576) invalid(`${repo.name}: ${file} is over 1 MiB`)
+    return fs.readFileSync(real, 'utf8')
+  } catch (e) {
+    if (['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '')) return undefined
+    throw e
+  }
+}
+
+/** The repository's own .proofmesh/practices.yaml; none is no practices. */
+export function repositoryDefinitions(repo: RepositoryRow): Practice[] {
+  const text = repositoryFile(repo, DEFINITIONS)
   return text === undefined ? [] : definitions(text, `${repo.name}: ${DEFINITIONS}`)
 }
 
-const globs = (patterns: string[]) => patterns.map((g) => new RegExp(`^${g.replace(/[.+^${}()|[\]\\?]/g, '\\$&').replace(/\*/g, '.*')}$`))
+export const globs = (patterns: string[]) => patterns.map((g) => new RegExp(`^${g.replace(/[.+^${}()|[\]\\?]/g, '\\$&').replace(/\*/g, '.*')}$`))
 type Matcher = { pattern: Pattern; by: Array<[Kind, RegExp[]]> }
 const matcher = (pattern: Pattern): Matcher => ({ pattern, by: KINDS.filter((k) => pattern[k]).map((k) => [k, globs(pattern[k]!)]) })
 

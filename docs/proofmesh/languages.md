@@ -312,7 +312,7 @@ Each environment variable is one `env_var` symbol, named as written (case-sensit
 - Not read: Compose `env_file` (the file it names is read as a definer when it is committed), structured configuration keys (`appsettings.json`, Spring properties, .NET `configuration["Section:Key"]`), names built at run time beyond one wrapper level, and C# Pulumi dictionaries.
 - The fixture is `fixtures/env-vars`.
 
-## Declared clients: in-house HTTP and messaging wrappers (FR2510 to FR2515)
+## Declared clients: in-house HTTP and messaging wrappers (FR3120 to FR3125)
 
 A company often wraps HTTP and messaging in its own library: `AcmeHttp.Send("billing", "/v1/invoices")`, `bus.PublishAsync<OrderPlaced>()`, with base URLs from configuration and topic names computed by a helper. The built-in rules (Refit, Confluent.Kafka, `fetch`, axios, `AddHttpClient`) do not know such a wrapper, so its calls stay unresolved boundaries and `workspace link` has nothing to link. A clients file names the wrapper, and each call to it becomes the facts a built-in client makes.
 
