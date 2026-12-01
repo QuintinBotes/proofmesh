@@ -2,6 +2,8 @@ import { cloneElement, useLayoutEffect, useRef, useState, type ReactElement, typ
 
 /** The height every row of a virtual table is drawn at, in px (styles.css .virtual). */
 export const ROW_PX = 28
+/** A touch screen gets rows a finger can hit (styles in mobile.css). */
+const rowPx = () => (typeof matchMedia === 'function' && matchMedia('(pointer: coarse), (max-width: 899px)').matches ? 44 : ROW_PX)
 
 /** The rows from first to last (exclusive) a scroll position shows, with a screen of rows either side to scroll into. */
 export function rowWindow(count: number, scrollTop: number, height: number, row = ROW_PX): [number, number] {
@@ -17,8 +19,9 @@ export function VirtualTable({ count, caption, head, row, columns }: { count: nu
   const box = useRef<HTMLDivElement>(null)
   const [view, setView] = useState({ top: 0, height: 800 })
   useLayoutEffect(() => { if (box.current) setView({ top: box.current.scrollTop, height: box.current.clientHeight || 800 }) }, [count])
-  const [first, last] = rowWindow(count, view.top, view.height)
-  const spacer = (rows: number) => <tr aria-hidden="true" className="spacer" style={{ height: rows * ROW_PX }}><td colSpan={columns} /></tr>
+  const row_px = rowPx()
+  const [first, last] = rowWindow(count, view.top, view.height, row_px)
+  const spacer = (rows: number) => <tr aria-hidden="true" className="spacer" style={{ height: rows * row_px }}><td colSpan={columns} /></tr>
   return (
     <div ref={box} className="virtual" onScroll={(e) => setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}>
       <table aria-rowcount={count + 1}>
