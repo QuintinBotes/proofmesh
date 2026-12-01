@@ -2687,6 +2687,27 @@
       "packages/proofmesh/test/export-graph.test.ts",
       "packages/proofmesh/test/query-diagrams.test.ts"
     ],
+    "FR3100": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3101": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3102": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3103": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3104": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3105": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
+    "FR3106": [
+      "packages/proofmesh/test/export-entities.test.ts"
+    ],
     "FR2140": [
       "packages/proofmesh/test/completeness-report.test.ts"
     ],
@@ -2756,6 +2777,27 @@
     ],
     "FR2046": [
       "packages/proofmesh/test/history.test.ts"
+    ],
+    "FR2500": [
+      "packages/proofmesh/test/practices.test.ts"
+    ],
+    "FR2501": [
+      "packages/proofmesh/test/practices.test.ts"
+    ],
+    "FR2502": [
+      "packages/proofmesh/test/practices.test.ts"
+    ],
+    "FR2503": [
+      "packages/proofmesh/test/practices.test.ts"
+    ],
+    "FR2504": [
+      "packages/proofmesh/test/practices.test.ts"
+    ],
+    "FR2505": [
+      "packages/proofmesh/test/practices.test.ts"
+    ],
+    "FR2506": [
+      "packages/proofmesh/test/practices.test.ts"
     ],
     "FR2020": [
       "packages/proofmesh/test/cochanges.test.ts"
@@ -3048,6 +3090,27 @@
     ],
     "FR2174": [
       "policy/check-traceability.mjs"
+    ],
+    "FR2190": [
+      "packages/proofmesh/test/query-observations.test.ts"
+    ],
+    "FR2191": [
+      "packages/proofmesh/test/query-observations.test.ts"
+    ],
+    "FR2192": [
+      "packages/proofmesh/test/query-observations.test.ts"
+    ],
+    "FR2193": [
+      "packages/proofmesh/test/query-observations.test.ts"
+    ],
+    "FR2194": [
+      "packages/proofmesh/test/query-observations.test.ts"
+    ],
+    "FR2195": [
+      "packages/proofmesh/test/query-observations.test.ts"
+    ],
+    "FR2196": [
+      "packages/proofmesh/test/query-observations.test.ts"
     ],
     "FR2340": [
       "packages/proofmesh/test/doc-comments.test.ts"

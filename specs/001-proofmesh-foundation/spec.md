@@ -838,6 +838,18 @@ From #240. The commits that shaped a symbol, followed through moves, from the re
 - FR2045: MUST provide `proofmesh history <repository> <path | path#name> [--json]`, printing the same rows.
 - FR2046: MUST trace each of FR2040 to FR2045 in `policy/traceability.json` and state it here (CONTRIBUTING.md).
 
+### Practice queries: adoption of a coding practice across repositories
+
+From #584. Where a practice (circuit breaker, retry, timeout, idempotency key) is adopted, per repository, with evidence and gaps. The tests are in `packages/proofmesh/test/practices.test.ts`, on `fixtures/practices`.
+
+- FR2500: MUST provide `find_practice(practice, workspace | repository_id, include_tests, limits)`, in the `extra` profile with capability `read`, a workspace tool answering from the current snapshot of each repository of the workspace (of the one repository, or of every registered repository), listing per repository the sites of the practice, whether each is covered with `file:line` evidence of the cover, the totals, and the uncovered sites first; a repository with no published snapshot is `no_snapshot`, never zero sites.
+- FR2501: MUST read a practice from a definition file that maps it to patterns (a call, a type use, a resolved use of an in-house symbol, a configuration read), each cover pattern scoped to the site's function, its file or its repository, validated by `schemas/practices/0.1.schema.json`; MUST read it from `.proofmesh/practices.yaml` inside the repository's root, over a starter of the same name; MUST refuse a definition that breaks the schema, naming the repository, file and path; and MUST execute nothing a definition holds.
+- FR2502: MUST ship starter definitions for `circuit-breaker`, `retry`, `timeout` and `idempotency` for .NET (`HttpClient`), TypeScript (`fetch`, axios, got) and Python (requests, httpx).
+- FR2503: MUST mark a site or a cover matched by the name of a call that did not resolve, by a guessed name, or by a decorator the adapter attributes to the module as `inferred`, never `observed`; and MUST report an inferred site with no cover, and any site with no cover of a practice that declares what the tier cannot see (`unseen`), as `unknown`, not `uncovered`.
+- FR2504: MUST name the defined practices for an unknown `practice` (`NOT_FOUND`) and refuse both `workspace` and `repository_id` (`INVALID_ARGUMENT`).
+- FR2505: MUST hold `limits.max_rows` per repository and `limits.max_bytes` on the whole answer, cutting covered sites first, saying `max_rows` or `max_bytes` in `stop_reasons` and the omitted count, with totals counting every site; MUST not page; and MUST say in the data, with the snapshot and definition hash it used, what it answered from.
+- FR2506: MUST trace each of FR2500 to FR2505 in `policy/traceability.json` and state it here (CONTRIBUTING.md).
+
 ### Change coupling: files that change together
 
 From #239. Files that change together though no relationship links them, from the repository's local git history; co-change is never a relationship (FR023). The tests are in `packages/proofmesh/test/cochanges.test.ts`, on `fixtures/history`.
@@ -893,6 +905,18 @@ From #98: a static property-read answer cannot say what a request loads from the
 - FR2172: MUST give each load the loaded columns its function reads (`read`), the columns it names only as keys in the query (`used_in_query`, not reads of a loaded row) and the loaded columns it does not read (`unread`), and set `over_fetch` when some are unread and the result is not returned whole.
 - FR2173: MUST mark a load whose result is returned directly, or through the variable it was assigned to, `returned` and never `over_fetch`, since its reads belong to the caller.
 - FR2174: MUST say in every answer that the load side is matched by pattern and the read side is the one function, so other ORMs, relations, raw queries and results passed on are not seen, and MUST give each of these requirements an entry in `policy/traceability.json` and a line here.
+
+### Runtime database query observations
+
+From #583: ProofMesh knows tables, ORM call sites and loaded columns statically, but not which queries run, how often or how slowly. This imports that from files a person provides, as runtime calls are (#408), and sets it against the static facts.
+
+- FR2190: MUST normalise each imported statement (lower case, comments removed, literals and parameters as `?`, whitespace collapsed) and give it a fingerprint, so the same query from an OTLP span, a `pg_stat_statements` row and a slow-query log entry has one identity, with its operation, tables and columns read from the text.
+- FR2191: MUST provide `proofmesh observe import-queries <repository> <file> --format otlp-json|pg-stat-statements|slow-log [--source N] [--from T --to T]`, reading only the given file, checking the result against `schemas/observations/queries.0.1.schema.json` before storing anything, rejecting an invalid file with nothing stored, and replacing the rows of the same source and window as one transaction.
+- FR2192: MUST store, per fingerprint and code site, the calls and total, mean, min and max latency, and for spans and log entries the p50, p95 and p99 by nearest rank, with percentiles null where the source gives none.
+- FR2193: MUST link a query to its code site from the span's `code.*` attributes, else those of its nearest named ancestor span, else, for a select naming exactly the columns of one static TypeORM load of the table, that load, saying which of `span`, `parent_span` or `shape` was used, and MUST leave a query with several equally matching loads unlinked and name them.
+- FR2194: MUST provide `get_query_observations(table, limits)`, in the `extra` profile with capability `read`, answering per table the observed queries with counts and latency, the `observed_only` queries with no code site, and the static sites that query the table as `observed`, `stale` or `static_only`.
+- FR2195: MUST apply the staleness rule of runtime calls: a row linked to a symbol records the file's content hash, and is `stale` once the snapshot's file differs, and a site is then not `observed` by it.
+- FR2196: MUST say in every answer that observation is a window and not load derived from code, that `observed_only` and `static_only` are not proof that a query cannot run or that code is dead, and that tables and columns are read by pattern, and MUST give each of FR2190 to FR2196 an entry in `policy/traceability.json` and a line here.
 
 ### Impact completeness
 
@@ -1473,3 +1497,10 @@ From #248 option A, after #434 measured the gap. The extension is `packages/proo
 - FR2202: MUST report for each tool the recall of the truth set at 1, 5 and 10, the bytes per answer and the time per question, and state the difference in recall at 10 between ProofMesh and the best other tool against the bar of 10 points.
 - FR2203: MUST reject, before any tool is asked, a description that shares a stemmed word of four letters or more with the qualified name of any of its targets.
 - FR2204: MUST give each of FR2200 to FR2203 an entry in `policy/traceability.json` and a line in this specification.
+- FR3100: MUST provide `proofmesh export <repository> --format entities --out PATH [--snapshot ID] [--workspace NAME]`, writing JSON Lines: a header (format `proofmesh.entities`, version, repository, snapshot, commit, commit time, link file) then one record per top-level entity with a stable key `<kind>:<repository name>:<name>` for the repository, its areas, endpoints, channels, tables, env vars and workloads, and, with `--workspace`, each resolved cross-repository link of the workspace's latest link file that touches the repository. Each record carries the snapshot, commit, commit time and a content digest. Nothing is sent over a network, and an existing output is never replaced (#587).
+- FR3101: MUST, with `--since EXPORT|SNAPSHOT`, write only the entities whose digest differs from that baseline plus a `removed` record for each key it no longer has, and refuse with a message to export in full when the baseline snapshot is not retained (#587).
+- FR3102: MUST, with `--format utopia`, write one body per line in the `statements` contract of Utopia (`external_id`, `doc_time` = commit time, `e`, `s`, `n`), a tombstone (`deleted: true`) for a removal, and no key outside that contract (#587).
+- FR3103: MUST trace FR3100 to FR3102 in `policy/traceability.json` to the tests that check them.
+- FR3104: MUST include in the entities export, for each repository, summary facts (`summary:<repository name>:<practice>` for endpoints exposed, tables, channels published and channels consumed), each with its value, a `fact_id` that hashes the repository, practice, commit, definition hash and tool version, that definition hash, the tool version, the commit, commit time and an evidence pointer (a ProofMesh tool call) for the drill-down; and send only facts that changed under `--since` (#589).
+- FR3105: MUST, when a fact's `fact_id` differs from its predecessor's under `--since` (a new commit, definition or tool version), write a `closed` record for the prior fact with `valid_to` set to the new commit time and `superseded_by`, and give the new fact `valid_from` and `supersedes` (the prior `fact_id`); with `--format utopia` the supersession is a statement qualifier (#589).
+- FR3106: MUST NOT recompute a fact against a newer tree: the header carries the checked-out `head_commit` and `stale`, true when it differs from the snapshot's commit, so a reader that knows a service's deployed commit can compare it with each fact's commit and mark the fact stale (#589).

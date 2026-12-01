@@ -85,6 +85,7 @@ Usage: proofmesh [--data-dir DIR] <command>
   workspace link <name>   seal the cross-repository link file of the workspace's current snapshots (A7, A28)
   observe convert --from otlp-json <file>   convert a local trace export to observations JSON
   observe import <repository> <file.json> | observe list <repository> | observe validate <file.json>   import runtime observations (schemas/observations/0.4) to show beside static reach
+  observe import-queries <repository> <file> --format otlp-json|pg-stat-statements|slow-log [--source NAME] [--from T --to T]   import database query observations from a trace export, a pg_stat_statements export or a slow-query log, linked to tables and code; nothing is fetched
   observe import <repository> <report> --format lcov|cobertura|jacoco|go-cover [--source NAME] [--test NAME] [--strip-prefix P]   import a coverage report a test run wrote, to show beside static test reach; Proofmesh runs no test (observe validate takes --format too)
   discover --anchor <repository> [--org ORG] [--limit N] [--json]   rank related GitHub repositories by this one's evidence, through read-only gh queries
   clone <owner/repo> --into <dir> [--add [--workspace NAME]]   gh repo clone one repository, and optionally register it
@@ -94,6 +95,7 @@ Usage: proofmesh [--data-dir DIR] <command>
   notes add <dir> | notes sync | notes list | notes accept <id>   curated memory notes
   bundle export <repository> --out <dir.pmb> [--query <json>]... [--include-source]   portable evidence bundle; source only with consent
   export <repository> --format graphml|csv --out PATH [--path-prefix PATH] [--snapshot ID]   stream snapshot symbols and relationships
+  export <repository> --format entities|utopia --out PATH [--workspace NAME] [--since EXPORT|SNAPSHOT]   incremental JSON Lines of stable-keyed entities and contract links for an organisational knowledge graph
   export <repository> --query JSON --format mermaid|dot|mermaid-sequence [--max-nodes N]   print a query diagram
   bundle check <dir.pmb>            verify a bundle offline, with no data directory
   backup <dir> | restore <dir> --into <data-dir>   consistent copy of the data directory, verified on restore
@@ -794,7 +796,7 @@ export async function main(argv: string[]): Promise<number> {
         }
         return 0
       }
-      case 'export': return await runGraphExport(dataDir, rest)
+      case 'export': return await runGraphExport(dataDir, rest, VERSION)
       case 'bundle': return runBundle(dataDir, rest, take, has)
       case 'backup': {
         if (!rest[0]) throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh backup <dir>')

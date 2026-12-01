@@ -1,0 +1,21 @@
+[
+ {
+  "query": "SELECT id, name FROM product WHERE id = $1",
+  "calls": 10,
+  "total_exec_time": 50.0,
+  "min_exec_time": 1.0,
+  "max_exec_time": 12.0
+ },
+ {
+  "query": "SELECT id,name FROM product WHERE id = $2",
+  "calls": 5,
+  "total_exec_time": 25.0,
+  "min_exec_time": 0.5,
+  "max_exec_time": 9.0
+ },
+ {
+  "query": "<insufficient privilege>",
+  "calls": 3,
+  "total_exec_time": 1.0
+ }
+]

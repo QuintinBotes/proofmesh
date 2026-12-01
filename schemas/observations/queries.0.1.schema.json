@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "observations/queries.0.1.schema.json",
+  "title": "Proofmesh database query observations 0.1",
+  "description": "What `proofmesh observe import-queries` reads from an OTLP trace, a pg_stat_statements export or a slow-query log, once each statement is fingerprinted. Every number is finite and non-negative; the file the person gave is untrusted and is checked against this before anything is stored.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "source", "window", "queries"],
+  "properties": {
+    "format": { "enum": ["otlp-json", "pg-stat-statements", "slow-log"] },
+    "source": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to"],
+      "properties": { "from": { "type": "string", "format": "date-time" }, "to": { "type": "string", "format": "date-time" } }
+    },
+    "queries": {
+      "type": "array",
+      "maxItems": 100000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["fingerprint", "statement", "op", "tables", "columns", "selected", "calls", "total_ms", "mean_ms", "min_ms", "max_ms", "p50_ms", "p95_ms", "p99_ms", "site"],
+        "properties": {
+          "fingerprint": { "type": "string", "pattern": "^q_[0-9a-f]{16}$" },
+          "statement": { "type": "string", "minLength": 1, "maxLength": 65536, "description": "The normalised text: literals and parameters are `?`." },
+          "op": { "type": "string", "maxLength": 32 },
+          "tables": { "type": "array", "maxItems": 64, "items": { "type": "string", "maxLength": 200 } },
+          "columns": { "type": "array", "maxItems": 512, "items": { "type": "string", "maxLength": 200 } },
+          "selected": { "anyOf": [{ "type": "null" }, { "type": "array", "maxItems": 512, "items": { "type": "string", "maxLength": 200 } }] },
+          "calls": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+          "total_ms": { "type": "number", "minimum": 0 },
+          "mean_ms": { "type": "number", "minimum": 0 },
+          "min_ms": { "anyOf": [{ "type": "null" }, { "type": "number", "minimum": 0 }] },
+          "max_ms": { "type": "number", "minimum": 0 },
+          "p50_ms": { "anyOf": [{ "type": "null" }, { "type": "number", "minimum": 0 }] },
+          "p95_ms": { "anyOf": [{ "type": "null" }, { "type": "number", "minimum": 0 }] },
+          "p99_ms": { "anyOf": [{ "type": "null" }, { "type": "number", "minimum": 0 }] },
+          "site": { "anyOf": [{ "type": "null" }, { "type": "string", "minLength": 1, "maxLength": 1000 }], "description": "The code site a span named, as `file#function` or `file:line`, resolved against the snapshot at import." },
+          "site_evidence": { "enum": ["span", "parent_span"] }
+        }
+      }
+    }
+  }
+}

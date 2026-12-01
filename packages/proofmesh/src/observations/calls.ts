@@ -4,13 +4,14 @@ import type { Catalog, RepositoryRow } from '../meshstore/catalog.js'
 import { openSnapshot } from '../meshstore/snapshot.js'
 import type { CallInput } from './otlp.js'
 
-type End = { repository_id: string; stable_key: string; id: string; name: string; path: string; start_line: number; hash: string }
+export type End = { repository_id: string; stable_key: string; id: string; name: string; path: string; start_line: number; hash: string }
 export type ResolvedCall = { from: End; to: End; site: string; count: number }
-type Resolution = { symbol: End } | { reason: 'ambiguous' | 'not_indexed'; candidates: string[] }
+export type Resolution = { symbol: End } | { reason: 'ambiguous' | 'not_indexed'; candidates: string[] }
 const symbols =
   'select s.id, s.stable_key, s.qualified_name as name, s.start_line, f.path, f.content_hash as hash from symbol s join file f on f.id=s.file_id'
 
-export function resolveCalls(catalog: Catalog, repo: RepositoryRow, calls: CallInput[]) {
+/** Resolves a stable key, `file#name`, `file:line` or endpoint name to one indexed symbol, in the repository or a member of its workspace. Call `close` when done. */
+export function symbolResolver(catalog: Catalog, repo: RepositoryRow) {
   const available = new Set([
     repo.id,
     ...catalog
@@ -19,8 +20,7 @@ export function resolveCalls(catalog: Catalog, repo: RepositoryRow, calls: CallI
       .flatMap((w) => w.members),
   ])
   const members = catalog.repositories().filter((r) => available.has(r.id))
-  const dbs = new Map<string, Database.Database>(),
-    cache = new Map<string, Resolution>()
+  const dbs = new Map<string, Database.Database>()
   const resolve = (raw: string): Resolution => {
     const member = members.find((r) => raw.startsWith(r.name + '::') || raw.startsWith(r.id + '::'))
     const owner = member ?? repo,
@@ -59,6 +59,12 @@ export function resolveCalls(catalog: Catalog, repo: RepositoryRow, calls: CallI
     if (rows.length !== 1) return { reason: rows.length ? 'ambiguous' : 'not_indexed', candidates: rows.map((r) => r.stable_key).sort() }
     return { symbol: { ...rows[0]!, repository_id: owner.id } }
   }
+  return { resolve, close: () => { for (const db of dbs.values()) db.close() } }
+}
+
+export function resolveCalls(catalog: Catalog, repo: RepositoryRow, calls: CallInput[]) {
+  const { resolve, close } = symbolResolver(catalog, repo)
+  const cache = new Map<string, Resolution>()
   const pairs: ResolvedCall[] = [],
     failures = new Map<string, Exclude<Resolution, { symbol: End }>>()
   try {
@@ -75,7 +81,7 @@ export function resolveCalls(catalog: Catalog, repo: RepositoryRow, calls: CallI
     }
     return { pairs, failures }
   } finally {
-    for (const db of dbs.values()) db.close()
+    close()
   }
 }
 

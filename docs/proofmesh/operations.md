@@ -159,3 +159,25 @@ proofmesh check my-repo --baseline architecture-baseline.json
 The exit status is 0 for a clean check or a successful baseline write, 1 for new violations and 2 for a check error, including missing rules. Baselines identify a violation by rule name, both endpoint keys and relationship type. A line move preserves that identity. Checks report fixed baseline entries alongside new violations. Use explicit rule names to keep those identities stable when reordering rules.
 
 The check uses recorded relationships with evidence. An external import may name a package directly or by subpath. For an unresolved literal TypeScript import, adapter 0.2.19 also records its specifier. A matching dependency declared by its owning build project supplies an inferred package edge for this check. Dynamic imports without a known target cannot prove a violation.
+
+## Exporting entities for an organisational knowledge graph
+
+```sh
+proofmesh export my-repo --format entities --workspace shop --out entities-1.jsonl
+proofmesh export my-repo --format entities --workspace shop --since entities-1.jsonl --out entities-2.jsonl
+proofmesh export my-repo --format utopia --since entities-1.jsonl --out utopia-2.jsonl
+```
+
+A knowledge graph that holds services, owners and decisions can link to implementation facts instead of copying them. `--format entities` writes JSON Lines: a header (snapshot, commit, commit time, link file, and what it was cut since) and one record per top-level entity: the repository, its areas (the first two directories), endpoints, channels, tables, env vars and deploy workloads. With `--workspace NAME`, each resolved cross-repository link (HTTP route and messaging matches among them) from the workspace's latest link file that touches the repository is a `link` record whose `from` and `to` are entity keys. Keys are `<kind>:<repository name>:<name>` and stay the same across snapshots. Every record carries its snapshot, commit, commit time (from `git show`, null when the commit is unknown) and a content digest, so a bitemporal graph can record the commit time as valid time and the time it loads the file as learned time.
+
+`--since` takes an earlier entities export (or a snapshot id) and writes only entities whose digest changed plus a `removed` record for each key that is gone. It recomputes the baseline from the retained snapshot, so it fails with an instruction to export in full when that snapshot has been collected. A file exported with `--since` can itself be the next baseline. Use a new output path each time; nothing is pushed anywhere.
+
+`--format utopia` writes the same entities as bodies for the `statements` source in Utopia's open extraction contract (`external_id` is the key, `doc_time` the commit time, `e` and `s` as the contract lays them out, `deleted: true` for a removal), one per line, each to be POSTed to `/api/v1/sources/{id}/statements` by you. The mapping follows Utopia's decision 0054 and has not been run against a live Utopia. Utopia stores no type or predicate id for a statement, so entity kinds travel as the contract's kind word and the type comes from its own alignment. Modules are exported as areas, and links whose candidates are ambiguous are not exported. Follow-up: mapping onto a named Utopia ontology, and a per-symbol feed.
+
+### Summary facts
+
+The entities export also carries four summary facts per repository, so a knowledge graph answers "how many endpoints does this service expose" in one hop: `summary:<repository>:endpoints_exposed`, `tables`, `channels_published` and `channels_consumed`. Each has a `fact` with its `value`, a `fact_id` (a hash of repository, practice, commit, definition hash and tool version), the `definition_hash` (of the query that computes it), the `tool_version`, and `evidence`, a ProofMesh tool call (find_symbols over the snapshot) that lists what was counted. The record's `valid_from` is the commit time.
+
+A new commit, a changed definition or a new tool version makes a new `fact_id`. With `--since`, the export then writes a `closed` record for the prior fact (`valid_to` = the new commit time, `superseded_by`) and the new fact with `supersedes`; in `--format utopia` the same appears as `supersedes` among the statement's qualifiers. A re-index of the same commit sends nothing. Facts are never recomputed against a newer tree: the header has `head_commit` (the checked-out commit) and `stale`, true when it is past the snapshot's commit, and a reader that knows a service's deployed commit compares it with each fact's `commit`.
+
+Not yet: practice coverage (waits on #584), conformance status (waits on #585), and tables split into read and written (the graph does not record the direction). Without a baseline (a full export), `supersedes` is null and the reader closes the prior fact by its key. An uncommitted change keeps the commit, so its facts replace the earlier ones without a `closed` record.

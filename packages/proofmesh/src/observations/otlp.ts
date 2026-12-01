@@ -3,7 +3,7 @@ import path from 'node:path'
 import { ProofmeshError } from '../core/errors.js'
 
 export type CallInput = { from: string; to: string; count: number; site?: string }
-type Span = {
+export type Span = {
   traceId: string
   spanId: string
   parentSpanId?: string
@@ -12,7 +12,7 @@ type Span = {
   attributes?: Array<{ key: string; value: { stringValue?: string; intValue?: string | number } }>
 }
 
-function spanName(span: Span): string | undefined {
+export function spanName(span: Span): string | undefined {
   const attrs = new Map(span.attributes?.map(({ key, value }) => [key, value.stringValue ?? value.intValue]))
   const file = attrs.get('code.file.path') ?? attrs.get('code.filepath')
   const fn = attrs.get('code.function.name') ?? attrs.get('code.function')

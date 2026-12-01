@@ -1,7 +1,8 @@
 // `proofmesh observe`: a person imports runtime observations from a metrics file in the Proofmesh schema (A9, A30), or a coverage report a
 // test run wrote (#241). Nothing connects anywhere and nothing runs.
 import type { CallInput } from '../observations/otlp.js'
-import { resolveCalls } from '../observations/calls.js'
+import { resolveCalls, symbolResolver, type End } from '../observations/calls.js'
+import { QUERY_FORMATS, readQueries, type QueryFormat } from '../observations/queries.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -73,8 +74,32 @@ function importCoverage(catalog: Catalog, repository: string, file: string, form
   return 0
 }
 
+/** proofmesh observe import-queries <repository> <file> --format F (FR2190 to FR2193): statements fingerprinted, each span's code site resolved against the snapshot, the source and window replaced. */
+function importQueries(catalog: Catalog, repository: string, file: string, format: QueryFormat, flags: { source?: string; from?: string; to?: string }): number {
+  const repo = catalog.repository(repository)
+  const q = readQueries(file, format, flags)
+  const { resolve, close } = symbolResolver(catalog, repo)
+  const sites = new Map<string, End>(), failed = new Map<string, string>()
+  try {
+    for (const raw of new Set(q.queries.flatMap((r) => (r.site ? [r.site] : [])))) {
+      const r = resolve(raw)
+      if ('symbol' in r) sites.set(raw, r.symbol)
+      else failed.set(raw, r.reason)
+    }
+  } finally { close() }
+  const r = catalog.importQueries(repo.id, q, sites, os.userInfo().username)
+  console.log(`${plural(r.written, 'query row')} imported for ${repo.name} from ${q.source} (${format}), window ${q.window.from} to ${q.window.to}${r.replaced ? `, replacing ${r.replaced}` : ''}; ${sites.size} code sites resolved, ${failed.size} not${q.skipped ? `; ${plural(q.skipped, 'statement')} skipped (no calls, too long or no privilege to read)` : ''}`)
+  for (const [name, why] of failed) console.log(`  ${name}: ${why}`)
+  console.log('Observed queries describe what ran in that window, never what cannot run. Tables and columns are read from the statement text by pattern; a query is linked to code only when a span names the code or its load matches a static ORM query shape.')
+  return 0
+}
+
 export function observe(catalog: Catalog, opts: string[], take: (args: string[], flag: string) => string | undefined): number {
-  const format = take(opts, '--format'), source = take(opts, '--source'), test = take(opts, '--test'), strip = take(opts, '--strip-prefix')
+  const format = take(opts, '--format'), source = take(opts, '--source'), test = take(opts, '--test'), strip = take(opts, '--strip-prefix'), from = take(opts, '--from'), to = take(opts, '--to')
+  if (opts[0] === 'import-queries' && opts[1] && opts[2]) {
+    if (!(QUERY_FORMATS as readonly string[]).includes(format ?? '')) throw new ProofmeshError('INVALID_ARGUMENT', `--format takes ${QUERY_FORMATS.join(', ')}; got ${format}`)
+    return importQueries(catalog, opts[1], path.resolve(opts[2]), format as QueryFormat, { source, from, to })
+  }
   if (format !== undefined && !(FORMATS as readonly string[]).includes(format)) throw new ProofmeshError('INVALID_ARGUMENT', `--format takes lcov, cobertura, jacoco or go-cover; got ${format}`)
   if (format && opts[0] === 'validate' && opts[1]) {
     const file = path.resolve(opts[1]), report = readCoverage(file, format as Format, test)
@@ -108,7 +133,7 @@ export function observe(catalog: Catalog, opts: string[], take: (args: string[],
   if (opts[0] === 'list' && opts[1]) {
     const repo = catalog.repository(opts[1])
     const groups = new Map<string, { count: number; by: string; at: string }>()
-    for (const o of [...catalog.observations(repo.id), ...catalog.allPropertyReads(repo.id), ...(catalog.db.prepare('select source,window_from,window_to,imported_by,imported_at from observation_call where repository_id=?').all(repo.id) as ReturnType<Catalog['observations']>)]) {
+    for (const o of [...catalog.observations(repo.id), ...catalog.allPropertyReads(repo.id), ...(catalog.db.prepare('select source,window_from,window_to,imported_by,imported_at from observation_call where repository_id=? union all select source,window_from,window_to,imported_by,imported_at from observation_query where repository_id=?').all(repo.id, repo.id) as ReturnType<Catalog['observations']>)]) {
       const k = `${o.source}  ${o.window_from} to ${o.window_to}`
       const g = groups.get(k) ?? { count: 0, by: o.imported_by, at: o.imported_at }
       g.count++; groups.set(k, g)
@@ -119,5 +144,5 @@ export function observe(catalog: Catalog, opts: string[], take: (args: string[],
     for (const c of coverage) console.log(`${c.source}  ${c.format}  ${c.path}  ${plural(Object.keys(c.files).length, 'file')} matched, ${c.unmatched.length} not matched  by ${c.imported_by} at ${c.imported_at}`)
     return 0
   }
-  throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh observe import <repository> <file.json> | observe import <repository> <report> --format lcov|cobertura|jacoco|go-cover [--source NAME] [--test NAME] [--strip-prefix P] | observe list <repository> | observe validate <file.json> | observe validate <report> --format F')
+  throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh observe import <repository> <file.json> | observe import <repository> <report> --format lcov|cobertura|jacoco|go-cover [--source NAME] [--test NAME] [--strip-prefix P] | observe import-queries <repository> <file> --format otlp-json|pg-stat-statements|slow-log [--source NAME] [--from T --to T] | observe list <repository> | observe validate <file.json> | observe validate <report> --format F')
 }

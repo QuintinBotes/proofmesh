@@ -7,9 +7,10 @@ import { ProofmeshError } from '../core/errors.js'
 import { Catalog, noSnapshot } from '../meshstore/catalog.js'
 import { openSnapshot } from '../meshstore/snapshot.js'
 import { runTool } from '../query/tools.js'
+import { exportEntities } from './entity-export.js'
 import { inferredSql } from '../query/basis.js'
 
-const USAGE = 'usage: proofmesh export <repository> --format graphml|csv [--snapshot ID] [--path-prefix PATH] --out PATH | export <repository> --query JSON --format mermaid|dot|mermaid-sequence [--max-nodes N] [--direction LR|RL|TD|BT]'
+const USAGE = 'usage: proofmesh export <repository> --format graphml|csv [--snapshot ID] [--path-prefix PATH] --out PATH | export <repository> --format entities|utopia [--snapshot ID] [--workspace NAME] [--since EXPORT|SNAPSHOT] --out PATH | export <repository> --query JSON --format mermaid|dot|mermaid-sequence [--max-nodes N] [--direction LR|RL|TD|BT]'
 type Row = Record<string, string | number | null>
 const nodeFields = ['stable_key', 'entity', 'kind', 'name', 'path', 'line', 'tier', 'external_to_export']
 const edgeFields = ['type', 'basis', 'resolution', 'reason', 'path', 'line', 'candidate_keys']
@@ -144,12 +145,12 @@ async function writeGraph(db: Database.Database, prefix: string, meta: Metadata,
   } finally { fs.rmSync(stage, { recursive: true, force: true }) }
 }
 
-export async function runGraphExport(dataDir: string, args: string[]) {
+export async function runGraphExport(dataDir: string, args: string[], version: string) {
   const [repository, ...flags] = args
   const options = new Map<string, string>()
   for (let i = 0; i < flags.length; i += 2) {
     const flag = flags[i]!, value = flags[i + 1]
-    if (!['--format', '--out', '--snapshot', '--path-prefix', '--query', '--max-nodes', '--direction'].includes(flag) || options.has(flag) || !value || value.startsWith('--')) throw new ProofmeshError('INVALID_ARGUMENT', USAGE)
+    if (!['--format', '--out', '--snapshot', '--path-prefix', '--query', '--max-nodes', '--direction', '--workspace', '--since'].includes(flag) || options.has(flag) || !value || value.startsWith('--')) throw new ProofmeshError('INVALID_ARGUMENT', USAGE)
     options.set(flag, value)
   }
   const format = options.get('--format'), out = options.get('--out')
@@ -166,6 +167,20 @@ export async function runGraphExport(dataDir: string, args: string[]) {
       return 0
     } finally { catalog.close() }
   }
+  if (format === 'entities' || format === 'utopia') {
+    if (!repository || !out || options.has('--path-prefix') || options.has('--max-nodes') || options.has('--direction')) throw new ProofmeshError('INVALID_ARGUMENT', USAGE)
+    const catalog = Catalog.open(dataDir)
+    try {
+      const repo = catalog.repository(repository), id = options.get('--snapshot')
+      const snapshot = id ? catalog.snapshot(id) : catalog.currentSnapshot(repo.id)
+      if (!snapshot) throw id ? new ProofmeshError('NOT_FOUND', `unknown snapshot ${id}`) : noSnapshot(catalog, repo.id)
+      if (snapshot.repository_id !== repo.id) throw new ProofmeshError('INVALID_ARGUMENT', `snapshot ${id} belongs to a different repository`)
+      const n = exportEntities(catalog, repo, snapshot, { format, out, version, workspace: options.get('--workspace'), since: options.get('--since') })
+      console.log(`Exported ${snapshot.id} to ${out}: ${n.upserts} upserted, ${n.removals} removed`)
+      return 0
+    } finally { catalog.close() }
+  }
+  if (options.has('--workspace') || options.has('--since')) throw new ProofmeshError('INVALID_ARGUMENT', USAGE)
   if (options.has('--max-nodes') || options.has('--direction')) throw new ProofmeshError('INVALID_ARGUMENT', USAGE)
   if (!repository || !out || (format !== 'graphml' && format !== 'csv')) throw new ProofmeshError('INVALID_ARGUMENT', USAGE)
   const prefix = (options.get('--path-prefix') ?? '').replace(/\/+$/, '')
