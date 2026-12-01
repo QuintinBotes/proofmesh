@@ -14,11 +14,19 @@ DATA="${PM_DATA_DIR:-$HERE/../../.bench-data}"
 timed() { # label, command...
   label="$1"; shift
   t0=$(now); "$@" > "$HERE/out/incr-$label.log" 2>&1; t1=$(now)
-  case "$label" in graphify-*) disk="graphify-out $(du -sh graphify-out | cut -f1)" ;; *) disk="data dir $(du -sh "$DATA" | cut -f1)" ;; esac
+  case "$label" in
+    graphify-*) disk="graphify-out $(du -sh graphify-out | cut -f1)" ;;
+    # Growth of the data directory by this rebuild, in KiB and as a share of the cold data directory (FR4400 asks under 5% of the cold snapshot).
+    *) now_kb=$(du -sk "$DATA" | cut -f1)
+       disk=$(awk -v now="$now_kb" -v prev="$PREV_KB" -v cold="$COLD_KB" 'BEGIN { printf "data dir %d MiB, %+d MiB (%+.1f%% of the cold data directory)", now / 1024, (now - prev) / 1024, (now - prev) * 100 / cold }')
+       PREV_KB=$now_kb ;;
+  esac
   echo "$label $((t1 - t0)) ms, $disk" | tee -a "$OUT"
 }
 : > "$OUT"
 cd "$REPO"
+# The cold build ran just before (run-all.sh): its data directory is the baseline each rebuild's growth is measured from.
+PREV_KB=$(du -sk "$DATA" | cut -f1); COLD_KB=$PREV_KB
 timed graphify-nochange graphify update "$REPO"
 timed proofmesh-nochange "$PM" index "$REPO"
 # A unique comment per run, so neither tool can reuse a cached result for content it saw in an earlier run.

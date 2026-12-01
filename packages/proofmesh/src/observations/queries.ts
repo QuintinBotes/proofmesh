@@ -14,6 +14,8 @@ export type QueryRow = {
   fingerprint: string; statement: string; op: string; tables: string[]; columns: string[]; selected: string[] | null
   calls: number; total_ms: number; mean_ms: number; min_ms: number | null; max_ms: number; p50_ms: number | null; p95_ms: number | null; p99_ms: number | null
   site: string | null; site_evidence?: 'span' | 'parent_span' | 'comment'
+  /** Runs of REPEAT_MIN or more sequential spans of this statement under one parent span (#613): how many runs, and the longest. Only spans carry it. */
+  repeats?: { runs: number; max_run: number }
   summary: string | null; procedure: string | null; tags: Record<string, string>; truncated: boolean
 }
 /** `servers` are the database servers the window came from (statistics are per server, and replicas differ); `dealloc` is the pg_stat_statements entries evicted, `overflow` the calls MySQL counted under no digest: queries that ran but are in no row. */
@@ -24,18 +26,20 @@ export type QueryImport = {
 type Read = Omit<QueryImport, 'format' | 'source' | 'servers' | 'dealloc' | 'overflow'> & Partial<Pick<QueryImport, 'servers' | 'dealloc' | 'overflow'>>
 type Meta = { summary?: string | null; procedure?: string | null; tags?: Record<string, string>; truncated?: boolean; op?: string; collection?: string }
 
+/** Sentry's N+1 detector counts five or more sequential similar spans under one parent. */
+export const REPEAT_MIN = 5
 const MAX_FILE = 256 * 1024 * 1024, MAX_STATEMENT = 65536
 const bad = (file: string, format: string, why: string) => new ProofmeshError('INVALID_ARGUMENT', `Cannot read ${file} as ${format}: ${why}`)
 
 /** Rows of one statement and site, built from every duration seen (OTLP spans, slow-log entries): nearest-rank percentiles. */
-function timed(statement: string, site: string | null, evidence: QueryRow['site_evidence'], ms: number[], meta: Meta = {}): QueryRow {
+function timed(statement: string, site: string | null, evidence: QueryRow['site_evidence'], ms: number[], meta: Meta = {}, repeats?: QueryRow['repeats']): QueryRow {
   const sorted = [...ms].sort((a, b) => a - b), total = sorted.reduce((a, b) => a + b, 0)
   const at = (p: number) => sorted[Math.max(0, Math.ceil((p / 100) * sorted.length) - 1)]!
   const n = normalise(statement), s = shape(n), collection = meta.collection?.split('.').pop()?.toLowerCase()
   // db.collection.name beats the table found by pattern; a statement that names several tables keeps the list, with the collection among them.
   const tables = collection ? (s.tables.length > 1 ? [...new Set([...s.tables, collection])].sort() : [collection]) : s.tables
   const op = meta.op && /^[A-Za-z_]{1,32}$/.test(meta.op) ? meta.op.toLowerCase() : s.op
-  return { fingerprint: fingerprint(n), statement: n, ...s, op, tables, summary: meta.summary ?? null, procedure: meta.procedure ?? null, tags: meta.tags ?? {}, truncated: meta.truncated ?? false, calls: sorted.length, total_ms: total, mean_ms: total / sorted.length, min_ms: sorted[0]!, max_ms: sorted.at(-1)!, p50_ms: at(50), p95_ms: at(95), p99_ms: at(99), site, ...(evidence ? { site_evidence: evidence } : {}) }
+  return { fingerprint: fingerprint(n), statement: n, ...s, op, tables, summary: meta.summary ?? null, procedure: meta.procedure ?? null, tags: meta.tags ?? {}, truncated: meta.truncated ?? false, calls: sorted.length, total_ms: total, mean_ms: total / sorted.length, min_ms: sorted[0]!, max_ms: sorted.at(-1)!, p50_ms: at(50), p95_ms: at(95), p99_ms: at(99), site, ...(evidence ? { site_evidence: evidence } : {}), ...(repeats ? { repeats } : {}) }
 }
 
 function otlp(file: string, spanLimit = 5_000_000): Read {
@@ -57,7 +61,8 @@ function otlp(file: string, spanLimit = 5_000_000): Read {
       }
   if (!spans.size) throw bad(file, 'OTLP JSON', 'no spans')
   const text = (s: Span, ...keys: string[]) => keys.map((k) => s.attributes?.find((a) => a.key === k)?.value?.stringValue).find((v) => typeof v === 'string' && v)
-  const groups = new Map<string, { statement: string; site: string | null; evidence?: QueryRow['site_evidence']; meta: Meta; ms: number[] }>()
+  const groups = new Map<string, { statement: string; site: string | null; evidence?: QueryRow['site_evidence']; meta: Meta; ms: number[]; repeats?: QueryRow['repeats'] }>()
+  const siblings = new Map<string, Array<{ start: bigint; end: bigint; key: string }>>()
   const servers = new Set<string>()
   let skipped = 0, from: bigint | undefined, to: bigint | undefined
   for (const { span, start, end } of spans.values()) {
@@ -88,9 +93,20 @@ function otlp(file: string, spanLimit = 5_000_000): Read {
     g.meta.truncated ||= meta.truncated
     g.ms.push(Number(end - start) / 1e6)
     groups.set(key, g)
+    if (span.parentSpanId) { const k = span.traceId.toLowerCase() + ':' + span.parentSpanId.toLowerCase(), l = siblings.get(k) ?? []; l.push({ start, end, key }); siblings.set(k, l) }
+  }
+  // A run: queries of one parent, in start order, the same statement each time and none overlapping the one before (parallel queries are not sequential).
+  for (const list of siblings.values()) {
+    list.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0))
+    for (let i = 0; i < list.length;) {
+      let j = i + 1
+      while (j < list.length && list[j]!.key === list[i]!.key && list[j]!.start >= list[j - 1]!.end) j++
+      if (j - i >= REPEAT_MIN) { const g = groups.get(list[i]!.key)!, r = g.repeats ?? { runs: 0, max_run: 0 }; g.repeats = { runs: r.runs + 1, max_run: Math.max(r.max_run, j - i) } }
+      i = j
+    }
   }
   const iso = (ns: bigint) => new Date(Number(ns / 1000000n)).toISOString()
-  return { window: { from: iso(from!), to: iso((to! + 999999n) / 1000000n * 1000000n) }, skipped, servers: [...servers].sort(), queries: [...groups.values()].map((g) => timed(g.statement, g.site, g.evidence, g.ms, g.meta)) }
+  return { window: { from: iso(from!), to: iso((to! + 999999n) / 1000000n * 1000000n) }, skipped, servers: [...servers].sort(), queries: [...groups.values()].map((g) => timed(g.statement, g.site, g.evidence, g.ms, g.meta, g.repeats)) }
 }
 
 /** Fields of CSV text: quoted fields may hold commas, quotes (doubled) and line breaks. */

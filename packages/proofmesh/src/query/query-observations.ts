@@ -6,7 +6,7 @@ import type { EvidenceStore } from '../evidence/store.js'
 import type { Catalog, QueryRow } from '../meshstore/catalog.js'
 import { liveDuring, snapshotCommit, type Live } from '../observations/deploys.js'
 import { findTables, type Table } from './table-reach.js'
-import { ormLoads } from './orm-loads.js'
+import { ormLoads, type OrmLoad } from './orm-loads.js'
 
 type Site = { symbol_id: string | null; symbol_key?: string; qualified_name: string; path: string; line: number }
 export type QuerySite = Site & { evidence: 'span' | 'parent_span' | 'comment' | 'shape' }
@@ -15,6 +15,8 @@ export type ObservedQuery = {
   calls: number; total_ms: number; mean_ms: number; min_ms: number | null; max_ms: number; p50_ms: number | null; p95_ms: number | null; p99_ms: number | null
   summary: string | null; procedure: string | null; tags: Record<string, string>; truncated: boolean
   stale: boolean; site?: QuerySite; candidates?: string[]
+  /** Runs of five or more sequential spans of this statement under one parent span (#613); absent when none. */
+  repeats?: { runs: number; max_run: number }
 }
 export type StaticSite = Site & { symbol_key: string; via: 'orm_load' | 'reference'; call?: string; status: 'observed' | 'stale' | 'static_only'; fingerprints: string[] }
 type Current = { id: string; stable_key: string; qualified_name: string; path: string; line: number; hash: string | null }
@@ -22,14 +24,14 @@ type Load = { site: StaticSite; loaded: string[] }
 
 const SYMBOL = 'select s.id, s.stable_key, s.qualified_name, f.path, s.start_line as line, f.content_hash as hash from symbol s join file f on f.id = s.file_id'
 
-export function queryObservations(db: Database.Database, store: EvidenceStore, catalog: Catalog, repositoryId: string, o: { table?: string }) {
+export function queryObservations(db: Database.Database, store: EvidenceStore, catalog: Catalog, repositoryId: string, o: { table?: string; loads?: OrmLoad[] }) {
   const rows = catalog.queryRows(repositoryId)
   const bySymbol = db.prepare(SYMBOL + ' where s.stable_key = ?'), byId = db.prepare(SYMBOL + ' where s.id = ?')
   const key = (id: string) => (byId.get(id) as Current | undefined)?.stable_key ?? ''
   const wanted = o.table?.toLowerCase().split('.').pop()
   const names = new Set(rows.flatMap((r) => r.tables))
   if (wanted) for (const t of findTables(db, o.table!, true)) names.add(t.name.toLowerCase())
-  const loads = ormLoads(db, store, {}).loads
+  const loads = o.loads ?? ormLoads(db, store, {}).loads
   const accessors = db.prepare("select id, signature from symbol where kind = 'property' and signature like '%DbSet<%'").all() as Array<{ id: string; signature: string }>
 
   /** The code that queries a table: TypeORM loads of its mapped entities, and code that references the table or the DbSet of a mapped entity. */
@@ -58,7 +60,7 @@ export function queryObservations(db: Database.Database, store: EvidenceStore, c
     const stale = !!r.site && (r.site.repository_id !== repositoryId || !current || current.hash !== r.site.hash)
     return {
       fingerprint: r.fingerprint, statement: r.statement, op: r.op, tables: r.tables, columns: r.columns, selected: r.selected, source: r.source, format: r.format, window: { from: r.window_from, to: r.window_to },
-      calls: r.calls, total_ms: r.total_ms, mean_ms: r.mean_ms, min_ms: r.min_ms, max_ms: r.max_ms, p50_ms: r.p50_ms, p95_ms: r.p95_ms, p99_ms: r.p99_ms, summary: r.summary, procedure: r.procedure, tags: r.tags, truncated: r.truncated, stale,
+      calls: r.calls, total_ms: r.total_ms, mean_ms: r.mean_ms, min_ms: r.min_ms, max_ms: r.max_ms, p50_ms: r.p50_ms, p95_ms: r.p95_ms, p99_ms: r.p99_ms, summary: r.summary, procedure: r.procedure, tags: r.tags, truncated: r.truncated, stale, ...(r.repeat_runs ? { repeats: { runs: r.repeat_runs, max_run: r.repeat_max } } : {}),
       ...(r.site ? { site: { symbol_id: current?.id ?? null, symbol_key: r.site.stable_key, qualified_name: current?.qualified_name ?? r.site.name, path: current?.path ?? r.site.path, line: current?.line ?? r.site.start_line, evidence: r.site_evidence ?? 'span' } } : {}),
     }
   }

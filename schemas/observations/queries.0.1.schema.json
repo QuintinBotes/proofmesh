@@ -236,6 +236,25 @@
           "truncated": {
             "type": "boolean",
             "description": "The statement text was cut off in the source, so its tables and columns may be incomplete."
+          },
+          "repeats": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "runs",
+              "max_run"
+            ],
+            "description": "Runs of five or more sequential spans of this statement under one parent span (N+1 shape): how many runs, and the longest. Absent when there is none.",
+            "properties": {
+              "runs": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "max_run": {
+                "type": "integer",
+                "minimum": 5
+              }
+            }
           }
         }
       }

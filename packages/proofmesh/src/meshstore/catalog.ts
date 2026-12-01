@@ -77,7 +77,7 @@ function migrate(db: Database.Database): void {
 export type QueryRow = {
   source: string; format: string; window_from: string; window_to: string; fingerprint: string; statement: string; op: string; tables: string[]; columns: string[]; selected: string[] | null
   calls: number; total_ms: number; mean_ms: number; min_ms: number | null; max_ms: number; p50_ms: number | null; p95_ms: number | null; p99_ms: number | null
-  site: End | null; site_evidence: 'span' | 'parent_span' | 'comment' | null; imported_by: string; imported_at: string
+  site: End | null; site_evidence: 'span' | 'parent_span' | 'comment' | null; repeat_runs: number; repeat_max: number; imported_by: string; imported_at: string
   summary: string | null; procedure: string | null; tags: Record<string, string>; truncated: boolean
 }
 /** What one source and window of query imports came from and could not show (#608). */
@@ -487,18 +487,18 @@ export class Catalog {
       const replaced = this.db.prepare('delete from observation_query where repository_id = ? and source = ? and window_from = ? and window_to = ?').run(repositoryId, q.source, q.window.from, q.window.to).changes
       this.db.prepare('delete from observation_query_window where repository_id = ? and source = ? and window_from = ? and window_to = ?').run(repositoryId, q.source, q.window.from, q.window.to)
       this.db.prepare('insert into observation_query_window values (?,?,?,?,?,?,?,?)').run(repositoryId, q.source, q.window.from, q.window.to, JSON.stringify(q.servers), q.dealloc, q.overflow?.calls ?? null, q.overflow?.total_ms ?? null)
-      const insert = this.db.prepare('insert into observation_query (repository_id, source, format, window_from, window_to, fingerprint, site_key, statement, op, tables, columns, selected, calls, total_ms, mean_ms, min_ms, max_ms, p50_ms, p95_ms, p99_ms, site, site_evidence, imported_by, imported_at, summary, procedure, tags, truncated) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      const insert = this.db.prepare('insert into observation_query (repository_id, source, format, window_from, window_to, fingerprint, site_key, statement, op, tables, columns, selected, calls, total_ms, mean_ms, min_ms, max_ms, p50_ms, p95_ms, p99_ms, site, site_evidence, imported_by, imported_at, summary, procedure, tags, truncated, repeat_runs, repeat_max) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
       // Two spans' sites can resolve to one symbol, or both stay unresolved: their rows share a key, so they are summed and their percentiles, which cannot be merged, are dropped.
       const rows = new Map<string, { r: QueryImport['queries'][number]; site: End | null }>()
       for (const r of q.queries) {
         const site = (r.site && sites.get(r.site)) || null, k = r.fingerprint + '\0' + (site ? `${site.repository_id}:${site.stable_key}` : ''), had = rows.get(k)?.r
         if (!had) { rows.set(k, { r: { ...r }, site }); continue }
         had.calls += r.calls; had.total_ms += r.total_ms; had.mean_ms = had.total_ms / had.calls; had.max_ms = Math.max(had.max_ms, r.max_ms)
-        had.truncated ||= r.truncated; had.min_ms = had.min_ms === null || r.min_ms === null ? null : Math.min(had.min_ms, r.min_ms); had.p50_ms = had.p95_ms = had.p99_ms = null
+        had.truncated ||= r.truncated; if (r.repeats) had.repeats = { runs: (had.repeats?.runs ?? 0) + r.repeats.runs, max_run: Math.max(had.repeats?.max_run ?? 0, r.repeats.max_run) }; had.min_ms = had.min_ms === null || r.min_ms === null ? null : Math.min(had.min_ms, r.min_ms); had.p50_ms = had.p95_ms = had.p99_ms = null
       }
       for (const { r, site } of rows.values())
         insert.run(repositoryId, q.source, q.format, q.window.from, q.window.to, r.fingerprint, site ? `${site.repository_id}:${site.stable_key}` : '', r.statement, r.op, JSON.stringify(r.tables), JSON.stringify(r.columns), r.selected && JSON.stringify(r.selected),
-          r.calls, r.total_ms, r.mean_ms, r.min_ms, r.max_ms, r.p50_ms, r.p95_ms, r.p99_ms, site && JSON.stringify(site), site ? (r.site_evidence ?? 'span') : null, by, now(), r.summary, r.procedure, JSON.stringify(r.tags), r.truncated ? 1 : 0)
+          r.calls, r.total_ms, r.mean_ms, r.min_ms, r.max_ms, r.p50_ms, r.p95_ms, r.p99_ms, site && JSON.stringify(site), site ? (r.site_evidence ?? 'span') : null, by, now(), r.summary, r.procedure, JSON.stringify(r.tags), r.truncated ? 1 : 0, r.repeats?.runs ?? 0, r.repeats?.max_run ?? 0)
       return { written: rows.size, replaced }
     })()
   }

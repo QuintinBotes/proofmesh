@@ -21,7 +21,9 @@
       "unread": [],
       "returned": true,
       "over_fetch": false,
-      "reads_tracked": false
+      "reads_tracked": false,
+      "in_loop": false,
+      "unbounded": false
     },
     {
       "qualified_name": "store/service:whole",
@@ -42,7 +44,9 @@
       "unread": [],
       "returned": false,
       "over_fetch": false,
-      "reads_tracked": false
+      "reads_tracked": false,
+      "in_loop": false,
+      "unbounded": false
     },
     {
       "qualified_name": "store/service:one",
@@ -63,7 +67,9 @@
       "unread": [],
       "returned": true,
       "over_fetch": false,
-      "reads_tracked": false
+      "reads_tracked": false,
+      "in_loop": false,
+      "unbounded": false
     },
     {
       "qualified_name": "store/service:rename",
@@ -84,7 +90,9 @@
       "unread": [],
       "returned": false,
       "over_fetch": false,
-      "reads_tracked": false
+      "reads_tracked": false,
+      "in_loop": false,
+      "unbounded": false
     }
   ],
   "writes": [

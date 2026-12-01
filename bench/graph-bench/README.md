@@ -52,7 +52,7 @@ Graphify 0.9.108; ProofMesh 0.1.0 from this repository; truth: TypeScript 6.0.3 
 | Files using a type | Q9 | 0% | **100%** |
 | Full build | | 50 s, 1.6 GB peak | **29 s, 0.3 GB** |
 | Rebuild after a one-function edit | | 27–59 s (re-analyses 902 of 905 files) | **12–19 s** |
-| Disk | | 254 MB, plus 157 MB per rebuild | **20 MB** |
+| Disk | | 254 MB, plus 157 MB per rebuild (2026-12-01: 608 MiB, plus 2 to 18 MiB per rebuild, see "Disk per rebuild") | **20 MB** |
 | Answer size | | ~15x larger, some rows without line numbers | **smaller** |
 | Time per question | | **10–220 ms** | 0.5–3.3 s |
 
@@ -94,7 +94,22 @@ Peak memory is the largest single process `/usr/bin/time` reports (for ProofMesh
 Two reruns of `run-all.sh` on 2026-11-16, each with a new data directory, reproduced every recall, precision and byte
 figure above (ProofMesh sealed the same snapshot id each time). Times varied on the same machine: full build Graphify
 19 s (307 MB), ProofMesh 30–33 s (1.6 GB); rebuild after an edit Graphify 12–22 s, ProofMesh 25–52 s; ProofMesh's data
-directory grew 161–224 MB per rebuild. Compare times as the median of several runs.
+directory grew 161–224 MB per rebuild (before #428 kept older snapshots as deltas; see the next section for the figure now). Compare times as the median of several runs.
+
+## Disk per rebuild (2026-12-01, #626)
+
+`incremental.sh` now prints, for each ProofMesh rebuild, the data directory's size and what that rebuild added (`du -sk`, from the cold build's size). Target (#626): a one-edit rebuild adds under 5% of a cold snapshot. Same Orbit copy at `5bd5dffa`, a new data directory, the build of this branch, macOS, run beside a full test run (times are inflated; sizes are not):
+
+| Rebuild | Before (README of 2026-11-15, no deltas) | Now |
+|---|---|---|
+| Cold build | 254 MB (an earlier build) | 608 MiB (432 MiB sealed snapshot, 174 MiB evidence and fact objects, 2 MiB caches) |
+| No change | not recorded | +1 MiB |
+| One-function edit to `src/core/hash.ts` (imported everywhere) | +157 to 224 MB | +17 MiB (2.9% of the cold data directory) |
+| One-function edit to a leaf file | +161 to 224 MB | +18 MiB (2.9%) |
+| Revert of either | not recorded | -13 to -14 MiB (the whole file is rebuilt smaller) |
+| Ten one-line edits to a leaf file, one after another | not recorded | +2 MiB (5 times), +18 MiB (4 times), -30 MiB (once: a full rebuild, whose file is smaller) |
+
+What was duplicated: every snapshot was a full 440 to 470 MiB SQLite file, and evidence and fact objects were already content-addressed, so they were shared. Since #428 only the newest snapshot stays whole and each older one is a gzip delta of about 150 KiB (`<id>.delta`); a rebuild adds that, about 110 KiB of new objects, and about 1.9 MiB of per-snapshot cache (Galaxy 0.4 MiB, its id list 0.7 MiB, one terrain payload 0.4 MiB, patch side file). The rest of a rebuild's growth is the new whole file being 3 to 11 MiB larger than the one it replaced when it was patched from it (the copy's b-trees take the new rows unevenly); `du` shows that in 16 MiB steps on this volume, hence 18 MiB on some edits and 2 MiB on the others. That is 0.7% to 2.4% of the sealed file, within the 5% target. The cache of a retired snapshot was never deleted; `proofmesh gc` now deletes it (FR4403).
 
 ## Where a cold index spends its time (2026-12-01, #624)
 
@@ -121,6 +136,28 @@ directory grew 161–224 MB per rebuild. Compare times as the median of several 
 (The quieter column predates the finer check, seal and terrain stages, so its check and seal figures are the old whole-phase ones and its other write stages are the same stages.) The TypeScript adapter's own phases, in one run of the quieter session: create programs 0.7 s, declarations 1.2 s, outlines 0.1 s, cache keys 0.7 s, analysis 3.5 s.
 
 Where it goes: the adapter's program creation, declaration and per-file analysis is about 40% of a quiet run, and it runs before anything is written, one stage after another, on one thread. Writing the facts (relationships, grouped imports, documentation comments, relationship sites, body hashes, metrics, search terms and indexes) is a quarter, validation, sealing and the Terrain layout the rest. Memory is within the 400 MB target (largest process 367 MB). The 3 s target is not met: a quiet run is about 10 s on this machine, and the stages that would have to shrink to reach 3 s (the adapter's own work, then the serial write) cannot be parallel inside the current design without holding more of the result in memory. Changes tried and not kept, because the five-run medians did not separate from the noise: one catalog commit per progress report instead of two, and one directory creation per directory in capture.
+
+### What overlaps now (2026-12-01, #624, FR3700 to FR3702)
+
+The metrics process starts once every file has its status and is sent up to 8 MB of source text ahead of its answers, so it counts while the index writes documentation comments, relationship sites and body hashes; the fact cache's objects are fsynced from the end of analysis instead of at the seal; search terms work out each distinct token's terms once per fill; body hashes trim line ends without a regular expression. Same fixture, five runs of each build interleaved (A B, B A, ...) in one session on a machine loaded by other work (load average 51 to 98), so whole-index times swing by 2 times between neighbouring runs: compare the stages these changes touch, and the host's CPU per stage (`process.cpuUsage()` around each stage, measured for this table only), which load moves far less. Every run sealed the same snapshot (`snap_8be327147984ec15ec6c5aca`) and the same `sqlite3 .dump` digest.
+
+| Stage | Before, median ms [range] | After, median ms [range] |
+|---|---|---|
+| write: metrics | 3,069 [1,811-3,848] | 1,503 [930-2,658] |
+| write: body hashes | 1,322 [776-1,710] | 893 [571-1,455] |
+| write: search terms | 1,859 [754-2,891] | 1,370 [761-1,952] |
+| write: file status (now also reads the spans and starts metrics) | 12 [8-46] | 241 [120-382] |
+| seal: replay facts (now only waits on fsyncs already running) | 1,128 [808-2,582] | 430 [13-720] |
+| seal (all four stages) | 2,012 [1,060-3,341] | 835 [573-3,978] |
+| host CPU, write: search terms | 479 [441-529] | 339 [326-350] |
+| host CPU, write: body hashes | 313 [309-344] | 216 [209-243] |
+| host CPU, seal: replay facts | 155 [105-170] | 23 [14-120] |
+| host CPU, whole index | 8,018 [7,668-8,830] | 7,802 [7,338-8,652] |
+| total wall of the stages | 57,449 [31,578-64,199] | 55,875 [50,517-70,297] |
+| cpu seconds, process tree | 17.9 [17.2-18.6] | 17.9 [17.4-18.7] |
+| peak resident set, largest process (MiB) | 364 [363-374] | 363 [359-373] |
+
+Tried and not kept: asking the TypeScript adapter for its next 20-file piece while the host parses, caches and writes the last one. It shortened `analyze typescript` (15.1 s to 12.5 s median in a loaded A/B, with the adapter's own analysis unchanged) and sealed the same snapshot, but with no idle gap between requests the adapter's heap grows further before V8 collects it: its peak went from 346 to 379 MiB to 381 to 399 MiB in the index, and to 389 to 413 MiB when driven directly at full speed (four pieces ahead: 410 to 446 MiB). That is past the 400 MB ceiling, and V8 flags (`--max-semi-space-size=2`, `--heap-growing-percent=15`, `--optimize-for-size`) and smaller reply writes did not bring it back.
 
 ## Results after #40 (2026-11-20)
 

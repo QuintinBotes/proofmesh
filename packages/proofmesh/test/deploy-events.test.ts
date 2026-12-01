@@ -198,10 +198,10 @@ describe('FR4300 FR4301 FR4302 FR4303 FR4304 FR4305 FR4306 FR4307 FR4308 FR4309 
     })
   })
 
-  it('FR4308 adds catalog migration 0032, a deployment_event table the repository owns', () => {
+  it('FR4308 adds catalog migration 0033, a deployment_event table the repository owns', () => {
     const c = Catalog.open(d)
     try {
-      expect(c.db.prepare('select max(version) from schema_migration').pluck().get()).toBeGreaterThanOrEqual(32)
+      expect(c.db.prepare('select max(version) from schema_migration').pluck().get()).toBeGreaterThanOrEqual(33)
       expect(c.db.prepare("select name from sqlite_master where name = 'deployment_event'").pluck().get()).toBe('deployment_event')
     } finally { c.close() }
   })

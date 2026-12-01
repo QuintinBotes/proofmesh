@@ -9,6 +9,13 @@ const WORD = '[\\p{L}\\p{N}_$]'
 /** A normalised text of fewer tokens is the same text under many names (`const a = 1`), so compare_snapshots never pairs it (FR133). */
 export const MIN_PAIR_TOKENS = 10
 
+/** `l.replace(/[ \t]+$/, '')` without the expression, which tries a match at every space of every line (#624). */
+const trimTrailing = (l: string): string => {
+  let end = l.length
+  while (end > 0 && (l.charCodeAt(end - 1) === 32 || l.charCodeAt(end - 1) === 9)) end--
+  return end === l.length ? l : l.slice(0, end)
+}
+
 /** Words, numbers and each other non-space character count one each. */
 export const tokenCount = (text: string): number => (text.match(/[\p{L}\p{N}_$]+|\S/gu) ?? []).length
 
@@ -19,7 +26,7 @@ export const tokenCount = (text: string): number => (text.match(/[\p{L}\p{N}_$]+
  * no more than the name, as a SCIP definition without an enclosing range gives, has none.
  */
 export function normaliseDeclaration(text: string, name: string, kind: string): string | null {
-  const lines = text.replace(/\r\n?/g, '\n').split('\n').map((l) => l.replace(/[ \t]+$/, ''))
+  const lines = text.replace(/\r\n?/g, '\n').split('\n').map(trimTrailing)
   while (lines.length && lines[lines.length - 1] === '') lines.pop()
   const indent = Math.min(...lines.filter((l) => l !== '').map((l) => /^[ \t]*/.exec(l)![0].length))
   let out = lines.map((l) => l.slice(Number.isFinite(indent) ? indent : 0)).join('\n')

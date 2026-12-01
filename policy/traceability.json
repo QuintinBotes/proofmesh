@@ -2249,6 +2249,21 @@
     "FR3044": [
       "packages/proofmesh/test/snapshot-patch.test.ts"
     ],
+    "FR4400": [
+      "packages/proofmesh/test/shared-storage.test.ts"
+    ],
+    "FR4401": [
+      "packages/proofmesh/test/shared-storage.test.ts"
+    ],
+    "FR4402": [
+      "packages/proofmesh/test/shared-storage.test.ts"
+    ],
+    "FR4403": [
+      "packages/proofmesh/test/shared-storage.test.ts"
+    ],
+    "FR4404": [
+      "packages/proofmesh/test/shared-storage.test.ts"
+    ],
     "FR3045": [
       "packages/proofmesh/test/snapshot-patch.test.ts"
     ],
@@ -2888,6 +2903,15 @@
     "FR3304": [
       "packages/proofmesh/test/index-timings.test.ts"
     ],
+    "FR3700": [
+      "packages/proofmesh/test/index-write-stall.test.ts"
+    ],
+    "FR3701": [
+      "packages/proofmesh/test/index-overlap.test.ts"
+    ],
+    "FR3702": [
+      "packages/proofmesh/test/index-overlap.test.ts"
+    ],
     "FR3210": [
       "packages/proofmesh/test/tool-profiles.test.ts"
     ],
@@ -3485,6 +3509,36 @@
     ],
     "FR2204": [
       "packages/proofmesh/test/description-bench.test.ts"
+    ],
+    "FR4100": [
+      "packages/proofmesh/test/n-plus-one.test.ts"
+    ],
+    "FR4101": [
+      "packages/proofmesh/test/n-plus-one.test.ts"
+    ],
+    "FR4102": [
+      "packages/proofmesh/test/n-plus-one.test.ts"
+    ],
+    "FR4103": [
+      "packages/proofmesh/test/n-plus-one.test.ts"
+    ],
+    "FR4104": [
+      "packages/proofmesh/test/n-plus-one.test.ts"
+    ],
+    "FR4105": [
+      "packages/proofmesh/test/n-plus-one.test.ts"
+    ],
+    "FR4106": [
+      "packages/proofmesh/test/n-plus-one.test.ts"
+    ],
+    "FR4107": [
+      "packages/proofmesh/test/n-plus-one.test.ts"
+    ],
+    "FR4108": [
+      "packages/proofmesh/test/n-plus-one.test.ts"
+    ],
+    "FR4109": [
+      "packages/proofmesh/test/n-plus-one.test.ts"
     ],
     "FR4000": [
       "packages/proofmesh/test/column-sites.test.ts"
