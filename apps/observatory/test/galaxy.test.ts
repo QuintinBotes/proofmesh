@@ -3,7 +3,7 @@ import zlib from 'node:zlib'
 import fc from 'fast-check'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { buildIndex, LIMIT, searchIndex } from '../src/paletteIndex'
-import { areaFog, areaLabel, ghostAreas, legendAreas, matchIndices, mergeArea, parseArea, parseGalaxy, parseGalaxySliced, parseOverview, unfront, rankMatches, shortName, type GalaxyData } from '../src/galaxyData'
+import { areaFog, areaLabel, areaLabels, ghostAreas, legendAreas, matchIndices, mergeArea, parseArea, parseGalaxy, parseGalaxySliced, parseOverview, unfront, rankMatches, shortName, type GalaxyArea, type GalaxyData } from '../src/galaxyData'
 import { frontCode, terrainAreaPayload, terrainPayload } from '../../../packages/proofmesh/src/query/terrain-payload.js'
 import { terrainOf } from '../src/terrainModel'
 import { galaxyFor } from '../../../packages/proofmesh/src/query/galaxy.js'
@@ -128,7 +128,12 @@ describe('FR058 the area legend says when it lists only the largest areas', () =
 
 describe('B20 area labels say which area they are', () => {
   it('uses the last directory, with its parent when that directory is generic', () => {
-    expect(['src/widgets/Gears', 'packages/api/src', 'tools/lib', 'src', '(root)'].map(areaLabel)).toEqual(['Gears', 'api/src', 'tools/lib', 'src', '(root)'])
+    expect(['src/widgets/Gears', 'packages/api/src', 'tools/lib', 'src', '(root)'].map((a) => areaLabel(a))).toEqual(['Gears', 'api/src', 'tools/lib', 'src', '(root)'])
+  })
+  it('#516 areas that share a last directory are told apart by the shortest path suffix that differs', () => {
+    const areas = ['app/models', 'spec/models', 'app/controllers', 'spec/lib/models', 'a/src', 'b/src', 'saleor/tests', 'checkout'].map((name) => ({ name }) as GalaxyArea)
+    expect(areaLabels(areas)).toEqual(['app/models', 'spec/models', 'controllers', 'lib/models', 'a/src', 'b/src', 'saleor/tests', 'checkout'])
+    expect(new Set(areaLabels(areas)).size).toBe(areas.length)
   })
 })
 
