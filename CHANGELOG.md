@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+A consumer-side NuGet version the adapter cannot evaluate keeps its references (#646; FR3240). When a C# project's package version is an MSBuild property the static reader cannot replace, the package is bound to its newest cached version instead of dropped, and the `package_symbol` links into a package another workspace member builds are `inferred` with a limitation naming the repository and the property.
+
 C# calls through a component property whose receiver has no type, and `Type.Member` names (#641, #642; FR3230 to FR3232). Without build evaluation, `context.Orders.Add(...)` in a lambda whose delegate comes from a package that is not loaded had no callers, so `get_table_reach` missed the endpoints. The adapter now takes the declared type of the repository's properties named `Orders` and binds the call to that type's `Add` of the right arity: one target is a `resolved` call marked inferred, several are `ambiguous`. `get_relationships` and the other tools also accept a `{ name, path }` subject written `Type.Member` or `Namespace.Type.Member` for a C# member (`find_symbols` rows are fully qualified), instead of answering `NOT_FOUND`; overloads are listed as for the bare name.
 
 The core `tools/list` has room again (#632; FR3210, FR3211): 17,995 bytes of its 20,000-byte budget, down from 19,998, so a core tool can gain an input field. Descriptions of nine core tools and the first sentence of `envelope` are shorter, with every field of every input schema unchanged; the detail stays in the schema files, which `--tools all` lists in full. A test reports the headroom and fails below 1,000 bytes.
