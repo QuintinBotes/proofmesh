@@ -7,7 +7,7 @@ type Write = Row & { orm: string; table: string | null; entity: string; call: st
 type Raw = Row & { api: string; op: string | null; tables: string[]; columns: Array<{ table: string | null; column: string; access: 'read' | 'write'; symbol_id?: string; symbol_key?: string }>; resolved: boolean; reason: string | null }
 type Answer = { data: { loads: Load[]; writes: Write[]; raw_sql: Raw[]; unresolved_sql: number; entities: number }; limitations: string[] }
 
-const strip = <T extends Row>({ symbol_id, symbol_key, ...r }: T) => { const { column_symbols, ...rest } = r as T & { column_symbols?: unknown }; return rest }
+const strip = <T extends Row>({ symbol_id, symbol_key, ...r }: T) => { const { column_symbols, saved, ...rest } = r as T & { column_symbols?: unknown; saved?: boolean }; return rest }
 const raws = (rows: Raw[]) => rows.map((r) => ({ ...strip(r), columns: r.columns.map((c) => `${c.table}.${c.column}:${c.access}`) }))
 
 describe.each([
