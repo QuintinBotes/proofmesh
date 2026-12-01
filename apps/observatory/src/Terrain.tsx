@@ -212,7 +212,10 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
   const backdrop = useRef<HTMLCanvasElement>(null)
   const afterReady = useRef<((g: Cosmos) => void) | null>(null)
   const [view, setView] = useState<View | null>(null)
-  const [tip, setTip] = useState<{ x: number; y: number; title: string; lines: string[] } | null>(null)
+  const [tip, setTip] = useState<{ x: number; y: number; title: string; lines: string[]; index?: number; area?: number } | null>(null)
+  // A finger has no hover (#565): a long press names what is under it in a card, and only that press does; the mouse events that follow a tap are ignored.
+  const touching = useRef(false), card = useRef(false), press = useRef<{ timer: number; x: number; y: number } | null>(null), pressed = useRef(false)
+  const [cardUp, setCardUp] = useState(false)
   const [shown, setShown] = useState<{ matched: number } | null>(null)
   // The symbol picked, and the one the pointer rests on, light their neighbourhoods; the label's pinned list follows them.
   const [lit, setLit] = useState<number[]>([])
@@ -500,9 +503,10 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
   hoverNow.current = () => {
     const { x, y } = mouse.current, m = model.current
     const i = symbolHover.current
+    if (touching.current && !card.current) return
     if (i >= 0) {
       handlers.current.onHoverArea(d.area[i]!)
-      return setTip({ x, y, title: shortName(d.names[i]!), lines: [d.names[i]!, d.areas[d.area[i]!]!.name, ...(notes.current.has(i) ? [notes.current.get(i)!] : [])] })
+      return setTip({ x, y, index: i, title: shortName(d.names[i]!), lines: [d.names[i]!, d.areas[d.area[i]!]!.name, ...(notes.current.has(i) ? [notes.current.get(i)!] : [])] })
     }
     const s = linkHover.current >= 0 ? linkStrokes.current[linkHover.current] : undefined
     if (s) return setTip({ x, y, title: s.basis === 'inferred' ? 'Inferred bundle, dashed' : 'Observed bundle, solid', lines: [pairText(d, s.pair), 'Click to list its relationships'] })
@@ -512,7 +516,7 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
     if (k < 0) { handlers.current.onHoverArea(null); return setTip(null) }
     const a = d.areas[k]!, cov = coverageOf(a)
     handlers.current.onHoverArea(k)
-    setTip({ x, y, title: a.name, lines: [plural(a.count, 'symbol'), ...(cov.text ? [cov.text] : [])] })
+    setTip({ x, y, area: k, title: a.name, lines: [plural(a.count, 'symbol'), ...(cov.text ? [cov.text] : [])] })
   }
 
   // A search, a zoom to an area or a file needs the camera and the points, so the renderer loads for it.
@@ -538,13 +542,40 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
 
   const zoomBy = (f: number) => { const g = cosmos.current; if (g && ready) g.setZoomLevel(g.getZoomLevel() * f, 250, false); else engage((c) => c.setZoomLevel(c.getZoomLevel() * f, 0, false)) }
   const fit = (duration: number) => (g: Cosmos) => g.setZoomTransformByPointPositions(fitCorners(d), duration, undefined, FIT_PAD, false)
+  const dismissCard = () => { card.current = false; setCardUp(false); symbolHover.current = -1; linkHover.current = -1; handlers.current.onHover?.(null); handlers.current.onHoverArea(null); setTip(null) }
   const filterLabel = focusArea !== null ? `Area ${d.areas[focusArea]!.name}` : `“${query.trim()}”`
   const ghosts = ghostAreas(d.areas, GHOSTS)
   // The tip keeps inside the Terrain: beside the pointer, on whichever side has room.
   const tipAt = (p: { x: number; y: number }): CSSProperties => ({ ...(view && p.x > view.width * 0.55 ? { right: view.width - p.x + 14 } : { left: p.x + 14 }), ...(view && p.y > view.height * 0.7 ? { bottom: view.height - p.y + 14 } : { top: p.y + 14 }) })
   return (
     <div className="terrain" data-ready={fitted || ready || undefined} data-snapshot={d.snapshotId} onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); mouse.current = { x: e.clientX - r.left, y: e.clientY - r.top }; hoverNow.current() }}
-      onPointerDown={() => { if (!engaged) engage() }} onWheel={() => { if (!engaged) engage() }}
+      onPointerDown={(e) => {
+        if (!engaged) engage()
+        touching.current = e.pointerType === 'touch'
+        if (!touching.current) return
+        const first = !press.current && !(e.target as HTMLElement).closest('.canvas-controls, .galaxy-tip, button')
+        if (card.current && !(e.target as HTMLElement).closest('.galaxy-tip')) dismissCard()
+        if (press.current) { window.clearTimeout(press.current.timer); press.current = null; return }
+        if (!first) return
+        const at = { x: e.clientX, y: e.clientY }
+        press.current = { ...at, timer: window.setTimeout(() => {
+          const r = box.current?.getBoundingClientRect()
+          if (!r) return
+          pressed.current = true
+          card.current = true
+          mouse.current = { x: at.x - r.left, y: at.y - r.top }
+          // The renderer finds the point under the pointer from a mouse move; this is the one the finger stands for.
+          box.current?.querySelector('canvas')?.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: at.x, clientY: at.y }))
+          setCardUp(true)
+          hoverNow.current()
+        }, 500) }
+      }}
+      onPointerMove={(e) => { const p = press.current; if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) { window.clearTimeout(p.timer); press.current = null } }}
+      onPointerUp={() => { if (press.current) { window.clearTimeout(press.current.timer); press.current = null } }}
+      onPointerCancel={() => { if (press.current) { window.clearTimeout(press.current.timer); press.current = null } }}
+      onClickCapture={(e) => { if (pressed.current) { pressed.current = false; e.stopPropagation(); e.preventDefault() } }}
+      onContextMenu={(e) => { if (touching.current) e.preventDefault() }}
+      onWheel={() => { if (!engaged) engage() }}
       onMouseLeave={() => { handlers.current.onHoverArea(null); symbolHover.current = -1; linkHover.current = -1; setTip(null) }}
       onClick={(e) => {
         // The first click on an area zooms to it, as the renderer does once it is there.
@@ -589,7 +620,10 @@ export function Terrain({ data: d, terrain: t, query, focusArea, hoverArea, over
         <button type="button" onClick={() => (cosmos.current && ready ? fit(300)(cosmos.current) : engage())} aria-label="Fit everything" title="Fit everything">⤢</button>
       </div>
       {view && drawOver?.(view)}
-      {tip && <div className="galaxy-tip" style={tipAt(tip)} role="status"><b>{visible(tip.title)}</b>{tip.lines.map((l, i) => <div key={i} className="dim">{visible(l)}</div>)}</div>}
+      {tip && <div className={`galaxy-tip${cardUp ? ' touch-tip' : ''}`} style={cardUp ? undefined : tipAt(tip)} role="status"><b>{visible(tip.title)}</b>{tip.lines.map((l, i) => <div key={i} className="dim">{visible(l)}</div>)}
+        {cardUp && tip.index !== undefined && <button type="button" onClick={() => { const i = tip.index!; dismissCard(); handlers.current.onOpen(i) }}>Open card</button>}
+        {cardUp && tip.index === undefined && tip.area !== undefined && t.areaCell[tip.area]! >= 0 && <button type="button" onClick={() => { const c = t.areaCell[tip.area!]!; dismissCard(); if (cosmos.current && ready) zoomToCell(cosmos.current, d, c); else engage((g) => zoomToCell(g, d, c, 0)) }}>Zoom to area</button>}
+      </div>}
       <span hidden data-testid="terrain-strokes">{strokes.map((s: Stroke) => `${s.basis}:${s.pair.from}>${s.pair.to}`).join(' ')}</span>
     </div>
   )

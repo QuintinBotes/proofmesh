@@ -1,0 +1,104 @@
+/* Phones and tablets (#565): below 900 px the sidebar and the evidence panel are sheets from the bottom edge and the views are a bar at the thumb's end of the screen; above it nothing here applies. A finger has no hover and needs 44 px, and the Terrain keeps every touch for itself (pinch, pan), so the page never scrolls or zooms under it. */
+.terrain { touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.mobile-only, .sheet-head, .scrim, .legend-toggle, .focus-strip { display: none; }
+/* A long press on the Terrain names what is under the finger in a card of its own. */
+.galaxy-tip.touch-tip { pointer-events: auto; left: 12px; right: 68px; bottom: 68px; top: auto; max-width: none; }
+.galaxy-tip .dim { color: #a9b6d6; }
+.touch-tip button { margin-top: 8px; align-self: flex-start; color: #e6eeff; border-color: rgba(127, 212, 255, 0.5); }
+.touch-tip { display: flex; flex-direction: column; gap: 2px; }
+
+@media (pointer: coarse), (max-width: 899px) {
+  button, select, input:not([type=range]):not([type=checkbox]), input[type=range] { min-height: 44px; }
+  input[type=checkbox] { width: 22px; height: 22px; flex: none; }
+  .check, .diff-filters label, summary { min-height: 44px; }
+  summary { display: flex; align-items: center; }
+  .diff-filters label { display: flex; align-items: center; gap: 8px; }
+  button.link, .crumbs-nav button, .notice button, .banner button, .filter-chip button { display: inline-flex; align-items: center; justify-content: center; }
+  .crumbs-nav button, .notice button { padding-inline: 6px; }
+  .filter-chip button { min-width: 44px; }
+  .canvas-controls button { width: 44px; height: 44px; font-size: 20px; }
+  .center > .switch button { padding-inline: 18px; }
+  .legend-areas button, .legend-bundles button, .time-strip button, .hits button, .change-rows button { min-height: 44px; }
+  .palette [role="option"] { min-height: 44px; align-items: center; }
+  .virtual tbody tr { height: 44px; }
+  .virtual td button { min-height: 43px; padding-block: 0; }
+  .time-key .time-mark { min-height: 0; }
+  input, select, textarea { font-size: 16px; } /* iOS Safari zooms the page into a field set smaller than this */
+}
+
+@media (max-width: 899px) {
+  :root { --tabbar: 60px; }
+  .mobile-only { display: inline-flex; }
+  html, body { overflow: hidden; overscroll-behavior: none; }
+  .app { display: flex; flex-direction: column; height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) calc(var(--tabbar) + env(safe-area-inset-bottom)) env(safe-area-inset-left); }
+  /* Header: the name and the sheet's button over the search. */
+  .top { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: 'brand crumbs controls' 'search search find'; gap: 8px; align-items: center; padding: 8px 12px; flex: none; }
+  .brand { grid-area: brand; }
+  .top .crumbs { grid-area: crumbs; margin: 0; min-width: 0; max-width: 40vw; }
+  .top .crumbs .snap, .top .crumbs .crumb-rest { display: none; }
+  .top .crumbs { font-size: 13px; }
+  .top .search { grid-area: search; min-width: 0; max-width: none; width: 100%; padding: 8px 12px; }
+  .top .controls-btn { grid-area: controls; }
+  .top .find-btn { grid-area: find; }
+  .top button.mobile-only { justify-content: center; align-items: center; min-width: 44px; padding-inline: 12px; }
+  .top .tabs { position: fixed; z-index: 14; left: 0; right: 0; bottom: 0; height: calc(var(--tabbar) + env(safe-area-inset-bottom)); padding: 6px 8px env(safe-area-inset-bottom) 8px; gap: 2px; overflow-x: auto; scrollbar-width: none; background: var(--bg); border-top: 1px solid var(--line); }
+  .top .tabs::-webkit-scrollbar { display: none; }
+  .top .tabs [role="tab"] { flex: 1 0 auto; min-width: 72px; min-height: 44px; padding: 6px 10px; border: 0; border-radius: 12px; font-size: 13px; }
+  .top .tabs [data-key]::after { display: none; }
+  .banner { padding: 8px 12px; flex-wrap: wrap; flex: none; }
+  .error, .notice { margin: 8px 12px; flex: none; }
+  .focus-strip { display: flex; flex: none; gap: 10px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+  .focus-text { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+  .focus-strip button { flex: none; }
+  .center { flex: 1; min-height: 0; overflow: auto; }
+  .center > .switch { top: 10px; left: 10px; }
+  .canvas-controls { top: auto; bottom: 12px; right: 10px; }
+  .filter-chip { top: auto; bottom: 12px; left: 10px; right: 68px; transform: none; justify-content: space-between; padding: 0 0 0 14px; overflow: hidden; }
+  .filter-chip button { align-self: stretch; border-radius: 0; border-width: 0 0 0 1px; }
+  .filter-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* A table scrolls sideways inside its own box, never the page. */
+  .table-view { margin: 62px 10px 10px; padding: 10px; max-width: calc(100% - 20px); }
+  .lens { margin: 62px 10px 10px; }
+  .lens-cols { grid-template-columns: minmax(0, 1fr); }
+  .lens-col ul, .lens-path ol { max-height: 40vh; }
+  .claims { grid-template-columns: minmax(0, 1fr); padding: 62px 10px 10px; }
+  .claims table { display: block; max-width: 100%; overflow-x: auto; }
+  .center > :is(.diff-filters, p, .diff-legend) { margin-inline: 12px; }
+  .center > .hint { padding: 64px 16px 16px; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .galaxy-tip { max-width: calc(100% - 24px); }
+  .time-strip { max-height: 30vh; }
+  /* The legend is one line until asked for. */
+  .legend { flex: none; padding: 0 12px; font-size: 12px; border-top: 1px solid var(--line); max-height: 45dvh; overflow-y: auto; }
+  .legend[data-open="false"] > :not(.legend-toggle) { display: none; }
+  .legend-toggle { display: flex; width: 100%; align-items: center; justify-content: space-between; border: 0; padding-inline: 0; color: var(--dim); }
+  .bottom { flex: none; padding: 6px 12px; min-height: 0; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-top: 1px solid var(--line); }
+  /* The controls are a sheet from the bottom edge; so is a card. */
+  .scrim { display: block; position: fixed; inset: 0; z-index: 17; background: rgba(0, 0, 0, 0.5); }
+  .left, .right { position: fixed; z-index: 18; left: 0; right: 0; bottom: 0; width: auto; max-height: 82dvh; border: 1px solid var(--line); border-bottom: 0; border-radius: 18px 18px 0 0; background: var(--bg); box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.5); padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+  /* A card stops above the view bar, so the views stay reachable with a card open. */
+  .right { z-index: 13; bottom: calc(var(--tabbar) + env(safe-area-inset-bottom)); max-height: 52dvh; padding: 16px 16px 16px; border-bottom: 1px solid var(--line); animation: sheet-up 0.2s ease-out; }
+  /* What a card stands over can still be scrolled clear of it. */
+  .app:has(> .right) .center { padding-bottom: 52dvh; }
+  .right .close { top: 4px; right: 6px; width: 44px; height: 44px; font-size: 24px; }
+  .right .ev-title { padding-right: 48px; }
+  .left { transform: translateY(105%); visibility: hidden; transition: transform 0.22s ease-out, visibility 0s 0.22s; }
+  .app[data-drawer="open"] .left { transform: none; visibility: visible; transition: transform 0.22s ease-out; }
+  .sheet-head { display: flex; align-items: center; justify-content: space-between; position: sticky; top: -12px; margin: -12px -16px 4px; padding: 14px 8px 4px 16px; background: var(--bg); z-index: 1; }
+  .sheet-head button { min-width: 44px; }
+  .sheet-head b { font-size: 15px; }
+  .sheet-head::before { content: ''; position: absolute; top: 6px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--line); }
+  .hits { max-height: 40vh; }
+  .palette-backdrop { padding: calc(env(safe-area-inset-top) + 8px) 8px 0; }
+  .palette { width: 100%; max-height: 70dvh; }
+  .snapshots { max-width: 100%; }
+  .start { margin: 24px auto; padding: 0 16px; }
+}
+@keyframes sheet-up { from { transform: translateY(40%); opacity: 0; } }
+@media (max-width: 899px) and (orientation: landscape) and (max-height: 500px) {
+  .top { grid-template-columns: auto minmax(0, 1fr) auto auto auto; grid-template-areas: 'brand search find crumbs controls'; padding: 4px 12px; }
+  .top .crumbs { max-width: 20vw; }
+}
+@media (max-width: 480px) {
+  .brand .dim { display: none; }
+}
