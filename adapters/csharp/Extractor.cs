@@ -20,7 +20,7 @@ public static class Extractor
             : null;
         var path = index.PathOf(tree)!;
         var rels = new List<FactRelationship>();
-        var references = new Dictionary<(string Owner, string Target), (FactSite Site, SortedSet<string> Uses, List<FactRange> More)>();
+        var references = new Dictionary<(string Owner, string Target), (FactSite Site, SortedSet<string> Uses, List<FactRange> More, FactRef? External)>();
         var unresolved = 0;
         var root = tree.GetRoot();
         foreach (var node in root.DescendantNodes())
@@ -50,7 +50,7 @@ public static class Extractor
                     if (owner is null || owner == reference.Target) break;
                     var at = index.RangeOf(tree, reference.Site.Span);
                     if (references.TryGetValue((owner, reference.Target), out var seen)) { seen.Uses.Add(reference.Use); seen.More.Add(at); }
-                    else references[(owner, reference.Target)] = (new FactSite(path, at), new SortedSet<string>(StringComparer.Ordinal) { reference.Use }, []);
+                    else references[(owner, reference.Target)] = (new FactSite(path, at), new SortedSet<string>(StringComparer.Ordinal) { reference.Use }, [], reference.External);
                     break;
                 }
                 case BaseTypeDeclarationSyntax { BaseList: { } baseList } type when model.GetDeclaredSymbol(type) is INamedTypeSymbol declared && index.LocalIdOf(declared) is { } source:
@@ -89,13 +89,13 @@ public static class Extractor
             }
         }
         // One reference per user and target, cited at its first site, with every way the user touches the target and every further site (protocol 1.3).
-        foreach (var ((owner, target), (site, uses, more)) in references)
-            rels.Add(new FactRelationship("references", "semantic_resolver", FactRef.Sym(owner), site, "resolved", FactRef.Sym(target), Detail: new Dictionary<string, string> { ["use"] = string.Join(",", uses) }, Sites: more.Count > 0 ? more : null));
+        foreach (var ((owner, target), (site, uses, more, external)) in references)
+            rels.Add(new FactRelationship("references", "semantic_resolver", FactRef.Sym(owner), site, external is null ? "resolved" : "resolved_external", external ?? FactRef.Sym(target), Detail: new Dictionary<string, string> { ["use"] = string.Join(",", uses) }, Sites: more.Count > 0 ? more : null));
         // C# has no per-type import: a `using` names a namespace, and a type in the same namespace needs none. A file that uses a type or
         // member declared in another file imports that file, in the same namespace or not, cited at its first use.
         var imported = new HashSet<string>();
         foreach (var r in rels.ToList())
-            if (r.Resolution == "resolved" && r.Type is "calls" or "references" or "inherits" or "implements" or "overrides" && r.Target?.Symbol is { } t
+            if (r.Resolution == "resolved" && r.Detail?.ContainsKey("inferred") != true && r.Type is "calls" or "references" or "inherits" or "implements" or "overrides" && r.Target?.Symbol is { } t
                 && index.PathOfId(t) is { } to && to != path && imported.Add(to))
                 rels.Add(new FactRelationship("imports", "semantic_resolver", FactRef.OfFile(path), r.Site, "resolved", FactRef.OfFile(to)));
         // A `using` names a namespace, and every file declaring a type in it (or in a namespace named earlier in the dotted name) is imported.
@@ -150,7 +150,7 @@ public static class Extractor
 
     private sealed record Resolved(string Resolution, FactRef? Target = null, string? Reason = null, IReadOnlyList<string>? Candidates = null, Dictionary<string, string>? Detail = null);
 
-    private static FactRef External(ISymbol s)
+    internal static FactRef External(ISymbol s)
     {
         var module = s.ContainingAssembly?.Name ?? (s.Locations.Any(l => l.IsInSource) ? "generated" : "unknown");
         var name = s is INamedTypeSymbol t ? t.ToDisplayString() : $"{s.ContainingType?.ToDisplayString() ?? s.ContainingNamespace?.ToDisplayString()}.{(s is IMethodSymbol { MethodKind: MethodKind.Constructor } ? ".ctor" : s.Name)}";
@@ -166,8 +166,26 @@ public static class Extractor
         var why = new Dictionary<string, string> { ["why"] = $"the call does not bind: {info.CandidateReason}" };
         if (candidates.Count == 1 && info.CandidateSymbols.Length == 1) return new Resolved("candidate", Reason: "outside_capability", Candidates: candidates, Detail: why);
         if (candidates.Count > 1) return new Resolved("ambiguous", Reason: "outside_capability", Candidates: candidates, Detail: why);
+        if (RecoverThroughProperty(model, node, index) is { } recovered) return recovered;
         var reason = Classify(model, node, unbound, info.CandidateReason);
         return new Resolved("unresolved", Reason: reason, Detail: reason == "outside_capability" && info.CandidateReason != CandidateReason.None ? new Dictionary<string, string> { ["why"] = $"the call does not bind: {info.CandidateReason}" } : null);
+    }
+
+    /// <summary>
+    /// `x.Property.Method(...)` where `x` has no type (a lambda parameter of a delegate from a package that is not loaded): the property is
+    /// found by name in the repository and its declared type gives the method. A name match, so the edge says it is inferred (FR023).
+    /// </summary>
+    private static Resolved? RecoverThroughProperty(SemanticModel model, ExpressionSyntax node, DeclarationIndex index)
+    {
+        if (node is not InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Expression: MemberAccessExpressionSyntax { Expression: var owner, Name: IdentifierNameSyntax property }, Name: IdentifierNameSyntax method } } call) return null;
+        if (model.GetTypeInfo(owner).Type is { TypeKind: not TypeKind.Error }) return null;
+        var targets = index.MethodsThroughProperty(property.Identifier.ValueText, method.Identifier.ValueText, call.ArgumentList.Arguments.Count, cap: 5);
+        if (targets.Count == 0) return null;
+        var because = $"the receiver of {property.Identifier.ValueText} does not bind; its type is taken from the repository's only property of that name";
+        // One target is an edge marked inferred, as the EF6 plural is; several are ambiguous, which a walk follows only when asked.
+        return targets.Count == 1
+            ? new Resolved("resolved", FactRef.Sym(targets[0]), Detail: new Dictionary<string, string> { ["inferred"] = because })
+            : new Resolved("ambiguous", Reason: "outside_capability", Candidates: targets, Detail: new Dictionary<string, string> { ["why"] = because });
     }
 
     /// <summary>Why a call has no target, in the taxonomy of amendment A3.</summary>

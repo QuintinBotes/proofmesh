@@ -13,7 +13,7 @@ import { loadServiceMap, servicesNamed, type Service, type ServiceMap } from '..
 
 export const LINK_FORMAT_VERSION = '0.3'
 /** Each rule's version, and the link format's, join the link file's identity: a changed rule or format seals a new file. */
-export const RULES = { http_route: '3', messaging: '1', package: '1', service_name: '2', service_registry: '2', cloud_deploy: '1', cloud_messaging: '1', package_symbol: '1' } as const
+export const RULES = { http_route: '4', messaging: '2', package: '1', service_name: '3', service_registry: '2', cloud_deploy: '1', cloud_messaging: '1', package_symbol: '1' } as const
 export const linkPath = (dataDir: string, id: string) => path.join(dataDir, 'links', `${id}.db`)
 
 type Member = { repository_id: string; snapshot_id: string; name: string; db: Database.Database; registry?: Registry }
@@ -235,65 +235,119 @@ function cloudResources(m: Member, store: EvidenceStore): CloudResource[] {
 
 /** Relationship types the package_symbol rule extends: a site whose target is a symbol of an installed package. */
 export const PACKAGE_SYMBOL_TYPES = ['calls', 'inherits', 'implements', 'references']
-type NpmPackage = { name: string; version: string | null; symbols: Map<string, string[]> }
+/** The ecosystems package_symbol reads: the adapter whose sites resolve into packages, and how its snapshot names an installed version. */
+const ECOSYSTEMS = { npm: { adapter: 'typescript', input: /^npm:(.+)\/([^/ ]+)$/ }, nuget: { adapter: 'csharp', input: /^nuget:([^/ ]+)\/([^/ ]+) sha512:/ } } as const
+type Ecosystem = keyof typeof ECOSYSTEMS
+type BuiltPackage = { ecosystem: Ecosystem; name: string; id: string; version: string | null; unevaluated: string[]; symbols: Map<string, string[]> }
+
+/** Simple properties of the unconditioned property groups of an MSBuild file, by lower-cased name: the last in a file wins, and a name already set is kept unless `overwrite`. */
+function msbuildProperties(text: string, into: Map<string, string>, overwrite: boolean): void {
+  for (const g of text.matchAll(/<PropertyGroup(\s[^>]*)?>([\s\S]*?)<\/PropertyGroup>/g)) {
+    if (g[1]?.includes('Condition')) continue
+    for (const e of g[2]!.matchAll(/<([A-Za-z_][\w.]*)(\s[^>]*)?>([^<]*)<\/\1>/g)) if (!e[2]?.includes('Condition') && (overwrite || !into.has(e[1]!.toLowerCase()))) into.set(e[1]!.toLowerCase(), e[3]!.trim())
+  }
+}
+
+/** A value with its `$(Name)` references replaced from the properties; the names it could not replace (undefined, or a property function) are added to `missing`, and the value is then null. */
+function expand(value: string, props: Map<string, string>, missing: Set<string>): string | null {
+  let v = value
+  for (let i = 0; i < 8 && v.includes('$('); i++) v = v.replace(/\$\(([A-Za-z_][\w.]*)\)/g, (m, n: string) => props.get(n.toLowerCase()) ?? m)
+  for (const m of v.matchAll(/\$\(([^)]*)\)/g)) missing.add(m[1]!)
+  return v.includes('$(') ? null : v
+}
+
 /**
- * The npm packages a member builds (#28): each `package.json` its snapshot declares a project for, with the version its captured bytes
- * name, and the symbols under that manifest's directory by their name inside their file (`Point.norm` for `src/point:Point.norm`), which is
- * how an installed declaration file names them.
+ * The packages a member builds (#28, #621): each `package.json` its snapshot declares a project for (npm), and each `.csproj` (NuGet), with
+ * the version its captured bytes name, and the symbols under that manifest's directory by their name inside their file (`Point.norm` for
+ * `src/point:Point.norm`, which is how an installed declaration file names them; a C# symbol's qualified name is the one its assembly's
+ * metadata gives). A project's package id is its `PackageId` (the assembly name when unset) and its version `PackageVersion`, `Version`, or
+ * `VersionPrefix` and `-VersionSuffix`, each read from the project and the Directory.Build.props files above it, with `$(Name)` references
+ * replaced. A name that cannot be replaced is listed in `unevaluated`, and every link into the package is inferred.
  */
-function npmPackages(m: Member, store: EvidenceStore): NpmPackage[] {
-  const out: NpmPackage[] = []
-  for (const p of q<{ name: string; path: string; content_hash: string }>(m.db, "select s.qualified_name as name, f.path, f.content_hash from symbol s join file f on f.id = s.file_id where s.kind in ('project', 'package') and (f.path = 'package.json' or f.path like '%/package.json') and f.content_hash is not null")) {
-    const bytes = captured(store, p.content_hash, `manifest ${p.path} of ${m.name}`)
-    let version: unknown = null
-    // A manifest that does not parse names no version, so every site into it is inferred.
-    try { version = (JSON.parse(bytes.toString('utf8')) as { version?: unknown }).version } catch { version = null }
-    const dir = path.posix.dirname(p.path), symbols = new Map<string, string[]>()
+// shortcut: properties in conditioned groups or set by an imported file other than Directory.Build.props are not read; they count as unevaluated.
+function builtPackages(m: Member, store: EvidenceStore): BuiltPackage[] {
+  const out: BuiltPackage[] = []
+  const buildProps = new Map(q<{ path: string; content_hash: string }>(m.db, "select path, content_hash from file where (path = 'Directory.Build.props' or path like '%/Directory.Build.props') and content_hash is not null").map((f) => [f.path, f.content_hash]))
+  for (const p of q<{ name: string; path: string; content_hash: string }>(m.db, "select s.qualified_name as name, f.path, f.content_hash from symbol s join file f on f.id = s.file_id where s.kind in ('project', 'package') and (f.path = 'package.json' or f.path like '%/package.json' or f.path like '%.csproj') and f.content_hash is not null")) {
+    const bytes = captured(store, p.content_hash, `manifest ${p.path} of ${m.name}`).toString('utf8')
+    const ecosystem: Ecosystem = p.path.endsWith('.csproj') ? 'nuget' : 'npm'
+    const dir = path.posix.dirname(p.path)
+    let id = p.name, version: unknown = null
+    const unevaluated = new Set<string>()
+    if (ecosystem === 'npm') {
+      // A manifest that does not parse names no version, so every site into it is inferred.
+      try { version = (JSON.parse(bytes) as { version?: unknown }).version } catch { version = null }
+    } else {
+      const props = new Map<string, string>()
+      msbuildProperties(bytes, props, true)
+      for (let d = dir; ; d = path.posix.dirname(d)) {
+        const file = buildProps.get(d === '.' ? 'Directory.Build.props' : `${d}/Directory.Build.props`)
+        if (file) msbuildProperties(captured(store, file, `Directory.Build.props above ${p.path} of ${m.name}`).toString('utf8'), props, false)
+        if (d === '.') break
+      }
+      const get = (name: string) => (props.has(name.toLowerCase()) ? expand(props.get(name.toLowerCase())!, props, unevaluated) : undefined)
+      // An empty PackageId or version is no value, as in MSBuild's own defaults.
+      const given = (name: string) => { const v = get(name); return v === undefined ? undefined : v === null ? null : v || undefined }
+      const packageId = given('PackageId')
+      if (packageId) id = packageId
+      const packaged = given('PackageVersion'), direct = packaged !== undefined ? packaged : given('Version')
+      const prefix = given('VersionPrefix'), suffix = given('VersionSuffix')
+      version = direct !== undefined ? direct : prefix ? (suffix === null ? null : `${prefix}${suffix ? `-${suffix}` : ''}`) : null
+    }
+    const symbols = new Map<string, string[]>()
     for (const s of q<Sym>(m.db, "select s.id, s.qualified_name from symbol s join file f on f.id = s.file_id where s.kind not in ('module', 'project', 'package') and (? = '.' or f.path like ? || '/%') order by f.path, s.start_byte", dir, dir)) {
-      const local = s.qualified_name.slice(s.qualified_name.indexOf(':') + 1)
+      const local = ecosystem === 'npm' ? s.qualified_name.slice(s.qualified_name.indexOf(':') + 1) : s.qualified_name
       symbols.set(local, [...(symbols.get(local) ?? []), s.id])
     }
-    out.push({ name: p.name, version: typeof version === 'string' ? version : null, symbols })
+    out.push({ ecosystem, name: p.name, id, version: typeof version === 'string' ? version : null, unevaluated: [...unevaluated].sort(), symbols })
   }
   return out
 }
 
-/** The versions of each npm package a member's TypeScript adapter read when its snapshot was built, from its external inputs (A2). */
-function installedVersions(m: Member): Map<string, string[]> {
+/** The versions of each package a member's adapter read when its snapshot was built, from its external inputs (A2). */
+function installedVersions(m: Member, ecosystem: Ecosystem): Map<string, string[]> {
   const out = new Map<string, string[]>()
   const adapters = JSON.parse((m.db.prepare("select value from meta where key = 'adapters'").get() as { value: string } | undefined)?.value ?? '[]') as Array<{ id: string; external_inputs?: string[] }>
-  for (const input of adapters.find((a) => a.id === 'typescript')?.external_inputs ?? []) {
-    const hit = /^npm:(.+)\/([^/ ]+)$/.exec(input)
+  for (const input of adapters.find((a) => a.id === ECOSYSTEMS[ecosystem].adapter)?.external_inputs ?? []) {
+    const hit = ECOSYSTEMS[ecosystem].input.exec(input)
     if (hit) out.set(hit[1]!, [...(out.get(hit[1]!) ?? []), hit[2]!])
   }
   return out
 }
 
 /**
- * package_symbol: a TypeScript site whose target resolved to a symbol of an installed npm package, to that symbol in the member that builds
- * the package. The same version installed as built is observed (1.0); another or an unknown version is inferred (0.8), and the detail
- * names both. Two members building the package, or several symbols of the name, make a candidate; a package no other member builds is no
- * link, so the site stays resolved_external.
+ * package_symbol: a site whose target resolved to a symbol of an installed package (TypeScript: npm; C#: NuGet), to that symbol in the
+ * member that builds the package. The same version installed as built is observed (1.0); another or an unknown version is inferred (0.8),
+ * and the detail names both. Two members building the package, or several symbols of the name, make a candidate; a package no other
+ * member builds is no link, so the site stays resolved_external.
  */
 // shortcut: a symbol is matched by its name inside its file, not by the declaration file's path, so two files of a package declaring one
 // name are candidates; map declaration files to sources through the manifest's types and the tsconfig's outDir if that proves common.
-function packageSymbolLinks(m: Member, members: Member[], packages: Map<Member, NpmPackage[]>): Link[] {
+function packageSymbolLinks(m: Member, members: Member[], packages: Map<Member, BuiltPackage[]>): Link[] {
   const links: Link[] = []
-  const own = new Set(packages.get(m)!.map((p) => p.name))
-  const installed = installedVersions(m)
   const types = PACKAGE_SYMBOL_TYPES.map((t) => `'${t}'`).join(', ')
-  for (const f of q<Fact & { type: string; module: string }>(m.db, `select a.id as assertion_id, a.source_id, a.type, x.module, x.name from assertion a join external_symbol x on x.id = a.target_id where a.resolution = 'resolved_external' and a.adapter = 'typescript' and a.source_kind = 'symbol' and a.type in (${types})`)) {
-    if (own.has(f.module)) continue
-    const builders = members.filter((o) => o !== m).flatMap((o) => packages.get(o)!.filter((p) => p.name === f.module).map((p) => ({ o, p })))
-    if (!builders.length) continue
-    const versions = [...new Set(installed.get(f.module) ?? [])], used = versions.length === 1 ? versions[0]! : null
-    const targets = builders.flatMap(({ o, p }) => (p.symbols.get(f.name) ?? []).map((symbol_id) => ({ repository_id: o.repository_id, symbol_id, confidence: used !== null && used === p.version ? 1 : 0.8 })))
-    const built = builders.length === 1 ? builders[0]!.p.version : null
-    const mismatch = builders.length === 1 && (used === null || used !== built)
-    links.push({
-      type: f.type, rule: 'package_symbol', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets, ambiguous: targets.length > 1,
-      detail: { package: f.module, name: f.name, installed: versions.length ? versions.join(', ') : null, built, ...(mismatch ? { inferred: 'version_mismatch' } : {}) },
-    })
+  for (const ecosystem of Object.keys(ECOSYSTEMS) as Ecosystem[]) {
+    const mine = (o: Member) => packages.get(o)!.filter((p) => p.ecosystem === ecosystem)
+    const own = new Set(mine(m).map((p) => p.name))
+    // NuGet ids are case-insensitive.
+    const key = (id: string) => (ecosystem === 'nuget' ? id.toLowerCase() : id)
+    const installed = new Map([...installedVersions(m, ecosystem)].map(([id, v]) => [key(id), v]))
+    for (const f of q<Fact & { type: string; module: string }>(m.db, `select a.id as assertion_id, a.source_id, a.type, x.module, x.name from assertion a join external_symbol x on x.id = a.target_id where a.resolution = 'resolved_external' and a.adapter = '${ECOSYSTEMS[ecosystem].adapter}' and a.source_kind = 'symbol' and a.type in (${types})`)) {
+      if (own.has(f.module)) continue
+      const builders = members.filter((o) => o !== m).flatMap((o) => mine(o).filter((p) => p.name === f.module).map((p) => ({ o, p })))
+      if (!builders.length) continue
+      // The version installed is recorded under the package id, which for a project that sets PackageId is not the assembly name.
+      const versions = [...new Set(installed.get(key(builders[0]!.p.id)) ?? [])], used = versions.length === 1 ? versions[0]! : null
+      const exact = (p: BuiltPackage) => used !== null && used === p.version && !p.unevaluated.length
+      const targets = builders.flatMap(({ o, p }) => (p.symbols.get(f.name) ?? []).map((symbol_id) => ({ repository_id: o.repository_id, symbol_id, confidence: exact(p) ? 1 : 0.8 })))
+      const built = builders.length === 1 ? builders[0]!.p.version : null
+      const unevaluated = builders.length === 1 ? builders[0]!.p.unevaluated : []
+      const mismatch = builders.length === 1 && (used === null || used !== built)
+      links.push({
+        type: f.type, rule: 'package_symbol', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets, ambiguous: targets.length > 1,
+        detail: { package: f.module, name: f.name, installed: versions.length ? versions.join(', ') : null, built, ...(unevaluated.length ? { inferred: 'property_unevaluated', unevaluated: unevaluated.join(', ') } : mismatch ? { inferred: 'version_mismatch' } : {}) },
+      })
+    }
   }
   return links
 }
@@ -334,7 +388,10 @@ export function serviceMatches(service: string, repositoryName: string): boolean
 }
 
 const q = <T>(db: Database.Database, sql: string, ...params: unknown[]) => db.prepare(sql).all(...params) as T[]
-type Fact = { assertion_id: string; source_id: string; name: string }
+type Fact = { assertion_id: string; source_id: string; name: string; rule?: string | null }
+/** The declaring rule of a fact a declared client made (#622), cited on its link as `declared_by`. */
+const declaredBy = (f: Fact) => (f.rule?.startsWith('declared:') ? { declared_by: f.rule.slice('declared:'.length) } : {})
+const withDetail = (detail: Record<string, unknown>) => (Object.keys(detail).length ? { detail } : {})
 type Sym = { id: string; qualified_name: string }
 
 /** The link rules over the members: each outbound fact of one member against what the other members declare. */
@@ -353,23 +410,23 @@ function matchAll(members: Member[], store: EvidenceStore, services?: ServiceMap
     return [m, byName]
   }))
   const resources = new Map(members.map((m) => [m, cloudResources(m, store)]))
-  const packages = new Map(members.map((m) => [m, npmPackages(m, store)]))
+  const packages = new Map(members.map((m) => [m, builtPackages(m, store)]))
   for (const m of members) {
     // http_route: an outbound HTTP client fact to an endpoint another member exposes.
     const own = exposed.get(m)!
-    for (const f of q<Fact>(m.db, "select a.id as assertion_id, a.source_id, t.qualified_name as name from assertion a join symbol t on t.id = a.target_id where a.type = 'dispatches_to' and t.kind = 'endpoint' and json_extract(a.detail, '$.direction') = 'outbound'")) {
+    for (const f of q<Fact>(m.db, "select a.id as assertion_id, a.source_id, t.qualified_name as name, json_extract(a.detail, '$.rule') as rule from assertion a join symbol t on t.id = a.target_id where a.type = 'dispatches_to' and t.kind = 'endpoint' and json_extract(a.detail, '$.direction') = 'outbound'")) {
       if (own.some((e) => routeScore(f.name, e.qualified_name) === 1)) continue
       const scored = others(m).flatMap((o) => exposed.get(o)!.map((e) => ({ repository_id: o.repository_id, symbol_id: e.id, confidence: routeScore(f.name, e.qualified_name) })).filter((t) => t.confidence > 0))
       // A well-known generic path (health, ready, metrics) is on every service: a path match alone is a candidate, never a resolved link.
       const generic = scored.length > 0 && GENERIC_ROUTE.test(route(f.name).segments.join('/'))
-      links.push({ type: 'calls_endpoint', rule: 'http_route', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets: bestOf(scored), ...(generic ? { ambiguous: true, detail: { generic_route: true } } : {}) })
+      links.push({ type: 'calls_endpoint', rule: 'http_route', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets: bestOf(scored), ...(generic ? { ambiguous: true } : {}), ...withDetail({ ...declaredBy(f), ...(generic ? { generic_route: true } : {}) }) })
     }
     // messaging: a channel a member publishes to, to the same channel another member consumes.
     const ownConsumed = new Set(q<Sym>(m.db, "select t.qualified_name from assertion a join symbol t on t.id = a.target_id where a.type = 'consumes' and t.kind = 'channel'").map((s) => s.qualified_name))
-    for (const f of q<Fact & { channel_id: string }>(m.db, "select min(a.id) as assertion_id, t.id as channel_id, t.id as source_id, t.qualified_name as name from assertion a join symbol t on t.id = a.target_id where a.type = 'publishes' and t.kind = 'channel' group by t.id")) {
+    for (const f of q<Fact & { channel_id: string }>(m.db, "select min(a.id) as assertion_id, json_extract(a.detail, '$.rule') as rule, t.id as channel_id, t.id as source_id, t.qualified_name as name from assertion a join symbol t on t.id = a.target_id where a.type = 'publishes' and t.kind = 'channel' group by t.id")) {
       if (ownConsumed.has(f.name)) continue
       const scored = others(m).flatMap((o) => q<Sym>(o.db, "select distinct t.id, t.qualified_name from assertion a join symbol t on t.id = a.target_id where a.type = 'consumes' and t.kind = 'channel' and t.qualified_name = ?", f.name).map((c) => ({ repository_id: o.repository_id, symbol_id: c.id, confidence: 1 })))
-      links.push({ type: 'messages', rule: 'messaging', source_repository_id: m.repository_id, source_symbol_id: f.channel_id, source_assertion_id: f.assertion_id, targets: scored })
+      links.push({ type: 'messages', rule: 'messaging', source_repository_id: m.repository_id, source_symbol_id: f.channel_id, source_assertion_id: f.assertion_id, targets: scored, ...withDetail(declaredBy(f)) })
     }
     // package: a package reference to the member project that builds that package.
     const ownProjects = projects.get(m)!
@@ -379,17 +436,17 @@ function matchAll(members: Member[], store: EvidenceStore, services?: ServiceMap
       links.push({ type: 'depends_on_package', rule: 'package', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets: scored })
     }
     // service_name: a named downstream service to the member repository that is that service.
-    for (const f of q<Fact>(m.db, "select a.id as assertion_id, a.source_id, t.qualified_name as name from assertion a join symbol t on t.id = a.target_id where a.type = 'calls_service' and t.kind = 'service'")) {
+    for (const f of q<Fact>(m.db, "select a.id as assertion_id, a.source_id, t.qualified_name as name, json_extract(a.detail, '$.rule') as rule from assertion a join symbol t on t.id = a.target_id where a.type = 'calls_service' and t.kind = 'service'")) {
       // A declared name is resolved through the service map; only a name the map does not declare falls back to matching by name (#590).
       const declared = declaredServices(services, f.name)
       if (declared.length) {
         const repos = [...new Set(declared.map((s) => s.repository))], targets = members.filter((o) => repos.includes(o.name)).map((o) => ({ repository_id: o.repository_id, symbol_id: null, confidence: 1 }))
-        if (!targets.some((t) => t.repository_id === m.repository_id)) links.push({ type: 'calls_service', rule: 'service_name', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets, ambiguous: declared.length > 1, detail: { services: declared.map((s) => s.id) } })
+        if (!targets.some((t) => t.repository_id === m.repository_id)) links.push({ type: 'calls_service', rule: 'service_name', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets, ambiguous: declared.length > 1, detail: { ...declaredBy(f), services: declared.map((s) => s.id) } })
         continue
       }
       if (serviceMatches(f.name, m.name)) continue
       const scored = others(m).filter((o) => serviceMatches(f.name, o.name)).map((o) => ({ repository_id: o.repository_id, symbol_id: null, confidence: 0.7 }))
-      links.push({ type: 'calls_service', rule: 'service_name', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets: scored })
+      links.push({ type: 'calls_service', rule: 'service_name', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets: scored, ...withDetail(declaredBy(f)) })
     }
     // A resource that names its own member is declared where it is deployed or used, which needs no link (A35); one that names nothing in the
     // workspace is no boundary either, since infrastructure names much that no member is.

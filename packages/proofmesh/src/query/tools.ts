@@ -620,11 +620,14 @@ const docTag = (doc?: { summary?: string; lines?: string[] }) => (doc?.lines ? [
 const symbolRow = (s: Pick<SymbolRow, 'id' | 'kind' | 'name' | 'qualified_name' | 'path' | 'start_line'> & { notebook_cell?: CellAddress }, ids = false) =>
   leanRow(leanName(s), s.path, s.start_line, [s.kind, ...cellLabel(s.notebook_cell), ...(ids ? [`id=${s.id}`] : [])])
 
-/** The symbol a `{ name, path }` names: its lean name, else its plain name, unique in that file (FR100). */
+/** Whether a symbol's lean name ends in the dotted `name`, at a dot: C# lean names are fully qualified, and `Type.Member` or `Namespace.Type.Member` names the same member (FR3221). */
+const endsWithName = (s: SymbolRow, name: string) => name.includes('.') && leanName(s).endsWith(`.${name}`)
+
+/** The symbol a `{ name, path }` names: its lean name, else its plain name, else the dotted tail of its lean name, unique in that file (FR100, FR3221). */
 function symbolNamed(db: Database.Database, named: { name: string; path: string }): string {
   const inFile = db.prepare(`${SYMBOL_SQL} where f.path = ? order by s.start_line, s.start_byte, s.qualified_name, s.kind, s.id`).all(named.path) as SymbolRow[]
   const exact = inFile.filter((s) => leanName(s) === named.name)
-  const hits = exact.length ? exact : inFile.filter((s) => s.name === named.name)
+  const hits = exact.length ? exact : inFile.some((s) => s.name === named.name) ? inFile.filter((s) => s.name === named.name) : inFile.filter((s) => endsWithName(s, named.name))
   if (hits.length === 1) return hits[0]!.id
   if (!hits.length) throw new ProofmeshError('NOT_FOUND', `no symbol named ${named.name} in ${named.path}${inFile.length ? '' : ' (no symbols in that file)'}`)
   const candidates = hits.map((s) => symbolRow(s, true))
@@ -637,7 +640,7 @@ const visible = (t: string) => t.replace(/[\u0000-\u001f\u007f-\u009f\u200E\u200
 function symbolByName(db: Database.Database, name: string): string {
   const rows = db.prepare(`${SYMBOL_SQL} where s.name = ? and s.kind <> 'module' order by f.path, s.start_line, s.id`).all(name.slice(name.lastIndexOf('.') + 1)) as SymbolRow[]
   const exact = rows.filter((s) => leanName(s) === name)
-  const hits = exact.length ? exact : rows.filter((s) => s.name === name)
+  const hits = exact.length ? exact : rows.some((s) => s.name === name) ? rows.filter((s) => s.name === name) : rows.filter((s) => endsWithName(s, name))
   if (hits.length === 1) return hits[0]!.id
   if (!hits.length) throw new ProofmeshError('NOT_FOUND', `no symbol named ${name} in this snapshot`)
   const candidates = hits.slice(0, 10).map((s) => symbolRow(s, true))

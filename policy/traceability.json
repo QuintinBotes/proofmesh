@@ -1910,6 +1910,15 @@
     "FR904": [
       "packages/proofmesh/test/xrepo-symbols.test.ts"
     ],
+    "FR905": [
+      "packages/proofmesh/test/xrepo-nuget.test.ts"
+    ],
+    "FR906": [
+      "packages/proofmesh/test/xrepo-nuget.test.ts"
+    ],
+    "FR907": [
+      "packages/proofmesh/test/xrepo-nuget.test.ts"
+    ],
     "FR940": [
       "packages/proofmesh/test/structure-tools.test.ts"
     ],
@@ -2773,6 +2782,35 @@
     ],
     "FR3306": [
       "packages/proofmesh/test/go-benchmark.test.ts"
+    "FR3210": [
+      "packages/proofmesh/test/tool-profiles.test.ts"
+    ],
+    "FR3211": [
+      "packages/proofmesh/test/tool-profiles.test.ts"
+    ],
+    "FR3220": [
+      "packages/proofmesh/test/runtime-practices.test.ts"
+    ],
+    "FR3221": [
+      "packages/proofmesh/test/runtime-practices.test.ts"
+    ],
+    "FR3222": [
+      "packages/proofmesh/test/runtime-practices.test.ts"
+    ],
+    "FR3223": [
+      "packages/proofmesh/test/runtime-practices.test.ts"
+    ],
+    "FR3224": [
+      "packages/proofmesh/test/runtime-practices.test.ts"
+    ],
+    "FR3230": [
+      "packages/proofmesh/test/csharp.component-property.test.ts"
+    ],
+    "FR3231": [
+      "packages/proofmesh/test/csharp.component-property.test.ts"
+    ],
+    "FR3232": [
+      "packages/proofmesh/test/csharp.component-property.test.ts"
     ],
     "FR2140": [
       "packages/proofmesh/test/completeness-report.test.ts"
@@ -2864,6 +2902,24 @@
     ],
     "FR2506": [
       "packages/proofmesh/test/practices.test.ts"
+    ],
+    "FR3120": [
+      "packages/proofmesh/test/declared-clients.test.ts"
+    ],
+    "FR3121": [
+      "packages/proofmesh/test/declared-clients.test.ts"
+    ],
+    "FR3122": [
+      "packages/proofmesh/test/declared-clients.test.ts"
+    ],
+    "FR3123": [
+      "packages/proofmesh/test/declared-clients.test.ts"
+    ],
+    "FR3124": [
+      "packages/proofmesh/test/declared-clients.test.ts"
+    ],
+    "FR3125": [
+      "packages/proofmesh/test/declared-clients.test.ts"
     ],
     "FR2510": [
       "packages/proofmesh/test/standards.test.ts"

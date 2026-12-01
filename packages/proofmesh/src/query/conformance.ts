@@ -14,6 +14,7 @@ import { openSnapshot } from '../meshstore/snapshot.js'
 import { checkBoundaries } from './boundaries.js'
 import { parsePolicy, policyFile, type Policy } from './boundary-policy.js'
 import { globs, type Practice, practiceSites, repositoryDefinitions, repositoryFile, starter } from './practices.js'
+import { cuttable, hasObservations, joinRuntime, NO_OBSERVATIONS } from './runtime-practices.js'
 import { isTestPath } from './tests.js'
 
 type Rule = { id: string; title?: string; kind: 'practice' | 'boundary' | 'data-ownership'; practice?: string; boundary?: string; tables?: string[]; owner?: string; scope?: { repositories?: string[]; paths?: string[] }; source: { ref: string; date: string } }
@@ -43,10 +44,12 @@ function readStandards(repo: RepositoryRow): { rules: Rule[]; hash: string } | u
 type Context = { repo: RepositoryRow; practice?: Practice; policy?: Policy; owner?: string; includeTests: boolean; deadline: number }
 
 /** The sites of one rule in one snapshot, or undefined when the repository does not define the boundary rule. */
-function evaluate(rule: Rule, c: Context, db: Database.Database): Found[] | undefined {
+function evaluate(rule: Rule, c: Context, db: Database.Database, practiceSeen?: (sites: ReturnType<typeof practiceSites>['sites']) => void): Found[] | undefined {
   let found: Found[]
   if (rule.kind === 'practice') {
-    found = practiceSites(db, c.practice!, c.includeTests, c.deadline).sites.map((s) => ({
+    const { sites } = practiceSites(db, c.practice!, c.includeTests, c.deadline)
+    practiceSeen?.(sites)
+    found = sites.map((s) => ({
       path: s.path, line: s.line, subject: s.in, basis: s.basis, evidence_id: s.evidence_id, key: `${s.path}|${s.in}|${s.site}`,
       verdict: s.coverage === 'covered' ? 'compliant' : s.coverage === 'uncovered' ? 'violating' : 'unknown',
       detail: s.covered_by ? `covered by ${s.covered_by.pattern} at ${s.covered_by.path}:${s.covered_by.line}` : s.reason ?? `no ${rule.practice} cover`,
@@ -118,6 +121,8 @@ export function checkConformance(dataDir: string, input: Record<string, unknown>
       }
       for (const name of rule.scope?.repositories ?? []) if (!known(name)) limitations.push(`rule ${rule.id} scopes repository ${name}, which is not registered.`)
     }
+    const observed = hasObservations(catalog)
+    if (chosen.some((r) => r.rule.kind === 'practice')) limitations.push(observed ? 'A practice rule also reports, per repository, what imported runtime call observations say of its sites (configured but never seen to run, unprotected and hot), with the window and call count; traces are sampled, so too little evidence is unknown.' : NO_OBSERVATIONS)
     const byRule = new Map<string, Row[]>(chosen.map(({ rule }) => [rule.id, []]))
     for (const repo of repos) {
       const applicable = chosen.map((r) => r.rule).filter((r) => inScope(r, repo))
@@ -140,7 +145,8 @@ export function checkConformance(dataDir: string, input: Record<string, unknown>
         for (const rule of applicable) {
           const c: Context = { repo, policy, owner: owners.get(rule.id), includeTests, deadline,
             practice: rule.practice ? own.get(repo.id)!.find((p) => p.name === rule.practice) ?? starter().find((p) => p.name === rule.practice) : undefined }
-          const sites = evaluate(rule, c, db)
+          let seen: Parameters<typeof joinRuntime>[3] = []
+          const sites = evaluate(rule, c, db, (s) => { seen = s })
           if (!sites) {
             limitations.push(`${repo.name} defines no boundary rule ${rule.boundary}, so rule ${rule.id} is unknown there.`)
             byRule.get(rule.id)!.push({ ...base, status: 'no_rule', snapshot_id: snapshot.id, commit: commitOf(db), since: null, totals: { ...count([]), compliant: null }, sites: [], sites_omitted: 0 })
@@ -150,7 +156,8 @@ export function checkConformance(dataDir: string, input: Record<string, unknown>
           const listed = sites.map(({ key, ...s }): Site => ({ ...s, new: s.verdict === 'violating' && earlier ? !earlier.has(key) : null }))
           listed.sort((a, b) => RANK[a.verdict] - RANK[b.verdict] || (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line))
           byRule.get(rule.id)!.push({ ...base, status: 'checked', snapshot_id: snapshot.id, commit: commitOf(db), since: prior && previous ? { snapshot_id: prior.id, commit: commitOf(previous) } : null,
-            totals: { ...count(listed), compliant: rule.kind === 'boundary' ? null : count(listed).compliant }, sites: listed.slice(0, applied.max_rows), sites_omitted: Math.max(0, listed.length - applied.max_rows) })
+            totals: { ...count(listed), compliant: rule.kind === 'boundary' ? null : count(listed).compliant }, sites: listed.slice(0, applied.max_rows), sites_omitted: Math.max(0, listed.length - applied.max_rows),
+            ...(observed && rule.kind === 'practice' ? { runtime: joinRuntime(catalog, repo, db, seen, input, applied.max_rows) } : {}) })
         }
       } finally { db.close(); previous?.close() }
     }
@@ -177,8 +184,10 @@ export function checkConformance(dataDir: string, input: Record<string, unknown>
     let answer = build()
     while (size(answer) > applied.max_bytes) {
       const longest = rows.reduce((a, r) => (r.sites.length > a.sites.length ? r : a), rows[0]!)
-      if (!longest?.sites.length) break
-      longest.sites.pop(); longest.sites_omitted++; stop.add('max_bytes')
+      const spare = rows.flatMap((r) => cuttable(r.runtime)).reduce<unknown[]>((a, l) => (l.length > a.length ? l : a), [])
+      if (!longest?.sites.length && !spare.length) break
+      if (spare.length > (longest?.sites.length ?? 0)) spare.pop(); else { longest!.sites.pop(); longest!.sites_omitted++ }
+      stop.add('max_bytes')
       answer = build()
     }
     if (size(answer) > applied.max_bytes) throw new ProofmeshError('INVALID_ARGUMENT', `max_bytes ${applied.max_bytes} is too small for a check_conformance answer; its envelope alone takes ${size(answer)} bytes`, { detail: 'max_bytes_too_small', max_bytes: applied.max_bytes, needed: size(answer) })
