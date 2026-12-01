@@ -3891,6 +3891,18 @@
     "FR5803": [
       "packages/proofmesh/test/patch-validate.test.ts"
     ],
+    "FR6400": [
+      "packages/proofmesh/test/snapshot-patch.test.ts"
+    ],
+    "FR6401": [
+      "packages/proofmesh/test/snapshot-patch.test.ts"
+    ],
+    "FR6402": [
+      "packages/proofmesh/test/snapshot-patch.test.ts"
+    ],
+    "FR6403": [
+      "packages/proofmesh/test/snapshot-patch.test.ts"
+    ],
     "FR5900": [
       "packages/proofmesh/test/table-reach.navigation.test.ts"
     ],

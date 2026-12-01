@@ -504,6 +504,18 @@ How symbols are scored now (`symbol_scope` in `go_callers.py`; `symbols.not_scor
 
 Still short: Rust's functions inside the `quickcheck! { }` macro (34, which rust-analyzer expands) keep Rust's symbol recall at 95.6%, 5 symbols above the bar; Ruby's `it { }` and `example do` blocks with no description (18 symbols) are unmatched.
 
+## An edit that removes a symbol patches (#686)
+
+A removal used to be refused (`patchSymbols`: 'the re-analysed files declare other symbols'), so deleting a function, and the revert of an appended probe, built the snapshot whole. Same Orbit copy at `5bd5dffa`, `src/core/hash.ts`, `index` with `PROOFMESH_LOG_LEVEL=debug`: append two exported functions, remove one, then remove the other. A is `main` before this change, B is this branch; the arms ran one after the other, A at 1-minute load 28 to 47 and B at 15 to 16 on 18 CPUs, so compare the log lines (`patching snapshot` or a whole build), not the ratio.
+
+| step | A: main | B: this branch |
+|---|---|---|
+| append two functions | 43.2 s, patched (load 47) | 14.6 s, patched (load 16) |
+| remove one | 82.5 s, whole build (load 41) | 11.9 s, patched (load 16) |
+| remove the other | 29.4 s, whole build (load 28) | 13.5 s, patched (load 16) |
+
+Each patched snapshot's normalised dump digest equals a clean index's of the same tree in `snapshot-patch.test.ts` (a removed function other files call, a removed class member, a removed exported type other files import).
+
 ### Python syntax tier (#634)
 
 With Pyright off every Python call was unresolved, no class use was recorded, and 51 of the 1,237 symbols had no compiler declaration. Precision / recall, before to after, on pallets/click 8.1.7 (truth scip-python 0.6.8, now run with `pythonPlatform` `All`; the pinned facts digest is `8322a19f...`, agreed by two independent runs):
