@@ -651,6 +651,23 @@ describe('FR880 FR882 FR885 FR887 FR888 FR889 review of the Kotlin, PHP and Ruby
     ])
   }, 240000)
 
+  it('FR3055 PHP: a call on a typed property or a typed parameter binds to the methods of the declared class or interface; a union type, a scalar and a method the type lacks bind nothing', async () => {
+    const { dataDir } = await indexedRepo({
+      'app/Resolver.php': '<?php\nnamespace App;\n\ninterface Resolver\n{\n    public function resolve($x);\n}\n\ninterface Advanced extends Resolver\n{\n    public function resolveRoute($x);\n}\n',
+      'app/Host.php': "<?php\nnamespace App;\n\nclass Base\n{\n    protected Resolver $inherited;\n}\n\nclass Host extends Base\n{\n    protected Resolver $resolver;\n    private Resolver|Advanced $either;\n\n    public function __construct(private Resolver $promoted, Resolver $plain, string $text)\n    {\n        $this->resolver = $plain;\n    }\n\n    public function go(Resolver $param, string $text)\n    {\n        $this->resolver->resolve(1);\n        $this->promoted->resolve(2);\n        $this->inherited->resolve(3);\n        $param->resolve(4);\n        $this->either->resolve(5);\n        $text->resolve(6);\n        $this->resolver->resolveRoute(7);\n        $this->unknown->resolve(8);\n    }\n}\n",
+    })
+    expect(callsOf(dataDir).filter((c) => c[1] === 'resolve' || c[1] === 'resolveRoute')).toEqual([
+      ['app/Host.php:21', 'resolve', 'candidate', 'php_declared_type', ['App.Resolver.resolve@app/Resolver.php']],
+      ['app/Host.php:22', 'resolve', 'candidate', 'php_declared_type', ['App.Resolver.resolve@app/Resolver.php']],
+      ['app/Host.php:23', 'resolve', 'candidate', 'php_declared_type', ['App.Resolver.resolve@app/Resolver.php']],
+      ['app/Host.php:24', 'resolve', 'candidate', 'php_declared_type', ['App.Resolver.resolve@app/Resolver.php']],
+      ['app/Host.php:25', 'resolve', 'unresolved', undefined, []],
+      ['app/Host.php:26', 'resolve', 'unresolved', undefined, []],
+      ['app/Host.php:27', 'resolveRoute', 'unresolved', undefined, []],
+      ['app/Host.php:28', 'resolve', 'unresolved', undefined, []],
+    ])
+  }, 240000)
+
   it('FR887 FR888 FR889 Ruby: class << self holds singleton methods; a def inside a block is no top-level def; a constant of an ancestor comes before the top level; a gem declared for development keeps the row', async () => {
     const { dataDir } = await indexedRepo({
       'lib/a.rb': "require_relative 'b'\n\nclass Order < Base\n  class << self\n    def build(a); end\n  end\n\n  def run\n    build(1)\n    helper(2)\n    LIMIT.to_s\n  end\n\n  def self.make\n    build(3)\n  end\nend\n",

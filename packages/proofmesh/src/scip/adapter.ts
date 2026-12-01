@@ -271,7 +271,8 @@ async function analyse(p: string, facts: Spans) {
     const by = inner === module.local_id ? syntaxSymbols.get(String(c.source?.symbol)) : undefined
     const source = callee && (by && own.filter((d) => by.range.start_byte <= d.named.start_byte && d.named.end_byte <= by.range.end_byte).sort((a, b) => b.named.start_byte - a.named.start_byte)[0]?.local_id || inner)
     if (!callee || !source) continue
-    consumed.add(callee.o)
+    // A call to a type itself (a composite literal, a class called without a constructor symbol) also uses the type, so its occurrence stays a reference.
+    if (!callee.o.symbol.endsWith('#')) consumed.add(callee.o)
     if (callee.target?.local_id === source) continue
     relationships.push({ type: 'calls', origin: 'semantic_resolver', source: { symbol: source }, site: { path: p, range: sited.get(callee.o)! }, ...resolution(callee.symbol, callee.parsed, callee.target) })
   }

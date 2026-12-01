@@ -2465,6 +2465,12 @@
     "FR3036": [
       "packages/proofmesh/test/scip-calls.test.ts"
     ],
+    "FR3054": [
+      "packages/proofmesh/test/scip-calls.test.ts"
+    ],
+    "FR3055": [
+      "packages/proofmesh/test/constrained.test.ts"
+    ],
     "FR1810": [
       "apps/observatory/test/changeModel.test.ts",
       "e2e/change-review.spec.ts"

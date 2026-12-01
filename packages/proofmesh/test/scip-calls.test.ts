@@ -297,9 +297,11 @@ describe('FR166 FR167 FR168 FR170 edge cases of the join between call sites and 
     expect(calls.filter((r) => String(r[0]).startsWith('com.shop.Factory'))).toEqual([['com.shop.Factory.make', 'resolved', 'com.shop.Circle.<init>', 5], ['com.shop.Factory.report', 'resolved', 'com.shop.Report', 9]])
     // Go: `cart.Cart{}` constructs a Cart, which has no constructor symbol: a call to the type, beside the call to its method.
     expect(calls.filter((r) => r[0] === 'api/handler:Handle' && r[3] === 10)).toEqual([['api/handler:Handle', 'resolved', 'cart/cart:Cart', 10], ['api/handler:Handle', 'resolved', 'cart/cart:Cart.Checkout', 10]])
-    // The type name in a literal is a call, so it is no references row as well.
-    expect(edges(d, 'references').filter((r) => r[2] === 'cart/cart:Cart' && r[4] === 10)).toEqual([])
-    expect(edges(d, 'references').filter((r) => r[2] === 'com.shop.Report' && r[4] === 9)).toEqual([])
+    // The type name in a literal or in `new T()` with no constructor symbol also uses the type, so it is a references row beside the call (FR3054).
+    expect(edges(d, 'references').filter((r) => r[2] === 'cart/cart:Cart' && r[4] === 10).map((r) => r[1])).toEqual(['resolved'])
+    expect(edges(d, 'references').filter((r) => r[2] === 'com.shop.Report' && r[4] === 9).map((r) => r[1])).toEqual(['resolved'])
+    // A call to a constructor symbol is of that symbol, not a use of the type.
+    expect(edges(d, 'references').filter((r) => r[2] === 'com.shop.Circle' && r[4] === 5)).toEqual([])
   }, 240000)
 
   it('FR170 a file in a language the syntax tier lacks keeps its references, and reports its calls and imports unsupported', () => {

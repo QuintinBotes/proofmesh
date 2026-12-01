@@ -223,6 +223,7 @@ The same pass binds Kotlin, PHP and Ruby names by their own rules (FR880 to FR89
 | `php_global_function` | an unqualified function with none of its name in the namespace, to the global one PHP falls back to |
 | `php_same_class` | `$this->f()`, `self::f()` and `static::f()` to the methods of the enclosing class and its parents; `new self` to the class |
 | `php_inherited` | `parent::f()` to the methods of the parent class and its parents |
+| `php_declared_type` | `$this->p->f()` to the methods of the class a typed property `p` of the enclosing class or its parents declares (a promoted constructor parameter too), and `$p->f()` to those of the class a typed parameter of the enclosing function declares; a union or scalar type binds nothing |
 | `ruby_require_relative` | `require_relative "p"` to the file at `p` from the requiring file |
 | `ruby_require` | `require "p"` to the files `p.rb` at the repository root or under a `lib/` directory; `ambiguous` when several |
 | `ruby_constant` | a constant through the lexical nesting at the site, innermost first, then the top level: `C.new` to the class, `C.f` and `C::f` to the singleton methods (`def self.f`) of `C` and its superclasses, a superclass or an `include` to its class or module |

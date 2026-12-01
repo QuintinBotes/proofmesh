@@ -247,14 +247,14 @@ Per class, over all its questions (callers count distinct callers): hit / return
 | dependents (Q6) | 0/0/11, - / 0% | - / 0% | 0/0/16, - / 0% | 100% / 100% |
 | callers to 3 hops (Q7, 3 targets) | 201/201/268, 100% / 75.0% | 100% / 99.6% | 91/91/146, 100% / 62.3% | 99.3% / 100% |
 | call path (Q8) | valid, 2 hops (shortest 2) | valid, 2 hops | no path (shortest 6) | valid, 6 hops |
-| type users (Q9) | 1/2/33, 50% / 3.0% | 95.7% / 66.7% | 0/0/19, - / 0% | 95.0% / 100% |
+| type users (Q9) | 2/2/33, 100% / 6.1% | 100% / 100% | 0/0/19, - / 0% | 95.0% / 100% |
 | entry points (Q12) | 1/35/1, 2.9% / 100% | 3.0% / 100% | 36/39/36, 92.3% / 100% | 100% / 100% |
 | tests that reach (Qt, 3 targets) | 140/140/177, 100% / 79.1% | 100% / 99.4% | 86/86/114, 100% / 75.4% | 100% / 100% |
 
 Every syntax row says `inferred` and every SCIP row `observed`. Per target the syntax tier ranges widely: Go Q7 recalls 1.5%, 100% and 99.3%; Java Q7 0%, 100% and 9.1%; Java callers Q2 10% and Q3 20%.
 
 - Go has no import edges in either tier for a package imported by file (Q5, Q6 at 0%), so Q12 lists 33 to 35 files for a truth of one. Java's SCIP tier has them (100%).
-- Go's SCIP tier misses 11 of 33 files using `Command` (Q9). The Java syntax tier records no type references.
+- Go's SCIP tier finds all 33 files using `Command` (Q9). Eleven of them (the `*_test.go` files) use it only as a composite literal, `&Command{...}`, which the adapter records as a call to the type (FR168) and now also as a reference to it (FR3054); it found 22 before. The Java syntax tier records no type references.
 - Java's SCIP tier returns one extra row in Q7 and Q9 and two extra call sites in Q3: the extra Q7 and Q3 rows are at overriding methods (`ArrayTypeName.emit`, `ParameterizedTypeName.emit`) that the SCIP tier appears to count as calls of the base method, and Q9 includes the defining file's own uses (the Orbit truth excludes it, as here).
 - The call sites the truth and the syntax answer both hold are all kept by the SCIP answer (Go 116 of 116, Java 53 of 53).
 - Before this change a scip-java index could not be imported: type parameters (`Box#[T]`) and overloaded constructors (`<init>(+1)`) collided on one symbol id (FR3033).
@@ -313,20 +313,22 @@ Results (2026-11-30), precision / recall over all questions of a class, as for G
 - Neither indexer gives a symbol kind or an enclosing range: a callable is a symbol ending `).`, and its body comes from `extents.php` (PHP's own tokenizer, run in the container) or from `extents.py csharp` (a brace matcher, run on the host because the SDK image has no Python).
 - PHP's dependencies are installed once online from `php-composer.lock` (committed; it is the lockfile Slim's `composer install` produced), then the index runs offline. C#'s NuGet packages are fetched once online and the index runs offline with `NuGetAudit=false`.
 - scip-php records no implementation relationship, so PHP's Q4 truth reads a type named after `implements` or `extends` in a class or interface header as one (`php_heritage` in `scip_truth.py`); a SCIP tier that reads the same index finds none of them (0%). scip-dotnet records namespaces, not files, so C#'s imports are a namespace named on a `using` line, resolved to the files declaring a type in it (`imports: csharp`); entry points are the files nothing imports.
+- PHP's syntax tier finds all 7 callers of `CallableResolverInterface::resolve` (Q3; 0 before): each is `$this->callableResolver->resolve(...)` on a property typed as the interface, which the PHP rules now bind through the declared type (`php_declared_type`, FR3055). PHP's SCIP tier misses one of the 18 dependents of `RouteParserInterface.php` (Q6, 94.4%, under the 95% bar): `tests/bootstrap.php`, a file scip-php indexes no document for, whose `use` statements stay with the syntax tier as candidates onto class symbols, and a dependents walk does not follow those to a file.
+- The type-users question asks for files other than the one declaring the type, as the truth counts them; before the run applied that, every language's Q9 had one extra row, the declaring file (PHP `RouteContext.php`, Go `command.go`). The Go and PHP results were re-run with it; the other languages' committed results predate it.
 - A language with a semantic adapter never reads a SCIP index for its files, so C#'s second tier is the Roslyn adapter, and the syntax tier is that adapter switched off (`PROOFMESH_CS_ADAPTER` naming a file that is not there).
 
 Precision / recall over all questions of a class:
 
 | Class, precision / recall | PHP syntax | PHP SCIP fidelity | C# syntax | C# Roslyn |
 |---|---|---|---|---|
-| callers (Q1 to Q3) | 100.0% / 68.2% | 100.0% / 100.0% | - / 0.0% | 100.0% / 78.6% |
+| callers (Q1 to Q3) | 100.0% / 100.0% | 100.0% / 100.0% | - / 0.0% | 100.0% / 78.6% |
 | implementers (Q4) | 100.0% / 100.0% | - / 0.0% | - / 0.0% | 70.8% / 100.0% |
 | importers (Q5) | - / 0.0% | 100.0% / 100.0% | - / 0.0% | - / 0.0% |
 | dependents (Q6) | - / 0.0% | 100.0% / 100.0% | - / 0.0% | - / 0.0% |
 | callers to 3 hops (Q7) | 100.0% / 100.0% | 100.0% / 100.0% | - / 0.0% | 88.9% / 100.0% |
-| type users (Q9) | - / 0.0% | 85.7% / 100.0% | 0.0% / 0.0% | 96.0% / 92.3% |
+| type users (Q9) | - / 0.0% | 100.0% / 100.0% | 0.0% / 0.0% | 96.0% / 92.3% |
 | entry points (Q12) | 34.1% / 100.0% | 100.0% / 100.0% | 8.1% / 100.0% | 8.1% / 100.0% |
-| call path (Q8) | no valid path (shortest 3) | valid (shortest 3) | no valid path (shortest 3) | valid (shortest 3) |
+| call path (Q8) | valid (shortest 3) | valid (shortest 3) | no valid path (shortest 3) | valid (shortest 3) |
 | tests that reach (Qt) | 100.0% / 100.0% | 100.0% / 100.0% | - / 0.0% | 100.0% / 100.0% |
 
 ### Syntax tier symbols and cross-module edges (#9)

@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 
+Per-language benchmark: PHP and Go close four more rows (#600; FR3054, FR3055). A SCIP call to a type itself (a Go composite literal `T{}`) now also records a `references` row, so Cobra's `Command` has 33 of 33 type-using files, not 22. The PHP rules bind `$this->p->f()` and `$p->f()` through a typed property or parameter (`php_declared_type`), so the syntax tier finds the 7 callers of Slim's `CallableResolverInterface::resolve`, not 0. The benchmark asks a type's users for files other than the one declaring it, as the truth counts them. `RESOLUTION_VERSION` is 15.
+
 <<<<<<< HEAD
 `list_repositories` leaves out registrations whose root no longer exists, and says how many it left out; `include_missing: true` lists them (#555). Scratch directories from earlier runs no longer add noise to every multi-repository answer. Removing the registrations and their snapshots is not done yet.
 =======
