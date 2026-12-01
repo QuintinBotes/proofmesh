@@ -95,7 +95,7 @@ public static class Extractor
         // member declared in another file imports that file, in the same namespace or not, cited at its first use.
         var imported = new HashSet<string>();
         foreach (var r in rels.ToList())
-            if (r.Resolution == "resolved" && r.Type is "calls" or "references" or "inherits" or "implements" or "overrides" && r.Target?.Symbol is { } t
+            if (r.Resolution == "resolved" && r.Detail?.ContainsKey("inferred") != true && r.Type is "calls" or "references" or "inherits" or "implements" or "overrides" && r.Target?.Symbol is { } t
                 && index.PathOfId(t) is { } to && to != path && imported.Add(to))
                 rels.Add(new FactRelationship("imports", "semantic_resolver", FactRef.OfFile(path), r.Site, "resolved", FactRef.OfFile(to)));
         // A `using` names a namespace, and every file declaring a type in it (or in a namespace named earlier in the dotted name) is imported.
@@ -166,8 +166,26 @@ public static class Extractor
         var why = new Dictionary<string, string> { ["why"] = $"the call does not bind: {info.CandidateReason}" };
         if (candidates.Count == 1 && info.CandidateSymbols.Length == 1) return new Resolved("candidate", Reason: "outside_capability", Candidates: candidates, Detail: why);
         if (candidates.Count > 1) return new Resolved("ambiguous", Reason: "outside_capability", Candidates: candidates, Detail: why);
+        if (RecoverThroughProperty(model, node, index) is { } recovered) return recovered;
         var reason = Classify(model, node, unbound, info.CandidateReason);
         return new Resolved("unresolved", Reason: reason, Detail: reason == "outside_capability" && info.CandidateReason != CandidateReason.None ? new Dictionary<string, string> { ["why"] = $"the call does not bind: {info.CandidateReason}" } : null);
+    }
+
+    /// <summary>
+    /// `x.Property.Method(...)` where `x` has no type (a lambda parameter of a delegate from a package that is not loaded): the property is
+    /// found by name in the repository and its declared type gives the method. A name match, so the edge says it is inferred (FR023).
+    /// </summary>
+    private static Resolved? RecoverThroughProperty(SemanticModel model, ExpressionSyntax node, DeclarationIndex index)
+    {
+        if (node is not InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Expression: MemberAccessExpressionSyntax { Expression: var owner, Name: IdentifierNameSyntax property }, Name: IdentifierNameSyntax method } } call) return null;
+        if (model.GetTypeInfo(owner).Type is { TypeKind: not TypeKind.Error }) return null;
+        var targets = index.MethodsThroughProperty(property.Identifier.ValueText, method.Identifier.ValueText, call.ArgumentList.Arguments.Count, cap: 5);
+        if (targets.Count == 0) return null;
+        var because = $"the receiver of {property.Identifier.ValueText} does not bind; its type is taken from the repository's only property of that name";
+        // One target is an edge marked inferred, as the EF6 plural is; several are ambiguous, which a walk follows only when asked.
+        return targets.Count == 1
+            ? new Resolved("resolved", FactRef.Sym(targets[0]), Detail: new Dictionary<string, string> { ["inferred"] = because })
+            : new Resolved("ambiguous", Reason: "outside_capability", Candidates: targets, Detail: new Dictionary<string, string> { ["why"] = because });
     }
 
     /// <summary>Why a call has no target, in the taxonomy of amendment A3.</summary>

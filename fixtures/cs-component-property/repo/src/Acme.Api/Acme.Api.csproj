@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\StandIns\StandIns.csproj" />
+    <ProjectReference Include="..\Acme.Core\Acme.Core.csproj" />
+    <PackageReference Include="Acme.Commands" Version="1.0.0" />
+  </ItemGroup>
+</Project>
