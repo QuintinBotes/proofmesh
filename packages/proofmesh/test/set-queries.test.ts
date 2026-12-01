@@ -117,9 +117,9 @@ describe('FR3200 FR3201 FR3202 FR3203 FR3204 FR3205 FR3206 set-based queries', (
     const none = ask({ tool: 'find_tests', subjects: ['sym_0'], workspace: undefined, repository_ids: [bare] })
     expect((none.data as unknown as QuerySetData).rows[0]).toMatchObject({ status: 'no_snapshot', repository: 'bare' })
     expect(none.limitations.join(' ')).toMatch(/bare has no published snapshot/)
-    const unknown = data({ tool: 'find_practice', subjects: ['bulkhead'] })
+    const unknown = data({ tool: 'find_practice', subjects: ['quorum'] })
     expect(unknown.rows.map((r) => r.status)).toEqual(['not_found', 'not_found', 'not_found'])
-    expect(unknown.rows[0]!.message).toMatch(/circuit-breaker, idempotency, retry, timeout/)
+    expect(unknown.rows[0]!.message).toMatch(/bulkhead, circuit-breaker, idempotency, retry, timeout/)
   })
 
   it('FR3206 FR3200 is a read-only workspace tool in the extra profile, outside core, listed by list_queries and over MCP', async () => {

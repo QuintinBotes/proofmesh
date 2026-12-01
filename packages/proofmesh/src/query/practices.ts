@@ -24,6 +24,8 @@ type Row = FindPracticeData['repositories'][number]
 type Site = Row['sites'][number]
 const WITHIN = { symbol: 0, file: 1, repository: 2 }
 const RANK = { uncovered: 0, unknown: 1, covered: 2 }
+/** The version of the detector: its matching rules and the starter definitions. Bump it when either changes what a site or a cover is; summary facts and find_practice answers carry it (#595). */
+export const PRACTICE_DETECTOR_VERSION = '2'
 const DEFINITIONS = '.proofmesh/practices.yaml'
 const UNRESOLVED = 'found by name only: the call did not resolve to a declaration, so it may not be what the pattern means'
 
@@ -94,7 +96,8 @@ export function practiceSites(db: Database.Database, practice: Practice, include
     if (internal && r.type !== 'reads_config' && r.type !== 'reads_env' && r.type !== 'defines_env') kinds.push('symbol')
     let names: string[]
     if (r.x_name) names = [r.x_name, `${r.x_module}.${r.x_name}`]
-    else if (r.t_name) names = [r.t_qname!, r.t_name]
+    // A call that bound to a declaration in the repository is that declaration, not a library function of the same bare name: it matches by qualified name (or a symbol pattern).
+    else if (r.t_name) names = r.type === 'calls' ? [r.t_qname!] : [r.t_qname!, r.t_name]
     else if (r.callee) names = [r.callee, ...(r.via ? [r.via] : [...(imports.get(r.path) ?? [])]).map((m) => `${m}.${r.callee}`)]
     else continue
     // A decorator is attributed to the module by some adapters: it covers the function declared within three lines below it, as a guess.
@@ -158,7 +161,7 @@ export function findPractice(dataDir: string, input: Record<string, unknown>): E
     const rows: Row[] = repos.map((repo) => {
       const practice = own.get(repo.id)!.find((p) => p.name === name), fromRepo = !!practice, def = practice ?? starter().find((p) => p.name === name)!
       const snapshot = catalog.currentSnapshot(repo.id)
-      const base = { repository_id: repo.id, name: repo.name, definition: { source: fromRepo ? 'repository' as const : 'starter' as const, hash: sha256(JSON.stringify(def)) } }
+      const base = { repository_id: repo.id, name: repo.name, definition: { source: fromRepo ? 'repository' as const : 'starter' as const, hash: sha256(JSON.stringify(def)), detector_version: PRACTICE_DETECTOR_VERSION } }
       if (!snapshot) return { ...base, status: 'no_snapshot', snapshot_id: null, commit: null, unanalysed_files: 0, totals: totalsOf([]), sites: [], sites_omitted: 0 }
       const db = openSnapshot(catalog, snapshot)
       try {
