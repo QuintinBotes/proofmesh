@@ -683,7 +683,9 @@ export async function main(argv: string[]): Promise<number> {
         console.log(`snapshot ${r.snapshotId} ${r.status}${r.commit ? ` from commit ${r.commit} (${rev}); the working tree was not read` : ''}${r.analysisMode === 'trusted_build' ? ' (analysed with build execution)' : ''}`)
         // Observatory's Galaxy reads this; building it now keeps opening the view instant. It is a cache, so failure only costs time later.
         stages.mark('terrain')
-        try { await terrainPayload(dataDir, galaxyFor(dataDir, { repositoryId: repoId, snapshotId: r.snapshotId }).gz) } catch { /* rebuilt on first view */ }
+        // A patched snapshot's layout is whole-graph work (about 1.7 s on the benchmark repository), so a patch hands it to a detached process and returns once the snapshot is published (#625).
+        if (r.patched) spawn(process.execPath, [process.argv[1]!, '--data-dir', dataDir, 'debug', 'warm-terrain', repoId, r.snapshotId], { stdio: 'ignore', detached: true }).unref()
+        else try { await terrainPayload(dataDir, galaxyFor(dataDir, { repositoryId: repoId, snapshotId: r.snapshotId }).gz) } catch { /* rebuilt on first view */ }
         const staged = stages.stop()
         console.log(`discovered ${r.counts.discovered}, indexed ${r.counts.indexed}, excluded ${r.counts.excluded_by_rule}, unsupported ${r.counts.unsupported}, failed ${r.counts.failed}`)
         if (r.counts.failed) for (const f of ((runTool(dataDir, 'workspace_status', { repository_id: repoId }).data.failed_files ?? []) as Array<{ path: string; reason: string }>).slice(0, 20)) console.log(`failed ${f.path}: ${f.reason}`)
@@ -818,6 +820,11 @@ export async function main(argv: string[]): Promise<number> {
         return await new Promise<number>(() => {})
       }
       case 'debug': {
+        if (rest[0] === 'warm-terrain' && rest[1] && rest[2]) {
+          // The detached half of a patch's index: nothing to build when the data directory or the snapshot is gone (a removed temporary directory).
+          try { if (fs.existsSync(path.join(dataDir, 'catalog.db'))) await terrainPayload(dataDir, galaxyFor(dataDir, { repositoryId: rest[1], snapshotId: rest[2] }).gz) } catch { /* rebuilt on first view */ }
+          return 0
+        }
         if (rest[0] !== 'dump' || rest[1] !== '--normalized' || !rest[2]) throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh debug dump --normalized <snapshot-id>')
         const catalog = Catalog.open(dataDir)
         try {
