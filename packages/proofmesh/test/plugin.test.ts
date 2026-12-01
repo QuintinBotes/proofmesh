@@ -25,7 +25,10 @@ async function until(check: () => boolean, ms = 180000) {
 
 describe('A13 the Claude Code plugin: skill, MCP registration, commands, and hooks that keep the snapshot fresh after edits', () => {
   it('A13 the manifest, MCP registration, hooks and commands are well formed, and every command says what it does', () => {
-    expect(JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).name).toBe('proofmesh')
+    const manifest = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'))
+    expect(manifest.name).toBe('proofmesh')
+    // #554: with no version, Claude Code versions the plugin by its commit, so `claude plugin update` delivers every change; a hand-set one never moves.
+    expect(manifest).not.toHaveProperty('version')
     expect(JSON.parse(fs.readFileSync(path.join(PLUGIN, '.mcp.json'), 'utf8')).mcpServers.proofmesh).toEqual({ command: 'proofmesh', args: ['mcp', '--tools', 'core,data,claims'] })
     // FR421: every tool the skill and commands name is in a profile the registration loads.
     const docs = ['skills/proofmesh/SKILL.md', ...fs.readdirSync(path.join(PLUGIN, 'commands')).map((f) => `commands/${f}`)].map((f) => fs.readFileSync(path.join(PLUGIN, f), 'utf8')).join('\n')
@@ -101,7 +104,7 @@ describe('#133 a plugin installed without the proofmesh CLI says so and how to i
     const r = spawnSync(process.execPath, [path.join(PLUGIN, 'hooks', 'fresh.mjs'), 'session'], { input: JSON.stringify({ cwd: tmpDir('pm-plugin-cwd-') }), encoding: 'utf8', env: { ...process.env, ...env } })
     expect(r.status, r.stderr).toBe(0)
     expect(r.stdout.trim().split('\n')).toHaveLength(1)
-    const line = `proofmesh: not installed. The Proofmesh plugin's MCP server and hooks need the proofmesh CLI on PATH; install it: ${INSTALL}. Do not use the proofmesh skill or /proofmesh:* commands in this session.`
+    const line = `proofmesh: not installed. The Proofmesh plugin's MCP server and hooks need the proofmesh CLI on PATH; install it: ${INSTALL}. Claude Code caches a failed MCP start, so after installing run /mcp and reconnect proofmesh. Do not use the proofmesh skill or /proofmesh:* commands in this session.`
     expect(JSON.parse(r.stdout)).toEqual({ systemMessage: line, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: line } })
     expect(fs.readdirSync(env.PROOFMESH_HOOK_STATE)).toEqual([])
     // An edit with no CLI stays silent: the session-start line already said it, once.

@@ -78,7 +78,7 @@ else {
     const r = repo && proofmesh(['status', repo.id, '--fresh', '--json'])
     // The last index job when it failed, in the words `proofmesh status` uses (FR873), so Claude does not index as if nothing was tried.
     const failed = (j) => (j?.state ? `last index job ${j.id} ${j.state}${j.finished_at ? ` at ${j.finished_at}` : ''}${j.error ? `: ${j.error}` : ''}` : '')
-    if (!installed) say('SessionStart', `proofmesh: not installed. The Proofmesh plugin's MCP server and hooks need the proofmesh CLI on PATH; install it: ${INSTALL}. Do not use the proofmesh skill or /proofmesh:* commands in this session.`, true)
+    if (!installed) say('SessionStart', `proofmesh: not installed. The Proofmesh plugin's MCP server and hooks need the proofmesh CLI on PATH; install it: ${INSTALL}. Claude Code caches a failed MCP start, so after installing run /mcp and reconnect proofmesh. Do not use the proofmesh skill or /proofmesh:* commands in this session.`, true)
     else if (repo && r.status !== 0) {
       let d
       try { d = JSON.parse(r.stdout).error.details } catch {}

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { Catalog } from '../src/meshstore/catalog.js'
 import { indexRepository } from '../src/indexer/coordinator.js'
 import { runTool } from '../src/query/tools.js'
@@ -28,6 +28,14 @@ describe('A34 #31 finding repositories over MCP when several are registered', ()
       expect(err.message).toContain('list_repositories lists them')
       expect(err.details?.repositories?.map((r) => r.id).sort()).toEqual([first, second].sort())
     }
+  })
+
+  it('#556 list_repositories names no timeout in stop_reasons however long it took, since its answer is whole', () => {
+    let now = 0
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => (now += 1e7))
+    try {
+      expect(tool(d, 'list_repositories', {}).completion).toMatchObject({ truncated: false, stop_reasons: [], timed_out: false })
+    } finally { clock.mockRestore() }
   })
 
   it('list_repositories needs no repository_id and names each one\'s current snapshot', () => {
