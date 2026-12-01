@@ -4,7 +4,7 @@ import { meets, meetsSql } from '../src/meshstore/closed.js'
 import { forwardReach } from '../src/query/static-reads.js'
 import { indexedRepo, symbolId, tool, withSnapshot } from './helpers.js'
 
-// #716, from the synthetic repro of the issue and the cases its filter must leave alone (C# adapter, no build evaluation).
+// #716, from the synthetic repro of the issue and the cases its filter must leave alone (C# adapter, no build evaluation). FR7777 is the trace of each behaviour below.
 const FILES = {
   'App.csproj': '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup></Project>\n',
   'Model.cs': [

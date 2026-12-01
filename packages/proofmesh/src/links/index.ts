@@ -9,12 +9,13 @@ import { EvidenceStore } from '../evidence/store.js'
 import { readSql } from '../core/schemas.js'
 import { Catalog, noSnapshot, type LinkFileRecord } from '../meshstore/catalog.js'
 import { openSnapshot } from '../meshstore/snapshot.js'
+import { isTestCode, parseRoles, rolesSql } from '../query/tests.js'
 import { sharedTables, writeSharedTables } from './shared-tables.js'
 import { loadServiceMap, servicesNamed, type Service, type ServiceMap } from '../services/identity.js'
 
 export const LINK_FORMAT_VERSION = '0.4'
 /** Each rule's version, and the link format's, join the link file's identity: a changed rule or format seals a new file. */
-export const RULES = { http_route: '4', messaging: '2', package: '1', service_name: '3', service_registry: '2', cloud_deploy: '1', cloud_messaging: '1', package_symbol: '1', shared_table: '2' } as const
+export const RULES = { http_route: '5', messaging: '2', package: '1', service_name: '3', service_registry: '2', cloud_deploy: '1', cloud_messaging: '1', package_symbol: '1', shared_table: '2' } as const
 export const linkPath = (dataDir: string, id: string) => path.join(dataDir, 'links', `${id}.db`)
 
 type Member = { repository_id: string; snapshot_id: string; name: string; db: Database.Database; registry?: Registry }
@@ -418,7 +419,8 @@ function matchAll(members: Member[], store: EvidenceStore, services?: ServiceMap
     return scored.filter((t) => t.confidence === top)
   }
   // What each member declares, read once: a large member's assertion table is too big to scan per fact.
-  const exposed = new Map(members.map((m) => [m, q<Sym>(m.db, "select distinct s.id, s.qualified_name from assertion a join symbol s on s.id = a.source_id where a.type = 'exposes' and s.kind = 'endpoint'")]))
+  // A route a test registers on its own app is no target for another member's client (#721), so each carries whether its file is test code.
+  const exposed = new Map(members.map((m) => [m, q<Sym & { path: string; roles: string | null }>(m.db, `select distinct s.id, s.qualified_name, f.path, ${rolesSql(m.db)} as roles from assertion a join symbol s on s.id = a.source_id join file f on f.id = s.file_id where a.type = 'exposes' and s.kind = 'endpoint'`).map(({ path, roles, ...e }) => ({ ...e, test: isTestCode(path, null, parseRoles(roles)) }))]))
   const projects = new Map(members.map((m) => {
     const byName = new Map<string, Sym[]>()
     for (const p of q<Sym>(m.db, "select id, qualified_name from symbol where kind in ('project', 'package')")) (byName.get(p.qualified_name.toLowerCase()) ?? byName.set(p.qualified_name.toLowerCase(), []).get(p.qualified_name.toLowerCase())!).push(p)
@@ -431,7 +433,7 @@ function matchAll(members: Member[], store: EvidenceStore, services?: ServiceMap
     const own = exposed.get(m)!
     for (const f of q<Fact>(m.db, "select a.id as assertion_id, a.source_id, t.qualified_name as name, json_extract(a.detail, '$.rule') as rule from assertion a join symbol t on t.id = a.target_id where a.type = 'dispatches_to' and t.kind = 'endpoint' and json_extract(a.detail, '$.direction') = 'outbound'")) {
       if (own.some((e) => routeScore(f.name, e.qualified_name) === 1)) continue
-      const scored = others(m).flatMap((o) => exposed.get(o)!.map((e) => ({ repository_id: o.repository_id, symbol_id: e.id, confidence: routeScore(f.name, e.qualified_name) })).filter((t) => t.confidence > 0))
+      const scored = others(m).flatMap((o) => exposed.get(o)!.filter((e) => !e.test).map((e) => ({ repository_id: o.repository_id, symbol_id: e.id, confidence: routeScore(f.name, e.qualified_name) })).filter((t) => t.confidence > 0))
       // A well-known generic path (health, ready, metrics) is on every service: a path match alone is a candidate, never a resolved link.
       const generic = scored.length > 0 && GENERIC_ROUTE.test(route(f.name).segments.join('/'))
       links.push({ type: 'calls_endpoint', rule: 'http_route', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets: bestOf(scored), ...(generic ? { ambiguous: true } : {}), ...withDetail({ ...declaredBy(f), ...(generic ? { generic_route: true } : {}) }) })
