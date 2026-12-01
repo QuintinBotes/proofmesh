@@ -1530,6 +1530,17 @@ From #586. Where the practice sites meet the imported runtime call observations:
 - FR3223: MUST leave circuit-breaker and retry metrics to a later import (#593) and say that a protection that never tripped is not told from one that never ran.
 - FR3224: MUST trace FR3220 to FR3223 in `policy/traceability.json` to the tests that check them.
 
+### Three-way gap report (#594)
+
+From #594. One row per practice site with what the standard declares, what the code does and what production shows, as an option of `check_conformance` (`gaps`), not a tool of its own. It composes the declared rules (#585), the static cover (#584) and the runtime join (#586). The tests are in `packages/proofmesh/test/three-way-gaps.test.ts`, on `fixtures/practices`.
+
+- FR3900: MUST, only when `check_conformance` is given `gaps`, add `gaps` to its data: for each practice rule checked, one row per practice site with `rule`, `service` (the repository), `site`, and the verdicts `declared`, `static` and `observed`, each `yes`, `no` or `unknown` with a `detail` and its own `evidence` (`kind`, `ref`, `evidence_id`); and MUST add nothing without it.
+- FR3901: MUST give `declared` as `yes` where the rule requires the practice at the site's path and `no` where its scope leaves the site out (kind `standard`, the rule and its source); `static` as `yes` covered, `no` uncovered and `unknown` found by name only or with arguments unread (kind `observed` or `inferred` by the site's basis, with the site's evidence id); and `observed` as `yes` when imported call observations reached the site, `no` when enough evidence says none did, with its call count and whether it is hot (kind `runtime`, sources and window).
+- FR3902: MUST filter the rows by `gaps.declared`, `gaps.static`, `gaps.observed` and `gaps.hot` (all that are given must hold), so that required, uncovered and hot is one filter.
+- FR3903: MUST count, in `gaps.totals` and per rule and repository in `gaps.groups`, every site checked (the denominator) and the `yes`, `no` and `unknown` of each axis, whatever the filter, with `matched` for the rows that match and `complete` false while any static or observed verdict is unknown, so an absence is never read as coverage-complete.
+- FR3904: MUST give `observed` as `unknown`, never `no`, below `runtime_min_calls` observed calls or when nothing is imported for the repository, with evidence kind `none`; MUST hold rows to `limits.max_rows` and cut them by `limits.max_bytes`, saying so in `rows_omitted` and `stop_reasons`; and MUST say in `limitations` that only practice rules are joined.
+- FR3905: MUST trace FR3900 to FR3904 in `policy/traceability.json` to the tests that check them.
+
 ### Environment variables as symbols (#251)
 
 Who reads each environment variable and where the repository sets it, found by the core after the adapters over captured text and the symbols they declared, with no adapter protocol change. The read forms are listed in `docs/proofmesh/languages.md`. The tests are in `packages/proofmesh/test/env-vars.test.ts` over `fixtures/env-vars`.
@@ -1618,6 +1629,15 @@ From #641 and #642. A C# call `x.Property.Method(...)` whose `x` has no type (a 
 - FR3231: MUST, for a `{ name, path }` subject, when no symbol in that file has the name as its lean name or plain name, accept a dotted name that ends a symbol's lean name at a dot (`Type.Member`, `Namespace.Type.Member`, `Outer.Inner.Member`), and answer an ambiguous match (overloads) as the bare name does, listing each symbol.
 - FR3232: MUST trace FR3230 and FR3231 in `policy/traceability.json` to the tests that check them.
 - FR3240: MUST keep the references of a C# project whose NuGet package version is an MSBuild property the adapter cannot evaluate (#646; FR907): when the id is known, the adapter binds the package to the newest version in the NuGet cache and records its `nuget:<id>/$(Property) unevaluated` input alongside, and each workspace link into a package another member builds is `inferred` (0.8, `detail.inferred` `consumer_property_unevaluated`, `detail.unevaluated` the names) with a limitation naming the repository and the properties, never dropped.
+- FR3800: MUST compute, in `proofmesh workspace link` (link format 0.4, rule `shared_table` version 1), the tables that two or more members declare or reach, and seal them in the link file (`shared_table`, `shared_table_member`, `shared_table_site`) so a query matches nothing; a table is keyed as `get_table_reach` keys it, by its qualified name lower-cased, whichever adapter declared it, and a table only one member holds is not listed. The rule version joins the link file's identity.
+- FR3801: MUST give each member that holds a shared table its first declaration (name and path) and its sites: each code symbol that resolves a reference to the table, or reads a `DbSet` property of an entity mapped to it, as `readers` (a Prisma Client `find*`, `count`, `aggregate`, `groupBy`), `writers` (`create*`, `update*`, `upsert`, `delete*`) or `unclassified` (an access whose operation the snapshot does not record, such as a `DbSet` read), with its path, line, stable key, operation and basis.
+- FR3802: MUST mark a shared table `inferred` when its identity rests on a name that is bare, spelled in another case by a member, or only a naming convention (`identity` `bare_name`, `case_insensitive_name`, `convention_name`), and `observed` (`schema_qualified_name`) only when every member spells it with the same schema and maps it explicitly; a site is `inferred` when every assertion behind it is. The answer states that no row proves the members share one database.
+- FR3803: MUST name, from the service identity map (FR3110), the service whose repository and directory hold each member's declaration and each site, per site and per member, `null` for a site no declared service covers.
+- FR3804: MUST expose the rows through `get_ecosystem` with `shared_tables: true` or `table` (a bare or qualified name, without case), in the `extra` profile, leaving the core tool list unchanged; without them the answer is as before, and a link file sealed before format 0.4 says so in a limitation and holds no rows. The rows are read from the link file, never matched at query time, and are ordered by key, then member name.
+- FR3805: MUST seal the same link file when the members' snapshots and inputs are unchanged, so `workspace link` over them reports `unchanged`.
+- FR3806: MUST reach an EF Core table through the code that reads its `DbSet` property, as `unclassified` sites, composing with `get_table_reach` (FR3800 keys).
+- FR3807: MUST trace FR3800 to FR3806 in `policy/traceability.json` to the tests that check them.
+
 
 ### Schema facts from DDL and migrations (#609)
 

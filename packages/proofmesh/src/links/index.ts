@@ -9,11 +9,12 @@ import { EvidenceStore } from '../evidence/store.js'
 import { readSql } from '../core/schemas.js'
 import { Catalog, noSnapshot, type LinkFileRecord } from '../meshstore/catalog.js'
 import { openSnapshot } from '../meshstore/snapshot.js'
+import { sharedTables, writeSharedTables } from './shared-tables.js'
 import { loadServiceMap, servicesNamed, type Service, type ServiceMap } from '../services/identity.js'
 
-export const LINK_FORMAT_VERSION = '0.3'
+export const LINK_FORMAT_VERSION = '0.4'
 /** Each rule's version, and the link format's, join the link file's identity: a changed rule or format seals a new file. */
-export const RULES = { http_route: '4', messaging: '2', package: '1', service_name: '3', service_registry: '2', cloud_deploy: '1', cloud_messaging: '1', package_symbol: '1' } as const
+export const RULES = { http_route: '4', messaging: '2', package: '1', service_name: '3', service_registry: '2', cloud_deploy: '1', cloud_messaging: '1', package_symbol: '1', shared_table: '1' } as const
 export const linkPath = (dataDir: string, id: string) => path.join(dataDir, 'links', `${id}.db`)
 
 type Member = { repository_id: string; snapshot_id: string; name: string; db: Database.Database; registry?: Registry }
@@ -502,6 +503,7 @@ export function buildLinkFile(catalog: Catalog, dataDir: string, workspace: stri
     const existing = catalog.linkFile(id)
     if (existing) { openLinkFile(catalog, existing).close(); return { record: existing, created: false, counts: countLinks(catalog, existing) } }
     const links = matchAll(members, store, services)
+    const shared = sharedTables(members, services)
     // A directory of its own per run: another run sealing the same link file must not have its staging removed or overwritten.
     const staging = path.join(dataDir, 'staging', `${id}.${process.pid}.${randomToken().slice(0, 8)}`, 'links.db')
     fs.mkdirSync(path.dirname(staging), { recursive: true })
@@ -527,6 +529,7 @@ export function buildLinkFile(catalog: Catalog, dataDir: string, workspace: stri
           for (const t of l.targets) candidate.run(linkId, t.repository_id, t.symbol_id ?? '', t.confidence)
         }
       }
+      writeSharedTables(db, shared)
     })()
     db.pragma('journal_mode = DELETE')
     db.close()

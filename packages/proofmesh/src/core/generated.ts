@@ -623,6 +623,164 @@ note: string
 }
 }[]
 }[]
+/**
+ * Present with the gaps input: the three-way report over practice sites. totals and groups count every site (the denominator); rows are those matching the filter.
+ */
+gaps?: {
+filter: {
+declared: ("yes" | "no" | "unknown" | null)
+static: ("yes" | "no" | "unknown" | null)
+observed: ("yes" | "no" | "unknown" | null)
+hot: (boolean | null)
+}
+totals: {
+/**
+ * Practice sites checked: the denominator of every count.
+ */
+sites: number
+declared: {
+yes: number
+no: number
+/**
+ * Sites this verdict could not be given for: a no is a no only among the sites minus these.
+ */
+unknown: number
+}
+static: {
+yes: number
+no: number
+/**
+ * Sites this verdict could not be given for: a no is a no only among the sites minus these.
+ */
+unknown: number
+}
+observed: {
+yes: number
+no: number
+/**
+ * Sites this verdict could not be given for: a no is a no only among the sites minus these.
+ */
+unknown: number
+}
+/**
+ * Rows matching the filter, before max_rows.
+ */
+matched: number
+/**
+ * false when any site has an unknown static or observed verdict: an absence is then not coverage-complete.
+ */
+complete: boolean
+}
+/**
+ * Per rule and repository.
+ */
+groups: {
+rule: string
+repository_id: string
+name: string
+sites: number
+declared: {
+yes: number
+no: number
+/**
+ * Sites this verdict could not be given for: a no is a no only among the sites minus these.
+ */
+unknown: number
+}
+static: {
+yes: number
+no: number
+/**
+ * Sites this verdict could not be given for: a no is a no only among the sites minus these.
+ */
+unknown: number
+}
+observed: {
+yes: number
+no: number
+/**
+ * Sites this verdict could not be given for: a no is a no only among the sites minus these.
+ */
+unknown: number
+}
+matched: number
+complete: boolean
+}[]
+/**
+ * By rule, repository, then path and line.
+ */
+rows: {
+rule: string
+/**
+ * The repository name.
+ */
+service: string
+repository_id: string
+site: {
+path: string
+line: number
+in: string
+site: string
+}
+declared: {
+verdict: ("yes" | "no" | "unknown")
+detail: string
+evidence: {
+/**
+ * standard: the declaring rule; observed or inferred: the static site by its basis; runtime: imported call observations; none: nothing to point at.
+ */
+kind: ("standard" | "observed" | "inferred" | "runtime" | "none")
+/**
+ * The rule (repository:file#id (source ref)), the file:line of the site, or the observation sources and window.
+ */
+ref: string
+/**
+ * Readable with read_evidence for a static site; null otherwise.
+ */
+evidence_id: (string | null)
+}
+}
+static: {
+verdict: ("yes" | "no" | "unknown")
+detail: string
+evidence: {
+/**
+ * standard: the declaring rule; observed or inferred: the static site by its basis; runtime: imported call observations; none: nothing to point at.
+ */
+kind: ("standard" | "observed" | "inferred" | "runtime" | "none")
+/**
+ * The rule (repository:file#id (source ref)), the file:line of the site, or the observation sources and window.
+ */
+ref: string
+/**
+ * Readable with read_evidence for a static site; null otherwise.
+ */
+evidence_id: (string | null)
+}
+}
+observed: {
+verdict: ("yes" | "no" | "unknown")
+detail: string
+evidence: {
+/**
+ * standard: the declaring rule; observed or inferred: the static site by its basis; runtime: imported call observations; none: nothing to point at.
+ */
+kind: ("standard" | "observed" | "inferred" | "runtime" | "none")
+/**
+ * The rule (repository:file#id (source ref)), the file:line of the site, or the observation sources and window.
+ */
+ref: string
+/**
+ * Readable with read_evidence for a static site; null otherwise.
+ */
+evidence_id: (string | null)
+}
+calls: (number | null)
+hot: (boolean | null)
+}
+}[]
+rows_omitted: number
+}
 }
 
 /**
@@ -653,6 +811,27 @@ runtime_min_calls?: number
  * How many of the most-called sites count as hot.
  */
 runtime_hot?: number
+/**
+ * Add `gaps`: one row per practice site with three verdicts side by side (declared by a rule, static cover, observed in imported runtime calls), each yes, no or unknown with its evidence. The fields filter the rows (all must hold); {} lists every site. Required, uncovered and hot: {declared:'yes', static:'no', hot:true}. Covered but never seen to run: {static:'yes', observed:'no'}. Totals and groups count every site, not only the matching rows.
+ */
+gaps?: {
+/**
+ * yes: a rule requires the practice at this site's path; no: its scope leaves the site out.
+ */
+declared?: ("yes" | "no" | "unknown")
+/**
+ * yes: the site is covered; no: uncovered; unknown: found by name only or arguments unread.
+ */
+static?: ("yes" | "no" | "unknown")
+/**
+ * yes: imported calls reached the site; no: enough observation and none did; unknown: too little evidence (below runtime_min_calls) or none.
+ */
+observed?: ("yes" | "no" | "unknown")
+/**
+ * true: among the runtime_hot most-called sites; false: observed, not among them. Never matches an unknown observation.
+ */
+hot?: boolean
+}
 limits?: {
 timeout_ms?: number
 max_rows?: number
@@ -2883,6 +3062,101 @@ rule: string
 }[]
 }[]
 /**
+ * Only with shared_tables or table (#610): the tables reached from two or more members, computed when the link file was sealed, ordered by key.
+ */
+shared_tables?: {
+/**
+ * The qualified name lower-cased, the key get_table_reach gives a table.
+ */
+key: string
+name: string
+/**
+ * inferred when identity rests on a name that is bare, spelled differently or only a convention; observed when every member spells it with one schema and maps it explicitly.
+ */
+basis: ("observed" | "inferred")
+identity: ("schema_qualified_name" | "bare_name" | "case_insensitive_name" | "convention_name")
+repositories: {
+repository: string
+repository_id: string
+/**
+ * This member's spelling of the table.
+ */
+qualified_name: string
+symbol_id: string
+/**
+ * Where this member declares the table first.
+ */
+path: string
+/**
+ * Services the identity map names for this member's declarations and sites.
+ */
+services: string[]
+readers: {
+symbol_id: string
+/**
+ * The stable_key of the site's symbol in its member snapshot (FR280).
+ */
+source_key: string
+qualified_name: string
+path: string
+line: number
+/**
+ * The operation the access names (a Prisma Client findMany or create); null when the snapshot does not record one.
+ */
+operation: (string | null)
+role: ("reader" | "writer" | "unclassified")
+basis: ("observed" | "inferred")
+/**
+ * The service the identity map (#590) names for the site's path, or null.
+ */
+service: (string | null)
+}[]
+writers: {
+symbol_id: string
+/**
+ * The stable_key of the site's symbol in its member snapshot (FR280).
+ */
+source_key: string
+qualified_name: string
+path: string
+line: number
+/**
+ * The operation the access names (a Prisma Client findMany or create); null when the snapshot does not record one.
+ */
+operation: (string | null)
+role: ("reader" | "writer" | "unclassified")
+basis: ("observed" | "inferred")
+/**
+ * The service the identity map (#590) names for the site's path, or null.
+ */
+service: (string | null)
+}[]
+/**
+ * Accesses whose operation the snapshot does not record, such as a DbSet property read.
+ */
+unclassified: {
+symbol_id: string
+/**
+ * The stable_key of the site's symbol in its member snapshot (FR280).
+ */
+source_key: string
+qualified_name: string
+path: string
+line: number
+/**
+ * The operation the access names (a Prisma Client findMany or create); null when the snapshot does not record one.
+ */
+operation: (string | null)
+role: ("reader" | "writer" | "unclassified")
+basis: ("observed" | "inferred")
+/**
+ * The service the identity map (#590) names for the site's path, or null.
+ */
+service: (string | null)
+}[]
+}[]
+}[]
+/**
  * Unresolved links: client facts that matched nothing in the workspace, by repository and type (A7).
  */
 boundaries: {
@@ -2905,7 +3179,7 @@ reason: string
 }
 
 /**
- * The ecosystem overview of a workspace (A11): its repositories as nodes with their member snapshots, the cross-repository links between them by type with match confidence, and the client facts that matched nothing, as unresolved boundaries. Answers from the workspace's sealed link file; run `proofmesh workspace link <name>` to build one.
+ * The ecosystem overview of a workspace (A11): its repositories as nodes with their member snapshots, the cross-repository links between them by type with match confidence, and the client facts that matched nothing, as unresolved boundaries; with shared_tables, the tables two or more members reach. Answers from the workspace's sealed link file; run `proofmesh workspace link <name>` to build one.
  */
 export interface GetEcosystemInput {
 /**
@@ -2916,6 +3190,14 @@ workspace: string
  * Pin a sealed link file; default is the latest sealed for the workspace.
  */
 link_file_id?: string
+/**
+ * Also list the tables reached from two or more members, with reader and writer sites per repository and the services the identity map names (#610). Computed when the link file was sealed.
+ */
+shared_tables?: boolean
+/**
+ * Only the shared table with this name, bare or qualified, without case; implies shared_tables.
+ */
+table?: string
 limits?: {
 timeout_ms?: number
 max_rows?: number
