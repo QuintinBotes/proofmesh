@@ -3848,6 +3848,18 @@
     ],
     "FR5604": [
       "packages/proofmesh/test/rule-changes.test.ts"
+    ],
+    "FR5800": [
+      "packages/proofmesh/test/patch-validate.test.ts"
+    ],
+    "FR5801": [
+      "packages/proofmesh/test/patch-validate.test.ts"
+    ],
+    "FR5802": [
+      "packages/proofmesh/test/snapshot-patch.test.ts"
+    ],
+    "FR5803": [
+      "packages/proofmesh/test/patch-validate.test.ts"
     ]
   },
   "manual": {
