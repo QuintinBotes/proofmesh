@@ -3878,6 +3878,30 @@
     ],
     "FR5604": [
       "packages/proofmesh/test/rule-changes.test.ts"
+    ],
+    "FR5700": [
+      "packages/proofmesh/test/docs.test.ts"
+    ],
+    "FR5701": [
+      "packages/proofmesh/test/docs.test.ts"
+    ],
+    "FR5702": [
+      "packages/proofmesh/test/docs.test.ts"
+    ],
+    "FR5703": [
+      "packages/proofmesh/test/docs.test.ts"
+    ],
+    "FR5704": [
+      "packages/proofmesh/test/docs.test.ts"
+    ],
+    "FR5705": [
+      "packages/proofmesh/test/docs.test.ts"
+    ],
+    "FR5706": [
+      "packages/proofmesh/test/docs.test.ts"
+    ],
+    "FR5707": [
+      "packages/proofmesh/test/docs.test.ts"
     ]
   },
   "manual": {

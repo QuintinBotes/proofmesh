@@ -94,6 +94,18 @@ Import refuses, with the reason, and changes nothing when:
 
 A file edited in the clone before import is published stale: import prints it, and every answer says so. By default, evidence uses matching files in the clone. With `--include-source`, a stale file’s evidence can show the original snapshot bytes, verified against their digest. Every answer from an imported snapshot carries `snapshot.imported` (origin, time, stale count), a first limitation beginning `imported:` and, in lean text, `imported` in the header line. The digests show that the file is the one that was exported and unchanged; they do not show who exported it, so its facts are only as honest as the data directory that built it. Import never grants build evaluation and runs no code. The next `proofmesh index` seals a local snapshot. It reuses per-file facts whose adapter, analysis mode, configuration, file and dependency inputs still match, and recomputes workspace facts. Older 0.1 archives carry no reusable facts and require a full first index. Retention (`gc`) keeps fact objects referenced by retained snapshots.
 
+## Architecture and API docs from the graph (#607; FR5700 to FR5707)
+
+```sh
+proofmesh docs my-repo --out docs/generated
+```
+
+Writes `architecture.md` and `api.md` from the repository's current snapshot. Both name the repository, the snapshot id and the commit, and the same snapshot renders the same text. No model writes any of it: each bullet is a row a query tool returned (`query_graph`, `find_rules`, `get_orm_loads`, `get_table_reach` and the service identity map), cited as `path:line`, and what the graph could not say is listed under Limits.
+
+`architecture.md` has the Terrain areas (the first two directories of a file) and the imports and project dependencies between them, the service identity declared in `.proofmesh/services.yaml`, workloads, deploy files and jobs, environment variables with where each is read and set, and the business-rule candidates per area, labelled inferred. `api.md` has each endpoint with its handler, the message channels with their publishers and consumers, and each table with its entities, readers and writers, the endpoints and jobs that reach it, and its schema where DDL or migrations declare one. Limits name the endpoints with no resolved handler, the tables with no declared schema, sections with nothing in them, rows a cap cut (25 rules per area, 200 tables) and the searches a limit stopped.
+
+The files are local: nothing leaves the machine unless you move it. They are not covered by the export allowlist and redaction (#596), which govern `proofmesh export` only, so review them (table, entity and symbol names appear) before they are shared; each file says so in its header. Not covered: formats other than Markdown, and code the adapters do not read.
+
 ## Exporting a query diagram
 
 ```sh
