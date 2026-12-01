@@ -3,6 +3,7 @@
 import type { CallInput } from '../observations/otlp.js'
 import { resolveCalls, symbolResolver, type End } from '../observations/calls.js'
 import { QUERY_FORMATS, readQueries, type QueryFormat } from '../observations/queries.js'
+import { mapComponents, METRIC_FORMATS, readMetrics, type MetricFormat } from '../observations/resilience.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -98,8 +99,33 @@ function importQueries(catalog: Catalog, repository: string, file: string, forma
   return 0
 }
 
+/** proofmesh observe import-metrics <repository> <file> --format otlp-metrics|prometheus (FR4600 to FR4603): breaker and retry components, each mapped to a service only by an exact declaration of the identity map. */
+function importMetrics(catalog: Catalog, repository: string, file: string, format: MetricFormat, flags: { source?: string; from?: string; to?: string }): number {
+  const repo = catalog.repository(repository)
+  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new ProofmeshError('INVALID_ARGUMENT', `${file} is not a file`)
+  const m = readMetrics(file, format)
+  if (!m.components.length) throw new ProofmeshError('INVALID_ARGUMENT', `${file} holds no Resilience4j or Polly breaker or retry metric Proofmesh reads (resilience4j.circuitbreaker.*, resilience4j.retry.calls, resilience.polly.*)`)
+  // A snapshot with no timestamps is dated by the file; counters then run from an unknown start, so give --from.
+  const at = fs.statSync(file).mtime.toISOString(), window = { from: flags.from ?? m.window?.from ?? flags.to ?? at, to: flags.to ?? m.window?.to ?? flags.from ?? at }
+  if (Number.isNaN(Date.parse(window.from)) || Number.isNaN(Date.parse(window.to)) || Date.parse(window.from) > Date.parse(window.to)) throw new ProofmeshError('INVALID_ARGUMENT', '--from and --to take RFC 3339 date-times, from not after to')
+  const source = flags.source ?? path.basename(file)
+  const mapped = mapComponents(catalog, repo, m.components)
+  const r = catalog.importResilience(source, window, mapped.rows, os.userInfo().username)
+  console.log(`${plural(r.written, 'resilience component')} imported for ${repo.name} from ${source} (${format}), window ${window.from} to ${window.to}${r.replaced ? `, replacing ${r.replaced}` : ''}; ${mapped.rows.filter((x) => x.service).length} mapped to a service, ${mapped.unmapped.length} service label${mapped.unmapped.length === 1 ? '' : 's'} not in the identity map, ${mapped.skipped.length} skipped`)
+  for (const e of mapped.elsewhere) console.log(`  ${e.label}: stored for ${e.repository}`)
+  for (const u of mapped.unmapped) console.log(`  unmapped: ${u}: kept with ${repo.name} and claimed for no service; declare it in a services.yaml`)
+  for (const k of mapped.skipped) console.log(`  skipped ${k.label}: ${k.why}`)
+  console.log('Metric counters count every call, but a snapshot says nothing before its window. A Polly strategy that never fired emits no metric, so Polly metrics can show that a protection fired and never that it did not.')
+  return 0
+}
+
 export function observe(catalog: Catalog, opts: string[], take: (args: string[], flag: string) => string | undefined): number {
-  const format = take(opts, '--format'), source = take(opts, '--source'), server = take(opts, '--server'), test = take(opts, '--test'), strip = take(opts, '--strip-prefix'), from = take(opts, '--from'), to = take(opts, '--to')
+  const format = take(opts, '--format'), source = take(opts, '--source'), server = take(opts, '--server'), test = take(opts, '--test'), strip = take(opts, '--strip-prefix'), from = take(opts, '--from'), to = take(opts, '--to'), rate = take(opts, '--sample-rate')
+  if (rate !== undefined && !(Number(rate) > 0 && Number(rate) <= 1)) throw new ProofmeshError('INVALID_ARGUMENT', `--sample-rate takes a fraction above 0 and at most 1 (the share of traces kept); got ${rate}`)
+  if (opts[0] === 'import-metrics' && opts[1] && opts[2]) {
+    if (!(METRIC_FORMATS as readonly string[]).includes(format ?? '')) throw new ProofmeshError('INVALID_ARGUMENT', `--format takes ${METRIC_FORMATS.join(', ')}; got ${format}`)
+    return importMetrics(catalog, opts[1], path.resolve(opts[2]), format as MetricFormat, { source, from, to })
+  }
   if (opts[0] === 'import-queries' && opts[1] && opts[2]) {
     if (!(QUERY_FORMATS as readonly string[]).includes(format ?? '')) throw new ProofmeshError('INVALID_ARGUMENT', `--format takes ${QUERY_FORMATS.join(', ')}; got ${format}`)
     return importQueries(catalog, opts[1], path.resolve(opts[2]), format as QueryFormat, { source, from, to, server })
@@ -123,21 +149,21 @@ export function observe(catalog: Catalog, opts: string[], take: (args: string[],
     const json = readObservations(file)
     if (json.repository && json.repository !== repo.name && json.repository !== repo.id) throw new ProofmeshError('INVALID_ARGUMENT', `${file} names repository ${json.repository}, not ${repo.name}`)
     const { pairs, failures } = resolveCalls(catalog, repo, json.calls ?? [])
-    const r = catalog.importObservations(repo.id, { ...json, resolved_calls: pairs }, os.userInfo().username)
+    const r = catalog.importObservations(repo.id, { ...json, resolved_calls: pairs, ...(rate ? { sample_rate: Number(rate) } : {}) }, os.userInfo().username)
     if (json.calls) {
       const ambiguous = [...failures.values()].filter(r => r.reason === 'ambiguous').length
       console.log(`${pairs.length} call pairs resolved, ${ambiguous} ambiguous names, ${failures.size - ambiguous} not indexed`)
       for (const [name, f] of failures) console.log(`  ${name}: ${f.reason} ${f.candidates.join(', ')}`.trimEnd())
     }
     const reads = json.property_reads?.length ?? 0
-    console.log(`${r.written} observations imported for ${repo.name} from ${json.source}, window ${json.window.from} to ${json.window.to}${reads ? ` (${reads} property reads)` : ''}${r.replaced ? `, replacing ${r.replaced}` : ''}`)
+    console.log(`${r.written} observations imported for ${repo.name} from ${json.source}, window ${json.window.from} to ${json.window.to}${rate ? `, sample rate ${rate}` : ''}${reads ? ` (${reads} property reads)` : ''}${r.replaced ? `, replacing ${r.replaced}` : ''}`)
     console.log('Observations are reported beside static facts as what was observed in that window, never as load derived from code, and never join snapshot identity.')
     return 0
   }
   if (opts[0] === 'list' && opts[1]) {
     const repo = catalog.repository(opts[1])
     const groups = new Map<string, { count: number; by: string; at: string }>()
-    for (const o of [...catalog.observations(repo.id), ...catalog.allPropertyReads(repo.id), ...(catalog.db.prepare('select source,window_from,window_to,imported_by,imported_at from observation_call where repository_id=? union all select source,window_from,window_to,imported_by,imported_at from observation_query where repository_id=?').all(repo.id, repo.id) as ReturnType<Catalog['observations']>)]) {
+    for (const o of [...catalog.observations(repo.id), ...catalog.allPropertyReads(repo.id), ...(catalog.db.prepare('select source,window_from,window_to,imported_by,imported_at from observation_call where repository_id=? union all select source,window_from,window_to,imported_by,imported_at from observation_query where repository_id=? union all select source,window_from,window_to,imported_by,imported_at from observation_resilience where repository_id=?').all(repo.id, repo.id, repo.id) as ReturnType<Catalog['observations']>)]) {
       const k = `${o.source}  ${o.window_from} to ${o.window_to}`
       const g = groups.get(k) ?? { count: 0, by: o.imported_by, at: o.imported_at }
       g.count++; groups.set(k, g)
@@ -148,5 +174,5 @@ export function observe(catalog: Catalog, opts: string[], take: (args: string[],
     for (const c of coverage) console.log(`${c.source}  ${c.format}  ${c.path}  ${plural(Object.keys(c.files).length, 'file')} matched, ${c.unmatched.length} not matched  by ${c.imported_by} at ${c.imported_at}`)
     return 0
   }
-  throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh observe import <repository> <file.json> | observe import <repository> <report> --format lcov|cobertura|jacoco|go-cover [--source NAME] [--test NAME] [--strip-prefix P] | observe import-queries <repository> <file> --format otlp-json|pg-stat-statements|mysql-digest|slow-log [--source NAME] [--server NAME] [--from T --to T] | observe list <repository> | observe validate <file.json> | observe validate <report> --format F')
+  throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh observe import <repository> <file.json> [--sample-rate R] | observe import-metrics <repository> <file> --format otlp-metrics|prometheus [--source NAME] [--from T --to T] | observe import <repository> <report> --format lcov|cobertura|jacoco|go-cover [--source NAME] [--test NAME] [--strip-prefix P] | observe import-queries <repository> <file> --format otlp-json|pg-stat-statements|mysql-digest|slow-log [--source NAME] [--server NAME] [--from T --to T] | observe list <repository> | observe validate <file.json> | observe validate <report> --format F')
 }

@@ -533,7 +533,7 @@ new: (boolean | null)
 }[]
 sites_omitted: number
 /**
- * Imported runtime call observations joined to the sites. Traces are sampled and an import does not record the rate, so a verdict rests on the window and call count given here; with too little evidence it is unknown, never no.
+ * Imported runtime call observations joined to the sites. Traces are sampled and a verdict names the window, call count and the sampling rate when an import gave one; with too little evidence it is unknown, never no.
  */
 runtime?: {
 /**
@@ -549,7 +549,7 @@ to: string
 } | null)
 sources: string[]
 /**
- * Null: imported observations do not record a sampling rate.
+ * The trace sampling rate of the imports (--sample-rate); the lowest of several, and null when any import gave none.
  */
 sample_rate: (number | null)
 /**
@@ -593,6 +593,21 @@ site: string
 calls: number
 evidence_id: string
 }[]
+/**
+ * The span of the observation windows this verdict rests on.
+ */
+window: ({
+from: string
+to: string
+} | null)
+/**
+ * The trace sampling rate the imports recorded; null when one gave none.
+ */
+sample_rate: (number | null)
+/**
+ * Observed calls the verdict rests on.
+ */
+calls: number
 }
 /**
  * Uncovered sites among the hot_top most-called sites.
@@ -618,8 +633,132 @@ site: string
 calls: number
 evidence_id: string
 }[]
+/**
+ * The span of the observation windows this verdict rests on.
+ */
+window: ({
+from: string
+to: string
+} | null)
+/**
+ * The trace sampling rate the imports recorded; null when one gave none.
+ */
+sample_rate: (number | null)
+/**
+ * Observed calls the verdict rests on.
+ */
+calls: number
 }
 note: string
+/**
+ * Imported breaker and retry metrics (observe import-metrics) for this repository. A metric names no code site, so this says whether the protections fired, not which site ran.
+ */
+resilience?: {
+sources: string[]
+window: {
+from: string
+to: string
+}
+/**
+ * Circuit breakers: never tripped (yes), tripped or rejected a call (no), or too little evidence (unknown).
+ */
+breaker_never_trips: {
+/**
+ * yes: the protection never fired; no: it fired; unknown: too few calls through it, or no component of this kind imported.
+ */
+verdict: ("yes" | "no" | "unknown")
+/**
+ * The span of the metric windows this verdict rests on.
+ */
+window: ({
+from: string
+to: string
+} | null)
+/**
+ * Always null: metric counters count every call, they are not sampled.
+ */
+sample_rate: (number | null)
+/**
+ * Calls through the components in the window.
+ */
+calls: number
+/**
+ * Not-permitted calls (breaker) or calls that needed a retry (retry) in the window.
+ */
+fired: number
+components_total: number
+/**
+ * The components, up to limits.max_rows.
+ */
+components: {
+component: string
+/**
+ * The service the identity map declares for the metric's service label; null when it declares none.
+ */
+service: (string | null)
+/**
+ * The service label the export carried.
+ */
+label: (string | null)
+calls: number
+fired: number
+/**
+ * A breaker was seen open or half-open.
+ */
+opened: boolean
+}[]
+}
+/**
+ * Retries: never retried (yes), retried (no), or too little evidence (unknown).
+ */
+retry_never_retries: {
+/**
+ * yes: the protection never fired; no: it fired; unknown: too few calls through it, or no component of this kind imported.
+ */
+verdict: ("yes" | "no" | "unknown")
+/**
+ * The span of the metric windows this verdict rests on.
+ */
+window: ({
+from: string
+to: string
+} | null)
+/**
+ * Always null: metric counters count every call, they are not sampled.
+ */
+sample_rate: (number | null)
+/**
+ * Calls through the components in the window.
+ */
+calls: number
+/**
+ * Not-permitted calls (breaker) or calls that needed a retry (retry) in the window.
+ */
+fired: number
+components_total: number
+/**
+ * The components, up to limits.max_rows.
+ */
+components: {
+component: string
+/**
+ * The service the identity map declares for the metric's service label; null when it declares none.
+ */
+service: (string | null)
+/**
+ * The service label the export carried.
+ */
+label: (string | null)
+calls: number
+fired: number
+/**
+ * A breaker was seen open or half-open.
+ */
+opened: boolean
+}[]
+}
+note: string
+}
 }
 }[]
 }[]
@@ -1711,7 +1850,7 @@ evidence_id: string
  */
 sites_omitted: number
 /**
- * Imported runtime call observations joined to the sites. Traces are sampled and an import does not record the rate, so a verdict rests on the window and call count given here; with too little evidence it is unknown, never no.
+ * Imported runtime call observations joined to the sites. Traces are sampled and a verdict names the window, call count and the sampling rate when an import gave one; with too little evidence it is unknown, never no.
  */
 runtime?: {
 /**
@@ -1727,7 +1866,7 @@ to: string
 } | null)
 sources: string[]
 /**
- * Null: imported observations do not record a sampling rate.
+ * The trace sampling rate of the imports (--sample-rate); the lowest of several, and null when any import gave none.
  */
 sample_rate: (number | null)
 /**
@@ -1771,6 +1910,21 @@ site: string
 calls: number
 evidence_id: string
 }[]
+/**
+ * The span of the observation windows this verdict rests on.
+ */
+window: ({
+from: string
+to: string
+} | null)
+/**
+ * The trace sampling rate the imports recorded; null when one gave none.
+ */
+sample_rate: (number | null)
+/**
+ * Observed calls the verdict rests on.
+ */
+calls: number
 }
 /**
  * Uncovered sites among the hot_top most-called sites.
@@ -1796,8 +1950,132 @@ site: string
 calls: number
 evidence_id: string
 }[]
+/**
+ * The span of the observation windows this verdict rests on.
+ */
+window: ({
+from: string
+to: string
+} | null)
+/**
+ * The trace sampling rate the imports recorded; null when one gave none.
+ */
+sample_rate: (number | null)
+/**
+ * Observed calls the verdict rests on.
+ */
+calls: number
 }
 note: string
+/**
+ * Imported breaker and retry metrics (observe import-metrics) for this repository. A metric names no code site, so this says whether the protections fired, not which site ran.
+ */
+resilience?: {
+sources: string[]
+window: {
+from: string
+to: string
+}
+/**
+ * Circuit breakers: never tripped (yes), tripped or rejected a call (no), or too little evidence (unknown).
+ */
+breaker_never_trips: {
+/**
+ * yes: the protection never fired; no: it fired; unknown: too few calls through it, or no component of this kind imported.
+ */
+verdict: ("yes" | "no" | "unknown")
+/**
+ * The span of the metric windows this verdict rests on.
+ */
+window: ({
+from: string
+to: string
+} | null)
+/**
+ * Always null: metric counters count every call, they are not sampled.
+ */
+sample_rate: (number | null)
+/**
+ * Calls through the components in the window.
+ */
+calls: number
+/**
+ * Not-permitted calls (breaker) or calls that needed a retry (retry) in the window.
+ */
+fired: number
+components_total: number
+/**
+ * The components, up to limits.max_rows.
+ */
+components: {
+component: string
+/**
+ * The service the identity map declares for the metric's service label; null when it declares none.
+ */
+service: (string | null)
+/**
+ * The service label the export carried.
+ */
+label: (string | null)
+calls: number
+fired: number
+/**
+ * A breaker was seen open or half-open.
+ */
+opened: boolean
+}[]
+}
+/**
+ * Retries: never retried (yes), retried (no), or too little evidence (unknown).
+ */
+retry_never_retries: {
+/**
+ * yes: the protection never fired; no: it fired; unknown: too few calls through it, or no component of this kind imported.
+ */
+verdict: ("yes" | "no" | "unknown")
+/**
+ * The span of the metric windows this verdict rests on.
+ */
+window: ({
+from: string
+to: string
+} | null)
+/**
+ * Always null: metric counters count every call, they are not sampled.
+ */
+sample_rate: (number | null)
+/**
+ * Calls through the components in the window.
+ */
+calls: number
+/**
+ * Not-permitted calls (breaker) or calls that needed a retry (retry) in the window.
+ */
+fired: number
+components_total: number
+/**
+ * The components, up to limits.max_rows.
+ */
+components: {
+component: string
+/**
+ * The service the identity map declares for the metric's service label; null when it declares none.
+ */
+service: (string | null)
+/**
+ * The service label the export carried.
+ */
+label: (string | null)
+calls: number
+fired: number
+/**
+ * A breaker was seen open or half-open.
+ */
+opened: boolean
+}[]
+}
+note: string
+}
 }
 }[]
 }

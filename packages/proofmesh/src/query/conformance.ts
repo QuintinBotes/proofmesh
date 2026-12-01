@@ -58,7 +58,7 @@ function gapRows(rule: Rule, by: string, repo: RepositoryRow, seen: ReturnType<t
       detail: s.covered_by ? `covered by ${s.covered_by.pattern} at ${s.covered_by.path}:${s.covered_by.line}` : s.reason ?? `no ${rule.practice} cover` }
     const seenRun = known && o
     const observed = { verdict: seenRun ? (o.calls > 0 ? 'yes' : 'no') : 'unknown', calls: seenRun ? o.calls : null, hot: seenRun ? o.hot : null,
-      detail: seenRun ? `${o.calls} observed call${o.calls === 1 ? '' : 's'}${o.hot ? ', among the hottest sites' : ''}` : runtime?.note ?? NO_OBSERVATIONS,
+      detail: seenRun ? `${o.calls} observed call${o.calls === 1 ? '' : 's'}${o.hot ? ', among the hottest sites' : ''} (${runtime.window!.from} to ${runtime.window!.to}, sample rate ${runtime.sample_rate ?? 'not recorded'})` : runtime?.note ?? NO_OBSERVATIONS,
       evidence: seenRun ? { kind: 'runtime' as const, ref: `${runtime.sources.join(',')} ${runtime.window!.from}/${runtime.window!.to}`, evidence_id: null } : { kind: 'none' as const, ref: repo.name, evidence_id: null } } as Gaps['rows'][number]['observed']
     return { rule: rule.id, service: repo.name, repository_id: repo.id, site: { path: s.path, line: s.line, in: s.in, site: s.site }, declared, static: stat, observed }
   })

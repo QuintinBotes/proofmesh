@@ -270,7 +270,7 @@
               "unprotected_hot",
               "note"
             ],
-            "description": "Imported runtime call observations joined to the sites. Traces are sampled and an import does not record the rate, so a verdict rests on the window and call count given here; with too little evidence it is unknown, never no.",
+            "description": "Imported runtime call observations joined to the sites. Traces are sampled and a verdict names the window, call count and the sampling rate when an import gave one; with too little evidence it is unknown, never no.",
             "properties": {
               "observed": {
                 "type": "boolean",
@@ -307,7 +307,7 @@
                   "number",
                   "null"
                 ],
-                "description": "Null: imported observations do not record a sampling rate."
+                "description": "The trace sampling rate of the imports (--sample-rate); the lowest of several, and null when any import gave none."
               },
               "calls": {
                 "type": "integer",
@@ -339,7 +339,10 @@
                   "yes",
                   "no",
                   "unknown",
-                  "sites"
+                  "sites",
+                  "window",
+                  "sample_rate",
+                  "calls"
                 ],
                 "description": "Covered sites the observations never saw run: the protection is configured but nothing exercised it. A breaker or retry that did not trip is not told from one that did not run (resilience metrics are separate).",
                 "properties": {
@@ -394,6 +397,38 @@
                         }
                       }
                     }
+                  },
+                  "window": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "required": [
+                      "from",
+                      "to"
+                    ],
+                    "properties": {
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      }
+                    },
+                    "description": "The span of the observation windows this verdict rests on."
+                  },
+                  "sample_rate": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "description": "The trace sampling rate the imports recorded; null when one gave none."
+                  },
+                  "calls": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Observed calls the verdict rests on."
                   }
                 }
               },
@@ -404,7 +439,10 @@
                   "yes",
                   "no",
                   "unknown",
-                  "sites"
+                  "sites",
+                  "window",
+                  "sample_rate",
+                  "calls"
                 ],
                 "description": "Uncovered sites among the hot_top most-called sites.",
                 "properties": {
@@ -459,11 +497,306 @@
                         }
                       }
                     }
+                  },
+                  "window": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "required": [
+                      "from",
+                      "to"
+                    ],
+                    "properties": {
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      }
+                    },
+                    "description": "The span of the observation windows this verdict rests on."
+                  },
+                  "sample_rate": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "description": "The trace sampling rate the imports recorded; null when one gave none."
+                  },
+                  "calls": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Observed calls the verdict rests on."
                   }
                 }
               },
               "note": {
                 "type": "string"
+              },
+              "resilience": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sources",
+                  "window",
+                  "breaker_never_trips",
+                  "retry_never_retries",
+                  "note"
+                ],
+                "description": "Imported breaker and retry metrics (observe import-metrics) for this repository. A metric names no code site, so this says whether the protections fired, not which site ran.",
+                "properties": {
+                  "sources": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "window": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "from",
+                      "to"
+                    ],
+                    "properties": {
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "breaker_never_trips": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "verdict",
+                      "window",
+                      "sample_rate",
+                      "calls",
+                      "fired",
+                      "components_total",
+                      "components"
+                    ],
+                    "description": "Circuit breakers: never tripped (yes), tripped or rejected a call (no), or too little evidence (unknown).",
+                    "properties": {
+                      "verdict": {
+                        "enum": [
+                          "yes",
+                          "no",
+                          "unknown"
+                        ],
+                        "description": "yes: the protection never fired; no: it fired; unknown: too few calls through it, or no component of this kind imported."
+                      },
+                      "window": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "additionalProperties": false,
+                        "required": [
+                          "from",
+                          "to"
+                        ],
+                        "properties": {
+                          "from": {
+                            "type": "string"
+                          },
+                          "to": {
+                            "type": "string"
+                          }
+                        },
+                        "description": "The span of the metric windows this verdict rests on."
+                      },
+                      "sample_rate": {
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "description": "Always null: metric counters count every call, they are not sampled."
+                      },
+                      "calls": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Calls through the components in the window."
+                      },
+                      "fired": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Not-permitted calls (breaker) or calls that needed a retry (retry) in the window."
+                      },
+                      "components_total": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "components": {
+                        "type": "array",
+                        "description": "The components, up to limits.max_rows.",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "component",
+                            "service",
+                            "label",
+                            "calls",
+                            "fired",
+                            "opened"
+                          ],
+                          "properties": {
+                            "component": {
+                              "type": "string"
+                            },
+                            "service": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "The service the identity map declares for the metric's service label; null when it declares none."
+                            },
+                            "label": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "The service label the export carried."
+                            },
+                            "calls": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "fired": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "opened": {
+                              "type": "boolean",
+                              "description": "A breaker was seen open or half-open."
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "retry_never_retries": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "verdict",
+                      "window",
+                      "sample_rate",
+                      "calls",
+                      "fired",
+                      "components_total",
+                      "components"
+                    ],
+                    "description": "Retries: never retried (yes), retried (no), or too little evidence (unknown).",
+                    "properties": {
+                      "verdict": {
+                        "enum": [
+                          "yes",
+                          "no",
+                          "unknown"
+                        ],
+                        "description": "yes: the protection never fired; no: it fired; unknown: too few calls through it, or no component of this kind imported."
+                      },
+                      "window": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "additionalProperties": false,
+                        "required": [
+                          "from",
+                          "to"
+                        ],
+                        "properties": {
+                          "from": {
+                            "type": "string"
+                          },
+                          "to": {
+                            "type": "string"
+                          }
+                        },
+                        "description": "The span of the metric windows this verdict rests on."
+                      },
+                      "sample_rate": {
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "description": "Always null: metric counters count every call, they are not sampled."
+                      },
+                      "calls": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Calls through the components in the window."
+                      },
+                      "fired": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Not-permitted calls (breaker) or calls that needed a retry (retry) in the window."
+                      },
+                      "components_total": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "components": {
+                        "type": "array",
+                        "description": "The components, up to limits.max_rows.",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "component",
+                            "service",
+                            "label",
+                            "calls",
+                            "fired",
+                            "opened"
+                          ],
+                          "properties": {
+                            "component": {
+                              "type": "string"
+                            },
+                            "service": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "The service the identity map declares for the metric's service label; null when it declares none."
+                            },
+                            "label": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "The service label the export carried."
+                            },
+                            "calls": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "fired": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "opened": {
+                              "type": "boolean",
+                              "description": "A breaker was seen open or half-open."
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                }
               }
             }
           }
