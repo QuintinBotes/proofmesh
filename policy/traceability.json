@@ -4115,6 +4115,9 @@
     "FR7777": [
       "packages/proofmesh/test/csharp.closed-generics.test.ts"
     ],
+    "FR7900": [
+      "packages/proofmesh/test/compose-quoted-env.test.ts"
+    ],
     "FR7500": [
       "packages/proofmesh/test/index-stalls.test.ts"
     ],
