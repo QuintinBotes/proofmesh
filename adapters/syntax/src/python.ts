@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import readline from 'node:readline'
 import { createRequire } from 'node:module'
 import { Parser, type Node } from 'web-tree-sitter'
@@ -30,9 +31,6 @@ const pyrightVersion = JSON.parse(fs.readFileSync(path.join(pyrightRoot, 'packag
 const typeshed = path.join(pyrightRoot, 'dist', 'typeshed-fallback')
 
 // ---- Pyright over the Language Server Protocol ----
-let server: ChildProcess
-let buffer = Buffer.alloc(0), nextId = 1
-const pending = new Map<number, (v: unknown) => void>()
 // Untyped code can make Pyright infer return types across the whole program for one definition request; PROOFMESH_PYRIGHT_UNANNOTATED=off,
 // which the core passes as `pyright_unannotated` at initialize, tells it not to analyse unannotated function bodies, trading some resolution
 // inside them for bounded time.
@@ -41,35 +39,63 @@ const settings = () => ({ typeCheckingMode: 'off', diagnosticMode: 'openFilesOnl
 // `pyright: off` in the configuration (PROOFMESH_PYRIGHT=off for the core): Pyright never starts. Declarations and imports still come
 // from Tree-sitter, bases and overrides from the imports alone; every call stays unresolved, and the adapter says it resolves none.
 let PYRIGHT_OFF = false
-function write(m: unknown) { if (PYRIGHT_OFF) return; const s = JSON.stringify(m); server.stdin!.write(`Content-Length: ${Buffer.byteLength(s)}\r\n\r\n${s}`) }
 /** How long one Pyright request may take before its call is reported unresolved; a stuck request must not stall the whole index. */
 const REQUEST_MS = 60000
-let timedOut = 0
-function request<T>(method: string, params: unknown): Promise<T | null> {
-  return new Promise((resolve) => {
-    const id = nextId++
-    const timer = setTimeout(() => { if (pending.delete(id)) { timedOut++; resolve(null) } }, REQUEST_MS)
-    pending.set(id, (v) => { clearTimeout(timer); resolve(v as T) })
-    write({ jsonrpc: '2.0', id, method, params })
-  })
+// One Pyright language server and what it holds: its pipe, its open files, how many files it has answered. Files are spread over several of these
+// (serverCount); each file is analysed start to finish on one, which `ambient` names for every request made inside it.
+class Session {
+  child!: ChildProcess
+  buffer = Buffer.alloc(0)
+  nextId = 1
+  pending = new Map<number, (v: unknown) => void>()
+  openFiles = new Map<string, number>()
+  /** Files analysed since the server started; a long session answers ever more slowly on untyped code, so it is replaced after SESSION_FILES. */
+  files = 0
+  /** Requests that got no answer in REQUEST_MS: counted per server, so one server's silence never marks another's call unresolved. */
+  timedOut = 0
+  write(m: unknown) { if (PYRIGHT_OFF) return; const s = JSON.stringify(m); this.child.stdin!.write(`Content-Length: ${Buffer.byteLength(s)}\r\n\r\n${s}`) }
+  request<T>(method: string, params: unknown): Promise<T | null> {
+    return new Promise((resolve) => {
+      const id = this.nextId++
+      const timer = setTimeout(() => { if (this.pending.delete(id)) { this.timedOut++; resolve(null) } }, REQUEST_MS)
+      this.pending.set(id, (v) => { clearTimeout(timer); resolve(v as T) })
+      this.write({ jsonrpc: '2.0', id, method, params })
+    })
+  }
+  notify(method: string, params: unknown) { this.write({ jsonrpc: '2.0', method, params }) }
+  /** Starts Pyright and completes the LSP handshake; called at initialize and again at every restart. */
+  async start() {
+    if (PYRIGHT_OFF) return
+    // An empty path: Pyright is started by its full path and finds no interpreter to run, so no start-up file of any environment executes (D14).
+    this.child = spawn(process.execPath, [path.join(pyrightRoot, 'langserver.index.js'), '--stdio'], { env: { PATH: '', HOME: process.env.HOME ?? '' }, stdio: ['pipe', 'pipe', 'ignore'] })
+    this.child.stdout!.on('data', (d: Buffer) => {
+      this.buffer = Buffer.concat([this.buffer, d])
+      for (;;) {
+        const h = this.buffer.indexOf('\r\n\r\n'); if (h < 0) return
+        const len = Number(/Content-Length: (\d+)/i.exec(this.buffer.subarray(0, h).toString())![1])
+        if (this.buffer.length < h + 4 + len) return
+        const msg = JSON.parse(this.buffer.subarray(h + 4, h + 4 + len).toString()); this.buffer = this.buffer.subarray(h + 4 + len)
+        if (msg.id !== undefined && !msg.method && this.pending.has(msg.id)) { this.pending.get(msg.id)!(msg.result ?? null); this.pending.delete(msg.id) }
+        else if (msg.method === 'workspace/configuration') this.write({ jsonrpc: '2.0', id: msg.id, result: msg.params.items.map((i: { section?: string }) => (i.section === 'python.analysis' ? settings() : i.section === 'python' ? { analysis: settings() } : {})) })
+        else if (msg.id !== undefined && msg.method) this.write({ jsonrpc: '2.0', id: msg.id, result: null })
+      }
+    })
+    const root = `file://${workspace}`
+    await this.request('initialize', { processId: process.pid, rootUri: root, workspaceFolders: [{ uri: root, name: 'workspace' }], capabilities: { workspace: { configuration: true }, textDocument: { definition: {} } } })
+    this.notify('initialized', {})
+    this.notify('workspace/didChangeConfiguration', { settings: { python: { analysis: settings() } } })
+  }
+  async restart() {
+    this.child.kill(); this.buffer = Buffer.alloc(0); this.pending.clear(); this.openFiles.clear(); this.files = 0
+    await this.start()
+  }
 }
-const notify = (method: string, params: unknown) => write({ jsonrpc: '2.0', method, params })
-function startPyright() {
-  // An empty path: Pyright is started by its full path and finds no interpreter to run, so no start-up file of any environment executes (D14).
-  server = spawn(process.execPath, [path.join(pyrightRoot, 'langserver.index.js'), '--stdio'], { env: { PATH: '', HOME: process.env.HOME ?? '' }, stdio: ['pipe', 'pipe', 'ignore'] })
-  server.stdout!.on('data', (d: Buffer) => {
-    buffer = Buffer.concat([buffer, d])
-    for (;;) {
-      const h = buffer.indexOf('\r\n\r\n'); if (h < 0) return
-      const len = Number(/Content-Length: (\d+)/i.exec(buffer.subarray(0, h).toString())![1])
-      if (buffer.length < h + 4 + len) return
-      const msg = JSON.parse(buffer.subarray(h + 4, h + 4 + len).toString()); buffer = buffer.subarray(h + 4 + len)
-      if (msg.id !== undefined && !msg.method && pending.has(msg.id)) { pending.get(msg.id)!(msg.result ?? null); pending.delete(msg.id) }
-      else if (msg.method === 'workspace/configuration') write({ jsonrpc: '2.0', id: msg.id, result: msg.params.items.map((i: { section?: string }) => (i.section === 'python.analysis' ? settings() : i.section === 'python' ? { analysis: settings() } : {})) })
-      else if (msg.id !== undefined && msg.method) write({ jsonrpc: '2.0', id: msg.id, result: null })
-    }
-  })
-}
+const sessions: Session[] = []
+const ambient = new AsyncLocalStorage<Session>()
+/** The server the current file is analysed on; the workspace rules, which run outside any file, use the first. */
+const here = () => ambient.getStore() ?? sessions[0]!
+const request = <T>(method: string, params: unknown) => here().request<T>(method, params)
+const notify = (method: string, params: unknown) => here().notify(method, params)
 
 // ---- Declarations ----
 type FileFacts = { text: string; at: Uint32Array; tree: { rootNode: Node }; symbols: Sym[]; byName: Map<string, string>; classes: Map<string, Node>; constants: Map<string, string>; ids: Map<number, string> }
@@ -376,9 +402,9 @@ type Found = { file: string; start: { line: number; character: number } }
 /** Where Pyright says a name is defined, or null when it answered nothing in time. The file must be open: Pyright answers nothing in a closed one. */
 async function definitionsOf(file: string, name: Node): Promise<Found[] | null> {
   if (PYRIGHT_OFF) return []
-  const before = timedOut
-  const raw = await request<Location | Location[] | null>('textDocument/definition', { textDocument: { uri: `file://${path.join(workspace, file)}` }, position: { line: name.startPosition.row, character: name.startPosition.column } })
-  if (timedOut > before) return null
+  const session = here(), before = session.timedOut
+  const raw = await session.request<Location | Location[] | null>('textDocument/definition', { textDocument: { uri: `file://${path.join(workspace, file)}` }, position: { line: name.startPosition.row, character: name.startPosition.column } })
+  if (session.timedOut > before) return null
   return (Array.isArray(raw) ? raw : raw ? [raw] : []).map((l) => ({ file: decodeURIComponent((l.targetUri ?? l.uri ?? '').replace(/^file:\/\//, '')), start: (l.targetSelectionRange ?? l.range)!.start }))
 }
 const inRepository = (l: Found) => l.file.startsWith(workspace + '/') && pythonFiles.has(path.relative(workspace, l.file))
@@ -386,9 +412,9 @@ const inRepository = (l: Found) => l.file.startsWith(workspace + '/') && pythonF
 const declaredAt = async (l: Found) => (inRepository(l) ? (await readFacts(path.relative(workspace, l.file))).byName.get(`${l.start.line}:${l.start.character}`) : undefined)
 const fileOf = (id: string) => id.slice(0, id.lastIndexOf('#'))
 
-const openFiles = new Map<string, number>()
 /** Runs fn with the file open in Pyright; opened and closed once however many callers nest. */
 async function inOpenFile<T>(file: string, fn: () => Promise<T>): Promise<T> {
+  const { openFiles } = here()
   const uri = `file://${path.join(workspace, file)}`, { text } = await readFacts(file)
   const n = openFiles.get(file) ?? 0
   if (!n) notify('textDocument/didOpen', { textDocument: { uri, languageId: 'python', version: 1, text } })
@@ -984,27 +1010,48 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
   return { symbols, relationships }
 }
 
-/** Starts Pyright and completes the LSP handshake; called at initialize and again at every restart. */
-async function startSession() {
-  if (PYRIGHT_OFF) return
-  startPyright()
-  const root = `file://${workspace}`
-  await request('initialize', { processId: process.pid, rootUri: root, workspaceFolders: [{ uri: root, name: 'workspace' }], capabilities: { workspace: { configuration: true }, textDocument: { definition: {} } } })
-  notify('initialized', {})
-  notify('workspace/didChangeConfiguration', { settings: { python: { analysis: settings() } } })
+/** Files analysed by one Pyright before it is replaced. */
+const SESSION_FILES = 40
+
+/**
+ * How many Pyright servers the files are shared over, a function of the repository alone so that the same commit gives the same rows on any
+ * machine: one per SERVER_EVERY Python files, at most MAX_SERVERS, or the number PROOFMESH_PYRIGHT_SERVERS (`pyright_servers` at initialize) names.
+ * Only the adapter's memory budget lowers it (a server is about SERVER_MB, and no more than half the budget may be servers); the number in use
+ * is then in the toolchain, so a snapshot made with another number has another identity. The cores never decide it: they set `concurrency`, how many
+ * servers work at once, which changes no assignment.
+ */
+const SERVER_MB = 1500, SERVER_EVERY = 150, MAX_SERVERS = 8
+function serverCount(files: number, asked: unknown): number {
+  const budgetMb = Number(/--max-old-space-size=(\d+)/.exec(process.execArgv.join(' '))?.[1]) || os.totalmem() / 2 ** 21
+  const chosen = Number.isInteger(Number(asked)) && Number(asked) > 0 ? Number(asked) : Math.min(MAX_SERVERS, Math.ceil(files / SERVER_EVERY))
+  return Math.max(1, Math.min(chosen, Math.floor(budgetMb / 2 / SERVER_MB)))
+}
+/** The server each Python file belongs to: the files largest first (then by path), each to the server with the fewest bytes so far. */
+function dealFiles(files: Iterable<string>, servers: number): Map<string, number> {
+  const size = (p: string) => { try { return fs.statSync(path.join(workspace, p)).size } catch { return 0 } }
+  const sized = [...files].map((p) => [p, size(p)] as const).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+  const load = Array<number>(servers).fill(0), dealt = new Map<string, number>()
+  for (const [p, n] of sized) { const k = load.indexOf(Math.min(...load)); dealt.set(p, k); load[k]! += n + 1 }
+  return dealt
+}
+let serverOf = new Map<string, number>()
+let rank = new Map<string, number>()
+/** Lets at most `concurrency` servers analyse at once; the others wait their turn, and the assignment of files to servers is the same. */
+let concurrency = 1, running = 0
+const waiting: Array<() => void> = []
+async function turn<T>(fn: () => Promise<T>): Promise<T> {
+  if (running >= concurrency) await new Promise<void>((resolve) => waiting.push(resolve))
+  running++
+  try { return await fn() } finally { running--; waiting.shift()?.() }
 }
 
-/** Files analysed by the current Pyright; a long session answers ever more slowly on untyped code, so it is replaced after this many. */
-const SESSION_FILES = 40
-let sessionFiles = 0
-
 async function analyse(file: string) {
-  if (!PYRIGHT_OFF && sessionFiles >= SESSION_FILES) {
-    server.kill(); buffer = Buffer.alloc(0); pending.clear(); openFiles.clear(); sessionFiles = 0
-    await startSession()
+  const session = here()
+  if (!PYRIGHT_OFF && session.files >= SESSION_FILES) {
+    await session.restart()
     send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `Pyright restarted before ${file}` } })
   }
-  sessionFiles++
+  session.files++
   return waitingOnPyright(file, () => inOpenFile(file, () => analyseWithPyright(file)))
 }
 
@@ -1207,9 +1254,16 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
       // The src layout: `import pkg` names src/pkg, as Pyright's own autoSearchPaths would find it (which any extra path switches off).
       sourceRoots = [...pythonFiles].some((p) => p.startsWith('src/')) ? ['src'] : []
       extraPaths = [...sourceRoots.map((r) => path.join(workspace, r)), ...(sitePackages ? searchPaths(sitePackages, req.params.repository_root) : [])]
-      await startSession()
+      sessions.length = 0
+      const servers = PYRIGHT_OFF ? 1 : serverCount(pythonFiles.size, req.params.config?.pyright_servers)
+      const cores = Number(req.params.config?.pyright_concurrency)
+      concurrency = Number.isInteger(cores) && cores > 0 ? cores : Math.max(1, os.availableParallelism() - 1)
+      serverOf = dealFiles(pythonFiles, servers)
+      rank = new Map([...pythonFiles].sort().map((p, i) => [p, i]))
+      for (let i = 0; i < servers; i++) sessions.push(new Session())
+      await Promise.all(sessions.map((x) => x.start()))
       reply({
-        adapter: { id: 'python', version: VERSION, protocol_version: '1.3', languages: ['python'], toolchain: { ...toolchain(['python']), pyright: PYRIGHT_OFF ? 'off' : pyrightVersion, pyright_unannotated: unannotated } },
+        adapter: { id: 'python', version: VERSION, protocol_version: '1.3', languages: ['python'], toolchain: { ...toolchain(['python']), pyright: PYRIGHT_OFF ? 'off' : pyrightVersion, pyright_unannotated: unannotated, ...(sessions.length > 1 ? { pyright_servers: String(sessions.length) } : {}) } },
         capabilities: { symbols: true, imports: true, resolved_calls: !PYRIGHT_OFF }, external_inputs: distributions.map((d) => `pypi:${d.replace(/-(?=[^-]*$)/, '/')}`), units: await units(),
       })
     } else if (req.method === 'workspace') {
@@ -1223,21 +1277,31 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
       reply(out)
     } else if (req.method === 'analyze') {
       const out = { symbols: [] as unknown[], relationships: [] as unknown[], file_results: [] as unknown[], diagnostics: [] as unknown[] }
-      for (const p of req.params.paths as string[]) {
-        try {
-          const r = await analyse(p)
-          out.symbols.push(...r.symbols); out.relationships.push(...r.relationships); out.file_results.push(r.result)
-          // Progress: the core's timeout measures silence, and Pyright may take seconds over a large file.
-          send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `analysed ${p}` } })
-        } catch (e) {
-          out.file_results.push({ path: p, status: 'failed', capabilities: { text: 'complete', syntax: 'failed' } })
-          out.diagnostics.push({ level: 'error', message: `could not analyse ${p}: ${(e as Error).message}` })
+      // Each file belongs to one server, by the deal made at initialize from the file list alone; a server takes its files in the order of that list.
+      // So which files a server saw before another, and when it restarts, never depends on timing or on how many servers could run at once.
+      // The rows are put together in the order the files were asked for.
+      const paths = req.params.paths as string[], answers: Array<Awaited<ReturnType<typeof analyse>> | Error> = []
+      const queues = sessions.map(() => [] as number[])
+      for (const i of paths.map((_, i) => i).sort((a, b) => (rank.get(paths[a]!) ?? 0) - (rank.get(paths[b]!) ?? 0) || a - b)) queues[(serverOf.get(paths[i]!) ?? 0) % sessions.length]!.push(i)
+      await Promise.all(sessions.map((session, k) => ambient.run(session, async () => {
+        for (const i of queues[k]!) {
+          try {
+            answers[i] = await turn(() => analyse(paths[i]!))
+            // Progress: the core's timeout measures silence, and Pyright may take seconds over a large file.
+            send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `analysed ${paths[i]}` } })
+          } catch (e) { answers[i] = e as Error }
         }
+      })))
+      for (const [i, r] of answers.entries()) {
+        if (r instanceof Error) {
+          out.file_results.push({ path: paths[i], status: 'failed', capabilities: { text: 'complete', syntax: 'failed' } })
+          out.diagnostics.push({ level: 'error', message: `could not analyse ${paths[i]}: ${r.message}` })
+        } else { out.symbols.push(...r.symbols); out.relationships.push(...r.relationships); out.file_results.push(r.result) }
       }
       reply(out)
     } else if (req.method === 'shutdown') {
       reply({})
-      server?.kill()
+      for (const x of sessions) x.child?.kill()
       process.exit(0)
     }
   } catch (e) {
