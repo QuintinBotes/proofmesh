@@ -121,6 +121,8 @@ export function App() {
   const [reviewRow, setReviewRow] = useState<{ row: Row; tests: Awaited<ReturnType<typeof testsOf>> | null | Error } | null>(null)
   const reviewTerrain = useMemo(() => (review ? { ...review.terrain, pairs: [] } : null), [review])
   const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null)
+  const workspacesRef = useRef(workspaces)
+  workspacesRef.current = workspaces
   // The registered repositories, when there are several and none is chosen yet: the page asks which to open (#523).
   const [choices, setChoices] = useState<Array<{ id: string; name: string; root: string }> | null>(null)
   const [picked, setPicked] = useState<string | null>(null)
@@ -268,12 +270,17 @@ export function App() {
 
   // The workspace list is read each time the tab opens, so one created meanwhile appears without a reload.
   useEffect(() => { if (mode === 'ecosystem') fetchWorkspaces().then(setWorkspaces).catch(() => setWorkspaces([])) }, [mode])
+  // A workspace linked since the tab was last open is read again when the list arrives, so the instruction to link it can be followed from here.
+  useEffect(() => { if (mode === 'ecosystem' && workspace && !ecosystem && !loading && workspaces?.find((w) => w.name === workspace)?.linked) void loadEcosystem(workspace, false) }, [workspaces]) // eslint-disable-line react-hooks/exhaustive-deps
   /** Loads a workspace's overview from its sealed link file; nothing about any member is fetched. push adds a history entry. */
   const loadEcosystem = useCallback(async (name: string, push = true) => {
     setWorkspace(name)
     setEcosystem(null)
     if (push) window.history.pushState(null, '', name ? `?workspace=${encodeURIComponent(name)}` : window.location.pathname)
     if (!name) return
+    // An unlinked workspace has no overview to ask for: the page says so, and nothing is requested (#747).
+    const known = (workspacesRef.current ?? await fetchWorkspaces().catch(() => null))?.find((w) => w.name === name)
+    if (known && !known.linked) { setError(null); setAnswered((n) => n + 1); return }
     setLoading(true)
     try { setEcosystem((await callTool('get_ecosystem', { workspace: name })).data as Ecosystem); setError(null) } catch (e) { report(e) } finally { setLoading(false); setAnswered((n) => n + 1) }
   }, [report])
@@ -626,8 +633,11 @@ export function App() {
   }
 
   const cov = status?.coverage
+  const unlinked = !!workspace && workspaces?.find((w) => w.name === workspace)?.linked === false
+  // Several repositories and none chosen: the only thing to act on is the list, so the controls, the map's switch and the map's legend are not shown (#746).
+  const picking = !!choices && !status && mode === 'terrain'
   return (
-    <div className="app" data-drawer={drawer ? 'open' : 'closed'}>
+    <div className="app" data-drawer={drawer ? 'open' : 'closed'} data-picking={picking || undefined}>
       <header className="top">
         <div className="brand"><span className="mark" aria-hidden="true">◎</span> PROOFMESH <span className="dim">OBSERVATORY</span></div>
         <div className="tabs" role="tablist" aria-label="Mode">
@@ -665,9 +675,10 @@ export function App() {
           <section aria-label="Workspace">
             <label htmlFor="workspace">Workspace</label>
             <select id="workspace" value={workspace} onChange={(e) => loadEcosystem(e.target.value)}>
-              <option value="">{workspaces === null ? 'Loading…' : workspaces.length ? 'Choose a workspace' : 'No workspaces; create one with proofmesh workspace add'}</option>
-              {workspaces?.map((w) => <option key={w.name} value={w.name}>{w.name} ({w.members.length})</option>)}
+              <option value="">{workspaces === null ? 'Loading…' : workspaces.length ? 'Choose a workspace' : 'No workspaces yet'}</option>
+              {workspaces?.map((w) => <option key={w.name} value={w.name}>{w.name} ({w.members.length}{w.linked ? '' : ', not linked'})</option>)}
             </select>
+            {workspaces?.length === 0 && <p className="dim" role="note">Create one in a terminal with <code>proofmesh workspace add</code>.</p>}
             {ecosystem && <p className="dim" role="note">Link file {ecosystem.workspace.link_file_id.slice(0, 13)}, sealed {new Date(ecosystem.workspace.sealed_at).toLocaleDateString()}. Rules: {Object.entries(ecosystem.workspace.rules).map(([r, v]) => `${r} ${v}`).join(', ')}.</p>}
           </section>
         )}
@@ -762,7 +773,7 @@ export function App() {
       )}
       <main className="center" aria-label="Trace" data-loading={loading}>
         {/* Diff is a table of its own, so the graph-or-table switch has nothing to switch there. */}
-        {mode !== 'diff' && (
+        {mode !== 'diff' && !picking && (
           <div className="switch" role="group" aria-label="View">
             {/* Explore's lens, a path included, is DOM rows, so it needs no WebGL. */}
             <button type="button" aria-pressed={!tableView && (!noWebGl || mode === 'explore')} disabled={noWebGl && mode !== 'explore'} onClick={() => setTableView(false)}>Graph</button>
@@ -846,7 +857,9 @@ export function App() {
             </ul>
           </section>
         )}
-        {mode === 'ecosystem' && !ecosystem && !loading && <p className="hint">Pick a workspace to see its repositories and the links between them.</p>}
+        {mode === 'ecosystem' && !ecosystem && !loading && (unlinked
+          ? <p className="hint" role="status">Workspace {workspace} has not been linked yet. Run <code>proofmesh workspace link {workspace}</code> in a terminal, then open this view again.</p>
+          : !workspace && <p className="hint">Pick a workspace to see its repositories and the links between them.</p>)}
         {ecosystem && mode === 'ecosystem' && (tableView || noWebGl) && (
           <section className="table-view" aria-label="Ecosystem table">
             <table>
@@ -983,7 +996,7 @@ export function App() {
           {evidence.focusId && <button type="button" onClick={() => void loadFocus(evidence.focusId!)}>Explore from here</button>}
         </aside>
       )}
-      <section className="legend" aria-label="Legend" data-open={legendOpen}>
+      {!picking && <section className="legend" aria-label="Legend" data-open={legendOpen}>
         <button type="button" className="legend-toggle" aria-expanded={legendOpen} onClick={() => setLegendOpen((o) => !o)}>Legend{exportable ? ' and export' : ''}<span aria-hidden="true">{legendOpen ? '▾' : '▴'}</span></button>
         {mode === 'terrain' && <div className="dim">Each cluster is an area, in a colour that only tells areas apart; linked symbols are pulled together. Zoom in to read names, the busiest first; point at or click a symbol to light its neighbours. Lines between clusters are bundles of relationships, the arrowhead at the area called: solid is observed, dashed is inferred; the twelve strongest and every inferred one are drawn, with every bundle of the area under the pointer. Hatching marks an area with over 4% of its calls unresolved; a dashed ghost cell holds files the graph cannot analyse. Click a bundle to list its relationships.</div>}
         {mode === 'ecosystem' && <div className="dim">Each node is a repository, sized by its symbols; a label ending “newer snapshot exists” was linked from a snapshot that is no longer its current one. Lines are links between repositories, thicker for more; an amber line has candidates only. Short amber stubs are client facts that matched nothing in the workspace. Click a repository to see its links and colour the others by their relation to it; open it from there.
@@ -998,7 +1011,7 @@ export function App() {
             {evidence?.text && <label><input type="checkbox" checked={includeSource} onChange={(e) => setIncludeSource(e.target.checked)} /> include the source shown in the evidence panel</label>}
           </div>
         )}
-      </section>
+      </section>}
       {palette && <Palette commands={commands} galaxy={all} noRepository={!status} onClose={() => setPalette(false)}
         onSymbol={(i) => { focusEvidence.current = true; void openPoint(i) }} onFile={openFile} />}
       <footer className="bottom" aria-live="polite" aria-busy={loading} data-answered={answered} data-testid="conclusion">{loading ? 'Loading…' : mode === 'diff' && diffSource === 'commits' && review ? `Change review ${sideText(review.data.base)}..${sideText(review.data.head)}: ${summaryText(review.data.totals)}. Gate ${gate(review.data.totals).text}.` : mode === 'terrain' ? (galaxy && terrain ? (query.trim().length === 1 ? 'Type at least two characters to search.' : query.trim().length >= 2 ? (all ? `“${query.trim()}”: showing the ${plural(galaxyMatches.length, 'matching symbol')}; click one to explore it.` : 'Loading names…') : galaxyArea !== null ? `${galaxy.areas[galaxyArea]!.name}: ${plural(galaxy.areas[galaxyArea]!.count, 'symbol')}. Click a point to explore it.` : terrainSummary(galaxy, terrain.pairs, drawnPairs.length)) : '') : scene ? scene.conclusion : ''}</footer>

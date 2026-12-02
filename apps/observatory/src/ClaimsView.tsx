@@ -111,17 +111,20 @@ export function ClaimsView({ onError, galaxy, terrain, snapshotId, map, onWebGlF
         return <span key={`t${ref}`} className="trail-mark" data-symbol={qualifiedOf(ref)} title={`${member(qualifiedOf(ref))}: steps ${at.join(', ')}`} aria-hidden="true" style={{ left: p.left, top: p.top }}>{at[0]}{at.length > 1 && <sup>+{at.length - 1}</sup>}</span>
       })}
       {(() => {
+        // The pin is 22 px tall, and 44 where a finger taps it (mobile.css).
+        const touch = window.matchMedia('(pointer: coarse), (max-width: 899px)').matches, pinHeight = touch ? 44 : 22
         const shown = (claims ?? []).flatMap((c) => {
           const ref = refOf(String(c.proposition.source)), i = points.get(ref)
           if (i === undefined) return []
           const state = pinState(c.latest, snapshotId)
-          return [{ c, ref, state, ...pointOnScreen(galaxy, v, i), width: state === 'stale' ? 170 : 28 }]
+          return [{ c, ref, state, ...pointOnScreen(galaxy, v, i), width: state === 'stale' ? 170 : touch ? 44 : 28 }]
         })
-        const tops = stackPins(shown)
-        return shown.map(({ c, ref, state, left }, k) => {
+        // A pin stands above its symbol, so its top edge is a pin's height above `top`: that, and its sides, stay inside the map (#744).
+        const tops = stackPins(shown, pinHeight + 4, { min: pinHeight, max: v.height })
+        return shown.map(({ c, ref, state, left, width }, k) => {
           const label = `${state === 'stale' ? `checked at ${c.latest!.snapshot_id}, not current` : state === 'none' ? 'not checked' : state}: ${describe(c.proposition, name)}${c.latest ? `, checked at ${c.latest.snapshot_id}` : ''}`
           return (
-            <button key={c.id} type="button" className={`claim-pin ${state}`} data-verdict={state} data-symbol={qualifiedOf(ref)} aria-label={label} title={label} aria-pressed={claim?.id === c.id} style={{ left, top: tops[k] }} onClick={() => setSelected(c.id)}>
+            <button key={c.id} type="button" className={`claim-pin ${state}`} data-verdict={state} data-symbol={qualifiedOf(ref)} aria-label={label} title={label} aria-pressed={claim?.id === c.id} style={{ left: Math.min(Math.max(left, width / 2), Math.max(width / 2, v.width - width / 2)), top: tops[k] }} onClick={() => setSelected(c.id)}>
               {state === 'stale' ? `${GLYPH.stale} checked at ${c.latest!.snapshot_id.slice(0, 13)}` : GLYPH[state]}
             </button>
           )

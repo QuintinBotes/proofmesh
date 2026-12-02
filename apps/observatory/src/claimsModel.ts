@@ -68,12 +68,19 @@ export function pointsByRef(d: GalaxyData): Map<string, number> {
 /** A point's place on screen in the Terrain's current view. */
 export const pointOnScreen = (d: GalaxyData, v: View, i: number) => ({ left: d.positions[i * 2]! * v.kx + v.bx, top: d.positions[i * 2 + 1]! * v.ky + v.by })
 
-/** Pins at nearby symbols are stacked upwards, a pin's height apart, so none covers another: each pin is `width` pixels wide. */
-export function stackPins(pins: Array<{ left: number; top: number; width: number }>, height = 26): number[] {
+/**
+ * Pins at nearby symbols are stacked upwards, a pin's height apart, so none covers another: each pin is `width` pixels wide, and a pin's `top` is the
+ * bottom edge of its box. With a `range` of tops, every pin stays inside it (#744): one that would stack past the top edge goes below instead.
+ */
+export function stackPins(pins: Array<{ left: number; top: number; width: number }>, height = 26, range?: { min: number; max: number }): number[] {
   const placed: Array<{ left: number; top: number; width: number }> = []
   return pins.map((p) => {
-    let top = p.top
-    while (placed.some((q) => Math.abs(q.left - p.left) < (q.width + p.width) / 2 && Math.abs(q.top - top) < height)) top -= height
+    const start = range ? Math.min(Math.max(p.top, range.min), Math.max(range.min, range.max)) : p.top
+    const free = (top: number) => !placed.some((q) => Math.abs(q.left - p.left) < (q.width + p.width) / 2 && Math.abs(q.top - top) < height)
+    const tries: number[] = []
+    for (let k = 0; k < 100; k++) if (!range || start - k * height >= range.min) tries.push(start - k * height)
+    if (range) for (let k = 1; k < 100; k++) if (start + k * height <= range.max) tries.push(start + k * height)
+    const top = tries.find(free) ?? start
     placed.push({ ...p, top })
     return top
   })

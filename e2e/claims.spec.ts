@@ -40,3 +40,33 @@ test('US12 FR061 a claim shows every layer, named by its symbols, and its eviden
   await expect(page.getByRole('region', { name: 'Claim evidence' })).toContainText('integrity: failed')
   await expect(page.getByRole('region', { name: 'Claim evidence' })).toContainText('Source unavailable')
 })
+
+// #744: a phone as the issue names it, 390 x 844, touch. The markers are pinned above their symbols, so one whose symbol is at the top of the map used to stand half outside it.
+test('FR8004 at 390x844 every claim marker lies inside the map and no marker covers another', async ({ browser }) => {
+  const own = await startView()
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
+  try {
+    const page = await context.newPage()
+    await page.goto(own.launchUrl)
+    await page.locator('.crumbs').waitFor()
+    const call = async (tool: string, input: Record<string, unknown>) => (await page.request.post(`${own.origin}/api/v1/tools/${tool}`, { headers: { Origin: own.origin }, data: input })).json()
+    const claim = (statement: string, source: string, target: string) => call('verify_claim', { claim: { statement, proposition: { type: 'relationship', source: `function:packages/${source}`, relationship: 'calls', target: `function:packages/${target}` } } })
+    expect((await claim('handleInvoice calls invoiceTotal.', 'api/src/handler:handleInvoice', 'billing/src/invoice:invoiceTotal')).data.verdict).toBe('supported')
+    expect((await claim('invoiceTotal calls handleInvoice.', 'billing/src/invoice:invoiceTotal', 'api/src/handler:handleInvoice')).data.verdict).toBe('refuted')
+    await page.getByRole('tab', { name: 'Claims' }).tap()
+    const pins = page.locator('.claim-pin')
+    await expect(pins).toHaveCount(2)
+    await page.waitForTimeout(800)
+    const map = (await page.locator('.claims-map').boundingBox())!
+    const boxes = await pins.evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { verdict: el.getAttribute('data-verdict'), x: r.x, y: r.y, width: r.width, height: r.height } }))
+    expect(boxes.map((b) => b.verdict).sort()).toEqual(['refuted', 'supported'])
+    for (const b of boxes) {
+      expect(b.x, b.verdict!).toBeGreaterThanOrEqual(map.x); expect(b.y, b.verdict!).toBeGreaterThanOrEqual(map.y)
+      expect(b.x + b.width, b.verdict!).toBeLessThanOrEqual(map.x + map.width); expect(b.y + b.height, b.verdict!).toBeLessThanOrEqual(map.y + map.height)
+      // A finger taps it.
+      expect(b.height).toBeGreaterThanOrEqual(43.5); expect(b.width).toBeGreaterThanOrEqual(43.5)
+    }
+    const [a, b] = boxes as [typeof boxes[0], typeof boxes[0]]
+    expect(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height, 'the two markers overlap').toBe(false)
+  } finally { await context.close(); own.stop() }
+})

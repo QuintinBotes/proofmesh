@@ -7274,6 +7274,10 @@ envelope?: ("full" | "compact")
 export interface ListWorkspacesData {
 workspaces: {
 name: string
+/**
+ * Whether the workspace has a sealed link file: get_ecosystem answers only for one that does.
+ */
+linked: boolean
 members: {
 repository_id: string
 name: string

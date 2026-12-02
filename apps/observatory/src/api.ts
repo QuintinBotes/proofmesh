@@ -149,7 +149,8 @@ export async function listSnapshots(): Promise<SnapshotInfo[]> {
   return body.snapshots as SnapshotInfo[]
 }
 
-export type Workspace = { name: string; members: Array<{ repository_id: string; name: string }> }
+/** `linked` is whether the workspace has a sealed link file: get_ecosystem answers only for one that does (#747). */
+export type Workspace = { name: string; linked: boolean; members: Array<{ repository_id: string; name: string }> }
 export async function fetchWorkspaces(): Promise<Workspace[]> {
   const r = await fetch('/api/workspaces', { credentials: 'same-origin' })
   const body = await r.json().catch(() => ({}))

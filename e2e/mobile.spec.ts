@@ -1,6 +1,7 @@
 import fs from 'node:fs'
+import path from 'node:path'
 import { devices, expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { startView } from './view'
+import { ROOT, startView } from './view'
 
 // #565: the Observatory on a phone and a tablet. Chromium stands in for each device (viewport, pixel ratio, touch, user agent), as the
 // suite's other tests do; screenshots of every step go to PROOFMESH_SHOTS (default e2e/test-results/mobile) to be looked at.
@@ -187,3 +188,55 @@ for (const name of PROFILES) {
     })
   })
 }
+
+// #743 and #748: a phone as the issues name it, 390 x 844, touch.
+const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }
+const overlap = (a: { x: number; y: number; width: number; height: number }, b: typeof a) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+
+test('FR8002 FR8003 at 390x844 the Explore start view starts below the Graph/Table toggle, and every card ends inside the screen', async ({ browser }) => {
+  const view = await startView()
+  const context = await browser.newContext(PHONE)
+  try {
+    const page = await context.newPage()
+    // A most-referenced symbol with a qualified name that has no break in it, as zod's packages/zod/src/v4/classic/schemas:ZodType.safeParse has.
+    await page.route('**/api/v1/tools/workspace_status', async (route) => {
+      const response = await route.fetch(), body = await response.json()
+      if (body.data?.hubs?.[0]) body.data.hubs[0].qualified_name = 'packages/zod/src/v4/classic/schemas/internal/deeply/nested:ZodType.safeParseWithAVeryLongMemberName'
+      await route.fulfill({ response, json: body })
+    })
+    await page.goto(view.launchUrl)
+    await expect(page.getByTestId('conclusion')).toContainText('symbols in', { timeout: 60000 })
+    await page.getByRole('tab', { name: 'Explore' }).tap()
+    const start = page.getByRole('region', { name: 'Start exploring' })
+    await expect(start.getByRole('button').first()).toBeVisible()
+    const toggle = (await page.getByRole('group', { name: 'View' }).boundingBox())!, heading = (await start.getByRole('heading').boundingBox())!
+    expect(overlap(toggle, heading), 'the toggle is over the heading').toBe(false)
+    expect(heading.y).toBeGreaterThanOrEqual(toggle.y + toggle.height)
+    const cards = await start.getByRole('button').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { text: el.textContent!.slice(0, 40), left: r.left, right: r.right, inside: innerWidth } }))
+    expect(cards.length).toBeGreaterThan(0)
+    for (const c of cards) { expect(c.left, c.text).toBeGreaterThanOrEqual(0); expect(c.right, c.text).toBeLessThanOrEqual(c.inside) }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+  } finally { await context.close(); view.stop() }
+})
+
+test('FR8011 FR8012 at 390x844 the zoom buttons are clear of the areas not analysed, and an Areas row is one line tall', async ({ browser }) => {
+  const view = await startView(path.join(ROOT, 'fixtures', 'ghost-labels', 'repo'))
+  const context = await browser.newContext(PHONE)
+  try {
+    const page = await context.newPage()
+    await page.goto(view.launchUrl)
+    await page.locator('.terrain[data-ready]').waitFor({ timeout: 60000 })
+    await page.waitForTimeout(800)
+    const ghosts = await page.locator('.terrain-fog.empty, .terrain-ghost').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height } }))
+    expect(ghosts.length, 'the fixture has areas not analysed').toBeGreaterThan(0)
+    const buttons = await page.locator('.canvas-controls button').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height } }))
+    expect(buttons).toHaveLength(3)
+    for (const b of buttons) for (const g of ghosts) expect(overlap(b, g), `zoom button ${JSON.stringify(b)} over a ghost cell ${JSON.stringify(g)}`).toBe(false)
+    await page.getByRole('button', { name: 'Table', exact: true }).tap()
+    const rows = page.getByRole('table', { name: 'Areas', exact: true }).locator('tbody tr')
+    await expect(rows.first()).toBeVisible()
+    const heights = await rows.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))
+    expect(heights.length).toBeGreaterThan(0)
+    for (const h of heights) expect(h).toBeLessThan(56)
+  } finally { await context.close(); view.stop() }
+})
