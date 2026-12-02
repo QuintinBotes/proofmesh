@@ -286,7 +286,7 @@ function catalogTool(catalog: Catalog, tool: ToolName, input: Record<string, unk
     }
     limitations = ['Pass a snapshot id as snapshot_id to answer from that snapshot; retired snapshots are not listed.']
   } else if (tool === 'list_workspaces') {
-    data = { workspaces: catalog.workspaces().map((w) => ({ name: w.name, members: w.members.map((id) => ({ repository_id: id, name: catalog.repository(id).name })) })) }
+    data = { workspaces: catalog.workspaces().map((w) => ({ name: w.name, linked: !!catalog.latestLinkFile(w.name), members: w.members.map((id) => ({ repository_id: id, name: catalog.repository(id).name })) })) }
     limitations = ['Pass a workspace name to get_ecosystem for its members, links and boundaries.']
   } else if (tool === 'list_repositories') {
     const all = catalog.repositories().map((r) => {

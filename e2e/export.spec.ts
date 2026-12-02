@@ -3,7 +3,7 @@ import zlib from 'node:zlib'
 import { pathToFileURL } from 'node:url'
 import { expect, test } from '@playwright/test'
 import { pngText } from '../apps/observatory/src/exporting'
-import { answered, serveView, startView } from './view'
+import { answered, besideLabel, SCREENS, serveView, startView } from './view'
 
 let view: Awaited<ReturnType<typeof startView>>
 test.beforeAll(async () => { view = await startView() })
@@ -111,3 +111,25 @@ test('FR1580 the Terrain image is the map at its snapshot positions, and two fre
   expect(caveats).toContain('Position shows clustering: symbols sit with their area')
   expect(a.html).toMatch(/role="img" aria-label="Terrain: 5 areas"/)
 })
+
+for (const screen of SCREENS) {
+  test(`FR8006 at ${screen.width}x${screen.height} the include-the-source checkbox is beside its label`, async ({ page }) => {
+    const own = await serveView(view.dataDir)
+    try {
+      await page.setViewportSize(screen)
+      await page.goto(own.launchUrl)
+      await page.getByRole('tab', { name: 'Explore' }).click()
+      await answered(page, () => page.getByRole('region', { name: 'Start exploring' }).getByRole('button').filter({ hasText: 'packages/billing/src/invoice:invoiceTotal' }).click())
+      // On a phone the legend, with the export buttons, is one line until asked for; the evidence card stands over it, so the toggle is pressed without a pointer.
+      const toggle = page.getByRole('button', { name: /^Legend and export/ })
+      if (await toggle.isVisible()) await toggle.evaluate((el) => (el as HTMLElement).click())
+      await expect(page.getByTestId('evidence-text')).not.toBeEmpty()
+      const box = page.getByRole('group', { name: 'Export this view' }).getByRole('checkbox', { name: 'include the source shown in the evidence panel' })
+      await expect(box).toBeVisible()
+      const { dy, after } = await besideLabel(box)
+      expect(dy).toBeLessThanOrEqual(4)
+      expect(after).toBe(true)
+      if (screen.width < 900) expect((await box.locator('xpath=ancestor::label').boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
+    } finally { own.stop() }
+  })
+}

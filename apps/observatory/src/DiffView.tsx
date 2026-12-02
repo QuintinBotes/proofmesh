@@ -20,7 +20,7 @@ export function DiffView({ data, truncated, onOpen }: { data: CompareData; trunc
       <div className="diff-legend" aria-hidden="true"><span><i className="sw added" />added</span><span><i className="sw changed" />changed</span><span><i className="sw removed" />removed: listed below, not drawn in the Galaxy</span></div>
       <div className="diff-filters" role="group" aria-label="Filters">
         <label>Kind <select className="snapshots" value={kind} onChange={(e) => setKind(e.target.value)}><option value="">all</option>{kinds(data).map((k) => <option key={k} value={k}>{k}</option>)}</select></label>
-        {CHANGES.map((c) => <label key={c}><input type="checkbox" checked={changes.has(c)} onChange={() => toggle(c)} /> {c}</label>)}
+        <span className="changes">{CHANGES.map((c) => <label key={c}><input type="checkbox" checked={changes.has(c)} onChange={() => toggle(c)} /> {c}</label>)}</span>
       </div>
       {truncated && <p className="dim" role="note">The comparison was cut at its row limit; counts above are complete, the lists below are not.</p>}
       <VirtualTable count={list.length} columns={6} caption={`${plural(list.length, 'symbol change')}, by path then name`}
