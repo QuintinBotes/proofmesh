@@ -1,3 +1,4 @@
+import { closedSql, meetsSql } from '../meshstore/closed.js'
 import { areaOf } from './galaxy.js'
 import { findRules, type RuleKind, type RuleRow } from './rules.js'
 import { ruleChanges, type RuleChange } from './rule-changes.js'
@@ -633,10 +634,19 @@ const symbolRow = (s: Pick<SymbolRow, 'id' | 'kind' | 'name' | 'qualified_name' 
 /** Whether a symbol's lean name ends in the dotted `name`, at a dot: C# lean names are fully qualified, and `Type.Member` or `Namespace.Type.Member` names the same member (FR3221). */
 const endsWithName = (s: SymbolRow, name: string) => name.includes('.') && leanName(s).endsWith(`.${name}`)
 
+/** The one type a name names whose symbol sits at another file, when this file holds members of it: a part of a partial C# type, which is one symbol located at the part with its header (#708). */
+function partialTypeWithPart(db: Database.Database, inFile: SymbolRow[], name: string): string | undefined {
+  const types = (db.prepare(`${SYMBOL_SQL} where s.name = ? and s.kind in ('class', 'struct', 'interface')`).all(name.slice(name.lastIndexOf('.') + 1)) as SymbolRow[])
+    .filter((t) => (!name.includes('.') || leanName(t) === name || endsWithName(t, name)) && inFile.some((m) => m.qualified_name.startsWith(`${t.qualified_name}.`)))
+  return types.length === 1 ? types[0]!.id : undefined
+}
+
 /** The symbol a `{ name, path }` names: its lean name, else its plain name, else the dotted tail of its lean name, unique in that file (FR100, FR3221). */
 function symbolNamed(db: Database.Database, named: { name: string; path: string }): string {
   const inFile = db.prepare(`${SYMBOL_SQL} where f.path = ? order by s.start_line, s.start_byte, s.qualified_name, s.kind, s.id`).all(named.path) as SymbolRow[]
   const exact = inFile.filter((s) => leanName(s) === named.name)
+  const part = exact.length || (!named.name.includes('.') && inFile.some((s) => s.name === named.name)) ? undefined : partialTypeWithPart(db, inFile, named.name)
+  if (part) return part
   const hits = exact.length ? exact : inFile.some((s) => s.name === named.name) ? inFile.filter((s) => s.name === named.name) : inFile.filter((s) => endsWithName(s, named.name))
   if (hits.length === 1) return hits[0]!.id
   if (!hits.length) throw new ProofmeshError('NOT_FOUND', `no symbol named ${named.name} in ${named.path}${inFile.length ? '' : ' (no symbols in that file)'}`)
@@ -766,16 +776,17 @@ const UNRESOLVED_SHOWN = 10
 
 /**
  * The members a symbol implements or overrides, transitively: a call or reference to one of them may dispatch to the symbol, so an
- * inbound query on an implementation includes them, each row saying which member it went through.
+ * inbound query on an implementation includes them, each row saying which member it went through. The value is the constructed types the symbol
+ * implements the member for (closed.ts), '' when they are not all known.
  */
 export function dispatchedFrom(db: Database.Database, subject: string): Map<string, string> {
   const via = new Map<string, string>()
   let frontier = [subject]
   // No depth cap: the visited set ends a cycle, and an override chain is as deep as the class hierarchy.
   while (frontier.length) {
-    const rows = db.prepare(`select target_id from assertion where source_id in (${frontier.map(() => '?').join(',')}) and type in ('implements', 'overrides') and resolution = 'resolved' and target_kind = 'symbol'`).all(...frontier) as Array<{ target_id: string }>
+    const rows = db.prepare(`select a.target_id, ${closedSql()} as closed from assertion a where a.source_id in (${frontier.map(() => '?').join(',')}) and a.type in ('implements', 'overrides') and a.resolution = 'resolved' and a.target_kind = 'symbol'`).all(...frontier) as Array<{ target_id: string; closed: string | null }>
     frontier = [...new Set(rows.map((r) => r.target_id))].filter((id) => id !== subject && !via.has(id))
-    for (const id of frontier) via.set(id, id)
+    for (const { target_id: id, closed } of rows) if (id !== subject) via.set(id, closed && via.get(id) !== '' ? [...new Set([...(via.get(id)?.split('|') ?? []), ...closed.split('|')])].join('|') : '')
   }
   return via
 }
@@ -2378,10 +2389,12 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const propertyOf = ctx.db.prepare("select id from symbol where kind in ('property', 'field') and qualified_name = ?")
     // Tagged columns and the endpoints reading them (#614), for the tables that have a tagged column.
     const rules = loadPiiRules(ctx.repo.root, ctx.repo.name)
+    const piiStopped: string[] = []
     const pii = new Map(tables.flatMap((t) => {
       const columns = piiColumns(ctx.db, ctx.store, rules, t)
       if (!columns.length) return []
-      const { readers, horizon } = piiReaders(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, ctx.snapshot.id, t, columns, ctx.limits.max_depth, ctx.limits.max_rows)
+      const { readers, horizon, stopped } = piiReaders(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, ctx.snapshot.id, t, columns, ctx.limits.max_depth, ctx.limits.max_rows, ctx.started + ctx.limits.timeout_ms)
+      if (stopped) piiStopped.push(`${t.qualified_name}: ${stopped}`)
       return [[t.id, { columns, endpoints: readers, horizon }] as const]
     }))
     // Plans and index usage an import brought, set beside the schema (#615).
@@ -2410,10 +2423,11 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(data.some((t) => t.property_reads.length) ? [PROPERTY_READS_NOTE] : []),
       ...(data.some((t) => 'schema' in t) ? [SCHEMA_NOTE] : []),
       ...(pii.size ? [PII_NOTE] : []),
+      ...(piiStopped.length ? [`The pii readers stopped at timeout_ms ${ctx.limits.timeout_ms}, in the stage named: ${piiStopped.join('; ')}. The endpoints listed are those found before it, so the list is incomplete.`] : []),
       ...(access.size ? [ACCESS_NOTE] : []),
       ...(safety.findings.length && data.some((t) => (t.schema?.timeline ?? []).some((e) => e.findings)) ? [`A timeline entry with findings breaks a migration safety rule (get_findings lists each with its readers). ${MIGRATION_NOTE}`] : []),
     ]
-    return { data: { tables: data, stopped_by: stopped }, total, more, stop_reasons: [...(more || searchStopped === 'node_budget' ? ['max_rows' as const] : []), ...(searchStopped === 'max_depth' ? ['max_depth' as const] : [])], limitations, shrink: ['tables[].reach', 'tables[].access.scans', 'tables[].property_reads', 'tables[].pii.endpoints', 'tables[].accessors', 'tables[].entities', 'tables[].symbols', 'tables[].schema.timeline'] }
+    return { data: { tables: data, stopped_by: stopped }, total, more, stop_reasons: [...(more || searchStopped === 'node_budget' ? ['max_rows' as const] : []), ...(searchStopped === 'max_depth' ? ['max_depth' as const] : []), ...(piiStopped.length ? ['timeout' as const] : [])], limitations, shrink: ['tables[].reach', 'tables[].access.scans', 'tables[].property_reads', 'tables[].pii.endpoints', 'tables[].accessors', 'tables[].entities', 'tables[].symbols', 'tables[].schema.timeline'] }
   },
 
   get_property_reads(ctx, input) {
@@ -2443,7 +2457,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const statics = endpoint ? staticPropertyReads(ctx.db, endpoints, ctx.limits.max_depth, 20000) : null
     const key = (entityName: string, property: string) => `${entityName}.${property}`
     // Prisma and SQLAlchemy have no resolved property reads: the columns their queries read, in the code reached from the endpoint, found by pattern (#612).
-    const columnReads = statics && endpoints.length ? reachedColumnReads(ormLoads(ctx.db, ctx.store, {}).loads, statics.depthOf) : []
+    const sites = statics && endpoints.length ? ormLoads(ctx.db, ctx.store, { deadline: ctx.started + ctx.limits.timeout_ms }) : undefined
+    const columnReads = sites ? reachedColumnReads(sites.loads, statics!.depthOf) : []
     // Only application reads are compared: an ORM read is a load, not code using the property.
     const observed = new Map(rows.filter((r) => r.endpoint === endpoint && r.read_kind === 'application').map((r) => [key(r.declaring_type ?? r.entity, r.property), { entity: r.declaring_type ?? r.entity, property: r.property }]))
     const statically = new Map((statics?.reads ?? []).map((r) => [key(r.entity, r.property), { entity: r.entity, property: r.property }]))
@@ -2456,11 +2471,12 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     if (fallbacks.length) limitations.push(`Static property-read analysis is not available for this code: the syntax tier read ${fallbacks.map((f) => `${f.files} file${f.files === 1 ? '' : 's'} adapter ${f.adapter} could not analyse (${f.reason})`).join(', ')}, and the syntax tier records no endpoints and no property reads. Make the adapter available and index again, or check the endpoint's qualified name.`)
     else if (endpoint && !endpoints.length) limitations.push(`The snapshot has no endpoint named ${endpoint}, so there are no static reads; check the qualified name.`)
     if (statics?.stopped_by === 'max_depth') limitations.push(`The static traversal stopped at max_depth ${ctx.limits.max_depth}: static_reads lists the reads found within ${ctx.limits.max_depth} hops; ${statics.not_visited} symbol${statics.not_visited === 1 ? '' : 's'} one hop further ${statics.not_visited === 1 ? 'was' : 'were'} not visited, so reads in and past ${statics.not_visited === 1 ? 'it' : 'them'} are missing.`)
+    if (sites?.stopped) limitations.push(`The scan of source files for Prisma, SQLAlchemy and TypeORM query sites stopped at timeout_ms ${ctx.limits.timeout_ms}; column_reads lists the sites found before it and is incomplete.`)
     if (columnReads.length) limitations.push('column_reads are the columns Prisma and SQLAlchemy queries read in code reached from the endpoint: the queries are matched from source by pattern, not resolved (a row marked inferred rests on a receiver matched by name), a query that loads the whole entity names every column (via all_columns), and a read of a column from the loaded row is not tracked. TypeORM and Entity Framework reads are in static_reads.')
     if (statics && endpoints.length) limitations.push(`Static reads are static reach, not load: properties read on any resolved path from the endpoint, an upper bound on what one request reads, and blind past the ${statics.unresolved_calls} call${statics.unresolved_calls === 1 ? '' : 's'} with no single resolved target and to reads by reflection or serialization (an entity returned whole is serialized property by property).`)
     return {
       data: { reads, loaded_not_used: loadedNotUsed, unread_mapped_properties: unread, static_reads: (statics?.reads ?? []).slice(0, ctx.limits.max_rows), column_reads: columnReads.slice(0, ctx.limits.max_rows), static_analysis: staticAnalysis, static_bound: statics ? { endpoints: endpoints.length, methods: statics.methods, unresolved_calls: statics.unresolved_calls, stopped_by: statics.stopped_by, not_visited: statics.not_visited } : null, comparison },
-      stop_reasons: [...(rows.length > ctx.limits.max_rows || (statics?.reads.length ?? 0) > ctx.limits.max_rows || columnReads.length > ctx.limits.max_rows ? ['max_rows' as const] : []), ...(statics?.stopped_by === 'max_depth' ? ['max_depth' as const] : [])], limitations, shrink: ['reads', 'static_reads', 'column_reads', 'unread_mapped_properties', 'loaded_not_used'],
+      stop_reasons: [...(rows.length > ctx.limits.max_rows || (statics?.reads.length ?? 0) > ctx.limits.max_rows || columnReads.length > ctx.limits.max_rows ? ['max_rows' as const] : []), ...(statics?.stopped_by === 'max_depth' ? ['max_depth' as const] : []), ...(sites?.stopped ? ['timeout' as const] : [])], limitations, shrink: ['reads', 'static_reads', 'column_reads', 'unread_mapped_properties', 'loaded_not_used'],
     }
   },
   get_orm_loads(ctx, input) {
@@ -2684,13 +2700,16 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     // A type that implements or extends another is a subtype of it, not a call or reference that lands on it, so only a member is reached through dispatch.
     const via = !isFile && !isExternal && direction !== 'out' && !ctx.db.prepare("select 1 from symbol where id = ? and kind in ('class', 'interface', 'struct', 'enum', 'type_alias')").get(subject) ? dispatchedFrom(ctx.db, subject) : new Map<string, string>()
     const dispatched = types.filter((t) => t === 'calls' || t === 'references'), named = [...new Set([...ids, ...via.keys(), ...fileSymbols(ctx.db, isFile ? subject : alias, types)])]
+    // A member the subject implements for known constructed types is called by their callers only (closed.ts). The filter follows the one list of
+    // targets, so the query keeps its index on the target.
+    const bound = [...via].filter(([, closed]) => closed).map(([id, closed]) => ({ id, ...meetsSql(closed, 'assertion') }))
     const vp = [...via.keys()].map(() => '?').join(','), dp = dispatched.map(() => '?').join(','), np = named.map(() => '?').join(',')
-    const inbound = `select * from assertion where (target_id in (${sp}) and type in (${tp})${via.size && dispatched.length ? ` or target_id in (${vp}) and type in (${dp})` : ''}) and resolution in (${rp})${notTest('assertion.source_id')} union select a.* from assertion_candidate c join assertion a on a.id = c.assertion_id where c.symbol_id in (${np}) and a.type in (${tp}) and a.resolution in (${rp})${notTest('a.source_id')}`
-    const inboundParams = [...ids, ...types, ...(via.size && dispatched.length ? [...via.keys(), ...dispatched] : []), ...resolutions, ...named, ...types, ...resolutions]
+    const inbound = `select * from assertion where (target_id in (${sp}) and type in (${tp})${via.size && dispatched.length ? ` or target_id in (${vp}) and type in (${dp})${bound.map((b) => ` and (target_id <> ? or 1${b.sql})`).join('')}` : ''}) and resolution in (${rp})${notTest('assertion.source_id')} union select a.* from assertion_candidate c join assertion a on a.id = c.assertion_id where c.symbol_id in (${np}) and a.type in (${tp}) and a.resolution in (${rp})${notTest('a.source_id')}`
+    const inboundParams = [...ids, ...types, ...(via.size && dispatched.length ? [...via.keys(), ...dispatched, ...bound.flatMap((b) => [b.id, ...b.params])] : []), ...resolutions, ...named, ...types, ...resolutions]
     if (direction !== 'out') {
-      const byTarget = (id: string, tys: string[]) => ctx.db.prepare(`select a.*, ${siteCols(ctx.db)} from assertion a${indexed('assertion_by_target_site')} where a.target_id = ? and +a.type in (${tys.map(() => '?').join(',')}) and +a.resolution in (${rp})${notTest('a.source_id')} order by ${siteOrder(ctx.db)} limit ?`).all(id, ...tys, ...resolutions, cap) as A[]
+      const byTarget = (id: string, tys: string[], only = meetsSql('')) => ctx.db.prepare(`select a.*, ${siteCols(ctx.db)} from assertion a${indexed('assertion_by_target_site')} where a.target_id = ? and +a.type in (${tys.map(() => '?').join(',')}) and +a.resolution in (${rp})${only.sql}${notTest('a.source_id')} order by ${siteOrder(ctx.db)} limit ?`).all(id, ...tys, ...resolutions, ...only.params, cap) as A[]
       const byCandidate = (id: string) => ctx.db.prepare(`select a.*, ${siteCols(ctx.db, 'a', 'c')} from assertion_candidate c${indexed('candidate_by_site')} join assertion a on a.id = c.assertion_id where c.symbol_id = ? and +a.type in (${tp}) and +a.resolution in (${rp})${notTest('a.source_id')} order by ${siteOrder(ctx.db, 'a', 'c', 'c.assertion_id')} limit ?`).all(id, ...types, ...resolutions, cap) as A[]
-      all.push(...mergeInto([...ids.map((id) => byTarget(id, types)), ...(via.size && dispatched.length ? [...via.keys()].map((id) => byTarget(id, dispatched)) : []), ...named.map(byCandidate)], 'in'))
+      all.push(...mergeInto([...ids.map((id) => byTarget(id, types)), ...(via.size && dispatched.length ? [...via].map(([id, closed]) => byTarget(id, dispatched, meetsSql(closed))) : []), ...named.map(byCandidate)], 'in'))
     }
     const viaOf = (a: A & { direction: 'in' | 'out' }): string | undefined => {
       if (a.direction !== 'in' || !via.size) return undefined

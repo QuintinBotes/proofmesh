@@ -43,12 +43,12 @@ describe('FR3053 A16 C# compilation inputs and incremental snapshots', () => {
     expect(clean.snapshotId).toBe(snapshotId)
     expect(dump(dataDir, snapshotId)).toBe(dump(clean.dataDir, snapshotId))
 
-    // A comment before the declaration moves its local ID, so both callers must bind to the new ID.
+    // A comment before the declaration moves it but not its local ID (FR7860), so both callers keep their facts and bind to where it is now.
     fs.writeFileSync(path.join(repo, leaf), `// Before the declaration.\n${source}`)
     const moved = cli(['--data-dir', dataDir, 'index', repo])
     expect(moved.status, moved.stderr).toBe(0)
     const changed = withSnapshot(dataDir, replayFacts)
-    for (const fact of after) expect(changed.find((r) => r.path === fact.path)?.input).not.toBe(fact.input)
+    for (const fact of after) expect(changed.find((r) => r.path === fact.path)?.input === fact.input).toBe(fact.path !== leaf)
     const rebuilt = await indexedDataDir(repo)
     expect(dump(dataDir, rebuilt.snapshotId)).toBe(dump(rebuilt.dataDir, rebuilt.snapshotId))
   }, 60000)

@@ -64,24 +64,71 @@ public sealed class DeclarationIndex
         if (fingerprint)
         {
             var root = (CompilationUnitSyntax)tree.GetRoot();
-            var end = root.ContainsDiagnostics ? text.Length : CompilationInputEnd(root);
-            input = Convert.ToHexStringLower(SHA256.HashData(bytes.AsSpan(0, map[end])));
+            // A parser's recovery can read anything, so a file with a syntax error counts whole.
+            input = Convert.ToHexStringLower(root.ContainsDiagnostics ? SHA256.HashData(bytes) : Surface(root));
         }
         files[tree] = new FileEntry(path, bom, map, Math.Max(1, lines), input);
     }
 
-    // Keep every byte through the last token or significant trivia. Positions of declarations,
-    // directives, documentation and any syntax recovery can affect other files' facts.
-    private static int CompilationInputEnd(CompilationUnitSyntax root)
+    /// <summary>
+    /// What the facts of other files can depend on: every token and directive outside the bodies a binder never enters from another file.
+    /// Whitespace and comments count for nothing, since a local ID holds no position and documentation comments are not parsed.
+    /// </summary>
+    internal static byte[] Surface(CompilationUnitSyntax root)
     {
-        var last = root.GetLastToken();
-        var end = last.Span.End;
-        foreach (var trivia in last.TrailingTrivia.Concat(root.EndOfFileToken.LeadingTrivia))
-            if (trivia.Kind() is not (SyntaxKind.WhitespaceTrivia or SyntaxKind.EndOfLineTrivia
-                or SyntaxKind.SingleLineCommentTrivia or SyntaxKind.MultiLineCommentTrivia))
-                end = trivia.Span.End;
-        return end;
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        void Add(string s) { hash.AppendData(BitConverter.GetBytes(s.Length)); hash.AppendData(Utf8(s)); }
+        void Directives(IEnumerable<SyntaxTrivia> trivia)
+        {
+            foreach (var t in trivia)
+                if (t.IsDirective || t.IsKind(SyntaxKind.DisabledTextTrivia)) Add(t.ToFullString());
+        }
+        foreach (var item in root.DescendantNodesAndTokens(n => !IsBody(n)))
+        {
+            if (item.AsNode() is { } node)
+            {
+                if (!IsBody(node)) continue;
+                if (node.ContainsDirectives) Directives(node.DescendantTrivia());
+                // That there is a body still counts: it tells a partial method's implementation and an interface's default member.
+                Add(node.Kind().ToString());
+                continue;
+            }
+            var token = item.AsToken();
+            if (token.HasLeadingTrivia) Directives(token.LeadingTrivia);
+            Add(token.Text);
+            if (token.HasTrailingTrivia) Directives(token.TrailingTrivia);
+        }
+        return hash.GetHashAndReset();
     }
+
+    /// <summary>
+    /// The body of a member, or the initializer of a field or property: nothing outside it can bind to a name in it, and its member's type is written.
+    /// A constant's value, a `var` field's initializer (which the compiler still infers from), an accessor that uses `field` (which makes the
+    /// property an automatic one) and top-level statements (whose names other files see) are read from outside, so they are not bodies here.
+    /// </summary>
+    private static bool IsBody(SyntaxNode node) => node switch
+    {
+        BlockSyntax or ArrowExpressionClauseSyntax => node.Parent switch
+        {
+            BaseMethodDeclarationSyntax => true,
+            AccessorDeclarationSyntax or BasePropertyDeclarationSyntax => !node.DescendantTokens().Any(t => t.Text == "field"),
+            _ => false,
+        },
+        EqualsValueClauseSyntax => node.Parent switch
+        {
+            PropertyDeclarationSyntax => true,
+            VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Parent: BaseFieldDeclarationSyntax field } declaration } => !field.Modifiers.Any(SyntaxKind.ConstKeyword) && !declaration.Type.IsVar,
+            _ => false,
+        },
+        _ => false,
+    };
+
+    /// <summary>
+    /// The IDs of the partial types each tree has a part of. A file linked into several projects takes them from the first, which the
+    /// projects that only link it need not reference, so they are an input of their own.
+    /// </summary>
+    internal ILookup<SyntaxTree, string> PartIds() =>
+        partsOf.Where(p => p.Value.Count > 1).SelectMany(p => p.Value.Select(n => (n.SyntaxTree, Id: p.Key))).OrderBy(p => p.Id, StringComparer.Ordinal).ToLookup(p => p.SyntaxTree, p => p.Id);
 
     public string? PathOf(SyntaxTree tree) => files.TryGetValue(tree, out var f) ? f.Path : null;
 
@@ -252,18 +299,60 @@ public sealed class DeclarationIndex
     {
         var symbol = model?.GetDeclaredSymbol(declNode);
         // The parts of a partial type are one symbol (#530): a later part maps to the first, so uses and members meet in one place.
-        if (symbol is INamedTypeSymbol && bySymbol.TryGetValue(symbol, out var firstPart)) { byNode[declNode] = firstPart; return; }
+        // The symbol sits at the part with the header (a primary constructor, a base list), whichever part is read first (#708).
+        if (symbol is INamedTypeSymbol && bySymbol.TryGetValue(symbol, out var firstPart))
+        {
+            var parts = partsOf[firstPart];
+            if (Header(declNode) > Header(parts[0]))
+            {
+                var from = pathById[firstPart];
+                var moved = symbolsByPath[from].Single(f => f.LocalId == firstPart);
+                var at = RangeOf(tree, rangeNode.Span);
+                var newId = NewId(path, kind, moved.QualifiedName);
+                symbolsByPath[from].Remove(moved);
+                list.Add(moved with { LocalId = newId, Path = path, Range = at });
+                pathById.Remove(firstPart);
+                pathById[newId] = path;
+                bySymbol[symbol] = newId;
+                foreach (var part in parts) byNode[part] = newId;
+                partsOf[newId] = parts;
+                partsOf.Remove(firstPart);
+                parts.Insert(0, declNode);
+                firstPart = newId;
+            }
+            else parts.Add(declNode);
+            byNode[declNode] = firstPart;
+            return;
+        }
         var name = symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } ctor ? ctor.ContainingType.Name : symbol?.Name ?? NameOf(declNode);
         var qualified = symbol is null ? name : Qualified(symbol);
         var range = RangeOf(tree, rangeNode.Span);
-        var id = $"{path}#{kind}#{qualified}#{range.StartByte}";
+        var id = NewId(path, kind, qualified);
         string? signature = symbol is IMethodSymbol or IPropertySymbol ? SignatureOf(symbol, declNode) : null;
         pathById[id] = path;
         list.Add(new FactSymbol(id, path, kind, name, qualified, range, signature));
         byNode[declNode] = id;
         if (rangeNode != declNode) byNode.TryAdd(rangeNode, id);
         if (symbol is not null) bySymbol.TryAdd(symbol, id);
+        if (symbol is INamedTypeSymbol) partsOf[id] = [declNode];
     }
+
+    private readonly Dictionary<string, int> idsMade = [];
+
+    /// <summary>A local ID: the declarations of one file that share a kind and name are numbered in source order, so an edit that only moves them keeps the facts of the files that name them (#723).</summary>
+    private string NewId(string path, string kind, string qualified)
+    {
+        var stem = $"{path}#{kind}#{qualified}";
+        var n = idsMade.GetValueOrDefault(stem);
+        idsMade[stem] = n + 1;
+        return $"{stem}#{n}";
+    }
+
+    /// <summary>The declaration nodes of each type, the one it is located at first: the parts of a partial type, a later one that has the header taking the lead.</summary>
+    private readonly Dictionary<string, List<SyntaxNode>> partsOf = [];
+
+    /// <summary>How much of a type's header a declaration writes: a primary constructor and a base list are only ever in one part, or repeated in each.</summary>
+    private static int Header(SyntaxNode node) => node is TypeDeclarationSyntax t ? (t.ParameterList is null ? 0 : 2) + (t.BaseList is null ? 0 : 1) : 0;
 
     /// <summary>The signature as the source writes it (an alias stays an alias; defaults and attributes are dropped), or Roslyn's display when the syntax has no type text.</summary>
     private static string SignatureOf(ISymbol symbol, SyntaxNode declNode)

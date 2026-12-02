@@ -13,7 +13,7 @@ namespace Proofmesh.Adapter.CSharp;
 /// enclosing declaration to the entity class (rule <c>efcore_site</c>); the columns are member names, mapped to column names by the query layer from the
 /// entity's <c>maps_to</c> detail. Chains are followed through locals and their reassignments, and through LINQ query syntax.
 /// A chain is read by call names, so it works when the EF package is missing and nothing binds, but the entity then has no <c>maps_to</c> (a DbSet that
-/// does not bind maps no table) and the query layer lists nothing for it. Not followed: a generic repository (<c>DbSet&lt;T&gt;</c>), a query handed
+/// does not bind maps no table) and the query layer lists nothing for it. A <c>Set&lt;Order&gt;()</c> a repository base wraps counts when its type argument is a class the repository declares, and is marked inferred when it did not bind. Not followed: a generic repository's own <c>Set&lt;T&gt;()</c> (its entity is known only at each closed type), a query handed
 /// through a parameter, <c>Include</c>d tables, a column named in fluent configuration, and calls made from a method a loop calls.
 /// </summary>
 public sealed class EfCoreSites : IExtractor
@@ -34,9 +34,11 @@ public sealed class EfCoreSites : IExtractor
         ["Update"] = "update", ["UpdateRange"] = "update", ["Remove"] = "delete", ["RemoveRange"] = "delete",
     };
 
+    private const string ByNameReason = "Set<T>() matched by name: the package is missing, so the call is not known to be DbContext.Set";
+
     /// <summary>One link of a chain, in call order: the lambda parameter and bodies whose members it reads.</summary>
     private sealed record Op(string Name, string? Param = null, IReadOnlyList<SyntaxNode>? Bodies = null);
-    private sealed record Chain(INamedTypeSymbol Entity, string Root, List<Op> Ops);
+    private sealed record Chain(INamedTypeSymbol Entity, string Root, List<Op> Ops, bool ByName = false);
 
     public void Extract(ExtractionContext context)
     {
@@ -120,23 +122,26 @@ public sealed class EfCoreSites : IExtractor
             }
             else if (Writes.TryGetValue(name, out var kind))
             {
-                var entity = Peel(access.Expression) is { Ops.Count: 0 } root ? root.Entity
+                var rooted = Peel(access.Expression) is { Ops.Count: 0 } root ? root : null;
+                var entity = rooted is not null ? rooted.Entity
                     : IsContext(model.GetTypeInfo(access.Expression).Type) && call.ArgumentList.Arguments.FirstOrDefault() is { } arg ? EntityOf(arg.Expression) ?? ElementEntity(arg.Expression) : null;
-                if (entity is not null) Write(call, entity, name, kind, saves, null);
+                if (entity is not null) Write(call, entity, name, kind, saves, null, rooted?.ByName == true);
             }
             else if (name is "ExecuteUpdate" or "ExecuteUpdateAsync" or "ExecuteDelete" or "ExecuteDeleteAsync" && Peel(access.Expression) is { } set)
             {
                 var columns = call.DescendantNodes().OfType<InvocationExpressionSyntax>().Where(i => InvocationName(i) == "SetProperty" && i.ArgumentList.Arguments.FirstOrDefault()?.Expression is SimpleLambdaExpressionSyntax)
                     .Select(i => (i.ArgumentList.Arguments[0].Expression as SimpleLambdaExpressionSyntax)!.Body).OfType<MemberAccessExpressionSyntax>().Select(m => m.Name.Identifier.ValueText);
-                Write(call, set.Entity, name, name.StartsWith("ExecuteUpdate", StringComparison.Ordinal) ? "update" : "delete", true, columns);
+                Write(call, set.Entity, name, name.StartsWith("ExecuteUpdate", StringComparison.Ordinal) ? "update" : "delete", true, columns, set.ByName);
             }
         }
 
-        private void Write(SyntaxNode site, INamedTypeSymbol entity, string call, string kind, bool saves, IEnumerable<string>? columns)
+        private void Write(SyntaxNode site, INamedTypeSymbol entity, string call, string kind, bool saves, IEnumerable<string>? columns, bool byName = false)
         {
             written.Add(Id(entity));
             var named = columns ?? (kind == "delete" ? [] : all.GetValueOrDefault(Id(entity)) ?? []);
-            Emit(site, entity, "write", new() { ["call"] = call, ["kind"] = kind, ["columns"] = Json(named), ["saved"] = saves ? "true" : "false" });
+            var detail = new Dictionary<string, string> { ["call"] = call, ["kind"] = kind, ["columns"] = Json(named), ["saved"] = saves ? "true" : "false" };
+            if (byName) detail["inferred"] = ByNameReason;
+            Emit(site, entity, "write", detail);
         }
 
         private void Load(SyntaxNode site, Chain chain, string call)
@@ -156,6 +161,7 @@ public sealed class EfCoreSites : IExtractor
             if (!whole) detail["select"] = Json(select);
             if (used.Count > 0) detail["used"] = Json(used);
             if (Many.Contains(call) || call == "foreach") { if (!bounded && !unknown) detail["unbounded"] = "true"; }
+            if (chain.ByName) detail["inferred"] = ByNameReason;
             if (InLoop(site)) detail["in_loop"] = "true";
             if (Returned(site)) detail["returned"] = "true";
             Emit(site, chain.Entity, "load", detail);
@@ -195,7 +201,7 @@ public sealed class EfCoreSites : IExtractor
             while (e is ParenthesizedExpressionSyntax or AwaitExpressionSyntax)
                 e = e is ParenthesizedExpressionSyntax p ? p.Expression : ((AwaitExpressionSyntax)e).Expression;
             if (depth > 8) return null;
-            if (RootOf(e) is { } root) return new Chain(root.Entity, root.Name, []);
+            if (RootOf(e) is { } root) return new Chain(root.Entity, root.Name, [], root.ByName);
             switch (e)
             {
                 case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } call when !Many.Contains(InvocationName(call)) && !One.Contains(InvocationName(call)) && !Aggregate.Contains(InvocationName(call)):
@@ -230,15 +236,17 @@ public sealed class EfCoreSites : IExtractor
         }
 
         /// <summary>An expression that is a DbSet, or an IQueryable a repository declares, with its entity: by type when it binds, else by name.</summary>
-        private (INamedTypeSymbol Entity, string Name)? RootOf(ExpressionSyntax e)
+        private (INamedTypeSymbol Entity, string Name, bool ByName)? RootOf(ExpressionSyntax e)
         {
             var type = model.GetTypeInfo(e).Type;
             var name = e switch { MemberAccessExpressionSyntax m => m.Name.Identifier.ValueText, SimpleNameSyntax n => n.Identifier.ValueText, InvocationExpressionSyntax i => InvocationName(i), _ => "" };
-            if (type is INamedTypeSymbol { Name: "DbSet" or "IDbSet", TypeArguments: [var arg] } && LocalEntity(arg) is { } set) return (set, name);
-            // Without the package nothing binds: `db.Set<Order>()` names its entity in the call.
-            if (e is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name: GenericNameSyntax { Identifier.ValueText: "Set", TypeArgumentList.Arguments: [var typeArgument] } } } && LocalEntity(model.GetTypeInfo(typeArgument).Type) is { } named) return (named, "Set");
+            if (type is INamedTypeSymbol { Name: "DbSet" or "IDbSet", TypeArguments: [var arg] } && LocalEntity(arg) is { } set) return (set, name, false);
+            // Without the package nothing binds: `db.Set<Order>()` or a repository's own `Set<Order>()` names its entity in the call. The call is matched by name
+            // and says so; a type argument that is a type parameter (a generic repository's own `Set<T>()`) names no entity and is not followed.
+            var generic = (e as InvocationExpressionSyntax)?.Expression is { } callee ? callee as GenericNameSyntax ?? (callee as MemberAccessExpressionSyntax)?.Name as GenericNameSyntax : null;
+            if (type is null or IErrorTypeSymbol && generic is { Identifier.ValueText: "Set", TypeArgumentList.Arguments: [var typeArgument] } && LocalEntity(model.GetTypeInfo(typeArgument).Type) is { } named) return (named, "Set", true);
             if (type is INamedTypeSymbol { Name: "IQueryable" or "IOrderedQueryable", TypeArguments: [var element] } && model.GetSymbolInfo(e).Symbol is { } symbol && context.LocalIdOf(symbol) is not null && LocalEntity(element) is { } queried)
-                return (queried, name);
+                return (queried, name, false);
             return null;
         }
 

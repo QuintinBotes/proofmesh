@@ -8,6 +8,7 @@
 import type Database from 'better-sqlite3'
 import type { EvidenceStore } from '../evidence/store.js'
 import { balanced, prismaFound, pyRawFound, sqlalchemyFound, tsRawFound, typeormWriteFound, type Entity, type Found, type Orm, type RawSql, type WriteKind } from './column-sites.js'
+import { membersUnder } from './members.js'
 import type { SqlColumn } from './sql-parse.js'
 
 export type OrmLoad = {
@@ -116,7 +117,21 @@ const PRISMA_FIELD = /^\s*(\w+)\s+(\w+)(?:\?|\[\])?([^\n]*)/
 const PY_COLUMN = /^[ \t]+(\w+)\s*(?::[^=\n]+)?=\s*(?:\w+\.)*(?:Column|mapped_column)\(([^\n]*)/gm
 const escapeLike = (x: string) => x.replace(/[\\%_]/g, (c) => `\\${c}`)
 
-export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entity?: string; pathPrefix?: string }): { loads: OrmLoad[]; writes: ColumnWrite[]; raw: RawQuery[]; entities: number; unresolved_sql: number; unmapped_sites: number } {
+export type OrmLoads = { loads: OrmLoad[]; writes: ColumnWrite[]; raw: RawQuery[]; entities: number; unresolved_sql: number; unmapped_sites: number
+  /** The `deadline` passed (epoch ms) came first: the sites are those found before it (#730). */
+  stopped?: true }
+// The whole-snapshot answer is the same for every caller of one open snapshot, and several stages of one answer ask for it (#730). Never kept when a deadline cut it short.
+const unfiltered = new WeakMap<Database.Database, OrmLoads>()
+export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entity?: string; pathPrefix?: string; deadline?: number }): OrmLoads {
+  const everything = o.entity === undefined && o.pathPrefix === undefined
+  const known = everything ? unfiltered.get(db) : undefined
+  if (known) return known
+  const r = ormLoadsOf(db, store, o)
+  if (everything && !r.stopped) unfiltered.set(db, r)
+  return r
+}
+
+function ormLoadsOf(db: Database.Database, store: EvidenceStore, o: { entity?: string; pathPrefix?: string; deadline?: number }): OrmLoads {
   const classes = db.prepare(`select s.id, s.name, s.qualified_name, f.path, s.file_id, f.content_hash as hash, s.start_byte, s.end_byte,
     (select t.qualified_name from edge e join symbol t on t.id = e.dst where e.src = s.id and e.type = 'maps_to' and e.resolution = 'resolved' limit 1) as "table",
     (select a.detail from edge e join assertion a on a.id = e.assertion_id where e.src = s.id and e.type = 'maps_to' and e.resolution = 'resolved' limit 1) as maps
@@ -135,9 +150,13 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
       }
     }
   }
-  const textOf = (c: Cls) => (c.hash ? store.read(c.hash)?.subarray(c.start_byte, c.end_byte).toString('utf8') : undefined) ?? ''
+  // Each file is read once and sliced by bytes, so a member or a function costs its own size and not its file's (#730).
+  const buffers = new Map<string, Buffer | undefined>(), strings = new Map<string, string>(), repoFields = new Map<string, Map<string, string>>()
+  const bytes = (hash: string) => buffers.has(hash) ? buffers.get(hash) : (buffers.set(hash, store.read(hash)), buffers.get(hash))
+  const hashes = new Map<string, string | null>()
+  const hashOf = (fileId: string) => hashes.has(fileId) ? hashes.get(fileId)! : (hashes.set(fileId, (db.prepare('select content_hash from file where id = ?').get(fileId) as { content_hash: string | null }).content_hash), hashes.get(fileId)!)
+  const textOf = (c: Cls) => (c.hash ? bytes(c.hash)?.subarray(c.start_byte, c.end_byte).toString('utf8') : undefined) ?? ''
   const supers = db.prepare("select dst from edge where src = ? and type = 'inherits' and resolution = 'resolved'")
-  const members = db.prepare("select id, name, start_byte, end_byte, file_id from symbol where kind in ('property', 'field') and qualified_name like ? escape '\\'")
   /** Column names of an entity and of the entity classes it extends, with the property ids that carry them. */
   const model = new Map<string, { columns: string[]; props: Set<string> }>()
   const owner = new Map<string, Entity>(), entities: Entity[] = []
@@ -178,13 +197,13 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
       if (seen.has(id)) continue
       seen.add(id)
       const qn = (db.prepare('select qualified_name from symbol where id = ?').get(id) as { qualified_name: string }).qualified_name
-      for (const m of members.all(`${escapeLike(qn)}.%`) as Array<{ id: string; name: string; start_byte: number; end_byte: number; file_id: string }>) {
+      for (const m of membersUnder(db, qn)) {
         if (m.name.includes('.')) continue
         props.add(m.id)
         if (id === c.id) owner.set(m.id, entity)
-        const f = db.prepare('select content_hash from file where id = ?').get(m.file_id) as { content_hash: string | null }
+        const hash = hashOf(m.file_id)
         // The span of a property includes its decorators.
-        if (f.content_hash && COLUMN.test(store.read(f.content_hash)?.subarray(m.start_byte, m.end_byte).toString('utf8') ?? '') && !columns.includes(m.name)) columns.push(m.name)
+        if (hash && COLUMN.test(bytes(hash)?.subarray(m.start_byte, m.end_byte).toString('utf8') ?? '') && !columns.includes(m.name)) columns.push(m.name)
       }
       todo.push(...(supers.all(id) as Array<{ dst: string }>).map((r) => r.dst))
     }
@@ -199,29 +218,39 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
   const refs = db.prepare(`select p.id as property, p.name, a.detail from assertion a join symbol src on src.id = a.source_id join symbol p on p.id = a.target_id
     where a.type = 'references' and a.resolution = 'resolved' and p.kind in ('property', 'field') and src.file_id = ? and src.start_byte >= ? and src.end_byte <= ?`)
   type Ref = { property: string; name: string; detail: string | null }
-  const loads: OrmLoad[] = [], writes: ColumnWrite[] = [], raw: RawQuery[] = [], claimed = new Set<string>(), fileText = new Map<string, string>()
+  const loads: OrmLoad[] = [], writes: ColumnWrite[] = [], raw: RawQuery[] = [], claimed = new Set<string>()
+  let stopped = false
   const wanted = (e: Entity) => !o.entity || e.qualified_name === o.entity
   // Innermost first, so a call inside a nested function is attributed to it and not to the function around it.
   for (const fn of [...fns].sort((a, b) => a.end_byte - a.start_byte - (b.end_byte - b.start_byte))) {
-    const whole = fn.hash ? (fileText.get(fn.hash) ?? (fileText.set(fn.hash, store.read(fn.hash)?.toString('utf8') ?? ''), fileText.get(fn.hash)!)) : ''
-    const text = Buffer.from(whole).subarray(fn.start_byte, fn.end_byte).toString('utf8')
+    if (o.deadline !== undefined && Date.now() > o.deadline) { stopped = true; break }
+    const buffer = fn.hash ? bytes(fn.hash) : undefined
+    const text = buffer?.subarray(fn.start_byte, fn.end_byte).toString('utf8') ?? ''
+    // The whole file's text, decoded once and only for the checks that need it.
+    const whole = () => fn.hash && buffer ? (strings.get(fn.hash) ?? (strings.set(fn.hash, buffer.toString('utf8')), strings.get(fn.hash)!)) : ''
     const siteOf = (index: number) => `${fn.file_id}:${fn.start_byte + Buffer.byteLength(text.slice(0, index))}`
     const where = (index: number): Site => ({ symbol_id: fn.id, qualified_name: fn.qualified_name, path: fn.path, line: fn.start_line + (text.slice(0, index).match(/\n/g)?.length ?? 0) })
     /** Whether the result of the call at `index` is returned whole, directly or through the variable it is assigned to. */
     const returnedAt = (index: number) => {
-      const statement = text.slice(0, index).replace(/(?:[\w$]+\s*\.\s*)*[\w$]*$/, ''), variable = /(\w+)\s*=\s*(?:await\s+)?$/.exec(statement)?.[1]
+      // Anchored at a word start: a run of word characters is read once, not from each of its letters (#730).
+      const statement = text.slice(0, index).replace(/(?<![\w$])(?:[\w$]+\s*\.\s*)*[\w$]*$/, ''), variable = /\b(\w+)\s*=\s*(?:await\s+)?$/.exec(statement)?.[1]
       return /return\s+(?:await\s+)?$/.test(statement) || (variable !== undefined && new RegExp(`return\\s+${variable}\\s*[;}\\n]`).test(text))
     }
     const colName = (e: Entity, field: string) => e.columns.find((c) => c.field === field)?.column ?? field
     const typeScript = /\.[cm]?[jt]sx?$/.test(fn.path), python = fn.path.endsWith('.py')
-    // A repository field is a name annotated `Repository<Entity>` anywhere in the file, such as a constructor parameter property.
-    const repos = new Map([...whole.matchAll(/(\w+)\s*:\s*Repository<\s*(\w+)\s*>/g)].map((m) => [m[1]!, m[2]!]))
+    // A repository field is a name annotated `Repository<Entity>` anywhere in the file, such as a constructor parameter property. Read once per file, when a call first needs it.
+    const reposOf = () => {
+      const key = fn.hash ?? ''
+      // `\b` anchors the name at its start, so a long run of word characters (a base64 literal) is not rescanned from each of its letters (#730).
+      if (!repoFields.has(key)) repoFields.set(key, new Map([...whole().matchAll(/\b(\w+)\s*:\s*Repository<\s*(\w+)\s*>/g)].map((m) => [m[1]!, m[2]!])))
+      return repoFields.get(key)!
+    }
     const loops = typeScript ? loopRanges(text) : python ? pyLoopRanges(text) : []
     for (const m of text.matchAll(CALL)) {
       const site = siteOf(m.index)
       if (claimed.has(site)) continue
       const args = balanced(text, m.index + m[0].length - 1), call = m[3]!
-      const entityName = m[2] ?? repos.get(m[1] ?? '') ?? (/^\(\s*([A-Z]\w*)\s*[,)]/.exec(args)?.[1])
+      const entityName = m[2] ?? reposOf().get(m[1] ?? '') ?? (/^\(\s*([A-Z]\w*)\s*[,)]/.exec(args)?.[1])
       const entity = entityName ? typeormByName.get(entityName) : undefined
       if (!entity || !wanted(entity)) continue
       const after = text.slice(m.index + m[0].length - 1 + args.length)
@@ -251,9 +280,9 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
       })
     }
     const found: Found[] = [
-      ...(typeScript && prismaByAccessor.size ? prismaFound(text, prismaByAccessor, /\bPrismaClient\b|@prisma\/client/.test(whole)) : []),
-      ...(typeScript && typeormByName.size ? typeormWriteFound(text, typeormByName, repos) : []),
-      ...(python && pyByName.size ? sqlalchemyFound(text, pyByName, /\b(?:sqlalchemy|sqlmodel|flask_sqlalchemy)\b/.test(whole)) : []),
+      ...(typeScript && prismaByAccessor.size ? prismaFound(text, prismaByAccessor, /\bPrismaClient\b|@prisma\/client/.test(whole())) : []),
+      ...(typeScript && typeormByName.size ? typeormWriteFound(text, typeormByName, reposOf()) : []),
+      ...(python && pyByName.size ? sqlalchemyFound(text, pyByName, /\b(?:sqlalchemy|sqlmodel|flask_sqlalchemy)\b/.test(whole())) : []),
     ]
     for (const f of found) {
       const site = `${siteOf(f.index)}:${f.kind}:${f.entity.id}:${f.call}`
@@ -286,14 +315,16 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
         writes.push({ ...where(first), orm: 'typeorm', table: e.table, entity: e.qualified_name, call: 'save', kind: 'assign', columns: [...names].map((n) => colName(e, n)), column_symbols: [], saved: true })
       }
     }
-    for (const r of typeScript ? tsRawFound(text, whole) : python ? pyRawFound(text) : []) {
+    for (const r of typeScript ? tsRawFound(text, whole()) : python ? pyRawFound(text) : []) {
       const site = `${siteOf(r.index)}:raw`
       if (claimed.has(site) || (o.entity && !r.tables.length)) continue
       claimed.add(site)
       raw.push({ ...where(r.index), api: r.api, op: r.op, tables: r.tables, columns: r.columns, resolved: r.resolved, reason: r.reason })
     }
   }
-  const unmapped_sites = efcoreSites(db, store, entities, o, loads, writes)
+  const ef = efcoreSites(db, store, entities, o, loads, writes)
+  const unmapped_sites = ef.unmapped
+  stopped ||= ef.stopped
   // Column symbols are `table.column` fields that a DDL file or migration declares; a table is matched ignoring case, and by its unqualified name only when that is unambiguous.
   const declared = new Map<string, string[]>()
   for (const r of db.prepare("select id, qualified_name from symbol where kind = 'field' and signature like 'column%'").all() as Array<{ id: string; qualified_name: string }>) {
@@ -317,7 +348,7 @@ export function ormLoads(db: Database.Database, store: EvidenceStore, o: { entit
   for (const w of writes) w.column_symbols = w.columns.flatMap((column) => { const symbol_id = columnSymbol(w.table, column); return symbol_id ? [{ column, symbol_id }] : [] })
   for (const r of raw) r.columns = r.columns.map((c) => { const symbol_id = columnSymbol(c.table, c.column); return symbol_id ? { ...c, symbol_id } : c })
   const order = <T extends Site>(a: T, b: T) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line)
-  return { loads: loads.sort(order), writes: writes.sort(order), raw: raw.sort(order), entities: classes.length, unresolved_sql: raw.filter((r) => !r.resolved).length, unmapped_sites }
+  return { loads: loads.sort(order), writes: writes.sort(order), raw: raw.sort(order), entities: classes.length, unresolved_sql: raw.filter((r) => !r.resolved).length, unmapped_sites, ...(stopped ? { stopped: true as const } : {}) }
 }
 
 /** A column read that code on a resolved path from an endpoint makes through Prisma or SQLAlchemy, whose property reads no compiler resolves (#612). TypeORM and Entity Framework reads reach `get_property_reads` as resolved property references instead. */
@@ -344,30 +375,44 @@ export function reachedColumnReads(loads: OrmLoad[], depthOf: Map<string, number
 type EfSite = { detail: string; target: string; byte: number; id: string; qualified_name: string; path: string; hash: string | null }
 
 /** Entity Framework loads and writes the C# adapter recorded (#612, #668): sites of mapped entities only, with the member names it read turned into column names. */
-function efcoreSites(db: Database.Database, store: EvidenceStore, entities: Entity[], o: { entity?: string; pathPrefix?: string }, loads: OrmLoad[], writes: ColumnWrite[]): number {
+function efcoreSites(db: Database.Database, store: EvidenceStore, entities: Entity[], o: { entity?: string; pathPrefix?: string; deadline?: number }, loads: OrmLoad[], writes: ColumnWrite[]): { unmapped: number; stopped: boolean } {
   const byId = new Map(entities.filter((e) => e.orm === 'efcore').map((e) => [e.id, e]))
   const rows = db.prepare(`select a.detail, a.target_id as target, a.site_byte as byte, s.id, s.qualified_name, f.path, f.content_hash as hash
     from assertion a join symbol s on s.id = a.source_id join file f on f.id = s.file_id
     where a.type = 'references' and a.origin = 'framework_adapter' and a.resolution = 'resolved' and a.source_kind = 'symbol' and json_extract(a.detail, '$.rule') = 'efcore_site' and f.path like ? escape '\\'`).all(`${escapeLike(o.pathPrefix ?? '')}%`) as EfSite[]
-  const texts = new Map<string, Buffer>()
+  const texts = new Map<string, Buffer>(), newlines = new Map<string, number[]>()
+  /** The byte offsets of a file's line breaks, found once, so a site's line is a search and not a decode of the file up to it (#730). */
+  const breaks = (hash: string | null, buffer: Buffer) => {
+    const key = hash ?? ''
+    if (!newlines.has(key)) { const at: number[] = []; for (let i = buffer.indexOf(10); i >= 0; i = buffer.indexOf(10, i + 1)) at.push(i); newlines.set(key, at) }
+    return newlines.get(key)!
+  }
   const names = (e: Entity, fields: string[]) => e.columns.filter((c) => fields.includes(c.field)).map((c) => c.column)
   const list = (v: string | undefined) => (v ? (JSON.parse(v) as string[]) : [])
   // A site on an entity no table is mapped to (no DbSet that binds, or by name) cannot be listed: it is counted so the answer can say so.
-  let unmapped = 0
+  let unmapped = 0, stopped = false
   for (const r of rows) {
+    if (o.deadline !== undefined && Date.now() > o.deadline) { stopped = true; break }
     const entity = byId.get(r.target)
     if (!entity) { if (!o.entity) unmapped++; continue }
     if (o.entity && entity.qualified_name !== o.entity) continue
     const d = JSON.parse(r.detail) as Record<string, string>
     const buffer = r.hash ? (texts.get(r.hash) ?? (texts.set(r.hash, store.read(r.hash) ?? Buffer.alloc(0)), texts.get(r.hash)!)) : Buffer.alloc(0)
-    const site = { symbol_id: r.id, qualified_name: r.qualified_name, path: r.path, line: 1 + (buffer.subarray(0, r.byte).toString('utf8').match(/\n/g)?.length ?? 0) }
+    const site = { symbol_id: r.id, qualified_name: r.qualified_name, path: r.path, line: 1 + lowerBound(breaks(r.hash, buffer), r.byte) }
     if (d.site === 'load') {
       const select = d.select ? names(entity, list(d.select)) : null
       loads.push({
         ...site, orm: 'efcore', table: entity.table, entity: entity.qualified_name, call: d.call!, select, loaded: select ?? entity.columns.map((c) => c.column), read: [], used_in_query: names(entity, list(d.used)), unread: [],
-        returned: d.returned === 'true', over_fetch: false, reads_tracked: false, in_loop: d.in_loop === 'true', unbounded: d.unbounded === 'true', all_columns: false, column_reads: [], ...(entity.inferred ? { inferred: true } : {}),
+        returned: d.returned === 'true', over_fetch: false, reads_tracked: false, in_loop: d.in_loop === 'true', unbounded: d.unbounded === 'true', all_columns: false, column_reads: [], ...(entity.inferred || d.inferred ? { inferred: true } : {}),
       })
-    } else writes.push({ ...site, orm: 'efcore', table: entity.table, entity: entity.qualified_name, call: d.call!, kind: d.kind as WriteKind, columns: names(entity, list(d.columns)), column_symbols: [], saved: d.saved === 'true', ...(entity.inferred ? { inferred: true } : {}) })
+    } else writes.push({ ...site, orm: 'efcore', table: entity.table, entity: entity.qualified_name, call: d.call!, kind: d.kind as WriteKind, columns: names(entity, list(d.columns)), column_symbols: [], saved: d.saved === 'true', ...(entity.inferred || d.inferred ? { inferred: true } : {}) })
   }
-  return unmapped
+  return { unmapped, stopped }
+}
+
+/** How many of the sorted `values` are below `x`. */
+function lowerBound(values: number[], x: number): number {
+  let lo = 0, hi = values.length
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (values[mid]! < x) lo = mid + 1; else hi = mid }
+  return lo
 }

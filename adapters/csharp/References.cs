@@ -10,7 +10,7 @@ namespace Proofmesh.Adapter.CSharp;
 /// </summary>
 public static class References
 {
-    public sealed record Reference(string Target, string Use, SyntaxNode Site, FactRef? External = null);
+    public sealed record Reference(string Target, string Use, SyntaxNode Site, FactRef? External = null, ISymbol? Symbol = null);
 
     public static Reference? Of(SemanticModel model, SimpleNameSyntax name, DeclarationIndex index)
     {
@@ -34,7 +34,7 @@ public static class References
 
         // A declaration of a NuGet package the project references is recorded as an external target, so a workspace link can follow it into the repository that builds the package.
         Reference? Local(ISymbol target, string use, SyntaxNode site) =>
-            index.LocalIdOf(target) is { } id ? new Reference(id, use, site)
+            index.LocalIdOf(target) is { } id ? new Reference(id, use, site, Symbol: target)
             : model.Compilation.GetMetadataReference(target.ContainingAssembly) is PortableExecutableReference { FilePath: { } file } && file.StartsWith(Toolchain.NuGetRoot(), StringComparison.Ordinal) && Extractor.External(target) is { External: { } e } external
                 ? new Reference($"external:{e.Module}/{e.Name}", use, site, external)
             : null;

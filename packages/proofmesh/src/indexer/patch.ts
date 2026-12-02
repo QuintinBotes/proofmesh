@@ -64,15 +64,32 @@ export function planPatch(prev: Database.Database, a: {
 }): { adapter: string; files: Set<string>; meta: Map<string, string>; same: Map<string, string>; go: boolean; shared: Set<string> } | string {
   const meta = new Map(prev.prepare('select key, value from meta').raw().all() as Array<[string, string]>)
   const bare = (identity: Record<string, unknown>) => canonicalJson({ ...identity, manifest_hash: null })
-  if (bare(JSON.parse(meta.get('identity') ?? '{}') as Record<string, unknown>) !== bare(a.identity)) return 'its identity differs beyond the manifest'
+  const was = JSON.parse(meta.get('identity') ?? '{}') as Record<string, unknown>
+  if (bare(was) !== bare(a.identity)) {
+    // Says what differs: the keys, and for adapters the ones whose manifest or entry changed. Never a value.
+    const named = (v: unknown) => new Map(((Array.isArray(v) ? v : []) as Array<{ id?: string }>).map((x) => [x.id ?? '', canonicalJson(x)]))
+    const differs = Object.keys({ ...was, ...a.identity }).filter((k) => k !== 'manifest_hash' && canonicalJson(was[k] ?? null) !== canonicalJson(a.identity[k] ?? null)).map((k) => {
+      if (k !== 'adapters') return k
+      const [x, y] = [named(was[k]), named(a.identity[k])]
+      return `adapters (${[...new Set([...x.keys(), ...y.keys()])].filter((id) => x.get(id) !== y.get(id)).join(', ')})`
+    })
+    return `its identity differs in ${differs.join(', ') || 'its shape'}`
+  }
   for (const key of ['partial', 'fallbacks', 'body_hash_missing']) if (meta.has(key)) return `it records ${key}`
   const rows = prev.prepare('select path, content_hash from file order by rowid').all() as Array<{ path: string; content_hash: string | null }>
-  if (rows.length !== a.paths.length || rows.some((r, i) => r.path !== a.paths[i])) return 'the files differ'
+  if (rows.length !== a.paths.length || rows.some((r, i) => r.path !== a.paths[i])) {
+    const [had, has] = [new Set(rows.map((r) => r.path)), new Set(a.paths)]
+    const added = a.paths.filter((x) => !had.has(x)), removed = rows.filter((r) => !has.has(r.path)).map((r) => r.path)
+    return `the files differ: ${added.length} added${added[0] ? ` (${added[0]})` : ''}, ${removed.length} removed${removed[0] ? ` (${removed[0]})` : ''}${added.length || removed.length ? '' : ', in another order'}`
+  }
   if (canonicalJson((JSON.parse(meta.get('doc_links') ?? '{}') as { docs?: unknown }).docs ?? {}) !== canonicalJson(a.docs)) return 'a doc changed'
   if (canonicalJson((JSON.parse(meta.get('env_vars') ?? '{}') as { files?: unknown }).files ?? {}) !== canonicalJson(a.envFiles)) return 'an environment file changed'
   const replay = JSON.parse(meta.get('replay_facts') ?? '[]') as Array<{ adapter: string; path: string; input: string; object: string }>
   const replayed = new Map(replay.map((r) => [`${r.adapter}\n${r.path}`, r.input]))
   const content = new Map(rows.flatMap((r) => r.content_hash === null ? [] : [[r.path, r.content_hash]]))
+  // A file that failed by its content has no facts to replay, but its failure is the same while its key is (adapter '' keys a file that is not UTF-8 by its bytes).
+  const failedWith = new Map((JSON.parse(meta.get('failed_facts') ?? '[]') as Array<{ adapter: string; path: string; input: string }>).map((r) => [`${r.adapter}\n${r.path}`, r.input]))
+  const stillFailed = new Set<string>()
   const files = new Set<string>(), goFiles = new Set<string>()
   let adapter: string | undefined
   for (const run of a.runs) {
@@ -81,6 +98,7 @@ export function planPatch(prev: Database.Database, a: {
       const key = run.keys.get(p)!
       const prior = replayed.get(`${run.id}\n${p}`)
       if (prior === key && a.cached(key)) continue
+      if (failedWith.get(`${run.id}\n${p}`) === key && a.cached(key)) { stillFailed.add(p); continue }
       if (a.hasGoDigests && goSource(run.id, p)) { goFiles.add(p); continue }
       if (adapter && adapter !== run.id) return `${run.id} analyses ${p} again`
       // For C#, a patch can change a file's own evidence while every compilation input stays the same.
@@ -95,7 +113,10 @@ export function planPatch(prev: Database.Database, a: {
   for (const r of rows) {
     const now = a.hashes.get(r.path)
     if (now === undefined && r.content_hash !== null) return `${r.path} is no longer captured`
-    if (now !== undefined && r.content_hash === null) return `${r.path} was not indexed`
+    if (now !== undefined && r.content_hash === null) {
+      if (now === failedWith.get(`\n${r.path}`) || (stillFailed.has(r.path) && !files.has(r.path) && !goFiles.has(r.path))) continue
+      return `${r.path} was not indexed`
+    }
     if (now !== undefined && now !== r.content_hash && !files.has(r.path) && !goFiles.has(r.path)) return `${r.path} changed`
   }
   if (goFiles.size && files.size) return 'Go and another adapter both analyse files again'
@@ -107,7 +128,7 @@ export function planPatch(prev: Database.Database, a: {
   // Evidence IDs are content-derived. When two paths share bytes, a whole write decides
   // which path owns their common evidence by write order.
   const shared = new Set<string>()
-  if (goFiles.size) {
+  if (goFiles.size || adapter === 'csharp') {
     for (const hashes of [content, a.hashes]) {
       const first = new Map<string, string>()
       for (const [file, hash] of hashes) {

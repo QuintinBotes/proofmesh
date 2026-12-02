@@ -4076,6 +4076,36 @@
     "FR7204": [
       "packages/proofmesh/test/kinds-and-more.test.ts"
     ],
+    "FR7700": [
+      "packages/proofmesh/test/workspace-imports.test.ts"
+    ],
+    "FR7701": [
+      "packages/proofmesh/test/workspace-imports.test.ts"
+    ],
+    "FR7702": [
+      "packages/proofmesh/test/workspace-imports.test.ts"
+    ],
+    "FR7703": [
+      "packages/proofmesh/test/workspace-imports.test.ts"
+    ],
+    "FR7704": [
+      "packages/proofmesh/test/workspace-imports.test.ts"
+    ],
+    "FR7600": [
+      "packages/proofmesh/test/csharp.answers.test.ts"
+    ],
+    "FR7601": [
+      "packages/proofmesh/test/csharp.answers.test.ts"
+    ],
+    "FR7602": [
+      "packages/proofmesh/test/csharp.answers.test.ts"
+    ],
+    "FR7603": [
+      "packages/proofmesh/test/csharp.answers.test.ts"
+    ],
+    "FR7604": [
+      "packages/proofmesh/test/csharp.answers.test.ts"
+    ],
     "FR7730": [
       "packages/proofmesh/test/unused-and-test-routes.test.ts"
     ],
@@ -4085,6 +4115,93 @@
     "FR7732": [
       "packages/proofmesh/test/unused-and-test-routes.test.ts"
     ],
+    "FR7770": [
+      "packages/proofmesh/test/csharp.closed-generics.test.ts"
+    ],
+    "FR7771": [
+      "packages/proofmesh/test/csharp.closed-generics.test.ts"
+    ],
+    "FR7772": [
+      "packages/proofmesh/test/csharp.closed-generics.test.ts"
+    ],
+    "FR7773": [
+      "packages/proofmesh/test/csharp.closed-generics.test.ts"
+    ],
+    "FR7774": [
+      "packages/proofmesh/test/csharp.closed-generics.test.ts"
+    ],
+    "FR7775": [
+      "packages/proofmesh/test/csharp.closed-generics.test.ts"
+    ],
+    "FR7776": [
+      "packages/proofmesh/test/csharp.closed-generics.test.ts"
+    ],
+    "FR7777": [
+      "packages/proofmesh/test/csharp.closed-generics.test.ts"
+    ],
+    "FR7830": [
+      "packages/proofmesh/test/table-reach-scale.test.ts"
+    ],
+    "FR7831": [
+      "packages/proofmesh/test/table-reach-scale.test.ts"
+    ],
+    "FR7832": [
+      "packages/proofmesh/test/table-reach-scale.test.ts"
+    ],
+    "FR7833": [
+      "packages/proofmesh/test/table-reach-scale.test.ts"
+    ],
+    "FR7834": [
+      "packages/proofmesh/test/table-reach-scale.test.ts"
+    ],
+    "FR7835": [
+      "packages/proofmesh/test/table-reach-scale.test.ts"
+    ],
+    "FR7836": [
+      "packages/proofmesh/test/table-reach-scale.test.ts"
+    ],
+    "FR7837": [
+      "packages/proofmesh/test/table-reach-scale.test.ts"
+    ],
+    "FR7838": [
+      "packages/proofmesh/test/table-reach-scale.test.ts"
+    ],
+    "FR7839": [
+      "packages/proofmesh/test/table-reach-scale.test.ts"
+    ],
+    "FR7910": [
+      "packages/proofmesh/test/patch-failed-files.test.ts"
+    ],
+    "FR7911": [
+      "packages/proofmesh/test/patch-failed-files.test.ts"
+    ],
+    "FR7912": [
+      "packages/proofmesh/test/patch-failed-files.test.ts"
+    ],
+    "FR7913": [
+      "packages/proofmesh/test/patch-failed-files.test.ts"
+    ],
+    "FR7914": [
+      "packages/proofmesh/test/patch-failed-files.test.ts"
+    ],
+    "FR7940": [
+      "packages/proofmesh/test/ts-add-file.test.ts"
+    ],
+    "FR7941": [
+      "packages/proofmesh/test/ts-add-file.test.ts"
+    ],
+    "FR7942": [
+      "packages/proofmesh/test/ts-add-file.test.ts"
+    ],
+    "FR7943": [
+      "packages/proofmesh/test/ts-add-file.test.ts"
+    ],
+    "FR7944": [
+      "packages/proofmesh/test/ts-add-file.test.ts"
+    ],
+    "FR7900": [
+      "packages/proofmesh/test/compose-quoted-env.test.ts"
+    ],
     "FR7500": [
       "packages/proofmesh/test/index-stalls.test.ts"
     ],
@@ -4093,6 +4210,23 @@
     ],
     "FR7502": [
       "packages/proofmesh/test/index-stalls.test.ts"
+    ],
+    "FR7650": [
+      "adapters/csharp/test/EfCoreSitesTests.cs",
+      "packages/proofmesh/test/ef-set-wrapper.test.ts"
+    ],
+    "FR7651": [
+      "adapters/csharp/test/EfCoreSitesTests.cs"
+    ],
+    "FR7652": [
+      "packages/proofmesh/test/ef-set-wrapper.test.ts"
+    ],
+    "FR7653": [
+      "adapters/csharp/test/EfCoreSitesTests.cs",
+      "packages/proofmesh/test/ef-set-wrapper.test.ts"
+    ],
+    "FR7654": [
+      "packages/proofmesh/test/ef-set-wrapper.test.ts"
     ],
     "FR6100": [
       "packages/proofmesh/test/efcore-sites.test.ts",
@@ -4252,6 +4386,18 @@
     ],
     "FR6305": [
       "scripts/check-languages.mjs"
+    ],
+    "FR7860": [
+      "packages/proofmesh/test/csharp-reuse.test.ts"
+    ],
+    "FR7861": [
+      "packages/proofmesh/test/csharp-reuse.test.ts"
+    ],
+    "FR7862": [
+      "packages/proofmesh/test/csharp-reuse.test.ts"
+    ],
+    "FR7863": [
+      "packages/proofmesh/test/csharp-reuse.test.ts"
     ]
   },
   "manual": {

@@ -10,7 +10,7 @@ import { declaredFacts, type ClientRule } from './declared-clients.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.22'
+const VERSION = '0.2.24'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
@@ -102,12 +102,56 @@ const installedPath = (abs: string): string | undefined => {
   const r = path.relative(workspace, abs)
   return repoRoot && !r.startsWith('..') && !path.isAbsolute(r) && r.split(path.sep).includes('node_modules') ? path.join(repoRoot, r) : undefined
 }
+/** Workspace member name to its directory in the workspace, from the manifests as they stand: what an install would link into node_modules (#712). */
+let members = new Map<string, string>()
+const globRegex = (g: string) => new RegExp(`^${g.replace(/^\.\//, '').replace(/\/$/, '').replace(/[.+^${}()|[\]\\?]/g, '\\$&').replace(/\*\*\/?/g, '\0').replace(/\*/g, '[^/]*').replace(/\0/g, '(?:.*/)?')}$`)
+function findMembers(): void {
+  members = new Map()
+  const manifests = files.filter((f) => path.posix.basename(f.path) === 'package.json').map((f) => f.path)
+  for (const root of manifests) {
+    const dir = path.posix.dirname(root)
+    let globs: unknown = readJson(path.join(workspace, root))?.workspaces
+    if (globs && !Array.isArray(globs)) globs = (globs as { packages?: unknown }).packages
+    // pnpm lists its packages in pnpm-workspace.yaml: the `- glob` lines under `packages:`, read without a YAML parser.
+    const yaml = ts.sys.readFile(path.join(workspace, dir, 'pnpm-workspace.yaml')) ?? (repoRoot ? ts.sys.readFile(path.join(repoRoot, dir, 'pnpm-workspace.yaml')) : undefined)
+    if (yaml !== undefined) globs = [...(Array.isArray(globs) ? globs : []), ...(/^packages:\s*\n((?:[ \t]+-.*\n?|\s*#.*\n?)*)/m.exec(yaml)?.[1] ?? '').split('\n').map((l) => /^\s*-\s*['"]?([^'"#]+?)['"]?\s*(?:#.*)?$/.exec(l)?.[1]).filter((g): g is string => !!g)]
+    if (!Array.isArray(globs)) continue
+    const inc = globs.filter((g): g is string => typeof g === 'string' && !g.startsWith('!')).map(globRegex), exc = globs.filter((g): g is string => typeof g === 'string' && g.startsWith('!')).map((g) => globRegex(g.slice(1)))
+    for (const m of manifests) {
+      const mdir = path.posix.dirname(m), within = dir === '.' ? mdir : mdir.startsWith(`${dir}/`) ? mdir.slice(dir.length + 1) : undefined
+      if (within === undefined || within === '.' || !inc.some((r) => r.test(within)) || exc.some((r) => r.test(within))) continue
+      const name = readJson(path.join(workspace, m))?.name
+      if (typeof name === 'string' && !members.has(name)) members.set(name, mdir)
+    }
+  }
+}
+/** The member directory's own file for a path through a member's name in some node_modules, which is where an install would put it. */
+function memberPath(abs: string): string | undefined {
+  if (!members.size || !abs.startsWith(workspace + path.sep)) return undefined
+  const parts = abs.split(path.sep), i = parts.lastIndexOf('node_modules')
+  if (i < 0 || !parts[i + 1]) return undefined
+  const n = parts[i + 1]!.startsWith('@') ? 2 : 1, name = parts.slice(i + 1, i + 1 + n).join('/'), dir = members.get(name)
+  // An install that reaches the importing file, at any directory above it, answers instead.
+  const above = path.relative(workspace, parts.slice(0, i).join(path.sep)).split(path.sep).join('/') || '.'
+  return dir === undefined || installed(above, name) ? undefined : path.join(workspace, dir, ...parts.slice(i + 1 + n))
+}
+/** Reads that fall back to the member's directory where no installed copy answers, so an installed package still wins; the node_modules folders above a member exist for the compiler's lookups. */
+const withMembers = (r: ReturnType<typeof compilerReads>) => {
+  const via = <T>(read: (p: string) => T, p: string): T | undefined => { const m = memberPath(p); return m === undefined ? undefined : read(m) }
+  return {
+    ...r,
+    fileExists: (p: string) => r.fileExists(p) || via(r.fileExists, p) === true,
+    readFile: (p: string) => r.readFile(p) ?? via(r.readFile, p),
+    directoryExists: (p: string) => r.directoryExists(p) || via(r.directoryExists, p) === true || scopeFolder(p),
+  }
+}
+const scopeFolder = (p: string) => members.size > 0 && p.startsWith(workspace + path.sep) && (path.basename(p) === 'node_modules' || (path.basename(path.dirname(p)) === 'node_modules' && [...members.keys()].some((n) => n.startsWith(`${path.basename(p)}/`))))
 /** A package linked into node_modules from the repository itself, as npm workspaces link them, is read from the captured copy. */
 function realpath(abs: string): string {
   const installed = installedPath(abs)
-  if (!installed) return abs
+  if (!installed) return memberPath(abs) ?? abs
   let real: string
-  try { real = fs.realpathSync(installed) } catch { return abs }
+  try { real = fs.realpathSync(installed) } catch { return memberPath(abs) ?? abs }
   const r = path.relative(repoRoot, real)
   return !r.startsWith('..') && !path.isAbsolute(r) && !r.split(path.sep).includes('node_modules') ? path.join(workspace, r) : abs
 }
@@ -185,7 +229,7 @@ function createProject(rootNames: string[], options: TS.CompilerOptions, progres
   for (const k of ['traceResolution', 'extendedDiagnostics', 'diagnostics', 'listFiles', 'listFilesOnly', 'listEmittedFiles', 'explainFiles', 'generateTrace', 'generateCpuProfile', 'pretty']) delete (options as Record<string, unknown>)[k]
   const host = ts.createCompilerHost(options)
   host.trace = undefined
-  Object.assign(host, compilerReads(), { realpath })
+  Object.assign(host, withMembers(compilerReads()), { realpath })
   const getSourceFile = host.getSourceFile.bind(host)
   host.getSourceFile = (fileName, languageVersion, onError, shouldCreate) => {
     progress()
@@ -247,6 +291,7 @@ function buildProjects(): void {
   let lapAt = performance.now()
   const lap = (name: string) => { const now = performance.now(); send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `phase ${name} ${Math.round(now - lapAt)} ms` } }); lapAt = now }
   process.chdir(workspace)
+  findMembers()
   const parseHost = { ...ts.sys, ...compilerReads() }
   const configs = files.map((f) => f.path).filter((p) => /^(tsconfig|jsconfig)\.json$/.test(path.posix.basename(p)))
   const dirOf = (c: string) => path.posix.dirname(c)
@@ -296,7 +341,10 @@ function buildProjects(): void {
   indexResolvers(declarationProgress)
   lap('routes and resolvers')
   const digest = createHash('sha256').update(JSON.stringify(files.map((f) => f.path).sort()))
-  const global = createHash('sha256').update(JSON.stringify(files.map((f) => f.path).sort()))
+  // A file listed here is one importTarget resolves to; one the compiler reads but this index does not hold is `not_indexed` (#735).
+  const listed = new Set(files.map((f) => f.path))
+  // The paths of the files are not part of it: a file's unit reads how its own imports resolve instead (#735).
+  const global = createHash('sha256')
   const outlines = new Map<TS.SourceFile, string>(), shapes = new Map<TS.SourceFile, Shape>()
   const vocab = new Map<string, number>()
   let bounded = true
@@ -306,7 +354,7 @@ function buildProjects(): void {
       const cuts = cutsOf(sf)
       const o = createHash('sha256').update(`\0${i}\0${rel(sf.fileName)}\0${cuts ? textOf(sf.text, 0, sf.text.length, cuts) : sf.text}`).digest('hex')
       outlines.set(sf, o)
-      shapes.set(sf, shapeOf(sf, `${i}\0${rel(sf.fileName)}`, cuts, vocab))
+      shapes.set(sf, shapeOf(sf, `${i}\0${rel(sf.fileName)}`, cuts, vocab, resolutionsOf(project, sf, listed).filter((r) => !cuts?.some(([a, b]) => r.pos >= a && r.pos < b))))
       digest.update(o)
       const scope = globalScope(sf)
       if (scope === undefined) bounded = false
@@ -374,10 +422,11 @@ function buildProjects(): void {
     let closure = ''
     for (let i = 0; i < order.length; i++) {
       if (!seen[i]) continue
-      closure += shapes.get(order[i]!)!.rest
+      closure += `${shapes.get(order[i]!)!.rest}${Number(listed.has(rel(order[i]!.fileName)))}`
       for (const c of fileChunks[i]!) if ((whole[i] || included[c]) && chunkHash[c]) closure += chunkHash[c]
     }
-    unitKeys.set(p, createHash('sha256').update(globalDigest).update(JSON.stringify(symbolsByFile.get(p) ?? [])).update(closure).digest('hex'))
+    use(project)
+    unitKeys.set(p, createHash('sha256').update(globalDigest).update(`${has('pulumi')}${has('prisma')}`).update(JSON.stringify(symbolsByFile.get(p) ?? [])).update(closure).digest('hex'))
   }
   lap('cache units')
 }
@@ -398,17 +447,20 @@ function edgeOf(lit: TS.StringLiteralLike): Edge {
  * hash, leading from the new name to the old. Names are interned in `vocab`. JavaScript and scripts are one `rest`, all of it read.
  */
 type Shape = { rest: string; restTokens: number[]; chunks: Array<{ names: number[]; hash: string; tokens: number[] }> }
-function shapeOf(sf: TS.SourceFile, prefix: string, cuts: Array<[number, number]> | undefined, vocab: Map<string, number>): Shape {
+function shapeOf(sf: TS.SourceFile, prefix: string, cuts: Array<[number, number]> | undefined, vocab: Map<string, number>, resolved: Array<{ pos: number; token: string }>): Shape {
   const text = sf.text
   if (!/\.(ts|tsx|mts|cts)$/.test(sf.fileName) || !ts.isExternalModule(sf) || !sf.statements.length) {
     const whole = cuts ? textOf(text, 0, text.length, cuts) : text
-    return { rest: createHash('sha256').update(`${prefix}\0${whole}`).digest('hex'), restTokens: tokenIds(whole, vocab), chunks: [] }
+    return { rest: createHash('sha256').update(`${prefix}\0${whole}${resolved.map((r) => r.token).join('')}`).digest('hex'), restTokens: tokenIds(whole, vocab), chunks: [] }
   }
   const id = (name: string) => vocab.get(name) ?? vocab.set(name, vocab.size).get(name)!
   const rest = createHash('sha256').update(`${prefix}\0${text.slice(0, sf.statements[0]!.getStart(sf))}`)
   const restTokens: number[] = [], chunks: Shape['chunks'] = []
+  // Where the specifiers of a statement's imports resolve is read with the statement (#735); one outside any statement goes with the header.
+  rest.update(resolved.filter((r) => !sf.statements.some((s) => r.pos >= s.pos && r.pos < s.end)).map((r) => r.token).join(''))
   sf.statements.forEach((s, i) => {
-    const part = textOf(text, i ? s.pos : s.getStart(sf), s.end, cuts ?? [])
+    const via = resolved.filter((r) => r.pos >= s.pos && r.pos < s.end).map((r) => r.token).join('')
+    const part = textOf(text, i ? s.pos : s.getStart(sf), s.end, cuts ?? []) + via
     const names = hasModifier(s, ts.SyntaxKind.DefaultKeyword) ? [] : declaredNames(s)
     if (names.length) { chunks.push({ names: names.map(id), hash: createHash('sha256').update(`${prefix}\0${part}`).digest('hex'), tokens: tokenIds(part, vocab) }); return }
     rest.update(`\0${part}`)
@@ -421,6 +473,17 @@ function shapeOf(sf: TS.SourceFile, prefix: string, cuts: Array<[number, number]
     }
   })
   return { rest: rest.digest('hex'), restTokens, chunks }
+}
+
+/** What each import specifier of a file resolves to, by the position of its literal: the file's path in the workspace and whether this index lists it, or that it is outside the workspace or unresolved. */
+function resolutionsOf(project: Project, sf: TS.SourceFile, listed: Set<string>): Array<{ pos: number; token: string }> {
+  const imports = (sf as unknown as { imports: readonly TS.StringLiteralLike[] }).imports
+  const resolve = (project.program as unknown as { getResolvedModule(f: TS.SourceFile, name: string, mode: TS.ResolutionMode): { resolvedModule?: TS.ResolvedModuleFull } | undefined }).getResolvedModule
+  if (!Array.isArray(imports) || typeof resolve !== 'function') return []
+  return imports.map((lit, i) => {
+    const to = resolve.call(project.program, sf, lit.text, project.program.getModeForResolutionAtIndex(sf, i))?.resolvedModule?.resolvedFileName
+    return { pos: lit.pos, token: `\0${lit.text}\0${to ? (inWorkspace(to) ? `${rel(to)}${Number(listed.has(rel(to)))}` : 'x') : ''}` }
+  })
 }
 
 /** The top-level names a statement declares. */
@@ -443,13 +506,13 @@ function tokenIds(text: string, vocab: Map<string, number>): number[] {
 }
 
 /**
- * Whether a file declares what other files see without importing it: a script, an ambient module or an augmentation, or a node a pass
+ * Whether a file declares what other files see without importing it: a script, an ambient module, an augmentation or a UMD global (`export as namespace`), or a node a pass
  * over every file reads (globalSites). Undefined when this TypeScript does not say which modules a file imports, so no unit is bounded.
  */
 function globalScope(sf: TS.SourceFile): boolean | undefined {
   const internal = sf as unknown as { imports?: unknown; moduleAugmentations?: readonly unknown[]; ambientModuleNames?: readonly string[] }
   if (!Array.isArray(internal.imports) || !internal.moduleAugmentations || !internal.ambientModuleNames || typeof (projects[0]?.program as { getResolvedModule?: unknown } | undefined)?.getResolvedModule !== 'function') return undefined
-  return !ts.isExternalModule(sf) || internal.moduleAugmentations.length > 0 || internal.ambientModuleNames.length > 0 || (globalSites.get(rel(sf.fileName))?.length ?? 0) > 0
+  return !ts.isExternalModule(sf) || sf.statements.some(ts.isNamespaceExportDeclaration) || internal.moduleAugmentations.length > 0 || internal.ambientModuleNames.length > 0 || (globalSites.get(rel(sf.fileName))?.length ?? 0) > 0
 }
 
 /**
@@ -1829,6 +1892,13 @@ function importBindings(node: TS.Node, specifier: TS.Node, sf: TS.SourceFile): s
   return anchors.length ? JSON.stringify(anchors) : undefined
 }
 
+/** Whether an import by a workspace member's name was read from the manifests, because no installed copy of the member is reachable from the importing file (#712). */
+function fromManifest(spec: TS.Node | undefined, p: string): boolean {
+  if (!spec || !ts.isStringLiteralLike(spec) || spec.text.startsWith('.')) return false
+  const parts = spec.text.split('/'), name = members.has(parts[0]!) ? parts[0]! : members.has(`${parts[0]}/${parts[1]}`) ? `${parts[0]}/${parts[1]}` : undefined
+  return name !== undefined && !installed(path.posix.dirname(p), name)
+}
+
 /** What an import specifier names: a Node.js built-in (FR093), a file this adapter indexes, a package, or why none of them. */
 function importTarget(spec: string, p: string, sf: TS.SourceFile, project: Project): Resolution {
   const resolve = () => resolveModule(spec, sf.fileName, program!.getCompilerOptions(), project.host)
@@ -1904,7 +1974,7 @@ function analyze(paths: string[]) {
         const r = ts.isStringLiteralLike(spec) ? importTarget(spec.text, p, sf, project) : { resolution: 'unresolved', reason: 'dynamic_specifier' }
         if (r.resolution === 'unresolved') unresolvedImports++
         const bindings = importBindings(node, spec, sf)
-        relationships.push({ type: 'imports', origin: 'semantic_resolver', source: { file: p }, site: { path: p, range: range(sf, node.getStart(sf), node.getEnd()) }, ...r, detail: { kind, ...(r.resolution === 'unresolved' && ts.isStringLiteralLike(spec) && /^[a-zA-Z@]/.test(spec.text) ? { package_specifier: spec.text } : {}), ...(bindings ? { definition_bindings: bindings } : {}) } })
+        relationships.push({ type: 'imports', origin: 'semantic_resolver', source: { file: p }, site: { path: p, range: range(sf, node.getStart(sf), node.getEnd()) }, ...r, detail: { kind, ...(r.resolution === 'unresolved' && ts.isStringLiteralLike(spec) && /^[a-zA-Z@]/.test(spec.text) ? { package_specifier: spec.text } : {}), ...(bindings ? { definition_bindings: bindings } : {}), ...(r.resolution === 'resolved' && fromManifest(spec, p) ? { basis: 'workspace_manifest' } : {}) } })
       }
       if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
         const from = owner(node) ?? declLocal.get(keyOf(sf))

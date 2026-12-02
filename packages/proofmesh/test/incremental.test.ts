@@ -25,10 +25,11 @@ const write = (repo: string, file: string, change: (text: string) => string) => 
 
 type Transition = { name: string; fixture: string; reused: number; shows?: string; before?: (repo: string, d: string) => void; change: (repo: string, d: string) => void }
 
-// cs-orders: Orders.Core (4 files) references Orders.Pricing (2 files); only Pricing's facts survive a change confined to Core.
+// cs-orders: Orders.Core (4 files) references Orders.Pricing (2 files). An edit inside a body re-analyses its own file only (FR7860); a rename or a
+// deleted file changes what the project's files read, so only Pricing's facts survive a change confined to Core.
 const transitions: Transition[] = [
-  { name: 'edit', fixture: 'cs-orders', reused: 2, change: (r) => write(r, 'src/Orders.Core/OrderService.cs', (t) => t.replace('return total;', 'return total + 0;')) },
-  { name: 'edit in a referenced project', fixture: 'cs-orders', reused: 0, change: (r) => write(r, 'src/Orders.Pricing/Pricing.cs', (t) => t.replace('Math.Round(amount * quantity, 2)', 'Math.Round(amount * quantity, 3)')) },
+  { name: 'edit', fixture: 'cs-orders', reused: 5, change: (r) => write(r, 'src/Orders.Core/OrderService.cs', (t) => t.replace('return total;', 'return total + 0;')) },
+  { name: 'edit in a referenced project', fixture: 'cs-orders', reused: 5, change: (r) => write(r, 'src/Orders.Pricing/Pricing.cs', (t) => t.replace('Math.Round(amount * quantity, 2)', 'Math.Round(amount * quantity, 3)')) },
   { name: 'rename', fixture: 'cs-orders', reused: 2, change: (r) => fs.renameSync(path.join(r, 'src/Orders.Core/Decoy.cs'), path.join(r, 'src/Orders.Core/Lookalike.cs')) },
   { name: 'delete', fixture: 'cs-orders', reused: 2, change: (r) => fs.rmSync(path.join(r, 'src/Orders.Core/Decoy.cs')) },
   {

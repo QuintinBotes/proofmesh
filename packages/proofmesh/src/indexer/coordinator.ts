@@ -53,6 +53,8 @@ export type IndexResult = {
   reuse?: { reused: number; analysed: number }
   /** Set when the snapshot was patched from the repository's newest one instead of built whole (#625). */
   patched?: true
+  /** Why the snapshot was built whole although the repository had one to patch from; one line, never file contents. */
+  built_whole?: string
   /** Set when an adapter died and `allowPartial` published what it had analysed: the adapters, and how many files are missing. */
   partial?: { adapters: string[]; missing: number; files: number }
   /** The commit indexed when one was named instead of the working tree. */
@@ -158,11 +160,11 @@ export async function indexRepository(...args: Parameters<typeof indexOnce>): Pr
     const [dataDir, repo, onProgress, registry, rev, keepCurrent, lock] = args
     // The plan the attempt announced stands: what this build replays from the cache is what the attempt analysed.
     const progress = onProgress && e.reuse ? (p: Progress) => onProgress({ ...p, plan: undefined }) : onProgress
-    return indexOnce(dataDir, repo, progress, registry, rev, keepCurrent, { ...lock, whole: true, reuse: e.reuse })
+    return indexOnce(dataDir, repo, progress, registry, rev, keepCurrent, { ...lock, whole: true, reuse: e.reuse, why: e.message })
   }
 }
 
-async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p: Progress) => void, registry?: Registry, rev?: string, keepCurrent = false, lock: { wait?: boolean; onNotice?: (line: string) => void; onWait?: () => void; signal?: AbortSignal; /** Publish what was analysed when an adapter dies, the files it did not reach failed with `adapter_died` (FR340). */ allowPartial?: boolean; /** Called with the outcome while the index lock is still held, so a job row written here is final before anyone can see the lock free (FR740). */ onSettled?: (outcome: { result: IndexResult } | { error: unknown }) => void; /** Build the snapshot whole, never by patching the previous one. */ whole?: boolean; /** What the patch given up for this build analysed: this build re-analyses nothing it did, so the index reports that. */ reuse?: IndexResult['reuse'] } = {}): Promise<IndexResult> {
+async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p: Progress) => void, registry?: Registry, rev?: string, keepCurrent = false, lock: { wait?: boolean; onNotice?: (line: string) => void; onWait?: () => void; signal?: AbortSignal; /** Publish what was analysed when an adapter dies, the files it did not reach failed with `adapter_died` (FR340). */ allowPartial?: boolean; /** Called with the outcome while the index lock is still held, so a job row written here is final before anyone can see the lock free (FR740). */ onSettled?: (outcome: { result: IndexResult } | { error: unknown }) => void; /** Build the snapshot whole, never by patching the previous one. */ whole?: boolean; /** Why the patch was given up, for the index to report. */ why?: string; /** What the patch given up for this build analysed: this build re-analyses nothing it did, so the index reports that. */ reuse?: IndexResult['reuse'] } = {}): Promise<IndexResult> {
   const catalog = Catalog.open(dataDir)
   let held: HeldLock | undefined
   let outcome: { result: IndexResult } | { error: unknown } | undefined
@@ -376,9 +378,15 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     // The copy is the repository's one whole sealed snapshot, which is the current one unless a revert made an older one current again.
     let patch: { base: SnapshotRow; adapter: string; files: Set<string>; meta: Map<string, string>; same: Map<string, string>; side: PatchSide; go: boolean; shared: Set<string> } | undefined
     const hasGo = runs.some((r) => r.sources.some((s) => goSource(r.spec.id, s.path)))
-    const base = resume || lock.whole || retry || (headMeta && headMeta('dependencies') !== dependencies) ? undefined : [...(previous ? [previous] : []), ...catalog.publishedSnapshots(repo.id)].find((s) => fs.existsSync(sealedPath(dataDir, s.id)))
+    const earlier = [...(previous ? [previous] : []), ...catalog.publishedSnapshots(repo.id)]
+    const skip = resume ? 'an interrupted index is resumed' : lock.whole ? lock.why ?? 'the patch was given up' : retry ? 'an earlier index of these inputs failed' : headMeta && headMeta('dependencies') !== dependencies ? 'the installed dependencies changed' : undefined
+    const base = skip ? undefined : earlier.find((s) => fs.existsSync(sealedPath(dataDir, s.id)))
+    // Reported when a snapshot existed to patch from and this one is built whole.
+    let builtWhole: string | undefined = earlier.length ? skip ?? (base ? undefined : 'no earlier snapshot is kept whole') : undefined
+    if (base && catalog.imported(base.id)) builtWhole = 'the newest snapshot was imported'
     if (base && !catalog.imported(base.id)) {
       const side = readSide(dataDir, base.id)
+      if (!side) builtWhole = 'the newest snapshot has no patch record'
       const prev = side ? openSnapshot(catalog, base) : undefined
       try {
         const plan = prev && planPatch(prev, {
@@ -387,8 +395,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           runs: runs.map((r) => ({ id: r.spec.id, sources: r.sources.map((s) => s.path), keys: r.keys!, rekey: r.rekey })), cached: (key) => cache!.has(key), hasGoDigests: !!side?.relationships,
           readsEnv: (p) => { const c = captured.find((x) => x.path === p); return !!c?.language && READ_LANGUAGES.has(c.language) && reads(c.path, c.language, store.read(c.hash)?.toString('utf8') ?? '').length > 0 },
         })
-        if (typeof plan === 'string') log('debug', 'snapshot not patched', { reason: plan })
-        else if (plan) { patch = { base, ...plan, side: side! }; log('debug', 'patching snapshot', { from: base.id, files: plan.files.size }) }
+        if (typeof plan === 'string') { builtWhole = plan; log('debug', 'snapshot not patched', { reason: plan }) }
+        else if (plan) { patch = { base, ...plan, side: side! }; builtWhole = undefined; log('debug', 'patching snapshot', { from: base.id, files: plan.files.size }) }
       } finally {
         prev?.close()
       }
@@ -848,6 +856,12 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const portable = runs.filter(r => r !== late && !r.unstartable && !r.initFailure && !r.dead)
         .flatMap(r => cache!.snapshotRows(r.spec.id, r.keys!, hashOf).filter(row => sealedHashes.get(row.path) === row.content))
       db.prepare("insert into meta (key, value) values ('replay_facts', ?)").run(canonicalJson(portable))
+      // A file that failed by its content (an invalid file, bytes that are not UTF-8) fails the same while its key does, so a patch need not analyse it again.
+      // Never one an adapter lost (died, over its memory budget, handed to the syntax tier): those are not cached, and are asked again.
+      const failedBy = runs.filter(r => r !== late && !r.unstartable && !r.initFailure && !r.dead)
+        .flatMap(r => cache!.snapshotRows(r.spec.id, r.keys!, hashOf).filter(row => { const f = fileResults.get(row.path); return f?.status === 'failed' && f.detail !== DIED && f.detail !== 'memory_budget' && !sealedHashes.has(row.path) }).map(({ adapter, path: p, input, content }) => ({ adapter, path: p, input, content })))
+      const failedFacts = [...failedBy, ...[...notUtf8].map((p) => ({ adapter: '', path: p, input: hashOf.get(p)!, content: hashOf.get(p)! }))]
+      if (failedFacts.length) db.prepare("insert into meta (key, value) values ('failed_facts', ?)").run(canonicalJson(failedFacts))
       await Promise.all([durable, factsDurable])
       progress({ phase: 'seal', stage: 'publish', done: 0, total: 0 })
       await sealAndPublish(catalog, db, stagingFile, snapshotId, repo.id, keepCurrent, patch && { base: patch.base.id, keys: changedKeys(db) })
@@ -857,7 +871,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       try { writeSide(dataDir, { v: 1, snapshot: snapshotId, workspace: workspaceDigests, doc_refs: Object.fromEntries(refsByFile), relationships }) } catch (e) { log('warning', 'patch record not written; the next index builds whole', { error: String(e) }) }
       progress({ phase: 'seal', stage: 'cache prune', done: 0, total: 0 })
       for (const run of runs) cache.prune(repo.id, run.spec.id, run.keys!.values())
-      return settle({ snapshotId, status: 'published', analysisMode, counts, reuse: lock.reuse ?? reuse, ...(patch ? { patched: true as const } : {}), commit: checkout?.git.commit, adapterPeakRssKb: await peaks(), adapterPhaseMs: phases(), adapterBudgets, ...(memoryRestarts.length ? { memoryRestarts } : {}), ...(fallbacks.length ? { fallbacks } : {}), ...(batches.done ? { resumed: batches } : {}), ...(partialResult ? { partial: partialResult } : {}) })
+      return settle({ snapshotId, status: 'published', analysisMode, counts, reuse: lock.reuse ?? reuse, ...(builtWhole && !patch ? { built_whole: builtWhole.replace(/\s+/g, ' ') } : {}), ...(patch ? { patched: true as const } : {}), commit: checkout?.git.commit, adapterPeakRssKb: await peaks(), adapterPhaseMs: phases(), adapterBudgets, ...(memoryRestarts.length ? { memoryRestarts } : {}), ...(fallbacks.length ? { fallbacks } : {}), ...(batches.done ? { resumed: batches } : {}), ...(partialResult ? { partial: partialResult } : {}) })
     } catch (e) {
       // The batches the checkpoint holds survive the failure: the next index resumes them, and their facts are in the cache.
       if (db.open && !analysed && e instanceof ProofmeshError && e.details.failed_adapter) {
@@ -1387,7 +1401,7 @@ class FactWriter {
         const kind = r.detail?.kind ?? '', group = kind === 'dynamic' ? kind : ''
         const key = `${source.id}\n${group}\n${target.id ?? `unresolved:${r.site.path}:${r.site.range.start_byte}`}`
         // An unresolved statement is its own assertion, so it keeps the adapter's detail: the module it names (FR115).
-        const entry = imports.get(key) ?? { source: source.id, target: target.id, targetKind: target.kind, resolution: r.resolution, reason: r.reason ?? null, group, kind, ...(!r.detail || (target.id && !r.detail.rule) ? {} : { detail: r.detail }), evidence: [], origin: r.origin, p }
+        const entry = imports.get(key) ?? { source: source.id, target: target.id, targetKind: target.kind, resolution: r.resolution, reason: r.reason ?? null, group, kind, ...(!r.detail ? {} : target.id && !r.detail.rule ? (r.detail.basis ? { detail: { basis: r.detail.basis } } : {}) : { detail: r.detail }), evidence: [], origin: r.origin, p }
         if (IMPORT_KINDS.indexOf(kind) < IMPORT_KINDS.indexOf(entry.kind)) entry.kind = kind
         if (p.id === 'typescript' && r.detail?.definition_bindings) {
           entry.detail = { ...entry.detail, [`definition_bindings_${r.site.range.start_byte}`]: r.detail.definition_bindings }
