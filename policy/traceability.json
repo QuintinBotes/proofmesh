@@ -4235,6 +4235,21 @@
     "FR8045": [
       "packages/proofmesh/test/member-programs.test.ts"
     ],
+    "FR8210": [
+      "packages/proofmesh/test/member-config-dir.test.ts"
+    ],
+    "FR8211": [
+      "packages/proofmesh/test/member-config-dir.test.ts"
+    ],
+    "FR8212": [
+      "packages/proofmesh/test/member-config-dir.test.ts"
+    ],
+    "FR8213": [
+      "packages/proofmesh/test/member-config-dir.test.ts"
+    ],
+    "FR8214": [
+      "packages/proofmesh/test/member-config-dir.test.ts"
+    ],
     "FR8000": [
       "e2e/ecosystem.spec.ts"
     ],
