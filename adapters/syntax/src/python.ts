@@ -51,13 +51,31 @@ class Session {
   openFiles = new Map<string, number>()
   /** Files analysed since the server started; a long session answers ever more slowly on untyped code, so it is replaced after SESSION_FILES. */
   files = 0
-  /** Requests that got no answer in REQUEST_MS: counted per server, so one server's silence never marks another's call unresolved. */
-  timedOut = 0
-  write(m: unknown) { if (PYRIGHT_OFF) return; const s = JSON.stringify(m); this.child.stdin!.write(`Content-Length: ${Buffer.byteLength(s)}\r\n\r\n${s}`) }
+  /** Requests that got no answer (timed out, or lost when the server died or was replaced), and why the last one did not: counted per server, so one server's silence never marks another's call unresolved. */
+  lost = 0
+  lostWhy = 'pyright_timeout'
+  /** True from the moment the server's process exits or its pipe closes until it is replaced (#764); nothing is written to a dead server and every request is lost at once. */
+  dead = false
+  /** How many times this server has died in the run; the first is restarted from, the second gives up (analyse). */
+  deaths = 0
+  gaveUp = false
+  write(m: unknown) { if (PYRIGHT_OFF || this.dead) return; const s = JSON.stringify(m); this.child.stdin!.write(`Content-Length: ${Buffer.byteLength(s)}\r\n\r\n${s}`) }
+  /** Every request the server holds is lost now, not after REQUEST_MS (each resolver clears its own timer). */
+  loseAll(why: string) {
+    for (const resolve of [...this.pending.values()]) { this.lost++; this.lostWhy = why; resolve(null) }
+    this.pending.clear()
+  }
+  /** The server is gone: its requests are lost as a death, not a timeout. */
+  die(child: ChildProcess) {
+    if (child !== this.child || this.dead) return
+    this.dead = true; this.deaths++
+    this.loseAll('pyright_died')
+  }
   request<T>(method: string, params: unknown): Promise<T | null> {
     return new Promise((resolve) => {
+      if (this.dead) { this.lost++; this.lostWhy = 'pyright_died'; return resolve(null) }
       const id = this.nextId++
-      const timer = setTimeout(() => { if (this.pending.delete(id)) { this.timedOut++; resolve(null) } }, REQUEST_MS)
+      const timer = setTimeout(() => { if (this.pending.delete(id)) { this.lost++; this.lostWhy = 'pyright_timeout'; resolve(null) } }, REQUEST_MS)
       this.pending.set(id, (v) => { clearTimeout(timer); resolve(v as T) })
       this.write({ jsonrpc: '2.0', id, method, params })
     })
@@ -67,7 +85,11 @@ class Session {
   async start() {
     if (PYRIGHT_OFF) return
     // An empty path: Pyright is started by its full path and finds no interpreter to run, so no start-up file of any environment executes (D14).
-    this.child = spawn(process.execPath, [path.join(pyrightRoot, 'langserver.index.js'), '--stdio'], { env: { PATH: '', HOME: process.env.HOME ?? '' }, stdio: ['pipe', 'pipe', 'ignore'] })
+    // PROOFMESH_PYRIGHT_TEST_SERVER names a script to run in Pyright's place; only tests set it (the core's allowlisted environment never carries it), and the script then gets the adapter's environment.
+    const test = process.env.PROOFMESH_PYRIGHT_TEST_SERVER, child = this.child = spawn(process.execPath, [test ?? path.join(pyrightRoot, 'langserver.index.js'), '--stdio'], { env: test ? { ...process.env } : { PATH: '', HOME: process.env.HOME ?? '' }, stdio: ['pipe', 'pipe', 'ignore'] })
+    this.dead = false
+    const gone = () => this.die(child)
+    child.on('exit', gone); child.on('error', gone); child.stdout!.on('close', gone); child.stdin!.on('error', gone)
     this.child.stdout!.on('data', (d: Buffer) => {
       this.buffer = Buffer.concat([this.buffer, d])
       for (;;) {
@@ -86,7 +108,7 @@ class Session {
     this.notify('workspace/didChangeConfiguration', { settings: { python: { analysis: settings() } } })
   }
   async restart() {
-    this.child.kill(); this.buffer = Buffer.alloc(0); this.pending.clear(); this.openFiles.clear(); this.files = 0
+    this.child.kill(); this.buffer = Buffer.alloc(0); this.loseAll('pyright_restarted'); this.openFiles.clear(); this.files = 0
     await this.start()
   }
 }
@@ -410,9 +432,9 @@ type Found = { file: string; start: { line: number; character: number } }
 /** Where Pyright says a name is defined, or null when it answered nothing in time. The file must be open: Pyright answers nothing in a closed one. */
 async function definitionsOf(file: string, name: Node): Promise<Found[] | null> {
   if (PYRIGHT_OFF) return []
-  const session = here(), before = session.timedOut
+  const session = here(), before = session.lost
   const raw = await session.request<Location | Location[] | null>('textDocument/definition', { textDocument: { uri: `file://${path.join(workspace, file)}` }, position: { line: name.startPosition.row, character: name.startPosition.column } })
-  if (session.timedOut > before) return null
+  if (session.lost > before) return null
   return (Array.isArray(raw) ? raw : raw ? [raw] : []).map((l) => ({ file: decodeURIComponent((l.targetUri ?? l.uri ?? '').replace(/^file:\/\//, '')), start: (l.targetSelectionRange ?? l.range)!.start }))
 }
 const inRepository = (l: Found) => l.file.startsWith(workspace + '/') && pythonFiles.has(path.relative(workspace, l.file))
@@ -453,7 +475,7 @@ async function resolveCall(file: string, f: FileFacts, call: Node): Promise<Reso
   }
   if (PYRIGHT_OFF) return { resolution: 'unresolved', reason: 'outside_capability', detail: { why: 'pyright_off' } }
   const locations = await definitionsOf(file, name)
-  if (!locations) return { resolution: 'unresolved', reason: 'outside_capability', detail: { why: 'pyright_timeout' } }
+  if (!locations) return { resolution: 'unresolved', reason: 'outside_capability', detail: { why: here().lostWhy } }
   if (!locations.length) {
     // A call on a module an import binds (`models.DateTimeField`) is a module call whose package is not here, not a receiver of unknown type.
     const viaImport = fn.type === 'attribute' ? dotted(f, fn) : undefined
@@ -1019,7 +1041,8 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
 }
 
 /** Files analysed by one Pyright before it is replaced. */
-const SESSION_FILES = 40
+// PROOFMESH_PYRIGHT_TEST_SESSION_FILES lowers it for a test.
+const SESSION_FILES = Number(process.env.PROOFMESH_PYRIGHT_TEST_SESSION_FILES) || 40
 
 /**
  * How many Pyright servers the files are shared over, a function of the repository alone so that the same commit gives the same rows on any
@@ -1055,7 +1078,11 @@ async function turn<T>(fn: () => Promise<T>): Promise<T> {
 
 async function analyse(file: string) {
   const session = here()
-  if (!PYRIGHT_OFF && session.files >= SESSION_FILES) {
+  if (!PYRIGHT_OFF && session.dead && !session.gaveUp) {
+    // A first death is restarted from, for this file and the rest of the assignment; a second means Pyright is not staying up on this machine, so the rest is unresolved at once.
+    if (session.deaths >= 2) { session.gaveUp = true; send({ jsonrpc: '2.0', method: 'log', params: { level: 'warning', message: `a Pyright server died a second time (pyright_died); ${file} and the rest of its files are analysed without it, their calls unresolved` } }) }
+    else { await session.restart(); send({ jsonrpc: '2.0', method: 'log', params: { level: 'warning', message: `a Pyright server died (pyright_died); restarted before ${file}` } }) }
+  } else if (!PYRIGHT_OFF && !session.gaveUp && session.files >= SESSION_FILES) {
     await session.restart()
     send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `Pyright restarted before ${file}` } })
   }
@@ -1205,6 +1232,8 @@ async function analyseWithPyright(file: string) {
   }
   const syntax = f.tree.rootNode.hasError ? 'partial' : 'complete'
   const unresolved = resolved.some((r) => r.resolution === 'unresolved' || r.resolution === 'candidate')
+  const lost = resolved.filter((r) => r.resolution === 'unresolved' && /^pyright_(died|restarted)$/.test(r.detail?.why ?? '')).length
+  if (lost) send({ jsonrpc: '2.0', method: 'log', params: { level: 'warning', message: `${file}: Pyright was lost (died or replaced); ${lost} calls are unresolved` } })
   const stuck = resolved.filter((r) => r.resolution === 'unresolved' && r.detail?.why === 'pyright_timeout').length
   if (stuck) send({ jsonrpc: '2.0', method: 'log', params: { level: 'warning', message: `${file}: Pyright answered nothing within ${REQUEST_MS / 1000} s for ${stuck} calls; they are unresolved` } })
   // Only imports of repository files are reported, so imports are partial wherever a file imports anything else.
