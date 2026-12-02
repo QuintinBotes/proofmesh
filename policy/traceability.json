@@ -4476,6 +4476,34 @@
     "FR8422": [
       "packages/proofmesh/test/pyright-silent.test.ts"
     ],
+    "FR8630": [
+      "packages/proofmesh/test/linq2db.test.ts",
+      "adapters/csharp/test/Linq2DbTests.cs"
+    ],
+    "FR8631": [
+      "packages/proofmesh/test/linq2db.test.ts",
+      "adapters/csharp/test/Linq2DbTests.cs"
+    ],
+    "FR8632": [
+      "packages/proofmesh/test/linq2db.test.ts",
+      "adapters/csharp/test/Linq2DbTests.cs"
+    ],
+    "FR8633": [
+      "packages/proofmesh/test/linq2db.test.ts",
+      "adapters/csharp/test/Linq2DbTests.cs"
+    ],
+    "FR8634": [
+      "packages/proofmesh/test/linq2db.test.ts"
+    ],
+    "FR8635": [
+      "packages/proofmesh/test/linq2db.test.ts"
+    ],
+    "FR8636": [
+      "packages/proofmesh/test/linq2db.test.ts"
+    ],
+    "FR8637": [
+      "packages/proofmesh/test/linq2db.test.ts"
+    ],
     "FR8380": [
       "packages/proofmesh/test/verify-claim-unused.test.ts"
     ],

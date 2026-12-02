@@ -65,8 +65,8 @@ export function tableReach(db: Database.Database, snapshotId: string, table: Tab
   for (let i = 0; i < entities.length; i++) for (const sub of subtypes.all(entities[i]!.id) as Array<{ id: string; qualified_name: string }>) if (!seen.has(sub.id)) { seen.add(sub.id); entities.push({ ...sub, via: 'inherits' }) }
   // Code reading a DbSet property of a mapped entity queries the table, so its readers reach it one hop further than the property.
   const nameOf = (qn: string) => qn.slice(qn.lastIndexOf('.') + 1)
-  const setOf = (signature: string) => /I?DbSet<(?:[\w.]*\.)?(\w+)>/.exec(signature)?.[1]
-  const accessors = (db.prepare("select id, qualified_name, signature from symbol where kind = 'property' and signature like '%DbSet<%'").all() as Array<{ id: string; qualified_name: string; signature: string }>)
+  const setOf = (signature: string) => /\b(?:I?DbSet|I?Table)<(?:[\w.]*\.)?(\w+)>/.exec(signature)?.[1]
+  const accessors = (db.prepare("select id, qualified_name, signature from symbol where kind = 'property' and (signature like '%DbSet<%' or signature like '%Table<%')").all() as Array<{ id: string; qualified_name: string; signature: string }>)
     .filter((p) => entities.some((e) => nameOf(e.qualified_name) === setOf(p.signature)))
   // An entity with a DbSet is reached only through it (#662): code that merely names the entity type, calls its members or walks a navigation
   // property to it does not query its table. An entity with no DbSet property has no access to follow, so its type's users stand for it.
@@ -77,10 +77,13 @@ export function tableReach(db: Database.Database, snapshotId: string, table: Tab
   const accessorRows = accessors.length ? db.prepare(`select distinct a.source_id as id, a.target_id, ${inferredSql()} as inferred from assertion a where a.type = 'references' and a.resolution = 'resolved' and a.target_id in (${accessors.map(() => '?').join(',')})`).all(...accessors.map((a) => a.id)) as Array<{ id: string; target_id: string; inferred: number }> : []
   // A Set<T>() a repository wraps names no property, but the adapter's site on the entity says the code queries it (#709), so it reads the entity's DbSet too.
   const viaSet = entities.filter((e) => accessors.some((p) => setOf(p.signature) === nameOf(e.qualified_name)))
-  const siteRows = viaSet.length ? db.prepare(`select distinct a.source_id as id, a.target_id, ${inferredSql()} as inferred from assertion a where a.type = 'references' and a.resolution = 'resolved' and json_extract(a.detail, '$.rule') = 'efcore_site' and a.target_id in (${viaSet.map(() => '?').join(',')})`).all(...viaSet.map((e) => e.id)) as Array<{ id: string; target_id: string; inferred: number }> : []
+  const siteRows = viaSet.length ? db.prepare(`select distinct a.source_id as id, a.target_id, ${inferredSql()} as inferred from assertion a where a.type = 'references' and a.resolution = 'resolved' and json_extract(a.detail, '$.rule') in ('efcore_site', 'linq2db_site') and a.target_id in (${viaSet.map(() => '?').join(',')})`).all(...viaSet.map((e) => e.id)) as Array<{ id: string; target_id: string; inferred: number }> : []
   const readers = [...accessorRows, ...siteRows.flatMap((x) => accessors.filter((p) => setOf(p.signature) === nameOf(entities.find((e) => e.id === x.target_id)!.qualified_name)).map((p) => ({ ...x, target_id: p.id })))]
-  const read = readers.length ? analyzeImpact(db, snapshotId, [...new Set(readers.map((x) => x.id))], [...IMPACT_TYPES], Math.max(0, maxDepth - 1), maxRows, keep) : undefined
-  if (read) add(read.dependents, 2, readers.every((x) => x.inferred === 1))
+  // A linq2db entity is reached through its sites (#801), so code that names it through GetTable<T>() or a data connection reads the table even when no ITable<T> property wraps it.
+  const direct2 = entities.length ? db.prepare(`select distinct a.source_id as id, ${inferredSql()} as inferred from assertion a where a.type = 'references' and a.resolution = 'resolved' and json_extract(a.detail, '$.rule') = 'linq2db_site' and a.target_id in (${entities.map(() => '?').join(',')})`).all(...entities.map((e) => e.id)) as Array<{ id: string; inferred: number }> : []
+  const readerIds = [...new Set([...readers, ...direct2].map((x) => x.id))]
+  const read = readerIds.length ? analyzeImpact(db, snapshotId, readerIds, [...IMPACT_TYPES], Math.max(0, maxDepth - 1), maxRows, keep) : undefined
+  if (read) add(read.dependents, 2, [...readers, ...direct2].every((x) => x.inferred === 1))
   // Code that references the table itself, such as a Prisma Client model access (A36), reaches it one hop further than that code.
   const referrerRows = db.prepare(`select distinct a.source_id as id, ${inferredSql()} as inferred from assertion a where a.type = 'references' and a.resolution = 'resolved' and a.target_id in (${among})`).all(...ids) as Array<{ id: string; inferred: number }>
   const referrers = [...new Set(referrerRows.map((x) => x.id))]

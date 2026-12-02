@@ -15,6 +15,7 @@ namespace Proofmesh.Adapter.CSharp;
 /// A chain is read by call names, so it works when the EF package is missing and nothing binds, but the entity then has no <c>maps_to</c> (a DbSet that
 /// does not bind maps no table) and the query layer lists nothing for it. A <c>Set&lt;Order&gt;()</c> a repository base wraps counts when its type argument is a class the repository declares, and is marked inferred when it did not bind. Not followed: a generic repository's own <c>Set&lt;T&gt;()</c> (its entity is known only at each closed type), a query handed
 /// through a parameter, <c>Include</c>d tables, a column named in fluent configuration, and calls made from a method a loop calls.
+/// The same chains over linq2db's <c>GetTable&lt;T&gt;()</c> and <c>ITable&lt;T&gt;</c> are read the same way (#801, rule <c>linq2db_site</c>); Insert, InsertOrReplace, Update and Delete on such a table or on a data connection are writes.
 /// </summary>
 public sealed class EfCoreSites : IExtractor
 {
@@ -35,10 +36,19 @@ public sealed class EfCoreSites : IExtractor
     };
 
     private const string ByNameReason = "Set<T>() matched by name: the package is missing, so the call is not known to be DbContext.Set";
+    private const string Linq2DbByNameReason = "matched by name beside a using of LinqToDB: the package is missing, so the call or type is not known to be linq2db's";
+    private const string EfRule = "efcore_site", Linq2DbRule = "linq2db_site";
+
+    // linq2db (#801) writes run when called, so each is saved; Update and Delete on a table chain take their columns from Set, Value and an object initializer.
+    private static readonly Dictionary<string, string> Linq2DbWrites = new()
+    {
+        ["Insert"] = "insert", ["InsertAsync"] = "insert", ["InsertWithIdentity"] = "insert", ["InsertWithIdentityAsync"] = "insert", ["InsertWithInt32Identity"] = "insert", ["InsertWithInt64Identity"] = "insert",
+        ["InsertOrReplace"] = "upsert", ["InsertOrReplaceAsync"] = "upsert", ["Update"] = "update", ["UpdateAsync"] = "update", ["Delete"] = "delete", ["DeleteAsync"] = "delete",
+    };
 
     /// <summary>One link of a chain, in call order: the lambda parameter and bodies whose members it reads.</summary>
     private sealed record Op(string Name, string? Param = null, IReadOnlyList<SyntaxNode>? Bodies = null);
-    private sealed record Chain(INamedTypeSymbol Entity, string Root, List<Op> Ops, bool ByName = false);
+    private sealed record Chain(INamedTypeSymbol Entity, string Root, List<Op> Ops, bool ByName = false, string Rule = EfRule);
 
     public void Extract(ExtractionContext context)
     {
@@ -120,6 +130,8 @@ public sealed class EfCoreSites : IExtractor
                 chain.Ops.Add(Predicate(name, call));
                 Load(call, chain, name);
             }
+            else if (Linq2DbWrites.TryGetValue(name, out var l2kind) && Linq2DbTarget(call, access) is { } hit)
+                Write(call, hit.Entity, name, l2kind, true, hit.Columns, hit.ByName, Linq2DbRule);
             else if (Writes.TryGetValue(name, out var kind))
             {
                 var rooted = Peel(access.Expression) is { Ops.Count: 0 } root ? root : null;
@@ -135,13 +147,34 @@ public sealed class EfCoreSites : IExtractor
             }
         }
 
-        private void Write(SyntaxNode site, INamedTypeSymbol entity, string call, string kind, bool saves, IEnumerable<string>? columns, bool byName = false)
+        /// <summary>The entity a linq2db write names and the columns it sets: a table chain (<c>t.Where(..).Delete()</c>, <c>t.Set(x =&gt; x.A, v).Update()</c>, <c>t.Insert(row)</c>) or <c>db.Insert(row)</c> on a data connection.</summary>
+        private (INamedTypeSymbol Entity, IEnumerable<string>? Columns, bool ByName)? Linq2DbTarget(InvocationExpressionSyntax call, MemberAccessExpressionSyntax access)
+        {
+            if (Peel(access.Expression) is { Rule: Linq2DbRule } chain)
+            {
+                var set = call.DescendantNodes().OfType<InvocationExpressionSyntax>().Where(i => InvocationName(i) is "Set" or "Value" or "SetIf").Select(i => i.ArgumentList.Arguments.FirstOrDefault()?.Expression)
+                    .OfType<SimpleLambdaExpressionSyntax>().Select(l => l.Body).OfType<MemberAccessExpressionSyntax>().Select(m => m.Name.Identifier.ValueText)
+                    .Concat(call.ArgumentList.DescendantNodes().OfType<AssignmentExpressionSyntax>().Where(a => a.Left is IdentifierNameSyntax && a.Parent is InitializerExpressionSyntax).Select(a => ((IdentifierNameSyntax)a.Left).Identifier.ValueText)).ToList();
+                return (chain.Entity, set.Count > 0 ? set : null, chain.ByName);
+            }
+            var context = Linq2DbContext(model.GetTypeInfo(access.Expression).Type);
+            return context is not null && call.ArgumentList.Arguments.FirstOrDefault() is { } arg && EntityOf(arg.Expression) is { } entity ? (entity, null, context.TypeKind == TypeKind.Error) : null;
+        }
+
+        /// <summary>The data-connection type among the type's supertypes (an error type when the package did not bind), or null.</summary>
+        private ITypeSymbol? Linq2DbContext(ITypeSymbol? type) => type is null ? null : Supertypes(type).FirstOrDefault(t => t.Name is "DataConnection" or "DataContext" or "IDataContext" && (t.TypeKind == TypeKind.Error ? ImportsLinq2Db() : InNamespace(t, "LinqToDB")));
+
+        /// <summary>Whether the file (or an enclosing namespace) has a using of LinqToDB, the only sign of the package when it does not bind.</summary>
+        private bool ImportsLinq2Db() => body.SyntaxTree.GetCompilationUnitRoot().Usings.Concat(body.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().SelectMany(n => n.Usings))
+            .Any(u => u.Name?.ToString().StartsWith("LinqToDB", StringComparison.Ordinal) == true);
+
+        private void Write(SyntaxNode site, INamedTypeSymbol entity, string call, string kind, bool saves, IEnumerable<string>? columns, bool byName = false, string rule = EfRule)
         {
             written.Add(Id(entity));
             var named = columns ?? (kind == "delete" ? [] : all.GetValueOrDefault(Id(entity)) ?? []);
             var detail = new Dictionary<string, string> { ["call"] = call, ["kind"] = kind, ["columns"] = Json(named), ["saved"] = saves ? "true" : "false" };
-            if (byName) detail["inferred"] = ByNameReason;
-            Emit(site, entity, "write", detail);
+            if (byName) detail["inferred"] = rule == EfRule ? ByNameReason : Linq2DbByNameReason;
+            Emit(site, entity, "write", detail, rule);
         }
 
         private void Load(SyntaxNode site, Chain chain, string call)
@@ -161,16 +194,16 @@ public sealed class EfCoreSites : IExtractor
             if (!whole) detail["select"] = Json(select);
             if (used.Count > 0) detail["used"] = Json(used);
             if (Many.Contains(call) || call == "foreach") { if (!bounded && !unknown) detail["unbounded"] = "true"; }
-            if (chain.ByName) detail["inferred"] = ByNameReason;
+            if (chain.ByName) detail["inferred"] = chain.Rule == EfRule ? ByNameReason : Linq2DbByNameReason;
             if (InLoop(site)) detail["in_loop"] = "true";
             if (Returned(site)) detail["returned"] = "true";
-            Emit(site, chain.Entity, "load", detail);
+            Emit(site, chain.Entity, "load", detail, chain.Rule);
         }
 
-        private void Emit(SyntaxNode site, INamedTypeSymbol entity, string kind, Dictionary<string, string> detail)
+        private void Emit(SyntaxNode site, INamedTypeSymbol entity, string kind, Dictionary<string, string> detail, string rule = EfRule)
         {
             if (context.OwnerOf(site) is not { } owner || context.LocalIdOf(entity) is not { } id || InQuery(site)) return;
-            detail["rule"] = "efcore_site";
+            detail["rule"] = rule;
             detail["site"] = kind;
             context.Relate("references", owner, site, id, detail);
         }
@@ -201,7 +234,7 @@ public sealed class EfCoreSites : IExtractor
             while (e is ParenthesizedExpressionSyntax or AwaitExpressionSyntax)
                 e = e is ParenthesizedExpressionSyntax p ? p.Expression : ((AwaitExpressionSyntax)e).Expression;
             if (depth > 8) return null;
-            if (RootOf(e) is { } root) return new Chain(root.Entity, root.Name, [], root.ByName);
+            if (RootOf(e) is { } root) return new Chain(root.Entity, root.Name, [], root.ByName, root.Rule);
             switch (e)
             {
                 case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } call when !Many.Contains(InvocationName(call)) && !One.Contains(InvocationName(call)) && !Aggregate.Contains(InvocationName(call)):
@@ -236,17 +269,22 @@ public sealed class EfCoreSites : IExtractor
         }
 
         /// <summary>An expression that is a DbSet, or an IQueryable a repository declares, with its entity: by type when it binds, else by name.</summary>
-        private (INamedTypeSymbol Entity, string Name, bool ByName)? RootOf(ExpressionSyntax e)
+        private (INamedTypeSymbol Entity, string Name, bool ByName, string Rule)? RootOf(ExpressionSyntax e)
         {
             var type = model.GetTypeInfo(e).Type;
             var name = e switch { MemberAccessExpressionSyntax m => m.Name.Identifier.ValueText, SimpleNameSyntax n => n.Identifier.ValueText, InvocationExpressionSyntax i => InvocationName(i), _ => "" };
-            if (type is INamedTypeSymbol { Name: "DbSet" or "IDbSet", TypeArguments: [var arg] } && LocalEntity(arg) is { } set) return (set, name, false);
+            if (type is INamedTypeSymbol { Name: "DbSet" or "IDbSet", TypeArguments: [var arg] } && LocalEntity(arg) is { } set) return (set, name, false, EfRule);
             // Without the package nothing binds: `db.Set<Order>()` or a repository's own `Set<Order>()` names its entity in the call. The call is matched by name
             // and says so; a type argument that is a type parameter (a generic repository's own `Set<T>()`) names no entity and is not followed.
             var generic = (e as InvocationExpressionSyntax)?.Expression is { } callee ? callee as GenericNameSyntax ?? (callee as MemberAccessExpressionSyntax)?.Name as GenericNameSyntax : null;
-            if (type is null or IErrorTypeSymbol && generic is { Identifier.ValueText: "Set", TypeArgumentList.Arguments: [var typeArgument] } && LocalEntity(model.GetTypeInfo(typeArgument).Type) is { } named) return (named, "Set", true);
+            if (type is null or IErrorTypeSymbol && generic is { Identifier.ValueText: "Set", TypeArgumentList.Arguments: [var typeArgument] } && LocalEntity(model.GetTypeInfo(typeArgument).Type) is { } named) return (named, "Set", true, EfRule);
             if (type is INamedTypeSymbol { Name: "IQueryable" or "IOrderedQueryable", TypeArguments: [var element] } && model.GetSymbolInfo(e).Symbol is { } symbol && context.LocalIdOf(symbol) is not null && LocalEntity(element) is { } queried)
-                return (queried, name, false);
+                return (queried, name, false, EfRule);
+            // linq2db (#801): db.GetTable<T>() and an ITable<T> member. Unbound, an ITable<T> or a GetTable<T>() naming a declared entity is matched by name beside a using of LinqToDB.
+            if (type is INamedTypeSymbol { Name: "ITable" or "Table", TypeArguments: [var table] } linq && LocalEntity(table) is { } mapped
+                && (linq.TypeKind == TypeKind.Error ? ImportsLinq2Db() : InNamespace(linq, "LinqToDB"))) return (mapped, name, linq.TypeKind == TypeKind.Error, Linq2DbRule);
+            if (type is null or IErrorTypeSymbol && generic is { Identifier.ValueText: "GetTable", TypeArgumentList.Arguments: [var tableArgument] } && ImportsLinq2Db() && LocalEntity(model.GetTypeInfo(tableArgument).Type) is { } got)
+                return (got, "GetTable", true, Linq2DbRule);
             return null;
         }
 

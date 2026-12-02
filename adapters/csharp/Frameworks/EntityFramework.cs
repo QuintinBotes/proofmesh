@@ -172,7 +172,7 @@ public sealed class EntityFramework : IExtractor
         : name.EndsWith("s", StringComparison.Ordinal) || name.EndsWith("x", StringComparison.Ordinal) || name.EndsWith("z", StringComparison.Ordinal) || name.EndsWith("ch", StringComparison.Ordinal) || name.EndsWith("sh", StringComparison.Ordinal) ? name + "es"
         : name + "s";
 
-    private static void Map(ExtractionContext context, string entityId, SyntaxNode site, string? name, string? schema, string rule, string? inferred = null, ITypeSymbol? entity = null)
+    internal static void Map(ExtractionContext context, string entityId, SyntaxNode site, string? name, string? schema, string rule, string? inferred = null, ITypeSymbol? entity = null, string? columns = null)
     {
         if (name is null)
         {
@@ -182,7 +182,8 @@ public sealed class EntityFramework : IExtractor
         var table = context.Declare("table", schema is null ? name : $"{schema}.{name}", site, name);
         var detail = Rule(rule);
         if (inferred is not null) detail["inferred"] = inferred;
-        if (entity is not null) detail["columns"] = Columns(context, entity);
+        if (columns is not null) detail["columns"] = columns;
+        else if (entity is not null) detail["columns"] = Columns(context, entity);
         context.Relate("maps_to", entityId, site, table, detail);
     }
 
@@ -204,7 +205,7 @@ public sealed class EntityFramework : IExtractor
         return System.Text.Json.JsonSerializer.Serialize(columns);
     }
 
-    private static bool Scalar(ExtractionContext context, ITypeSymbol type)
+    internal static bool Scalar(ExtractionContext context, ITypeSymbol type)
     {
         if (type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T) type = ((INamedTypeSymbol)type).TypeArguments[0];
         return type switch
