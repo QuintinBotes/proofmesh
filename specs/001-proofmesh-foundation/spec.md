@@ -2125,3 +2125,10 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR8072: MUST, on a snapshot where the syntax tier read files for an adapter that failed or was unavailable (a `fallbacks` handoff), list no symbol of a language it read as `unused` in `find_unused` (it is `possibly_used`) and lead the limitations with a line naming the fallback and stating that the list is not evidence of non-use.
 - FR8073: MUST leave `find_unused` unchanged, with no such line, on a snapshot no adapter fell back on.
 - FR8074: MUST give each of FR8070 to FR8073 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR8170: MUST notice at once that a Pyright server of the Python adapter has exited or closed its output (a crash, a kill, an out-of-memory), and resolve every request it held as lost then, not after the request timeout: the calls waiting on it are `unresolved` with `detail.why` `pyright_died`, not `pyright_timeout`, and nothing is written to a dead pipe.
+- FR8171: MUST, after such a death, start the session's server again once before its next file and analyse the rest of the files dealt to that session on it, so the files that follow resolve as they would have, and the assignment of files to servers (#722) is unchanged.
+- FR8172: MUST do so whether the server dies while it holds a file's requests or between two files, and whether it exits by itself or the langserver process is killed with SIGKILL.
+- FR8173: MUST, on a second death of the same session, give up on that session's remaining files: each is analysed without Pyright, its calls `unresolved` with `pyright_died` at once, and no request waits for the timeout.
+- FR8174: MUST say so in a `warning` log line when a server is restarted after a death and when a session is given up on, naming the file it applies from, and name each file whose calls were lost.
+- FR8175: MUST resolve the requests a session holds when it is restarted for any reason as lost at once, with `detail.why` `pyright_restarted`, and never leave one to its timer.
+- FR8176: MUST give each of FR8170 to FR8175 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
