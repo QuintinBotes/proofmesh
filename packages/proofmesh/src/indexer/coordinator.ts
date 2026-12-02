@@ -100,7 +100,7 @@ export function writeJournal(file: string, raw: AnalyzeResponse): void {
 }
 
 /** Files per `analyze` request: a batch is asked of the adapter in parts and written whole, so no reply or its journal text grows with the batch (#32). */
-const ANALYZE_CHUNK = () => Number(process.env.PROOFMESH_ANALYZE_CHUNK) || 20
+const ANALYZE_CHUNK = (spec: AdapterSpec) => Number(process.env.PROOFMESH_ANALYZE_CHUNK) || spec.chunk || 20
 /** A test-only interval (the PROOFMESH_TEST_ prefix marks the seam), clamped so a stray value cannot stall or flood the host. */
 export const testMs = (name: string, min: number, max: number): number | undefined => (Number(process.env[name]) ? Math.min(max, Math.max(min, Number(process.env[name]))) : undefined)
 /** Files in a row that each pass the budget alone, after which the adapter's remaining files fail without another restart. */
@@ -538,7 +538,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
          */
         const withinBudget = async (paths: string[]): Promise<Map<string, FileFacts>> => {
           if (run.unstartable) return failedByBudget(paths)
-          const cap = run.cap ?? Math.min(paths.length, ANALYZE_CHUNK())
+          const cap = run.cap ?? Math.min(paths.length, ANALYZE_CHUNK(run.spec))
           if (paths.length > cap) {
             const parts: Array<Map<string, FileFacts>> = []
             for (let at = 0; at < paths.length; at += cap) parts.push(await withinBudget(paths.slice(at, at + cap)))

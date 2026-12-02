@@ -15,6 +15,8 @@ export type AdapterSpec = {
   isConfig: (name: string) => boolean
   /** Build manifests this adapter analyses as sources whatever their extension: the language of a file name (with its path and first bytes), or undefined. Other adapters still read them as configuration. */
   manifest?: (name: string, rel?: string, head?: string) => string | undefined
+  /** Files per `analyze` request when the adapter analyses several at once (PROOFMESH_ANALYZE_CHUNK still wins); the default is 20. */
+  chunk?: number
   /** Resolves the adapter entry point, or undefined when it is not installed or no longer the file a person installed. */
   entry: () => string | undefined
   /** Why entry() is undefined, as a file disposition detail. */
@@ -83,13 +85,14 @@ export const BUILT_IN: AdapterSpec[] = [
   },
   // Python: declarations from Tree-sitter, call targets from Pyright, which never runs Python.
   {
-    id: 'python', languages: new Set(['python']), extensions: { '.py': 'python', '.pyi': 'python' },
+    id: 'python', chunk: 100, languages: new Set(['python']), extensions: { '.py': 'python', '.pyi': 'python' },
     isConfig: () => false,
     entry: () => createRequire(import.meta.url).resolve('@proofmesh/adapter-syntax/python'),
     unavailable: () => 'adapter_unavailable:python',
     // The adapter's environment is an allowlist without these variables, so the core reads them and passes them at initialize (FR670).
+    // PROOFMESH_PYRIGHT_SERVERS caps how many Pyright servers share a large repository (FR7800); it changes no answer, so it is not in the toolchain.
     // PROOFMESH_PYRIGHT=off: no Pyright, so no resolved calls, in bounded time; the adapter's toolchain says so, so no snapshot or cached fact of the other mode is reused.
-    config: () => ({ pyright_unannotated: process.env.PROOFMESH_PYRIGHT_UNANNOTATED === 'off' ? 'off' : 'on', ...(process.env.PROOFMESH_PYRIGHT === 'off' ? { pyright: 'off' } : {}) }),
+    config: () => ({ pyright_unannotated: process.env.PROOFMESH_PYRIGHT_UNANNOTATED === 'off' ? 'off' : 'on', ...(process.env.PROOFMESH_PYRIGHT === 'off' ? { pyright: 'off' } : {}), ...(process.env.PROOFMESH_PYRIGHT_SERVERS ? { pyright_servers: process.env.PROOFMESH_PYRIGHT_SERVERS } : {}) }),
   },
   // Terraform (A8, A25): static HCL, never terraform init.
   {
