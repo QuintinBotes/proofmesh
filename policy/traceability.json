@@ -4314,6 +4314,45 @@
       "packages/proofmesh/test/csharp.injected-impact.test.ts",
       "packages/proofmesh/test/find-unused-fallback.test.ts"
     ],
+    "FR8140": [
+      "packages/proofmesh/test/python-http-guards.test.ts"
+    ],
+    "FR8141": [
+      "packages/proofmesh/test/python-http-guards.test.ts"
+    ],
+    "FR8142": [
+      "packages/proofmesh/test/python-http-guards.test.ts"
+    ],
+    "FR8143": [
+      "packages/proofmesh/test/python-http-guards.test.ts"
+    ],
+    "FR8144": [
+      "packages/proofmesh/test/python-http-guards.test.ts"
+    ],
+    "FR8145": [
+      "packages/proofmesh/test/python-http-guards.test.ts"
+    ],
+    "FR8100": [
+      "packages/proofmesh/test/link-precision.test.ts"
+    ],
+    "FR8101": [
+      "packages/proofmesh/test/link-precision.test.ts"
+    ],
+    "FR8102": [
+      "packages/proofmesh/test/link-precision.test.ts"
+    ],
+    "FR8103": [
+      "packages/proofmesh/test/link-precision.test.ts"
+    ],
+    "FR8104": [
+      "packages/proofmesh/test/link-precision.test.ts"
+    ],
+    "FR8105": [
+      "packages/proofmesh/test/link-precision.test.ts"
+    ],
+    "FR8106": [
+      "packages/proofmesh/test/link-precision.test.ts"
+    ],
     "FR8170": [
       "packages/proofmesh/test/pyright-death.test.ts"
     ],
