@@ -2237,5 +2237,3 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR8702: MUST NOT make `trace_paths` go from an override or implementation up to the member it overrides or implements and down to a sibling override of it (#810); the base member itself is still reached.
 - FR8703: MUST keep `trace_paths` going down to every override from a call that dispatches to the member (a virtual call site in the path), and from the member when it is the source.
 - FR8704: MUST give each of FR8700 to FR8703 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
-- FR8675: MUST mark a resolved `super.x()` call in TypeScript `detail.non_virtual` and give it the same answers as FR8670 to FR8674; Python `super().x()`, Java and Kotlin `super.x()` are not marked.
-- FR8676: MUST give each of FR8670 to FR8675 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`. The C# adapter is 0.1.8 and the TypeScript adapter 0.2.27, so existing facts are analysed again.
