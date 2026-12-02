@@ -21,8 +21,9 @@ describe('#624 a cold index overlaps its waits and does less work per token', ()
       const r = await indexRepository(d, repo, (p) => { phase = p.phase })
       expect(r.status).toBe('published')
     } finally { flush.mockRestore() }
-    // The captured files are flushed as capture ends; the fact objects as analysis ends, before the first write stage is reported.
-    expect(flushedIn).toEqual(['capture', 'analyze'])
+    // The captured files are flushed as capture ends; the fact objects as their one batch is written (FR8771), and the rest as analysis ends,
+    // before the first write stage is reported.
+    expect(flushedIn).toEqual(['capture', 'analyze', 'analyze'])
   }, 120000)
 
   it('FR3702 gives the same terms with a token memo as without, across files that share it', () => {

@@ -228,6 +228,23 @@ With CPU to spare, analysis takes 2.8 s with one process, 2.1 s with two, 2.0 s 
 
 Why it is still not 3 s: initialize (1.0 s) and the writes, checks, seal and Terrain after analysis (about 5 s, one thread and one SQLite writer) are serial and do not shrink with more adapter processes. The Terrain layout (0.7 s) is laid out before the index returns by FR5801; the sealed-snapshot checks run over every row by FR5800. The one-edit rebuild of #625 is 4.5 to 6 s on the same fixture, 2.0 to 2.4 s of it the TypeScript adapter's initialize, which the helpers do not touch; it needs the persisted per-file index of #687 or a warm adapter process.
 
+### Write and check stages (2026-12-02, #624, FR8770 to FR8772)
+
+A profile of the host over a cold index of the TypeORM parity fixture (`node --cpu-prof`, quiet machine) put most of `write: relationships` in SQLite inserts, and most of those in the CHECK constraints: an insert rebuilds each constraint's `IN` list for every row (`EXPLAIN` shows 57 `IdxInsert` into ephemeral tables per assertion row), which cost 0.21 s of 0.29 s for the 43,326 assertions alone. A whole build now writes with `ignore_check_constraints` and checks every row once in the `quick_check` it already ran before the seal (FR5800), with the constraints back on. The other finding: work started before the write stages to run beside them did not run, because those stages hold the main thread with no `await` between them. The fact cache's fsyncs, started as analysis ended (FR3701), all ran at `seal: replay facts`; each batch's fsyncs now start when the batch is written, during analysis. The metrics process (FR3700) has the same cause and is not fixed here: it had answered 0 of 335 files when `write: metrics` began, so that stage is the whole metrics run.
+
+Five pairs, before and after interleaved (A B, B A, ...), a new data directory each, `--timings` for wall and the host's CPU per stage in a second run of each; the load was 14 to 45 on 18 CPUs, so only the stages these changes touch separate from the noise. All ten runs sealed the same file (`sha256 08650ddd...`).
+
+| Stage | Before, median ms (host CPU) | After, median ms (host CPU) |
+|---|---|---|
+| write: relationships | 1,097 (1,167) | 745 (708) |
+| write: grouped imports (holds the relationships commit) | 266 (266) | 271 (220) |
+| write: documentation comments | 393 (382) | 332 (297) |
+| write: metrics | 500 | 550 |
+| check: validate | 448 (499) | 473 (514) |
+| seal: replay facts | 453 (517) | 20 (19) |
+
+Tried and not kept: `synchronous = OFF` and `journal_mode = MEMORY` on the staging file after analysis (three rounds each, no stage moved beyond the noise: APFS fsyncs are cheap and the commits are memory copies), `PRAGMA threads = 4` for the deferred index builds (214 to 199 ms in isolation), and starting the metrics process before the relationships are written (it gets no input until `finish()` either way).
+
 ## Results after #40 (2026-11-20)
 
 Q5 and Q6 asked by path through MCP only: `get_relationships` with `path`, `direction: in`, `types: [imports]`, and
