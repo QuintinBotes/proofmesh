@@ -181,7 +181,7 @@ export type UnusedRow = { id: string; kind: string; name: string; qualified_name
  * registration or a package's public exports reach is listed under reachable_only_by; one an inferred edge or an unresolved call by its
  * name could reach is listed under possibly_used, with the count of such sites.
  */
-export function findUnused(db: Database.Database, store: EvidenceStore, o: { kinds: string[]; pathPrefix?: string; topLevelOnly: boolean; includeTests: boolean; includeGenerated: boolean }): { rows: UnusedRow[]; checked: number; fallback: { files: number; reasons: string[] } } {
+export function findUnused(db: Database.Database, store: EvidenceStore, o: { kinds: string[]; pathPrefix?: string; topLevelOnly: boolean; includeTests: boolean; includeGenerated: boolean; deadline?: number }): { rows: UnusedRow[]; checked: number; stopped: boolean; fallback: { files: number; reasons: string[] } } {
   // A snapshot sealed before roles existed (format 0.9) has no roles column.
   const roles = rolesSql(db, 's')
   const symbolKinds = o.kinds.filter((k) => k !== 'module')
@@ -198,6 +198,12 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
   const framework = db.prepare(`select 1 from edge where (dst = ? or src = ?) and resolution = 'resolved' and type in (${marks(FRAMEWORK_TYPES.length)}) limit 1`)
   // An implementation or override is used when the member it implements is: calls through an interface or base land on it (dispatch).
   const dispatched = db.prepare(`select t.dst from edge t where t.src = ? and t.type in ('implements', 'overrides') and t.resolution = 'resolved'`)
+  // Declarations of one interface merge into it, and one inside `declare global` adds members the environment reads: a use of any of them is a use of each, and none is unused for want of a name use (#791).
+  const merged = db.prepare("select s.id from symbol s where s.kind = 'interface' and s.name = ? and s.id <> ? and substr(s.qualified_name, instr(s.qualified_name, ':') + 1) = ?")
+  const mergeScope = (c: { kind: string; qualified_name: string; path: string }) => {
+    const tail = c.qualified_name.slice(c.qualified_name.indexOf(':') + 1)
+    return c.kind === 'interface' && /\.[cm]?[jt]sx?$/.test(c.path) && c.qualified_name.includes(':') && tail.includes('.') ? tail : ''
+  }
   const candidateSites = db.prepare("select count(distinct a.id) as n from assertion_candidate c join assertion a on a.id = c.assertion_id where c.symbol_id = ? and a.resolution in ('candidate', 'ambiguous') and a.origin <> 'documentation'")
   // Unresolved calls name their callee; any but one whose receiver is known to be a missing package could reach a symbol of that name. A bare name from a missing import (an uninstalled
   // workspace package) has no receiver to rule it out.
@@ -237,10 +243,16 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
     return [...inside].flatMap(usersOf).filter((u) => !inside.has(u.src))
   }
   const rows: UnusedRow[] = []
+  let stopped = false, seen = 0
   for (const { start_byte: _b, evidence_id, ...c } of candidates) {
+    // The rows listed so far are each decided alone, so a cut at the deadline leaves them correct (#798).
+    if (o.deadline !== undefined && Date.now() > o.deadline) { stopped = true; break }
+    seen++
     let found = usersOf(c.id)
     if (!found.length && c.kind === 'class' && c.path.endsWith('.cs') && /\bstatic\b/.test(modifiers({ name: c.name, evidence_id }))) found = memberUsers(c.id)
     if (!found.some((u) => !u.test || o.includeTests)) found = [...found, ...(dispatched.all(c.id) as Array<{ dst: string }>).flatMap((d) => callers.all(d.dst) as Array<{ src: string; test: number }>)]
+    const scope = mergeScope(c), twins = scope ? (merged.all(c.name, c.id, scope) as Array<{ id: string }>) : []
+    if (!found.some((u) => !u.test || o.includeTests)) found = [...found, ...twins.flatMap((t) => usersOf(t.id))]
     if (found.some((u) => !u.test || o.includeTests)) continue
     // A test caller does not rule out production code calling it through a site that did not resolve (#719).
     const sites = found.length ? (candidateSites.get(c.id) as { n: number }).n + (byName.get(c.name) ?? 0) : 0
@@ -251,23 +263,25 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
     else {
       // Ruby constants are not resolved (no autoload), so no class has a seen use: that is not evidence it is unused.
       if (c.kind === 'class' && c.path.endsWith('.rb')) { rows.push({ ...c, group: 'possibly_used' }); continue }
+      if (twins.length || scope.startsWith('global.')) { rows.push({ ...c, group: 'possibly_used' }); continue }
       const inferred = (candidateSites.get(c.id) as { n: number }).n, named = byName.get(c.name) ?? 0
       rows.push(inferred + named ? { ...c, group: 'possibly_used', sites: inferred + named, ...(inferred ? { inferred: true } : {}) } : { ...c, group: 'unused' })
     }
   }
-  const modules = o.kinds.includes('module') ? unusedModules(db, o, pub) : { rows: [], checked: 0 }
+  const modules = o.kinds.includes('module') && !stopped ? unusedModules(db, o, pub) : { rows: [], checked: 0, stopped: false }
   rows.push(...modules.rows)
+  stopped ||= modules.stopped
   // A file the syntax tier read for an adapter that failed or was missing has no resolved call or import, so nothing in its language is seen to be used (#752).
   const fell = db.prepare("select path, disposition_detail as detail from file where disposition = 'indexed' and (disposition_detail like 'adapter_failed:%' or disposition_detail like 'adapter_unavailable:%')").all() as Array<{ path: string; detail: string }>
   const exts = new Set(fell.map((f) => path.extname(f.path)))
   if (exts.size) for (const r of rows) if (r.group === 'unused' && exts.has(path.extname(r.path))) r.group = 'possibly_used'
   const rank = (r: UnusedRow) => (r.group === 'unused' ? 0 : r.group === 'reachable_only_by' ? 1 : 2)
   rows.sort((a, b) => rank(a) - rank(b) || (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line || (a.qualified_name < b.qualified_name ? -1 : a.qualified_name > b.qualified_name ? 1 : 0)))
-  return { rows, checked: candidates.length + modules.checked, fallback: { files: fell.length, reasons: [...new Set(fell.map((f) => f.detail))].sort() } }
+  return { rows, checked: seen + modules.checked, stopped, fallback: { files: fell.length, reasons: [...new Set(fell.map((f) => f.detail))].sort() } }
 }
 
 /** Files no other file imports and none of whose symbols another file uses; tests and manifest entries are listed apart. */
-function unusedModules(db: Database.Database, o: { pathPrefix?: string; includeTests: boolean; includeGenerated: boolean }, pub: Set<string>): { rows: UnusedRow[]; checked: number } {
+function unusedModules(db: Database.Database, o: { pathPrefix?: string; includeTests: boolean; includeGenerated: boolean; deadline?: number }, pub: Set<string>): { rows: UnusedRow[]; checked: number; stopped: boolean } {
   const edges = importEdges(db).filter((e) => e.from !== e.to)
   const importers = new Map<string, string[]>()
   for (const e of edges) push(importers, e.to, e.from)
@@ -276,10 +290,11 @@ function unusedModules(db: Database.Database, o: { pathPrefix?: string; includeT
   // A file a deploy file names by path, a Dockerfile's COPY or a job's run: line, is used (FR2240 scenario 5).
   const named = new Set((db.prepare("select distinct f.path from assertion a join file f on f.id = a.target_id where a.target_kind = 'file' and a.resolution = 'resolved' and a.type in ('runs', 'references')").all() as Array<{ path: string }>).map((r) => r.path))
   const out: UnusedRow[] = []
-  let checked = 0
+  let checked = 0, stopped = false
   for (const m of db.prepare(`select s.id, s.kind, s.name, s.qualified_name, f.path, s.start_line as line, f.id as file_id from symbol s join file f on f.id = s.file_id
     where s.kind = 'module' and f.disposition = 'indexed' and ${UNDER}${notGenerated(o.includeGenerated)} order by f.path`).all(o.pathPrefix ?? '') as Array<Omit<UnusedRow, 'group'> & { file_id: string }>) {
     const { file_id, ...row } = m
+    if (o.deadline !== undefined && Date.now() > o.deadline) { stopped = true; break }
     if (!o.includeTests && isTestPath(m.path)) continue
     checked++
     if (named.has(m.path)) continue
@@ -287,7 +302,7 @@ function unusedModules(db: Database.Database, o: { pathPrefix?: string; includeT
     if (from.some((p) => o.includeTests || !isTestPath(p))) continue
     out.push(from.length ? { ...row, group: 'reachable_only_by', by: 'test' } : pub.has(m.path) ? { ...row, group: 'reachable_only_by', by: 'public_export' } : { ...row, group: 'unused' })
   }
-  return { rows: out, checked }
+  return { rows: out, checked, stopped }
 }
 
 /** The files a package's public surface holds: the entries its manifest names, and what they re-export, transitively. */
