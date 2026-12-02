@@ -9,13 +9,13 @@ import { EvidenceStore } from '../evidence/store.js'
 import { readSql } from '../core/schemas.js'
 import { Catalog, noSnapshot, type LinkFileRecord } from '../meshstore/catalog.js'
 import { openSnapshot } from '../meshstore/snapshot.js'
-import { isTestCode, parseRoles, rolesSql } from '../query/tests.js'
+import { isDocsPath, isFixturePath, isTestCode, parseRoles, rolesSql } from '../query/tests.js'
 import { sharedTables, writeSharedTables } from './shared-tables.js'
 import { loadServiceMap, servicesNamed, type Service, type ServiceMap } from '../services/identity.js'
 
 export const LINK_FORMAT_VERSION = '0.4'
 /** Each rule's version, and the link format's, join the link file's identity: a changed rule or format seals a new file. */
-export const RULES = { http_route: '5', messaging: '2', package: '1', service_name: '3', service_registry: '2', cloud_deploy: '1', cloud_messaging: '1', package_symbol: '1', shared_table: '2' } as const
+export const RULES = { http_route: '6', messaging: '2', package: '1', service_name: '3', service_registry: '2', cloud_deploy: '1', cloud_messaging: '1', package_symbol: '1', shared_table: '2' } as const
 export const linkPath = (dataDir: string, id: string) => path.join(dataDir, 'links', `${id}.db`)
 
 type Member = { repository_id: string; snapshot_id: string; name: string; db: Database.Database; registry?: Registry }
@@ -371,10 +371,10 @@ function packageSymbolLinks(m: Member, members: Member[], packages: Map<Member, 
 /** Paths every service declares, so a path match across repositories says nothing about a dependency. */
 const GENERIC_ROUTE = /^(?:api\/)?(?:v\d+\/)?(?:health|healthz|healthcheck|health-check|livez?|readyz?|ready|metrics|version|ping|status)(?:\/(?:live|ready|liveness|readiness))?$/
 
-/** A route as `VERB path`, lower-cased, trimmed of slashes, with each `{param}` a wildcard segment. */
+/** A route as `VERB path`, lower-cased, trimmed of slashes, with each segment that is only a `{param}` a wildcard; `{id}:cancel` and `v{version}` keep their literal part (#755). */
 export function route(qualified: string): { verb: string; segments: string[] } {
   const [verb = '', ...rest] = qualified.split(' ')
-  return { verb: verb.toUpperCase(), segments: rest.join(' ').toLowerCase().replace(/^\/+|\/+$/g, '').split('/').filter(Boolean).map((s) => (s.startsWith('{*') ? '{*}' : s.startsWith('{') ? '{}' : s)) }
+  return { verb: verb.toUpperCase(), segments: rest.join(' ').toLowerCase().replace(/^\/+|\/+$/g, '').split('/').filter(Boolean).map((s) => (s.startsWith('{*') ? '{*}' : /^\{[^}]*\}$/.test(s) ? '{}' : s)) }
 }
 
 /** How well a client route matches a server route: 1 exact, 0.9 a literal where the server has a parameter, 0.6 the client path is a suffix of the server's, 0 none or when no literal segment matched literally. */
@@ -392,6 +392,8 @@ export function routeScore(client: string, server: string): number {
     const want = c.segments[i]!
     if (seg === want) { literal ||= seg !== '{}'; continue }
     if (seg === '{}') { score = Math.min(score, 0.9); continue }
+    // A segment with text outside its braces (`{id}:cancel`) is a template: the client segment must fit it, and its literal part is evidence.
+    if (seg.includes('{') && new RegExp(`^${seg.split(/\{[^}]*\}/).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')}$`).test(want)) { literal = true; score = Math.min(score, 0.9); continue }
     return 0
   }
   return literal ? score : 0
@@ -419,8 +421,8 @@ function matchAll(members: Member[], store: EvidenceStore, services?: ServiceMap
     return scored.filter((t) => t.confidence === top)
   }
   // What each member declares, read once: a large member's assertion table is too big to scan per fact.
-  // A route a test registers on its own app is no target for another member's client (#721), so each carries whether its file is test code.
-  const exposed = new Map(members.map((m) => [m, q<Sym & { path: string; roles: string | null }>(m.db, `select distinct s.id, s.qualified_name, f.path, ${rolesSql(m.db)} as roles from assertion a join symbol s on s.id = a.source_id join file f on f.id = s.file_id where a.type = 'exposes' and s.kind = 'endpoint'`).map(({ path, roles, ...e }) => ({ ...e, test: isTestCode(path, null, parseRoles(roles)) }))]))
+  // A route a test registers on its own app is no target for another member's client (#721), so each carries whether its file is test code, or a fixture, mock or example (#762).
+  const exposed = new Map(members.map((m) => [m, q<Sym & { path: string; roles: string | null }>(m.db, `select distinct s.id, s.qualified_name, f.path, ${rolesSql(m.db)} as roles from assertion a join symbol s on s.id = a.source_id join file f on f.id = s.file_id where a.type = 'exposes' and s.kind = 'endpoint'`).map(({ path, roles, ...e }) => ({ ...e, test: isTestCode(path, null, parseRoles(roles)) || isFixturePath(path) }))]))
   const projects = new Map(members.map((m) => {
     const byName = new Map<string, Sym[]>()
     for (const p of q<Sym>(m.db, "select id, qualified_name from symbol where kind in ('project', 'package')")) (byName.get(p.qualified_name.toLowerCase()) ?? byName.set(p.qualified_name.toLowerCase(), []).get(p.qualified_name.toLowerCase())!).push(p)
@@ -431,12 +433,23 @@ function matchAll(members: Member[], store: EvidenceStore, services?: ServiceMap
   for (const m of members) {
     // http_route: an outbound HTTP client fact to an endpoint another member exposes.
     const own = exposed.get(m)!
-    for (const f of q<Fact>(m.db, "select a.id as assertion_id, a.source_id, t.qualified_name as name, json_extract(a.detail, '$.rule') as rule from assertion a join symbol t on t.id = a.target_id where a.type = 'dispatches_to' and t.kind = 'endpoint' and json_extract(a.detail, '$.direction') = 'outbound'")) {
+    for (const f of q<Fact & { prefix_unknown: string | null; path: string | null; roles: string | null }>(m.db, `select a.id as assertion_id, a.source_id, t.qualified_name as name, json_extract(a.detail, '$.rule') as rule, json_extract(a.detail, '$.prefix_unknown') as prefix_unknown, sf.path as path, ${rolesSql(m.db, 'ss')} as roles from assertion a join symbol t on t.id = a.target_id left join symbol ss on ss.id = a.source_id left join file sf on sf.id = ss.file_id where a.type = 'dispatches_to' and t.kind = 'endpoint' and json_extract(a.detail, '$.direction') = 'outbound'`)) {
       if (own.some((e) => routeScore(f.name, e.qualified_name) === 1)) continue
-      const scored = others(m).flatMap((o) => exposed.get(o)!.filter((e) => !e.test).map((e) => ({ repository_id: o.repository_id, symbol_id: e.id, confidence: routeScore(f.name, e.qualified_name) })).filter((t) => t.confidence > 0))
+      const client = route(f.name).segments
+      const scored = others(m).flatMap((o) => exposed.get(o)!.filter((e) => !e.test).map((e) => ({ repository_id: o.repository_id, symbol_id: e.id, confidence: routeScore(f.name, e.qualified_name), longer: route(e.qualified_name).segments.length > client.length })).filter((t) => t.confidence > 0))
+      let targets: Target[] = bestOf(scored)
+      // A client path another member serves in full while a different member serves it as the end of a longer route is usually a prefix a helper adds (#756): both are candidates.
+      const prefixed = scored.filter((t) => t.longer && !targets.some((b) => b.repository_id === t.repository_id))
+      const complete = targets.length > 0 && scored.some((t) => !t.longer && t.confidence === targets[0]!.confidence) && prefixed.length > 0
+      if (complete) targets = [...targets, ...bestOf(prefixed)]
       // A well-known generic path (health, ready, metrics) is on every service: a path match alone is a candidate, never a resolved link.
-      const generic = scored.length > 0 && GENERIC_ROUTE.test(route(f.name).segments.join('/'))
-      links.push({ type: 'calls_endpoint', rule: 'http_route', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets: bestOf(scored), ...(generic ? { ambiguous: true } : {}), ...withDetail({ ...declaredBy(f), ...(generic ? { generic_route: true } : {}) }) })
+      const generic = scored.length > 0 && GENERIC_ROUTE.test(client.join('/'))
+      // A base URL the adapter could not see leaves a short path no evidence of its service (#760); a call made from test code or a documentation example is no production link (#761).
+      const unknownPrefix = f.prefix_unknown === 'true'
+      const shortPrefix = unknownPrefix && client.filter((x) => !x.startsWith('{')).length < 3
+      const sourceRole = f.path === null ? undefined : isTestCode(f.path, null, parseRoles(f.roles)) ? 'test' : isDocsPath(f.path) ? 'docs' : undefined
+      const ambiguous = generic || complete || shortPrefix || !!sourceRole
+      links.push({ type: 'calls_endpoint', rule: 'http_route', source_repository_id: m.repository_id, source_symbol_id: f.source_id, source_assertion_id: f.assertion_id, targets, ...(ambiguous ? { ambiguous: true } : {}), ...withDetail({ ...declaredBy(f), ...(generic ? { generic_route: true } : {}), ...(unknownPrefix ? { prefix_unknown: true } : {}), ...(sourceRole ? { source_role: sourceRole } : {}) }) })
     }
     // messaging: a channel a member publishes to, to the same channel another member consumes.
     const ownConsumed = new Set(q<Sym>(m.db, "select t.qualified_name from assertion a join symbol t on t.id = a.target_id where a.type = 'consumes' and t.kind = 'channel'").map((s) => s.qualified_name))
@@ -500,7 +513,7 @@ export function buildLinkFile(catalog: Catalog, dataDir: string, workspace: stri
     for (const m of members) { const p = registries.get(m.repository_id); if (p !== undefined) m.registry = readRegistry(m, store, p) }
     // The service map is an input too (#590): it is read from the members' linked snapshots (#638), so its digest joins the identity.
     const services = loadServiceMap(catalog, ws.members.map((id) => catalog.repository(id)), new Map(members.map((m) => [m.repository_id, catalog.snapshot(m.snapshot_id)!])))
-    const identity = canonicalJson({ format: LINK_FORMAT_VERSION, members: members.map((m) => ({ repository_id: m.repository_id, snapshot_id: m.snapshot_id })), rules: RULES, ...(registries.size ? { registries: Object.fromEntries(registries) } : {}), ...(services.services.length ? { services: services.digest } : {}) })
+    const identity = canonicalJson({ format: LINK_FORMAT_VERSION, members: members.map((m) => ({ repository_id: m.repository_id, snapshot_id: m.snapshot_id })), rules: RULES, workspace, ...(registries.size ? { registries: Object.fromEntries(registries) } : {}), ...(services.services.length ? { services: services.digest } : {}) })
     const id = `link_${sha256(identity).slice(0, 24)}`
     const existing = catalog.linkFile(id)
     if (existing) { openLinkFile(catalog, existing).close(); return { record: existing, created: false, counts: countLinks(catalog, existing) } }
