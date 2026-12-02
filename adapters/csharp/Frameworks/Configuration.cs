@@ -26,7 +26,7 @@ public sealed class Configuration : IExtractor
     {
         foreach (var tree in context.VisitTrees())
         {
-            var model = context.Compilation.GetSemanticModel(tree, ignoreAccessibility: true);
+            var model = context.Model(tree);
             foreach (var node in tree.GetRoot().DescendantNodes())
             {
                 switch (node)

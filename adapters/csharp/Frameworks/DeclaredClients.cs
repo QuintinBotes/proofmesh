@@ -36,7 +36,7 @@ public sealed class DeclaredClients(JsonNode config) : IExtractor
     {
         foreach (var tree in context.VisitTrees())
         {
-            var model = context.Compilation.GetSemanticModel(tree, ignoreAccessibility: true);
+            var model = context.Model(tree);
             foreach (var invocation in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
                 var name = InvocationName(invocation);
@@ -94,7 +94,7 @@ public sealed class DeclaredClients(JsonNode config) : IExtractor
             var argument = call.Arguments.FirstOrDefault(x => a is JsonValue j && j.TryGetValue<int>(out var i) ? x.Parameter?.Ordinal == i : x.Parameter?.Name == a.GetValue<string>());
             if (argument is null) return (null, $"argument {a} is not passed");
             var operation = Unwrap(argument.Value);
-            if (value.Config) text = operation.Syntax is ExpressionSyntax expression ? Configuration.Read(context.Compilation.GetSemanticModel(expression.SyntaxTree, ignoreAccessibility: true), expression)?.Path : null;
+            if (value.Config) text = operation.Syntax is ExpressionSyntax expression ? Configuration.Read(context.Model(expression.SyntaxTree), expression)?.Path : null;
             else if (operation.ConstantValue is { HasValue: true, Value: string constant }) text = constant;
             else text = value.UnknownPrefix ? After(operation) : template ? Template(operation) : null;
             if (text is null) return (null, value.Config ? "it does not read a constant configuration key" : "it is not a compile-time constant");
@@ -184,7 +184,7 @@ public sealed class DeclaredClients(JsonNode config) : IExtractor
         var source = initializer is BaseObjectCreationExpressionSyntax { ArgumentList: { } list } ? list.Arguments.ElementAtOrDefault(position)?.Expression : initializer;
         // A type of another project belongs to another compilation, whose constants this one cannot evaluate: its literals are still read.
         var resolved = source is LiteralExpressionSyntax { Token.Value: string literal } ? literal
-            : source is not null && context.Compilation.ContainsSyntaxTree(source.SyntaxTree) ? Text(context.Compilation.GetSemanticModel(source.SyntaxTree, ignoreAccessibility: true), source) : null;
+            : source is not null && context.Compilation.ContainsSyntaxTree(source.SyntaxTree) ? Text(context.Model(source.SyntaxTree), source) : null;
         return resolved is not null ? (resolved, null) : (null, $"{type.Name}.{name} is not a constant string, nor created with one");
     }
 }

@@ -32,7 +32,7 @@ public sealed class DependencyInjection : IExtractor
         registry ??= context.Registry;
         foreach (var tree in context.VisitTrees())
         {
-            var model = context.Compilation.GetSemanticModel(tree, ignoreAccessibility: true);
+            var model = context.Model(tree);
             foreach (var invocation in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
                 if (Lifetimes.TryGetValue(InvocationName(invocation), out var lifetime)
                     && model.GetOperation(invocation) is IInvocationOperation { TargetMethod: var method } operation && InNamespace(method, "Microsoft.Extensions.DependencyInjection"))

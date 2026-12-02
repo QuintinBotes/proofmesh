@@ -18,7 +18,7 @@ public sealed class HttpClientNames : IExtractor
     {
         foreach (var tree in context.VisitTrees())
         {
-            var model = context.Compilation.GetSemanticModel(tree, ignoreAccessibility: true);
+            var model = context.Model(tree);
             foreach (var invocation in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
                 if (InvocationName(invocation) != "AddHttpClient" || model.GetOperation(invocation) is not IInvocationOperation operation

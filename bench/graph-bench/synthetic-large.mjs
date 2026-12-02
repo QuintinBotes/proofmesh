@@ -4,7 +4,8 @@
 //
 //   node bench/graph-bench/synthetic-large.mjs --projects 300 --files 30000 [--out result.json] [--adapter <entry>] [--sample-ms 500] [--keep]
 //
-// Each project references the one before it, so references flow the way they do in a real solution. Files hold one small class each.
+// Each project references the one before it, so references flow the way they do in a real solution. Each file holds a service and its
+// interface that call the one before; every fifth has an ASP.NET controller, and each project registers its services for injection.
 // --adapter names an adapter entry for C# (PROOFMESH_CS_ADAPTER); without it the built C# adapter is used. The result is printed as JSON and,
 // with --out, written there. It is run by hand: 30,000 files need the C# adapter and many GB. Small runs are covered by the tests.
 import { spawn, execFile } from 'node:child_process'
@@ -23,16 +24,60 @@ const cli = path.join(root, 'packages', 'proofmesh', 'bin', 'proofmesh.mjs')
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-synthetic-'))
 const repo = path.join(work, 'repo'), data = path.join(work, 'data')
 
+const P = (n) => `P${String(n).padStart(4, '0')}`
 for (let p = 0; p < projects; p++) {
-  const name = `P${String(p).padStart(4, '0')}`, dir = path.join(repo, name)
+  const name = P(p), dir = path.join(repo, name)
   fs.mkdirSync(dir, { recursive: true })
-  const ref = p ? `<ItemGroup><ProjectReference Include="../P${String(p - 1).padStart(4, '0')}/P${String(p - 1).padStart(4, '0')}.csproj" /></ItemGroup>` : ''
-  fs.writeFileSync(path.join(dir, `${name}.csproj`), `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>${ref}</Project>\n`)
+  const ref = p ? `<ItemGroup><ProjectReference Include="../${P(p - 1)}/${P(p - 1)}.csproj" /></ItemGroup>` : ''
+  fs.writeFileSync(path.join(dir, `${name}.csproj`), `<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>${ref}</Project>\n`)
   const mine = Math.floor(files / projects) + (p < files % projects ? 1 : 0)
   for (let f = 0; f < mine; f++) {
-    const callee = p ? `\n        public int Next() => new P${String(p - 1).padStart(4, '0')}.C0().Value() + ${f};` : ''
-    fs.writeFileSync(path.join(dir, `C${f}.cs`), `namespace ${name};\n\npublic class C${f}\n{\n    public int Value() => ${f};${f === 0 ? callee : ''}\n}\n`)
+    // Each service takes the one before it, the first takes the previous project's first, and every fifth has a controller over it.
+    const prev = f ? `IS${f - 1}` : p ? `${P(p - 1)}.IS0` : null
+    const controller = f % 5 ? '' : `
+[Microsoft.AspNetCore.Mvc.ApiController]
+[Microsoft.AspNetCore.Mvc.Route("api/${name.toLowerCase()}/s${f}")]
+public class S${f}Controller : Microsoft.AspNetCore.Mvc.ControllerBase
+{
+    private readonly IS${f} _s;
+    public S${f}Controller(IS${f} s) { _s = s; }
+    [Microsoft.AspNetCore.Mvc.HttpGet("{id}")]
+    public Microsoft.AspNetCore.Mvc.IActionResult Get(int id) => Ok(_s.Value(id));
+}
+`
+    fs.writeFileSync(path.join(dir, `S${f}.cs`), `namespace ${name};
+
+public interface IS${f}
+{
+    int Value(int x);
+    string Name { get; }
+}
+
+public class S${f} : IS${f}
+{
+${prev ? `    private readonly ${prev} _prev;\n    public S${f}(${prev} prev) { _prev = prev; }\n` : ''}    public string Name => nameof(S${f});
+    public int Value(int x) => ${prev ? '_prev.Value(x + 1) + ' : ''}Helper(x);
+    public async Task<string> DescribeAsync(IEnumerable<int> xs)
+    {
+        await Task.Yield();
+        var total = xs.Where(v => v > 0).Select(v => Value(v)).Sum();
+        return string.Join(",", xs.Select(v => v.ToString())) + total + Name.ToUpperInvariant();
+    }
+    private static int Helper(int x) => new List<int> { x, x * 2 }.Aggregate(0, (a, b) => a + b);
+}
+${controller}`)
   }
+  fs.writeFileSync(path.join(dir, 'Registration.cs'), `namespace ${name};
+
+public static class Registration
+{
+    public static IServiceCollection Add${name}(this IServiceCollection services)
+    {
+${Array.from({ length: mine }, (_, f) => `        services.AddScoped<IS${f}, S${f}>();`).join('\n')}
+        return services;
+    }
+}
+`)
 }
 
 const env = {}

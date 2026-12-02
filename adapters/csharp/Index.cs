@@ -18,7 +18,8 @@ public sealed class DeclarationIndex
     private readonly Dictionary<string, List<FactSymbol>> symbolsByPath = [];
     private readonly Dictionary<string, string> moduleByPath = [];
     private readonly HashSet<SyntaxTree> indexed = [];
-    private readonly Dictionary<Compilation, Dictionary<INamespaceSymbol, string[]>> namespaceImports = [];
+    // Read by files analysed in parallel (#627), so the caches filled while answering are concurrent.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Compilation, System.Collections.Concurrent.ConcurrentDictionary<INamespaceSymbol, string[]>> namespaceImports = [];
 
     public IReadOnlyDictionary<string, List<FactSymbol>> SymbolsByPath => symbolsByPath;
     private readonly Dictionary<string, string> pathById = [];
@@ -30,14 +31,8 @@ public sealed class DeclarationIndex
     // Namespace membership and symbol binding can differ between compilations, even for the same linked file.
     internal IReadOnlyList<string> NamespacePaths(Compilation compilation, INamespaceSymbol ns)
     {
-        if (!namespaceImports.TryGetValue(compilation, out var byNamespace))
-            namespaceImports.Add(compilation, byNamespace = new(SymbolEqualityComparer.Default));
-        if (!byNamespace.TryGetValue(ns, out var paths))
-        {
-            paths = ns.GetTypeMembers().Select(LocalIdOf).OfType<string>().Select(PathOfId).OfType<string>().Distinct().ToArray();
-            byNamespace.Add(ns, paths);
-        }
-        return paths;
+        var byNamespace = namespaceImports.GetOrAdd(compilation, _ => new(SymbolEqualityComparer.Default));
+        return byNamespace.GetOrAdd(ns, n => n.GetTypeMembers().Select(LocalIdOf).OfType<string>().Select(PathOfId).OfType<string>().Distinct().ToArray());
     }
 
     public void AddTree(SyntaxTree tree, string path, byte[] bytes) => AddTree(tree, path, bytes, fingerprint: false);
@@ -165,7 +160,7 @@ public sealed class DeclarationIndex
     /// </summary>
     internal IReadOnlyList<string> MethodsThroughProperty(string property, string method, int arguments, int cap)
     {
-        lookups ??= Build();
+        lock (files) lookups ??= Build();
         var targets = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var p in lookups.Value.Properties.GetValueOrDefault(property) ?? [])
         {

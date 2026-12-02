@@ -19,7 +19,7 @@ public sealed class PulumiResources : IExtractor
         foreach (var tree in context.VisitTrees())
         {
             if (context.PathOf(tree) is not { } path) continue;
-            var model = context.Compilation.GetSemanticModel(tree, ignoreAccessibility: true);
+            var model = context.Model(tree);
             var resources = new Dictionary<SyntaxNode, string>();
             foreach (var creation in tree.GetRoot().DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>())
             {
