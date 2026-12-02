@@ -5,7 +5,7 @@ import type Database from 'better-sqlite3'
  * path under a test directory or named like a test file, a project named as a test project, or a symbol that is a test entry point or sits in
  * a test-only scope. find_tests states this in its limitations.
  */
-const TEST_PATH = /(^|\/)(tests?|__tests__|specs?)\/|\.(test|spec)\.[cm]?[jt]sx?$|Tests?\.cs$/i
+const TEST_PATH = /(^|\/)(tests?|__tests__|specs?)\/|[.-](test|spec)\.[cm]?[jt]sx?$|Tests?\.cs$/i
 const TEST_PROJECT = /(^|\.)(Tests?|UnitTests|IntegrationTests|Specs?)(\.|$)|UnitTests$|Tests$/
 /** The file names the other languages give tests; case matters, since a name like Contest.php is no PHPUnit file. */
 const CONVENTIONS = [

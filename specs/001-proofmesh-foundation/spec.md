@@ -2137,3 +2137,9 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR8174: MUST say so in a `warning` log line when a server is restarted after a death and when a session is given up on, naming the file it applies from, and name each file whose calls were lost.
 - FR8175: MUST resolve the requests a session holds when it is restarted for any reason as lost at once, with `detail.why` `pyright_restarted`, and never leave one to its timer.
 - FR8176: MUST give each of FR8170 to FR8175 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR8260: MUST treat a TypeScript or JavaScript file whose name ends in `-test` or `-spec` before its extension (`*.integration-test.ts`, `*.e2e-spec.js`) as test code, as it does `*.test.*` and `*.spec.*`; a name that only ends in those letters (`contest.ts`) is not test code.
+- FR8261: MUST therefore list in `find_tests` a test that only such a file calls, and leave the file's symbols out of `find_symbols` with `include_tests: false`.
+- FR8262: MUST accept a `workspace_status` answer whose `failed_files` row names a file flagged generated, carrying `generated: true`, so `proofmesh status` works and `proofmesh index` exits 0 after publishing.
+- FR8263: MUST measure a C# file whose raw string literal holds U+2028 or U+2029 like any other file, and finish the index without waiting out the metrics process's silence limit.
+- FR8264: MUST end each line the syntax adapter's metrics process reads or writes only at a line feed: U+2028 and U+2029 in a file's text or path are sent escaped, since the reader ends a line at either.
+- FR8265: MUST give each of FR8260 to FR8264 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

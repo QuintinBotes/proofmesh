@@ -8865,6 +8865,7 @@ dependency_missing_by_package?: {
 failed_files?: {
 path: string
 reason: string
+generated?: boolean
 }[]
 /**
  * Files with no adapter, grouped by lower-case extension or by filename when extensionless. Most frequent first, then by name.

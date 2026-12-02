@@ -4250,6 +4250,24 @@
     "FR8214": [
       "packages/proofmesh/test/member-config-dir.test.ts"
     ],
+    "FR8260": [
+      "packages/proofmesh/test/oss-774-776.test.ts"
+    ],
+    "FR8261": [
+      "packages/proofmesh/test/oss-774-776.test.ts"
+    ],
+    "FR8262": [
+      "packages/proofmesh/test/oss-774-776.test.ts"
+    ],
+    "FR8263": [
+      "packages/proofmesh/test/oss-774-776.test.ts"
+    ],
+    "FR8264": [
+      "packages/proofmesh/test/oss-774-776.test.ts"
+    ],
+    "FR8265": [
+      "packages/proofmesh/test/oss-774-776.test.ts"
+    ],
     "FR8000": [
       "e2e/ecosystem.spec.ts"
     ],

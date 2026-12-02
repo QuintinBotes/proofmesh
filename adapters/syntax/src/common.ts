@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { Language, Parser } from 'web-tree-sitter'
 
 export type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
-export const send = (m: unknown) => process.stdout.write(JSON.stringify(m) + '\n')
+// U+2028 and U+2029 are escaped: the parent's readline would end a line at either raw one (#776).
+export const send = (m: unknown) => process.stdout.write(JSON.stringify(m).replace(/[\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16)}`) + '\n')
 const here = path.dirname(fileURLToPath(import.meta.url))
 export const grammarsDir = path.join(here, 'grammars')
 export const manifest = JSON.parse(fs.readFileSync(path.join(grammarsDir, 'grammars.json'), 'utf8')) as Record<string, { package: string; version: string; sha256: string }>
