@@ -10,7 +10,7 @@ import { declaredFacts, type ClientRule } from './declared-clients.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.25'
+const VERSION = '0.2.26'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
@@ -24,7 +24,7 @@ let clientRules: ClientRule[] = []
 let externalInputs: string[] = []
 let files: Array<{ path: string; language: string }> = []
 /** One program per set of project configurations with equal options; `program` and `checker` are those of the project whose file is being read. */
-type Project = { program: TS.Program; checker: TS.TypeChecker; host: TS.CompilerHost; cache: TS.ModuleResolutionCache }
+type Project = { program: TS.Program; checker: TS.TypeChecker; host: TS.CompilerHost; byName: boolean }
 const projects: Project[] = []
 const projectOf = new Map<string, Project>()
 let program: TS.Program | undefined
@@ -147,11 +147,11 @@ const withMembers = (r: ReturnType<typeof compilerReads>) => {
 }
 const scopeFolder = (p: string) => members.size > 0 && p.startsWith(workspace + path.sep) && (path.basename(p) === 'node_modules' || (path.basename(path.dirname(p)) === 'node_modules' && [...members.keys()].some((n) => n.startsWith(`${path.basename(p)}/`))))
 /** A package linked into node_modules from the repository itself, as npm workspaces link them, is read from the captured copy. */
-function realpath(abs: string): string {
+function realpath(abs: string, viaMembers = true): string {
   const installed = installedPath(abs)
-  if (!installed) return memberPath(abs) ?? abs
+  if (!installed) return (viaMembers && memberPath(abs)) || abs
   let real: string
-  try { real = fs.realpathSync(installed) } catch { return memberPath(abs) ?? abs }
+  try { real = fs.realpathSync(installed) } catch { return (viaMembers && memberPath(abs)) || abs }
   const r = path.relative(repoRoot, real)
   return !r.startsWith('..') && !path.isAbsolute(r) && !r.split(path.sep).includes('node_modules') ? path.join(workspace, r) : abs
 }
@@ -230,17 +230,37 @@ const resolutionCaches = new Map<string, TS.ModuleResolutionCache>()
 /** Options that name a project's own output or configuration file and do not change how a module resolves. */
 const EMIT_ONLY = new Set(['configFilePath', 'outDir', 'rootDir', 'declarationDir', 'outFile', 'tsBuildInfoFile'])
 const optionsKey = (options: TS.CompilerOptions) => JSON.stringify(options, (k, v) => (EMIT_ONLY.has(k) ? undefined : v))
+/**
+ * Options that only change how a module name resolves. A base configuration's `${configDir}` paths differ in every configuration that
+ * extends it, so they do not split programs: each file resolves its imports with its own configuration's options instead (#751).
+ */
+const RESOLUTION_ONLY = new Set(['paths', 'pathsBasePath', 'baseUrl'])
+const programKey = (options: TS.CompilerOptions) => JSON.stringify(options, (k, v) => (EMIT_ONLY.has(k) || RESOLUTION_ONLY.has(k) ? undefined : v))
+/** The options of the configuration that owns each source, by absolute path, with their cache key: how that file's own imports resolve. */
+const resolverOf = new Map<string, { options: TS.CompilerOptions; key: string }>()
+/** How a file's imports resolve in a program, which reads workspace members by name or not: a cache never mixes the two. */
+function resolverFor(file: string, fallback: TS.CompilerOptions, byName: boolean): { options: TS.CompilerOptions; cache: TS.ModuleResolutionCache } {
+  const { options, key } = resolverOf.get(file) ?? { options: fallback, key: optionsKey(fallback) }, at = `${byName}${key}`
+  const cache = resolutionCaches.get(at) ?? resolutionCaches.set(at, ts.createModuleResolutionCache(workspace, (f) => (ts.sys.useCaseSensitiveFileNames ? f : f.toLowerCase()), options)).get(at)!
+  return { options, cache }
+}
+/** Files a TypeScript file's cache unit names declarations of one by one; past that its key is every outline the file reaches (#751). */
+const MAX_CLOSURE = 1000
+/** Member files beyond its own sources all programs may read, as a multiple of the workspace's sources, before a program reads no members (#751). */
+const MEMBER_READS = 4
+class MemberReadsExceeded extends Error {}
 
-function createProject(rootNames: string[], options: TS.CompilerOptions, progress: () => void): Project {
+function createProject(rootNames: string[], options: TS.CompilerOptions, progress: () => void, byName = true, read?: (fileName: string) => void): Project {
   delete options.plugins
   // Options that make the compiler print to stdout would corrupt the adapter's JSON protocol (#481).
   for (const k of ['traceResolution', 'extendedDiagnostics', 'diagnostics', 'listFiles', 'listFilesOnly', 'listEmittedFiles', 'explainFiles', 'generateTrace', 'generateCpuProfile', 'pretty']) delete (options as Record<string, unknown>)[k]
   const host = ts.createCompilerHost(options)
   host.trace = undefined
-  Object.assign(host, withMembers(compilerReads()), { realpath })
+  Object.assign(host, byName ? withMembers(compilerReads()) : compilerReads(), { realpath: (p: string) => realpath(p, byName) })
   const getSourceFile = host.getSourceFile.bind(host), settings = registry.getKeyForCompilationSettings(options)
   host.getSourceFile = (fileName, languageVersion, onError, shouldCreate) => {
     progress()
+    read?.(fileName)
     const key = `${fileName}|${typeof languageVersion === 'object' ? `${languageVersion.languageVersion}|${languageVersion.impliedNodeFormat}` : languageVersion}|${fileName.endsWith('.d.ts') ? '' : settings}`
     let sf = sourceFiles.get(key)
     if (!sf) { sf = getSourceFile(fileName, languageVersion, onError, shouldCreate); if (sf) sourceFiles.set(key, sf) }
@@ -256,12 +276,14 @@ function createProject(rootNames: string[], options: TS.CompilerOptions, progres
       return componentSource(fileName, languageVersion)
     }
   }
-  // Projects whose options resolve alike share one resolution cache, so a member imported by name is looked up once, not once per project (#751).
-  const resolving = optionsKey(options)
-  const cache = resolutionCaches.get(resolving) ?? resolutionCaches.set(resolving, ts.createModuleResolutionCache(host.getCurrentDirectory(), host.getCanonicalFileName, options)).get(resolving)!
-  host.resolveModuleNameLiterals = (literals, file, redirected, opts, sf) => literals.map((l) => ({ resolvedModule: resolveModule(l.text, file, opts, host, cache, redirected, ts.getModeForUsageLocation(sf, l, opts)) }))
+  // Configurations whose options resolve alike share one resolution cache, so a member imported by name is looked up once, not once per
+  // project; a file resolves as its own configuration would, which may be another of the program's (#751).
+  host.resolveModuleNameLiterals = (literals, file, redirected, opts, sf) => {
+    const own = resolverFor(file, opts, byName)
+    return literals.map((l) => ({ resolvedModule: resolveModule(l.text, file, own.options, host, own.cache, redirected, ts.getModeForUsageLocation(sf, l, own.options)) }))
+  }
   const p = ts.createProgram(rootNames, options, host)
-  return { program: p, checker: p.getTypeChecker(), host, cache }
+  return { program: p, checker: p.getTypeChecker(), host, byName }
 }
 
 /** A component as the checker reads it: its scripts at their own offsets, with the default export its compiler gives it when no script writes one (FR2280). */
@@ -331,15 +353,27 @@ function buildProjects(): void {
       options = { ...parsed.options, allowJs: true, noEmit: true, skipLibCheck: true }
       rootNames = [...new Set([...parsed.fileNames, ...rootNames])]
     }
+    const own = { options, key: optionsKey(options) }
+    for (const p of mine) resolverOf.set(path.join(workspace, p), own)
     // shortcut: a script file of one package is global to every package of its group; split groups by such files if that misleads.
-    const key = JSON.stringify([optionsKey(options), ts.getAutomaticTypeDirectiveNames(options, parseHost)])
+    const key = JSON.stringify([programKey(options), ts.getAutomaticTypeDirectiveNames(options, parseHost)])
     const group = groups.get(key)
     if (group) { group.rootNames.push(...rootNames); group.mine.push(...mine) } else groups.set(key, { options, rootNames, mine: [...mine] })
   }
-  for (const { options, rootNames, mine } of groups.values()) {
+  // Reading members by name may at most add MEMBER_READS times the workspace's sources to what the programs read, largest program first.
+  // Past that a program is built without them: its imports of members stay unresolved, as before #712, and the load stays bounded (#751).
+  let allowance = MEMBER_READS * files.length
+  for (const { options, rootNames, mine } of [...groups.values()].sort((a, b) => b.mine.length - a.mine.length)) {
     let project: Project
+    const roots = new Set(rootNames)
+    let extra = 0
+    const read = (f: string) => { if (!roots.has(f) && inWorkspace(f) && ++extra > allowance) throw new MemberReadsExceeded() }
+    const create = () => {
+      try { return createProject([...roots], options, projectProgress, true, read) } catch (e) { if (e instanceof MemberReadsExceeded) return createProject([...roots], options, projectProgress, false); throw e }
+    }
     // One configuration the compiler cannot read degrades its own sources to the default options, not every project (#481).
-    try { project = createProject([...new Set(rootNames)], options, projectProgress) } catch { project = createProject(mine.map((p) => path.join(workspace, p)), { ...DEFAULT_OPTIONS }, projectProgress) }
+    try { project = create() } catch { project = createProject(mine.map((p) => path.join(workspace, p)), { ...DEFAULT_OPTIONS }, projectProgress) }
+    allowance = Math.max(0, allowance - extra)
     projects.push(project)
     for (const p of mine) projectOf.set(p, project)
   }
@@ -426,49 +460,65 @@ function buildProjects(): void {
   // Files that import each other in a cycle read the same files: what they read is worked out once per cycle, and each file adds only the
   // declarations its own text names (#751). The key is the same function of what the file can read as when it was worked out per file.
   const cycle = cyclesOf(order.length, (i) => depsOf(order[i]!).map(([d]) => d))
-  // A cycle's files in a row, so only one cycle's arrays are held at a time.
+  // A cycle's files in a row, so each cycle's closure is worked out once.
   const roots = [...projectOf].flatMap(([p, project]) => {
     const root = project.program.getSourceFile(path.join(workspace, p))
     return root && number.has(root) ? [{ p, project, root, at: cycle[number.get(root)!]! }] : []
   }).sort((a, b) => a.at - b.at)
-  let base: { at: number; included: Uint8Array; demanded: Uint8Array; seen: Uint8Array; whole: Uint8Array; digest: string } | undefined
+  // One set of arrays for every closure, cleared through the entries a closure set: a closure costs its own size, not the workspace's.
+  const seen = new Uint8Array(order.length), whole = new Uint8Array(order.length), included = new Uint8Array(chunkFile.length), demanded = new Uint8Array(vocab.size)
+  const listedAt = order.map((sf) => Number(listed.has(rel(sf.fileName))))
+  let base: { at: number; closure: number[]; wholes: number[]; includes: number[]; demands: number[]; digest?: string } | undefined
+  let reach: string[] | undefined
   for (const { p, project, root, at } of roots) {
     progress('Computing TypeScript cache units')
     const queue: number[] = []
     if (base?.at !== at) {
-      const seen = new Uint8Array(order.length), stack = [root]
-      seen[number.get(root)!] = 1
-      while (stack.length) for (const [d] of depsOf(stack.pop()!)) if (!seen[d]) { seen[d] = 1; stack.push(order[d]!) }
-      // The names the closure's outlines spell, and by fixpoint those spelled by each declaration of the closure that one of them names.
-      const whole = new Uint8Array(order.length), included = new Uint8Array(chunkFile.length), demanded = new Uint8Array(vocab.size)
-      const demand = (tokens: number[]) => { for (const t of tokens) if (!demanded[t]) { demanded[t] = 1; queue.push(t) } }
-      const all = (i: number): void => {
-        if (whole[i] || !seen[i]) return
-        whole[i] = 1
-        for (const c of fileChunks[i]!) demand(chunkTokens[c]!)
-        for (const [d, e] of edges[i]!) if (e === 'star') all(d)
+      if (base) { for (const i of base.closure) seen[i] = 0; for (const i of base.wholes) whole[i] = 0; for (const c of base.includes) included[c] = 0; for (const t of base.demands) demanded[t] = 0 }
+      const r = number.get(root)!, closure = [r], stack = [root]
+      seen[r] = 1
+      while (stack.length && closure.length <= MAX_CLOSURE) for (const [d] of depsOf(stack.pop()!)) if (!seen[d]) { seen[d] = 1; closure.push(d); stack.push(order[d]!) }
+      base = { at, closure, wholes: [], includes: [], demands: [] }
+      if (closure.length <= MAX_CLOSURE) {
+        closure.sort((a, b) => a - b)
+        const { wholes, includes, demands } = base
+        // The names the closure's outlines spell, and by fixpoint those spelled by each declaration of the closure that one of them names.
+        const demand = (tokens: number[]) => { for (const t of tokens) if (!demanded[t]) { demanded[t] = 1; demands.push(t); queue.push(t) } }
+        const all = (i: number): void => {
+          if (whole[i] || !seen[i]) return
+          whole[i] = 1
+          wholes.push(i)
+          for (const c of fileChunks[i]!) demand(chunkTokens[c]!)
+          for (const [d, e] of edges[i]!) if (e === 'star') all(d)
+        }
+        for (const i of closure) { demand(shapes.get(order[i]!)!.restTokens); for (const [d, e] of edges[i]!) if (e === 'whole') all(d) }
+        while (queue.length) for (const c of chunksNamed.get(queue.pop()!) ?? []) if (seen[chunkFile[c]!] && !whole[chunkFile[c]!] && !included[c]) { included[c] = 1; includes.push(c); demand(chunkTokens[c]!) }
+        // In the order the files were numbered.
+        const digest = createHash('sha256')
+        for (const i of closure) {
+          digest.update(`${shapes.get(order[i]!)!.rest}${listedAt[i]}`)
+          for (const c of fileChunks[i]!) if ((whole[i] || included[c]) && chunkHash[c]) digest.update(chunkHash[c]!)
+        }
+        base.digest = digest.digest('hex')
       }
-      for (let i = 0; i < order.length; i++) if (seen[i]) { demand(shapes.get(order[i]!)!.restTokens); for (const [d, e] of edges[i]!) if (e === 'whole') all(d) }
-      while (queue.length) for (const c of chunksNamed.get(queue.pop()!) ?? []) if (seen[chunkFile[c]!] && !whole[chunkFile[c]!] && !included[c]) { included[c] = 1; demand(chunkTokens[c]!) }
-      // In the order the files were numbered, so no closure is sorted.
-      const closure = createHash('sha256')
-      for (let i = 0; i < order.length; i++) {
-        if (!seen[i]) continue
-        closure.update(`${shapes.get(order[i]!)!.rest}${Number(listed.has(rel(order[i]!.fileName)))}`)
-        for (const c of fileChunks[i]!) if ((whole[i] || included[c]) && chunkHash[c]) closure.update(chunkHash[c]!)
-      }
-      base = { at, included, demanded, seen, whole, digest: closure.digest('hex') }
+    }
+    use(project)
+    const head = createHash('sha256').update(globalDigest).update(`${has('pulumi')}${has('prisma')}`).update(JSON.stringify(symbolsByFile.get(p) ?? []))
+    if (base.digest === undefined) {
+      // shortcut: past MAX_CLOSURE files the key is every outline the file reaches, so a signature edit re-analyses every file that reaches it, not only those naming it; work out the names incrementally if that costs too much.
+      reach ??= reachDigests(order.length, cycle, (i) => edges[i]!.map(([d]) => d), (i) => `${shapes.get(order[i]!)!.rest}${listedAt[i]}${fileChunks[i]!.map((c) => chunkHash[c]).join('')}`)
+      unitKeys.set(p, head.update(`reach:${reach[cycle[number.get(root)!]!]}`).digest('hex'))
+      continue
     }
     // The declarations of the closure only this file's own text names: added to the cycle's, then taken out again.
-    const { included, demanded, seen, whole } = base, added: number[] = [], extra: number[] = []
+    const added: number[] = [], extra: number[] = []
     const demand = (tokens: number[]) => { for (const t of tokens) if (t < demanded.length && !demanded[t]) { demanded[t] = 1; added.push(t); queue.push(t) } }
     demand(tokenIds(root.text, vocab))
     while (queue.length) for (const c of chunksNamed.get(queue.pop()!) ?? []) if (seen[chunkFile[c]!] && !whole[chunkFile[c]!] && !included[c]) { included[c] = 1; extra.push(c); demand(chunkTokens[c]!) }
     const own = extra.sort((a, b) => a - b).map((c) => chunkHash[c]).join('')
     for (const t of added) demanded[t] = 0
     for (const c of extra) included[c] = 0
-    use(project)
-    unitKeys.set(p, createHash('sha256').update(globalDigest).update(`${has('pulumi')}${has('prisma')}`).update(JSON.stringify(symbolsByFile.get(p) ?? [])).update(base.digest).update(own).digest('hex'))
+    unitKeys.set(p, head.update(base.digest).update(own).digest('hex'))
   }
   lap('cache units')
 }
@@ -496,6 +546,23 @@ function cyclesOf(n: number, next: (v: number) => number[]): Int32Array {
     }
   }
   return comp
+}
+
+/**
+ * For each strongly connected component, a digest of the text of every node it reaches: its own nodes' and those of the components it
+ * points to, which Tarjan's algorithm numbers lower. Linear in the graph, where walking each node's closure is quadratic.
+ */
+function reachDigests(n: number, comp: Int32Array, next: (v: number) => number[], text: (v: number) => string): string[] {
+  const nodes: number[][] = []
+  for (let v = 0; v < n; v++) (nodes[comp[v]!] ??= []).push(v)
+  const out: string[] = []
+  for (let c = 0; c < nodes.length; c++) {
+    const h = createHash('sha256'), below = new Set<string>()
+    for (const v of nodes[c] ?? []) { h.update(text(v)); for (const w of next(v)) if (comp[w] !== c) below.add(out[comp[w]!]!) }
+    for (const d of [...below].sort()) h.update(d)
+    out[c] = h.digest('hex')
+  }
+  return out
 }
 
 /** How a file imports another: by the names it spells, re-exporting all of it (`export *`), or as one object whose every export it can read. */
@@ -1968,10 +2035,11 @@ function fromManifest(spec: TS.Node | undefined, p: string): boolean {
 
 /** What an import specifier names: a Node.js built-in (FR093), a file this adapter indexes, a package, or why none of them. */
 function importTarget(spec: string, p: string, sf: TS.SourceFile, project: Project): Resolution {
-  const resolve = () => resolveModule(spec, sf.fileName, program!.getCompilerOptions(), project.host, project.cache)
+  const own = resolverFor(sf.fileName, program!.getCompilerOptions(), project.byName)
+  const resolve = () => resolveModule(spec, sf.fileName, own.options, project.host, own.cache)
   // A built-in, unless an explicit tsconfig paths entry maps its name to a repository file, which tsc and editors then read.
   if (spec.startsWith('node:') || BUILTINS.has(spec)) {
-    const mapped = mapsName(program!.getCompilerOptions().paths, spec) ? resolve() : undefined
+    const mapped = mapsName(own.options.paths, spec) ? resolve() : undefined
     if (!mapped || !inWorkspace(mapped.resolvedFileName)) return { resolution: 'resolved_external', target: { external: { module: `node:${spec.replace(/^node:/, '')}`, name: '*' } } }
   }
   // shortcut: the adapter sees only the files it was given, so a JSON file that does not exist is also not_indexed; ask the core for the inventory if that matters.
