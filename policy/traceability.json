@@ -4919,6 +4919,15 @@
     ],
     "FR8772": [
       "packages/proofmesh/test/write-checks-624.test.ts"
+    ],
+    "FR8800": [
+      "packages/proofmesh/test/metrics-feed-820.test.ts"
+    ],
+    "FR8801": [
+      "packages/proofmesh/test/metrics-feed-820.test.ts"
+    ],
+    "FR8802": [
+      "packages/proofmesh/test/metrics-feed-820.test.ts"
     ]
   },
   "manual": {

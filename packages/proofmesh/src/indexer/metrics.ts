@@ -1,8 +1,10 @@
 // Size and complexity on every function, method and constructor (#259, FR2300, FR2301): counted at seal time on the Tree-sitter tree by
 // the syntax adapter's metrics process, whatever tier declared the symbol, so a tier upgrade never moves a number. Raw measures, no score.
 import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { createRequire } from 'node:module'
-import readline from 'node:readline'
 import type Database from 'better-sqlite3'
 import type { EvidenceStore } from '../evidence/store.js'
 
@@ -15,8 +17,6 @@ export const MEASURED_KINDS = ['function', 'method', 'constructor']
 export const METRIC_LANGUAGES = ['typescript', 'javascript', 'python', 'go', 'java', 'csharp', 'rust']
 /** The metrics process answers file by file; this long with no answer, it is stopped and the files left are not measured. */
 const IDLE_MS = 60000
-/** The source text sent ahead of the metrics process's answers, at most (and at least one file). */
-const WINDOW_BYTES = 8 * 1024 * 1024
 const marks = (n: number) => Array(n).fill('?').join(', ')
 
 export function metricsEntry(): string | undefined {
@@ -43,7 +43,7 @@ export async function fillMetrics(db: Database.Database, store: EvidenceStore, p
  * answer it, and neither process queues more of the repository's source text than that. The silence limit runs from finish(), since
  * answers wait unread while the caller writes.
  */
-export function startMetrics(db: Database.Database, store: EvidenceStore, previous?: Database.Database, entry = metricsEntry(), only?: Set<string>, windowBytes = WINDOW_BYTES): Measuring {
+export function startMetrics(db: Database.Database, store: EvidenceStore, previous?: Database.Database, entry = metricsEntry(), only?: Set<string>): Measuring {
   const files = (db.prepare(`select f.id, f.path, f.language, f.content_hash from file f where f.content_hash is not null and f.language in (${marks(METRIC_LANGUAGES.length)})
     and exists (select 1 from symbol s where s.file_id = f.id and s.kind in (${marks(MEASURED_KINDS.length)})) order by f.path`).all(...METRIC_LANGUAGES, ...MEASURED_KINDS) as Array<{ id: string; path: string; language: string; content_hash: string }>).filter((f) => !only || only.has(f.id))
   const spans = db.prepare(`select id, start_byte, end_byte, start_line from symbol where file_id = ? and kind in (${marks(MEASURED_KINDS.length)}) order by start_byte, id`)
@@ -59,45 +59,59 @@ export function startMetrics(db: Database.Database, store: EvidenceStore, previo
   const reused = files.length - todo.length
   if (!todo.length || !entry) return { stop: () => {}, finish: async (progress) => { progress?.(0, files.length); progress?.(reused, files.length); return write(db, found, todo.map((f) => f.path)) } }
   const answered = new Set<string>()
-  let report: ((done: number, total: number) => void) | undefined, idle = () => {}, stop = () => {}
+  let report: ((done: number, total: number) => void) | undefined, idle = () => {}, stop = () => {}, poll = () => {}
   const running = new Promise<void>((resolve, reject) => {
-    let child: ReturnType<typeof spawn>
-    try { child = spawn(process.execPath, [entry], { stdio: ['pipe', 'pipe', 'ignore'], env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '' } }) } catch { return resolve() }
-    let timer: NodeJS.Timeout | undefined, armed = false, closed = false
-    let next = 0, lastProgress = Date.now(), failure: { error: unknown } | undefined
-    const flight: Array<{ path: string; bytes: number }> = []
-    let bytes = 0
-    stop = () => { child.kill('SIGKILL') }
-    const sendNext = () => {
+    // The requests are written whole to a file the process reads as its stdin, and it answers into a file: it needs the host's event
+    // loop for nothing, which the write stages never yield to (#820). shortcut: the file holds every file's text, so it needs that much temp space.
+    const sent = new Set<string>()
+    let dir = '', child: ReturnType<typeof spawn>
+    const cleanup = () => { try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* the OS clears the temp directory */ } }
+    try {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-metrics-'))
+      const requests = fs.openSync(path.join(dir, 'in'), 'w')
       try {
-        while (next < todo.length && (!flight.length || bytes < windowBytes)) {
-          const f = todo[next++]!
+        for (const f of todo) {
           const text = store.read(f.content_hash)
           if (!text) continue
-          flight.push({ path: f.path, bytes: text.length })
-          bytes += text.length
+          sent.add(f.path)
           // readline also ends a line at U+2028 and U+2029, which JSON leaves raw in a string; escaped, a raw string holding one is not cut in two (#776).
-          child.stdin!.write(`${JSON.stringify({ path: f.path, language: f.language, text: text.toString('utf8'), spans: f.spans }).replace(/[\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16)}`)}\n`)
+          fs.writeSync(requests, `${JSON.stringify({ path: f.path, language: f.language, text: text.toString('utf8'), spans: f.spans }).replace(/[\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16)}`)}\n`)
         }
-        if (!flight.length) child.stdin!.end()
-      } catch (error) {
-        failure = { error }
-        stop()
-      }
+      } finally { fs.closeSync(requests) }
+      if (!sent.size) throw new Error('no file to measure')
+      const input = fs.openSync(path.join(dir, 'in'), 'r'), output = fs.openSync(path.join(dir, 'out'), 'w')
+      try { child = spawn(process.execPath, [entry], { stdio: [input, output, 'ignore'], env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '' } }) } finally { fs.closeSync(input); fs.closeSync(output) }
+    } catch {
+      // Every file is left unmeasured, as when the process cannot start.
+      cleanup()
+      return resolve()
     }
-    // Armed by finish(); a process that has closed by then needs no limit.
-    idle = () => { if (closed) return; armed = true; clearTimeout(timer); timer = setTimeout(stop, IDLE_MS) }
-    readline.createInterface({ input: child.stdout! }).on('error', stop).on('line', (l) => {
-      try {
-        const r = JSON.parse(l) as { path: string; metrics: Record<string, number[] | null> }
-        // Answers come in the order the files were sent.
-        if (r.path !== flight[0]?.path) return
-        bytes -= flight.shift()!.bytes
-        for (const [id, m] of Object.entries(r.metrics)) if (m) found.set(id, m)
-        answered.add(r.path)
-      } catch { return }
+    let timer: NodeJS.Timeout | undefined, ticker: NodeJS.Timeout | undefined, armed = false, closed = false
+    let offset = 0, lastProgress = Date.now(), failure: { error: unknown } | undefined
+    stop = () => { child.kill('SIGKILL') }
+    // Reads the answers the process has written whole so far; they come in the order the files were sent.
+    const drain = () => {
+      const out = path.join(dir, 'out')
+      let size = 0
+      try { size = fs.statSync(out).size } catch { return }
+      if (size <= offset) return
+      const chunk = Buffer.alloc(size - offset), fd = fs.openSync(out, 'r')
+      try { fs.readSync(fd, chunk, 0, chunk.length, offset) } finally { fs.closeSync(fd) }
+      const end = chunk.lastIndexOf(10) + 1
+      offset += end
+      let fresh = false
+      for (const l of chunk.subarray(0, end).toString('utf8').split('\n')) {
+        try {
+          const r = JSON.parse(l) as { path: string; metrics: Record<string, number[] | null> }
+          if (!sent.has(r.path) || answered.has(r.path)) continue
+          for (const [id, m] of Object.entries(r.metrics)) if (m) found.set(id, m)
+          answered.add(r.path)
+          fresh = true
+        } catch { continue }
+      }
+      if (!fresh) return
       const now = Date.now()
-      if (answered.size === todo.length || now - lastProgress >= 1000) {
+      if (answered.size === sent.size || now - lastProgress >= 1000) {
         lastProgress = now
         try { report?.(reused + answered.size, files.length) } catch (error) {
           failure = { error }
@@ -106,20 +120,25 @@ export function startMetrics(db: Database.Database, store: EvidenceStore, previo
         }
       }
       if (armed) idle()
-      sendNext()
-    })
-    // 'close', not 'exit': answers still in the pipe are read first.
+    }
+    // Armed by finish(); a process that has closed by then needs no limit.
+    idle = () => { if (closed) return; armed = true; clearTimeout(timer); timer = setTimeout(stop, IDLE_MS) }
+    poll = () => { drain(); if (!closed) ticker = setTimeout(poll, 250) }
+    // 'close', not 'exit': the process has written every answer by then.
     child.on('close', () => {
       closed = true
       clearTimeout(timer)
+      clearTimeout(ticker)
       process.off('exit', stop)
+      process.off('exit', cleanup)
+      drain()
+      cleanup()
       if (failure) reject(failure.error)
       else resolve()
     })
     child.on('error', () => {})
-    child.stdin!.on('error', stop)
     process.once('exit', stop)
-    sendNext()
+    process.once('exit', cleanup)
   })
   running.catch(() => {})
   return {
@@ -128,6 +147,7 @@ export function startMetrics(db: Database.Database, store: EvidenceStore, previo
       report = progress
       progress?.(0, files.length)
       progress?.(reused + answered.size, files.length)
+      poll()
       idle()
       await running
       progress?.(reused + answered.size, files.length)
