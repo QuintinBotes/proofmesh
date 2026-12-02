@@ -72,7 +72,7 @@ public static class Extractor
                             rels.Add(new FactRelationship(kind, "semantic_resolver", FactRef.Sym(source), site, "unresolved", Reason: unbound, Detail: detail));
                             continue;
                         }
-                        rels.Add(Link(kind, source, site, t, index, kind == "implements" ? [Closed(t)] : []));
+                        rels.Add(Link(kind, source, site, t, index, kind == "implements" ? [Declared(t)] : []));
                     }
                     break;
                 }
@@ -81,13 +81,13 @@ public static class Extractor
                     var member = (MemberDeclarationSyntax)node;
                     var overridden = (declared as IMethodSymbol)?.OverriddenMethod ?? (ISymbol?)(declared as IPropertySymbol)?.OverriddenProperty;
                     if (overridden is not null && member.Modifiers.Any(SyntaxKind.OverrideKeyword))
-                        rels.Add(Link("overrides", source, new FactSite(path, index.RangeOf(tree, member.Modifiers.First(x => x.IsKind(SyntaxKind.OverrideKeyword)).Span)), overridden, index, [Closed(overridden.ContainingType)]));
+                        rels.Add(Link("overrides", source, new FactSite(path, index.RangeOf(tree, member.Modifiers.First(x => x.IsKind(SyntaxKind.OverrideKeyword)).Span)), overridden, index, [Declared(overridden.ContainingType)]));
                     // Callers that go through an interface reach the implementation by dispatch, so the member records what it implements.
                     // shortcut: an implementation inherited from a base class that does not itself implement the interface is not linked.
                     var name = node is MethodDeclarationSyntax md ? md.Identifier : ((PropertyDeclarationSyntax)node).Identifier;
                     // One member may implement the same open member for several constructed types: one fact, naming all of them.
                     foreach (var contracts in Implemented(declared).GroupBy(c => c.OriginalDefinition, SymbolEqualityComparer.Default))
-                        rels.Add(Link("implements", source, new FactSite(path, index.RangeOf(tree, name.Span)), contracts.First(), index, contracts.Select(c => Closed(c.ContainingType))));
+                        rels.Add(Link("implements", source, new FactSite(path, index.RangeOf(tree, name.Span)), contracts.First(), index, contracts.Select(c => Declared(c.ContainingType))));
                     break;
                 }
             }
@@ -173,7 +173,7 @@ public static class Extractor
             .Where(x => x.Member is IMethodSymbol or IPropertySymbol && !SymbolEqualityComparer.Default.Equals(x.Member.ContainingType, declared) && x.Member.ContainingType.TypeKind == TypeKind.Class)
             .GroupBy(x => (Member: index.LocalIdOf(x.Member!), Contract: index.LocalIdOf(x.Contract))))
             if (group.Key is { Member: { } member, Contract: not null })
-                yield return Link("implements", member, site, group.First().Contract, index, group.Select(x => Closed(x.Contract.ContainingType)));
+                yield return Link("implements", member, site, group.First().Contract, index, group.Select(x => Declared(x.Contract.ContainingType)));
     }
 
     /// <summary>
@@ -185,6 +185,35 @@ public static class Extractor
         type is null || SymbolEqualityComparer.Default.Equals(type, type.OriginalDefinition) || !IsClosed(type) || type.TypeParameters.Any(p => p.Variance != VarianceKind.None)
             ? null
             : type.ToDisplayString(ClosedFormat);
+
+    /// <summary>
+    /// What an edge declared in code says about the constructed types it serves: the constructed type when it is closed, else (a subclass `BillRepo&lt;TBill&gt; : Repo&lt;TBill&gt; where TBill : Bill`)
+    /// the constraint of the first type argument that is a type parameter with a fixed constraint, as `Repo&lt;T&gt;#0:Bill`, the constructed types whose argument derives from Bill (#793).
+    /// shortcut: one constraint is named, the others are not, so the edge meets more than it needs to, never fewer.
+    /// </summary>
+    private static string? Declared(INamedTypeSymbol? type)
+    {
+        if (Closed(type) is { } closed) return closed;
+        if (type is null || SymbolEqualityComparer.Default.Equals(type, type.OriginalDefinition) || type.TypeParameters.Any(p => p.Variance != VarianceKind.None)) return null;
+        for (var i = 0; i < type.TypeArguments.Length; i++)
+            if (type.TypeArguments[i] is ITypeParameterSymbol p && p.ConstraintTypes.FirstOrDefault(IsClosed) is { } bound)
+                return $"{Template(type)}#{i}:{bound.ToDisplayString(ClosedFormat)}";
+        return null;
+    }
+
+    private static string Template(INamedTypeSymbol type) => type.OriginalDefinition.ToDisplayString(ClosedFormat);
+
+    /// <summary>The names a use through a constructed type shares with a declaration constrained to a type: the argument's own type and every type it derives from or implements, as `Declared` writes them.</summary>
+    private static IEnumerable<string> Constrained(INamedTypeSymbol type)
+    {
+        for (var i = 0; i < type.TypeArguments.Length; i++)
+        {
+            var arg = type.TypeArguments[i];
+            for (var t = arg; t is { SpecialType: not (SpecialType.System_Object or SpecialType.System_ValueType) }; t = t.BaseType)
+                yield return $"{Template(type)}#{i}:{t.ToDisplayString(ClosedFormat)}";
+            foreach (var t in arg.AllInterfaces) yield return $"{Template(type)}#{i}:{t.ToDisplayString(ClosedFormat)}";
+        }
+    }
 
     private static readonly SymbolDisplayFormat ClosedFormat = SymbolDisplayFormat.FullyQualifiedFormat.WithGlobalNamespaceStyle(SymbolDisplayGlobalNamespaceStyle.Omitted);
 
@@ -202,7 +231,7 @@ public static class Extractor
         if (member is not (IMethodSymbol or IPropertySymbol) || !(member.IsAbstract || member.IsVirtual || member.IsOverride) || Closed(member.ContainingType) is not { } closed) return null;
         for (var s = model.GetEnclosingSymbol(node.SpanStart); s is not null; s = s.ContainingSymbol)
             if (s is IMethodSymbol { IsGenericMethod: true } or INamedTypeSymbol { IsGenericType: true }) return null;
-        return closed;
+        return string.Join('|', Constrained(member.ContainingType).Prepend(closed));
     }
 
     private static FactRelationship Link(string type, string source, FactSite site, ISymbol target, DeclarationIndex index, IEnumerable<string?> closed) =>

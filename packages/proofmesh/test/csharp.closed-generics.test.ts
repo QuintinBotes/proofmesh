@@ -92,7 +92,7 @@ describe('#716 dispatch from a call through a constructed generic type', () => {
 
   it('FR7770 the C# adapter records the constructed types a call, a property read and an implements or overrides edge name', () => {
     const of = (type: string, target: string) => withSnapshot(dataDir, (db) => (db.prepare(`select s.qualified_name as source, json_extract(a.detail, '$.closed') as closed from assertion a join symbol s on s.id = a.source_id join symbol t on t.id = a.target_id
-      where a.type = ? and t.qualified_name = ? order by s.qualified_name, closed`).all(type, target) as Array<{ source: string; closed: string | null }>).map((r) => [r.source, r.closed]))
+      where a.type = ? and t.qualified_name = ? order by s.qualified_name, closed`).all(type, target) as Array<{ source: string; closed: string | null }>).map((r) => [r.source, r.closed?.split('|').filter((t) => !t.includes('#')).join('|') ?? null]))
     expect(of('calls', 'Demo.IRepo<T>.Select')).toEqual([['Demo.Cities.Search', 'Demo.IRepo<Demo.City>']])
     expect(of('references', 'Demo.IRepo<T>.Count')).toEqual([['Demo.Cities.Size', 'Demo.IRepo<Demo.City>']])
     expect(of('implements', 'Demo.IRepo<T>.Select')).toEqual([['Demo.BillRepo.Select', 'Demo.IRepo<Demo.Bill>'], ['Demo.CityRepo.Select', 'Demo.IRepo<Demo.City>']])
