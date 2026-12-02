@@ -4440,6 +4440,18 @@
     "FR8246": [
       "packages/proofmesh/test/pyright-silent.test.ts"
     ],
+    "FR8400": [
+      "packages/proofmesh/test/dump-stream.test.ts"
+    ],
+    "FR8401": [
+      "packages/proofmesh/test/dump-stream.test.ts"
+    ],
+    "FR8402": [
+      "packages/proofmesh/test/dump-stream.test.ts"
+    ],
+    "FR8403": [
+      "packages/proofmesh/test/dump-stream.test.ts"
+    ],
     "FR8420": [
       "packages/proofmesh/test/pyright-silent.test.ts"
     ],

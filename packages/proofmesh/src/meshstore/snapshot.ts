@@ -182,17 +182,30 @@ export function metaValue(catalog: Catalog, snapshot: SnapshotRow, key: string):
   try { return (db.prepare('select value from meta where key = ?').get(key) as { value: string } | undefined)?.value } finally { db.close() }
 }
 
-/** Every regular table as JSON lines, tables by name and rows by primary key, without `meta`. */
-export function normalizedDump(db: Database.Database): string {
+/** Every regular table as JSON lines, tables by name and rows by primary key, without `meta`, in chunks of about 64 KiB so memory does not grow with the snapshot. */
+export function* normalizedDumpChunks(db: Database.Database): Generator<string> {
   const tables = (db.prepare("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' and name not like 'symbol_fts%' and name <> 'meta' order by name").all() as Array<{ name: string }>).map((t) => t.name)
-  const lines: string[] = []
-  for (const table of tables) {
-    const cols = db.prepare(`pragma table_info(${table})`).all() as Array<{ name: string; pk: number }>
-    const pk = cols.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name)
-    const order = (pk.length ? pk : cols.map((c) => c.name)).map((c) => `"${c}"`).join(', ')
-    for (const row of db.prepare(`select * from "${table}" order by ${order}`).iterate()) lines.push(JSON.stringify({ table, row }))
+  let chunk = ''
+  let wrote = false
+  const rows = function* (): Generator<string> {
+    for (const table of tables) {
+      const cols = db.prepare(`pragma table_info(${table})`).all() as Array<{ name: string; pk: number }>
+      const pk = cols.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name)
+      const order = (pk.length ? pk : cols.map((c) => c.name)).map((c) => `"${c}"`).join(', ')
+      for (const row of db.prepare(`select * from "${table}" order by ${order}`).iterate()) yield JSON.stringify({ table, row })
+    }
+    for (const row of db.prepare('select symbol_id, name, qualified_name from symbol_fts order by symbol_id').iterate()) yield JSON.stringify({ table: 'symbol_fts', row })
   }
-  const fts = db.prepare('select symbol_id, name, qualified_name from symbol_fts order by symbol_id').all()
-  for (const row of fts) lines.push(JSON.stringify({ table: 'symbol_fts', row }))
-  return lines.join('\n') + '\n'
+  for (const line of rows()) {
+    wrote = true
+    chunk += line + '\n'
+    if (chunk.length >= 65536) { yield chunk; chunk = '' }
+  }
+  if (!wrote) yield '\n'
+  else if (chunk) yield chunk
+}
+
+/** The whole dump as one string; only for small snapshots (a very large one overflows the string limit, so stream `normalizedDumpChunks`). */
+export function normalizedDump(db: Database.Database): string {
+  return [...normalizedDumpChunks(db)].join('')
 }
