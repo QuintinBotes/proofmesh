@@ -4537,6 +4537,24 @@
     ],
     "FR7863": [
       "packages/proofmesh/test/csharp-reuse.test.ts"
+    ],
+    "FR8340": [
+      "packages/proofmesh/test/csharp-cold-parallel.test.ts"
+    ],
+    "FR8341": [
+      "packages/proofmesh/test/csharp-cold-parallel.test.ts"
+    ],
+    "FR8342": [
+      "packages/proofmesh/test/csharp-cold-parallel.test.ts"
+    ],
+    "FR8343": [
+      "packages/proofmesh/test/csharp-cold-parallel.test.ts"
+    ],
+    "FR8344": [
+      "packages/proofmesh/test/csharp-cold-parallel.test.ts"
+    ],
+    "FR8345": [
+      "packages/proofmesh/test/csharp-cold-parallel.test.ts"
     ]
   },
   "manual": {

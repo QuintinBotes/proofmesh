@@ -134,9 +134,10 @@ export class FactCache {
     return !!hash && this.objects.size(hash) !== undefined
   }
 
-  put(repository: string, adapter: string, rows: Array<[string, FileFacts]>): void {
+  async put(repository: string, adapter: string, rows: Array<[string, FileFacts]>): Promise<void> {
+    const hashes = await this.objects.putAllLater(rows.map(([, facts]) => Buffer.from(JSON.stringify(facts))))
     const insert = this.db.prepare('insert or replace into fact (key, repository, adapter, facts) values (?, ?, ?, ?)')
-    this.db.transaction(() => { for (const [key, facts] of rows) insert.run(key, repository, adapter, this.objects.put(Buffer.from(JSON.stringify(facts)), 'later')) })()
+    this.db.transaction(() => { rows.forEach(([key], i) => insert.run(key, repository, adapter, hashes[i])) })()
   }
 
   async flush(): Promise<void> { await this.objects.flush() }

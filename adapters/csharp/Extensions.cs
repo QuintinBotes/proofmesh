@@ -63,6 +63,11 @@ public sealed class ExtractionContext(Compilation compilation, ProjectFacts proj
     public ProjectFacts Project { get; } = project;
     public IReadOnlyList<SyntaxTree> Trees { get; } = trees;
     internal Action<int>? TreeFinished { get; set; }
+    /// <summary>The semantic models every rule of a project shares, so a body is bound once for all of them, not once per rule.</summary>
+    internal IReadOnlyDictionary<SyntaxTree, SemanticModel>? Models { get; init; }
+
+    /// <summary>The project's semantic model of a tree (accessibility ignored), shared by every rule that reads the tree.</summary>
+    public SemanticModel Model(SyntaxTree tree) => Models?.GetValueOrDefault(tree) ?? Compilation.GetSemanticModel(tree, ignoreAccessibility: true);
 
     internal IEnumerable<SyntaxTree> VisitTrees()
     {

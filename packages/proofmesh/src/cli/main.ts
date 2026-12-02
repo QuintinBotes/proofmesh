@@ -686,7 +686,8 @@ export async function main(argv: string[]): Promise<number> {
         stages.mark('terrain')
         // A patched snapshot's layout is whole-graph work (about 1.7 s on the benchmark repository), so a patch hands it to a detached process and returns once the snapshot is published (#625).
         if (r.patched) spawn(process.execPath, [process.argv[1]!, '--data-dir', dataDir, 'debug', 'warm-terrain', repoId, r.snapshotId], { stdio: 'ignore', detached: true }).unref()
-        else try { await terrainPayload(dataDir, galaxyFor(dataDir, { repositoryId: repoId, snapshotId: r.snapshotId }).gz) } catch { /* rebuilt on first view */ }
+        // The layout runs after the last phase line and can take minutes on a large graph, so it says so (#627).
+        else try { process.stderr.write(`[${duration(phases.reduce((n, p) => n + p.ms, 0))}] terrain: laying out the Observatory view of the published snapshot\n`); await terrainPayload(dataDir, galaxyFor(dataDir, { repositoryId: repoId, snapshotId: r.snapshotId }).gz) } catch { /* rebuilt on first view */ }
         const staged = stages.stop()
         console.log(`discovered ${r.counts.discovered}, indexed ${r.counts.indexed}, excluded ${r.counts.excluded_by_rule}, unsupported ${r.counts.unsupported}, failed ${r.counts.failed}`)
         if (r.counts.failed) for (const f of ((runTool(dataDir, 'workspace_status', { repository_id: repoId }).data.failed_files ?? []) as Array<{ path: string; reason: string }>).slice(0, 20)) console.log(`failed ${f.path}: ${f.reason}`)

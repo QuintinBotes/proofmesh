@@ -51,6 +51,35 @@ export class EvidenceStore {
     return hash
   }
 
+  /**
+   * put(content, 'later') for many objects, their file operations 32 at a time on the thread pool rather than one after another on the
+   * main thread: an index writes one cached-facts object per file, and on a large repository those writes were much of its analysis (#627).
+   * Returns each content's hash, in order; equal contents are written once.
+   */
+  async putAllLater(contents: Uint8Array[]): Promise<string[]> {
+    const hashes = contents.map((c) => sha256(c)), first = new Map<string, Uint8Array>()
+    hashes.forEach((h, i) => { if (!first.has(h)) first.set(h, contents[i]!) })
+    const unique = [...first]
+    for (let i = 0; i < unique.length; i += 32) await Promise.all(unique.slice(i, i + 32).map(([hash, content]) => this.putLaterAsync(hash, content)))
+    return hashes
+  }
+
+  private async putLaterAsync(hash: string, content: Uint8Array): Promise<void> {
+    const target = this.objectPath(hash)
+    const found = await fs.promises.readFile(target).catch(() => undefined)
+    if (found && sha256(found) === hash) { this.unsynced.push(target); return }
+    const tmpDir = path.join(this.dataDir, 'objects', 'tmp')
+    this.mkdir(tmpDir)
+    const tmp = path.join(tmpDir, `${hash}.${process.pid}.${Date.now()}`)
+    await fs.promises.writeFile(tmp, content, { mode: 0o600 })
+    if (sha256(await fs.promises.readFile(tmp)) !== hash) throw new Error(`object ${hash} failed verification after write`)
+    const dir = path.dirname(target)
+    if (!this.made.has(dir)) { await fs.promises.mkdir(dir, { recursive: true }); this.made.add(dir) }
+    await fs.promises.chmod(tmp, 0o444)
+    await fs.promises.rename(tmp, target)
+    this.unsynced.push(target)
+  }
+
   /** Install a staged file whose bytes have already been verified against the digest. */
   installVerified(staged: string, hash: string, deferSync: boolean): void {
     const target = this.objectPath(hash)

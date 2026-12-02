@@ -23,7 +23,7 @@ public sealed class MediatR : IExtractor
         registry ??= context.Dispatches;
         foreach (var tree in context.VisitTrees())
         {
-            var model = context.Compilation.GetSemanticModel(tree, ignoreAccessibility: true);
+            var model = context.Model(tree);
             foreach (var node in tree.GetRoot().DescendantNodes())
             {
                 switch (node)

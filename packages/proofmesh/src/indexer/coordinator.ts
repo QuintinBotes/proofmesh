@@ -604,7 +604,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           if (run.dead && missing.length) throw run.dead
           const fresh = missing.length ? await withinBudget(missing) : new Map<string, FileFacts>()
           // A file the budget failed is not cached: under a larger budget it would be analysed.
-          cache!.put(repo.id, run.spec.id, missing.filter((p) => fresh.get(p)!.file_result?.detail !== 'memory_budget' && !(run.spec.fallback && fresh.get(p)!.file_result?.status === 'failed')).map((p) => [keys.get(p)!, fresh.get(p)!]))
+          await cache!.put(repo.id, run.spec.id, missing.filter((p) => fresh.get(p)!.file_result?.detail !== 'memory_budget' && !(run.spec.fallback && fresh.get(p)!.file_result?.status === 'failed')).map((p) => [keys.get(p)!, fresh.get(p)!]))
           reuse.reused += cached.size
           reuse.analysed += missing.length
           // A file whose content and facts are those the copy holds keeps its rows, as a replayed file does: only facts that changed are written.
@@ -623,7 +623,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
             const missing = batch.filter(p => !cache!.has(run.keys!.get(p)!))
             if (missing.length) {
               const facts = splitByFile(raw, batch)
-              cache!.put(repo.id, run.spec.id, missing.flatMap(p => {
+              await cache!.put(repo.id, run.spec.id, missing.flatMap(p => {
                 const fact = facts.get(p)!
                 if (fact.file_result?.detail === DIED || fact.file_result?.detail === 'memory_budget' || (run.spec.fallback && fact.file_result?.status === 'failed')) return []
                 return [[run.keys!.get(p)!, fact]]
