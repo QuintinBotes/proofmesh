@@ -119,6 +119,42 @@ public sealed class DeclarationIndex
     };
 
     /// <summary>
+    /// The trees no other tree can read (#800), of <paramref name="candidates"/>: no other tree writes the name of a type they declare outside
+    /// a type, no other `using` names a namespace they put a type in, each namespace they declare is declared elsewhere, and they hold nothing
+    /// another file reads without writing its name (an extension method, a global using, an assembly attribute, a top-level statement) and
+    /// no syntax error. A member is reached through its type's name, so adding, editing or removing such a tree changes no other file's facts.
+    /// </summary>
+    internal static HashSet<SyntaxTree> Unnamed(IReadOnlyList<SyntaxTree> trees, IReadOnlySet<SyntaxTree> candidates)
+    {
+        var read = trees.AsParallel().AsOrdered().Select(t => (Tree: t, Root: (CompilationUnitSyntax)t.GetRoot())).Select(t => (t.Tree, t.Root,
+            Names: t.Root.DescendantTokens().Where(k => k.IsKind(SyntaxKind.IdentifierToken)).Select(k => k.ValueText).ToHashSet(),
+            Usings: t.Root.DescendantNodes(n => n is not MemberDeclarationSyntax || n is BaseNamespaceDeclarationSyntax).OfType<UsingDirectiveSyntax>().SelectMany(u => u.DescendantTokens()).Where(k => k.IsKind(SyntaxKind.IdentifierToken)).Select(k => k.ValueText).ToHashSet(),
+            Namespaces: t.Root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).OfType<BaseNamespaceDeclarationSyntax>().SelectMany(n => Prefixes(NamespaceOf(n))).ToHashSet())).ToList();
+        // Each key, with the one tree that writes it, or null when several do.
+        Dictionary<string, SyntaxTree?> names = [], usings = [], namespaces = [];
+        static void Note(Dictionary<string, SyntaxTree?> seen, IEnumerable<string> keys, SyntaxTree tree) { foreach (var k in keys) seen[k] = seen.TryGetValue(k, out var by) && by != tree ? null : tree; }
+        bool Elsewhere(Dictionary<string, SyntaxTree?> seen, string key, SyntaxTree tree) => seen.TryGetValue(key, out var by) && by != tree;
+        foreach (var r in read) { Note(names, r.Names, r.Tree); Note(usings, r.Usings, r.Tree); Note(namespaces, r.Namespaces, r.Tree); }
+        return read.Where(r => candidates.Contains(r.Tree) && !Ambient(r.Root)
+            && r.Namespaces.All(ns => Elsewhere(namespaces, ns, r.Tree))
+            && r.Root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).Where(n => n is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax).All(type =>
+            {
+                var name = type is BaseTypeDeclarationSyntax t ? t.Identifier.ValueText : ((DelegateDeclarationSyntax)type).Identifier.ValueText;
+                // `[Route]` names RouteAttribute.
+                var written = name.EndsWith("Attribute", StringComparison.Ordinal) ? [name, name[..^"Attribute".Length]] : new[] { name };
+                var ns = type.Parent is BaseNamespaceDeclarationSyntax n ? NamespaceOf(n) : "";
+                return !written.Any(w => Elsewhere(names, w, r.Tree)) && (ns.Length == 0 || !Elsewhere(usings, ns[(ns.LastIndexOf('.') + 1)..], r.Tree));
+            })).Select(r => r.Tree).ToHashSet();
+
+        static string NamespaceOf(BaseNamespaceDeclarationSyntax n) => string.Join('.', n.AncestorsAndSelf().OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(x => string.Join('.', x.Name.DescendantTokens().Where(k => k.IsKind(SyntaxKind.IdentifierToken)).Select(k => k.ValueText))));
+        static IEnumerable<string> Prefixes(string ns) => ns.Split('.').Select((_, i) => string.Join('.', ns.Split('.')[..(i + 1)]));
+        static bool Ambient(CompilationUnitSyntax root) =>
+            root.ContainsDiagnostics || root.AttributeLists.Count > 0 || root.Externs.Count > 0 || root.Usings.Any(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword))
+            || root.Members.Any(m => m is GlobalStatementSyntax)
+            || root.DescendantNodes(n => !IsBody(n)).Any(n => n.IsKind(SyntaxKind.ExtensionBlockDeclaration) || n is ParameterSyntax p && p.Modifiers.Any(SyntaxKind.ThisKeyword));
+    }
+
+    /// <summary>
     /// The IDs of the partial types each tree has a part of. A file linked into several projects takes them from the first, which the
     /// projects that only link it need not reference, so they are an input of their own.
     /// </summary>

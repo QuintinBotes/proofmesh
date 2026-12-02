@@ -25,15 +25,15 @@ const write = (repo: string, file: string, change: (text: string) => string) => 
 
 type Transition = { name: string; fixture: string; reused: number; shows?: string; before?: (repo: string, d: string) => void; change: (repo: string, d: string) => void }
 
-// cs-orders: Orders.Core (4 files) references Orders.Pricing (2 files). An edit inside a body re-analyses its own file only (FR7860); a rename or a
-// deleted file changes what the project's files read, so only Pricing's facts survive a change confined to Core.
+// cs-orders: Orders.Core (4 files) references Orders.Pricing (2 files). An edit inside a body re-analyses its own file only (FR7860); Decoy.cs and the
+// branch's Refund.cs declare types no other file names, so renaming, deleting or adding them re-analyses no other file (FR8590).
 const transitions: Transition[] = [
   { name: 'edit', fixture: 'cs-orders', reused: 5, change: (r) => write(r, 'src/Orders.Core/OrderService.cs', (t) => t.replace('return total;', 'return total + 0;')) },
   { name: 'edit in a referenced project', fixture: 'cs-orders', reused: 5, change: (r) => write(r, 'src/Orders.Pricing/Pricing.cs', (t) => t.replace('Math.Round(amount * quantity, 2)', 'Math.Round(amount * quantity, 3)')) },
-  { name: 'rename', fixture: 'cs-orders', reused: 2, change: (r) => fs.renameSync(path.join(r, 'src/Orders.Core/Decoy.cs'), path.join(r, 'src/Orders.Core/Lookalike.cs')) },
-  { name: 'delete', fixture: 'cs-orders', reused: 2, change: (r) => fs.rmSync(path.join(r, 'src/Orders.Core/Decoy.cs')) },
+  { name: 'rename', fixture: 'cs-orders', reused: 5, change: (r) => fs.renameSync(path.join(r, 'src/Orders.Core/Decoy.cs'), path.join(r, 'src/Orders.Core/Lookalike.cs')) },
+  { name: 'delete', fixture: 'cs-orders', reused: 5, change: (r) => fs.rmSync(path.join(r, 'src/Orders.Core/Decoy.cs')) },
   {
-    name: 'branch', fixture: 'cs-orders', reused: 2,
+    name: 'branch', fixture: 'cs-orders', reused: 5,
     before: (r) => {
       git(r, 'init', '-q', '-b', 'main'); git(r, 'add', '.'); git(r, 'commit', '-q', '-m', 'main')
       git(r, 'checkout', '-q', '-b', 'feature')

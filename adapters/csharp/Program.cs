@@ -33,7 +33,7 @@ using var heartbeat = new Timer(_ =>
     if (current.Busy) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"working: {current.Message}" } });
 }, null, 10000, 10000);
 
-const string AdapterVersion = "0.1.5";
+const string AdapterVersion = "0.1.6";
 CapturedWorkspace? workspace = null;
 string mode = "no_execution";
 var extensionPaths = new List<string>();
@@ -80,12 +80,18 @@ async Task EnsureLoadedAsync()
     foreach (var p in projects)
     {
         // Every rule reads the same bodies: they share one model per tree, bound up front on every core (#627). Binding answers the same in any order.
-        var models = p.Trees.Distinct().ToDictionary(t => t, t => p.Compilation.GetSemanticModel(t, ignoreAccessibility: true));
+        // Under memory pressure (#799) a tree is not bound up front: each rule binds its own model of it and lets it go, one tree at a time.
+        var models = new System.Collections.Concurrent.ConcurrentDictionary<SyntaxTree, SemanticModel>();
         Progress($"binding {p.Name}");
         var bound = frameworkDone;
-        Parallel.ForEach(models.Values, model =>
+        Parallel.ForEach(p.Trees.Distinct(), tree =>
         {
-            Bind(model);
+            if (!Pressed())
+            {
+                var model = p.Compilation.GetSemanticModel(tree, ignoreAccessibility: true);
+                Bind(model);
+                models[tree] = model;
+            }
             lock (models) InitializeProgress("framework", ++bound, frameworkTotal);
         });
         frameworkDone += p.Trees.Count;
@@ -115,6 +121,12 @@ async Task EnsureLoadedAsync()
     }
 }
 
+// Binding on every core holds the bound bodies of many files at once (#799). Past half the memory budget (the heap's hard limit, which the host
+// sets to the budget; else the machine's memory) the files bind one at a time and no model is kept for the rules. Facts do not depend on either.
+var halfBudget = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 2;
+bool Pressed() => GC.GetTotalMemory(forceFullCollection: false) > halfBudget;
+var oneAtATime = new object();
+
 // Binds every body of a tree into its model: the first question inside a member binds the whole member, and the model keeps it.
 static void Bind(SemanticModel model)
 {
@@ -131,8 +143,10 @@ async Task<AnalyzeResult> AnalyzeAsync(IReadOnlyList<string> paths)
     Progress($"analyzing {paths.Count} files from {paths.FirstOrDefault()}");
     Parallel.For(0, paths.Count, i =>
     {
-        if (treeByPath.TryGetValue(paths[i], out var tree) && projectOf.TryGetValue(tree, out var project))
-            all[i] = Extractor.Relationships(project.Compilation.GetSemanticModel(tree, ignoreAccessibility: true), tree, index, project.DependenciesMissing, project.MissingPackages);
+        if (!treeByPath.TryGetValue(paths[i], out var tree) || !projectOf.TryGetValue(tree, out var project)) return;
+        Extractor.FileFacts Facts() => Extractor.Relationships(project.Compilation.GetSemanticModel(tree, ignoreAccessibility: true), tree, index, project.DependenciesMissing, project.MissingPackages);
+        if (Pressed()) lock (oneAtATime) all[i] = Facts();
+        else all[i] = Facts();
     });
     for (var i = 0; i < paths.Count; i++)
     {
@@ -177,15 +191,22 @@ object[]? Units(bool fingerprints)
     var unitOf = projects!.ToDictionary(p => p.Compilation, p => p.ProjectPath.Length > 0 ? p.ProjectPath : p.Name);
     var parts = index.PartIds();
     string Hash<T>(T value) => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
+    // A file no other file can read is left out of its project's unit and keyed by its own content and the project's unit, so adding it re-analyses only it (#800).
+    // A file linked into several projects is never left out.
+    var unnamed = fingerprints
+        ? DeclarationIndex.Unnamed(projectOf.Keys.ToList(), projects!.SelectMany(p => p.Trees.Distinct()).GroupBy(t => t).Where(g => g.Count() == 1 && index.PathOf(g.Key) is not null).Select(g => g.Key).ToHashSet())
+        : [];
     var units = projects!.Select(p => (object)new
     {
         id = unitOf[p.Compilation],
-        files = p.Trees.Select(index.PathOf).OfType<string>().Distinct().Order(StringComparer.Ordinal).ToArray(),
+        files = p.Trees.Where(t => !unnamed.Contains(t)).Select(index.PathOf).OfType<string>().Distinct().Order(StringComparer.Ordinal).ToArray(),
         depends_on = p.Compilation.References.OfType<CompilationReference>().Select(r => unitOf.GetValueOrDefault(r.Compilation)).OfType<string>().Distinct().Order(StringComparer.Ordinal).ToArray(),
-        fingerprint = fingerprints ? Hash(p.Trees.Select(t => new { path = index.PathOf(t), input = index.CompilationInputOf(t), parts = parts[t] })) : null,
+        fingerprint = fingerprints ? Hash(p.Trees.Where(t => !unnamed.Contains(t)).Select(t => new { path = index.PathOf(t), input = index.CompilationInputOf(t), parts = parts[t] })) : null,
     });
     if (fingerprints)
-        units = units.Concat(Extractor.NameMatches(projectOf.Keys, index).Select(m => (object)new { id = $"name matches of {index.PathOf(m.Tree)}", files = new[] { index.PathOf(m.Tree) }, fingerprint = Hash(m.Answers) }));
+        units = units
+            .Concat(unnamed.OrderBy(t => index.PathOf(t), StringComparer.Ordinal).Select(t => (object)new { id = $"unnamed {index.PathOf(t)}", files = new[] { index.PathOf(t) }, depends_on = new[] { unitOf[projectOf[t].Compilation] } }))
+            .Concat(Extractor.NameMatches(projectOf.Keys, index).Select(m => (object)new { id = $"name matches of {index.PathOf(m.Tree)}", files = new[] { index.PathOf(m.Tree) }, fingerprint = Hash(m.Answers) }));
     return units.ToArray();
 }
 
