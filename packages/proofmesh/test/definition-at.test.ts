@@ -9,7 +9,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { indexRepository } from '../src/indexer/coordinator.js'
 import { ProofmeshError } from '../src/core/errors.js'
 import { CAPABILITY, PROFILE, runTool } from '../src/query/tools.js'
-import { fixtureRepo, indexedDataDir, tmpDir, tool, withSnapshot } from './helpers.js'
+import { cpuMs, fixtureRepo, indexedDataDir, tmpDir, tool, withSnapshot } from './helpers.js'
 
 type Target = { id: string; key: string; name: string; qualified_name: string; kind: string; path: string; line: number; column?: number; declaration_evidence_id?: string }
 type Site = { line: number; column: number; name: string; relationships: string[]; evidence_ids: string[]; resolution: string; basis?: string; target?: Target; external?: { module: string; name: string }; candidates?: Target[]; reason?: string }
@@ -529,9 +529,8 @@ describe('FR2364 against the TypeScript language service on fixtures/rename-pari
       const self = defs.some((x) => x.fileName === abs && x.textSpan.start <= s.pos && s.pos < x.textSpan.start + x.textSpan.length)
       const inRepo = new Set(defs.filter((x) => x.fileName.startsWith(repo) && !x.fileName.includes('node_modules')).map((x) => `${path.relative(repo, x.fileName)}:${program.getSourceFile(x.fileName)!.getLineAndCharacterOfPosition(x.textSpan.start).line + 1}`))
       if (defs.length && !self) truthful++
-      const t0 = performance.now()
-      const r = (tool(d, 'get_definitions_at', { locations: [s.location], envelope: 'full' }).data as { results: Result[] }).results[0]!
-      ms.push(performance.now() - t0)
+      let r!: Result
+      ms.push(cpuMs(() => { r = (tool(d, 'get_definitions_at', { locations: [s.location], envelope: 'full' }).data as { results: Result[] }).results[0]! }))
       const got = r.sites.flatMap((x) => (x.target ? [at(x.target)!] : x.external ? ['external'] : (x.candidates ?? []).map((c) => at(c)!)))
       if (!got.length) continue
       answered++
@@ -544,12 +543,8 @@ describe('FR2364 against the TypeScript language service on fixtures/rename-pari
     console.log(`FR2364 rename-parity: ${answered} of 200 positions answered, precision ${correct}/${answered}, recall ${correct}/${truthful} = ${(100 * recall).toFixed(1)}%, p95 ${p95.toFixed(2)} ms`)
     expect(wrong).toEqual([])
     expect(answered).toBeGreaterThan(0)
-    // The 50 ms bar is for a quiet host; a fixed CPU loop (about 17 ms when quiet) scales it so a busy host cannot fail the suite.
-    const t1 = performance.now()
-    let sink = 0
-    for (let i = 0; i < 2e7; i++) sink += i % 7
-    const load = Math.max(1, (performance.now() - t1) / 17 + sink * 0)
-    expect(p95).toBeLessThan(50 * load)
+    // The bar is 50 ms of lookup CPU time, so it holds on a loaded host without a scale factor.
+    expect(p95).toBeLessThan(50)
     // Guard the local fixture against a loss of previously answered positions.
     expect(correct).toBeGreaterThanOrEqual(77)
   }, 300000)
