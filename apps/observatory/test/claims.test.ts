@@ -36,4 +36,13 @@ describe('#50 pins on the map', () => {
     expect([tops[0], tops[3]]).toEqual([100, 100])
     for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) expect(Math.abs(tops[i]! - tops[j]!)).toBeGreaterThanOrEqual(26)
   })
+  it('FR8014 with a range of tops, every pin stays inside it: a pin at the top edge is put in, and pins that cannot stack upwards stack downwards', async () => {
+    const { stackPins } = await import('../src/claimsModel')
+    // A symbol at the top edge of a 300 px map: the pin, 44 px tall, stands above its top, so its top may not be less than 44.
+    const pins = [{ left: 100, top: 2, width: 44 }, { left: 104, top: 10, width: 44 }, { left: 300, top: 400, width: 44 }]
+    const tops = stackPins(pins, 48, { min: 44, max: 300 })
+    for (const t of tops) { expect(t).toBeGreaterThanOrEqual(44); expect(t).toBeLessThanOrEqual(300) }
+    expect(Math.abs(tops[0]! - tops[1]!)).toBeGreaterThanOrEqual(48)
+    expect(tops[2]).toBe(300)
+  })
 })

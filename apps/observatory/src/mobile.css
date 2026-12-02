@@ -10,13 +10,13 @@
 @media (pointer: coarse), (max-width: 899px) {
   button, select, input:not([type=range]):not([type=checkbox]), input[type=range] { min-height: 44px; }
   input[type=checkbox] { width: 22px; height: 22px; flex: none; }
-  .check, .diff-filters label, summary { min-height: 44px; }
+  label:has(> input[type=checkbox]), .diff-filters label, summary { min-height: 44px; }
   summary { display: flex; align-items: center; }
-  .diff-filters label { display: flex; align-items: center; gap: 8px; }
   button.link, .crumbs-nav button, .notice button, .banner button, .filter-chip button { display: inline-flex; align-items: center; justify-content: center; }
   .crumbs-nav button, .notice button { padding-inline: 6px; }
   .filter-chip button { min-width: 44px; }
   .canvas-controls button { width: 44px; height: 44px; font-size: 20px; }
+  .claim-pin { min-width: 44px; }
   .center > .switch button { padding-inline: 18px; }
   .legend-areas button, .legend-bundles button, .time-strip button, .hits button, .change-rows button { min-height: 44px; }
   .palette [role="option"] { min-height: 44px; align-items: center; }
@@ -52,12 +52,15 @@
   .focus-strip button { flex: none; }
   .center { flex: 1; min-height: 0; overflow: auto; }
   .center > .switch { top: 10px; left: 10px; }
-  .canvas-controls { top: auto; bottom: 12px; right: 10px; }
-  .filter-chip { top: auto; bottom: 12px; left: 10px; right: 68px; transform: none; justify-content: space-between; padding: 0 0 0 14px; overflow: hidden; }
+  /* At the top, clear of the unanalysed areas, which sit in a row along the bottom edge of the map (#748). */
+  .canvas-controls { top: 10px; right: 10px; }
+  .filter-chip { top: auto; bottom: 12px; left: 10px; right: 10px; transform: none; justify-content: space-between; padding: 0 0 0 14px; overflow: hidden; }
   .filter-chip button { align-self: stretch; border-radius: 0; border-width: 0 0 0 1px; }
   .filter-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* A table scrolls sideways inside its own box, never the page. */
   .table-view { margin: 62px 10px 10px; padding: 10px; max-width: calc(100% - 20px); }
+  /* A row is one line, as tall as its button (#748): wrapped in the narrow columns a phone leaves, a row ran to 125 px. The box scrolls sideways. */
+  .table-view td { white-space: nowrap; padding-block: 2px; }
   .lens { margin: 62px 10px 10px; }
   .lens-cols { grid-template-columns: minmax(0, 1fr); }
   .lens-col ul, .lens-path ol { max-height: 40vh; }
@@ -92,7 +95,7 @@
   .palette-backdrop { padding: calc(env(safe-area-inset-top) + 8px) 8px 0; }
   .palette { width: 100%; max-height: 70dvh; }
   .snapshots { max-width: 100%; }
-  .start { margin: 24px auto; padding: 0 16px; }
+  .start { margin: 64px auto 24px; padding: 0 16px; }
 }
 @keyframes sheet-up { from { transform: translateY(40%); opacity: 0; } }
 @media (max-width: 899px) and (orientation: landscape) and (max-height: 500px) {

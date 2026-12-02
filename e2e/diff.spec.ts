@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { answered, CLI, openInLens, ROOT, serveView, startView } from './view'
+import { answered, CLI, openInLens, ROOT, SCREENS, besideLabel, serveView, startView } from './view'
 
 // compare_snapshots and the snapshot list are served from a recorded envelope, so the view is checked apart from the tool.
 const envelope = fs.readFileSync(path.join(ROOT, 'apps', 'observatory', 'test', 'fixtures', 'compare.json'), 'utf8')
@@ -140,3 +140,34 @@ test('FR3008 snapshot Diff returns to the same zoomed map and releases it for co
     await expect(page.locator('.terrain')).toHaveCount(0)
   } finally { own.stop() }
 })
+
+for (const screen of SCREENS) {
+  test(`FR8005 at ${screen.width}x${screen.height} the Diff filters' checkboxes are beside their labels, on one row`, async ({ page }) => {
+    const own = await serveView(view.dataDir)
+    try {
+      await page.setViewportSize(screen)
+      await page.route('**/api/v1/snapshots', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ snapshots: [
+        { id: HEAD, published_at: '2026-11-09T10:00:00.000Z', analysis_mode: 'no_execution', current: true, git: { available: false } },
+        { id: BASE, published_at: '2026-11-08T10:00:00.000Z', analysis_mode: 'no_execution', current: false, git: { available: false } },
+      ] }) }))
+      await page.route('**/api/v1/tools/compare_snapshots', (route) => route.fulfill({ contentType: 'application/json', body: envelope }))
+      await page.goto(own.launchUrl)
+      await expect(page.getByTestId('conclusion')).toContainText('symbols in', { timeout: 60000 })
+      await page.getByRole('tab', { name: 'Diff' }).click()
+      await page.locator('#diff-base').selectOption(BASE)
+      await page.getByRole('button', { name: 'Compare' }).click()
+      const tops: number[] = []
+      for (const name of ['added', 'removed', 'changed']) {
+        const box = page.getByRole('checkbox', { name })
+        await expect(box).toBeVisible()
+        const { dy, after } = await besideLabel(box)
+        expect(dy, `${name}: the box and its label are on one line`).toBeLessThanOrEqual(4)
+        expect(after, `${name}: the label follows the box`).toBe(true)
+        tops.push((await box.boundingBox())!.y)
+        if (screen.width < 900) { const label = (await box.locator('xpath=ancestor::label').boundingBox())!; expect(label.height, `${name}: a finger taps it`).toBeGreaterThanOrEqual(43.5) }
+      }
+      // The three filters are one row, not two and a lone third.
+      expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(4)
+    } finally { own.stop() }
+  })
+}

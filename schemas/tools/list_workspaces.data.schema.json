@@ -15,11 +15,16 @@
         "additionalProperties": false,
         "required": [
           "name",
+          "linked",
           "members"
         ],
         "properties": {
           "name": {
             "type": "string"
+          },
+          "linked": {
+            "type": "boolean",
+            "description": "Whether the workspace has a sealed link file: get_ecosystem answers only for one that does."
           },
           "members": {
             "type": "array",

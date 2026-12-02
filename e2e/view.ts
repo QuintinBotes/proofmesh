@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 export const ROOT = path.resolve(import.meta.dirname, '..')
 export const CLI = path.join(ROOT, 'packages', 'proofmesh', 'bin', 'proofmesh.mjs')
@@ -68,4 +68,19 @@ export async function answered(page: Page, action: () => Promise<unknown>): Prom
   await expect(conclusion).not.toHaveAttribute('data-answered', before ?? '0', { timeout: 60000 })
   // Another query that was already in flight, such as the Galaxy's first load, may have bumped the counter: wait until nothing is loading.
   await expect(conclusion).toHaveAttribute('aria-busy', 'false', { timeout: 60000 })
+}
+
+/** The sizes the Observatory is checked at: a laptop and a phone (#742 to #748). */
+export const SCREENS = [{ width: 1440, height: 900 }, { width: 390, height: 844 }] as const
+
+/** A checkbox and the text of its label are on one line, the text after the box (#745): how far apart their centres are, and whether the text follows the box. */
+export async function besideLabel(checkbox: Locator): Promise<{ dy: number; after: boolean }> {
+  return checkbox.evaluate((el) => {
+    const label = el.closest('label')!
+    const text = [...label.childNodes].reverse().find((n) => n.nodeType === 3 && n.textContent!.trim())!
+    const range = document.createRange()
+    range.selectNodeContents(text)
+    const t = range.getBoundingClientRect(), b = el.getBoundingClientRect()
+    return { dy: Math.abs(t.top + t.height / 2 - (b.top + b.height / 2)), after: t.left >= b.right - 1 }
+  })
 }

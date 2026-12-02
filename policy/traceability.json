@@ -4217,6 +4217,54 @@
     "FR7975": [
       "packages/proofmesh/test/patch-add-delete.test.ts"
     ],
+    "FR8000": [
+      "e2e/ecosystem.spec.ts"
+    ],
+    "FR8001": [
+      "e2e/ecosystem.spec.ts"
+    ],
+    "FR8002": [
+      "e2e/mobile.spec.ts"
+    ],
+    "FR8003": [
+      "e2e/mobile.spec.ts"
+    ],
+    "FR8004": [
+      "e2e/claims.spec.ts"
+    ],
+    "FR8005": [
+      "e2e/diff.spec.ts"
+    ],
+    "FR8006": [
+      "e2e/export.spec.ts"
+    ],
+    "FR8007": [
+      "e2e/repository-picker.spec.ts"
+    ],
+    "FR8008": [
+      "e2e/ecosystem.spec.ts"
+    ],
+    "FR8009": [
+      "e2e/ecosystem.spec.ts"
+    ],
+    "FR8010": [
+      "packages/proofmesh/test/list-workspaces-linked.test.ts"
+    ],
+    "FR8011": [
+      "e2e/mobile.spec.ts"
+    ],
+    "FR8012": [
+      "e2e/mobile.spec.ts"
+    ],
+    "FR8013": [
+      "apps/observatory/test/labels.test.ts"
+    ],
+    "FR8014": [
+      "apps/observatory/test/claims.test.ts"
+    ],
+    "FR8015": [
+      "apps/observatory/test/labels.test.ts"
+    ],
     "FR8070": [
       "packages/proofmesh/test/csharp.injected-impact.test.ts"
     ],
