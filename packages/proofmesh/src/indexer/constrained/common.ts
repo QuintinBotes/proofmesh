@@ -77,3 +77,70 @@ export function callForm(call: string, callee: string): { form: 'bare' | 'path' 
   if (before.endsWith('::')) return { form: 'path', before: before.slice(0, -2).trim() }
   return { form: 'bare', before }
 }
+
+/** Where a method's name is in its declaration's text, and the parameter types it writes, from `select(int a, List<String> b)`: `int` and `List<String>`. */
+export function signatureOf(head: string, name: string, kotlin: boolean): { name: number; types: string[] } | undefined {
+  const m = new RegExp(`(^|[^\\w$])${name.replace(/[.*+?^${}()|[\]\\$]/g, '\\$&')}\\s*\\(`).exec(head)
+  if (!m) return undefined
+  const params: string[] = []
+  let depth = 0, from = m.index + m[0].length
+  for (let i = from; i < head.length; i++) {
+    const c = head[i]!
+    if (c === '"' || c === "'") { for (i++; i < head.length && head[i] !== c; i++) if (head[i] === '\\') i++; continue }
+    if (c === '>' && head[i - 1] === '-') continue
+    if (c === ')' && depth === 0) { if (head.slice(from, i).trim()) params.push(head.slice(from, i)); return { name: m.index + m[1]!.length, types: params.map((p) => typeOf(p, kotlin)) } }
+    if ('(<[{'.includes(c)) depth++
+    else if (')>]}'.includes(c)) depth = Math.max(0, depth - 1)
+    else if (c === ',' && depth === 0) { params.push(head.slice(from, i)); from = i + 1 }
+  }
+  return undefined
+}
+/** A parameter's type as written, blanks dropped: Java's is what precedes the name, Kotlin's what follows the colon, before a default. */
+function typeOf(param: string, kotlin: boolean): string {
+  const p = param.replace(/@[\w.:]+(\([^)]*\))?/g, ' ').replace(/\b(final|vararg|noinline|crossinline)\s/g, ' ').trim()
+  const type = kotlin ? /^[^:]*:\s*([^=]*)/s.exec(p)?.[1] ?? p : /^(.*?)\s*[\w$]+\s*(\[\])*$/s.exec(p)?.[1] ?? p
+  return type.replace(/\s+/g, '')
+}
+
+/** Whether a base's parameter type may be the override's: equal with the type arguments left out, or a bare type variable (`T`, `E`, `K2`) the override fills in. shortcut: a type variable is a one or two character capital, so `Elem` is taken for a type; when one matters read the declared type parameters. */
+const alike = (base: string, over: string) => {
+  const bare = (t: string) => t.replace(/<.*>/s, '')
+  return bare(base) === bare(over) || /^[A-Z][A-Z0-9]?(\[\]|\.\.\.|\?)*$/.test(bare(base))
+}
+
+/** The line of a byte offset of a file. */
+const lineOf = (buf: Buffer) => {
+  const starts = [0]
+  for (let i = buf.indexOf(10); i >= 0; i = buf.indexOf(10, i + 1)) starts.push(i + 1)
+  return (at: number) => { let lo = 0, hi = starts.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid]! <= at) lo = mid; else hi = mid - 1 } return lo + 1 }
+}
+
+/**
+ * `overrides` rows (FR8730): a method gets one to the method of its name in each branch of its type's supertypes that first declares one
+ * with the parameters it writes (the same types as written, or where a generic base writes `T` the override writes `String`). The match is by name, so the row is `resolved` for the walks that follow dispatch and marked `inferred`.
+ */
+export function overrideRows(m: Model, added: Rel[], o: { rule: string; kotlin: boolean; methods: Sym[]; owner: (s: Sym) => Sym | undefined; supers: (t: Sym) => Sym[]; members: (t: Sym) => Sym[]; may: (child: Sym, target: Sym) => boolean }): void {
+  const lines = new Map<string, (at: number) => number>()
+  const header = (s: Sym) => { const buf = m.read(s.path); return buf ? buf.subarray(s.start, Math.min(s.end, buf.length, s.start + 4096)).toString('utf8') : undefined }
+  for (const child of [...o.methods].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.start - b.start))) {
+    const owner = o.owner(child), mine = header(child), sig = mine === undefined ? undefined : signatureOf(mine, child.name, o.kotlin)
+    if (!owner || !mine || !sig) continue
+    const targets: Sym[] = []
+    const climb = (type: Sym, seen: Set<Sym>) => {
+      for (const up of o.supers(type)) {
+        if (seen.has(up)) continue
+        seen.add(up)
+        const own = o.members(up).filter((s) => s.name === child.name && o.may(child, s)).map((s) => ({ s, types: signatureOf(header(s) ?? '', s.name, o.kotlin)?.types })).filter((x) => x.types?.length === sig.types.length)
+        const same = own.filter((x) => x.types!.every((t, i) => t === sig.types[i])), like = own.filter((x) => x.types!.every((t, i) => alike(t, sig.types[i]!)))
+        if (!like.length) { climb(up, seen); continue }
+        targets.push(...(same.length ? same : like).map((x) => x.s))
+      }
+    }
+    climb(owner, new Set([owner]))
+    if (!targets.length) continue
+    let line = lines.get(child.path)
+    if (!line) { line = lineOf(m.read(child.path)!); lines.set(child.path, line) }
+    const start = child.start + Buffer.byteLength(mine.slice(0, sig.name)), end = start + Buffer.byteLength(child.name)
+    for (const target of new Set(targets)) added.push({ type: 'overrides', origin: 'syntax', source: { symbol: child.local_id }, site: { path: child.path, range: { start_byte: start, end_byte: end, start_line: line(start), end_line: line(start) } }, resolution: 'resolved', target: { symbol: target.local_id }, detail: { rule: o.rule, inferred: 'name_match' } })
+  }
+}

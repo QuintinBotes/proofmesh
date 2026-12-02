@@ -22,7 +22,7 @@ import { goLiteralInitializer, goMethodResult } from './go-scope.js'
 import { zigCalls } from './zig.js'
 import { elixirCall } from './elixir.js'
 
-const VERSION = '0.7.0'
+const VERSION = '0.7.1'
 const SYNTAX_LANGUAGES = Object.keys(manifest).filter((l) => l !== 'hcl')
 // Tags kinds this tier keeps; variables, fields and properties are mostly locals and parameters, so they are left out. Proofmesh's
 // own queries name a property declared in a type's body `member`, and a database table or view `table`.
@@ -155,13 +155,25 @@ function notebookNamespace(file: string, cell: NotebookCell) {
   return { local_id: `${qualified_name}#module`, path: file, kind: 'namespace', name: `${cell.type} cell ${cell.id ?? cell.ordinal}`, qualified_name, range: cell.whole, signature: null }
 }
 
+const errors = (tree: Tree) => { let n = 0; const c = tree.walk(); for (let more = true; more;) { if (c.currentNode.isError || c.currentNode.isMissing) n++; more = c.gotoFirstChild() || c.gotoNextSibling(); while (!more && c.gotoParent()) more = c.gotoNextSibling() } c.delete(); return n }
+
+/** The Kotlin grammar wants a `;` between a class member and the `}` that closes the body on the same line, and without one it loses the rest of the file (#813). The parse is repeated with the last blank before each such `}` made a `;`, the same length so every offset is the file's, and kept when it has fewer errors. shortcut: a `}` with no blank before it is not repaired, when one turns up add the `;` and map offsets back. */
+function parseRepaired(reader: Parser, grammar: string, text: string): Tree {
+  const tree = reader.parse(text)!
+  if (grammar !== 'kotlin' || !tree.rootNode.hasError) return tree
+  const repaired = reader.parse(text.replace(/([^\s{;])([ \t]*)[ \t](?=\})/g, '$1$2;'))!
+  const better = errors(repaired) < errors(tree)
+  ;(better ? tree : repaired).delete()
+  return better ? repaired : tree
+}
+
 async function analyseSource(file: string, text: string, fileLanguage: string, callees: boolean, cell?: NotebookCell) {
   const sfc = sfcSource(fileLanguage, text)
   const lang = sfc?.lang ?? fileLanguage
   const grammar = grammarOf(lang, file)
   const reader = await parser(grammar)
   try {
-    const tree = reader.parse(sfc?.source ?? text)!
+    const tree = parseRepaired(reader, grammar, sfc?.source ?? text)
     try { return await sourceFacts(file, text, lang, grammar, tree, callees, cell) }
     finally { tree.delete() }
   } finally { reader.delete() }
