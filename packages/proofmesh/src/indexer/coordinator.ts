@@ -1,6 +1,7 @@
 import { isUtf8 } from 'node:buffer'
 import { createHash, type Hash } from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type Database from 'better-sqlite3'
@@ -73,7 +74,7 @@ export type IndexResult = {
 type Mode = 'no_execution' | 'trusted_build'
 type Captured = Discovered & { hash: string }
 type Rel = AnalyzeResponse['relationships'][number]
-type AdapterRun = { spec: AdapterSpec; sources: Discovered[]; configs: Discovered[]; process?: AdapterProcess; /** Set once the adapter has answered every batch and been asked to leave. */ closing?: Promise<void>; manifest?: InitializeResponse['adapter']; inputs?: string[]; mode: Mode; units?: InitializeResponse['units']; keys?: Map<string, string>; rekey?: (hashes: Map<string, string>) => Map<string, string>; entrySha256?: string; budgetMb?: number; budgetSource?: 'setting' | 'machine'; config?: Record<string, unknown>; unstartable?: AdapterBudgetError; /** The failure an adapter died with: files it has no cached facts for are not asked of it again. */ dead?: AdapterProtocolError; cap?: number; streak?: number; /** Why a fallback adapter could not start or answer workspace: it is not asked again, and its files go to the syntax tier. */ initFailure?: AdapterProtocolError }
+type AdapterRun = { spec: AdapterSpec; sources: Discovered[]; configs: Discovered[]; process?: AdapterProcess; /** Set once the adapter has answered every batch and been asked to leave. */ closing?: Promise<void>; manifest?: InitializeResponse['adapter']; inputs?: string[]; mode: Mode; units?: InitializeResponse['units']; keys?: Map<string, string>; rekey?: (hashes: Map<string, string>) => Map<string, string>; entrySha256?: string; budgetMb?: number; budgetSource?: 'setting' | 'machine'; config?: Record<string, unknown>; unstartable?: AdapterBudgetError; /** The failure an adapter died with: files it has no cached facts for are not asked of it again. */ dead?: AdapterProtocolError; cap?: number; streak?: number; /** Why a fallback adapter could not start or answer workspace: it is not asked again, and its files go to the syntax tier. */ initFailure?: AdapterProtocolError; /** Extra processes of the same adapter that analyse a share of the files, once their project has loaded (`ready` says whether it did). */ helpers?: Array<{ proc: AdapterProcess; ready: Promise<boolean>; dead?: boolean; closing?: Promise<void> }> }
 type Producer = { id: string; version: string; mode: Mode }
 type Relationship = { rel: Rel; producer: Producer; qualified?: boolean }
 const SEAMS = [FFI_PRODUCER, 'seams-http', 'seams-schema'], MENTIONS = ['doc-links', 'doc-comments']
@@ -101,6 +102,18 @@ export function writeJournal(file: string, raw: AnalyzeResponse): void {
   } finally { fs.closeSync(fd) }
 }
 
+/**
+ * How many processes of one adapter analyse files at once. A file's facts do not depend on which files the process analysed before it
+ * (the TypeScript adapter builds every program and declaration in initialize), so a few extra processes that load the same project
+ * each take a share of the chunks and the result is the same bytes in the same order. Only for a project big enough that loading it again
+ * pays (PROOFMESH_ANALYSIS_POOL_MIN files, 150 by default). PROOFMESH_ANALYSIS_WORKERS sets the number, 1 for none; by default a quarter of the CPUs, at most 2.
+ * Each process holds the project on its own, so the memory in use is that many times one adapter's.
+ */
+const analysisWorkers = (adapter: string, files: number): number => {
+  const set = Number(process.env.PROOFMESH_ANALYSIS_WORKERS)
+  const total = Number.isInteger(set) && set > 0 ? set : Math.min(2, Math.floor(os.availableParallelism() / 4))
+  return adapter === 'typescript' && files >= (Number(process.env.PROOFMESH_ANALYSIS_POOL_MIN) || 150) ? Math.max(1, total) : 1
+}
 /** Files per `analyze` request: a batch is asked of the adapter in parts and written whole, so no reply or its journal text grows with the batch (#32). */
 const ANALYZE_CHUNK = (spec: AdapterSpec) => Number(process.env.PROOFMESH_ANALYZE_CHUNK) || spec.chunk || 20
 /** A test-only interval (the PROOFMESH_TEST_ prefix marks the seam), clamped so a stray value cannot stall or flood the host. */
@@ -108,6 +121,7 @@ export const testMs = (name: string, min: number, max: number): number | undefin
 /** Files in a row that each pass the budget alone, after which the adapter's remaining files fail without another restart. */
 const MAX_FILE_OVERRUNS = 20
 const peakOf = (e: AdapterBudgetError) => ({ budget_mb: e.budgetMb, peak_rss_mb: e.peakRssKb ? Math.ceil(e.peakRssKb / 1024) : null, ...(e.atLoad ? { at_load: true as const } : {}) })
+const stopHelpers = (run: AdapterRun) => { for (const h of run.helpers ??= []) { h.dead = true; h.closing ??= h.proc.shutdown() } }
 const languagesOf = (run: AdapterRun) => [...run.spec.languages].join('+')
 
 /**
@@ -284,23 +298,42 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       fs.writeFileSync(target, store.read(c.hash)!)
     }
     const memoryRestarts: NonNullable<IndexResult['memoryRestarts']> = []
-    for (const run of runs) {
+    // Every adapter loads its project at once, so the stage waits on the slowest and not on the sum (`--timings` charges the wait to the last adapter's initialize stage).
+    const request = (run: AdapterRun): Parameters<AdapterProcess['initialize']>[0] => ({
+      // External inputs such as installed packages are read from the registered working tree, also for a commit.
+      protocol_version: PROTOCOL_VERSION, workspace, repository_root: repo.root, analysis_mode: requestedMode,
+      files: [...run.sources, ...run.configs].map((c) => ({ path: c.path, content_hash: hashOf.get(c.path)!, language: c.language! })),
+      config: { ...run.config, ...run.spec.config?.() },
+    })
+    /** Extra adapter processes that analyse a share of the files (see analysisWorkers), each loading the same project; one that cannot is left out. */
+    const startHelpers = (run: AdapterRun, files: number) => {
+      if (run.helpers) return
+      run.helpers = Array.from({ length: analysisWorkers(run.spec.id, files) - 1 }, () => {
+        const proc = new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb)
+        return { proc, ready: proc.initialize(request(run)).then(() => true, () => false) }
+      })
+      if (run.helpers.length) log('debug', 'analysis helpers started', { adapter: run.spec.id, helpers: run.helpers.length, files })
+    }
+    const started = runs.map((run) => {
       catalog.verifyExtensions(run.spec.id)
       run.process = new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb)
       const initialization = { phase: 'initialize', adapter: run.spec.id, language: languagesOf(run) } as const
       progress({ ...initialization, done: 0, total: run.sources.length + run.configs.length })
-      const init = await run.process.initialize({
-        // External inputs such as installed packages are read from the registered working tree, also for a commit.
-        protocol_version: PROTOCOL_VERSION, workspace, repository_root: repo.root, analysis_mode: requestedMode,
-        files: [...run.sources, ...run.configs].map((c) => ({ path: c.path, content_hash: hashOf.get(c.path)!, language: c.language! })),
-        config: { ...run.config, ...run.spec.config?.() },
-      }, (p) => progress({ ...initialization, ...p })).catch((e) => {
+      // A repository indexed for the first time analyses every file, so its helpers load beside the first adapter instead of after it.
+      if (!head) startHelpers(run, run.sources.length)
+      const answered = run.process.initialize(request(run), (p) => progress({ ...initialization, ...p })).catch((e) => {
         // An adapter that cannot even start within its budget fails its own files, rather than the index; asking it again would pass the same budget.
         if (e instanceof AdapterBudgetError) { run.unstartable = e; memoryRestarts.push({ adapter: run.spec.id, ...peakOf(e), files: run.sources.length, action: 'adapter_failed' }); return undefined }
         // A fallback adapter that cannot start gives its files to the syntax tier; every later call of it fails with the same reason.
         if (e instanceof AdapterProtocolError && (canFallBack(run.spec) || lock.allowPartial)) { run.initFailure = e; return undefined }
         throw e instanceof AdapterProtocolError ? adapterFailure(run.spec.id, finished, 'failed to initialize', e) : e
       })
+      return { run, answered: answered.then((init) => ({ init }), (error: unknown) => ({ error })) }
+    })
+    for (const { run, answered } of started) {
+      const settled = await answered
+      if ('error' in settled) throw settled.error
+      const init = settled.init
       if (!init) { run.manifest = { id: run.spec.id, version: run.unstartable ? 'not_started' : 'failed_to_initialize', protocol_version: PROTOCOL_VERSION, languages: [...run.spec.languages], toolchain: {} }; run.inputs = []; continue }
       run.manifest = init.adapter
       run.inputs = [...(init.external_inputs ?? [])].sort()
@@ -340,8 +373,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     const adapterBudgets = Object.fromEntries(runs.map((r) => [r.spec.id, { mb: r.budgetMb!, source: r.budgetSource! }]))
     const phases = () => Object.fromEntries(runs.flatMap((r) => (r.process && Object.keys(r.process.phaseMs).length ? [[r.spec.id, r.process.phaseMs]] : [])))
     const peaks = async () => {
-      await Promise.all(runs.map((r) => r.process?.sampleRss()))
-      return Object.fromEntries(runs.flatMap((r) => (r.process?.peakRssKb ? [[r.spec.id, r.process.peakRssKb]] : [])))
+      await Promise.all(runs.flatMap((r) => [r.process, ...(r.helpers ?? []).map((h) => h.proc)].map((p) => p?.sampleRss())))
+      return Object.fromEntries(runs.flatMap((r) => { const peak = Math.max(0, ...[r.process, ...(r.helpers ?? []).map((h) => h.proc)].map((p) => p?.peakRssKb ?? 0)); return peak ? [[r.spec.id, peak]] : [] }))
     }
 
     const existing = catalog.snapshot(snapshotId)
@@ -509,6 +542,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         // Workspace facts span files, so they are asked for on every index and never cached; checkpointed as batch -1.
         // The plan says up front how many files this adapter re-analyses and how many replay cached facts.
         const reusable = run.sources.filter((s) => cache!.has(run.keys!.get(s.path)!)).length
+        // Helpers are worth their memory only when many files are analysed whole; a patch or a mostly cached index sends them away.
+        if (!run.unstartable && !run.initFailure && !patch && analysisWorkers(run.spec.id, run.sources.length - reusable) > 1) startHelpers(run, run.sources.length - reusable)
+        else stopHelpers(run)
         progress({ phase: 'analyze', adapter: run.spec.id, language: languagesOf(run), done: 0, total: run.sources.length, plan: { mode: reusable ? 'incremental' : 'full', analyse: run.sources.length - reusable, reuse: reusable, budget_mb: run.budgetMb!, budget_source: run.budgetSource! } })
         const wsJournal = path.join(stagingDir(dataDir, snapshotId), `batch-${run.spec.id}-workspace.json`)
         let ws: AnalyzeResponse, wsFailed = false
@@ -559,6 +595,27 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           memoryRestarts.push({ adapter: run.spec.id, ...peakOf(e), files, action })
           log('warning', 'adapter passed its memory budget', { adapter: run.spec.id, budget_mb: e.budgetMb, files, action })
         }
+        /** The chunks in order: this adapter process takes them one at a time, and each helper that has loaded takes what is left; a helper that fails gives its chunk back. */
+        const inChunks = async (chunks: string[][]): Promise<Array<Map<string, FileFacts>>> => {
+          const out: Array<Map<string, FileFacts>> = new Array(chunks.length)
+          const queue = chunks.map((_, i) => i)
+          const mine = async () => { while (queue.length) { const i = queue.shift()!; out[i] = await withinBudget(chunks[i]!) } }
+          const loops: Array<Promise<void>> = []
+          const theirs = async (h: NonNullable<AdapterRun['helpers']>[number]) => {
+            while (queue.length && !h.dead && !run.unstartable) {
+              const i = queue.shift()!
+              try { out[i] = splitByFile(await h.proc.analyze(chunks[i]!), chunks[i]!) } catch (e) { h.dead = true; queue.unshift(i); log('debug', 'analysis helper gave its chunk back', { adapter: run.spec.id, files: chunks[i]!.length, reason: e instanceof Error ? e.message.slice(0, 200) : String(e) }) }
+            }
+          }
+          for (const h of run.helpers ?? []) if (!h.dead) void h.ready.then((ok) => { if (!ok) h.dead = true; else if (queue.length) loops.push(theirs(h)) })
+          await mine()
+          for (;;) {
+            await Promise.all(loops)
+            if (!queue.length) break
+            await mine()
+          }
+          return out
+        }
         /**
          * Analyses files within the adapter's budget. An adapter that passes it is started again with half the files, and with batches
          * of that size from then on; a file that alone passes it fails with `memory_budget` and the others go on.
@@ -567,9 +624,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           if (run.unstartable) return failedByBudget(paths)
           const cap = run.cap ?? Math.min(paths.length, ANALYZE_CHUNK(run.spec))
           if (paths.length > cap) {
-            const parts: Array<Map<string, FileFacts>> = []
-            for (let at = 0; at < paths.length; at += cap) parts.push(await withinBudget(paths.slice(at, at + cap)))
-            return new Map(parts.flatMap((m) => [...m]))
+            const chunks: string[][] = []
+            for (let at = 0; at < paths.length; at += cap) chunks.push(paths.slice(at, at + cap))
+            return new Map((await inChunks(chunks)).flatMap((m) => [...m]))
           }
           try {
             const answered = splitByFile(await run.process!.analyze(paths), paths)
@@ -667,7 +724,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         }
         if (!partial.has(run.spec.id)) finished.push(run.spec.id)
         // An adapter that has answered every batch holds its program and checker for nothing: it leaves now, not when the index ends (#32).
-        if (run.process) { await run.process.sampleRss(); run.closing = run.process.shutdown() }
+        if (run.process) { await Promise.all([run.process, ...(run.helpers ?? []).map((h) => h.proc)].map((p) => p.sampleRss())); stopHelpers(run); run.closing = run.process.shutdown() }
       }
       analysed = true
       // Every fact object is written now: they are made durable while the stages below write, not when the seal waits on them (#624).
@@ -916,7 +973,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     throw e
   } finally {
     cache?.close()
-    for (const r of runs) await (r.closing ?? r.process?.shutdown())
+    for (const r of runs) { stopHelpers(r); await Promise.all((r.helpers ?? []).map((h) => h.closing)); await (r.closing ?? r.process?.shutdown()) }
     if (jobDir) fs.rmSync(jobDir, { recursive: true, force: true })
     // The outcome is recorded before the lock is free: a reader that finds the lock free and the job still running knows it was interrupted (#130).
     try { if (held && outcome) lock.onSettled?.(outcome) } finally {
