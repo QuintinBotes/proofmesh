@@ -149,8 +149,8 @@ function chainFrom(text: string, pos: number): { calls: Array<[string, string]>;
 export function sqlalchemyFound(text: string, byName: Map<string, Entity>, certain = true): Found[] {
   const out: Found[] = [], saves = SAVE.test(text), bound = new Map<string, Entity>()
   const variableBefore = (index: number) => {
-    const statement = text.slice(0, index).replace(/(?:[\w$]+\s*\.\s*)*(?:(?:scalars|execute|scalar)\(\s*)?[\w$]*$/, '')
-    const m = /(?:(\w+)\s*=|for\s+(\w+)\s+in)\s*$/.exec(statement)
+    const statement = text.slice(0, index).replace(/(?<![\w$])(?:[\w$]+\s*\.\s*)*(?:(?:scalars|execute|scalar)\(\s*)?[\w$]*$/, '')
+    const m = /(?:\b(\w+)\s*=|for\s+(\w+)\s+in)\s*$/.exec(statement)
     return m?.[1] ?? m?.[2]
   }
   const column = (e: Entity, name: string) => e.columns.some((c) => c.field === name)
