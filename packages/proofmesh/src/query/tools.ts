@@ -195,6 +195,8 @@ type Partial = {
   /** The arrays in `data` (dotted paths, in order) that may be shortened to fit the byte budget; the last keeps at least `keep` items. */
   shrink?: string | string[]
   keep?: number
+  /** The list a cursor pages when it is not the first shrink key (what the cursor continues from is what is shown of it). */
+  paged?: string
   /** Called after each cut, so fields derived from the shortened lists follow them. */
   prune?: (data: Record<string, unknown>) => void
   /** True when the shrink list was cut at max_rows: a tool in PAGED then gets a cursor to the rest. */
@@ -522,7 +524,7 @@ function envelope(ctx: Ctx, tool: ToolName, requested: Limits | undefined, r: Pa
   const finish = (): Answer => {
     // A page continues only from a whole, ordered prefix: never after a timeout, and never from an empty page, unless the
     // tool computed the continuation itself from whole units.
-    const shown = keys.length ? listsAt(keys[0]!).reduce((n, l) => n + l.length, 0) : 0
+    const shown = keys.length ? listsAt(r.paged ?? keys[0]!).reduce((n, l) => n + l.length, 0) : 0
     const next_cursor = PAGED.has(tool) && (r.next_offset != null || (r.next_offset === undefined && cut && shown > 0 && !stop.has('timeout')))
       ? sealCursor(ctx.dataDir, { tool, repo: ctx.snapshot.repository_id, snap: ctx.snapshot.id, query: ctx.page.query, offset: r.next_offset ?? ctx.page.offset + shown })
       : null
@@ -2223,7 +2225,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
 
   find_unused(ctx, input) {
     const kinds = (input.kinds as string[] | undefined) ?? ['function', 'class', 'struct', 'interface', 'type_alias', 'enum', 'variable']
-    const { rows, checked, fallback } = findUnused(ctx.db, ctx.store, { kinds, pathPrefix: input.path_prefix as string | undefined, topLevelOnly: input.top_level_only !== false, includeTests: input.include_tests === true, includeGenerated: input.include_generated === true })
+    const { rows, checked, stopped, fallback } = findUnused(ctx.db, ctx.store, { deadline: ctx.started + ctx.limits.timeout_ms, kinds, pathPrefix: input.path_prefix as string | undefined, topLevelOnly: input.top_level_only !== false, includeTests: input.include_tests === true, includeGenerated: input.include_generated === true })
     const count = (f: (r: UnusedRow) => boolean) => rows.filter(f).length
     const by = (b: UnusedRow['by']) => count((r) => r.by === b)
     const totals = { checked, unused: count((r) => r.group === 'unused'), reachable_only_by: { test: by('test'), framework: by('framework'), public_export: by('public_export') }, possibly_used: count((r) => r.group === 'possibly_used') }
@@ -2237,9 +2239,10 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(totals.reachable_only_by.public_export ? ['public_export: exported (export, or an export list) from a file that a package.json main, module, types or exports names, or that such a file re-exports; a file re-exported by name counts whole.'] : []),
       ...(input.include_tests === true ? [] : ['Test code was not checked; a symbol only test code uses is listed under reachable_only_by test.']),
       ...generatedNote(ctx, 'dead code', input),
+      ...(stopped ? [`The check stopped at timeout_ms ${ctx.limits.timeout_ms} after ${checked} candidates: later symbols were not checked, so this list is incomplete. Narrow path_prefix or raise timeout_ms.`] : []),
     ]
     return {
-      data: { symbols: rows.slice(ctx.page.offset, end), totals }, more: rows.length > end, stop_reasons: rows.length > end ? ['max_rows'] : [], limitations, shrink: 'symbols',
+      data: { symbols: rows.slice(ctx.page.offset, end), totals }, more: rows.length > end, stop_reasons: [...(rows.length > end ? ['max_rows' as const] : []), ...(stopped ? ['timeout' as const] : [])], limitations, shrink: 'symbols',
       lean: (data) => (data.symbols as UnusedRow[]).map((r) => leanRow(leanName(r), r.path, r.line, [r.kind, r.group === 'reachable_only_by' ? `reachable_only_by=${r.by}` : r.group, ...(r.sites ? [`sites=${r.sites}`] : []), ...(r.inferred ? ['inferred'] : [])])),
     }
   },
@@ -2428,7 +2431,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(access.size ? [ACCESS_NOTE] : []),
       ...(safety.findings.length && data.some((t) => (t.schema?.timeline ?? []).some((e) => e.findings)) ? [`A timeline entry with findings breaks a migration safety rule (get_findings lists each with its readers). ${MIGRATION_NOTE}`] : []),
     ]
-    return { data: { tables: data, stopped_by: stopped }, total, more, stop_reasons: [...(more || searchStopped === 'node_budget' ? ['max_rows' as const] : []), ...(searchStopped === 'max_depth' ? ['max_depth' as const] : []), ...(piiStopped.length ? ['timeout' as const] : [])], limitations, shrink: ['tables[].reach', 'tables[].access.scans', 'tables[].property_reads', 'tables[].pii.endpoints', 'tables[].accessors', 'tables[].entities', 'tables[].symbols', 'tables[].schema.timeline'] }
+    return { data: { tables: data, stopped_by: stopped }, total, more, stop_reasons: [...(more || searchStopped === 'node_budget' ? ['max_rows' as const] : []), ...(searchStopped === 'max_depth' ? ['max_depth' as const] : []), ...(piiStopped.length ? ['timeout' as const] : [])], limitations, // Cut in this order: the secondary blocks first, the reach rows and accessors, which the tool is named for, last (#796).
+      paged: 'tables[].reach', shrink: ['tables[].pii.columns', 'tables[].pii.endpoints', 'tables[].access.scans', 'tables[].property_reads', 'tables[].entities', 'tables[].symbols', 'tables[].schema.timeline', 'tables[].reach', 'tables[].accessors'] }
   },
 
   get_property_reads(ctx, input) {
