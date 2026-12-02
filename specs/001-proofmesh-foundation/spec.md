@@ -2053,6 +2053,21 @@ From #716. A call through `IRepo<City>` and the `implements` edge of a class tha
 - FR7775: MUST keep every answer it gave before for an open type argument on either side, a variant interface, an argument that does not bind, a generic caller, one member that implements several constructions, a base member a subclass uses for another construction, and a generic base class between the interface and the class.
 - FR7776: MUST decide whether two edges meet in one place (`meshstore/closed.ts`), the same in SQL as in a walk: they contradict only when both name constructed types and share none, and an inbound query whose subject names none runs the SQL it ran before.
 - FR7777: MUST give each of FR7770 to FR7776 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+
+### Table reach on a large repository
+
+From #730. One `get_table_reach` on a C# repository of tens of thousands of files took more than five minutes of CPU while its timeout was 10 s: a regular expression that finds the repository fields of a file read each run of word characters from every one of its letters (quadratic in a base64 literal), the tagged columns of a table scanned every symbol per entity and re-encoded the whole file per member, and an impact walk ran once per column.
+
+- FR7830: MUST find the repository fields of a source file (`name: Repository<Entity>`) in a pass that reads each word once, so a literal of 200 KB of word characters in the file costs time that follows its size, and the loads found are the ones found before.
+- FR7831: MUST find the receiver and the assigned variable before a TypeORM or SQLAlchemy call the same way, whatever precedes the call in its function, and give the same receiver and variable.
+- FR7832: MUST read each file the ORM scan and the tagged-column scan use once per answer, slice each member and function from its bytes, and decode the whole text of a file only for the checks that name it.
+- FR7833: MUST read the members of an entity from an index of the properties and fields built once per open snapshot, with the rows, in the order, that matching `qualified_name like 'Owner.%'` gave (ASCII case ignored, `%` and `_` literal).
+- FR7834: MUST compute the whole-snapshot ORM answer once per open snapshot for every caller, and keep neither an answer narrowed by `entity` or `path_prefix` nor one a deadline cut short.
+- FR7835: MUST read the project and team tables of an impact walk once per open snapshot, and walk once for each distinct set of readers of a table's tagged columns and column sites.
+- FR7836: MUST stop the ORM scan at a given deadline and say so (`stopped`), with the sites found before it.
+- FR7837: MUST stop the pii readers of `get_table_reach` at its timeout in a stage it names (static reads, or the source scan or the walk of the column sites), say so in the limitations with the table, report `timeout` as a stop reason, and list the endpoints found before it.
+- FR7838: MUST stop the source scan of `get_property_reads` for Prisma, SQLAlchemy and TypeORM query sites at its timeout, say so in the limitations, and report `timeout`.
+- FR7839: MUST give each of FR7830 to FR7838 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR7910: MUST record, in the snapshot it seals, the key of each file that failed by its content (an invalid file, bytes that are not UTF-8), and never one an adapter lost (died, over its memory budget, handed to the syntax tier).
 - FR7911: MUST patch the newest snapshot of a repository that holds such a failed file when the file's key is unchanged, keeping its failed row, its reason and its place in the coverage counts; the patched snapshot equals a clean index of the same tree.
 - FR7912: MUST build whole when a failed file's content changed or a file newly fails, as before.
