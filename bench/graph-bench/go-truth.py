@@ -2,7 +2,6 @@
 scip-php, scip-dotnet, rust-analyzer) twice offline for issue #9."""
 
 import argparse
-import fcntl
 import hashlib
 import json
 import os
@@ -12,6 +11,8 @@ import shutil
 import subprocess
 import tarfile
 from tempfile import TemporaryDirectory
+
+from bench_lock import bench_lock
 
 HERE = Path(__file__).resolve().parent
 CORPUS = json.loads((HERE / "corpus.json").read_text())
@@ -351,10 +352,7 @@ if __name__ == "__main__":
     allowed = json.loads((HERE.parents[1] / "policy/licenses.json").read_text())["allowed"]
     if GO["license"] not in allowed:
         raise SystemExit(f"{args.lang} corpus license {GO['license']} is outside the allowlist.")
-    lock = Path.home() / ".cache/agent-locks/proofmesh-bench"
-    lock.parent.mkdir(parents=True, exist_ok=True)
-    with lock.open("a") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+    with bench_lock():
         if args.command == "prepare":
             prepare(args.cache.resolve())
         elif args.command == "score":
