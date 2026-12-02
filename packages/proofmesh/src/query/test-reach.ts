@@ -1,8 +1,8 @@
 import { closedSql, meets, stateOf } from '../meshstore/closed.js'
 import type Database from 'better-sqlite3'
-import { assertionKey, byKey, cmp, keyCols, nodeKey, primeAssertionKeys } from '../meshstore/order.js'
+import { byKey, cmp, keyCols, nodeKey, primeNodeKeys, sortEdgeRows } from '../meshstore/order.js'
 import { type Basis, basisOf, inferredSql } from './basis.js'
-import { structure, TYPE_KINDS } from './impact.js'
+import { structure, TYPE_KINDS, upEdges } from './impact.js'
 import { candidatesTo, sitesNaming } from './inferred.js'
 import { hasRoles, isTestEntry, parseRoles, rolesSql, type Roles } from './tests.js'
 
@@ -74,7 +74,18 @@ export function testReach(db: Database.Database, snapshotId: string, subjects: s
 
   // What a call to a node may run of it: a subject type's own members, and by dispatch the members of the interfaces it implements;
   // for a member, the interface and base members it implements or overrides. A type reached on the way runs only what reached it.
-  const above = db.prepare(`select e.dst, ${inferredSql()} as inferred, ${closedSql()} as closed from edge e join assertion a on a.id = e.assertion_id where e.src = ? and e.type in ('implements', 'overrides') and e.resolution = 'resolved'`)
+  // What a node dispatches to, read for a whole level of callers in one query a chunk instead of one lookup per state added; the walks share it.
+  type Up = { dst: string; inferred: number; closed: string | null }
+  const upCache = new Map<string, Up[]>()
+  const preloadUp = (ids: Iterable<string>) => {
+    const need = [...new Set(ids)].filter((id) => !upCache.has(id))
+    for (let i = 0; i < need.length; i += 500) {
+      const chunk = need.slice(i, i + 500)
+      for (const id of chunk) upCache.set(id, [])
+      for (const r of upEdges(db, chunk, ['implements', 'overrides'])) upCache.get(r.src)!.push(r)
+    }
+  }
+  const upOf = (id: string): Up[] => { if (!upCache.has(id)) preloadUp([id]); return upCache.get(id)! }
   // A handler runs when its request is sent, so the request's tests reach the handler by dispatch (MediatR, from the handles edge).
   const handled = db.prepare(`select e.dst, ${inferredSql()} as inferred from edge e join assertion a on a.id = e.assertion_id where e.src = ? and e.type = 'handles' and e.resolution = 'resolved'`)
   load(subjects)
@@ -85,7 +96,7 @@ export function testReach(db: Database.Database, snapshotId: string, subjects: s
   const walk = (observedOnly: boolean) => {
     let sawInferred = false
     const peers = (id: string, subject: boolean): Array<{ id: string; dispatch: boolean; closed?: string | null }> => {
-      const up = (above.all(id) as Array<{ dst: string; inferred: number; closed: string | null }>).filter((r) => { if (r.inferred) sawInferred = true; return !(observedOnly && r.inferred) })
+      const up = upOf(id).filter((r) => { if (r.inferred) sawInferred = true; return !(observedOnly && r.inferred) })
       const requests = subject && TYPE_KINDS.has(kindOf.get(id) ?? '') ? (handled.all(id) as Array<{ dst: string; inferred: number }>).filter((r) => { if (r.inferred) sawInferred = true; return !(observedOnly && r.inferred) }).map((r) => ({ id: r.dst, dispatch: true })) : []
       if (!TYPE_KINDS.has(kindOf.get(id) ?? '')) return up.map((r) => ({ id: r.dst, dispatch: true, closed: r.closed }))
       return subject ? [...requests, ...(membersOf.get(id) ?? []).map((m) => ({ id: m, dispatch: false })), ...up.flatMap((r) => (membersOf.get(r.dst) ?? []).map((m) => ({ id: m, dispatch: true, closed: r.closed })))] : []
@@ -109,15 +120,18 @@ export function testReach(db: Database.Database, snapshotId: string, subjects: s
       const at = new Map<string, State[]>()
       // A reference ends its chain: calling code that reads the subject is not reading it.
       for (const s of frontier) if (s.mode < 2) at.set(s.node, [...(at.get(s.node) ?? []), s])
+      primeNodeKeys(db, at.keys())
       const nodes = [...at.keys()].sort(byKey((n) => nodeKey(db, n))), next: State[] = []
       for (let i = 0; i < nodes.length; i += 500) {
         const chunk = nodes.slice(i, i + 500)
         const rows = db.prepare(`select e.src, e.dst, e.type, e.assertion_id, ${inferredSql()} as inferred, ${closedSql()} as closed${keyCols(db)} from edge e join assertion a on a.id = e.assertion_id where e.dst in (${chunk.map(() => '?').join(',')}) and e.type in (${types.map(() => '?').join(',')}) and e.resolution in ('resolved', 'resolved_external')`).all(...chunk, ...types) as Array<{ src: string; dst: string; type: string; assertion_id: string; inferred: number; closed?: string | null }>
         // A candidate call names its caller through assertion_candidate; it is a call only while following (FR205).
         if (follow) rows.push(...candidatesTo(db, chunk, types).map((c) => ({ ...c, inferred: 1 })))
-        primeAssertionKeys(db, rows)
-        rows.sort((x, y) => cmp(assertionKey(db, x.assertion_id), assertionKey(db, y.assertion_id)) || cmp(nodeKey(db, x.src), nodeKey(db, y.src)) || cmp(x.assertion_id, y.assertion_id))
-        for (const r of rows) {
+        // A caller that already has a state of mode 0 takes no other state, so its edge only shows whether an inferred edge was met; it is not sorted.
+        const fresh = rows.filter((r) => { if (!states.has(`${r.src}\u0000${0}`)) return true; if (r.inferred && at.get(r.dst)!.some((s) => meets(s.closed, r.closed))) sawInferred = true; return false })
+        preloadUp(fresh.map((r) => r.src))
+        sortEdgeRows(db, fresh)
+        for (const r of fresh) {
           const from = at.get(r.dst)!.filter((s) => meets(s.closed, r.closed))
           if (!from.length) continue
           if (r.inferred) sawInferred = true
