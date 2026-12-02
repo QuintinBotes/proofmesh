@@ -4410,6 +4410,15 @@
     "FR8246": [
       "packages/proofmesh/test/pyright-silent.test.ts"
     ],
+    "FR8420": [
+      "packages/proofmesh/test/pyright-silent.test.ts"
+    ],
+    "FR8421": [
+      "packages/proofmesh/test/pyright-silent.test.ts"
+    ],
+    "FR8422": [
+      "packages/proofmesh/test/pyright-silent.test.ts"
+    ],
     "FR7900": [
       "packages/proofmesh/test/compose-quoted-env.test.ts"
     ],

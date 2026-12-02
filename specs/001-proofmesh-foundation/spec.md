@@ -2162,3 +2162,6 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR8244: MUST, on a second stall or death of the same session, give up on its remaining files as FR8173 says, their calls `unresolved` with `pyright_stalled` or `pyright_died` at once.
 - FR8245: MUST say so in a `warning` log line naming the reason (`pyright_stalled`) and the file it applies from, when a silent server is restarted and when a session is given up on.
 - FR8246: MUST give each of FR8240 to FR8245 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR8420: MUST count a Pyright request that times out toward the silent-server rule of FR8240 only when the server has answered nothing at all since the request was sent; a timeout after any answer is slow work, not silence.
+- FR8421: MUST NOT treat a live server that answers part of a batch of simultaneous requests as silent, nor give up its files, however many of the batch time out (#787).
+- FR8422: MUST give each of FR8420 and FR8421 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
