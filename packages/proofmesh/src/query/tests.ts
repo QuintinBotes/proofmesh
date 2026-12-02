@@ -7,6 +7,10 @@ import type Database from 'better-sqlite3'
  */
 const TEST_PATH = /(^|\/)(tests?|__tests__|specs?)\/|[.-](test|spec)\.[cm]?[jt]sx?$|Tests?\.cs$/i
 const TEST_PROJECT = /(^|\.)(Tests?|UnitTests|IntegrationTests|Specs?)(\.|$)|UnitTests$|Tests$/
+/** Recorded or sample material that is no service: a fixture, test data, mock or example directory (#762). It is not test code for find_tests; it is only no cross-repository link target. */
+export const isFixturePath = (path: string): boolean => /(^|\/)(__fixtures__|fixtures?|test_?data|__mocks__|mocks?|examples?)\//i.test(path)
+/** Documentation, example or proof-of-concept directories: a call made there is a sketch, not production (#761). */
+export const isDocsPath = (path: string): boolean => /(^|\/)(docs?|documentation|examples?|samples?|pocs?|demos?)\//i.test(path)
 /** The file names the other languages give tests; case matters, since a name like Contest.php is no PHPUnit file. */
 const CONVENTIONS = [
   /(^|\/)test_[^/]*\.py$/, /_test\.py$/, /(^|\/)conftest\.py$/, // pytest and unittest discovery
