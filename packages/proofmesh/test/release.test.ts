@@ -88,7 +88,7 @@ describe('NFR013 FR070 FR073 NFR007 D12 AC33 release tooling builds, attests, si
     for (const f of ['src', 'agents', 'eval', '.claude-plugin', 'docs/proofmesh/oss']) expect(fs.existsSync(path.join(dir, f)), f).toBe(false)
     expect(JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).scripts.verify).not.toContain('check:legacy')
     // The planted strings are assembled here so this test file itself passes the scan of the real tree.
-    const aws = 'AKIA' + 'ABCDEFGHIJKLMNOP', mail = 'someone@' + 'corp-mail.test', host = 'wiki.' + 'internal-host.example', word = 'Acme ' + 'Gizmoworks'
+    const aws = 'AKIA' + 'ABCDEFGHIJKLMNOP', mail = 'someone@' + 'corp-mail.test', host = 'wiki.' + 'internal-host.io', word = 'Acme ' + 'Gizmoworks'
     fs.writeFileSync(path.join(dir, 'packages', 'planted.ts'), `const key = "${aws}"\nconst who = "${mail}"\nfetch("https://${host}/x")\n// ${word} internal\n`)
     const deny = path.join(os.tmpdir(), `deny-${process.pid}.txt`)
     fs.writeFileSync(deny, `# names that must not leave the building\n${word}\n`)
