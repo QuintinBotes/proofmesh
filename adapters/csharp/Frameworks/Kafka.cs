@@ -21,7 +21,7 @@ public sealed class Kafka : IExtractor
     {
         foreach (var tree in context.VisitTrees())
         {
-            var model = context.Compilation.GetSemanticModel(tree, ignoreAccessibility: true);
+            var model = context.Model(tree);
             foreach (var invocation in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
                 if (!Calls.TryGetValue(InvocationName(invocation), out var call) || model.GetSymbolInfo(invocation).Symbol is not IMethodSymbol method

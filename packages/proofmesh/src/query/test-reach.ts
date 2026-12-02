@@ -1,6 +1,6 @@
 import { closedSql, meets, stateOf } from '../meshstore/closed.js'
 import type Database from 'better-sqlite3'
-import { assertionKey, byKey, cmp, nodeKey } from '../meshstore/order.js'
+import { assertionKey, byKey, cmp, keyCols, nodeKey, primeAssertionKeys } from '../meshstore/order.js'
 import { type Basis, basisOf, inferredSql } from './basis.js'
 import { structure, TYPE_KINDS } from './impact.js'
 import { candidatesTo, sitesNaming } from './inferred.js'
@@ -112,9 +112,10 @@ export function testReach(db: Database.Database, snapshotId: string, subjects: s
       const nodes = [...at.keys()].sort(byKey((n) => nodeKey(db, n))), next: State[] = []
       for (let i = 0; i < nodes.length; i += 500) {
         const chunk = nodes.slice(i, i + 500)
-        const rows = db.prepare(`select e.src, e.dst, e.type, e.assertion_id, ${inferredSql()} as inferred, ${closedSql()} as closed from edge e join assertion a on a.id = e.assertion_id where e.dst in (${chunk.map(() => '?').join(',')}) and e.type in (${types.map(() => '?').join(',')}) and e.resolution in ('resolved', 'resolved_external')`).all(...chunk, ...types) as Array<{ src: string; dst: string; type: string; assertion_id: string; inferred: number; closed?: string | null }>
+        const rows = db.prepare(`select e.src, e.dst, e.type, e.assertion_id, ${inferredSql()} as inferred, ${closedSql()} as closed${keyCols(db)} from edge e join assertion a on a.id = e.assertion_id where e.dst in (${chunk.map(() => '?').join(',')}) and e.type in (${types.map(() => '?').join(',')}) and e.resolution in ('resolved', 'resolved_external')`).all(...chunk, ...types) as Array<{ src: string; dst: string; type: string; assertion_id: string; inferred: number; closed?: string | null }>
         // A candidate call names its caller through assertion_candidate; it is a call only while following (FR205).
         if (follow) rows.push(...candidatesTo(db, chunk, types).map((c) => ({ ...c, inferred: 1 })))
+        primeAssertionKeys(db, rows)
         rows.sort((x, y) => cmp(assertionKey(db, x.assertion_id), assertionKey(db, y.assertion_id)) || cmp(nodeKey(db, x.src), nodeKey(db, y.src)) || cmp(x.assertion_id, y.assertion_id))
         for (const r of rows) {
           const from = at.get(r.dst)!.filter((s) => meets(s.closed, r.closed))

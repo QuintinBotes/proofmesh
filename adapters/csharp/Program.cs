@@ -73,16 +73,29 @@ async Task EnsureLoadedAsync()
     var declared = new HashSet<string>(StringComparer.Ordinal);
     var registry = new ServiceRegistry();
     var dispatches = new DispatchRegistry();
-    var frameworkTotal = projects.Sum(p => p.Trees.Count) * extractors.Count + extractors.Count;
+    // Each tree is bound once, then read by every rule.
+    var frameworkTotal = projects.Sum(p => p.Trees.Count) * (extractors.Count + 1) + extractors.Count;
     var frameworkDone = 0;
     InitializeProgress("framework", frameworkDone, frameworkTotal);
     foreach (var p in projects)
+    {
+        // Every rule reads the same bodies: they share one model per tree, bound up front on every core (#627). Binding answers the same in any order.
+        var models = p.Trees.Distinct().ToDictionary(t => t, t => p.Compilation.GetSemanticModel(t, ignoreAccessibility: true));
+        Progress($"binding {p.Name}");
+        var bound = frameworkDone;
+        Parallel.ForEach(models.Values, model =>
+        {
+            Bind(model);
+            lock (models) InitializeProgress("framework", ++bound, frameworkTotal);
+        });
+        frameworkDone += p.Trees.Count;
         foreach (var x in extractors)
         {
             Progress($"framework rules {x.Id} in {p.Name}");
             var start = frameworkDone;
             var context = new ExtractionContext(p.Compilation, new ProjectFacts(p.Name, p.ProjectPath, p.Directory), p.Trees, index, extensionFacts.Symbols.Add, extensionFacts.Relationships.Add, declared, registry, dispatches)
             {
+                Models = models,
                 TreeFinished = done => InitializeProgress("framework", start + done, frameworkTotal),
             };
             try { x.Extract(context); }
@@ -91,6 +104,9 @@ async Task EnsureLoadedAsync()
             frameworkDone += p.Trees.Count;
             InitializeProgress("framework", frameworkDone, frameworkTotal);
         }
+        // Rules keep their contexts until Finish: the bound bodies are let go here, so only one project's are held at a time.
+        models.Clear();
+    }
     foreach (var x in extractors)
     {
         try { x.Finish(); }
@@ -99,20 +115,34 @@ async Task EnsureLoadedAsync()
     }
 }
 
+// Binds every body of a tree into its model: the first question inside a member binds the whole member, and the model keeps it.
+static void Bind(SemanticModel model)
+{
+    foreach (var node in model.SyntaxTree.GetRoot().DescendantNodes())
+        if (node is Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax or Microsoft.CodeAnalysis.CSharp.Syntax.BaseObjectCreationExpressionSyntax) model.GetSymbolInfo(node);
+}
+
 async Task<AnalyzeResult> AnalyzeAsync(IReadOnlyList<string> paths)
 {
     await EnsureLoadedAsync();
     var result = new AnalyzeResult();
-    foreach (var path in paths)
+    // Files bind on every core (#627); their facts are put together in the order asked, so the answer does not depend on the schedule.
+    var all = new Extractor.FileFacts?[paths.Count];
+    Progress($"analyzing {paths.Count} files from {paths.FirstOrDefault()}");
+    Parallel.For(0, paths.Count, i =>
     {
-        if (!treeByPath.TryGetValue(path, out var tree) || !projectOf.TryGetValue(tree, out var project))
+        if (treeByPath.TryGetValue(paths[i], out var tree) && projectOf.TryGetValue(tree, out var project))
+            all[i] = Extractor.Relationships(project.Compilation.GetSemanticModel(tree, ignoreAccessibility: true), tree, index, project.DependenciesMissing, project.MissingPackages);
+    });
+    for (var i = 0; i < paths.Count; i++)
+    {
+        var path = paths[i];
+        if (all[i] is not { } facts)
         {
             result.FileResults.Add(new FileResult(path, "failed", new Dictionary<string, string>(), "not_in_any_project"));
             continue;
         }
-        Progress($"analyzing {path}");
         result.Symbols.AddRange(index.SymbolsByPath.GetValueOrDefault(path) ?? []);
-        var facts = Extractor.Relationships(project.Compilation.GetSemanticModel(tree, ignoreAccessibility: true), tree, index, project.DependenciesMissing, project.MissingPackages);
         result.Relationships.AddRange(facts.Relationships);
         result.FileResults.Add(new FileResult(path, "ok", new Dictionary<string, string>
         {
@@ -216,7 +246,9 @@ while (await stdin.ReadLineAsync() is { } line)
     }
     catch (Exception ex)
     {
-        Send(new { jsonrpc = "2.0", id, error = new { code = -32603, message = $"{ex.GetType().Name}: {ex.Message}" } });
+        // A parallel step wraps what failed: the error names the first failure, as a sequential one did.
+        var cause = ex is AggregateException { InnerExceptions: [var first, ..] } ? first : ex;
+        Send(new { jsonrpc = "2.0", id, error = new { code = -32603, message = $"{cause.GetType().Name}: {cause.Message}" } });
     }
     finally
     {

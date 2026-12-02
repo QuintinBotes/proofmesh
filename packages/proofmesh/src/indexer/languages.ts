@@ -76,7 +76,8 @@ export const BUILT_IN: AdapterSpec[] = [
     unavailable: () => 'adapter_unavailable:typescript',
   },
   {
-    id: 'csharp', languages: new Set(['csharp']), extensions: { '.cs': 'csharp' }, fallback: true,
+    // 100 files a request: the adapter binds a request's files on every core, so 20 left most of them idle (#627).
+    id: 'csharp', chunk: 100, languages: new Set(['csharp']), extensions: { '.cs': 'csharp' }, fallback: true,
     isConfig: (name) => /\.(csproj|props|targets|sln|slnx)$/i.test(name) || ['global.json', 'nuget.config'].includes(name.toLowerCase()),
     entry: csharpAdapterPath,
     config: () => ({ unit_fingerprints: true }),

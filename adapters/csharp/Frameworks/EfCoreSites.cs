@@ -44,7 +44,7 @@ public sealed class EfCoreSites : IExtractor
     {
         foreach (var tree in context.VisitTrees())
         {
-            var model = context.Compilation.GetSemanticModel(tree, ignoreAccessibility: true);
+            var model = context.Model(tree);
             foreach (var body in tree.GetRoot().DescendantNodes().Where(IsBody).Where(b => !b.Ancestors().Any(IsBody)))
                 new Reader(context, model, body).Run();
         }

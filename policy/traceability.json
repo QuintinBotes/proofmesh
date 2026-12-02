@@ -4250,6 +4250,51 @@
     "FR8214": [
       "packages/proofmesh/test/member-config-dir.test.ts"
     ],
+    "FR8260": [
+      "packages/proofmesh/test/oss-774-776.test.ts"
+    ],
+    "FR8261": [
+      "packages/proofmesh/test/oss-774-776.test.ts"
+    ],
+    "FR8262": [
+      "packages/proofmesh/test/oss-774-776.test.ts"
+    ],
+    "FR8263": [
+      "packages/proofmesh/test/oss-774-776.test.ts"
+    ],
+    "FR8264": [
+      "packages/proofmesh/test/oss-774-776.test.ts"
+    ],
+    "FR8265": [
+      "packages/proofmesh/test/oss-774-776.test.ts"
+    ],
+    "FR8290": [
+      "packages/proofmesh/test/hub-impact-keys.test.ts"
+    ],
+    "FR8291": [
+      "packages/proofmesh/test/hub-impact-keys.test.ts"
+    ],
+    "FR8292": [
+      "packages/proofmesh/test/hub-impact-keys.test.ts"
+    ],
+    "FR8293": [
+      "packages/proofmesh/test/hub-impact-keys.test.ts"
+    ],
+    "FR8300": [
+      "packages/proofmesh/test/analysis-workers.test.ts"
+    ],
+    "FR8301": [
+      "packages/proofmesh/test/analysis-workers.test.ts"
+    ],
+    "FR8302": [
+      "packages/proofmesh/test/analysis-workers.test.ts"
+    ],
+    "FR8303": [
+      "packages/proofmesh/test/analysis-workers.test.ts"
+    ],
+    "FR8304": [
+      "packages/proofmesh/test/analysis-workers.test.ts"
+    ],
     "FR8000": [
       "e2e/ecosystem.spec.ts"
     ],
@@ -4406,6 +4451,27 @@
     ],
     "FR8403": [
       "packages/proofmesh/test/dump-stream.test.ts"
+    ],
+    "FR8420": [
+      "packages/proofmesh/test/pyright-silent.test.ts"
+    ],
+    "FR8421": [
+      "packages/proofmesh/test/pyright-silent.test.ts"
+    ],
+    "FR8422": [
+      "packages/proofmesh/test/pyright-silent.test.ts"
+    ],
+    "FR8380": [
+      "packages/proofmesh/test/verify-claim-unused.test.ts"
+    ],
+    "FR8381": [
+      "packages/proofmesh/test/verify-claim-unused.test.ts"
+    ],
+    "FR8382": [
+      "packages/proofmesh/test/verify-claim-unused.test.ts"
+    ],
+    "FR8383": [
+      "packages/proofmesh/test/verify-claim-unused.test.ts"
     ],
     "FR7900": [
       "packages/proofmesh/test/compose-quoted-env.test.ts"
@@ -4609,6 +4675,24 @@
     ],
     "FR7863": [
       "packages/proofmesh/test/csharp-reuse.test.ts"
+    ],
+    "FR8340": [
+      "packages/proofmesh/test/csharp-cold-parallel.test.ts"
+    ],
+    "FR8341": [
+      "packages/proofmesh/test/csharp-cold-parallel.test.ts"
+    ],
+    "FR8342": [
+      "packages/proofmesh/test/csharp-cold-parallel.test.ts"
+    ],
+    "FR8343": [
+      "packages/proofmesh/test/csharp-cold-parallel.test.ts"
+    ],
+    "FR8344": [
+      "packages/proofmesh/test/csharp-cold-parallel.test.ts"
+    ],
+    "FR8345": [
+      "packages/proofmesh/test/csharp-cold-parallel.test.ts"
     ]
   },
   "manual": {
