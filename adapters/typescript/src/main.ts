@@ -1734,8 +1734,10 @@ function graphqlTemplate(node: TS.TaggedTemplateExpression, sf: TS.SourceFile): 
 }
 
 function owner(node: TS.Node): string | undefined {
+  // Every ancestor is in the node's file: its name is looked up once, not once per ancestor (keyOf walks up to the source file each time).
+  const file = node.getSourceFile().fileName
   for (let c = node, n: TS.Node | undefined = node.parent; n; c = n, n = n.parent) {
-    const local = declLocal.get(keyOf(n))
+    const local = declLocal.get(`${file}|${n.pos}|${n.end}|${n.kind}`)
     // A parameter property's type and decorators belong to the class. Its default expression runs in the constructor.
     if (ts.isParameter(n) && ts.isConstructorDeclaration(n.parent) && n.initializer !== c && ts.isParameterPropertyDeclaration(n, n.parent)) {
       const cls = declLocal.get(keyOf(n.parent.parent))
