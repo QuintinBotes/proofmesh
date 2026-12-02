@@ -80,7 +80,7 @@ describe('FR8240 FR8241 FR8242 FR8243 FR8244 FR8245 a Pyright server that is ali
   it('FR8240 FR8241 FR8242 stopping the real language server with SIGSTOP during an index ends it within seconds and later files are analysed by a new server', async () => {
     const servers = (pid: number) => execFileSync('ps', ['-A', '-o', 'pid=,ppid=,command='], { encoding: 'utf8' }).split('\n').map((l) => l.trim().split(/\s+/)).filter((c) => c[1] === String(pid) && c.join(' ').includes('langserver')).map((c) => Number(c[0]))
     let stopped = 0
-    const o = await run({ PROOFMESH_PYRIGHT_TEST_REQUEST_MS: '5000' }, async (pid) => { [stopped] = servers(pid); process.kill(stopped, 'SIGSTOP') })
+    const o = await run({ PROOFMESH_PYRIGHT_TEST_REQUEST_MS: '5000' }, async (pid) => { stopped = servers(pid)[0]!; process.kill(stopped, 'SIGSTOP') })
     expect(o.seconds).toBeLessThan(60)
     expect(why(o.calls, 'pyright_timeout')).toBeLessThanOrEqual(50)
     expect(why(o.calls, 'pyright_stalled')).toBeGreaterThanOrEqual(70)
