@@ -4440,6 +4440,15 @@
     "FR8246": [
       "packages/proofmesh/test/pyright-silent.test.ts"
     ],
+    "FR8420": [
+      "packages/proofmesh/test/pyright-silent.test.ts"
+    ],
+    "FR8421": [
+      "packages/proofmesh/test/pyright-silent.test.ts"
+    ],
+    "FR8422": [
+      "packages/proofmesh/test/pyright-silent.test.ts"
+    ],
     "FR8380": [
       "packages/proofmesh/test/verify-claim-unused.test.ts"
     ],
