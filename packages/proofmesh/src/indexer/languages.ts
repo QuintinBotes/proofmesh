@@ -90,9 +90,9 @@ export const BUILT_IN: AdapterSpec[] = [
     entry: () => createRequire(import.meta.url).resolve('@proofmesh/adapter-syntax/python'),
     unavailable: () => 'adapter_unavailable:python',
     // The adapter's environment is an allowlist without these variables, so the core reads them and passes them at initialize (FR670).
-    // PROOFMESH_PYRIGHT_SERVERS caps how many Pyright servers share a large repository (FR7800); it changes no answer, so it is not in the toolchain.
+    // PROOFMESH_PYRIGHT_SERVERS caps how many Pyright servers share a large repository (FR7800), which the adapter names in its toolchain when above one; PROOFMESH_PYRIGHT_CONCURRENCY sets how many run at once and changes nothing.
     // PROOFMESH_PYRIGHT=off: no Pyright, so no resolved calls, in bounded time; the adapter's toolchain says so, so no snapshot or cached fact of the other mode is reused.
-    config: () => ({ pyright_unannotated: process.env.PROOFMESH_PYRIGHT_UNANNOTATED === 'off' ? 'off' : 'on', ...(process.env.PROOFMESH_PYRIGHT === 'off' ? { pyright: 'off' } : {}), ...(process.env.PROOFMESH_PYRIGHT_SERVERS ? { pyright_servers: process.env.PROOFMESH_PYRIGHT_SERVERS } : {}) }),
+    config: () => ({ pyright_unannotated: process.env.PROOFMESH_PYRIGHT_UNANNOTATED === 'off' ? 'off' : 'on', ...(process.env.PROOFMESH_PYRIGHT === 'off' ? { pyright: 'off' } : {}), ...(process.env.PROOFMESH_PYRIGHT_SERVERS ? { pyright_servers: process.env.PROOFMESH_PYRIGHT_SERVERS } : {}), ...(process.env.PROOFMESH_PYRIGHT_CONCURRENCY ? { pyright_concurrency: process.env.PROOFMESH_PYRIGHT_CONCURRENCY } : {}) }),
   },
   // Terraform (A8, A25): static HCL, never terraform init.
   {

@@ -1014,15 +1014,35 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
 const SESSION_FILES = 40
 
 /**
- * How many Pyright servers to run. A server is one core and about SERVER_MB of memory (the adapter and its servers together must stay in the
- * adapter's memory budget, so no more run than half the budget holds), and starting one costs a second of CPU: a repository gets one per
- * SERVER_EVERY files, at most MAX_SERVERS and the cores less one. PROOFMESH_PYRIGHT_SERVERS (`pyright_servers` at initialize) names the number instead.
+ * How many Pyright servers the files are shared over, a function of the repository alone so that the same commit gives the same rows on any
+ * machine: one per SERVER_EVERY Python files, at most MAX_SERVERS, or the number PROOFMESH_PYRIGHT_SERVERS (`pyright_servers` at initialize) names.
+ * Only the adapter's memory budget lowers it (a server is about SERVER_MB, and no more than half the budget may be servers); the number in use
+ * is then in the toolchain, so a snapshot made with another number has another identity. The cores never decide it: they set `concurrency`, how many
+ * servers work at once, which changes no assignment.
  */
 const SERVER_MB = 1500, SERVER_EVERY = 150, MAX_SERVERS = 8
 function serverCount(files: number, asked: unknown): number {
   const budgetMb = Number(/--max-old-space-size=(\d+)/.exec(process.execArgv.join(' '))?.[1]) || os.totalmem() / 2 ** 21
-  const chosen = Number.isInteger(Number(asked)) && Number(asked) > 0 ? Number(asked) : Math.min(MAX_SERVERS, Math.ceil(files / SERVER_EVERY), os.availableParallelism() - 1)
+  const chosen = Number.isInteger(Number(asked)) && Number(asked) > 0 ? Number(asked) : Math.min(MAX_SERVERS, Math.ceil(files / SERVER_EVERY))
   return Math.max(1, Math.min(chosen, Math.floor(budgetMb / 2 / SERVER_MB)))
+}
+/** The server each Python file belongs to: the files largest first (then by path), each to the server with the fewest bytes so far. */
+function dealFiles(files: Iterable<string>, servers: number): Map<string, number> {
+  const size = (p: string) => { try { return fs.statSync(path.join(workspace, p)).size } catch { return 0 } }
+  const sized = [...files].map((p) => [p, size(p)] as const).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+  const load = Array<number>(servers).fill(0), dealt = new Map<string, number>()
+  for (const [p, n] of sized) { const k = load.indexOf(Math.min(...load)); dealt.set(p, k); load[k]! += n + 1 }
+  return dealt
+}
+let serverOf = new Map<string, number>()
+let rank = new Map<string, number>()
+/** Lets at most `concurrency` servers analyse at once; the others wait their turn, and the assignment of files to servers is the same. */
+let concurrency = 1, running = 0
+const waiting: Array<() => void> = []
+async function turn<T>(fn: () => Promise<T>): Promise<T> {
+  if (running >= concurrency) await new Promise<void>((resolve) => waiting.push(resolve))
+  running++
+  try { return await fn() } finally { running--; waiting.shift()?.() }
 }
 
 async function analyse(file: string) {
@@ -1235,10 +1255,15 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
       sourceRoots = [...pythonFiles].some((p) => p.startsWith('src/')) ? ['src'] : []
       extraPaths = [...sourceRoots.map((r) => path.join(workspace, r)), ...(sitePackages ? searchPaths(sitePackages, req.params.repository_root) : [])]
       sessions.length = 0
-      for (let i = 0, n = PYRIGHT_OFF ? 1 : serverCount(pythonFiles.size, req.params.config?.pyright_servers); i < n; i++) sessions.push(new Session())
+      const servers = PYRIGHT_OFF ? 1 : serverCount(pythonFiles.size, req.params.config?.pyright_servers)
+      const cores = Number(req.params.config?.pyright_concurrency)
+      concurrency = Number.isInteger(cores) && cores > 0 ? cores : Math.max(1, os.availableParallelism() - 1)
+      serverOf = dealFiles(pythonFiles, servers)
+      rank = new Map([...pythonFiles].sort().map((p, i) => [p, i]))
+      for (let i = 0; i < servers; i++) sessions.push(new Session())
       await Promise.all(sessions.map((x) => x.start()))
       reply({
-        adapter: { id: 'python', version: VERSION, protocol_version: '1.3', languages: ['python'], toolchain: { ...toolchain(['python']), pyright: PYRIGHT_OFF ? 'off' : pyrightVersion, pyright_unannotated: unannotated } },
+        adapter: { id: 'python', version: VERSION, protocol_version: '1.3', languages: ['python'], toolchain: { ...toolchain(['python']), pyright: PYRIGHT_OFF ? 'off' : pyrightVersion, pyright_unannotated: unannotated, ...(sessions.length > 1 ? { pyright_servers: String(sessions.length) } : {}) } },
         capabilities: { symbols: true, imports: true, resolved_calls: !PYRIGHT_OFF }, external_inputs: distributions.map((d) => `pypi:${d.replace(/-(?=[^-]*$)/, '/')}`), units: await units(),
       })
     } else if (req.method === 'workspace') {
@@ -1252,19 +1277,16 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
       reply(out)
     } else if (req.method === 'analyze') {
       const out = { symbols: [] as unknown[], relationships: [] as unknown[], file_results: [] as unknown[], diagnostics: [] as unknown[] }
-      // The files are dealt out before any is analysed, largest first, each to the server with the fewest bytes so far: the servers finish together, and
-      // which files a server sees, and in what order, depends on the files alone, not on how fast any server was. The rows are put together in the order asked.
+      // Each file belongs to one server, by the deal made at initialize from the file list alone; a server takes its files in the order of that list.
+      // So which files a server saw before another, and when it restarts, never depends on timing or on how many servers could run at once.
+      // The rows are put together in the order the files were asked for.
       const paths = req.params.paths as string[], answers: Array<Awaited<ReturnType<typeof analyse>> | Error> = []
-      const size = (p: string) => { try { return fs.statSync(path.join(workspace, p)).size } catch { return 0 } }
-      const load = sessions.map(() => 0), queues = sessions.map(() => [] as number[])
-      for (const i of paths.map((_, i) => i).sort((a, b) => size(paths[b]!) - size(paths[a]!) || a - b)) {
-        const k = load.indexOf(Math.min(...load))
-        queues[k]!.push(i); load[k]! += size(paths[i]!) + 1
-      }
+      const queues = sessions.map(() => [] as number[])
+      for (const i of paths.map((_, i) => i).sort((a, b) => (rank.get(paths[a]!) ?? 0) - (rank.get(paths[b]!) ?? 0) || a - b)) queues[(serverOf.get(paths[i]!) ?? 0) % sessions.length]!.push(i)
       await Promise.all(sessions.map((session, k) => ambient.run(session, async () => {
         for (const i of queues[k]!) {
           try {
-            answers[i] = await analyse(paths[i]!)
+            answers[i] = await turn(() => analyse(paths[i]!))
             // Progress: the core's timeout measures silence, and Pyright may take seconds over a large file.
             send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `analysed ${paths[i]}` } })
           } catch (e) { answers[i] = e as Error }

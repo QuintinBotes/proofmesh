@@ -4034,6 +4034,15 @@
     "FR7804": [
       "packages/proofmesh/test/pyright-servers.test.ts"
     ],
+    "FR7805": [
+      "packages/proofmesh/test/pyright-servers.test.ts"
+    ],
+    "FR7806": [
+      "packages/proofmesh/test/pyright-servers.test.ts"
+    ],
+    "FR7807": [
+      "packages/proofmesh/test/pyright-servers.test.ts"
+    ],
     "FR7400": [
       "packages/proofmesh/test/lookup-latency.test.ts"
     ],
