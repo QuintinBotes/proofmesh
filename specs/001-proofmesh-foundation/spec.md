@@ -2203,3 +2203,11 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR8571: MUST keep reading a leading interpolation that names no module constant (`f"{self._base}/reports"`) as the base URL, not a segment.
 - FR8572: MUST still link a client path to a server that serves the whole prefixed path, at confidence 1.
 - FR8573: MUST give each of FR8570 to FR8572 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR8530: MUST NOT list as `unused` by `find_unused` (and so not answer `supported` to `verify_claim` `unused`) a TypeScript or JavaScript interface declared inside a namespace or `declare global` when another declaration of the same interface (the same qualified name in another file) has a user from another symbol that counts for the symbol itself.
+- FR8531: MUST keep listing as `unused` an interface with one declaration that nothing uses (FR8530 changes no other symbol's group).
+- FR8532: MUST check the deadline (`limits.timeout_ms`) in the candidate loop of `find_unused` and in its module pass, return the rows decided so far, set `completion.timed_out` with the stop reason `timeout`, and add a limitation naming `timeout_ms` and the number of candidates checked (#798).
+- FR8533: MUST NOT change the answer of `find_unused` that finishes within its timeout (FR8532).
+- FR8534: MUST list as `possibly_used`, never `unused`, an interface inside `declare global` (it adds members the environment reads) and one with another declaration under FR8530 when neither has a user.
+- FR8535: MUST, when `max_bytes` cuts a `get_table_reach` answer, cut the `pii` columns and endpoints, the access scans, the property reads, the entities, the symbols and the schema timeline before the reach rows and accessors, so the reach rows stay while any other block is left to cut, with the stop reason `max_bytes`.
+- FR8536: MUST return the reach rows of a table under the default limits however many tagged columns it has.
+- FR8537: MUST give each of FR8530 to FR8536 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

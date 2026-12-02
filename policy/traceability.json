@@ -4496,6 +4496,30 @@
     "FR8573": [
       "packages/proofmesh/test/link-precision.test.ts"
     ],
+    "FR8530": [
+      "packages/proofmesh/test/find-unused-merged-and-deadline.test.ts"
+    ],
+    "FR8531": [
+      "packages/proofmesh/test/find-unused-merged-and-deadline.test.ts"
+    ],
+    "FR8532": [
+      "packages/proofmesh/test/find-unused-merged-and-deadline.test.ts"
+    ],
+    "FR8533": [
+      "packages/proofmesh/test/find-unused-merged-and-deadline.test.ts"
+    ],
+    "FR8534": [
+      "packages/proofmesh/test/find-unused-merged-and-deadline.test.ts"
+    ],
+    "FR8535": [
+      "packages/proofmesh/test/table-reach-max-bytes.test.ts"
+    ],
+    "FR8536": [
+      "packages/proofmesh/test/table-reach-max-bytes.test.ts"
+    ],
+    "FR8537": [
+      "packages/proofmesh/test/table-reach-max-bytes.test.ts"
+    ],
     "FR8420": [
       "packages/proofmesh/test/pyright-silent.test.ts"
     ],
