@@ -50,3 +50,10 @@ def bench_lock():
         handle.flush()
         threading.Thread(target=_release_with_parent, args=(os.getppid(),), daemon=True).start()
         yield
+
+
+if __name__ == "__main__":
+    # python3 bench_lock.py COMMAND [ARG...]: runs the command while holding the lock (run-large.sh table).
+    import subprocess
+    with bench_lock():
+        sys.exit(subprocess.call(sys.argv[1:]))
