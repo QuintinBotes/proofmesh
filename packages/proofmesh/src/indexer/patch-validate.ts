@@ -50,6 +50,8 @@ export function patchedViolation(db: Database.Database, store: EvidenceStore): s
   }
   // Every changed edge has an assertion that agrees with it, and every changed assertion has an edge exactly when it resolved.
   const badEdge = db.prepare(`select 1 from changed_key k join edge e on ${at('e', pk('edge'))} where k.tbl = 'edge' and not exists (select 1 from assertion a where a.id = e.assertion_id and a.source_id = e.src and a.target_id = e.dst and a.resolution = e.resolution and a.type = e.type) limit 1`).get()
-  const badAssertion = db.prepare(`select 1 from changed_key k join assertion a on ${at('a', pk('assertion'))} where k.tbl = 'assertion' and (a.resolution in ('resolved', 'resolved_external')) <> exists (select 1 from edge e where e.src = a.source_id and e.type = a.type and e.assertion_id = a.id) limit 1`).get()
+  // A resolved assertion's edge is found by its whole key: a project's `contains` has one edge per file under one source and type (#740).
+  const badAssertion = db.prepare(`select 1 from changed_key k join assertion a on ${at('a', pk('assertion'))} where k.tbl = 'assertion' and (a.resolution in ('resolved', 'resolved_external')) <>
+    iif(a.target_id is null, exists (select 1 from edge e where e.src = a.source_id and e.type = a.type and e.assertion_id = a.id), exists (select 1 from edge e where e.src = a.source_id and e.type = a.type and e.dst = a.target_id and e.assertion_id = a.id)) limit 1`).get()
   return badEdge || badAssertion ? 'edge and assertion correspondence' : undefined
 }

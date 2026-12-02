@@ -376,7 +376,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     const resume = resumable(stagingFile)
     // Eligible TypeScript and Go edits patch a copy of the repository's newest snapshot (#31, #511).
     // The copy is the repository's one whole sealed snapshot, which is the current one unless a revert made an older one current again.
-    let patch: { base: SnapshotRow; adapter: string; files: Set<string>; meta: Map<string, string>; same: Map<string, string>; side: PatchSide; go: boolean; shared: Set<string> } | undefined
+    let patch: { base: SnapshotRow; adapter: string; files: Set<string>; meta: Map<string, string>; same: Map<string, string>; side: PatchSide; go: boolean; shared: Set<string>; added: string[]; removed: string[] } | undefined
     const hasGo = runs.some((r) => r.sources.some((s) => goSource(r.spec.id, s.path)))
     const earlier = [...(previous ? [previous] : []), ...catalog.publishedSnapshots(repo.id)]
     const skip = resume ? 'an interrupted index is resumed' : lock.whole ? lock.why ?? 'the patch was given up' : retry ? 'an earlier index of these inputs failed' : headMeta && headMeta('dependencies') !== dependencies ? 'the installed dependencies changed' : undefined
@@ -423,11 +423,21 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           capabilities = iif(@capture, capabilities, @capabilities)
           where id = @id and (size is not @size or language is not @language or
             (not @capture and (disposition is not @status or disposition_detail is not @detail or capabilities is not @capabilities)))`)
+        const added = new Set(patch?.added)
         db.transaction(() => {
           for (const d of discovered) {
             const id = fileId(d.path)
-            if (updateDiscovery) updateDiscovery.run({ id, size: d.size, language: d.language, capture: Number(d.status === 'capture'), status: DISPOSITION[d.status], detail: d.detail, capabilities: NOT_RUN })
+            if (updateDiscovery && !added.has(d.path)) updateDiscovery.run({ id, size: d.size, language: d.language, capture: Number(d.status === 'capture'), status: DISPOSITION[d.status], detail: d.detail, capabilities: NOT_RUN })
             else insertFile.run(id, d.path, null, d.size, d.language, DISPOSITION[d.status], d.detail, NOT_RUN)
+          }
+          // A patch that adds or removes files (#740) puts the file rows in the order a clean index writes them; the rows that cite a removed file go with the files it re-analyses.
+          if (patch && (patch.added.length || patch.removed.length)) {
+            db.prepare('delete from file where id in (select value from json_each(?))').run(JSON.stringify(patch.removed.map(fileId)))
+            db.exec('create temp table patch_file_order (id text primary key, n integer not null) without rowid')
+            const put = db.prepare('insert into patch_file_order values (?, ?)')
+            discovered.forEach((d, i) => put.run(fileId(d.path), i + 1))
+            // Negated first, so no row moves onto one that has yet to move.
+            db.exec('update file set rowid = -o.n from patch_file_order o where o.id = file.id and file.rowid <> o.n; update file set rowid = -rowid where rowid < 0; drop table patch_file_order')
           }
         })()
       }
@@ -446,6 +456,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const partial = new Map<string, { paths: string[]; reason: string }>()
       // The digest of each adapter's workspace facts, and a patch's re-analysed files' facts, written once analysis is done.
       const workspaceDigests: Record<string, string> = {}
+      // The same without the relationships; and the adapters whose workspace relationships an added or removed file changed, written again whole (#740).
+      const workspaceShapes: Record<string, string> = {}
+      const rewritten = new Set<string>()
       const patched: { symbols: AnalyzeResponse['symbols']; results: AnalyzeResponse['file_results']; producer?: Producer } = { symbols: [], results: [] }
       // Files a fallback adapter could not analyse are read by the syntax tier in a run of its own, after every other adapter, so one process sees them all (FR311, FR313).
       const byPath = new Map(captured.map((c, i) => [c.path, { c, i }]))
@@ -521,9 +534,15 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
             }
           }
           workspaceDigests[run.spec.id] = sha256(canonicalJson({ symbols: ws.symbols, relationships: ws.relationships, file_results: ws.file_results }))
+          workspaceShapes[run.spec.id] = sha256(canonicalJson({ symbols: ws.symbols, file_results: ws.file_results }))
           // A patch keeps the workspace facts the copy holds, so they must be the ones it was sealed with.
           if (patch) {
-            if (wsFailed || run.unstartable || patch.side.workspace[run.spec.id] !== workspaceDigests[run.spec.id] || ws.symbols.some((x) => patch!.files.has(x.path))) throw new NotPatchable(`the workspace facts of ${run.spec.id} changed`)
+            if (wsFailed || run.unstartable || ws.symbols.some((x) => patch!.files.has(x.path))) throw new NotPatchable(`the workspace facts of ${run.spec.id} changed`)
+            // A project names each file it contains, so an added or removed file changes the relationships of another adapter's workspace, never its symbols.
+            if (patch.side.workspace[run.spec.id] !== workspaceDigests[run.spec.id]) {
+              if (!patch.added.length && !patch.removed.length || run.spec.id === patch.adapter || patch.side.shapes?.[run.spec.id] !== workspaceShapes[run.spec.id]) throw new NotPatchable(`the workspace facts of ${run.spec.id} changed`)
+              rewritten.add(run.spec.id)
+            }
             writer.mapSymbols(ws.symbols, producer)
           // A workspace that failed is not journalled: a resumed run asks again, and replays only the handoffs its batches journalled.
           } else if (!wsFailed) {
@@ -676,19 +695,21 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       let relationships: Record<string, string> | undefined
       let staleIds: string[] = []
       if (patch) {
-        if (memoryRestarts.length || partial.size || late || runs.some((r) => r.dead || r.unstartable || r.initFailure) || patched.results.length !== patch.files.size || patched.results.some((f) => f.status !== 'ok')) throw new NotPatchable('an adapter did not analyse every file')
+        if (memoryRestarts.length || partial.size || late || runs.some((r) => r.dead || r.unstartable || r.initFailure) || patched.results.length !== patch.files.size - patch.removed.length || patched.results.some((f) => f.status !== 'ok')) throw new NotPatchable('an adapter did not analyse every file')
         const producer = patched.producer!, files = patch.files
         log('debug', 'patch writes the files whose facts changed', { files: files.size })
         const list = (xs: Iterable<string>) => JSON.stringify([...xs])
         db.transaction(() => {
-          if (patch!.go) writer.replaceGoSymbols(patched.symbols, producer, pFileIds)
-          const old = patch!.go ? [] : writer.patchSymbols(patched.symbols, producer, pFileIds)
+          // The sources of the patching adapter in the order a clean index writes them, which places an added file's rows.
+          const order = runs.find((r) => r.spec.id === producer.id)!.sources.map((x) => x.path)
+          if (patch!.go) writer.replaceGoSymbols(patched.symbols, producer, pFileIds, order)
+          const old = patch!.go ? [] : writer.patchSymbols(patched.symbols, producer, pFileIds, order)
           const pSymbols = patch!.go ? new Set<string>() : new Set(writer.idsOf(patched.symbols))
           if (hasGo) relationships = writer.relationshipDigests(linked)
-          const sites = patch!.go ? changedGoSites(patch!.side.relationships!, relationships!) : new Set<string>()
+          const sites = patch!.go ? changedGoSites(patch!.side.relationships!, relationships!, rewritten) : new Set<string>()
           if ([...files, ...sites].some((file) => patch!.shared.has(file))) throw new NotPatchable('a rewritten file shares its evidence with another path')
           for (const site of sites) if (!files.has(site)) evidenceFiles.push(fileId(site))
-          const passes = list([...SEAMS, ...MENTIONS])
+          const passes = list([...SEAMS, ...MENTIONS, ...rewritten])
           const stalePasses = 'select id from assertion where adapter in (select value from json_each(@passes))'
           staleIds = patch!.go ? db.prepare(`${stalePasses}
             or (adapter = 'syntax' and site_path in (select value from json_each(@sites)))`)
@@ -712,7 +733,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           writer.positionFacts(patched.results, producer)
           if (added.some((k) => !writer.staged(...(JSON.parse(k) as [string, string])))) throw new NotPatchable('a re-analysed file uses a declaration no file used')
           writer.referencedDeclarations()
-          const touched = linked.filter((i) => SEAMS.includes(i.producer.id) ||
+          const touched = linked.filter((i) => SEAMS.includes(i.producer.id) || rewritten.has(i.producer.id) ||
             (patch!.go ? i.producer.id === 'syntax' && (files.has(i.rel.site.path) || sites.has(i.rel.site.path))
               : files.has(i.rel.site.path) || writer.names(i, pSymbols, files)))
 
@@ -732,10 +753,11 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       writeProgress('file status')()
       const ownershipFiles = captured.filter((c) => c.role === 'ownership' && !notUtf8.has(c.path))
       const ownersFile = effectiveCodeowners(ownershipFiles.map((c) => c.path))
-      // Ownership names each file's module symbol, whose id no patch changes.
-      if (ownersFile && !patch) {
+      // Ownership names each file's module symbol, whose id no patch changes; a patch that adds or removes a file writes it again, teams and all (#740).
+      const reown = !!patch && patch.added.length + patch.removed.length > 0
+      if (ownersFile && (!patch || reown)) {
         const rules = parseCodeowners(store.read(hashOf.get(ownersFile)!)!.toString('utf8'))
-        db.transaction(() => writer.ownership(ownersFile, rules, { id: 'codeowners', version: OWNERSHIP_VERSION, mode: 'no_execution' }))()
+        db.transaction(() => { if (reown) writer.clearOwnership(); writer.ownership(ownersFile, rules, { id: 'codeowners', version: OWNERSHIP_VERSION, mode: 'no_execution' }) })()
       }
       for (const c of ownershipFiles) fileResults.set(c.path, { status: 'ok', capabilities: { text: 'complete', syntax: 'complete', symbols: 'complete', imports: 'unsupported', references: 'unsupported', resolved_calls: 'unsupported', framework: 'unsupported' } })
       for (const c of captured) if (c.role === 'registry') fileResults.set(c.path, { status: 'ok', capabilities: { text: 'complete' } })
@@ -800,7 +822,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       // Hashing needs each file's captured text and the declared spans, so it follows the last write and costs adapters nothing (FR130).
       db.transaction(() => writer.dropUnwritten(staleIds))()
       fillSites(db, writeProgress('relationship sites'), patch ? writer.written : undefined)
-      const unreadable = fillBodyHashes(db, store, patchedFiles, writeProgress('body hashes'))
+      // Teams written again are hashed again, in the ownership file.
+      const unreadable = fillBodyHashes(db, store, patchedFiles && reown && ownersFile ? new Set([...patchedFiles, fileId(ownersFile)]) : patchedFiles, writeProgress('body hashes'))
       writeProgress('metrics')()
       const unmeasured = await measuring.finish(writeProgress('metrics'))
       if (unmeasured.length) log('warning', 'metrics process failed; these files keep not_available metrics', { count: unmeasured.length, paths: unmeasured.slice(0, 20) })
@@ -820,7 +843,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       // A key the core had to disambiguate means an adapter named two declarations alike: recorded, never silent (FR147).
       const disambiguated = patch ? mergeDisambiguated((JSON.parse(patch.meta.get('key_disambiguated') ?? '{"keys":[]}') as { keys: Array<[string, string]> }).keys, writer.disambiguated, patch.files, runs.flatMap((r) => r.sources.map((x) => x.path))) : writer.disambiguated
       if (disambiguated.length) db.prepare("insert into meta (key, value) values ('key_disambiguated', ?)").run(canonicalJson({ count: disambiguated.length, truncated: false, keys: disambiguated }))
-      if (patch) db.transaction(() => dropUncited(db, evidenceFiles, [...SEAMS, ...MENTIONS]))()
+      if (patch) db.transaction(() => dropUncited(db, evidenceFiles, [...SEAMS, ...MENTIONS, ...rewritten, ...(reown ? ['codeowners'] : [])]))()
+      // A removed file's rows are gone once nothing cites them; one still cited would name a file the snapshot does not hold.
+      if (patch?.removed.length && db.prepare('select 1 from evidence where file_id in (select value from json_each(@f)) union all select 1 from symbol where file_id in (select value from json_each(@f)) limit 1').get({ f: JSON.stringify(patch.removed.map(fileId)) })) throw new NotPatchable('a row still cites a removed file')
       // Build modules a syntax-tier edge ties into a cycle, in an ecosystem whose builds forbid one (FR178).
       const cycles = moduleCycles(db)
       db.prepare("insert into meta (key, value) values ('ffi_seams', ?)").run(ffiCensus(ffi))
@@ -868,7 +893,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       progress({ phase: 'seal', stage: 'patch record', done: 0, total: 0 })
       fs.rmSync(stagingDir(dataDir, snapshotId), { recursive: true, force: true })
       // What the next index needs to patch this snapshot; a snapshot without it is built whole.
-      try { writeSide(dataDir, { v: 1, snapshot: snapshotId, workspace: workspaceDigests, doc_refs: Object.fromEntries(refsByFile), relationships }) } catch (e) { log('warning', 'patch record not written; the next index builds whole', { error: String(e) }) }
+      try { writeSide(dataDir, { v: 1, snapshot: snapshotId, workspace: workspaceDigests, shapes: workspaceShapes, doc_refs: Object.fromEntries(refsByFile), relationships }) } catch (e) { log('warning', 'patch record not written; the next index builds whole', { error: String(e) }) }
       progress({ phase: 'seal', stage: 'cache prune', done: 0, total: 0 })
       for (const run of runs) cache.prune(repo.id, run.spec.id, run.keys!.values())
       return settle({ snapshotId, status: 'published', analysisMode, counts, reuse: lock.reuse ?? reuse, ...(builtWhole && !patch ? { built_whole: builtWhole.replace(/\s+/g, ' ') } : {}), ...(patch ? { patched: true as const } : {}), commit: checkout?.git.commit, adapterPeakRssKb: await peaks(), adapterPhaseMs: phases(), adapterBudgets, ...(memoryRestarts.length ? { memoryRestarts } : {}), ...(fallbacks.length ? { fallbacks } : {}), ...(batches.done ? { resumed: batches } : {}), ...(partialResult ? { partial: partialResult } : {}) })
@@ -970,7 +995,8 @@ class FactWriter {
     const hashes = new Map<string, Hash>()
     for (const { rel, producer, qualified } of items) {
       if (SEAMS.includes(producer.id)) continue
-      const file = goSource(producer.id, rel.site.path) ? rel.site.path : ''
+      // Outside the Go syntax tier, one digest per adapter: one written again whole (#740) may change without another changing.
+      const file = goSource(producer.id, rel.site.path) ? rel.site.path : `\n${producer.id}`
       let hash = hashes.get(file)
       if (!hash) hashes.set(file, hash = createHash('sha256'))
       const symbol = (local: string | undefined) => local && this.localToSymbol.get(qualified ? local : `${producer.id}:${local}`)
@@ -1008,11 +1034,13 @@ class FactWriter {
   /**
    * Rewrites the symbols of re-analysed files over their rows in the snapshot being patched, row for row, so each keeps its place.
    * A symbol the files declare anew (an appended export) is inserted where a clean index writes it: after the symbol before it in its
-   * file, or before the one after it, the rows behind it moving up a place in the symbol table and in the full-text index. A symbol the files no longer declare has its rows deleted and the gap closed (FR6400). Refused (the
-   * index then builds whole) when a symbol moves, or changes its kind, names or stable key, when a new symbol is its file's
-   * only one, or when it takes the id of another row. Returns the ids the old rows had.
+   * file, or before the one after it, the rows behind it moving up a place in the symbol table and in the full-text index. A symbol the files no longer declare has its rows deleted and the gap closed (FR6400).
+   * A file none of whose rows the copy holds (an added file, #740) goes after the rows of the nearest file before it in `order` that has
+   * any, else before those of the nearest one after it, the rows behind it moving up once by its count. Refused (the
+   * index then builds whole) when a symbol moves, or changes its kind, names or stable key, when no file of `order` has rows to place
+   * a new file by, or when a new symbol takes the id of another row. Returns the ids the old rows had.
    */
-  patchSymbols(symbols: AnalyzeResponse['symbols'], p: Producer, fileIds: string[]): string[] {
+  patchSymbols(symbols: AnalyzeResponse['symbols'], p: Producer, fileIds: string[], order: string[]): string[] {
     type Old = { rowid: number; id: string; kind: string; name: string; qualified_name: string; stable_key: string }
     const keys = this.stableKeys(symbols)
     const old = this.db.prepare('select rowid, id, kind, name, qualified_name, stable_key from symbol where file_id in (select value from json_each(?)) order by rowid').all(JSON.stringify(fileIds)) as Old[]
@@ -1051,22 +1079,36 @@ class FactWriter {
       this.localToSymbol.set(`${p.id}:${s.local_id}`, id)
     })
     // Every row from `from` on moves up a place: negated first, so no row meets the one it moves onto.
-    const shift = (table: 'symbol' | 'symbol_fts', which: 'symbol' | 'fts', from: number) => {
-      this.db.prepare(`update ${table} set rowid = -(rowid + 1) where rowid >= ?`).run(from)
+    const shift = (table: 'symbol' | 'symbol_fts', which: 'symbol' | 'fts', from: number, by = 1) => {
+      this.db.prepare(`update ${table} set rowid = -(rowid + ${Math.trunc(by)}) where rowid >= ?`).run(from)
       this.db.prepare(`update ${table} set rowid = -rowid where rowid < 0`).run()
-      place[which].forEach((r, i) => { if (r >= from) place[which][i] = r + 1 })
+      place[which].forEach((r, i) => { if (r >= from) place[which][i] = r + by })
     }
+    // The places a file placed by `slot` made for its later symbols.
+    let room = 0
     symbols.forEach((s, i) => {
+      if (i > 0 && symbols[i - 1]!.path !== s.path) room = 0
       if (was[i]) return
       // The neighbour in its own file that fixes where it goes: the symbol before it, else the old symbol after it.
       const before = i > 0 && symbols[i - 1]!.path === s.path ? i - 1 : -1
       const after = before < 0 ? symbols.findIndex((t, j) => j > i && t.path === s.path && was[j]) : -1
-      if (before < 0 && after < 0) throw new NotPatchable('a new symbol is the only one of its file')
       const id = this.symbolId(s)
       if (this.db.prepare('select 1 from symbol where id = ?').get(id)) throw new NotPatchable('a new symbol takes the id of another row')
-      const to = { symbol: before >= 0 ? place.symbol[before]! + 1 : place.symbol[after]!, fts: before >= 0 ? place.fts[before]! + 1 : place.fts[after]! }
-      shift('symbol', 'symbol', to.symbol)
-      shift('symbol_fts', 'fts', to.fts)
+      let to: { symbol: number; fts: number }
+      if (before < 0 && after < 0) {
+        const at = this.slot(s.path, order)
+        room = symbols.filter((t) => t.path === s.path).length
+        to = { symbol: at.symbol, fts: at.fts }
+        if (at.room.symbol < room) shift('symbol', 'symbol', to.symbol, room)
+        if (at.room.fts < room) shift('symbol_fts', 'fts', to.fts, room)
+      } else {
+        to = { symbol: before >= 0 ? place.symbol[before]! + 1 : place.symbol[after]!, fts: before >= 0 ? place.fts[before]! + 1 : place.fts[after]! }
+        if (!room) {
+          shift('symbol', 'symbol', to.symbol)
+          shift('symbol_fts', 'fts', to.fts)
+        }
+      }
+      room = Math.max(0, room - 1)
       this.db.prepare('insert into symbol (rowid, id, kind, name, qualified_name, stable_key, file_id, start_byte, end_byte, start_line, end_line, signature, evidence_id, roles, detail) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(to.symbol, id, s.kind, s.name, s.qualified_name, keys.get(s)!, ...values(s))
       this.db.prepare('insert into symbol_fts (rowid, symbol_id, name, qualified_name) values (?, ?, ?, ?)').run(to.fts, id, s.name, s.qualified_name)
       place.symbol[i] = to.symbol
@@ -1097,8 +1139,31 @@ class FactWriter {
     for (const o of old) o.rowid -= gone.filter((g) => g.rowid < o.rowid).length
   }
 
-  /** Replace one file's declarations in its original row range, leaving later files in place. */
-  replaceGoSymbols(symbols: AnalyzeResponse['symbols'], producer: Producer, fileIds: string[]): void {
+  /**
+   * Where the rows of a file that has none go (#740): after those of the nearest file before it in `order` that has rows, else before those of
+   * the nearest one after it; with the free rowids there, before the next row, in the symbol table and in the full-text index.
+   */
+  private slot(file: string, order: string[]): { symbol: number; fts: number; room: { symbol: number; fts: number } } {
+    const edge = (f: string, last: boolean) => this.db.prepare(`select rowid, id from symbol where file_id = ? order by rowid ${last ? 'desc' : 'asc'} limit 1`).get(this.fileId(f)) as { rowid: number; id: string } | undefined
+    const ftsOf = (id: string) => this.db.prepare('select rowid from symbol_fts where symbol_id = ?').pluck().get(id) as number | undefined
+    /** The first free rowid at or before `at` with every row before it below, and how many follow it free. */
+    const free = (table: string, at: number) => {
+      const from = Number(this.db.prepare(`select coalesce(max(rowid), 0) from ${table} where rowid < ?`).pluck().get(at)) + 1
+      const next = this.db.prepare(`select min(rowid) from ${table} where rowid >= ?`).pluck().get(from) as number | null
+      return { from, room: next === null ? Infinity : next - from }
+    }
+    const at = order.indexOf(file)
+    let row: { rowid: number; id: string } | undefined, after = false
+    for (let j = at - 1; at >= 0 && j >= 0 && !row; j--) { row = edge(order[j]!, true); after = true }
+    for (let j = at + 1; at >= 0 && j < order.length && !row; j++) { row = edge(order[j]!, false); after = false }
+    const fts = row && ftsOf(row.id)
+    if (!row || fts === undefined) throw new NotPatchable('an added file has no row to be placed by')
+    const [s, f] = [free('symbol', row.rowid + Number(after)), free('symbol_fts', fts + Number(after))]
+    return { symbol: s.from, fts: f.from, room: { symbol: s.room, fts: f.room } }
+  }
+
+  /** Replace one file's declarations in its original row range, leaving later files in place; an added file takes a slot, a removed one leaves its range. */
+  replaceGoSymbols(symbols: AnalyzeResponse['symbols'], producer: Producer, fileIds: string[], order: string[]): void {
     type Old = { rowid: number; id: string; kind: string; extractor: string }
     const oldAt = this.db.prepare('select s.rowid, s.id, s.kind, e.extractor from symbol s join evidence e on e.id = s.evidence_id where s.file_id = ? order by s.rowid')
     const nextAt = this.db.prepare('select min(rowid) from symbol where rowid > ?').pluck()
@@ -1111,6 +1176,21 @@ class FactWriter {
       const old = oldAt.all(file) as Old[]
       const first = old[0]?.rowid, last = old.at(-1)?.rowid
       const modules = fresh.filter((s) => s.kind === 'module')
+      // A Go file declares its module at least, so one with no symbols is removed, and one with no rows is added (#740).
+      if (!fresh.length && !old.some((s) => s.extractor !== producer.id)) {
+        for (const s of old) {
+          if (!dropFts.run(s.rowid, s.id).changes) throw new NotPatchable('a Go file has out of order full-text rows')
+          dropSymbol.run(s.rowid)
+        }
+        continue
+      }
+      if (!old.length && modules.length === 1) {
+        // A clean index leaves free rowids after each Go declaration, so an added file of fewer usually fits after the file before it.
+        const at = this.slot(fresh[0]!.path, order)
+        if (at.symbol !== at.fts || at.room.symbol < fresh.length || at.room.fts < fresh.length) throw new NotPatchable('an added Go file has no free rows where a clean index writes it')
+        this.symbols(fresh, producer, at.symbol)
+        continue
+      }
       const priorModules = old.filter((s) => s.kind === 'module')
       if (first === undefined || last === undefined || old.some((s) => s.extractor !== producer.id) ||
           modules.length !== 1 || priorModules.length !== 1 || this.symbolId(modules[0]!) !== priorModules[0]!.id) {
@@ -1295,6 +1375,18 @@ class FactWriter {
       return { kind: 'external', id }
     }
     return { kind: null, id: null }
+  }
+
+  /** Removes what `ownership` wrote, teams included, so a patch writes it again as a clean index does: the teams last, in the order it makes them. */
+  clearOwnership(): void {
+    this.db.exec(`create temp table patch_owned (id text primary key) without rowid;
+      insert into patch_owned select id from assertion where adapter = 'codeowners';
+      delete from symbol_fts where symbol_id in (select target_id from assertion where id in (select id from patch_owned));
+      delete from symbol where id in (select target_id from assertion where id in (select id from patch_owned));
+      delete from edge where type = 'owned_by' and src in (select source_id from assertion where id in (select id from patch_owned)) and assertion_id in (select id from patch_owned);
+      delete from assertion_evidence where assertion_id in (select id from patch_owned);
+      delete from assertion where id in (select id from patch_owned);
+      drop table patch_owned`)
   }
 
   /** Teams from CODEOWNERS, and owned_by from every file module and project to the owners of the last matching rule. */

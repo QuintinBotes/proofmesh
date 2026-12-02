@@ -14,7 +14,7 @@ export class NotPatchable extends Error {
 }
 
 /** What a patch needs of a snapshot that the snapshot does not hold, kept beside it in the cache and never part of it. */
-export type PatchSide = { v: 1; snapshot: string; workspace: Record<string, string>; doc_refs: Record<string, DocRef[]>; relationships?: Record<string, string> }
+export type PatchSide = { v: 1; snapshot: string; workspace: Record<string, string>; doc_refs: Record<string, DocRef[]>; relationships?: Record<string, string>; /** Each workspace digest without its relationships (#740). */ shapes?: Record<string, string> }
 const sideFile = (dataDir: string, id: string) => path.join(dataDir, 'cache', 'patch', `${id}.json`)
 
 export function readSide(dataDir: string, id: string): PatchSide | undefined {
@@ -45,8 +45,10 @@ export const goSource = (adapter: string, file: string): boolean => adapter === 
 
 /**
  * The files to re-analyse and rewrite when the snapshot `prev` can be patched into this index's, or why it cannot. It can when its
- * identity differs only in the manifest, it holds the same files in the same order, and only Go, C# or TypeScript sources changed or need
- * analysing again: a file whose content or cache key differs from the one `prev` replayed, or whose facts are no longer cached.
+ * identity differs only in the manifest, the files it shares with this index are in the same order, and only Go, C# or TypeScript sources changed or need
+ * analysing again: a file whose content or cache key differs from the one `prev` replayed, or whose facts are no longer cached. A file
+ * added or removed (#740) is a TypeScript or Go source the patching adapter analyses or analysed: `added` and `removed` name them, and a
+ * removed one is in `files` as a re-analysed file that declares nothing.
  * `same` holds, for each of those files whose content `prev` holds, the facts object it replayed: a file whose new facts are that
  * object again is written as `prev` holds it, as if replayed, however many files are analysed again.
  */
@@ -61,7 +63,7 @@ export function planPatch(prev: Database.Database, a: {
   /** Whether a source file's text reads an environment variable. */
   readsEnv: (path: string) => boolean
   hasGoDigests?: boolean
-}): { adapter: string; files: Set<string>; meta: Map<string, string>; same: Map<string, string>; go: boolean; shared: Set<string> } | string {
+}): { adapter: string; files: Set<string>; meta: Map<string, string>; same: Map<string, string>; go: boolean; shared: Set<string>; added: string[]; removed: string[] } | string {
   const meta = new Map(prev.prepare('select key, value from meta').raw().all() as Array<[string, string]>)
   const bare = (identity: Record<string, unknown>) => canonicalJson({ ...identity, manifest_hash: null })
   const was = JSON.parse(meta.get('identity') ?? '{}') as Record<string, unknown>
@@ -75,12 +77,21 @@ export function planPatch(prev: Database.Database, a: {
     })
     return `its identity differs in ${differs.join(', ') || 'its shape'}`
   }
+  // The tables a patch writes are the ones its copy was sealed with.
+  if (meta.has('format_version') && meta.get('format_version') !== a.identity.format_version) return 'its format version differs'
   for (const key of ['partial', 'fallbacks', 'body_hash_missing']) if (meta.has(key)) return `it records ${key}`
-  const rows = prev.prepare('select path, content_hash from file order by rowid').all() as Array<{ path: string; content_hash: string | null }>
-  if (rows.length !== a.paths.length || rows.some((r, i) => r.path !== a.paths[i])) {
-    const [had, has] = [new Set(rows.map((r) => r.path)), new Set(a.paths)]
-    const added = a.paths.filter((x) => !had.has(x)), removed = rows.filter((r) => !has.has(r.path)).map((r) => r.path)
-    return `the files differ: ${added.length} added${added[0] ? ` (${added[0]})` : ''}, ${removed.length} removed${removed[0] ? ` (${removed[0]})` : ''}${added.length || removed.length ? '' : ', in another order'}`
+  const rows = prev.prepare('select path, content_hash, capabilities from file order by rowid').all() as Array<{ path: string; content_hash: string | null; capabilities: string }>
+  const [had, has] = [new Set(rows.map((r) => r.path)), new Set(a.paths)]
+  const added = a.paths.filter((x) => !had.has(x)), gone = rows.filter((r) => !has.has(r.path))
+  const kept = a.paths.filter((x) => had.has(x))
+  if (rows.filter((r) => has.has(r.path)).some((r, i) => r.path !== kept[i])) return 'the files differ: in another order'
+  // A removed file the patching adapter analysed is patched out as a re-analysed file that declares nothing (#740).
+  const removed = new Set<string>(), goRemoved = new Set<string>()
+  for (const r of gone) {
+    const tier = r.content_hash === null ? undefined : (JSON.parse(r.capabilities) as { tier?: string }).tier
+    if (tier === `precise:${PATCHED_ADAPTER}`) removed.add(r.path)
+    else if (tier === 'syntax' && a.hasGoDigests && r.path.endsWith('.go')) goRemoved.add(r.path)
+    else return `the files differ: ${added.length} added${added[0] ? ` (${added[0]})` : ''}, ${gone.length} removed (${r.path})`
   }
   if (canonicalJson((JSON.parse(meta.get('doc_links') ?? '{}') as { docs?: unknown }).docs ?? {}) !== canonicalJson(a.docs)) return 'a doc changed'
   if (canonicalJson((JSON.parse(meta.get('env_vars') ?? '{}') as { files?: unknown }).files ?? {}) !== canonicalJson(a.envFiles)) return 'an environment file changed'
@@ -111,6 +122,7 @@ export function planPatch(prev: Database.Database, a: {
     }
   }
   for (const r of rows) {
+    if (!has.has(r.path)) continue
     const now = a.hashes.get(r.path)
     if (now === undefined && r.content_hash !== null) return `${r.path} is no longer captured`
     if (now !== undefined && r.content_hash === null) {
@@ -119,6 +131,13 @@ export function planPatch(prev: Database.Database, a: {
     }
     if (now !== undefined && now !== r.content_hash && !files.has(r.path) && !goFiles.has(r.path)) return `${r.path} changed`
   }
+  for (const p of added) if (!files.has(p) && !goFiles.has(p)) return `the files differ: ${p} is added and no patching adapter analyses it`
+  if (removed.size) {
+    if (adapter && adapter !== PATCHED_ADAPTER) return `${adapter} analyses files again and a ${PATCHED_ADAPTER} file is removed`
+    adapter = PATCHED_ADAPTER
+  }
+  for (const p of removed) files.add(p)
+  for (const p of goRemoved) goFiles.add(p)
   if (goFiles.size && files.size) return 'Go and another adapter both analyse files again'
   if (!files.size && !goFiles.size) return 'no file is analysed again'
   // Environment variables are kept as the copy holds them (FR3045), so a file that reads or read one is known to need a whole build now, not after the adapters have analysed it.
@@ -128,7 +147,7 @@ export function planPatch(prev: Database.Database, a: {
   // Evidence IDs are content-derived. When two paths share bytes, a whole write decides
   // which path owns their common evidence by write order.
   const shared = new Set<string>()
-  if (goFiles.size || adapter === 'csharp') {
+  if (goFiles.size || adapter === 'csharp' || added.length || gone.length) {
     for (const hashes of [content, a.hashes]) {
       const first = new Map<string, string>()
       for (const [file, hash] of hashes) {
@@ -139,14 +158,18 @@ export function planPatch(prev: Database.Database, a: {
       }
     }
   }
-  return { adapter: adapter ?? 'syntax', files: goFiles.size ? goFiles : files, meta, same, go: goFiles.size > 0, shared }
+  return { adapter: adapter ?? 'syntax', files: goFiles.size ? goFiles : files, meta, same, go: goFiles.size > 0, shared, added, removed: [...removed, ...goRemoved] }
 }
 
 /** Rebinding can change an untouched caller even when its new target is outside the edited file. */
-export function changedGoSites(before: Record<string, string>, after: Record<string, string>): Set<string> {
-  if (before[''] !== after['']) throw new NotPatchable('relationships outside the Go syntax tier changed')
+export function changedGoSites(before: Record<string, string>, after: Record<string, string>, rewritten = new Set<string>()): Set<string> {
   const files = new Set([...Object.keys(before), ...Object.keys(after)])
-  files.delete('')
+  // Keys of relationships outside the Go syntax tier are `\n` and their adapter (a patch record before #740 has one, '').
+  for (const key of files) {
+    if (key !== '' && !key.startsWith('\n')) continue
+    files.delete(key)
+    if (before[key] !== after[key] && !rewritten.has(key.slice(1))) throw new NotPatchable('relationships outside the Go syntax tier changed')
+  }
   return new Set([...files].filter((file) => before[file] !== after[file]))
 }
 
