@@ -20,7 +20,7 @@ The repository is indexed in Proofmesh, and its tools answer from a sealed snaps
 - `get_external_usage`: how many call sites, files and projects use an external library, by module, type or member.
 - `get_property_reads` with an endpoint: the entity properties it reads statically, compared with imported runtime reads.
 
-Before asserting that something is unused, unreachable or absent, call `verify_claim`. Repeat its conclusion as given: a claim that is only `bounded` or `qualified` is not "none".
+Before asserting that something is unused, unreachable or absent, call `verify_claim`: "X is unused" or "nothing calls X" is `{ type: "unused", target: { name, path } }`, and "A never reaches B" is `no_path` with a `source` and a `target`. Repeat its conclusion as given: a claim that is only `bounded` or `qualified` is not "none".
 
 Prefer Proofmesh for call paths through interfaces and dependency injection, framework wiring (routes, handlers, jobs, flags, tables), ownership and impact. Prefer text search for string literals, configuration values and files outside the indexed languages. Every JSON envelope names the snapshot `commit` and `ref`, and a lean header names the snapshot and whether it is current (`workspace_status` or `envelope: "compact"` gives its commit and ref): check them against the branch you care about before trusting an answer.
 
