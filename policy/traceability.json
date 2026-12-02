@@ -4217,6 +4217,24 @@
     "FR7975": [
       "packages/proofmesh/test/patch-add-delete.test.ts"
     ],
+    "FR8040": [
+      "packages/proofmesh/test/member-programs.test.ts"
+    ],
+    "FR8041": [
+      "packages/proofmesh/test/member-programs.test.ts"
+    ],
+    "FR8042": [
+      "packages/proofmesh/test/member-programs.test.ts"
+    ],
+    "FR8043": [
+      "packages/proofmesh/test/member-programs.test.ts"
+    ],
+    "FR8044": [
+      "packages/proofmesh/test/member-programs.test.ts"
+    ],
+    "FR8045": [
+      "packages/proofmesh/test/member-programs.test.ts"
+    ],
     "FR8000": [
       "e2e/ecosystem.spec.ts"
     ],
