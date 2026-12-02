@@ -538,7 +538,8 @@
         "required": ["path", "reason"],
         "properties": {
           "path": { "type": "string" },
-          "reason": { "type": "string" }
+          "reason": { "type": "string" },
+          "generated": { "type": "boolean" }
         }
       }
     },

@@ -4250,6 +4250,36 @@
     "FR8214": [
       "packages/proofmesh/test/member-config-dir.test.ts"
     ],
+    "FR8260": [
+      "packages/proofmesh/test/oss-774-776.test.ts"
+    ],
+    "FR8261": [
+      "packages/proofmesh/test/oss-774-776.test.ts"
+    ],
+    "FR8262": [
+      "packages/proofmesh/test/oss-774-776.test.ts"
+    ],
+    "FR8263": [
+      "packages/proofmesh/test/oss-774-776.test.ts"
+    ],
+    "FR8264": [
+      "packages/proofmesh/test/oss-774-776.test.ts"
+    ],
+    "FR8265": [
+      "packages/proofmesh/test/oss-774-776.test.ts"
+    ],
+    "FR8290": [
+      "packages/proofmesh/test/hub-impact-keys.test.ts"
+    ],
+    "FR8291": [
+      "packages/proofmesh/test/hub-impact-keys.test.ts"
+    ],
+    "FR8292": [
+      "packages/proofmesh/test/hub-impact-keys.test.ts"
+    ],
+    "FR8293": [
+      "packages/proofmesh/test/hub-impact-keys.test.ts"
+    ],
     "FR8300": [
       "packages/proofmesh/test/analysis-workers.test.ts"
     ],
@@ -4418,6 +4448,18 @@
     ],
     "FR8422": [
       "packages/proofmesh/test/pyright-silent.test.ts"
+    ],
+    "FR8380": [
+      "packages/proofmesh/test/verify-claim-unused.test.ts"
+    ],
+    "FR8381": [
+      "packages/proofmesh/test/verify-claim-unused.test.ts"
+    ],
+    "FR8382": [
+      "packages/proofmesh/test/verify-claim-unused.test.ts"
+    ],
+    "FR8383": [
+      "packages/proofmesh/test/verify-claim-unused.test.ts"
     ],
     "FR7900": [
       "packages/proofmesh/test/compose-quoted-env.test.ts"

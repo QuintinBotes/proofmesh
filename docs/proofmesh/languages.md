@@ -486,7 +486,7 @@ Test code is recognised in two ways, and a symbol is decided on its own: by the 
 - C and C++. Files: `*_test.*`, `*_unittest.*`. Entry points: googletest `TEST`, `TEST_F`, `TEST_P` and the typed variants.
 - Swift. Files: `Tests/`. Entry points: a `test*` method with no parameter of a class inheriting an `XCTestCase`, and a function marked `@Test`.
 - C#. Files: `*Tests.cs`, `*.Tests` projects. Entry points: `[Fact]`, `[Theory]`, `[Test]`, `[TestCase]`, `[TestCaseSource]`, `[TestMethod]` and `[DataTestMethod]`, matched by name under any namespace. A type that holds one is test code wherever it sits, even outside a `*Tests.cs` file or a test project (before roles only the path and the project decided). Limitation: a `partial` class is read one file at a time, so a part that holds no test attribute is not marked test support when another part does.
-- TypeScript and JavaScript. Files: `*.test.*`, `*.spec.*`, `tests/`, `__tests__/`, `spec/`. Entry points: none: a `test('name', fn)` callback is not a symbol.
+- TypeScript and JavaScript. Files: `*.test.*`, `*.spec.*`, `*-test.*`, `*-spec.*` (such as `*.integration-test.ts`), `tests/`, `__tests__/`, `spec/`. Entry points: none: a `test('name', fn)` callback is not a symbol.
 
 A symbol carries optional `roles` (adapter protocol 1.1, snapshot format 0.9): `test` for an entry point, `test_support` for test code that is none, by its scope: the members of a `#[cfg(test)]` module, a class holding a test and the helpers of a test class. A symbol with neither has no `roles`. An adapter that sends none is as valid as before, and a snapshot sealed earlier has none, so it is decided by its path.
 
