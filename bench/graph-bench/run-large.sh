@@ -13,6 +13,10 @@
 # directory, and the edit run changes one C# file by one comment line and restores it.
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# `table` indexes vscode, roslyn, kubernetes and rust-analyzer one at a time (depth-1 clones in a temporary directory, deleted after each)
+# and writes results/large-table.md and .json (#628); it holds the shared benchmark lock (bench_lock.py) for the whole run.
+#   sh bench/graph-bench/run-large.sh table [vscode|roslyn|kubernetes|rust-analyzer ...]
+if [ "${1:-}" = table ]; then shift; exec python3 -B "$HERE/bench_lock.py" node "$HERE/large-table.mjs" "$@"; fi
 SRC="${1:-https://github.com/dotnet/aspnetcore.git}"
 COPY="${2:-${TMPDIR:-/tmp}/graph-bench-large}"
 COMMIT=7387de91234d3ef751fa50b3d1bfede4130213ff # tag v10.0.0 of dotnet/aspnetcore (MIT)
