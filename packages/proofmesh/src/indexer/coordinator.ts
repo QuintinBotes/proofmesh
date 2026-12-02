@@ -41,7 +41,7 @@ import { moduleCycles } from './module-cycles.js'
 import { CLIENT_ADAPTERS, clientsFor } from './clients.js'
 import { DOC_LINKS_VERSION, isDoc, resolveMentions, scanDoc, staleMentions, type Mention, type Stale } from './doc-links.js'
 import { DOC_COMMENTS_VERSION, fillDocComments, type DocRef } from './doc-comments.js'
-import { envFile, envRows, reads, ENV_VARS_VERSION, envCandidate, isEnvDefiner, redactValues, READ_LANGUAGES, type EnvRow } from './env-vars.js'
+import { envFile, envRows, ENV_VARS_VERSION, envCandidate, isEnvDefiner, redactValues, READ_LANGUAGES, type EnvRow } from './env-vars.js'
 
 export type IndexResult = {
   snapshotId: string
@@ -426,7 +426,6 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           identity, paths: discovered.map((d) => d.path), hashes: new Map(captured.map((c) => [c.path, c.hash])),
           docs: Object.fromEntries(docs.map((d) => [d.path, d.hash])), envFiles: Object.fromEntries(envFiles.map((e) => [e.path, e.hash])),
           runs: runs.map((r) => ({ id: r.spec.id, sources: r.sources.map((s) => s.path), keys: r.keys!, rekey: r.rekey })), cached: (key) => cache!.has(key), hasGoDigests: !!side?.relationships,
-          readsEnv: (p) => { const c = captured.find((x) => x.path === p); return !!c?.language && READ_LANGUAGES.has(c.language) && reads(c.path, c.language, store.read(c.hash)?.toString('utf8') ?? '').length > 0 },
         })
         if (typeof plan === 'string') { builtWhole = plan; log('debug', 'snapshot not patched', { reason: plan }) }
         else if (plan) { patch = { base, ...plan, side: side! }; builtWhole = undefined; log('debug', 'patching snapshot', { from: base.id, files: plan.files.size }) }
@@ -751,12 +750,16 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const evidenceFiles = [...pFileIds]
       let relationships: Record<string, string> | undefined
       let staleIds: string[] = []
+      let envWas = new Set<string>()
       if (patch) {
         if (memoryRestarts.length || partial.size || late || runs.some((r) => r.dead || r.unstartable || r.initFailure) || patched.results.length !== patch.files.size - patch.removed.length || patched.results.some((f) => f.status !== 'ok')) throw new NotPatchable('an adapter did not analyse every file')
         const producer = patched.producer!, files = patch.files
         log('debug', 'patch writes the files whose facts changed', { files: files.size })
         const list = (xs: Iterable<string>) => JSON.stringify([...xs])
+        // The environment-variable rows are written again whole after everything else, as a clean index writes them (#797): the files that had any are scanned again with the re-analysed ones.
+        envWas = new Set(db.prepare("select distinct f.path from evidence e join file f on f.id = e.file_id where e.extractor = 'env-vars'").pluck().all() as string[])
         db.transaction(() => {
+          writer.clearEnvVars()
           // The sources of the patching adapter in the order a clean index writes them, which places an added file's rows.
           const order = runs.find((r) => r.spec.id === producer.id)!.sources.map((x) => x.path)
           if (patch!.go) writer.replaceGoSymbols(patched.symbols, producer, pFileIds, order)
@@ -796,10 +799,6 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
 
           writer.relationships(touched, writeProgress)
         })()
-        // Environment variables are kept as the copy holds them, so neither it nor this index may have any in the re-analysed files.
-        const dynamic = (JSON.parse(patch.meta.get('env_vars') ?? '{}') as { incomplete?: string[] }).incomplete ?? []
-        const envIn = envRows(db, captured.filter((c) => (files.has(c.path) || dynamic.includes(c.path)) && c.language && READ_LANGUAGES.has(c.language)).map((c) => ({ path: c.path, language: c.language!, hash: c.hash })), envFiles, (h) => store.read(h))
-        if (envIn.rows.some((r) => files.has(r.site.path)) || db.prepare("select 1 from evidence where extractor = 'env-vars' and file_id in (select value from json_each(?))").get(list(pFileIds))) throw new NotPatchable('a re-analysed file reads an environment variable')
       } else {
         if (hasGo) relationships = writer.relationshipDigests(linked)
         db.transaction(() => {
@@ -868,19 +867,20 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         writer.mentions(mentions.recorded.filter((m) => !m.source), { id: 'doc-links', version: DOC_LINKS_VERSION, mode: 'no_execution' })
         writer.mentions(mentions.recorded.filter((m) => m.source && m.target?.id !== m.source), docComments)
       })()
-      // Environment variables: who reads each and where the repository sets it (FR2260 to FR2266).
-      const envSources = captured.filter((c) => c.role === 'source' && c.language && READ_LANGUAGES.has(c.language) && !notUtf8.has(c.path) && fileResults.get(c.path)?.status === 'ok').map((c) => ({ path: c.path, language: c.language!, hash: c.hash }))
-      const env = patch ? { rows: [], incomplete: [] } : envRows(db, envSources, envFiles, (h) => store.read(h))
-      if (patch?.meta.has('env_vars')) db.prepare("insert into meta (key, value) values ('env_vars', ?)").run(patch.meta.get('env_vars'))
-      else if (!patch && (env.rows.length || envFiles.length)) {
+      // Hashing needs each file's captured text and the declared spans, so it follows the last write and costs adapters nothing (FR130).
+      // The assertions a patch did not write again are gone before the environment variables read the calls of the wrappers.
+      db.transaction(() => writer.dropUnwritten(staleIds))()
+      // Environment variables: who reads each and where the repository sets it (FR2260 to FR2266). A patch wrote none yet: the files it re-analysed and the ones that had any are read again, and a file with none has none to read.
+      const envSources = captured.filter((c) => c.role === 'source' && c.language && READ_LANGUAGES.has(c.language) && !notUtf8.has(c.path) && fileResults.get(c.path)?.status === 'ok' && (!patch || patch.files.has(c.path) || envWas.has(c.path))).map((c) => ({ path: c.path, language: c.language!, hash: c.hash }))
+      const env = envRows(db, envSources, envFiles, (h) => store.read(h))
+      if (env.rows.length || envFiles.length) {
         db.transaction(() => writer.envVars(env.rows, { id: 'env-vars', version: ENV_VARS_VERSION, mode: 'no_execution' }))()
         db.prepare("insert into meta (key, value) values ('env_vars', ?)").run(canonicalJson({ files: Object.fromEntries(envFiles.map((e) => [e.path, e.hash])), incomplete: env.incomplete }))
       }
-      // Hashing needs each file's captured text and the declared spans, so it follows the last write and costs adapters nothing (FR130).
-      db.transaction(() => writer.dropUnwritten(staleIds))()
       fillSites(db, writeProgress('relationship sites'), patch ? writer.written : undefined)
       // Teams written again are hashed again, in the ownership file.
-      const unreadable = fillBodyHashes(db, store, patchedFiles && reown && ownersFile ? new Set([...patchedFiles, fileId(ownersFile)]) : patchedFiles, writeProgress('body hashes'))
+      const hashed = patchedFiles && new Set([...patchedFiles, ...(reown && ownersFile ? [fileId(ownersFile)] : []), ...(db.prepare("select distinct file_id from symbol where kind = 'env_var'").pluck().all() as string[])])
+      const unreadable = fillBodyHashes(db, store, hashed, writeProgress('body hashes'))
       writeProgress('metrics')()
       const unmeasured = await measuring.finish(writeProgress('metrics'))
       if (unmeasured.length) log('warning', 'metrics process failed; these files keep not_available metrics', { count: unmeasured.length, paths: unmeasured.slice(0, 20) })
@@ -1432,6 +1432,19 @@ class FactWriter {
       return { kind: 'external', id }
     }
     return { kind: null, id: null }
+  }
+
+  /** Removes what `envVars` wrote, so a patch writes it again as a clean index does, last (#797). */
+  clearEnvVars(): void {
+    this.db.exec(`create temp table patch_env (id text primary key) without rowid;
+      insert into patch_env select id from assertion where adapter = 'env-vars';
+      delete from edge where assertion_id in (select id from patch_env);
+      delete from assertion_evidence where assertion_id in (select id from patch_env);
+      delete from assertion where id in (select id from patch_env);
+      delete from symbol_fts where symbol_id in (select id from symbol where kind = 'env_var');
+      delete from symbol where kind = 'env_var';
+      delete from evidence where extractor = 'env-vars';
+      drop table patch_env`)
   }
 
   /** Removes what `ownership` wrote, teams included, so a patch writes it again as a clean index does: the teams last, in the order it makes them. */

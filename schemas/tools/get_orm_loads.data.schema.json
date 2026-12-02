@@ -59,7 +59,8 @@
               "typeorm",
               "prisma",
               "sqlalchemy",
-              "efcore"
+              "efcore",
+              "linq2db"
             ],
             "description": "The ORM the entity belongs to."
           },
@@ -235,7 +236,8 @@
               "typeorm",
               "prisma",
               "sqlalchemy",
-              "efcore"
+              "efcore",
+              "linq2db"
             ],
             "description": "The ORM the entity belongs to."
           },
