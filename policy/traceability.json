@@ -4281,6 +4281,27 @@
       "packages/proofmesh/test/csharp.injected-impact.test.ts",
       "packages/proofmesh/test/find-unused-fallback.test.ts"
     ],
+    "FR8170": [
+      "packages/proofmesh/test/pyright-death.test.ts"
+    ],
+    "FR8171": [
+      "packages/proofmesh/test/pyright-death.test.ts"
+    ],
+    "FR8172": [
+      "packages/proofmesh/test/pyright-death.test.ts"
+    ],
+    "FR8173": [
+      "packages/proofmesh/test/pyright-death.test.ts"
+    ],
+    "FR8174": [
+      "packages/proofmesh/test/pyright-death.test.ts"
+    ],
+    "FR8175": [
+      "packages/proofmesh/test/pyright-death.test.ts"
+    ],
+    "FR8176": [
+      "packages/proofmesh/test/pyright-death.test.ts"
+    ],
     "FR7900": [
       "packages/proofmesh/test/compose-quoted-env.test.ts"
     ],
