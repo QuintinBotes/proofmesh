@@ -2113,3 +2113,8 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR8013: MUST place labels (`placeLabels`) at the first position, beside the point they name, that covers no placed label and no point and stays inside the picture, taking the position that covers least when none is free, and the same input gives the same places.
 - FR8014: MUST stack claim markers (`stackPins`) within a range of tops when one is given, upwards first and downwards where upwards leaves the range.
 - FR8015: MUST give each of FR8000 to FR8014 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR8070: MUST list, as dependents of a C# interface a class takes in its constructor when the container constructs that class (`injects`), the class and the members that use the interface, not every member of the class, whatever the constructor form (primary constructor, or a constructor with a field); #718 did this for a primary constructor alone.
+- FR8071: MUST still reach the callers of a member that uses the injected interface, one level further each, so the answer lists what a change reaches through the members that use it.
+- FR8072: MUST, on a snapshot where the syntax tier read files for an adapter that failed or was unavailable (a `fallbacks` handoff), list no symbol of a language it read as `unused` in `find_unused` (it is `possibly_used`) and lead the limitations with a line naming the fallback and stating that the list is not evidence of non-use.
+- FR8073: MUST leave `find_unused` unchanged, with no such line, on a snapshot no adapter fell back on.
+- FR8074: MUST give each of FR8070 to FR8073 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

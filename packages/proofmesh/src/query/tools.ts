@@ -2223,13 +2223,14 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
 
   find_unused(ctx, input) {
     const kinds = (input.kinds as string[] | undefined) ?? ['function', 'class', 'struct', 'interface', 'type_alias', 'enum', 'variable']
-    const { rows, checked } = findUnused(ctx.db, ctx.store, { kinds, pathPrefix: input.path_prefix as string | undefined, topLevelOnly: input.top_level_only !== false, includeTests: input.include_tests === true, includeGenerated: input.include_generated === true })
+    const { rows, checked, fallback } = findUnused(ctx.db, ctx.store, { kinds, pathPrefix: input.path_prefix as string | undefined, topLevelOnly: input.top_level_only !== false, includeTests: input.include_tests === true, includeGenerated: input.include_generated === true })
     const count = (f: (r: UnusedRow) => boolean) => rows.filter(f).length
     const by = (b: UnusedRow['by']) => count((r) => r.by === b)
     const totals = { checked, unused: count((r) => r.group === 'unused'), reachable_only_by: { test: by('test'), framework: by('framework'), public_export: by('public_export') }, possibly_used: count((r) => r.group === 'possibly_used') }
     const refs = referencesNote(snapshotSummary(ctx.db, ctx.snapshot.id).capabilities.references)
     const end = ctx.page.offset + ctx.limits.max_rows
     const limitations = [
+      ...(fallback.files ? [`The syntax tier read ${fallback.files} file${fallback.files === 1 ? '' : 's'} of this snapshot because an adapter could not analyse them (${fallback.reasons.join(', ')}), and it resolves no call or import, so a symbol in a language it read is listed possibly_used, never unused: this list is not evidence of non-use. Make the adapter available (for a memory budget, \`proofmesh repo config <repository> --adapter <id> --memory-mb <MB>\`) and index again.`] : []),
       'A symbol is unused when no resolved relationship from another symbol uses it (a call, reference, import, inheritance or injection). A use by reflection, configuration, a string or a call that did not resolve is not seen, so read possibly_used and the unresolved calls before deleting anything.',
       ...(refs ? [refs] : []),
       ...(rows.some((r) => r.group === 'possibly_used' && r.path.endsWith('.rb') && r.kind === 'class') ? ['Ruby classes are never listed as unused: the syntax tier does not resolve constants or autoloading, so a use of a class is not seen; search for the constant before deleting.'] : []),
