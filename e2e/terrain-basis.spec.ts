@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { answered, ROOT, startView } from './view'
 
 // #46 story 2 on a framework fixture analysed by the syntax tier: app/shop calls app/billing (observed) and its Django model maps to a
-// table app/billing declares, by Django's naming convention (inferred).
+// table app/billing declares, by Django's naming convention (inferred). Six symbols: the model's field is one since #692.
 let view: Awaited<ReturnType<typeof startView>>
 test.beforeAll(async () => { view = await startView(path.join(ROOT, 'fixtures', 'terrain-basis', 'repo')) })
 test.afterAll(() => view?.stop())
@@ -11,7 +11,7 @@ test.afterAll(() => view?.stop())
 test('#46 story 2 FR1402 FR1403 FR1406 a bundle of observed and inferred relationships is two strokes with their own counts, and its list groups rows by basis', async ({ page }) => {
   await page.goto(view.launchUrl)
   await page.locator('.terrain[data-ready]').waitFor({ timeout: 60000 })
-  await expect(page.getByTestId('conclusion')).toContainText('5 symbols in 2 areas; 1 of 1 bundle between areas drawn')
+  await expect(page.getByTestId('conclusion')).toContainText('6 symbols in 2 areas; 1 of 1 bundle between areas drawn')
   // One pair, drawn twice: a solid stroke for the observed relationship and a dashed one for the inferred (FR1402).
   expect((await page.getByTestId('terrain-strokes').textContent())!.split(' ')).toEqual(['observed:1>0', 'inferred:1>0'])
   const bundle = page.getByRole('region', { name: 'Bundles' }).getByRole('button')
