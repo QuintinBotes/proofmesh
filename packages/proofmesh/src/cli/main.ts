@@ -1,5 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import os from 'node:os'
 import { pathToFileURL } from 'node:url'
 import path from 'node:path'
@@ -18,7 +20,7 @@ import { runWorkspaceLink } from './workspace-link.js'
 import { runServices } from './services.js'
 import { runDocs } from './docs.js'
 import { sha256File } from '../core/hash.js'
-import { normalizedDump, openSnapshot } from '../meshstore/snapshot.js'
+import { normalizedDumpChunks, openSnapshot } from '../meshstore/snapshot.js'
 import { indexRepository, testMs } from '../indexer/coordinator.js'
 import { watch } from '../indexer/watch.js'
 import { BUILT_IN, Registry, registryFor } from '../indexer/languages.js'
@@ -834,8 +836,7 @@ export async function main(argv: string[]): Promise<number> {
           const snap = catalog.snapshot(rest[2])
           if (!snap) throw new ProofmeshError('NOT_FOUND', `snapshot ${rest[2]} is not in the catalog`)
           const db = openSnapshot(catalog, snap)
-          process.stdout.write(normalizedDump(db))
-          db.close()
+          try { await pipeline(Readable.from(normalizedDumpChunks(db)), process.stdout, { end: false }) } finally { db.close() }
         } finally {
           catalog.close()
         }

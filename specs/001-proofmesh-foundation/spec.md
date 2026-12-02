@@ -2157,3 +2157,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR8244: MUST, on a second stall or death of the same session, give up on its remaining files as FR8173 says, their calls `unresolved` with `pyright_stalled` or `pyright_died` at once.
 - FR8245: MUST say so in a `warning` log line naming the reason (`pyright_stalled`) and the file it applies from, when a silent server is restarted and when a session is given up on.
 - FR8246: MUST give each of FR8240 to FR8245 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR8400: MUST give `proofmesh debug dump --normalized` the same lines as ever: every regular table but `meta` and the full-text tables as one JSON line `{"table","row"}`, tables by name and rows by primary key (all columns for a table without one), then the `symbol_fts` rows by symbol id, each line ending in a newline, and a lone newline for a snapshot with no rows.
+- FR8401: MUST produce the dump row by row in chunks of about 64 KiB, never as one string and never with every row held at once, so its memory does not depend on the size of the snapshot and a dump larger than the longest string (#785) does not fail with `Invalid string length`.
+- FR8402: MUST write those chunks to the command's output as it reads the rows, waiting for the reader when the output is full, and close the snapshot whether the write succeeds or not; the bytes are those of the one-string dump (FR8400).
+- FR8403: MUST give each of FR8400 to FR8402 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
