@@ -74,11 +74,12 @@ describe('#757 #758 #759 the Python adapter reads a call that sends a request, a
       const sym = (repo: string | null, id2: string | null) => (repo && id2 ? (snaps.get(repo)!.prepare('select qualified_name from symbol where id = ?').get(id2) as { qualified_name: string }).qualified_name : null)
       const rows = (db.prepare("select source_repository_id as sr, source_symbol_id as ss, target_repository_id as tr, target_symbol_id as ts, confidence, resolution from link where type = 'calls_endpoint'").all() as Array<{ sr: string; ss: string; tr: string | null; ts: string | null; confidence: number; resolution: string }>)
         .map((r) => ({ from: sym(r.sr, r.ss), to: r.tr ? `${names.get(r.tr)} ${sym(r.tr, r.ts)}` : null, confidence: r.confidence, resolution: r.resolution }))
-        .filter((r) => r.resolution === 'resolved').sort((a, b) => (a.from! < b.from! ? -1 : 1))
+        .filter((r) => r.resolution !== 'unresolved').sort((a, b) => (a.from! < b.from! ? -1 : 1))
+      // A call from test code links as a candidate, not a resolved link (#761).
       expect(rows).toEqual([
         { from: 'app/client:BillClient.add_order', to: 'billapi POST api/partner/v2/orders/add', confidence: 1, resolution: 'resolved' },
         { from: 'app/client:BillClient.sent', to: 'billapi POST api/partner/v2/orders/add', confidence: 1, resolution: 'resolved' },
-        { from: 'tests/test_mime:test_client', to: 'shopgw GET media/image/{image_id}', confidence: 0.9, resolution: 'resolved' },
+        { from: 'tests/test_mime:test_client', to: null, confidence: 0.9, resolution: 'candidate' }, // its target is listed among the candidates
       ])
       const portal = [...names].find(([, n]) => n === 'portalapp')![0]
       expect((snaps.get(portal)!.prepare(`select s.qualified_name as src, t.qualified_name as dst from assertion a join symbol s on s.id = a.source_id join symbol t on t.id = a.target_id where a.type = 'dispatches_to' and a.origin = 'framework_adapter' order by src`).all())).toEqual([
