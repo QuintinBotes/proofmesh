@@ -8562,7 +8562,7 @@ evidence: string[]
 }
 
 /**
- * Checks a structured claim against the snapshot layer by layer (scope, resolution, semantics, evidence integrity, replay, independent corroboration, execution) and returns each layer's outcome and a scoped verdict: supported, refuted, inconclusive, or invalid. Only the proposition is checked, never the prose statement.
+ * Checks a structured claim against the snapshot layer by layer (scope, resolution, semantics, evidence integrity, replay, independent corroboration, execution) and returns each layer's outcome and a scoped verdict: supported, refuted, inconclusive, or invalid. A claim that something is unused is the proposition type unused, which takes a target alone. Only the proposition is checked, never the prose statement.
  */
 export interface VerifyClaimInput {
 /**
@@ -8677,6 +8677,21 @@ path: string
  */
 relationships?: [string, ...(string)[]]
 max_depth?: number
+} | {
+type: "unused"
+/**
+ * A symbol ID of the snapshot, or kind:qualified name, which resolves in any snapshot. Or { name, path }: the symbol of that name in that file, kept as its kind:qualified name.
+ */
+target: (string | {
+/**
+ * The name a lean row shows (BudgetLedger.consume), or the plain name (consume); it must name one symbol in the file.
+ */
+name: string
+/**
+ * The repository-relative path of the file that declares the symbol.
+ */
+path: string
+})
 })
 }
 /**

@@ -2,12 +2,16 @@ import type Database from 'better-sqlite3'
 import type { EvidenceStore } from '../evidence/store.js'
 import { SqliteEdges, trace } from '../meshstore/traversal.js'
 import { resolveRef } from './notes.js'
+import { findUnused } from './structure.js'
+import { isTestPath } from './tests.js'
 
 /** A structured proposition about the graph; the claim's prose statement is kept but never checked (FR033). */
 export type Proposition =
   | { type: 'relationship'; source: string; relationship: string; target: string }
   | { type: 'path'; source: string; target: string; relationships?: string[]; max_depth?: number }
   | { type: 'no_path'; source: string; target: string; relationships?: string[]; max_depth?: number }
+  /** Nothing uses the target: the claim find_unused answers for one symbol, so "X is unused" has a form (#782). */
+  | { type: 'unused'; target: string }
 
 export type Outcome = 'pass' | 'fail' | 'not_run' | 'unsupported' | 'inconclusive' | 'unavailable'
 export type Layer = { name: 'scope' | 'resolution' | 'semantic' | 'integrity' | 'replay' | 'independent' | 'execution'; outcome: Outcome; detail: string }
@@ -22,7 +26,8 @@ const resolve = (db: Database.Database, ref: string) => (ref.startsWith('sym_') 
 export function verify(db: Database.Database, store: EvidenceStore, p: Proposition, limits: { maxDepth: number; maxRows: number; deadline: number }, scope: { snapshot: string; current: string | null }): { layers: Layer[]; verdict: Verdict; dependencies: { assertions: string[]; evidence: string[] }; limitations: string[] } {
   const limitations = ['The statement text is not checked; only the structured proposition is.']
   // IDs name one node of one snapshot (A16): an external symbol, or a symbol ID of another snapshot or repository, is outside this one.
-  const outside = [p.source, p.target].filter((ref) => ref.startsWith('ext_') || (ref.startsWith('sym_') && !db.prepare('select 1 from symbol where id = ?').get(ref)))
+  const refs = p.type === 'unused' ? [p.target] : [p.source, p.target]
+  const outside = refs.filter((ref) => ref.startsWith('ext_') || (ref.startsWith('sym_') && !db.prepare('select 1 from symbol where id = ?').get(ref)))
   if (outside.length) {
     const layers: Layer[] = [{ name: 'scope', outcome: 'fail', detail: `Outside snapshot ${scope.snapshot}: ${outside.join(', ')}` }]
     return finish(layers, 'inconclusive', { assertions: [], evidence: [] }, [...limitations, 'A claim is checked within one repository snapshot. An external symbol, or a symbol ID of another snapshot, is outside it; name a symbol as kind:qualified_name to check it in another snapshot.'])
@@ -30,15 +35,19 @@ export function verify(db: Database.Database, store: EvidenceStore, p: Propositi
   const superseded = scope.current !== scope.snapshot
   const layers: Layer[] = [{ name: 'scope', outcome: 'pass', detail: superseded ? `Checked against snapshot ${scope.snapshot}, which is not the repository's current snapshot.` : `Checked against snapshot ${scope.snapshot}, the repository's current snapshot.` }]
   if (superseded) limitations.push(`Snapshot ${scope.snapshot} is not the repository's current snapshot${scope.current ? ` (${scope.current} is)` : ''}: the verdict holds for that snapshot, not for the code as it is now.`)
-  const source = resolve(db, p.source), target = resolve(db, p.target)
-  const missing = [...(source ? [] : [p.source]), ...(target ? [] : [p.target])]
+  const source = p.type === 'unused' ? null : resolve(db, p.source), target = resolve(db, p.target)
+  const missing = refs.filter((ref) => !resolve(db, ref))
   if (missing.length) {
     layers.push({ name: 'resolution', outcome: 'fail', detail: `Not in this snapshot: ${missing.join(', ')}` })
     return finish(layers, 'inconclusive', { assertions: [], evidence: [] }, [...limitations, 'A referenced symbol does not exist in this snapshot.'])
   }
   layers.push({ name: 'resolution', outcome: 'pass', detail: 'Every reference resolves to a symbol.' })
   let semantic: Outcome, detail: string, assertions: string[] = []
-  if (p.type === 'relationship') {
+  if (p.type === 'unused') {
+    const u = unusedClaim(db, store, target!, limits.maxRows)
+    ;[semantic, detail, assertions] = [u.outcome, u.detail, u.assertions]
+    limitations.push(...u.limitations)
+  } else if (p.type === 'relationship') {
     const rows = db.prepare("select id from assertion where source_id = ? and type = ? and target_id = ? and resolution = 'resolved'").all(source, p.relationship, target) as Array<{ id: string }>
     const open = (db.prepare("select count(*) as n from assertion where source_id = ? and type = ? and resolution in ('unresolved', 'candidate', 'ambiguous')").get(source, p.relationship) as { n: number }).n
     assertions = rows.map((r) => r.id)
@@ -71,6 +80,21 @@ export function verify(db: Database.Database, store: EvidenceStore, p: Propositi
   layers.push({ name: 'execution', outcome: 'not_run', detail: 'Approved execution is not available in this version.' })
   const verdict: Verdict = bad.length ? 'invalid' : unavailable.length ? 'inconclusive' : semantic === 'pass' ? 'supported' : semantic === 'fail' ? 'refuted' : 'inconclusive'
   return finish(layers, verdict, { assertions, evidence }, limitations)
+}
+
+/** One symbol's answer from find_unused (the same evidence and groups), as a claim: unused is supported, a resolved user refutes it, a possible user or a use without a call leaves it open. */
+function unusedClaim(db: Database.Database, store: EvidenceStore, id: string, maxRows: number): { outcome: Outcome; detail: string; assertions: string[]; limitations: string[] } {
+  const s = db.prepare('select s.kind, f.path from symbol s join file f on f.id = s.file_id where s.id = ?').get(id) as { kind: string; path: string }
+  const row = findUnused(db, store, { kinds: [s.kind], pathPrefix: s.path, topLevelOnly: false, includeTests: isTestPath(s.path), includeGenerated: true }).rows.find((r) => r.id === id)
+  const limitations = ['Unused means no resolved call, reference, import, inheritance or injection from another symbol uses it, as find_unused decides. A use by reflection, configuration, a string or a call that did not resolve is not seen.']
+  if (!row) {
+    const assertions = (db.prepare("select distinct assertion_id from edge where dst = ? and src <> dst and resolution = 'resolved' and assertion_id is not null order by assertion_id limit ?").all(id, maxRows) as Array<{ assertion_id: string }>).map((r) => r.assertion_id)
+    return { outcome: 'fail', detail: 'A resolved relationship from another symbol uses it.', assertions, limitations }
+  }
+  if (row.group === 'unused') return { outcome: 'pass', detail: 'No resolved relationship from another symbol uses it, and no unresolved site names it.', assertions: [], limitations }
+  if (row.group === 'possibly_used') return { outcome: 'inconclusive', detail: row.sites ? `No resolved user, but ${row.sites} unresolved or inferred site(s) could use it.` : 'No resolved user, but the language or adapter resolves no use, so none is seen.', assertions: [], limitations }
+  return row.by === 'test' ? { outcome: 'fail', detail: 'Only test code uses it.', assertions: [], limitations }
+    : { outcome: 'inconclusive', detail: `No code uses it, but it is reachable as a ${row.by === 'framework' ? 'framework registration' : 'public export'}.`, assertions: [], limitations }
 }
 
 const finish = (layers: Layer[], verdict: Verdict, dependencies: { assertions: string[]; evidence: string[] }, limitations: string[]) => {
