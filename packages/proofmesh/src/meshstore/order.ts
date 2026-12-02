@@ -20,6 +20,15 @@ const hasLocations = (db: Database.Database): boolean => {
   if (v === undefined) located.set(db, (v = db.prepare("select 1 from sqlite_master where type = 'table' and name = 'symbol'").get() !== undefined))
   return v
 }
+/** A statement prepared once per database: a walk asks for the key of every row it reaches, and preparing per row cost more than running it. */
+const statements = new WeakMap<Database.Database, Map<string, Database.Statement>>()
+const stmt = (db: Database.Database, sql: string): Database.Statement => {
+  let m = statements.get(db)
+  if (!m) statements.set(db, (m = new Map()))
+  let st = m.get(sql)
+  if (!st) m.set(sql, (st = db.prepare(sql)))
+  return st
+}
 const cached = (db: Database.Database, map: Map<string, string>, id: string, make: () => string): string => {
   if (!hasLocations(db)) return id
   let k = map.get(id)
@@ -29,29 +38,38 @@ const cached = (db: Database.Database, map: Map<string, string>, id: string, mak
 
 /** Where a symbol, file or external symbol sits, as a string that sorts by path, position, name, kind. */
 export const nodeKey = (db: Database.Database, id: string): string => cached(db, of(db).node, id, () => {
-  const s = db.prepare('select f.path, s.start_byte, s.qualified_name, s.kind from symbol s join file f on f.id = s.file_id where s.id = ?').get(id) as { path: string; start_byte: number; qualified_name: string; kind: string } | undefined
+  const s = stmt(db, 'select f.path, s.start_byte, s.qualified_name, s.kind from symbol s join file f on f.id = s.file_id where s.id = ?').get(id) as { path: string; start_byte: number; qualified_name: string; kind: string } | undefined
   if (s) return [s.path, pad(s.start_byte), s.qualified_name, s.kind].join(SEP)
-  const f = db.prepare('select path from file where id = ?').get(id) as { path: string } | undefined
+  const f = stmt(db, 'select path from file where id = ?').get(id) as { path: string } | undefined
   if (f) return [f.path, pad(0), '', 'file'].join(SEP)
-  const x = db.prepare('select module, name from external_symbol where id = ?').get(id) as { module: string; name: string } | undefined
+  const x = stmt(db, 'select module, name from external_symbol where id = ?').get(id) as { module: string; name: string } | undefined
   return x ? ['￿', x.module, x.name].join(SEP) : `￿${SEP}${id}`
 })
 
 /** The site of an evidence row, as a string that sorts by path then position. */
 export const evidenceKey = (db: Database.Database, id: string): string => cached(db, of(db).evidence, id, () => {
-  const e = db.prepare('select f.path, e.start_byte, e.end_byte from evidence e join file f on f.id = e.file_id where e.id = ?').get(id) as { path: string; start_byte: number; end_byte: number } | undefined
+  const e = stmt(db, 'select f.path, e.start_byte, e.end_byte from evidence e join file f on f.id = e.file_id where e.id = ?').get(id) as { path: string; start_byte: number; end_byte: number } | undefined
   return e ? [e.path, pad(e.start_byte), pad(e.end_byte)].join(SEP) : `￿${SEP}${id}`
 })
 
 /** Where an assertion is made (its first evidence), then its type, then the node on its far side. */
 export const assertionKey = (db: Database.Database, id: string): string => cached(db, of(db).assertion, id, () => {
   if (hasSites(db)) {
-    const r = db.prepare('select site_path, site_byte, type from assertion where id = ?').get(id) as { site_path: string; site_byte: number; type: string } | undefined
+    const r = stmt(db, 'select site_path, site_byte, type from assertion where id = ?').get(id) as { site_path: string; site_byte: number; type: string } | undefined
     return r ? [r.site_path, pad(r.site_byte), r.type].join(SEP) : ''
   }
-  const e = db.prepare('select f.path, e.start_byte, a.type from assertion a left join assertion_evidence ae on ae.assertion_id = a.id left join evidence e on e.id = ae.evidence_id left join file f on f.id = e.file_id where a.id = ? order by f.path, e.start_byte limit 1').get(id) as { path: string | null; start_byte: number | null; type: string } | undefined
+  const e = stmt(db, 'select f.path, e.start_byte, a.type from assertion a left join assertion_evidence ae on ae.assertion_id = a.id left join evidence e on e.id = ae.evidence_id left join file f on f.id = e.file_id where a.id = ? order by f.path, e.start_byte limit 1').get(id) as { path: string | null; start_byte: number | null; type: string } | undefined
   return e ? [e.path ?? '', pad(e.start_byte), e.type].join(SEP) : ''
 })
+
+/** Select columns that carry an assertion's site with the row of an edge joined to it (`a`), for `primeAssertionKeys`; none on a snapshot that holds no sites. */
+export const keyCols = (db: Database.Database): string => hasSites(db) ? ', a.site_path as _site_path, a.site_byte as _site_byte, a.type as _site_type' : ''
+/** Gives each row the assertion key `assertionKey` would look up, from the columns `keyCols` added, so sorting a hub's rows reads no row twice. */
+export const primeAssertionKeys = (db: Database.Database, rows: Array<{ assertion_id: string; _site_path?: string; _site_byte?: number; _site_type?: string }>): void => {
+  if (!hasLocations(db)) return
+  const m = of(db).assertion
+  for (const r of rows) if (r._site_path !== undefined && !m.has(r.assertion_id)) m.set(r.assertion_id, [r._site_path, pad(r._site_byte!), r._site_type].join(SEP))
+}
 
 /** Order ids by key, an id deciding only between two keys that are equal. */
 export const byKey = (key: (id: string) => string) => (a: string, b: string): number => cmp(key(a), key(b)) || cmp(a, b)

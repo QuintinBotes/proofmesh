@@ -2162,3 +2162,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR8244: MUST, on a second stall or death of the same session, give up on its remaining files as FR8173 says, their calls `unresolved` with `pyright_stalled` or `pyright_died` at once.
 - FR8245: MUST say so in a `warning` log line naming the reason (`pyright_stalled`) and the file it applies from, when a silent server is restarted and when a session is given up on.
 - FR8246: MUST give each of FR8240 to FR8245 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR8290: MUST read the ordering key of a node, an evidence row or an assertion through a statement prepared once per snapshot connection, not one prepared per row, so a walk over a hub's callers does not compile a statement for every row it reaches.
+- FR8291: MUST, in the walks of `analyze_impact` and `find_tests`, take each edge row's assertion key from the site columns of the assertion row the same query already reads, so sorting a level's rows reads no assertion a second time; the key is the one `assertionKey` looks up.
+- FR8292: MUST leave the dependents and tests of `analyze_impact` and `find_tests`, and their order, unchanged by FR8290 and FR8291.
+- FR8293: MUST give each of FR8290 to FR8292 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
