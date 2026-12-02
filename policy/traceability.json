@@ -4268,6 +4268,18 @@
     "FR8265": [
       "packages/proofmesh/test/oss-774-776.test.ts"
     ],
+    "FR8290": [
+      "packages/proofmesh/test/hub-impact-keys.test.ts"
+    ],
+    "FR8291": [
+      "packages/proofmesh/test/hub-impact-keys.test.ts"
+    ],
+    "FR8292": [
+      "packages/proofmesh/test/hub-impact-keys.test.ts"
+    ],
+    "FR8293": [
+      "packages/proofmesh/test/hub-impact-keys.test.ts"
+    ],
     "FR8300": [
       "packages/proofmesh/test/analysis-workers.test.ts"
     ],
