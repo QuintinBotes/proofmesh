@@ -112,7 +112,7 @@ function selected(call: string, args: string, chain: string): string[] | null {
 }
 
 type Cls = { id: string; name: string; qualified_name: string; path: string; file_id: string; hash: string | null; start_byte: number; end_byte: number; table: string | null; maps: string | null }
-const ormOf = (path: string): Orm => (path.endsWith('.prisma') ? 'prisma' : path.endsWith('.py') ? 'sqlalchemy' : path.endsWith('.cs') ? 'efcore' : 'typeorm')
+const ormOf = (path: string, maps?: string | null): Orm => (path.endsWith('.prisma') ? 'prisma' : path.endsWith('.py') ? 'sqlalchemy' : path.endsWith('.cs') ? (maps && (JSON.parse(maps) as { rule?: string }).rule === 'linq2db_table' ? 'linq2db' : 'efcore') : 'typeorm')
 const PRISMA_FIELD = /^\s*(\w+)\s+(\w+)(?:\?|\[\])?([^\n]*)/
 const PY_COLUMN = /^[ \t]+(\w+)\s*(?::[^=\n]+)?=\s*(?:\w+\.)*(?:Column|mapped_column)\(([^\n]*)/gm
 const escapeLike = (x: string) => x.replace(/[\\%_]/g, (c) => `\\${c}`)
@@ -162,9 +162,9 @@ function ormLoadsOf(db: Database.Database, store: EvidenceStore, o: { entity?: s
   const owner = new Map<string, Entity>(), entities: Entity[] = []
   const prismaModels = new Set(classes.filter((c) => ormOf(c.path) === 'prisma').map((c) => c.name))
   for (const c of classes) {
-    const orm = ormOf(c.path), entity: Entity = { id: c.id, name: c.name, qualified_name: c.qualified_name, orm, table: c.table, columns: [] }
+    const orm = ormOf(c.path, c.maps), entity: Entity = { id: c.id, name: c.name, qualified_name: c.qualified_name, orm, table: c.table, columns: [] }
     entities.push(entity)
-    if (orm === 'efcore') {
+    if (orm === 'efcore' || orm === 'linq2db') {
       // The adapter lists each mapped property with its column name: { "Total": "total_amount" }.
       const listed = c.maps ? (JSON.parse(c.maps) as { columns?: string }).columns : undefined
       entity.inferred = c.maps !== null && 'inferred' in (JSON.parse(c.maps) as object)
@@ -376,10 +376,10 @@ type EfSite = { detail: string; target: string; byte: number; id: string; qualif
 
 /** Entity Framework loads and writes the C# adapter recorded (#612, #668): sites of mapped entities only, with the member names it read turned into column names. */
 function efcoreSites(db: Database.Database, store: EvidenceStore, entities: Entity[], o: { entity?: string; pathPrefix?: string; deadline?: number }, loads: OrmLoad[], writes: ColumnWrite[]): { unmapped: number; stopped: boolean } {
-  const byId = new Map(entities.filter((e) => e.orm === 'efcore').map((e) => [e.id, e]))
+  const byId = new Map(entities.filter((e) => e.orm === 'efcore' || e.orm === 'linq2db').map((e) => [e.id, e]))
   const rows = db.prepare(`select a.detail, a.target_id as target, a.site_byte as byte, s.id, s.qualified_name, f.path, f.content_hash as hash
     from assertion a join symbol s on s.id = a.source_id join file f on f.id = s.file_id
-    where a.type = 'references' and a.origin = 'framework_adapter' and a.resolution = 'resolved' and a.source_kind = 'symbol' and json_extract(a.detail, '$.rule') = 'efcore_site' and f.path like ? escape '\\'`).all(`${escapeLike(o.pathPrefix ?? '')}%`) as EfSite[]
+    where a.type = 'references' and a.origin = 'framework_adapter' and a.resolution = 'resolved' and a.source_kind = 'symbol' and json_extract(a.detail, '$.rule') in ('efcore_site', 'linq2db_site') and f.path like ? escape '\\'`).all(`${escapeLike(o.pathPrefix ?? '')}%`) as EfSite[]
   const texts = new Map<string, Buffer>(), newlines = new Map<string, number[]>()
   /** The byte offsets of a file's line breaks, found once, so a site's line is a search and not a decode of the file up to it (#730). */
   const breaks = (hash: string | null, buffer: Buffer) => {
@@ -402,10 +402,10 @@ function efcoreSites(db: Database.Database, store: EvidenceStore, entities: Enti
     if (d.site === 'load') {
       const select = d.select ? names(entity, list(d.select)) : null
       loads.push({
-        ...site, orm: 'efcore', table: entity.table, entity: entity.qualified_name, call: d.call!, select, loaded: select ?? entity.columns.map((c) => c.column), read: [], used_in_query: names(entity, list(d.used)), unread: [],
+        ...site, orm: entity.orm, table: entity.table, entity: entity.qualified_name, call: d.call!, select, loaded: select ?? entity.columns.map((c) => c.column), read: [], used_in_query: names(entity, list(d.used)), unread: [],
         returned: d.returned === 'true', over_fetch: false, reads_tracked: false, in_loop: d.in_loop === 'true', unbounded: d.unbounded === 'true', all_columns: false, column_reads: [], ...(entity.inferred || d.inferred ? { inferred: true } : {}),
       })
-    } else writes.push({ ...site, orm: 'efcore', table: entity.table, entity: entity.qualified_name, call: d.call!, kind: d.kind as WriteKind, columns: names(entity, list(d.columns)), column_symbols: [], saved: d.saved === 'true', ...(entity.inferred || d.inferred ? { inferred: true } : {}) })
+    } else writes.push({ ...site, orm: entity.orm, table: entity.table, entity: entity.qualified_name, call: d.call!, kind: d.kind as WriteKind, columns: names(entity, list(d.columns)), column_symbols: [], saved: d.saved === 'true', ...(entity.inferred || d.inferred ? { inferred: true } : {}) })
   }
   return { unmapped, stopped }
 }

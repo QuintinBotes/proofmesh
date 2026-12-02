@@ -3,7 +3,7 @@
 // `sql-parse.ts`. Sites are found in a function's captured source by pattern, as get_orm_loads finds TypeORM's; the SQL inside them is parsed.
 import { parseSql, type SqlColumn } from './sql-parse.js'
 
-export type Orm = 'typeorm' | 'prisma' | 'sqlalchemy' | 'efcore'
+export type Orm = 'typeorm' | 'prisma' | 'sqlalchemy' | 'efcore' | 'linq2db'
 /** A mapped entity: the columns by the name code uses (`field`) and the name the database has (`column`). */
 export type Entity = { id: string; name: string; qualified_name: string; orm: Orm; table: string | null; /** The table mapping rests on a convention or a name match, not a compiler (Entity Framework). */ inferred?: boolean; columns: Array<{ field: string; column: string }>; /** Prisma relation fields: the field name and the model it points to, for a nested `include` or `select` (#612). */ relations?: Map<string, string> }
 export type WriteKind = 'insert' | 'update' | 'upsert' | 'save' | 'assign' | 'delete'

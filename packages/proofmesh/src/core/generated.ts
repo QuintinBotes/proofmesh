@@ -4390,7 +4390,7 @@ path: string
 /**
  * The ORM the entity belongs to.
  */
-orm: ("typeorm" | "prisma" | "sqlalchemy" | "efcore")
+orm: ("typeorm" | "prisma" | "sqlalchemy" | "efcore" | "linq2db")
 /**
  * The table the entity maps to, by its qualified name; null when none resolved. With the column name it is the key a column symbol will compose with.
  */
@@ -4493,7 +4493,7 @@ line: number
 /**
  * The ORM the entity belongs to.
  */
-orm: ("typeorm" | "prisma" | "sqlalchemy" | "efcore")
+orm: ("typeorm" | "prisma" | "sqlalchemy" | "efcore" | "linq2db")
 /**
  * The table the entity maps to, by its qualified name; null when none resolved. With the column name it is the key a column symbol will compose with.
  */
