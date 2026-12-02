@@ -10,7 +10,7 @@ import { declaredFacts, type ClientRule } from './declared-clients.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.24'
+const VERSION = '0.2.25'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
@@ -23,8 +23,8 @@ let capturedOnly = false
 let clientRules: ClientRule[] = []
 let externalInputs: string[] = []
 let files: Array<{ path: string; language: string }> = []
-/** One program per project configuration; `program` and `checker` are those of the project whose file is being read. */
-type Project = { program: TS.Program; checker: TS.TypeChecker; host: TS.CompilerHost }
+/** One program per set of project configurations with equal options; `program` and `checker` are those of the project whose file is being read. */
+type Project = { program: TS.Program; checker: TS.TypeChecker; host: TS.CompilerHost; cache: TS.ModuleResolutionCache }
 const projects: Project[] = []
 const projectOf = new Map<string, Project>()
 let program: TS.Program | undefined
@@ -220,8 +220,16 @@ function range(sf: TS.SourceFile, start: number, end: number): Range {
 }
 
 const DEFAULT_OPTIONS: TS.CompilerOptions = { allowJs: true, noEmit: true, skipLibCheck: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler }
-/** Declaration files parse alike under every project, so each is parsed once and shared, as editors share them. */
-const declarationFiles = new Map<string, TS.SourceFile>()
+/**
+ * Each file is parsed and bound once and shared by every project whose options parse it alike, as an editor's document registry shares
+ * them: a workspace member's sources are read by every project that imports it by name (#751).
+ */
+const sourceFiles = new Map<string, TS.SourceFile>()
+const registry = ts.createDocumentRegistry()
+const resolutionCaches = new Map<string, TS.ModuleResolutionCache>()
+/** Options that name a project's own output or configuration file and do not change how a module resolves. */
+const EMIT_ONLY = new Set(['configFilePath', 'outDir', 'rootDir', 'declarationDir', 'outFile', 'tsBuildInfoFile'])
+const optionsKey = (options: TS.CompilerOptions) => JSON.stringify(options, (k, v) => (EMIT_ONLY.has(k) ? undefined : v))
 
 function createProject(rootNames: string[], options: TS.CompilerOptions, progress: () => void): Project {
   delete options.plugins
@@ -230,13 +238,12 @@ function createProject(rootNames: string[], options: TS.CompilerOptions, progres
   const host = ts.createCompilerHost(options)
   host.trace = undefined
   Object.assign(host, withMembers(compilerReads()), { realpath })
-  const getSourceFile = host.getSourceFile.bind(host)
+  const getSourceFile = host.getSourceFile.bind(host), settings = registry.getKeyForCompilationSettings(options)
   host.getSourceFile = (fileName, languageVersion, onError, shouldCreate) => {
     progress()
-    if (!fileName.endsWith('.d.ts')) return getSourceFile(fileName, languageVersion, onError, shouldCreate)
-    const key = `${fileName}|${typeof languageVersion === 'object' ? `${languageVersion.languageVersion}|${languageVersion.impliedNodeFormat}` : languageVersion}`
-    let sf = declarationFiles.get(key)
-    if (!sf) { sf = getSourceFile(fileName, languageVersion, onError, shouldCreate); if (sf) declarationFiles.set(key, sf) }
+    const key = `${fileName}|${typeof languageVersion === 'object' ? `${languageVersion.languageVersion}|${languageVersion.impliedNodeFormat}` : languageVersion}|${fileName.endsWith('.d.ts') ? '' : settings}`
+    let sf = sourceFiles.get(key)
+    if (!sf) { sf = getSourceFile(fileName, languageVersion, onError, shouldCreate); if (sf) sourceFiles.set(key, sf) }
     return sf
   }
   if (sfcs.size) {
@@ -248,11 +255,13 @@ function createProject(rootNames: string[], options: TS.CompilerOptions, progres
       progress()
       return componentSource(fileName, languageVersion)
     }
-    const cache = ts.createModuleResolutionCache(host.getCurrentDirectory(), host.getCanonicalFileName, options)
-    host.resolveModuleNameLiterals = (literals, file, redirected, opts, sf) => literals.map((l) => ({ resolvedModule: resolveModule(l.text, file, opts, host, cache, redirected, ts.getModeForUsageLocation(sf, l, opts)) }))
   }
+  // Projects whose options resolve alike share one resolution cache, so a member imported by name is looked up once, not once per project (#751).
+  const resolving = optionsKey(options)
+  const cache = resolutionCaches.get(resolving) ?? resolutionCaches.set(resolving, ts.createModuleResolutionCache(host.getCurrentDirectory(), host.getCanonicalFileName, options)).get(resolving)!
+  host.resolveModuleNameLiterals = (literals, file, redirected, opts, sf) => literals.map((l) => ({ resolvedModule: resolveModule(l.text, file, opts, host, cache, redirected, ts.getModeForUsageLocation(sf, l, opts)) }))
   const p = ts.createProgram(rootNames, options, host)
-  return { program: p, checker: p.getTypeChecker(), host }
+  return { program: p, checker: p.getTypeChecker(), host, cache }
 }
 
 /** A component as the checker reads it: its scripts at their own offsets, with the default export its compiler gives it when no script writes one (FR2280). */
@@ -309,6 +318,9 @@ function buildProjects(): void {
     if (f.language === 'typescript' || f.language === 'javascript' || isFramework(f.language)) owned.set(nearest(f.path), [...(owned.get(nearest(f.path)) ?? []), f.path])
   }
   lap('read sources')
+  // Configurations whose options check alike, with the same automatic types, share one program: a workspace member imported by name is
+  // then read once, not once per package that reaches it (#751). The key leaves out the options naming each configuration's own files.
+  const groups = new Map<string, { options: TS.CompilerOptions; rootNames: string[]; mine: string[] }>()
   for (const [config, mine] of [...owned].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     projectProgress()
     let options = { ...DEFAULT_OPTIONS }
@@ -319,9 +331,15 @@ function buildProjects(): void {
       options = { ...parsed.options, allowJs: true, noEmit: true, skipLibCheck: true }
       rootNames = [...new Set([...parsed.fileNames, ...rootNames])]
     }
+    // shortcut: a script file of one package is global to every package of its group; split groups by such files if that misleads.
+    const key = JSON.stringify([optionsKey(options), ts.getAutomaticTypeDirectiveNames(options, parseHost)])
+    const group = groups.get(key)
+    if (group) { group.rootNames.push(...rootNames); group.mine.push(...mine) } else groups.set(key, { options, rootNames, mine: [...mine] })
+  }
+  for (const { options, rootNames, mine } of groups.values()) {
     let project: Project
     // One configuration the compiler cannot read degrades its own sources to the default options, not every project (#481).
-    try { project = createProject(rootNames, options, projectProgress) } catch { project = createProject(mine.map((p) => path.join(workspace, p)), { ...DEFAULT_OPTIONS }, projectProgress) }
+    try { project = createProject([...new Set(rootNames)], options, projectProgress) } catch { project = createProject(mine.map((p) => path.join(workspace, p)), { ...DEFAULT_OPTIONS }, projectProgress) }
     projects.push(project)
     for (const p of mine) projectOf.set(p, project)
   }
@@ -346,10 +364,15 @@ function buildProjects(): void {
   // The paths of the files are not part of it: a file's unit reads how its own imports resolve instead (#735).
   const global = createHash('sha256')
   const outlines = new Map<TS.SourceFile, string>(), shapes = new Map<TS.SourceFile, Shape>()
+  // A file shared by several projects is read once, as the project that owns it sees it, else as the first that reads it (#751).
+  const views = new Map<TS.SourceFile, Project>()
   const vocab = new Map<string, number>()
   let bounded = true
   projects.forEach((project, i) => {
     for (const sf of [...project.program.getSourceFiles()].filter((f) => inWorkspace(f.fileName)).sort((a, b) => (a.fileName < b.fileName ? -1 : 1))) {
+      const owner = projectOf.get(rel(sf.fileName))
+      if (views.has(sf) || (owner && owner !== project && owner.program.getSourceFile(sf.fileName) === sf)) continue
+      views.set(sf, project)
       outlineProgress()
       const cuts = cutsOf(sf)
       const o = createHash('sha256').update(`\0${i}\0${rel(sf.fileName)}\0${cuts ? textOf(sf.text, 0, sf.text.length, cuts) : sf.text}`).digest('hex')
@@ -384,10 +407,11 @@ function buildProjects(): void {
     }))
   })
   const edges: Array<Array<[number, Edge]> | undefined> = []
-  const depsOf = (project: Project, sf: TS.SourceFile): Array<[number, Edge]> => {
+  const depsOf = (sf: TS.SourceFile): Array<[number, Edge]> => {
     const at = number.get(sf)!
     let out = edges[at]
     if (!out) {
+      const project = views.get(sf)!
       const imports = (sf as unknown as { imports: readonly TS.StringLiteralLike[] }).imports
       const resolve = (project.program as unknown as { getResolvedModule(f: TS.SourceFile, name: string, mode: TS.ResolutionMode): { resolvedModule?: TS.ResolvedModuleFull } | undefined }).getResolvedModule
       out = imports.flatMap((lit, i): Array<[number, Edge]> => {
@@ -399,36 +423,79 @@ function buildProjects(): void {
     }
     return out
   }
-  for (const [p, project] of projectOf) {
-    progress('Computing TypeScript cache units')
+  // Files that import each other in a cycle read the same files: what they read is worked out once per cycle, and each file adds only the
+  // declarations its own text names (#751). The key is the same function of what the file can read as when it was worked out per file.
+  const cycle = cyclesOf(order.length, (i) => depsOf(order[i]!).map(([d]) => d))
+  // A cycle's files in a row, so only one cycle's arrays are held at a time.
+  const roots = [...projectOf].flatMap(([p, project]) => {
     const root = project.program.getSourceFile(path.join(workspace, p))
-    if (!root || !number.has(root)) continue
-    const seen = new Uint8Array(order.length), stack = [root]
-    seen[number.get(root)!] = 1
-    while (stack.length) for (const [d] of depsOf(project, stack.pop()!)) if (!seen[d]) { seen[d] = 1; stack.push(order[d]!) }
-    // The names the file spells, and by fixpoint those spelled by each declaration of the closure that one of them names.
-    const whole = new Uint8Array(order.length), included = new Uint8Array(chunkFile.length), demanded = new Uint8Array(vocab.size), queue: number[] = []
-    const demand = (tokens: number[]) => { for (const t of tokens) if (!demanded[t]) { demanded[t] = 1; queue.push(t) } }
-    const all = (i: number): void => {
-      if (whole[i] || !seen[i]) return
-      whole[i] = 1
-      for (const c of fileChunks[i]!) demand(chunkTokens[c]!)
-      for (const [d, e] of edges[i]!) if (e === 'star') all(d)
+    return root && number.has(root) ? [{ p, project, root, at: cycle[number.get(root)!]! }] : []
+  }).sort((a, b) => a.at - b.at)
+  let base: { at: number; included: Uint8Array; demanded: Uint8Array; seen: Uint8Array; whole: Uint8Array; digest: string } | undefined
+  for (const { p, project, root, at } of roots) {
+    progress('Computing TypeScript cache units')
+    const queue: number[] = []
+    if (base?.at !== at) {
+      const seen = new Uint8Array(order.length), stack = [root]
+      seen[number.get(root)!] = 1
+      while (stack.length) for (const [d] of depsOf(stack.pop()!)) if (!seen[d]) { seen[d] = 1; stack.push(order[d]!) }
+      // The names the closure's outlines spell, and by fixpoint those spelled by each declaration of the closure that one of them names.
+      const whole = new Uint8Array(order.length), included = new Uint8Array(chunkFile.length), demanded = new Uint8Array(vocab.size)
+      const demand = (tokens: number[]) => { for (const t of tokens) if (!demanded[t]) { demanded[t] = 1; queue.push(t) } }
+      const all = (i: number): void => {
+        if (whole[i] || !seen[i]) return
+        whole[i] = 1
+        for (const c of fileChunks[i]!) demand(chunkTokens[c]!)
+        for (const [d, e] of edges[i]!) if (e === 'star') all(d)
+      }
+      for (let i = 0; i < order.length; i++) if (seen[i]) { demand(shapes.get(order[i]!)!.restTokens); for (const [d, e] of edges[i]!) if (e === 'whole') all(d) }
+      while (queue.length) for (const c of chunksNamed.get(queue.pop()!) ?? []) if (seen[chunkFile[c]!] && !whole[chunkFile[c]!] && !included[c]) { included[c] = 1; demand(chunkTokens[c]!) }
+      // In the order the files were numbered, so no closure is sorted.
+      const closure = createHash('sha256')
+      for (let i = 0; i < order.length; i++) {
+        if (!seen[i]) continue
+        closure.update(`${shapes.get(order[i]!)!.rest}${Number(listed.has(rel(order[i]!.fileName)))}`)
+        for (const c of fileChunks[i]!) if ((whole[i] || included[c]) && chunkHash[c]) closure.update(chunkHash[c]!)
+      }
+      base = { at, included, demanded, seen, whole, digest: closure.digest('hex') }
     }
+    // The declarations of the closure only this file's own text names: added to the cycle's, then taken out again.
+    const { included, demanded, seen, whole } = base, added: number[] = [], extra: number[] = []
+    const demand = (tokens: number[]) => { for (const t of tokens) if (t < demanded.length && !demanded[t]) { demanded[t] = 1; added.push(t); queue.push(t) } }
     demand(tokenIds(root.text, vocab))
-    for (let i = 0; i < order.length; i++) if (seen[i]) { demand(shapes.get(order[i]!)!.restTokens); for (const [d, e] of edges[i]!) if (e === 'whole') all(d) }
-    while (queue.length) for (const c of chunksNamed.get(queue.pop()!) ?? []) if (seen[chunkFile[c]!] && !whole[chunkFile[c]!] && !included[c]) { included[c] = 1; demand(chunkTokens[c]!) }
-    // In the order the files were numbered, so no closure is sorted.
-    let closure = ''
-    for (let i = 0; i < order.length; i++) {
-      if (!seen[i]) continue
-      closure += `${shapes.get(order[i]!)!.rest}${Number(listed.has(rel(order[i]!.fileName)))}`
-      for (const c of fileChunks[i]!) if ((whole[i] || included[c]) && chunkHash[c]) closure += chunkHash[c]
-    }
+    while (queue.length) for (const c of chunksNamed.get(queue.pop()!) ?? []) if (seen[chunkFile[c]!] && !whole[chunkFile[c]!] && !included[c]) { included[c] = 1; extra.push(c); demand(chunkTokens[c]!) }
+    const own = extra.sort((a, b) => a - b).map((c) => chunkHash[c]).join('')
+    for (const t of added) demanded[t] = 0
+    for (const c of extra) included[c] = 0
     use(project)
-    unitKeys.set(p, createHash('sha256').update(globalDigest).update(`${has('pulumi')}${has('prisma')}`).update(JSON.stringify(symbolsByFile.get(p) ?? [])).update(closure).digest('hex'))
+    unitKeys.set(p, createHash('sha256').update(globalDigest).update(`${has('pulumi')}${has('prisma')}`).update(JSON.stringify(symbolsByFile.get(p) ?? [])).update(base.digest).update(own).digest('hex'))
   }
   lap('cache units')
+}
+
+/** Strongly connected components of a graph of n nodes: nodes on one cycle share a number (Tarjan's algorithm, without recursion). */
+function cyclesOf(n: number, next: (v: number) => number[]): Int32Array {
+  const comp = new Int32Array(n), index = new Int32Array(n).fill(-1), low = new Int32Array(n), onStack = new Uint8Array(n), stack: number[] = []
+  const work: Array<{ v: number; out: number[]; at: number }> = []
+  let counter = 0, count = 0
+  const enter = (v: number) => { index[v] = low[v] = counter++; stack.push(v); onStack[v] = 1; work.push({ v, out: next(v), at: 0 }) }
+  for (let s = 0; s < n; s++) {
+    if (index[s]! >= 0) continue
+    enter(s)
+    while (work.length) {
+      const top = work[work.length - 1]!, v = top.v
+      if (top.at < top.out.length) {
+        const w = top.out[top.at++]!
+        if (index[w]! < 0) enter(w)
+        else if (onStack[w]) low[v] = Math.min(low[v]!, index[w]!)
+        continue
+      }
+      work.pop()
+      if (work.length) { const u = work[work.length - 1]!.v; low[u] = Math.min(low[u]!, low[v]!) }
+      if (low[v] === index[v]) { let w: number; do { w = stack.pop()!; onStack[w] = 0; comp[w] = count } while (w !== v); count++ }
+    }
+  }
+  return comp
 }
 
 /** How a file imports another: by the names it spells, re-exporting all of it (`export *`), or as one object whose every export it can read. */
@@ -559,7 +626,7 @@ function installed(dir: string, name: string): boolean {
 function packageInputs(progress: () => void): string[] {
   if (!repoRoot) return []
   const out = new Set<string>()
-  for (const sf of projects.flatMap((p) => p.program.getSourceFiles().filter((f) => !p.program.isSourceFileDefaultLibrary(f)))) {
+  for (const sf of new Set(projects.flatMap((p) => p.program.getSourceFiles().filter((f) => !p.program.isSourceFileDefaultLibrary(f))))) {
     progress()
     const r = path.relative(workspace, sf.fileName).split(path.sep).join('/')
     const pkg = packageOf(r)
@@ -1901,7 +1968,7 @@ function fromManifest(spec: TS.Node | undefined, p: string): boolean {
 
 /** What an import specifier names: a Node.js built-in (FR093), a file this adapter indexes, a package, or why none of them. */
 function importTarget(spec: string, p: string, sf: TS.SourceFile, project: Project): Resolution {
-  const resolve = () => resolveModule(spec, sf.fileName, program!.getCompilerOptions(), project.host)
+  const resolve = () => resolveModule(spec, sf.fileName, program!.getCompilerOptions(), project.host, project.cache)
   // A built-in, unless an explicit tsconfig paths entry maps its name to a repository file, which tsc and editors then read.
   if (spec.startsWith('node:') || BUILTINS.has(spec)) {
     const mapped = mapsName(program!.getCompilerOptions().paths, spec) ? resolve() : undefined
