@@ -91,8 +91,9 @@ describe('FR8634 get_table_reach lists linq2db readers and writers (fixtures/cs-
   })
 })
 
-describe('FR8636 the C# adapter is version 0.1.6, so existing C# snapshots are analysed again', () => {
+describe('FR8636 the C# adapter is version 0.1.6 or later, so C# snapshots from before linq2db are analysed again', () => {
   it('FR8636 reports the version in its handshake', () => {
-    expect(fs.readFileSync(`${ROOT}/adapters/csharp/Program.cs`, 'utf8')).toMatch(/const string AdapterVersion = "0\.1\.6";/)
+    const v = /const string AdapterVersion = "0\.1\.(\d+)";/.exec(fs.readFileSync(`${ROOT}/adapters/csharp/Program.cs`, 'utf8'))
+    expect(Number(v?.[1])).toBeGreaterThanOrEqual(6)
   })
 })

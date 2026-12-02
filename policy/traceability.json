@@ -4467,6 +4467,24 @@
     "FR8484": [
       "packages/proofmesh/test/hub-impact-batch.test.ts"
     ],
+    "FR8500": [
+      "packages/proofmesh/test/csharp.impl-dispatch-790-793.test.ts"
+    ],
+    "FR8501": [
+      "packages/proofmesh/test/csharp.impl-dispatch-790-793.test.ts"
+    ],
+    "FR8502": [
+      "packages/proofmesh/test/csharp.impl-dispatch-790-793.test.ts"
+    ],
+    "FR8503": [
+      "packages/proofmesh/test/csharp.impl-dispatch-790-793.test.ts"
+    ],
+    "FR8504": [
+      "packages/proofmesh/test/csharp.impl-dispatch-790-793.test.ts"
+    ],
+    "FR8505": [
+      "packages/proofmesh/test/csharp.impl-dispatch-790-793.test.ts"
+    ],
     "FR8560": [
       "packages/proofmesh/test/env-patch.test.ts",
       "packages/proofmesh/test/snapshot-patch.test.ts"

@@ -643,6 +643,12 @@ function partialTypeWithPart(db: Database.Database, inFile: SymbolRow[], name: s
   return types.length === 1 ? types[0]!.id : undefined
 }
 
+/** The one type among symbols that share a name when the rest are its own constructors: a type-level question takes the type, and the constructor is named `Type.Type` (#792). */
+const typeWithItsConstructors = (hits: SymbolRow[]): SymbolRow | undefined => {
+  const type = hits.find((s) => s.kind !== 'constructor')
+  return type && hits.every((s) => s === type || (s.kind === 'constructor' && s.qualified_name.startsWith(`${type.qualified_name}.`))) ? type : undefined
+}
+
 /** The symbol a `{ name, path }` names: its lean name, else its plain name, else the dotted tail of its lean name, unique in that file (FR100, FR3221). */
 function symbolNamed(db: Database.Database, named: { name: string; path: string }): string {
   const inFile = db.prepare(`${SYMBOL_SQL} where f.path = ? order by s.start_line, s.start_byte, s.qualified_name, s.kind, s.id`).all(named.path) as SymbolRow[]
@@ -651,6 +657,8 @@ function symbolNamed(db: Database.Database, named: { name: string; path: string 
   if (part) return part
   const hits = exact.length ? exact : inFile.some((s) => s.name === named.name) ? inFile.filter((s) => s.name === named.name) : inFile.filter((s) => endsWithName(s, named.name))
   if (hits.length === 1) return hits[0]!.id
+  const type = typeWithItsConstructors(hits)
+  if (type) return type.id
   if (!hits.length) throw new ProofmeshError('NOT_FOUND', `no symbol named ${named.name} in ${named.path}${inFile.length ? '' : ' (no symbols in that file)'}`)
   const candidates = hits.map((s) => symbolRow(s, true))
   throw new ProofmeshError('INVALID_ARGUMENT', `${named.name} names ${hits.length} symbols in ${named.path}; pass one by id:\n${candidates.join('\n')}`, { detail: 'ambiguous_name', candidates })
@@ -664,6 +672,8 @@ function symbolByName(db: Database.Database, name: string): string {
   const exact = rows.filter((s) => leanName(s) === name)
   const hits = exact.length ? exact : rows.some((s) => s.name === name) ? rows.filter((s) => s.name === name) : rows.filter((s) => endsWithName(s, name))
   if (hits.length === 1) return hits[0]!.id
+  const type = typeWithItsConstructors(hits)
+  if (type) return type.id
   if (!hits.length) throw new ProofmeshError('NOT_FOUND', `no symbol named ${name} in this snapshot`)
   const candidates = hits.slice(0, 10).map((s) => symbolRow(s, true))
   throw new ProofmeshError('INVALID_ARGUMENT', `${name} names ${hits.length} symbols; pass one by id or as { name, path }:\n${candidates.join('\n')}`, { detail: 'ambiguous_name', candidates })
