@@ -40,3 +40,6 @@ node_modules/
 /bench/agent/out/
 __pycache__/
 *.pyc
+
+# Playwright output and e2e screenshots (#779)
+test-results/
