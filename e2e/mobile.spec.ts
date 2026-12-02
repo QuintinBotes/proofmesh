@@ -4,7 +4,7 @@ import { devices, expect, test, type BrowserContext, type Page } from '@playwrig
 import { ROOT, startView } from './view'
 
 // #565: the Observatory on a phone and a tablet. Chromium stands in for each device (viewport, pixel ratio, touch, user agent), as the
-// suite's other tests do; screenshots of every step go to PROOFMESH_SHOTS (default e2e/test-results/mobile) to be looked at.
+// suite's other tests do; screenshots of every step go to PROOFMESH_SHOTS (default test-results/mobile, ignored by git) to be looked at.
 const SHOTS = process.env.PROOFMESH_SHOTS ?? 'test-results/mobile'
 const PROFILES = ['iPhone 14', 'iPad (gen 7)'] as const
 

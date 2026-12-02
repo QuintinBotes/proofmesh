@@ -4262,6 +4262,21 @@
     "FR8293": [
       "packages/proofmesh/test/hub-impact-keys.test.ts"
     ],
+    "FR8300": [
+      "packages/proofmesh/test/analysis-workers.test.ts"
+    ],
+    "FR8301": [
+      "packages/proofmesh/test/analysis-workers.test.ts"
+    ],
+    "FR8302": [
+      "packages/proofmesh/test/analysis-workers.test.ts"
+    ],
+    "FR8303": [
+      "packages/proofmesh/test/analysis-workers.test.ts"
+    ],
+    "FR8304": [
+      "packages/proofmesh/test/analysis-workers.test.ts"
+    ],
     "FR8000": [
       "e2e/ecosystem.spec.ts"
     ],
@@ -4325,6 +4340,24 @@
     "FR8074": [
       "packages/proofmesh/test/csharp.injected-impact.test.ts",
       "packages/proofmesh/test/find-unused-fallback.test.ts"
+    ],
+    "FR8140": [
+      "packages/proofmesh/test/python-http-guards.test.ts"
+    ],
+    "FR8141": [
+      "packages/proofmesh/test/python-http-guards.test.ts"
+    ],
+    "FR8142": [
+      "packages/proofmesh/test/python-http-guards.test.ts"
+    ],
+    "FR8143": [
+      "packages/proofmesh/test/python-http-guards.test.ts"
+    ],
+    "FR8144": [
+      "packages/proofmesh/test/python-http-guards.test.ts"
+    ],
+    "FR8145": [
+      "packages/proofmesh/test/python-http-guards.test.ts"
     ],
     "FR8100": [
       "packages/proofmesh/test/link-precision.test.ts"

@@ -209,6 +209,25 @@ The metrics process starts once every file has its status and is sent up to 8 MB
 
 Tried and not kept: asking the TypeScript adapter for its next 20-file piece while the host parses, caches and writes the last one. It shortened `analyze typescript` (15.1 s to 12.5 s median in a loaded A/B, with the adapter's own analysis unchanged) and sealed the same snapshot, but with no idle gap between requests the adapter's heap grows further before V8 collects it: its peak went from 346 to 379 MiB to 381 to 399 MiB in the index, and to 389 to 413 MiB when driven directly at full speed (four pieces ahead: 410 to 446 MiB). That is past the 400 MB ceiling, and V8 flags (`--max-semi-space-size=2`, `--heap-growing-percent=15`, `--optimize-for-size`) and smaller reply writes did not bring it back.
 
+### TypeScript analysis in two processes, adapters loading together (2026-12-02, #624, FR8300 to FR8304)
+
+Where a cold index of the TypeORM parity fixture spends its time on a machine with CPU to spare (load 10 to 15 on 18 CPUs, `--timings`, before this change): capture 0.12 s, initialize typescript 1.0 s (programs 0.5, declarations 0.4), analyze typescript 2.8 to 3.7 s (the adapter's own analysis 3.4 s, almost all of it the type checker), write 3.0 s (relationships 1.0, the other eight stages 2.0, one SQLite writer), check 0.9 s, seal 0.5 s, terrain 0.7 s: 8 to 8.6 s, host CPU 5.4 s of it. A CPU profile of the TypeScript adapter has 3.4 s in `typescript.js` and 0.8 s in garbage collection; the host's is SQLite inserts (about 400k rows), the quick and foreign-key checks, and the Terrain force layout.
+
+Two changes: helper processes of the TypeScript adapter analyse a share of each batch's 20-file chunks (a first index starts them beside the adapter's own load; a patch or a mostly cached index sends them away), and every adapter is started and asked to initialize at once. Files analysed in another process, in another order or in other chunks give the same bytes (checked on this fixture by analysing its 26 batches in order, in reverse and a third of them alone), and the sealed snapshot has the same id and normalized dump digest (`e143df86b7340462`) as before, for one, two, three and four processes. Six pairs, old and new interleaved on the same data directory layout, a new data directory each, the default of two processes; the load swung from 20 to 40 because other agents were running, so the first four pairs were slow in both arms:
+
+| Stage | Before, median ms | After, median ms |
+|---|---|---|
+| initialize, both adapters (`--timings` now shows the wait under `initialize build`) | 1,527 | 1,624 |
+| analyze typescript | 8,807 | 6,744 |
+| wall, whole index | 22,500 | 22,200 |
+| wall, the two runs at load 26 to 38 | 10,460 and 13,160 | 9,160 and 8,800 |
+| cpu seconds, process tree | 16.0 | 19.3 |
+| peak resident set, largest process (MiB) | 365 | 358 |
+
+With CPU to spare, analysis takes 2.8 s with one process, 2.1 s with two, 2.0 s with three and 1.8 s with four (3.4 s of CPU spread over them, each also loading the project for 1.1 s); the wall of the whole index fell from 8.4 to 7.6 s, 7.6 s and 7.7 s, and the CPU rose from 11.1 s to 14.2, 18.5 and 21.0 s. That is why two is the default. When the machine is busy the extra CPU takes back what the parallelism gave, and the wall is unchanged.
+
+Why it is still not 3 s: initialize (1.0 s) and the writes, checks, seal and Terrain after analysis (about 5 s, one thread and one SQLite writer) are serial and do not shrink with more adapter processes. The Terrain layout (0.7 s) is laid out before the index returns by FR5801; the sealed-snapshot checks run over every row by FR5800. The one-edit rebuild of #625 is 4.5 to 6 s on the same fixture, 2.0 to 2.4 s of it the TypeScript adapter's initialize, which the helpers do not touch; it needs the persisted per-file index of #687 or a warm adapter process.
+
 ## Results after #40 (2026-11-20)
 
 Q5 and Q6 asked by path through MCP only: `get_relationships` with `path`, `direction: in`, `types: [imports]`, and

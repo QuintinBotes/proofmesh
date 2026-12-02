@@ -14,7 +14,7 @@ import { alembicFacts } from './alembic.js'
 import { ranger, schemaFacts } from './schema.js'
 import { byteOffsets, lastLine, parser, send, toolchain, type Range } from './common.js'
 
-const VERSION = '0.3.0'
+const VERSION = '0.3.1'
 type Sym = { local_id: string; path: string; kind: string; name: string; qualified_name: string; range: Range; signature: string | null; roles?: string[] }
 type Location = { uri?: string; targetUri?: string; range?: { start: { line: number; character: number } }; targetSelectionRange?: { start: { line: number; character: number } } }
 
@@ -259,8 +259,13 @@ const VERBS: Array<[RegExp, string]> = [[/^_?(get|fetch)/i, 'GET'], [/^_?(post|p
  * literal, an f-string with a literal start, or a module constant, beginning with `/` or `http` or shaped like a route relative
  * to a base URL (`rates/add`); `request("POST", path)` takes the verb from its first argument. The endpoint is `VERB path`
  * without scheme, host, query or leading slash, each interpolation a `{param}`; the link rules match it against what another
- * repository exposes. A path built any other way is not reported.
+ * repository exposes. A path built any other way is not reported. A constructor (`httpx.Request("POST", url)`, capitalised) sends
+ * nothing; a callee that only begins with a verb word (`get_provider`, `_patch_mime`) is a call only on an HTTP client receiver or
+ * in a file that imports an HTTP library; a media type (`image/png`) is no route; a leading base-URL interpolation is not a segment.
  */
+const HTTP_RECEIVER = /client|session|http|requests|api/i
+const HTTP_IMPORT = /^\s*(import|from)\s+(httpx|requests|aiohttp|urllib3?|http\.client|httplib2|treq|pycurl)\b/m
+const MEDIA_TYPE = /^(application|audio|font|image|message|model|multipart|text|video)\//i
 const ROUTE_REGISTRATION = new Set(['add_api_route', 'add_route', 'route', 'add_url_rule', 'api_route', 'websocket'])
 function httpEndpoint(f: FileFacts, call: Node): string | undefined {
   // A decorated route (`@router.get("/x")`) or a route registration declares what this service exposes; it calls nothing.
@@ -270,7 +275,8 @@ function httpEndpoint(f: FileFacts, call: Node): string | undefined {
   if (ROUTE_REGISTRATION.has(last)) return undefined
   const name = fn.type === 'identifier' ? fn.text : fn.type === 'attribute' ? fn.childForFieldName('attribute')!.text : ''
   let verb = VERBS.find(([re]) => re.test(name))?.[1]
-  if (!verb) return undefined
+  if (!verb || /^[A-Z]/.test(name)) return undefined
+  if (!/^_?(get|fetch|post|push|create|send|submit|put|patch|delete|remove|request|call)$/i.test(name) && !(fn.type === 'attribute' && HTTP_RECEIVER.test(fn.childForFieldName('object')!.text)) && !HTTP_IMPORT.test(f.text)) return undefined
   const args = call.childForFieldName('arguments')?.namedChildren.filter((c) => c.type !== 'comment' && c.type !== 'keyword_argument') ?? []
   // `request("POST", path)`: the verb is the first argument and the path the second.
   const method = args[0]?.type === 'string' ? stringValue(args[0]).toUpperCase() : ''
@@ -278,10 +284,12 @@ function httpEndpoint(f: FileFacts, call: Node): string | undefined {
   if (!first) return undefined
   const raw = first.type === 'string' ? stringValue(first) : first.type === 'identifier' ? f.constants.get(first.text) : undefined
   // A path starts with `/` or a scheme, or is relative to a base URL and shaped like a route (`rates/add`).
-  if (!raw || !(/^(\/|https?:\/\/)/.test(raw) || /^[\w.{}-]+(\/[\w.{}-]+)+(\?|$)/.test(raw))) return undefined
-  const path = raw.replace(/^https?:\/\/[^/]*/, '').split('?')[0]!.replace(/\{\}/g, '{param}').replace(/^\/+|\/+$/g, '')
-  // A bare host names no operation.
-  return path ? `${verb} ${path}` : undefined
+  if (!raw || !(/^(\/|https?:\/\/)/.test(raw) || (/^[\w.{}-]+(\/[\w.{}-]+)+(\?|$)/.test(raw) && !MEDIA_TYPE.test(raw)))) return undefined
+  let path = raw.replace(/^https?:\/\/[^/]*/, '').split('?')[0]!.replace(/\{\}/g, '{param}').replace(/^\/+|\/+$/g, '')
+  // A base-URL variable (`f"{self._base}/orders/add"`) is the host, not a first segment.
+  if (!/^(\/|https?:)/.test(raw)) path = path.replace(/^(\{param\}\/)+/, '')
+  // A bare host, or a path of interpolations alone, names no operation.
+  return /[\w.-]/.test(path.replace(/\{param\}/g, '')) ? `${verb} ${path}` : undefined
 }
 
 // ---- Imports ----
