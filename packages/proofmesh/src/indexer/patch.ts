@@ -128,7 +128,7 @@ export function planPatch(prev: Database.Database, a: {
   // Evidence IDs are content-derived. When two paths share bytes, a whole write decides
   // which path owns their common evidence by write order.
   const shared = new Set<string>()
-  if (goFiles.size) {
+  if (goFiles.size || adapter === 'csharp') {
     for (const hashes of [content, a.hashes]) {
       const first = new Map<string, string>()
       for (const [file, hash] of hashes) {

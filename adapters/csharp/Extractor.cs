@@ -245,15 +245,40 @@ public static class Extractor
     /// </summary>
     private static Resolved? RecoverThroughProperty(SemanticModel model, ExpressionSyntax node, DeclarationIndex index)
     {
-        if (node is not InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Expression: MemberAccessExpressionSyntax { Expression: var owner, Name: IdentifierNameSyntax property }, Name: IdentifierNameSyntax method } } call) return null;
+        if (ThroughProperty(node) is not var (owner, property, method, arguments)) return null;
         if (model.GetTypeInfo(owner).Type is { TypeKind: not TypeKind.Error }) return null;
-        var targets = index.MethodsThroughProperty(property.Identifier.ValueText, method.Identifier.ValueText, call.ArgumentList.Arguments.Count, cap: 5);
+        var targets = index.MethodsThroughProperty(property, method, arguments, MethodCap);
         if (targets.Count == 0) return null;
-        var because = $"the receiver of {property.Identifier.ValueText} does not bind; its type is taken from the repository's only property of that name";
+        var because = $"the receiver of {property} does not bind; its type is taken from the repository's only property of that name";
         // One target is an edge marked inferred, as the EF6 plural is; several are ambiguous, which a walk follows only when asked.
         return targets.Count == 1
             ? new Resolved("resolved", FactRef.Sym(targets[0]), Detail: new Dictionary<string, string> { ["inferred"] = because })
             : new Resolved("ambiguous", Reason: "outside_capability", Candidates: targets, Detail: new Dictionary<string, string> { ["why"] = because });
+    }
+
+    private const int MethodCap = 5;
+
+    private static (ExpressionSyntax Owner, string Property, string Method, int Arguments)? ThroughProperty(SyntaxNode node) =>
+        node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Expression: MemberAccessExpressionSyntax { Expression: var owner, Name: IdentifierNameSyntax property }, Name: IdentifierNameSyntax method } } call
+            ? (owner, property.Identifier.ValueText, method.Identifier.ValueText, call.ArgumentList.Arguments.Count)
+            : null;
+
+    /// <summary>What the name matches of each tree's calls answer: the one input of a file's facts that is read from projects its own does not reference.</summary>
+    internal static IEnumerable<(SyntaxTree Tree, List<string> Answers)> NameMatches(IReadOnlyCollection<SyntaxTree> trees, DeclarationIndex index)
+    {
+        var answers = new Dictionary<(string, string, int), string>();
+        var asked = trees.AsParallel().AsOrdered().Select(tree => (tree, calls: tree.GetRoot().DescendantNodes().Select(ThroughProperty).Where(c => c is not null)
+            .Select(c => (c!.Value.Property, c.Value.Method, c.Value.Arguments)).Distinct().ToList()));
+        foreach (var (tree, calls) in asked)
+        {
+            var found = new List<string>();
+            foreach (var call in calls)
+            {
+                if (!answers.TryGetValue(call, out var answer)) answers[call] = answer = string.Join('\n', index.MethodsThroughProperty(call.Property, call.Method, call.Arguments, MethodCap));
+                if (answer.Length > 0) found.Add($"{call.Property}.{call.Method}/{call.Arguments}\n{answer}");
+            }
+            if (found.Count > 0) yield return (tree, found);
+        }
     }
 
     /// <summary>Why a call has no target, in the taxonomy of amendment A3.</summary>

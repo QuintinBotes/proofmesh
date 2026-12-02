@@ -4362,6 +4362,18 @@
     ],
     "FR6305": [
       "scripts/check-languages.mjs"
+    ],
+    "FR7860": [
+      "packages/proofmesh/test/csharp-reuse.test.ts"
+    ],
+    "FR7861": [
+      "packages/proofmesh/test/csharp-reuse.test.ts"
+    ],
+    "FR7862": [
+      "packages/proofmesh/test/csharp-reuse.test.ts"
+    ],
+    "FR7863": [
+      "packages/proofmesh/test/csharp-reuse.test.ts"
     ]
   },
   "manual": {

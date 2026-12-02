@@ -33,7 +33,7 @@ using var heartbeat = new Timer(_ =>
     if (current.Busy) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"working: {current.Message}" } });
 }, null, 10000, 10000);
 
-const string AdapterVersion = "0.1.4";
+const string AdapterVersion = "0.1.5";
 CapturedWorkspace? workspace = null;
 string mode = "no_execution";
 var extensionPaths = new List<string>();
@@ -136,21 +136,27 @@ async Task<AnalyzeResult> WorkspaceAsync()
 
 /// <summary>
 /// One unit per project: a file's facts come from its project's compilation, which reads the project's files and those of every project
-/// it references (the loader adds references transitively). Trusted builds load through MSBuild, where that mapping is not guaranteed.
+/// it references (the loader adds references transitively). Its fingerprint is what those files can read of each other, so an edit inside
+/// a body re-analyses its own file. A name match reads every project, so a file whose calls it answers has a unit of its own.
+/// Trusted builds load through MSBuild, where that mapping is not guaranteed.
 /// </summary>
 object[]? Units(bool fingerprints)
 {
     // shortcut: trusted builds declare no units, so any change reanalyses every file; map MSBuild project references when that costs too much.
     if (mode == "trusted_build") return null;
     var unitOf = projects!.ToDictionary(p => p.Compilation, p => p.ProjectPath.Length > 0 ? p.ProjectPath : p.Name);
-    return projects!.Select(p => (object)new
+    var parts = index.PartIds();
+    string Hash<T>(T value) => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
+    var units = projects!.Select(p => (object)new
     {
         id = unitOf[p.Compilation],
         files = p.Trees.Select(index.PathOf).OfType<string>().Distinct().Order(StringComparer.Ordinal).ToArray(),
         depends_on = p.Compilation.References.OfType<CompilationReference>().Select(r => unitOf.GetValueOrDefault(r.Compilation)).OfType<string>().Distinct().Order(StringComparer.Ordinal).ToArray(),
-        fingerprint = fingerprints ? Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
-            p.Trees.Select(t => new { path = index.PathOf(t), input = index.CompilationInputOf(t) })))) : null,
-    }).ToArray();
+        fingerprint = fingerprints ? Hash(p.Trees.Select(t => new { path = index.PathOf(t), input = index.CompilationInputOf(t), parts = parts[t] })) : null,
+    });
+    if (fingerprints)
+        units = units.Concat(Extractor.NameMatches(projectOf.Keys, index).Select(m => (object)new { id = $"name matches of {index.PathOf(m.Tree)}", files = new[] { index.PathOf(m.Tree) }, fingerprint = Hash(m.Answers) }));
+    return units.ToArray();
 }
 
 using var stdin = new StreamReader(Console.OpenStandardInput());
