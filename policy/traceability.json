@@ -4452,6 +4452,21 @@
     "FR8403": [
       "packages/proofmesh/test/dump-stream.test.ts"
     ],
+    "FR8480": [
+      "packages/proofmesh/test/hub-impact-batch.test.ts"
+    ],
+    "FR8481": [
+      "packages/proofmesh/test/hub-impact-batch.test.ts"
+    ],
+    "FR8482": [
+      "packages/proofmesh/test/hub-impact-batch.test.ts"
+    ],
+    "FR8483": [
+      "packages/proofmesh/test/hub-impact-batch.test.ts"
+    ],
+    "FR8484": [
+      "packages/proofmesh/test/hub-impact-batch.test.ts"
+    ],
     "FR8420": [
       "packages/proofmesh/test/pyright-silent.test.ts"
     ],

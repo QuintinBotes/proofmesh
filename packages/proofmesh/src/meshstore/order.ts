@@ -46,6 +46,24 @@ export const nodeKey = (db: Database.Database, id: string): string => cached(db,
   return x ? ['￿', x.module, x.name].join(SEP) : `￿${SEP}${id}`
 })
 
+/** Reads the keys of many nodes in a few queries a chunk instead of up to three lookups each, so ordering a hub's callers does not walk the symbol table row by row. An id found nowhere is left to `nodeKey`. */
+export const primeNodeKeys = (db: Database.Database, ids: Iterable<string>): void => {
+  if (!hasLocations(db)) return
+  const m = of(db).node
+  const todo = [...new Set(ids)].filter((id) => !m.has(id))
+  for (let i = 0; i < todo.length; i += 500) {
+    const chunk = todo.slice(i, i + 500)
+    const ask = (sql: string, from: string[]) => db.prepare(sql.replace('?', from.map(() => '?').join(','))).all(...from) as Array<Record<string, string | number>>
+    for (const s of ask('select s.id, f.path, s.start_byte, s.qualified_name, s.kind from symbol s join file f on f.id = s.file_id where s.id in (?)', chunk)) m.set(s.id as string, [s.path, pad(s.start_byte as number), s.qualified_name, s.kind].join(SEP))
+    const rest = chunk.filter((id) => !m.has(id))
+    if (!rest.length) continue
+    for (const f of ask('select id, path from file where id in (?)', rest)) m.set(f.id as string, [f.path, pad(0), '', 'file'].join(SEP))
+    const left = rest.filter((id) => !m.has(id))
+    if (!left.length) continue
+    for (const x of ask('select id, module, name from external_symbol where id in (?)', left)) m.set(x.id as string, ['￿', x.module, x.name].join(SEP))
+  }
+}
+
 /** The site of an evidence row, as a string that sorts by path then position. */
 export const evidenceKey = (db: Database.Database, id: string): string => cached(db, of(db).evidence, id, () => {
   const e = stmt(db, 'select f.path, e.start_byte, e.end_byte from evidence e join file f on f.id = e.file_id where e.id = ?').get(id) as { path: string; start_byte: number; end_byte: number } | undefined
@@ -69,6 +87,14 @@ export const primeAssertionKeys = (db: Database.Database, rows: Array<{ assertio
   if (!hasLocations(db)) return
   const m = of(db).assertion
   for (const r of rows) if (r._site_path !== undefined && !m.has(r.assertion_id)) m.set(r.assertion_id, [r._site_path, pad(r._site_byte!), r._site_type].join(SEP))
+}
+
+/** Sorts edge rows by where their assertion is made, then where their source sits, then assertion id, reading each row's key once rather than once a comparison. */
+export const sortEdgeRows = (db: Database.Database, rows: Array<{ assertion_id: string; src: string; _site_path?: string; _site_byte?: number; _site_type?: string }>): void => {
+  primeAssertionKeys(db, rows)
+  const keyed = rows.map((r) => ({ r, k: assertionKey(db, r.assertion_id) }))
+  keyed.sort((x, y) => cmp(x.k, y.k) || cmp(nodeKey(db, x.r.src), nodeKey(db, y.r.src)) || cmp(x.r.assertion_id, y.r.assertion_id))
+  keyed.forEach((x, i) => { rows[i] = x.r })
 }
 
 /** Order ids by key, an id deciding only between two keys that are equal. */
