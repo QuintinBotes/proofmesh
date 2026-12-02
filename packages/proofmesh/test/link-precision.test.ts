@@ -153,3 +153,27 @@ describe('FR8104 FR8105 calls from tests and documentation are marked, and route
     for (const p of ['app/client.py', 'src/docstrings/a.py', 'app/docs.py']) expect([p, isDocsPath(p)]).toEqual([p, false])
   })
 })
+
+describe('FR8570 FR8573 #795 a Python client path keeps the module constant it starts with', () => {
+  const hono = { 'src/routes.ts': "import { Hono } from 'hono';\nexport const routes = new Hono();\nroutes.get('/reports', (c) => c.json([]));\n", 'package.json': '{"name":"wsb","dependencies":{"hono":"4.0.0"}}' }
+  const billing = (call: string) => `import httpx\n\nBASE_PATH = "api/billing"\n\nclass BillingClient:\n    def __init__(self, client: httpx.AsyncClient, base: str) -> None:\n        self._client = client\n        self._base = base\n\n    async def list_reports(self) -> list[dict]:\n        resp = await self._client.get(${call})\n        return resp.json()\n`
+  const shown = (d: string) => routes(d, 'syn').map(({ source, resolution, targets }) => ({ source, resolution, targets }))
+
+  it('FR8570 FR8572 f"{BASE_PATH}/reports" is GET api/billing/reports, so a server that serves only reports is no match', () => {
+    const { d, dirs } = index({ wsa: { 'app/client.py': billing('f"{BASE_PATH}/reports"') }, wsb: hono })
+    workspace(d, dirs, 'syn', 'wsa', 'wsb')
+    expect(shown(d)).toEqual([{ source: 'app/client:BillingClient.list_reports', resolution: 'unresolved', targets: [] }])
+  }, 300000)
+
+  it('FR8571 a base URL variable that is no module constant is still the host, not a segment', () => {
+    const { d, dirs } = index({ wsa: { 'app/client.py': billing('f"{self._base}/reports"') }, wsb: hono })
+    workspace(d, dirs, 'syn', 'wsa', 'wsb')
+    expect(shown(d)).toEqual([{ source: 'app/client:BillingClient.list_reports', resolution: 'resolved', targets: ['wsb: GET reports'] }])
+  }, 300000)
+
+  it('FR8572 a server that serves the whole prefixed path is still linked at confidence 1', () => {
+    const { d, dirs } = index({ wsa: { 'app/client.py': billing('f"{BASE_PATH}/reports"') }, wsb: { 'main.py': serve('/api/billing/reports', 'get') } })
+    workspace(d, dirs, 'syn', 'wsa', 'wsb')
+    expect(routes(d, 'syn').map(({ resolution, confidence, targets }) => ({ resolution, confidence, targets }))).toEqual([{ resolution: 'resolved', confidence: 1, targets: ['wsb: GET api/billing/reports'] }])
+  }, 300000)
+})
