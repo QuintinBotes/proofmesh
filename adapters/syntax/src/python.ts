@@ -14,7 +14,7 @@ import { alembicFacts } from './alembic.js'
 import { ranger, schemaFacts } from './schema.js'
 import { byteOffsets, lastLine, parser, send, toolchain, type Range } from './common.js'
 
-const VERSION = '0.3.0'
+const VERSION = '0.3.1'
 type Sym = { local_id: string; path: string; kind: string; name: string; qualified_name: string; range: Range; signature: string | null; roles?: string[] }
 type Location = { uri?: string; targetUri?: string; range?: { start: { line: number; character: number } }; targetSelectionRange?: { start: { line: number; character: number } } }
 
@@ -40,7 +40,10 @@ const settings = () => ({ typeCheckingMode: 'off', diagnosticMode: 'openFilesOnl
 // from Tree-sitter, bases and overrides from the imports alone; every call stays unresolved, and the adapter says it resolves none.
 let PYRIGHT_OFF = false
 /** How long one Pyright request may take before its call is reported unresolved; a stuck request must not stall the whole index. */
-const REQUEST_MS = 60000
+// PROOFMESH_PYRIGHT_TEST_REQUEST_MS shortens it for a test.
+const REQUEST_MS = Number(process.env.PROOFMESH_PYRIGHT_TEST_REQUEST_MS) || 60000
+/** Consecutive requests that time out before a server counts as silent (#769): a file's wait on a live but silent server is then two timeouts, not one per call. */
+const STALL_AFTER = 2
 // One Pyright language server and what it holds: its pipe, its open files, how many files it has answered. Files are spread over several of these
 // (serverCount); each file is analysed start to finish on one, which `ambient` names for every request made inside it.
 class Session {
@@ -59,6 +62,10 @@ class Session {
   /** How many times this server has died in the run; the first is restarted from, the second gives up (analyse). */
   deaths = 0
   gaveUp = false
+  /** Requests in a row that timed out; any answer resets it. */
+  silent = 0
+  /** What the server's loss is called: pyright_died, or pyright_stalled when it was alive but silent (#769). */
+  deadWhy = 'pyright_died'
   write(m: unknown) { if (PYRIGHT_OFF || this.dead) return; const s = JSON.stringify(m); this.child.stdin!.write(`Content-Length: ${Buffer.byteLength(s)}\r\n\r\n${s}`) }
   /** Every request the server holds is lost now, not after REQUEST_MS (each resolver clears its own timer). */
   loseAll(why: string) {
@@ -66,16 +73,22 @@ class Session {
     this.pending.clear()
   }
   /** The server is gone: its requests are lost as a death, not a timeout. */
-  die(child: ChildProcess) {
+  die(child: ChildProcess, why = 'pyright_died') {
     if (child !== this.child || this.dead) return
-    this.dead = true; this.deaths++
-    this.loseAll('pyright_died')
+    this.dead = true; this.deaths++; this.deadWhy = why
+    this.loseAll(why)
   }
   request<T>(method: string, params: unknown): Promise<T | null> {
     return new Promise((resolve) => {
-      if (this.dead) { this.lost++; this.lostWhy = 'pyright_died'; return resolve(null) }
+      if (this.dead) { this.lost++; this.lostWhy = this.deadWhy; return resolve(null) }
       const id = this.nextId++
-      const timer = setTimeout(() => { if (this.pending.delete(id)) { this.lost++; this.lostWhy = 'pyright_timeout'; resolve(null) } }, REQUEST_MS)
+      const timer = setTimeout(() => {
+        if (!this.pending.delete(id)) return
+        this.lost++; this.lostWhy = 'pyright_timeout'; resolve(null)
+        // A live server that answered nothing twice in a row is treated as dead (killed: SIGTERM waits for a stopped process): its other requests are lost now, and the session restarts or gives up as for a death.
+        // Later than this call's own continuation, so the call that timed out is still reported as a timeout.
+        if (++this.silent >= STALL_AFTER) { const child = this.child; setImmediate(() => { this.die(child, 'pyright_stalled'); child.kill('SIGKILL') }) }
+      }, REQUEST_MS)
       this.pending.set(id, (v) => { clearTimeout(timer); resolve(v as T) })
       this.write({ jsonrpc: '2.0', id, method, params })
     })
@@ -87,7 +100,7 @@ class Session {
     // An empty path: Pyright is started by its full path and finds no interpreter to run, so no start-up file of any environment executes (D14).
     // PROOFMESH_PYRIGHT_TEST_SERVER names a script to run in Pyright's place; only tests set it (the core's allowlisted environment never carries it), and the script then gets the adapter's environment.
     const test = process.env.PROOFMESH_PYRIGHT_TEST_SERVER, child = this.child = spawn(process.execPath, [test ?? path.join(pyrightRoot, 'langserver.index.js'), '--stdio'], { env: test ? { ...process.env } : { PATH: '', HOME: process.env.HOME ?? '' }, stdio: ['pipe', 'pipe', 'ignore'] })
-    this.dead = false
+    this.dead = false; this.silent = 0; this.deadWhy = 'pyright_died'
     const gone = () => this.die(child)
     child.on('exit', gone); child.on('error', gone); child.stdout!.on('close', gone); child.stdin!.on('error', gone)
     this.child.stdout!.on('data', (d: Buffer) => {
@@ -97,7 +110,7 @@ class Session {
         const len = Number(/Content-Length: (\d+)/i.exec(this.buffer.subarray(0, h).toString())![1])
         if (this.buffer.length < h + 4 + len) return
         const msg = JSON.parse(this.buffer.subarray(h + 4, h + 4 + len).toString()); this.buffer = this.buffer.subarray(h + 4 + len)
-        if (msg.id !== undefined && !msg.method && this.pending.has(msg.id)) { this.pending.get(msg.id)!(msg.result ?? null); this.pending.delete(msg.id) }
+        if (msg.id !== undefined && !msg.method && this.pending.has(msg.id)) { this.silent = 0; this.pending.get(msg.id)!(msg.result ?? null); this.pending.delete(msg.id) }
         else if (msg.method === 'workspace/configuration') this.write({ jsonrpc: '2.0', id: msg.id, result: msg.params.items.map((i: { section?: string }) => (i.section === 'python.analysis' ? settings() : i.section === 'python' ? { analysis: settings() } : {})) })
         else if (msg.id !== undefined && msg.method) this.write({ jsonrpc: '2.0', id: msg.id, result: null })
       }
@@ -246,8 +259,13 @@ const VERBS: Array<[RegExp, string]> = [[/^_?(get|fetch)/i, 'GET'], [/^_?(post|p
  * literal, an f-string with a literal start, or a module constant, beginning with `/` or `http` or shaped like a route relative
  * to a base URL (`rates/add`); `request("POST", path)` takes the verb from its first argument. The endpoint is `VERB path`
  * without scheme, host, query or leading slash, each interpolation a `{param}`; the link rules match it against what another
- * repository exposes. A path built any other way is not reported.
+ * repository exposes. A path built any other way is not reported. A constructor (`httpx.Request("POST", url)`, capitalised) sends
+ * nothing; a callee that only begins with a verb word (`get_provider`, `_patch_mime`) is a call only on an HTTP client receiver or
+ * in a file that imports an HTTP library; a media type (`image/png`) is no route; a leading base-URL interpolation is not a segment.
  */
+const HTTP_RECEIVER = /client|session|http|requests|api/i
+const HTTP_IMPORT = /^\s*(import|from)\s+(httpx|requests|aiohttp|urllib3?|http\.client|httplib2|treq|pycurl)\b/m
+const MEDIA_TYPE = /^(application|audio|font|image|message|model|multipart|text|video)\//i
 const ROUTE_REGISTRATION = new Set(['add_api_route', 'add_route', 'route', 'add_url_rule', 'api_route', 'websocket'])
 function httpEndpoint(f: FileFacts, call: Node): string | undefined {
   // A decorated route (`@router.get("/x")`) or a route registration declares what this service exposes; it calls nothing.
@@ -257,7 +275,8 @@ function httpEndpoint(f: FileFacts, call: Node): string | undefined {
   if (ROUTE_REGISTRATION.has(last)) return undefined
   const name = fn.type === 'identifier' ? fn.text : fn.type === 'attribute' ? fn.childForFieldName('attribute')!.text : ''
   let verb = VERBS.find(([re]) => re.test(name))?.[1]
-  if (!verb) return undefined
+  if (!verb || /^[A-Z]/.test(name)) return undefined
+  if (!/^_?(get|fetch|post|push|create|send|submit|put|patch|delete|remove|request|call)$/i.test(name) && !(fn.type === 'attribute' && HTTP_RECEIVER.test(fn.childForFieldName('object')!.text)) && !HTTP_IMPORT.test(f.text)) return undefined
   const args = call.childForFieldName('arguments')?.namedChildren.filter((c) => c.type !== 'comment' && c.type !== 'keyword_argument') ?? []
   // `request("POST", path)`: the verb is the first argument and the path the second.
   const method = args[0]?.type === 'string' ? stringValue(args[0]).toUpperCase() : ''
@@ -265,10 +284,12 @@ function httpEndpoint(f: FileFacts, call: Node): string | undefined {
   if (!first) return undefined
   const raw = first.type === 'string' ? stringValue(first) : first.type === 'identifier' ? f.constants.get(first.text) : undefined
   // A path starts with `/` or a scheme, or is relative to a base URL and shaped like a route (`rates/add`).
-  if (!raw || !(/^(\/|https?:\/\/)/.test(raw) || /^[\w.{}-]+(\/[\w.{}-]+)+(\?|$)/.test(raw))) return undefined
-  const path = raw.replace(/^https?:\/\/[^/]*/, '').split('?')[0]!.replace(/\{\}/g, '{param}').replace(/^\/+|\/+$/g, '')
-  // A bare host names no operation.
-  return path ? `${verb} ${path}` : undefined
+  if (!raw || !(/^(\/|https?:\/\/)/.test(raw) || (/^[\w.{}-]+(\/[\w.{}-]+)+(\?|$)/.test(raw) && !MEDIA_TYPE.test(raw)))) return undefined
+  let path = raw.replace(/^https?:\/\/[^/]*/, '').split('?')[0]!.replace(/\{\}/g, '{param}').replace(/^\/+|\/+$/g, '')
+  // A base-URL variable (`f"{self._base}/orders/add"`) is the host, not a first segment.
+  if (!/^(\/|https?:)/.test(raw)) path = path.replace(/^(\{param\}\/)+/, '')
+  // A bare host, or a path of interpolations alone, names no operation.
+  return /[\w.-]/.test(path.replace(/\{param\}/g, '')) ? `${verb} ${path}` : undefined
 }
 
 // ---- Imports ----
@@ -1072,8 +1093,9 @@ async function analyse(file: string) {
   const session = here()
   if (!PYRIGHT_OFF && session.dead && !session.gaveUp) {
     // A first death is restarted from, for this file and the rest of the assignment; a second means Pyright is not staying up on this machine, so the rest is unresolved at once.
-    if (session.deaths >= 2) { session.gaveUp = true; send({ jsonrpc: '2.0', method: 'log', params: { level: 'warning', message: `a Pyright server died a second time (pyright_died); ${file} and the rest of its files are analysed without it, their calls unresolved` } }) }
-    else { await session.restart(); send({ jsonrpc: '2.0', method: 'log', params: { level: 'warning', message: `a Pyright server died (pyright_died); restarted before ${file}` } }) }
+    const what = session.deadWhy === 'pyright_stalled' ? 'went silent' : 'died', why = session.deadWhy
+    if (session.deaths >= 2) { session.gaveUp = true; send({ jsonrpc: '2.0', method: 'log', params: { level: 'warning', message: `a Pyright server ${what} a second time (${why}); ${file} and the rest of its files are analysed without it, their calls unresolved` } }) }
+    else { await session.restart(); send({ jsonrpc: '2.0', method: 'log', params: { level: 'warning', message: `a Pyright server ${what} (${why}); restarted before ${file}` } }) }
   } else if (!PYRIGHT_OFF && !session.gaveUp && session.files >= SESSION_FILES) {
     await session.restart()
     send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `Pyright restarted before ${file}` } })
@@ -1224,7 +1246,7 @@ async function analyseWithPyright(file: string) {
   }
   const syntax = f.tree.rootNode.hasError ? 'partial' : 'complete'
   const unresolved = resolved.some((r) => r.resolution === 'unresolved' || r.resolution === 'candidate')
-  const lost = resolved.filter((r) => r.resolution === 'unresolved' && /^pyright_(died|restarted)$/.test(r.detail?.why ?? '')).length
+  const lost = resolved.filter((r) => r.resolution === 'unresolved' && /^pyright_(died|stalled|restarted)$/.test(r.detail?.why ?? '')).length
   if (lost) send({ jsonrpc: '2.0', method: 'log', params: { level: 'warning', message: `${file}: Pyright was lost (died or replaced); ${lost} calls are unresolved` } })
   const stuck = resolved.filter((r) => r.resolution === 'unresolved' && r.detail?.why === 'pyright_timeout').length
   if (stuck) send({ jsonrpc: '2.0', method: 'log', params: { level: 'warning', message: `${file}: Pyright answered nothing within ${REQUEST_MS / 1000} s for ${stuck} calls; they are unresolved` } })
