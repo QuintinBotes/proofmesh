@@ -29,6 +29,11 @@ test('FR1450 FR1453 a cold load gets every script compressed and immutable, the 
   try {
     const responses: Array<{ url: string; type: string; headers: Record<string, string> }> = []
     page.on('response', (r) => responses.push({ url: new URL(r.url()).pathname, type: r.request().resourceType(), headers: r.headers() }))
+    // The Terrain asks for an area's payload when the zoom reaches it, which can be after it is drawn: what was fully read, and what is still in flight.
+    const open = new Set<unknown>(), done = new Set<string>()
+    page.on('request', (r) => open.add(r))
+    page.on('requestfailed', (r) => open.delete(r))
+    page.on('requestfinished', (r) => { open.delete(r); done.add(new URL(r.url()).pathname) })
     await page.goto(own.launchUrl)
     // Drawn: every script the Terrain loads has arrived, so the reload below finds it all in the cache.
     await page.locator('.terrain[data-ready]').waitFor({ timeout: 60000 })
@@ -47,11 +52,15 @@ test('FR1450 FR1453 a cold load gets every script compressed and immutable, the 
     // Every response keeps the strict policy (FR065).
     for (const r of responses) expect(r.headers['content-security-policy'], r.url).toMatch(/^default-src 'self'; script-src 'self';/)
 
+    // Only what the first load read to its end is in the cache: wait for every request to settle before reloading.
+    await expect.poll(() => open.size, { timeout: 60000 }).toBe(0)
+    const cached = new Set(done)
     await page.reload()
     await page.locator('.terrain[data-ready]').waitFor({ timeout: 60000 })
+    await expect.poll(() => open.size, { timeout: 60000 }).toBe(0)
     const again = await page.evaluate(() => performance.getEntriesByType('resource').filter((e) => /\/api\/v1\/galaxy\/v\d+\//.test(e.name) || /\/assets\/.*\.js$/.test(e.name)).map((e) => [new URL(e.name).pathname, (e as PerformanceResourceTiming).transferSize] as const))
-    expect(again.some(([u]) => u.startsWith('/api/v1/galaxy/'))).toBe(true)
-    // Served from the HTTP cache: nothing crossed the wire.
-    for (const [u, bytes] of again) expect(bytes, u).toBe(0)
+    expect(again.some(([u]) => /^\/api\/v1\/galaxy\/v\d+\/snap_\w+$/.test(u))).toBe(true)
+    // Served from the HTTP cache: nothing the first load read crossed the wire. An area that only the reload's zoom reached is asked of the server.
+    for (const [u, bytes] of again) if (cached.has(u)) expect(bytes, u).toBe(0)
   } finally { own.stop() }
 })
