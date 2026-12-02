@@ -62,8 +62,10 @@ class Session {
   /** How many times this server has died in the run; the first is restarted from, the second gives up (analyse). */
   deaths = 0
   gaveUp = false
-  /** Requests in a row that timed out; any answer resets it. */
+  /** Requests in a row that timed out with no answer from the server at all since they were sent; any answer resets it. */
   silent = 0
+  /** Answers received from this server so far: a request that times out after another was answered is slow work, not silence (#787). */
+  answers = 0
   /** What the server's loss is called: pyright_died, or pyright_stalled when it was alive but silent (#769). */
   deadWhy = 'pyright_died'
   write(m: unknown) { if (PYRIGHT_OFF || this.dead) return; const s = JSON.stringify(m); this.child.stdin!.write(`Content-Length: ${Buffer.byteLength(s)}\r\n\r\n${s}`) }
@@ -81,13 +83,14 @@ class Session {
   request<T>(method: string, params: unknown): Promise<T | null> {
     return new Promise((resolve) => {
       if (this.dead) { this.lost++; this.lostWhy = this.deadWhy; return resolve(null) }
-      const id = this.nextId++
+      const id = this.nextId++, answered = this.answers
       const timer = setTimeout(() => {
         if (!this.pending.delete(id)) return
         this.lost++; this.lostWhy = 'pyright_timeout'; resolve(null)
         // A live server that answered nothing twice in a row is treated as dead (killed: SIGTERM waits for a stopped process): its other requests are lost now, and the session restarts or gives up as for a death.
         // Later than this call's own continuation, so the call that timed out is still reported as a timeout.
-        if (++this.silent >= STALL_AFTER) { const child = this.child; setImmediate(() => { this.die(child, 'pyright_stalled'); child.kill('SIGKILL') }) }
+        // A server that answered anything since this request was sent is working through its queue, so the timeout is not silence (#787).
+        if (this.answers === answered && ++this.silent >= STALL_AFTER) { const child = this.child; setImmediate(() => { this.die(child, 'pyright_stalled'); child.kill('SIGKILL') }) }
       }, REQUEST_MS)
       this.pending.set(id, (v) => { clearTimeout(timer); resolve(v as T) })
       this.write({ jsonrpc: '2.0', id, method, params })
@@ -110,7 +113,7 @@ class Session {
         const len = Number(/Content-Length: (\d+)/i.exec(this.buffer.subarray(0, h).toString())![1])
         if (this.buffer.length < h + 4 + len) return
         const msg = JSON.parse(this.buffer.subarray(h + 4, h + 4 + len).toString()); this.buffer = this.buffer.subarray(h + 4 + len)
-        if (msg.id !== undefined && !msg.method && this.pending.has(msg.id)) { this.silent = 0; this.pending.get(msg.id)!(msg.result ?? null); this.pending.delete(msg.id) }
+        if (msg.id !== undefined && !msg.method && this.pending.has(msg.id)) { this.silent = 0; this.answers++; this.pending.get(msg.id)!(msg.result ?? null); this.pending.delete(msg.id) }
         else if (msg.method === 'workspace/configuration') this.write({ jsonrpc: '2.0', id: msg.id, result: msg.params.items.map((i: { section?: string }) => (i.section === 'python.analysis' ? settings() : i.section === 'python' ? { analysis: settings() } : {})) })
         else if (msg.id !== undefined && msg.method) this.write({ jsonrpc: '2.0', id: msg.id, result: null })
       }

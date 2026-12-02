@@ -699,7 +699,7 @@ function withNamedIds(db: Database.Database, tool: string, input: Record<string,
       const s = db.prepare('select kind, qualified_name from symbol where id = ?').get(id(v)) as { kind: string; qualified_name: string }
       return `${s.kind}:${s.qualified_name}`
     }
-    out.claim = { ...claim, proposition: { ...claim.proposition, source: ref(claim.proposition.source), target: ref(claim.proposition.target) } }
+    out.claim = { ...claim, proposition: { ...claim.proposition, ...('source' in claim.proposition ? { source: ref(claim.proposition.source) } : {}), target: ref(claim.proposition.target) } }
   }
   return out
 }

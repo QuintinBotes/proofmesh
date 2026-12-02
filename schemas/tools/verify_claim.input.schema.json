@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "verify_claim.input.schema.json",
   "title": "verify_claim input",
-  "description": "Checks a structured claim against the snapshot layer by layer (scope, resolution, semantics, evidence integrity, replay, independent corroboration, execution) and returns each layer's outcome and a scoped verdict: supported, refuted, inconclusive, or invalid. Only the proposition is checked, never the prose statement.",
+  "description": "Checks a structured claim against the snapshot layer by layer (scope, resolution, semantics, evidence integrity, replay, independent corroboration, execution) and returns each layer's outcome and a scoped verdict: supported, refuted, inconclusive, or invalid. A claim that something is unused is the proposition type unused, which takes a target alone. Only the proposition is checked, never the prose statement.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -311,6 +311,50 @@
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 12
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type",
+                "target"
+              ],
+              "description": "Nothing uses the target: no resolved call, reference, import, inheritance or injection from another symbol, decided as find_unused decides. Supported when unused; refuted when a resolved user exists, or only test code uses it; inconclusive when an unresolved site could use it or only a framework registration or public export reaches it.",
+              "properties": {
+                "type": {
+                  "const": "unused"
+                },
+                "target": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 3
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "name",
+                        "path"
+                      ],
+                      "description": "A symbol by name and file, in place of its id.",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "The name a lean row shows (BudgetLedger.consume), or the plain name (consume); it must name one symbol in the file."
+                        },
+                        "path": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "The repository-relative path of the file that declares the symbol."
+                        }
+                      }
+                    }
+                  ],
+                  "description": "A symbol ID of the snapshot, or kind:qualified name, which resolves in any snapshot. Or { name, path }: the symbol of that name in that file, kept as its kind:qualified name."
                 }
               }
             }
