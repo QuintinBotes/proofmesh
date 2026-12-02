@@ -179,6 +179,8 @@ The syntax tier never knows a call's target, so for Go and Java a pass over the 
 
 A call whose receiver is a variable, a field, a call result or any other expression has a type the tier does not know, and binds to nothing whatever types of the repository have a method of that name (`buf.Write()`, `err.Error()`, `list.add()` keep `outside_capability`), unless the variable's declaration writes its type (`java_declared_type`). A variable that hides a package or a type is `detail.shadowed` `local`.
 
+Overrides (FR8730 to FR8732): a Java method gets an `overrides` row to the method of its name that a supertype of its class declares (the nearest one in each branch), `resolved` for the walks that follow dispatch and read as `inferred` (`detail.rule` `java_override`, `detail.inferred` `name_match`), so a call through the base reaches the override in `get_relationships`, `analyze_impact` and `trace_paths`. The parameters must be the same types as written, or the same with type arguments left out, or a base type variable (`T`, one or two capitals) the override fills in; a static method, a private base method and a method inside another method's body (an anonymous class) get none. An interface's own `extends` is not recorded, so an override through it is not found.
+
 Go builds no package from a `vendor` or `testdata` directory, or one starting with `.` or `_`; none is matched, and an import of one keeps its row.
 
 Dependencies (FR172): a module sees the modules the build graph records a direct, resolved `depends_on` to, and no others. A dependency of the test scope (Maven `<scope>test</scope>`, a Gradle `test...` configuration, a Composer `require-dev`) is seen by test sources only (`src/test` and the like, and a Composer project's `autoload-dev` directories), and one of the runtime scope by none, so a name only such a module holds is `dependency_missing` for a main source. A transitive dependency is not seen: a module that uses a type of a module it reaches only through another gets `dependency_missing` until it declares the dependency, as a Go module must list what it imports.
@@ -216,6 +218,8 @@ The same pass binds Rust, C and C++ names by their own rules (FR750 to FR758), w
 ## The syntax tier: constrained name matching in Kotlin, PHP and Ruby
 
 The same pass binds Kotlin, PHP and Ruby names by their own rules (FR880 to FR890), with the same outcomes as above: a `candidate` or `ambiguous` row naming its rule, `inferred`, never `resolved`, at most five candidates, and the row the tier wrote where no rule can judge. A `require_relative`, whose path fixes the file, is a candidate too.
+
+A Kotlin function marked `override` gets an `overrides` row under the same rules (`kotlin_override`, FR8733). A call binds to the base member only where a rule above binds it (a bare call or `this.f()` in the base, not a call on a parameter typed with the base). A class body whose `}` follows its last member on the same line (`class A { fun f() = g() }`) loses the rest of the file in the grammar, so the syntax tier parses the file again with a `;` for the last blank before such a `}` and keeps that parse when it has fewer errors (FR8740, FR8741); a `}` with no blank before it is not repaired.
 
 | rule | what it binds |
 |---|---|
@@ -581,7 +585,7 @@ A tier gives a row, or states under `not_at_tier` why it cannot; a row neither g
 | `dart` | syntax | 4/4 | 2/2 | 0/1 | 0/2 | 1/1 | 0/4 | 1/1 | 0/3 |
 | `elixir` | syntax | 4/4 | 2/2 | 1/1 | 1/2 | 1/1 | 1/4 | 1/1 | 3/3 |
 | `go` | syntax | 3/4 | 0/2 | 0/1 | 0/2 | 1/1 | 0/4 | 1/1 | 0/3 |
-| `java` | syntax | 4/4 | 2/2 | 1/1 | 0/2 | 1/1 | 0/4 | 1/1 | 3/3 |
+| `java` | syntax | 4/4 | 2/2 | 1/1 | 1/2 | 1/1 | 3/4 | 1/1 | 3/3 |
 | `kotlin` | syntax | 4/4 | 0/2 | 0/1 | 0/2 | 1/1+1 | 0/4 | 1/1 | 0/3 |
 | `lua` | syntax | 4/4 | 0/2 | 0/1 | 1/2 | 1/1 | 1/4 | 1/1+1 | 0/3 |
 | `objc` | syntax | 4/4+1 | 2/2 | 0/1 | 0/2 | 1/1+1 | 0/4 | 1/1 | 0/3 |
