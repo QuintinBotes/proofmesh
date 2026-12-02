@@ -248,7 +248,7 @@ export function resolveKotlin(m: Model, rels: Rel[]): Map<Rel, Rel> {
       if (!t || unknownScope()) continue
       const r = receiver === 'this' ? [methodsOf(t, callee, from, site, false)] : (supers.get(t)?.types ?? []).map((s) => methodsOf(s, callee, from, site, true))
       const found = r.flatMap((x) => x.found)
-      if (found.length) out.set(rel, bind(rel, ranked(found), receiver === 'this' ? memberRule(t, found, 'kotlin_same_class') : 'kotlin_inherited', { ambiguous: r.some((x) => !x.complete) || (receiver === 'super' && !(supers.get(t)?.complete ?? true)) }))
+      if (found.length) out.set(rel, bind(rel, ranked(found), receiver === 'this' ? memberRule(t, found, 'kotlin_same_class') : 'kotlin_inherited', { ambiguous: r.some((x) => !x.complete) || (receiver === 'super' && !(supers.get(t)?.complete ?? true)), nonVirtual: receiver === 'super' }))
       continue
     }
     // `T.f()` and `a.b.T.f()`: the members of a type; `a.b.f()`: a top-level function of a package. A receiver of any other kind is a

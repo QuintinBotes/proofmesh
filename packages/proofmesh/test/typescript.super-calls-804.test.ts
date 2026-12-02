@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { indexedRepo, symbolId, tool, withSnapshot } from './helpers.js'
 
 // #804 for TypeScript's `super.x()`, from the synthetic repro of the issue. FR8676 is the trace of FR8675 below.
-// Python, Java and Kotlin mark nothing, so a `super` call there keeps its dispatch (listed in the pull request).
+// Python, Java and Kotlin are marked in super-calls-810.test.ts.
 describe('#804 TypeScript super.x()', () => {
   let dataDir: string
   const id = (name: string) => symbolId(dataDir, name)

@@ -4850,6 +4850,21 @@
     "FR8676": [
       "packages/proofmesh/test/csharp.base-calls-804.test.ts",
       "packages/proofmesh/test/typescript.super-calls-804.test.ts"
+    ],
+    "FR8700": [
+      "packages/proofmesh/test/super-calls-810.test.ts"
+    ],
+    "FR8701": [
+      "packages/proofmesh/test/super-calls-810.test.ts"
+    ],
+    "FR8702": [
+      "packages/proofmesh/test/super-calls-810.test.ts"
+    ],
+    "FR8703": [
+      "packages/proofmesh/test/super-calls-810.test.ts"
+    ],
+    "FR8704": [
+      "packages/proofmesh/test/super-calls-810.test.ts"
     ]
   },
   "manual": {

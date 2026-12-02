@@ -66,7 +66,8 @@ test('#48 S1 FR1163 FR1761 FR1762 FR1763 FR2620 FR3010 from A to B: no shared sy
   await expect(page.locator('.terrain .time-mark')).toHaveCount(0)
   await page.keyboard.press(']')
   await shown(B).waitFor()
-  await expect(page.getByTestId('time-counts')).toBeVisible()
+  // The counts wait on compare_snapshots and both galaxies loading in the browser: over 5 s on a loaded machine, so not the default expect timeout.
+  await expect(page.getByTestId('time-counts')).toBeVisible({ timeout: 60000 })
 
   // Scenario 1: no symbol present in both moves more than 2% of the map's width (FR2620, #275), so SC-001's at most 1% holds too.
   const moved = displacement(await layout(A), await layout(B))

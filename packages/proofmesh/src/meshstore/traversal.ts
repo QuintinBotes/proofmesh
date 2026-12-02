@@ -45,10 +45,13 @@ export const hop = ({ type, non_virtual, ...r }: HopRow, down: boolean): Hop => 
 
 /** What a node reached by dispatch from a constructed type is marked with: a path never climbs from there to another construction of the type. */
 const DISPATCHED = '^'
+/** What a member reached by climbing from an override or an implementation is marked with: a path goes up from there, not down to a sibling, unless a call dispatches to it. */
+const CLIMBED = '<'
 /** The state a hop leads to from a state of its source, or null when the hop contradicts the constructed type the walk came through. */
 function step(e: Hop, closed: string): string | null {
-  if (!e.down) return e.dispatch && closed === DISPATCHED ? null : stateOf(e.dst, reachedClosed(e.closed, e.non_virtual))
-  if (closed !== DISPATCHED && !meets(closed, e.closed)) return null
+  if (!e.down) return e.dispatch ? (closed === DISPATCHED ? null : stateOf(e.dst, CLIMBED)) : stateOf(e.dst, reachedClosed(e.closed, e.non_virtual))
+  // A member reached by climbing from an override is not where a virtual call lands, so its other overrides are not reached from it (#810).
+  if (closed === CLIMBED || (closed !== DISPATCHED && !meets(closed, e.closed))) return null
   return stateOf(e.dst, e.dispatch && closed ? DISPATCHED : '')
 }
 

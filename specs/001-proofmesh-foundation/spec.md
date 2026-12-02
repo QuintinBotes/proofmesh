@@ -2237,5 +2237,10 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR8672: MUST NOT make `analyze_impact` list the caller of a member through a call marked non_virtual as a dependent of a sibling override reached upward from the subject; the member's own dependents, including that caller, are unchanged.
 - FR8673: MUST NOT follow, in `trace_paths` and the forward reach of property reads and transactions, a call marked non_virtual from the member it names down to that member's overrides or implementations.
 - FR8674: MUST NOT make `find_tests`, the dependents of `analyze_impact` with status, the context map and the endpoint of a query pattern count a call marked non_virtual as reaching a member by dispatch.
-- FR8675: MUST mark a resolved `super.x()` call in TypeScript `detail.non_virtual` and give it the same answers as FR8670 to FR8674; Python `super().x()`, Java and Kotlin `super.x()` are not marked.
+- FR8675: MUST mark a resolved `super.x()` call in TypeScript `detail.non_virtual` and give it the same answers as FR8670 to FR8674; Python `super().x()`, Java and Kotlin `super.x()` are marked by FR8700 and FR8701.
 - FR8676: MUST give each of FR8670 to FR8675 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`. The C# adapter is 0.1.8 and the TypeScript adapter 0.2.27, so existing facts are analysed again.
+- FR8700: MUST mark a Python `super().x()` call (and `super(C, self).x()`) `detail.non_virtual` when it resolves or is a candidate (#810), so it gives the same answers as FR8670 to FR8674: a sibling override of the member it names is not reached through it. The Python adapter is 0.3.3.
+- FR8701: MUST mark a Java `super.x()` call and a Kotlin `super.x()` call that the syntax tier binds `detail.non_virtual` (#810); a call on `this` or by a bare name carries no mark. RESOLUTION_VERSION is 22.
+- FR8702: MUST NOT make `trace_paths` go from an override or implementation up to the member it overrides or implements and down to a sibling override of it (#810); the base member itself is still reached.
+- FR8703: MUST keep `trace_paths` going down to every override from a call that dispatches to the member (a virtual call site in the path), and from the member when it is the source.
+- FR8704: MUST give each of FR8700 to FR8703 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

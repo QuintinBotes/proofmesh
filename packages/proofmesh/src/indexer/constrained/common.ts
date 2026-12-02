@@ -27,10 +27,10 @@ export type Model = {
 const withDetail = (rel: Rel, extra: Record<string, string>): Rel['detail'] => ({ ...(rel.detail ?? {}), ...extra })
 
 /** The row, bound to its targets: one is a candidate, several are ambiguous with the first CAP of them (all of them with `all`, for a Go package import, whose files are one answer). The rule is on the row, and the row reads as inferred through its resolution (FR171, FR188). */
-export function bind(rel: Rel, targets: Sym[], rule: string, how: { ambiguous?: boolean; all?: boolean } = {}): Rel {
+export function bind(rel: Rel, targets: Sym[], rule: string, how: { ambiguous?: boolean; all?: boolean; nonVirtual?: boolean } = {}): Rel {
   const seen = [...new Map(targets.map((t) => [t.local_id, t])).values()]
   const { reason: _reason, ...rest } = rel
-  const cap = how.all ? seen.length : CAP, detail = withDetail(rel, { rule, ...(seen.length > cap ? { more: String(seen.length - cap) } : {}) })
+  const cap = how.all ? seen.length : CAP, detail = withDetail(rel, { rule, ...(how.nonVirtual ? { non_virtual: 'true' } : {}), ...(seen.length > cap ? { more: String(seen.length - cap) } : {}) })
   return { ...rest, resolution: seen.length === 1 && !how.ambiguous ? 'candidate' : 'ambiguous', candidates: seen.slice(0, cap).map((t) => t.local_id), detail }
 }
 

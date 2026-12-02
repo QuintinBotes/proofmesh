@@ -216,7 +216,7 @@ export function resolveJava(m: Model, rels: Rel[]): Map<Rel, Rel> {
       } else if (inside[0]) {
         const r = (supers.get(inside[0])?.types ?? []).map((t) => methodsOf(t, callee, from, site, true))
         const found = r.flatMap((x) => x.found)
-        if (found.length) out.set(rel, bind(rel, found, 'java_inherited', { ambiguous: !(supers.get(inside[0])?.complete ?? true) || r.some((x) => !x.complete) }))
+        if (found.length) out.set(rel, bind(rel, found, 'java_inherited', { ambiguous: !(supers.get(inside[0])?.complete ?? true) || r.some((x) => !x.complete), nonVirtual: true }))
       }
       continue
     }
