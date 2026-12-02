@@ -108,6 +108,8 @@ export function replayFacts(db: Database.Database): ReplayFact[] {
 export class FactCache {
   private readonly db: Database.Database
   private readonly objects: EvidenceStore
+  /** The fsyncs each put starts: they run while analysis waits on its adapters, which the write and check stages after it never do (#624). */
+  private syncing: Array<Promise<void>> = []
 
   constructor(dataDir: string) {
     this.objects = new EvidenceStore(dataDir)
@@ -138,9 +140,13 @@ export class FactCache {
     const hashes = await this.objects.putAllLater(rows.map(([, facts]) => Buffer.from(JSON.stringify(facts))))
     const insert = this.db.prepare('insert or replace into fact (key, repository, adapter, facts) values (?, ?, ?, ?)')
     this.db.transaction(() => { rows.forEach(([key], i) => insert.run(key, repository, adapter, hashes[i])) })()
+    const synced = this.objects.flush()
+    synced.catch(() => {})
+    this.syncing.push(synced)
   }
 
-  async flush(): Promise<void> { await this.objects.flush() }
+  /** Every object put so far is durable once this resolves. */
+  async flush(): Promise<void> { await Promise.all([...this.syncing.splice(0), this.objects.flush()]) }
 
   snapshotRows(adapter: string, keys: Map<string, string>, hashes: Map<string, string>): ReplayFact[] {
     const rows: ReplayFact[] = []

@@ -4889,6 +4889,15 @@
     ],
     "FR8742": [
       "packages/proofmesh/test/jvm-overrides-812-813.test.ts"
+    ],
+    "FR8770": [
+      "packages/proofmesh/test/write-checks-624.test.ts"
+    ],
+    "FR8771": [
+      "packages/proofmesh/test/write-checks-624.test.ts"
+    ],
+    "FR8772": [
+      "packages/proofmesh/test/write-checks-624.test.ts"
     ]
   },
   "manual": {
