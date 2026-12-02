@@ -14,7 +14,7 @@ import { alembicFacts } from './alembic.js'
 import { ranger, schemaFacts } from './schema.js'
 import { byteOffsets, lastLine, parser, send, toolchain, type Range } from './common.js'
 
-const VERSION = '0.3.2'
+const VERSION = '0.3.3'
 type Sym = { local_id: string; path: string; kind: string; name: string; qualified_name: string; range: Range; signature: string | null; roles?: string[] }
 type Location = { uri?: string; targetUri?: string; range?: { start: { line: number; character: number } }; targetSelectionRange?: { start: { line: number; character: number } } }
 
@@ -1144,11 +1144,13 @@ async function analyseWithPyright(file: string) {
     // A call that does not resolve keeps the name it calls and its argument count, which find its likely targets by name.
     const fn = call.childForFieldName('function'), named = fn?.type === 'attribute' ? fn.childForFieldName('attribute') : fn
     const unbound = { ...(named?.type === 'identifier' ? { callee: named.text } : {}), arity: String(call.childForFieldName('arguments')?.namedChildCount ?? 0) }
+    // `super().x()` runs the base class's member and no override of it (#810), so the call says it is not virtual, as a C# `base.x()` does.
+    const sup = fn?.type === 'attribute' && fn.childForFieldName('object')?.type === 'call' && fn.childForFieldName('object')!.childForFieldName('function')?.text === 'super' ? { non_virtual: 'true' } : {}
     relationships.push(r.resolution === 'candidate'
-      ? { type: 'calls', origin, source: { symbol: within(call) }, site, resolution: 'candidate', candidates: r.candidates, detail: unbound }
+      ? { type: 'calls', origin, source: { symbol: within(call) }, site, resolution: 'candidate', candidates: r.candidates, detail: { ...unbound, ...sup } }
       : r.resolution === 'unresolved'
         ? { type: 'calls', origin, source: { symbol: within(call) }, site, ...r, detail: { ...r.detail, ...unbound } }
-        : { type: 'calls', origin, source: { symbol: within(call) }, site, ...r })
+        : { type: 'calls', origin, source: { symbol: within(call) }, site, ...r, ...(r.resolution === 'resolved' && sup.non_virtual ? { detail: { ...(r as { detail?: object }).detail, ...sup } } : {}) })
   }
   // A use of a repository class or function other than a call, its declaration or an import (a type, a value): one `references` per
   // user and target at its first site, with every further site (protocol 1.3). Only the names the file declares or imports are asked about.
