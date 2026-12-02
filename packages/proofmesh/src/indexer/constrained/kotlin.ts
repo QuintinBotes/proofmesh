@@ -4,7 +4,7 @@
 // class's and `super.f()` its supertypes'. A private top-level declaration is seen only from its file, a private member only from its
 // top-level class, an `internal` one only from its own module; a module's names are seen only from modules that declare a dependency
 // on it. A call on any other receiver binds to nothing.
-import { bind, callForm, group, undeclared, unresolved, type Model, type Project, type Rel, type Sym } from './common.js'
+import { bind, callForm, group, overrideRows, undeclared, unresolved, type Model, type Project, type Rel, type Sym } from './common.js'
 
 type File = { path: string; pkg: string; project?: Project; imports: Array<{ fqn: string; name: string; star: boolean }> }
 type Vis = 'public' | 'internal' | 'protected' | 'private'
@@ -78,7 +78,7 @@ function kotlinForm(text: string, callee: string) {
   return callForm(t.endsWith(')') ? t : `${t}()`, callee)
 }
 
-export function resolveKotlin(m: Model, rels: Rel[]): Map<Rel, Rel> {
+export function resolveKotlin(m: Model, rels: Rel[], added: Rel[] = []): Map<Rel, Rel> {
   const out = new Map<Rel, Rel>()
   const mine = rels.filter((r) => r.site.path.endsWith('.kt'))
   if (!mine.length) return out
@@ -187,6 +187,11 @@ export function resolveKotlin(m: Model, rels: Rel[]): Map<Rel, Rel> {
     if (!found.length) for (const s of up?.types ?? []) { const r = methodsOf(s, name, from, site, true, seen); found.push(...r.found); invisible.push(...r.invisible); complete &&= r.complete }
     return { found, invisible, complete }
   }
+  // A function marked `override` overrides what a supertype declares (FR8730).
+  overrideRows(m, added, {
+    rule: 'kotlin_override', kotlin: true, methods: syms.filter((s) => s.kind === 'function' && container.get(s) && !local.has(s) && modifiersOf(s).has('override')), owner: (s) => container.get(s),
+    supers: (t) => supers.get(t)?.types ?? [], members: (t) => membersOf.get(t) ?? [], may: (child, target) => visible(target, files.get(child.path)!, child, true),
+  })
   const memberRule = (t: Sym, found: Sym[], own: string) => (found.every((s) => container.get(s) === t || companions.get(t)?.includes(container.get(s)!)) ? own : 'kotlin_inherited')
   const ranked = (list: Sym[]) => [...list].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.start - b.start))
   /** The row for what a lookup found: bound, or unresolved for visibility or an undeclared module, or left as it came. */

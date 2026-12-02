@@ -71,15 +71,16 @@
           ]
         },
         "calls_circle_area": {
-          "rows": [],
+          "rows": [
+            {
+              "role": "total",
+              "row": "shapes.Shapes.total src/main/java/shapes/Shapes.java:7 dispatch candidate inferred"
+            }
+          ],
           "not_at_tier": [
             {
               "role": "circleArea",
               "reason": "languages.md (constrained name matching): the receiver is a `new Circle(1)` expression, which binds to nothing"
-            },
-            {
-              "role": "total",
-              "reason": "languages.md (constrained name matching): a call whose receiver is a variable, a field, a call result or any other expression has a type the tier does not know, and binds to nothing"
             }
           ]
         },
@@ -92,23 +93,24 @@
           ]
         },
         "impact": {
-          "rows": [],
+          "rows": [
+            {
+              "role": "total",
+              "row": "shapes.Shapes.total src/main/java/shapes/Shapes.java:7 depth=1 calls inferred"
+            },
+            {
+              "role": "report",
+              "row": "report.Report.report src/main/java/report/Report.java:9 depth=2 calls inferred"
+            },
+            {
+              "role": "totalOfTwo",
+              "row": "shapes.ShapesTest.totalOfTwo src/test/java/shapes/ShapesTest.java:8 depth=2 calls inferred"
+            }
+          ],
           "not_at_tier": [
             {
               "role": "circleArea",
               "reason": "languages.md (constrained name matching): its call of area has an expression as receiver, which binds to nothing"
-            },
-            {
-              "role": "total",
-              "reason": "languages.md (constrained name matching): the receiver s is a variable, whose type the tier does not know, so the call through Shape binds to nothing"
-            },
-            {
-              "role": "report",
-              "reason": "reached only through total"
-            },
-            {
-              "role": "totalOfTwo",
-              "reason": "reached only through total"
             }
           ]
         },

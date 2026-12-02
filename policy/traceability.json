@@ -4865,6 +4865,30 @@
     ],
     "FR8704": [
       "packages/proofmesh/test/super-calls-810.test.ts"
+    ],
+    "FR8730": [
+      "packages/proofmesh/test/jvm-overrides-812-813.test.ts"
+    ],
+    "FR8731": [
+      "packages/proofmesh/test/jvm-overrides-812-813.test.ts"
+    ],
+    "FR8732": [
+      "packages/proofmesh/test/jvm-overrides-812-813.test.ts"
+    ],
+    "FR8733": [
+      "packages/proofmesh/test/jvm-overrides-812-813.test.ts"
+    ],
+    "FR8734": [
+      "packages/proofmesh/test/jvm-overrides-812-813.test.ts"
+    ],
+    "FR8740": [
+      "packages/proofmesh/test/jvm-overrides-812-813.test.ts"
+    ],
+    "FR8741": [
+      "packages/proofmesh/test/jvm-overrides-812-813.test.ts"
+    ],
+    "FR8742": [
+      "packages/proofmesh/test/jvm-overrides-812-813.test.ts"
     ]
   },
   "manual": {

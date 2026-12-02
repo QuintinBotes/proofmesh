@@ -3,7 +3,7 @@
 // is reachable by its modifier (private within the top-level class, package-private within the package, protected in the package or
 // by inheritance, public); a variable in scope hides a type of the same name; a type name binds a type and a method name a method;
 // a call on a variable whose declaration writes its type (`T x`, a parameter, a field, `this.x`) binds the methods of that type.
-import { bind, undeclared, unresolved, type Model, type Project, type Rel, type Sym } from './common.js'
+import { bind, overrideRows, undeclared, unresolved, type Model, type Project, type Rel, type Sym } from './common.js'
 
 type Vis = 'public' | 'protected' | 'package' | 'private'
 type File = { path: string; pkg: string; project?: Project; imports: Array<{ module: string; wildcard: boolean; static: boolean }> }
@@ -39,7 +39,7 @@ function packageOf(head: string): string {
   return m?.[1] ?? ''
 }
 
-export function resolveJava(m: Model, rels: Rel[]): Map<Rel, Rel> {
+export function resolveJava(m: Model, rels: Rel[], added: Rel[] = []): Map<Rel, Rel> {
   const out = new Map<Rel, Rel>()
   const mine = rels.filter((r) => r.site.path.endsWith('.java'))
   if (!mine.length) return out
@@ -147,6 +147,13 @@ export function resolveJava(m: Model, rels: Rel[]): Map<Rel, Rel> {
     for (const s of up?.types ?? []) { const r = methodsOf(s, name, from, site, true, seen); found.push(...r.found); complete &&= r.complete }
     return { found, complete }
   }
+  // A method overrides what a supertype declares (FR8730): one nested in another method's body (an anonymous class) belongs to no type the tier names.
+  const nested = new Set<Sym>()
+  for (const list of inFile.values()) { let reach = -1; for (const s of list.filter((x) => x.kind === 'method').sort((a, b) => a.start - b.start)) { if (s.start < reach) nested.add(s); reach = Math.max(reach, s.end) } }
+  overrideRows(m, added, {
+    rule: 'java_override', kotlin: false, methods: syms.filter((s) => s.kind === 'method' && !nested.has(s) && !modifiersOf(s).has('static') && !modifiersOf(s).has('private')), owner: (s) => container.get(s),
+    supers: (t) => supers.get(t)?.types ?? [], members: (t) => membersOf.get(t) ?? [], may: (child, target) => !modifiersOf(target).has('static') && memberVisible(target, files.get(child.path)!, child, true),
+  })
   const lexical = (site: Sym | undefined) => { const out: Sym[] = []; for (let t = site && (TYPES.has(site.kind) ? site : container.get(site)); t; t = container.get(t)) out.push(t); return out }
   const ranked = (list: Array<{ s: Sym; rank: number }>) => list.sort((a, b) => a.rank - b.rank || (a.s.path < b.s.path ? -1 : a.s.path > b.s.path ? 1 : a.s.start - b.s.start)).map((x) => x.s)
 

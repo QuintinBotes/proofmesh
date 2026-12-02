@@ -26,7 +26,7 @@ import { resolveRust } from './rust.js'
 export type { Sym } from './common.js'
 
 /** Bump when a rule changes what is bound: it is part of a snapshot's identity, so an older snapshot is never reused. A test keeps the hash of this directory's sources in resolution.lock.json beside it. */
-export const RESOLUTION_VERSION = 22
+export const RESOLUTION_VERSION = 23
 /** The conventional place of test sources in a Maven or Gradle module. */
 const RECENT_FILES = 64
 const LANGUAGES = /\.(go|java|rs|c|h|m|cc|cpp|cxx|hpp|hh|hxx|kt|php|rb|lua|zig|dart|ex|exs|cs|py|pyi)$/
@@ -112,6 +112,6 @@ export function constrain<P extends { id: string }>(symbols: Sym[], items: Array
     return viaIndex(rel) ? { ...i, rel: qualify(rel), producer, qualified: true as const } : { ...i, rel, producer }
   }) : items
   // A row a rule adds is the syntax tier's, written by the producer of the rows it read.
-  const producer = items.find((i) => i.producer.id === 'syntax' && i.rel.site.path.endsWith('.cs'))?.producer
+  const producer = items.find((i) => i.producer.id === 'syntax')?.producer
   return producer && added.length ? [...result, ...added.map((rel) => ({ rel, producer }))] : result
 }
