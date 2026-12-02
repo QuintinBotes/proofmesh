@@ -4335,6 +4335,27 @@
     "FR8176": [
       "packages/proofmesh/test/pyright-death.test.ts"
     ],
+    "FR8240": [
+      "packages/proofmesh/test/pyright-silent.test.ts"
+    ],
+    "FR8241": [
+      "packages/proofmesh/test/pyright-silent.test.ts"
+    ],
+    "FR8242": [
+      "packages/proofmesh/test/pyright-silent.test.ts"
+    ],
+    "FR8243": [
+      "packages/proofmesh/test/pyright-silent.test.ts"
+    ],
+    "FR8244": [
+      "packages/proofmesh/test/pyright-silent.test.ts"
+    ],
+    "FR8245": [
+      "packages/proofmesh/test/pyright-silent.test.ts"
+    ],
+    "FR8246": [
+      "packages/proofmesh/test/pyright-silent.test.ts"
+    ],
     "FR7900": [
       "packages/proofmesh/test/compose-quoted-env.test.ts"
     ],

@@ -2137,3 +2137,10 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR8174: MUST say so in a `warning` log line when a server is restarted after a death and when a session is given up on, naming the file it applies from, and name each file whose calls were lost.
 - FR8175: MUST resolve the requests a session holds when it is restarted for any reason as lost at once, with `detail.why` `pyright_restarted`, and never leave one to its timer.
 - FR8176: MUST give each of FR8170 to FR8175 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR8240: MUST treat a Pyright server of the Python adapter that has left two requests in a row unanswered for the request timeout, with no answer to any request between them, as alive but silent (#769), where the wait for one of its calls was one timeout per batch of calls.
+- FR8241: MUST then lose every request that server still holds, and every later one of the file, at once with `detail.why` `pyright_stalled`, so a file waits one timeout round on a silent server, not one per batch of its calls.
+- FR8242: MUST kill a silent server with SIGKILL, so a stopped process does not outlive its session.
+- FR8243: MUST then restart the session's server once before its next file with the same assignment of files to servers, as for a death (FR8171), and analyse the rest of its files on the new one.
+- FR8244: MUST, on a second stall or death of the same session, give up on its remaining files as FR8173 says, their calls `unresolved` with `pyright_stalled` or `pyright_died` at once.
+- FR8245: MUST say so in a `warning` log line naming the reason (`pyright_stalled`) and the file it applies from, when a silent server is restarted and when a session is given up on.
+- FR8246: MUST give each of FR8240 to FR8245 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
