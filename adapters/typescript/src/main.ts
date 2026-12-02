@@ -10,7 +10,7 @@ import { declaredFacts, type ClientRule } from './declared-clients.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.26'
+const VERSION = '0.2.27'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
@@ -2141,6 +2141,8 @@ function analyze(paths: string[]) {
             const calleeToken = token ?? (index !== undefined && ts.isElementAccessExpression(expr) && ts.isStringLiteralLike(expr.argumentExpression) ? expr.argumentExpression : undefined)
             const overload = index !== undefined && calleeToken ? { index, callee: range(sf, calleeToken.getStart(sf), calleeToken.end) } : undefined
             const callDetail = { ...('detail' in r ? r.detail as Record<string, string> : {}), ...unbound.detail,
+              // `super.x()` runs the base class's member, never an override of it (#804), so a walk through dispatch does not leave the member for its overrides.
+              ...(r.resolution === 'resolved' && ts.isPropertyAccessExpression(expr) && expr.expression.kind === ts.SyntaxKind.SuperKeyword ? { non_virtual: 'true' } : {}),
               ...(calleeToken ? { callee_start: String(bytesAt(sf, calleeToken.getStart(sf))), callee_end: String(bytesAt(sf, calleeToken.end)) } : {}) }
             relationships.push({ type: 'calls', origin: 'semantic_resolver', source: { symbol: from }, site: { path: p, range: range(sf, node.getStart(sf), node.getEnd()) }, ...r, ...(overload ? { overload } : {}), ...(Object.keys(callDetail).length ? { detail: callDetail } : {}) })
           }

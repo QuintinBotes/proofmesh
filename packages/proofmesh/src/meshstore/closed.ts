@@ -4,9 +4,17 @@
 
 export const closedSql = (a = 'a') => `json_extract(${a}.detail, '$.closed')`
 
+// A call that is not virtual (C# `base.X()`, #804) runs exactly the member it names, so it never reaches that member's overrides or implementations.
+// The edge says so in `detail.non_virtual`. A walk forward from it is in the state NON_VIRTUAL, which meets no dispatch edge; a walk back from a member
+// reached by dispatch leaves such a call out.
+export const nonVirtualSql = (a = 'a') => `json_extract(${a}.detail, '$.non_virtual')`
+export const NON_VIRTUAL = '!'
+/** The constructed types a forward walk carries past an edge to its target. */
+export const reachedClosed = (closed: string | null | undefined, nonVirtual: unknown): string | null | undefined => (nonVirtual ? NON_VIRTUAL : closed)
+
 /** Whether two edges that meet at one member can be one dispatch; null, undefined and '' say nothing. */
 export const meets = (x: string | null | undefined, y: string | null | undefined): boolean =>
-  !x || !y || x === y || ((x.includes('|') || y.includes('|')) && x.split('|').some((t) => y.split('|').includes(t)))
+  x !== NON_VIRTUAL && (!x || !y || x === y || ((x.includes('|') || y.includes('|')) && x.split('|').some((t) => y.split('|').includes(t))))
 
 /** `meets` as a SQL condition on the assertion aliased `a`, with its parameters; empty when nothing is known, so such a query stays as it was. */
 export function meetsSql(closed: string, a = 'a'): { sql: string; params: string[] } {

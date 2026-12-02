@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3'
-import { byId, closedSql, idOf, meets, stateOf } from './closed.js'
+import { byId, closedSql, idOf, meets, nonVirtualSql, reachedClosed, stateOf } from './closed.js'
 import { assertionKey, cmp, nodeKey } from './order.js'
 
 export type TraceOptions = {
@@ -29,7 +29,7 @@ export type TraceResult = {
  * One hop. `closed` is what the edge says of the constructed types it names (closed.ts); `down` marks a hop that starts at the edge's target,
  * as dispatch from an interface member to its implementation does; `dispatch` an implements or overrides hop.
  */
-export type Hop = { src: string; dst: string; assertion_id: string; closed?: string | null; down?: boolean; dispatch?: boolean }
+export type Hop = { src: string; dst: string; assertion_id: string; closed?: string | null; down?: boolean; dispatch?: boolean; non_virtual?: boolean }
 
 /** Minimal graph access, so the same search runs over SQLite and over the in-memory test oracle. */
 export interface EdgeSource {
@@ -39,15 +39,15 @@ export interface EdgeSource {
 /** Relationship types a path follows in both directions: a call to an interface or virtual member may dispatch to any implementation. */
 export const DISPATCH_TYPES = ['implements', 'overrides'] as const
 /** The columns of a hop after its ends, read from an edge and its assertion. */
-export const HOP_SQL = `e.assertion_id, e.type, ${closedSql()} as closed from edge e join assertion a on a.id = e.assertion_id`
-export type HopRow = { src: string; dst: string; assertion_id: string; type: string; closed: string | null }
-export const hop = ({ type, ...r }: HopRow, down: boolean): Hop => ({ ...r, down, dispatch: (DISPATCH_TYPES as readonly string[]).includes(type) })
+export const HOP_SQL = `e.assertion_id, e.type, ${closedSql()} as closed, ${nonVirtualSql()} as non_virtual from edge e join assertion a on a.id = e.assertion_id`
+export type HopRow = { src: string; dst: string; assertion_id: string; type: string; closed: string | null; non_virtual: string | null }
+export const hop = ({ type, non_virtual, ...r }: HopRow, down: boolean): Hop => ({ ...r, down, non_virtual: !!non_virtual, dispatch: (DISPATCH_TYPES as readonly string[]).includes(type) })
 
 /** What a node reached by dispatch from a constructed type is marked with: a path never climbs from there to another construction of the type. */
 const DISPATCHED = '^'
 /** The state a hop leads to from a state of its source, or null when the hop contradicts the constructed type the walk came through. */
 function step(e: Hop, closed: string): string | null {
-  if (!e.down) return e.dispatch && closed === DISPATCHED ? null : stateOf(e.dst, e.closed)
+  if (!e.down) return e.dispatch && closed === DISPATCHED ? null : stateOf(e.dst, reachedClosed(e.closed, e.non_virtual))
   if (closed !== DISPATCHED && !meets(closed, e.closed)) return null
   return stateOf(e.dst, e.dispatch && closed ? DISPATCHED : '')
 }

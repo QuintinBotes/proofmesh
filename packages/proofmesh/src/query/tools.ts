@@ -1,4 +1,4 @@
-import { closedSql, meetsSql } from '../meshstore/closed.js'
+import { closedSql, meetsSql, nonVirtualSql } from '../meshstore/closed.js'
 import { areaOf } from './galaxy.js'
 import { findRules, type RuleKind, type RuleRow } from './rules.js'
 import { ruleChanges, type RuleChange } from './rule-changes.js'
@@ -195,6 +195,8 @@ type Partial = {
   /** The arrays in `data` (dotted paths, in order) that may be shortened to fit the byte budget; the last keeps at least `keep` items. */
   shrink?: string | string[]
   keep?: number
+  /** The list a cursor pages when it is not the first shrink key (what the cursor continues from is what is shown of it). */
+  paged?: string
   /** Called after each cut, so fields derived from the shortened lists follow them. */
   prune?: (data: Record<string, unknown>) => void
   /** True when the shrink list was cut at max_rows: a tool in PAGED then gets a cursor to the rest. */
@@ -522,7 +524,7 @@ function envelope(ctx: Ctx, tool: ToolName, requested: Limits | undefined, r: Pa
   const finish = (): Answer => {
     // A page continues only from a whole, ordered prefix: never after a timeout, and never from an empty page, unless the
     // tool computed the continuation itself from whole units.
-    const shown = keys.length ? listsAt(keys[0]!).reduce((n, l) => n + l.length, 0) : 0
+    const shown = keys.length ? listsAt(r.paged ?? keys[0]!).reduce((n, l) => n + l.length, 0) : 0
     const next_cursor = PAGED.has(tool) && (r.next_offset != null || (r.next_offset === undefined && cut && shown > 0 && !stop.has('timeout')))
       ? sealCursor(ctx.dataDir, { tool, repo: ctx.snapshot.repository_id, snap: ctx.snapshot.id, query: ctx.page.query, offset: r.next_offset ?? ctx.page.offset + shown })
       : null
@@ -641,6 +643,12 @@ function partialTypeWithPart(db: Database.Database, inFile: SymbolRow[], name: s
   return types.length === 1 ? types[0]!.id : undefined
 }
 
+/** The one type among symbols that share a name when the rest are its own constructors: a type-level question takes the type, and the constructor is named `Type.Type` (#792). */
+const typeWithItsConstructors = (hits: SymbolRow[]): SymbolRow | undefined => {
+  const type = hits.find((s) => s.kind !== 'constructor')
+  return type && hits.every((s) => s === type || (s.kind === 'constructor' && s.qualified_name.startsWith(`${type.qualified_name}.`))) ? type : undefined
+}
+
 /** The symbol a `{ name, path }` names: its lean name, else its plain name, else the dotted tail of its lean name, unique in that file (FR100, FR3221). */
 function symbolNamed(db: Database.Database, named: { name: string; path: string }): string {
   const inFile = db.prepare(`${SYMBOL_SQL} where f.path = ? order by s.start_line, s.start_byte, s.qualified_name, s.kind, s.id`).all(named.path) as SymbolRow[]
@@ -649,6 +657,8 @@ function symbolNamed(db: Database.Database, named: { name: string; path: string 
   if (part) return part
   const hits = exact.length ? exact : inFile.some((s) => s.name === named.name) ? inFile.filter((s) => s.name === named.name) : inFile.filter((s) => endsWithName(s, named.name))
   if (hits.length === 1) return hits[0]!.id
+  const type = typeWithItsConstructors(hits)
+  if (type) return type.id
   if (!hits.length) throw new ProofmeshError('NOT_FOUND', `no symbol named ${named.name} in ${named.path}${inFile.length ? '' : ' (no symbols in that file)'}`)
   const candidates = hits.map((s) => symbolRow(s, true))
   throw new ProofmeshError('INVALID_ARGUMENT', `${named.name} names ${hits.length} symbols in ${named.path}; pass one by id:\n${candidates.join('\n')}`, { detail: 'ambiguous_name', candidates })
@@ -662,6 +672,8 @@ function symbolByName(db: Database.Database, name: string): string {
   const exact = rows.filter((s) => leanName(s) === name)
   const hits = exact.length ? exact : rows.some((s) => s.name === name) ? rows.filter((s) => s.name === name) : rows.filter((s) => endsWithName(s, name))
   if (hits.length === 1) return hits[0]!.id
+  const type = typeWithItsConstructors(hits)
+  if (type) return type.id
   if (!hits.length) throw new ProofmeshError('NOT_FOUND', `no symbol named ${name} in this snapshot`)
   const candidates = hits.slice(0, 10).map((s) => symbolRow(s, true))
   throw new ProofmeshError('INVALID_ARGUMENT', `${name} names ${hits.length} symbols; pass one by id or as { name, path }:\n${candidates.join('\n')}`, { detail: 'ambiguous_name', candidates })
@@ -2223,7 +2235,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
 
   find_unused(ctx, input) {
     const kinds = (input.kinds as string[] | undefined) ?? ['function', 'class', 'struct', 'interface', 'type_alias', 'enum', 'variable']
-    const { rows, checked, fallback } = findUnused(ctx.db, ctx.store, { kinds, pathPrefix: input.path_prefix as string | undefined, topLevelOnly: input.top_level_only !== false, includeTests: input.include_tests === true, includeGenerated: input.include_generated === true })
+    const { rows, checked, stopped, fallback } = findUnused(ctx.db, ctx.store, { deadline: ctx.started + ctx.limits.timeout_ms, kinds, pathPrefix: input.path_prefix as string | undefined, topLevelOnly: input.top_level_only !== false, includeTests: input.include_tests === true, includeGenerated: input.include_generated === true })
     const count = (f: (r: UnusedRow) => boolean) => rows.filter(f).length
     const by = (b: UnusedRow['by']) => count((r) => r.by === b)
     const totals = { checked, unused: count((r) => r.group === 'unused'), reachable_only_by: { test: by('test'), framework: by('framework'), public_export: by('public_export') }, possibly_used: count((r) => r.group === 'possibly_used') }
@@ -2237,9 +2249,10 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(totals.reachable_only_by.public_export ? ['public_export: exported (export, or an export list) from a file that a package.json main, module, types or exports names, or that such a file re-exports; a file re-exported by name counts whole.'] : []),
       ...(input.include_tests === true ? [] : ['Test code was not checked; a symbol only test code uses is listed under reachable_only_by test.']),
       ...generatedNote(ctx, 'dead code', input),
+      ...(stopped ? [`The check stopped at timeout_ms ${ctx.limits.timeout_ms} after ${checked} candidates: later symbols were not checked, so this list is incomplete. Narrow path_prefix or raise timeout_ms.`] : []),
     ]
     return {
-      data: { symbols: rows.slice(ctx.page.offset, end), totals }, more: rows.length > end, stop_reasons: rows.length > end ? ['max_rows'] : [], limitations, shrink: 'symbols',
+      data: { symbols: rows.slice(ctx.page.offset, end), totals }, more: rows.length > end, stop_reasons: [...(rows.length > end ? ['max_rows' as const] : []), ...(stopped ? ['timeout' as const] : [])], limitations, shrink: 'symbols',
       lean: (data) => (data.symbols as UnusedRow[]).map((r) => leanRow(leanName(r), r.path, r.line, [r.kind, r.group === 'reachable_only_by' ? `reachable_only_by=${r.by}` : r.group, ...(r.sites ? [`sites=${r.sites}`] : []), ...(r.inferred ? ['inferred'] : [])])),
     }
   },
@@ -2428,7 +2441,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(access.size ? [ACCESS_NOTE] : []),
       ...(safety.findings.length && data.some((t) => (t.schema?.timeline ?? []).some((e) => e.findings)) ? [`A timeline entry with findings breaks a migration safety rule (get_findings lists each with its readers). ${MIGRATION_NOTE}`] : []),
     ]
-    return { data: { tables: data, stopped_by: stopped }, total, more, stop_reasons: [...(more || searchStopped === 'node_budget' ? ['max_rows' as const] : []), ...(searchStopped === 'max_depth' ? ['max_depth' as const] : []), ...(piiStopped.length ? ['timeout' as const] : [])], limitations, shrink: ['tables[].reach', 'tables[].access.scans', 'tables[].property_reads', 'tables[].pii.endpoints', 'tables[].accessors', 'tables[].entities', 'tables[].symbols', 'tables[].schema.timeline'] }
+    return { data: { tables: data, stopped_by: stopped }, total, more, stop_reasons: [...(more || searchStopped === 'node_budget' ? ['max_rows' as const] : []), ...(searchStopped === 'max_depth' ? ['max_depth' as const] : []), ...(piiStopped.length ? ['timeout' as const] : [])], limitations, // Cut in this order: the secondary blocks first, the reach rows and accessors, which the tool is named for, last (#796).
+      paged: 'tables[].reach', shrink: ['tables[].pii.columns', 'tables[].pii.endpoints', 'tables[].access.scans', 'tables[].property_reads', 'tables[].entities', 'tables[].symbols', 'tables[].schema.timeline', 'tables[].reach', 'tables[].accessors'] }
   },
 
   get_property_reads(ctx, input) {
@@ -2490,6 +2504,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       'Writes list the columns an insert, update, upsert or save names as object keys or keyword arguments, and a property assigned (assign) in a function that also saves. A spread, a computed key, an object built elsewhere and a delete name no column. Columns are named as the database does (a Prisma @map or a SQLAlchemy Column name) and keyed by table and column name; a column that DDL or a migration in the snapshot declares also carries its column symbol (column_symbols on a write, symbol_id on a raw_sql column), and one it does not declare has only the table and name.',
       'Raw SQL is parsed (select, insert, update, delete and WITH, with joins, aliases, subqueries and CTEs), not matched by pattern. A statement whose text is assembled at run time (concatenation, a format string, interpolation outside a Prisma tagged template, a variable) or that the parser does not understand is unresolved and counted in unresolved_sql, never guessed. A column named with no table to resolve it against has table null.',
       ...(r.unmapped_sites ? [`${r.unmapped_sites} Entity Framework site${r.unmapped_sites === 1 ? '' : 's'} name${r.unmapped_sites === 1 ? 's' : ''} an entity with no table mapped, so ${r.unmapped_sites === 1 ? 'it is' : 'they are'} not listed: no DbSet<T> property of that entity binds (the EF package is not restored) or is on a class named *Context or deriving from DbContext, and no [Table] attribute names its table. rows marked inferred rest on a DbSet matched by name or a convention table name.`] : []),
+      ...([...r.loads, ...r.writes].some((x) => x.orm === 'linq2db') ? ['linq2db is read the way Entity Framework is: GetTable<T>() and ITable<T> members under LINQ, and Insert, InsertOrReplace, Update and Delete on a table or a data connection (saved is always true: they run when called). A table comes from [Table] (Name, Schema; the class name when it gives none) and its columns from [Column] (every scalar property when IsColumnAttributeRequired is false); fluent mapping (FluentMappingBuilder), a class with no [Table], a query handed through a parameter and a generic repository are not seen. Without the LinqToDB package the call or attribute is matched by name beside a using of LinqToDB and its rows are marked inferred.'] : []),
       ...(r.entities ? [] : ['The snapshot maps no TypeORM, Prisma, SQLAlchemy or Entity Framework entity, so there is nothing to match loads and writes against; raw SQL is still read.']),
     ]
     const total = r.loads.length + r.writes.length + r.raw.length, max = ctx.limits.max_rows
@@ -2705,12 +2720,12 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     // targets, so the query keeps its index on the target.
     const bound = [...via].filter(([, closed]) => closed).map(([id, closed]) => ({ id, ...meetsSql(closed, 'assertion') }))
     const vp = [...via.keys()].map(() => '?').join(','), dp = dispatched.map(() => '?').join(','), np = named.map(() => '?').join(',')
-    const inbound = `select * from assertion where (target_id in (${sp}) and type in (${tp})${via.size && dispatched.length ? ` or target_id in (${vp}) and type in (${dp})${bound.map((b) => ` and (target_id <> ? or 1${b.sql})`).join('')}` : ''}) and resolution in (${rp})${notTest('assertion.source_id')} union select a.* from assertion_candidate c join assertion a on a.id = c.assertion_id where c.symbol_id in (${np}) and a.type in (${tp}) and a.resolution in (${rp})${notTest('a.source_id')}`
+    const inbound = `select * from assertion where (target_id in (${sp}) and type in (${tp})${via.size && dispatched.length ? ` or target_id in (${vp}) and type in (${dp}) and ${nonVirtualSql('assertion')} is null${bound.map((b) => ` and (target_id <> ? or 1${b.sql})`).join('')}` : ''}) and resolution in (${rp})${notTest('assertion.source_id')} union select a.* from assertion_candidate c join assertion a on a.id = c.assertion_id where c.symbol_id in (${np}) and a.type in (${tp}) and a.resolution in (${rp})${notTest('a.source_id')}`
     const inboundParams = [...ids, ...types, ...(via.size && dispatched.length ? [...via.keys(), ...dispatched, ...bound.flatMap((b) => [b.id, ...b.params])] : []), ...resolutions, ...named, ...types, ...resolutions]
     if (direction !== 'out') {
       const byTarget = (id: string, tys: string[], only = meetsSql('')) => ctx.db.prepare(`select a.*, ${siteCols(ctx.db)} from assertion a${indexed('assertion_by_target_site')} where a.target_id = ? and +a.type in (${tys.map(() => '?').join(',')}) and +a.resolution in (${rp})${only.sql}${notTest('a.source_id')} order by ${siteOrder(ctx.db)} limit ?`).all(id, ...tys, ...resolutions, ...only.params, cap) as A[]
       const byCandidate = (id: string) => ctx.db.prepare(`select a.*, ${siteCols(ctx.db, 'a', 'c')} from assertion_candidate c${indexed('candidate_by_site')} join assertion a on a.id = c.assertion_id where c.symbol_id = ? and +a.type in (${tp}) and +a.resolution in (${rp})${notTest('a.source_id')} order by ${siteOrder(ctx.db, 'a', 'c', 'c.assertion_id')} limit ?`).all(id, ...types, ...resolutions, cap) as A[]
-      all.push(...mergeInto([...ids.map((id) => byTarget(id, types)), ...(via.size && dispatched.length ? [...via].map(([id, closed]) => byTarget(id, dispatched, meetsSql(closed))) : []), ...named.map(byCandidate)], 'in'))
+      all.push(...mergeInto([...ids.map((id) => byTarget(id, types)), ...(via.size && dispatched.length ? [...via].map(([id, closed]) => { const m = meetsSql(closed); return byTarget(id, dispatched, { sql: `${m.sql} and ${nonVirtualSql()} is null`, params: m.params }) }) : []), ...named.map(byCandidate)], 'in'))
     }
     const viaOf = (a: A & { direction: 'in' | 'out' }): string | undefined => {
       if (a.direction !== 'in' || !via.size) return undefined

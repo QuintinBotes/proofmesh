@@ -4467,6 +4467,77 @@
     "FR8484": [
       "packages/proofmesh/test/hub-impact-batch.test.ts"
     ],
+    "FR8500": [
+      "packages/proofmesh/test/csharp.impl-dispatch-790-793.test.ts"
+    ],
+    "FR8501": [
+      "packages/proofmesh/test/csharp.impl-dispatch-790-793.test.ts"
+    ],
+    "FR8502": [
+      "packages/proofmesh/test/csharp.impl-dispatch-790-793.test.ts"
+    ],
+    "FR8503": [
+      "packages/proofmesh/test/csharp.impl-dispatch-790-793.test.ts"
+    ],
+    "FR8504": [
+      "packages/proofmesh/test/csharp.impl-dispatch-790-793.test.ts"
+    ],
+    "FR8505": [
+      "packages/proofmesh/test/csharp.impl-dispatch-790-793.test.ts"
+    ],
+    "FR8560": [
+      "packages/proofmesh/test/env-patch.test.ts",
+      "packages/proofmesh/test/snapshot-patch.test.ts"
+    ],
+    "FR8561": [
+      "packages/proofmesh/test/env-patch.test.ts",
+      "packages/proofmesh/test/snapshot-patch.test.ts"
+    ],
+    "FR8562": [
+      "packages/proofmesh/test/env-patch.test.ts"
+    ],
+    "FR8563": [
+      "packages/proofmesh/test/env-patch.test.ts"
+    ],
+    "FR8564": [
+      "packages/proofmesh/test/env-patch.test.ts"
+    ],
+    "FR8570": [
+      "packages/proofmesh/test/link-precision.test.ts"
+    ],
+    "FR8571": [
+      "packages/proofmesh/test/link-precision.test.ts"
+    ],
+    "FR8572": [
+      "packages/proofmesh/test/link-precision.test.ts"
+    ],
+    "FR8573": [
+      "packages/proofmesh/test/link-precision.test.ts"
+    ],
+    "FR8530": [
+      "packages/proofmesh/test/find-unused-merged-and-deadline.test.ts"
+    ],
+    "FR8531": [
+      "packages/proofmesh/test/find-unused-merged-and-deadline.test.ts"
+    ],
+    "FR8532": [
+      "packages/proofmesh/test/find-unused-merged-and-deadline.test.ts"
+    ],
+    "FR8533": [
+      "packages/proofmesh/test/find-unused-merged-and-deadline.test.ts"
+    ],
+    "FR8534": [
+      "packages/proofmesh/test/find-unused-merged-and-deadline.test.ts"
+    ],
+    "FR8535": [
+      "packages/proofmesh/test/table-reach-max-bytes.test.ts"
+    ],
+    "FR8536": [
+      "packages/proofmesh/test/table-reach-max-bytes.test.ts"
+    ],
+    "FR8537": [
+      "packages/proofmesh/test/table-reach-max-bytes.test.ts"
+    ],
     "FR8420": [
       "packages/proofmesh/test/pyright-silent.test.ts"
     ],
@@ -4475,6 +4546,34 @@
     ],
     "FR8422": [
       "packages/proofmesh/test/pyright-silent.test.ts"
+    ],
+    "FR8630": [
+      "packages/proofmesh/test/linq2db.test.ts",
+      "adapters/csharp/test/Linq2DbTests.cs"
+    ],
+    "FR8631": [
+      "packages/proofmesh/test/linq2db.test.ts",
+      "adapters/csharp/test/Linq2DbTests.cs"
+    ],
+    "FR8632": [
+      "packages/proofmesh/test/linq2db.test.ts",
+      "adapters/csharp/test/Linq2DbTests.cs"
+    ],
+    "FR8633": [
+      "packages/proofmesh/test/linq2db.test.ts",
+      "adapters/csharp/test/Linq2DbTests.cs"
+    ],
+    "FR8634": [
+      "packages/proofmesh/test/linq2db.test.ts"
+    ],
+    "FR8635": [
+      "packages/proofmesh/test/linq2db.test.ts"
+    ],
+    "FR8636": [
+      "packages/proofmesh/test/linq2db.test.ts"
+    ],
+    "FR8637": [
+      "packages/proofmesh/test/linq2db.test.ts"
     ],
     "FR8380": [
       "packages/proofmesh/test/verify-claim-unused.test.ts"
@@ -4729,6 +4828,28 @@
     ],
     "FR8596": [
       "packages/proofmesh/test/csharp-bind-budget.test.ts"
+    ],
+"FR8670": [
+      "packages/proofmesh/test/csharp.base-calls-804.test.ts"
+    ],
+    "FR8671": [
+      "packages/proofmesh/test/csharp.base-calls-804.test.ts"
+    ],
+    "FR8672": [
+      "packages/proofmesh/test/csharp.base-calls-804.test.ts"
+    ],
+    "FR8673": [
+      "packages/proofmesh/test/csharp.base-calls-804.test.ts"
+    ],
+    "FR8674": [
+      "packages/proofmesh/test/csharp.base-calls-804.test.ts"
+    ],
+    "FR8675": [
+      "packages/proofmesh/test/typescript.super-calls-804.test.ts"
+    ],
+    "FR8676": [
+      "packages/proofmesh/test/csharp.base-calls-804.test.ts",
+      "packages/proofmesh/test/typescript.super-calls-804.test.ts"
     ]
   },
   "manual": {

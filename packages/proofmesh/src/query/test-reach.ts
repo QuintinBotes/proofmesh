@@ -1,4 +1,4 @@
-import { closedSql, meets, stateOf } from '../meshstore/closed.js'
+import { closedSql, meets, nonVirtualSql, stateOf } from '../meshstore/closed.js'
 import type Database from 'better-sqlite3'
 import { byKey, cmp, keyCols, nodeKey, primeNodeKeys, sortEdgeRows } from '../meshstore/order.js'
 import { type Basis, basisOf, inferredSql } from './basis.js'
@@ -124,7 +124,7 @@ export function testReach(db: Database.Database, snapshotId: string, subjects: s
       const nodes = [...at.keys()].sort(byKey((n) => nodeKey(db, n))), next: State[] = []
       for (let i = 0; i < nodes.length; i += 500) {
         const chunk = nodes.slice(i, i + 500)
-        const rows = db.prepare(`select e.src, e.dst, e.type, e.assertion_id, ${inferredSql()} as inferred, ${closedSql()} as closed${keyCols(db)} from edge e join assertion a on a.id = e.assertion_id where e.dst in (${chunk.map(() => '?').join(',')}) and e.type in (${types.map(() => '?').join(',')}) and e.resolution in ('resolved', 'resolved_external')`).all(...chunk, ...types) as Array<{ src: string; dst: string; type: string; assertion_id: string; inferred: number; closed?: string | null }>
+        const rows = db.prepare(`select e.src, e.dst, e.type, e.assertion_id, ${inferredSql()} as inferred, ${closedSql()} as closed, ${nonVirtualSql()} as non_virtual${keyCols(db)} from edge e join assertion a on a.id = e.assertion_id where e.dst in (${chunk.map(() => '?').join(',')}) and e.type in (${types.map(() => '?').join(',')}) and e.resolution in ('resolved', 'resolved_external')`).all(...chunk, ...types) as Array<{ src: string; dst: string; type: string; assertion_id: string; inferred: number; closed?: string | null; non_virtual?: string | null }>
         // A candidate call names its caller through assertion_candidate; it is a call only while following (FR205).
         if (follow) rows.push(...candidatesTo(db, chunk, types).map((c) => ({ ...c, inferred: 1 })))
         // A caller that already has a state of mode 0 takes no other state, so its edge only shows whether an inferred edge was met; it is not sorted.
@@ -132,7 +132,8 @@ export function testReach(db: Database.Database, snapshotId: string, subjects: s
         preloadUp(fresh.map((r) => r.src))
         sortEdgeRows(db, fresh)
         for (const r of fresh) {
-          const from = at.get(r.dst)!.filter((s) => meets(s.closed, r.closed))
+          // A call that is not virtual (`base.X()`) does not reach a member through the one it overrides, so it adds nothing at a member reached by dispatch.
+          const from = at.get(r.dst)!.filter((s) => meets(s.closed, r.closed) && !(r.non_virtual && s.peer && s.via === s.node))
           if (!from.length) continue
           if (r.inferred) sawInferred = true
           if (observedOnly && r.inferred) continue
