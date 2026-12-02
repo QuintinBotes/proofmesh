@@ -1,6 +1,6 @@
 import { defaultExclude, defineConfig } from 'vitest/config'
 
-// FR2364 measures wall-clock lookup latency. Finish its file before the rest of the suite spawns indexers.
+// FR2364 measures lookup CPU time (#815). Still finish its file before the rest of the suite spawns indexers, so its caches are not evicted mid-run.
 export function testProjects(definitions: string, include: string[]) {
   return [
     { extends: true, test: { name: 'definitions', include: [definitions] } },

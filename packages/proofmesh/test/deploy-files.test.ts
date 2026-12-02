@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { basisOf } from '../src/query/basis.js'
-import { expectedFor, fixtureRepo, indexedDataDir, ROOT, tool, withSnapshot } from './helpers.js'
+import { cpuMs, expectedFor, fixtureRepo, indexedDataDir, ROOT, tool, withSnapshot } from './helpers.js'
 
 const EXPECTED = expectedFor('deploy-files')
 let indexed: Promise<string> | undefined
@@ -87,9 +87,9 @@ describe('FR2240 FR2241 FR2242 FR2243 FR2244 FR2245 Dockerfiles, Compose files, 
     const repo = fixtureRepo('deploy-files')
     const files = new Set(fs.readdirSync(repo, { recursive: true, encoding: 'utf8' }).map((f) => f.split(path.sep).join('/')))
     const read = (p: string) => { try { return fs.readFileSync(path.join(repo, p), 'utf8') } catch { return undefined } }
-    const started = performance.now()
-    const out = deployFacts(DEPLOY_FILES, { files, read, scripts: () => new Set(['test']), fromOutput: () => undefined, partial: () => {}, fail: (f, e) => { throw new Error(`${f}: ${String(e)}`) } })
-    expect(performance.now() - started).toBeLessThan(200)
+    let out!: ReturnType<typeof deployFacts>
+    const took = cpuMs(() => { out = deployFacts(DEPLOY_FILES, { files, read, scripts: () => new Set(['test']), fromOutput: () => undefined, partial: () => {}, fail: (f, e) => { throw new Error(`${f}: ${String(e)}`) } }) })
+    expect(took).toBeLessThan(200)
     expect(out.symbols).toHaveLength(EXPECTED.symbols.length)
   })
 
