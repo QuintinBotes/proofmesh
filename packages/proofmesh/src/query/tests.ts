@@ -5,7 +5,7 @@ import type Database from 'better-sqlite3'
  * path under a test directory or named like a test file, a project named as a test project, or a symbol that is a test entry point or sits in
  * a test-only scope. find_tests states this in its limitations.
  */
-const TEST_PATH = /(^|\/)(tests?|__tests__|specs?)\/|\.(test|spec)\.[cm]?[jt]sx?$|Tests?\.cs$/i
+const TEST_PATH = /(^|\/)(tests?|__tests__|specs?)\/|[.-](test|spec)\.[cm]?[jt]sx?$|Tests?\.cs$/i
 const TEST_PROJECT = /(^|\.)(Tests?|UnitTests|IntegrationTests|Specs?)(\.|$)|UnitTests$|Tests$/
 /** Recorded or sample material that is no service: a fixture, test data, mock or example directory (#762). It is not test code for find_tests; it is only no cross-repository link target. */
 export const isFixturePath = (path: string): boolean => /(^|\/)(__fixtures__|fixtures?|test_?data|__mocks__|mocks?|examples?)\//i.test(path)

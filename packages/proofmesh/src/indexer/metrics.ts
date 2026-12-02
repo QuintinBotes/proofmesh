@@ -76,7 +76,8 @@ export function startMetrics(db: Database.Database, store: EvidenceStore, previo
           if (!text) continue
           flight.push({ path: f.path, bytes: text.length })
           bytes += text.length
-          child.stdin!.write(`${JSON.stringify({ path: f.path, language: f.language, text: text.toString('utf8'), spans: f.spans })}\n`)
+          // readline also ends a line at U+2028 and U+2029, which JSON leaves raw in a string; escaped, a raw string holding one is not cut in two (#776).
+          child.stdin!.write(`${JSON.stringify({ path: f.path, language: f.language, text: text.toString('utf8'), spans: f.spans }).replace(/[\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16)}`)}\n`)
         }
         if (!flight.length) child.stdin!.end()
       } catch (error) {
