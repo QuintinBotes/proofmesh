@@ -181,7 +181,7 @@ export type UnusedRow = { id: string; kind: string; name: string; qualified_name
  * registration or a package's public exports reach is listed under reachable_only_by; one an inferred edge or an unresolved call by its
  * name could reach is listed under possibly_used, with the count of such sites.
  */
-export function findUnused(db: Database.Database, store: EvidenceStore, o: { kinds: string[]; pathPrefix?: string; topLevelOnly: boolean; includeTests: boolean; includeGenerated: boolean }): { rows: UnusedRow[]; checked: number } {
+export function findUnused(db: Database.Database, store: EvidenceStore, o: { kinds: string[]; pathPrefix?: string; topLevelOnly: boolean; includeTests: boolean; includeGenerated: boolean }): { rows: UnusedRow[]; checked: number; fallback: { files: number; reasons: string[] } } {
   // A snapshot sealed before roles existed (format 0.9) has no roles column.
   const roles = rolesSql(db, 's')
   const symbolKinds = o.kinds.filter((k) => k !== 'module')
@@ -257,9 +257,13 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
   }
   const modules = o.kinds.includes('module') ? unusedModules(db, o, pub) : { rows: [], checked: 0 }
   rows.push(...modules.rows)
+  // A file the syntax tier read for an adapter that failed or was missing has no resolved call or import, so nothing in its language is seen to be used (#752).
+  const fell = db.prepare("select path, disposition_detail as detail from file where disposition = 'indexed' and (disposition_detail like 'adapter_failed:%' or disposition_detail like 'adapter_unavailable:%')").all() as Array<{ path: string; detail: string }>
+  const exts = new Set(fell.map((f) => path.extname(f.path)))
+  if (exts.size) for (const r of rows) if (r.group === 'unused' && exts.has(path.extname(r.path))) r.group = 'possibly_used'
   const rank = (r: UnusedRow) => (r.group === 'unused' ? 0 : r.group === 'reachable_only_by' ? 1 : 2)
   rows.sort((a, b) => rank(a) - rank(b) || (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line || (a.qualified_name < b.qualified_name ? -1 : a.qualified_name > b.qualified_name ? 1 : 0)))
-  return { rows, checked: candidates.length + modules.checked }
+  return { rows, checked: candidates.length + modules.checked, fallback: { files: fell.length, reasons: [...new Set(fell.map((f) => f.detail))].sort() } }
 }
 
 /** Files no other file imports and none of whose symbols another file uses; tests and manifest entries are listed apart. */
