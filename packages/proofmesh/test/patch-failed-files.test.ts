@@ -74,7 +74,7 @@ describe('#731 a file that failed by its content', () => {
     fs.writeFileSync(path.join(repo, 'extra-compose.yml'), BAD_YAML)
     const newly = index(d, repo)
     expect(newly.patched).toBe(false)
-    expect(newly.why).toEqual(['snapshot built whole: the files differ: 1 added (extra-compose.yml), 0 removed'])
+    expect(newly.why).toEqual(['snapshot built whole: the files differ: extra-compose.yml is added and no patching adapter analyses it'])
   })
 
   it('FR7913 a whole build prints one line saying why, in the output and with --timings; a first index prints none', () => {

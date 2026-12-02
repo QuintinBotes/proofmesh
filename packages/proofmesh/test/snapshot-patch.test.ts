@@ -227,7 +227,7 @@ describe('#31 an index of a few edited TypeScript files patches the newest snaps
 
   it('FR3045 a snapshot of another format or analysis version is never patched', () => {
     const db = new Database(':memory:')
-    db.exec("create table meta (key text primary key, value text not null); create table file (id text, path text, content_hash text)")
+    db.exec("create table meta (key text primary key, value text not null); create table file (id text, path text, content_hash text, capabilities text)")
     const identity = { format_version: '0.19', metrics: 1, manifest_hash: 'a' }
     const ask = (stored: Record<string, unknown>) => {
       db.exec('delete from meta')
