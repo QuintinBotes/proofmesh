@@ -124,16 +124,17 @@ describe('#31 an index of a few edited TypeScript files patches the newest snaps
     expect(answers(d, r.id)).toEqual(answers(clean, r.id))
   }, 300000)
 
-  it('FR3045 #505 an edit to a file that reads an environment variable is known to need a whole build before any adapter starts, so the pipeline runs once', () => {
+  it('FR3045 #505 FR8560 FR8561 #797 an edit to a file that reads an environment variable patches, and so does the next, which drops the read', () => {
     const { repo, d } = setup()
     edit(repo, (t) => `${t}\nexport const home = process.env.HOME ?? "";\n`)
     const r = index(d, repo)
-    expect([r.patched, r.whole, r.pipelines, r.reused]).toEqual([false, false, 1, r.of - 1])
-    sameAsClean(repo, d, r.id)
-    // The next edit finds the variable's read in the copy, and builds whole in one run again.
+    expect([r.patched, r.whole, r.pipelines, r.reused]).toEqual([true, false, 1, r.of - 1])
+    const clean = sameAsClean(repo, d, r.id)
+    for (const table of ['file', 'symbol', 'symbol_fts']) expect(order(d, r.id, table), table).toEqual(order(clean, r.id, table))
+    expect(answers(d, r.id)).toEqual(answers(clean, r.id))
     edit(repo, (t) => t.replace('process.env.HOME ?? ""', '"x"'))
     const gone = index(d, repo)
-    expect([gone.patched, gone.pipelines]).toEqual([false, 1])
+    expect([gone.patched, gone.pipelines]).toEqual([true, 1])
     sameAsClean(repo, d, gone.id)
   }, 300000)
 
@@ -232,7 +233,7 @@ describe('#31 an index of a few edited TypeScript files patches the newest snaps
     const ask = (stored: Record<string, unknown>) => {
       db.exec('delete from meta')
       db.prepare("insert into meta values ('identity', ?)").run(JSON.stringify(stored))
-      return planPatch(db, { identity, paths: [], hashes: new Map(), docs: {}, envFiles: {}, runs: [], cached: () => true, readsEnv: () => false })
+      return planPatch(db, { identity, paths: [], hashes: new Map(), docs: {}, envFiles: {}, runs: [], cached: () => true })
     }
     expect(ask({ ...identity, format_version: '0.18' })).toMatch(/^its identity differs in (format_version|metrics)$/)
     expect(ask({ ...identity, metrics: 0 })).toMatch(/^its identity differs in (format_version|metrics)$/)
