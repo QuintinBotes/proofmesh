@@ -2389,10 +2389,12 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const propertyOf = ctx.db.prepare("select id from symbol where kind in ('property', 'field') and qualified_name = ?")
     // Tagged columns and the endpoints reading them (#614), for the tables that have a tagged column.
     const rules = loadPiiRules(ctx.repo.root, ctx.repo.name)
+    const piiStopped: string[] = []
     const pii = new Map(tables.flatMap((t) => {
       const columns = piiColumns(ctx.db, ctx.store, rules, t)
       if (!columns.length) return []
-      const { readers, horizon } = piiReaders(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, ctx.snapshot.id, t, columns, ctx.limits.max_depth, ctx.limits.max_rows)
+      const { readers, horizon, stopped } = piiReaders(ctx.db, ctx.store, ctx.catalog, ctx.repo.id, ctx.snapshot.id, t, columns, ctx.limits.max_depth, ctx.limits.max_rows, ctx.started + ctx.limits.timeout_ms)
+      if (stopped) piiStopped.push(`${t.qualified_name}: ${stopped}`)
       return [[t.id, { columns, endpoints: readers, horizon }] as const]
     }))
     // Plans and index usage an import brought, set beside the schema (#615).
@@ -2421,10 +2423,11 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(data.some((t) => t.property_reads.length) ? [PROPERTY_READS_NOTE] : []),
       ...(data.some((t) => 'schema' in t) ? [SCHEMA_NOTE] : []),
       ...(pii.size ? [PII_NOTE] : []),
+      ...(piiStopped.length ? [`The pii readers stopped at timeout_ms ${ctx.limits.timeout_ms}, in the stage named: ${piiStopped.join('; ')}. The endpoints listed are those found before it, so the list is incomplete.`] : []),
       ...(access.size ? [ACCESS_NOTE] : []),
       ...(safety.findings.length && data.some((t) => (t.schema?.timeline ?? []).some((e) => e.findings)) ? [`A timeline entry with findings breaks a migration safety rule (get_findings lists each with its readers). ${MIGRATION_NOTE}`] : []),
     ]
-    return { data: { tables: data, stopped_by: stopped }, total, more, stop_reasons: [...(more || searchStopped === 'node_budget' ? ['max_rows' as const] : []), ...(searchStopped === 'max_depth' ? ['max_depth' as const] : [])], limitations, shrink: ['tables[].reach', 'tables[].access.scans', 'tables[].property_reads', 'tables[].pii.endpoints', 'tables[].accessors', 'tables[].entities', 'tables[].symbols', 'tables[].schema.timeline'] }
+    return { data: { tables: data, stopped_by: stopped }, total, more, stop_reasons: [...(more || searchStopped === 'node_budget' ? ['max_rows' as const] : []), ...(searchStopped === 'max_depth' ? ['max_depth' as const] : []), ...(piiStopped.length ? ['timeout' as const] : [])], limitations, shrink: ['tables[].reach', 'tables[].access.scans', 'tables[].property_reads', 'tables[].pii.endpoints', 'tables[].accessors', 'tables[].entities', 'tables[].symbols', 'tables[].schema.timeline'] }
   },
 
   get_property_reads(ctx, input) {
@@ -2454,7 +2457,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const statics = endpoint ? staticPropertyReads(ctx.db, endpoints, ctx.limits.max_depth, 20000) : null
     const key = (entityName: string, property: string) => `${entityName}.${property}`
     // Prisma and SQLAlchemy have no resolved property reads: the columns their queries read, in the code reached from the endpoint, found by pattern (#612).
-    const columnReads = statics && endpoints.length ? reachedColumnReads(ormLoads(ctx.db, ctx.store, {}).loads, statics.depthOf) : []
+    const sites = statics && endpoints.length ? ormLoads(ctx.db, ctx.store, { deadline: ctx.started + ctx.limits.timeout_ms }) : undefined
+    const columnReads = sites ? reachedColumnReads(sites.loads, statics!.depthOf) : []
     // Only application reads are compared: an ORM read is a load, not code using the property.
     const observed = new Map(rows.filter((r) => r.endpoint === endpoint && r.read_kind === 'application').map((r) => [key(r.declaring_type ?? r.entity, r.property), { entity: r.declaring_type ?? r.entity, property: r.property }]))
     const statically = new Map((statics?.reads ?? []).map((r) => [key(r.entity, r.property), { entity: r.entity, property: r.property }]))
@@ -2467,11 +2471,12 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     if (fallbacks.length) limitations.push(`Static property-read analysis is not available for this code: the syntax tier read ${fallbacks.map((f) => `${f.files} file${f.files === 1 ? '' : 's'} adapter ${f.adapter} could not analyse (${f.reason})`).join(', ')}, and the syntax tier records no endpoints and no property reads. Make the adapter available and index again, or check the endpoint's qualified name.`)
     else if (endpoint && !endpoints.length) limitations.push(`The snapshot has no endpoint named ${endpoint}, so there are no static reads; check the qualified name.`)
     if (statics?.stopped_by === 'max_depth') limitations.push(`The static traversal stopped at max_depth ${ctx.limits.max_depth}: static_reads lists the reads found within ${ctx.limits.max_depth} hops; ${statics.not_visited} symbol${statics.not_visited === 1 ? '' : 's'} one hop further ${statics.not_visited === 1 ? 'was' : 'were'} not visited, so reads in and past ${statics.not_visited === 1 ? 'it' : 'them'} are missing.`)
+    if (sites?.stopped) limitations.push(`The scan of source files for Prisma, SQLAlchemy and TypeORM query sites stopped at timeout_ms ${ctx.limits.timeout_ms}; column_reads lists the sites found before it and is incomplete.`)
     if (columnReads.length) limitations.push('column_reads are the columns Prisma and SQLAlchemy queries read in code reached from the endpoint: the queries are matched from source by pattern, not resolved (a row marked inferred rests on a receiver matched by name), a query that loads the whole entity names every column (via all_columns), and a read of a column from the loaded row is not tracked. TypeORM and Entity Framework reads are in static_reads.')
     if (statics && endpoints.length) limitations.push(`Static reads are static reach, not load: properties read on any resolved path from the endpoint, an upper bound on what one request reads, and blind past the ${statics.unresolved_calls} call${statics.unresolved_calls === 1 ? '' : 's'} with no single resolved target and to reads by reflection or serialization (an entity returned whole is serialized property by property).`)
     return {
       data: { reads, loaded_not_used: loadedNotUsed, unread_mapped_properties: unread, static_reads: (statics?.reads ?? []).slice(0, ctx.limits.max_rows), column_reads: columnReads.slice(0, ctx.limits.max_rows), static_analysis: staticAnalysis, static_bound: statics ? { endpoints: endpoints.length, methods: statics.methods, unresolved_calls: statics.unresolved_calls, stopped_by: statics.stopped_by, not_visited: statics.not_visited } : null, comparison },
-      stop_reasons: [...(rows.length > ctx.limits.max_rows || (statics?.reads.length ?? 0) > ctx.limits.max_rows || columnReads.length > ctx.limits.max_rows ? ['max_rows' as const] : []), ...(statics?.stopped_by === 'max_depth' ? ['max_depth' as const] : [])], limitations, shrink: ['reads', 'static_reads', 'column_reads', 'unread_mapped_properties', 'loaded_not_used'],
+      stop_reasons: [...(rows.length > ctx.limits.max_rows || (statics?.reads.length ?? 0) > ctx.limits.max_rows || columnReads.length > ctx.limits.max_rows ? ['max_rows' as const] : []), ...(statics?.stopped_by === 'max_depth' ? ['max_depth' as const] : []), ...(sites?.stopped ? ['timeout' as const] : [])], limitations, shrink: ['reads', 'static_reads', 'column_reads', 'unread_mapped_properties', 'loaded_not_used'],
     }
   },
   get_orm_loads(ctx, input) {

@@ -4115,6 +4115,66 @@
     "FR7777": [
       "packages/proofmesh/test/csharp.closed-generics.test.ts"
     ],
+    "FR7830": [
+      "packages/proofmesh/test/table-reach-scale.test.ts"
+    ],
+    "FR7831": [
+      "packages/proofmesh/test/table-reach-scale.test.ts"
+    ],
+    "FR7832": [
+      "packages/proofmesh/test/table-reach-scale.test.ts"
+    ],
+    "FR7833": [
+      "packages/proofmesh/test/table-reach-scale.test.ts"
+    ],
+    "FR7834": [
+      "packages/proofmesh/test/table-reach-scale.test.ts"
+    ],
+    "FR7835": [
+      "packages/proofmesh/test/table-reach-scale.test.ts"
+    ],
+    "FR7836": [
+      "packages/proofmesh/test/table-reach-scale.test.ts"
+    ],
+    "FR7837": [
+      "packages/proofmesh/test/table-reach-scale.test.ts"
+    ],
+    "FR7838": [
+      "packages/proofmesh/test/table-reach-scale.test.ts"
+    ],
+    "FR7839": [
+      "packages/proofmesh/test/table-reach-scale.test.ts"
+    ],
+    "FR7910": [
+      "packages/proofmesh/test/patch-failed-files.test.ts"
+    ],
+    "FR7911": [
+      "packages/proofmesh/test/patch-failed-files.test.ts"
+    ],
+    "FR7912": [
+      "packages/proofmesh/test/patch-failed-files.test.ts"
+    ],
+    "FR7913": [
+      "packages/proofmesh/test/patch-failed-files.test.ts"
+    ],
+    "FR7914": [
+      "packages/proofmesh/test/patch-failed-files.test.ts"
+    ],
+    "FR7940": [
+      "packages/proofmesh/test/ts-add-file.test.ts"
+    ],
+    "FR7941": [
+      "packages/proofmesh/test/ts-add-file.test.ts"
+    ],
+    "FR7942": [
+      "packages/proofmesh/test/ts-add-file.test.ts"
+    ],
+    "FR7943": [
+      "packages/proofmesh/test/ts-add-file.test.ts"
+    ],
+    "FR7944": [
+      "packages/proofmesh/test/ts-add-file.test.ts"
+    ],
     "FR7900": [
       "packages/proofmesh/test/compose-quoted-env.test.ts"
     ],

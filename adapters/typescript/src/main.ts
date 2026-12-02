@@ -10,7 +10,7 @@ import { declaredFacts, type ClientRule } from './declared-clients.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.23'
+const VERSION = '0.2.24'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
@@ -341,7 +341,10 @@ function buildProjects(): void {
   indexResolvers(declarationProgress)
   lap('routes and resolvers')
   const digest = createHash('sha256').update(JSON.stringify(files.map((f) => f.path).sort()))
-  const global = createHash('sha256').update(JSON.stringify(files.map((f) => f.path).sort()))
+  // A file listed here is one importTarget resolves to; one the compiler reads but this index does not hold is `not_indexed` (#735).
+  const listed = new Set(files.map((f) => f.path))
+  // The paths of the files are not part of it: a file's unit reads how its own imports resolve instead (#735).
+  const global = createHash('sha256')
   const outlines = new Map<TS.SourceFile, string>(), shapes = new Map<TS.SourceFile, Shape>()
   const vocab = new Map<string, number>()
   let bounded = true
@@ -351,7 +354,7 @@ function buildProjects(): void {
       const cuts = cutsOf(sf)
       const o = createHash('sha256').update(`\0${i}\0${rel(sf.fileName)}\0${cuts ? textOf(sf.text, 0, sf.text.length, cuts) : sf.text}`).digest('hex')
       outlines.set(sf, o)
-      shapes.set(sf, shapeOf(sf, `${i}\0${rel(sf.fileName)}`, cuts, vocab))
+      shapes.set(sf, shapeOf(sf, `${i}\0${rel(sf.fileName)}`, cuts, vocab, resolutionsOf(project, sf, listed).filter((r) => !cuts?.some(([a, b]) => r.pos >= a && r.pos < b))))
       digest.update(o)
       const scope = globalScope(sf)
       if (scope === undefined) bounded = false
@@ -419,10 +422,11 @@ function buildProjects(): void {
     let closure = ''
     for (let i = 0; i < order.length; i++) {
       if (!seen[i]) continue
-      closure += shapes.get(order[i]!)!.rest
+      closure += `${shapes.get(order[i]!)!.rest}${Number(listed.has(rel(order[i]!.fileName)))}`
       for (const c of fileChunks[i]!) if ((whole[i] || included[c]) && chunkHash[c]) closure += chunkHash[c]
     }
-    unitKeys.set(p, createHash('sha256').update(globalDigest).update(JSON.stringify(symbolsByFile.get(p) ?? [])).update(closure).digest('hex'))
+    use(project)
+    unitKeys.set(p, createHash('sha256').update(globalDigest).update(`${has('pulumi')}${has('prisma')}`).update(JSON.stringify(symbolsByFile.get(p) ?? [])).update(closure).digest('hex'))
   }
   lap('cache units')
 }
@@ -443,17 +447,20 @@ function edgeOf(lit: TS.StringLiteralLike): Edge {
  * hash, leading from the new name to the old. Names are interned in `vocab`. JavaScript and scripts are one `rest`, all of it read.
  */
 type Shape = { rest: string; restTokens: number[]; chunks: Array<{ names: number[]; hash: string; tokens: number[] }> }
-function shapeOf(sf: TS.SourceFile, prefix: string, cuts: Array<[number, number]> | undefined, vocab: Map<string, number>): Shape {
+function shapeOf(sf: TS.SourceFile, prefix: string, cuts: Array<[number, number]> | undefined, vocab: Map<string, number>, resolved: Array<{ pos: number; token: string }>): Shape {
   const text = sf.text
   if (!/\.(ts|tsx|mts|cts)$/.test(sf.fileName) || !ts.isExternalModule(sf) || !sf.statements.length) {
     const whole = cuts ? textOf(text, 0, text.length, cuts) : text
-    return { rest: createHash('sha256').update(`${prefix}\0${whole}`).digest('hex'), restTokens: tokenIds(whole, vocab), chunks: [] }
+    return { rest: createHash('sha256').update(`${prefix}\0${whole}${resolved.map((r) => r.token).join('')}`).digest('hex'), restTokens: tokenIds(whole, vocab), chunks: [] }
   }
   const id = (name: string) => vocab.get(name) ?? vocab.set(name, vocab.size).get(name)!
   const rest = createHash('sha256').update(`${prefix}\0${text.slice(0, sf.statements[0]!.getStart(sf))}`)
   const restTokens: number[] = [], chunks: Shape['chunks'] = []
+  // Where the specifiers of a statement's imports resolve is read with the statement (#735); one outside any statement goes with the header.
+  rest.update(resolved.filter((r) => !sf.statements.some((s) => r.pos >= s.pos && r.pos < s.end)).map((r) => r.token).join(''))
   sf.statements.forEach((s, i) => {
-    const part = textOf(text, i ? s.pos : s.getStart(sf), s.end, cuts ?? [])
+    const via = resolved.filter((r) => r.pos >= s.pos && r.pos < s.end).map((r) => r.token).join('')
+    const part = textOf(text, i ? s.pos : s.getStart(sf), s.end, cuts ?? []) + via
     const names = hasModifier(s, ts.SyntaxKind.DefaultKeyword) ? [] : declaredNames(s)
     if (names.length) { chunks.push({ names: names.map(id), hash: createHash('sha256').update(`${prefix}\0${part}`).digest('hex'), tokens: tokenIds(part, vocab) }); return }
     rest.update(`\0${part}`)
@@ -466,6 +473,17 @@ function shapeOf(sf: TS.SourceFile, prefix: string, cuts: Array<[number, number]
     }
   })
   return { rest: rest.digest('hex'), restTokens, chunks }
+}
+
+/** What each import specifier of a file resolves to, by the position of its literal: the file's path in the workspace and whether this index lists it, or that it is outside the workspace or unresolved. */
+function resolutionsOf(project: Project, sf: TS.SourceFile, listed: Set<string>): Array<{ pos: number; token: string }> {
+  const imports = (sf as unknown as { imports: readonly TS.StringLiteralLike[] }).imports
+  const resolve = (project.program as unknown as { getResolvedModule(f: TS.SourceFile, name: string, mode: TS.ResolutionMode): { resolvedModule?: TS.ResolvedModuleFull } | undefined }).getResolvedModule
+  if (!Array.isArray(imports) || typeof resolve !== 'function') return []
+  return imports.map((lit, i) => {
+    const to = resolve.call(project.program, sf, lit.text, project.program.getModeForResolutionAtIndex(sf, i))?.resolvedModule?.resolvedFileName
+    return { pos: lit.pos, token: `\0${lit.text}\0${to ? (inWorkspace(to) ? `${rel(to)}${Number(listed.has(rel(to)))}` : 'x') : ''}` }
+  })
 }
 
 /** The top-level names a statement declares. */
@@ -488,13 +506,13 @@ function tokenIds(text: string, vocab: Map<string, number>): number[] {
 }
 
 /**
- * Whether a file declares what other files see without importing it: a script, an ambient module or an augmentation, or a node a pass
+ * Whether a file declares what other files see without importing it: a script, an ambient module, an augmentation or a UMD global (`export as namespace`), or a node a pass
  * over every file reads (globalSites). Undefined when this TypeScript does not say which modules a file imports, so no unit is bounded.
  */
 function globalScope(sf: TS.SourceFile): boolean | undefined {
   const internal = sf as unknown as { imports?: unknown; moduleAugmentations?: readonly unknown[]; ambientModuleNames?: readonly string[] }
   if (!Array.isArray(internal.imports) || !internal.moduleAugmentations || !internal.ambientModuleNames || typeof (projects[0]?.program as { getResolvedModule?: unknown } | undefined)?.getResolvedModule !== 'function') return undefined
-  return !ts.isExternalModule(sf) || internal.moduleAugmentations.length > 0 || internal.ambientModuleNames.length > 0 || (globalSites.get(rel(sf.fileName))?.length ?? 0) > 0
+  return !ts.isExternalModule(sf) || sf.statements.some(ts.isNamespaceExportDeclaration) || internal.moduleAugmentations.length > 0 || internal.ambientModuleNames.length > 0 || (globalSites.get(rel(sf.fileName))?.length ?? 0) > 0
 }
 
 /**

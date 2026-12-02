@@ -11,6 +11,7 @@ import { check } from '../core/schemas.js'
 import type { EvidenceStore } from '../evidence/store.js'
 import type { Catalog } from '../meshstore/catalog.js'
 import { analyzeImpact, IMPACT_TYPES } from './impact.js'
+import { membersUnder } from './members.js'
 import { ormLoads } from './orm-loads.js'
 import { inferredSql } from './basis.js'
 import { readsModel } from './static-reads.js'
@@ -89,15 +90,18 @@ function entitiesOf(db: Database.Database, table: Table): Array<{ id: string; qu
 
 /** A table's tagged columns: entity members (declared or by name) and the column symbols a DDL file or migration declares (by name, or by the member of the same name). */
 export function piiColumns(db: Database.Database, store: EvidenceStore, rules: PiiRules, table: Table): PiiColumn[] {
-  const texts = new Map<string, string>()
-  const members = db.prepare("select s.id, s.name, s.qualified_name, f.path, s.start_line as line, f.content_hash as hash, s.start_byte, s.end_byte from symbol s join file f on f.id = s.file_id where s.kind in ('property', 'field') and s.qualified_name like ? escape '\\'")
+  // Each file is read once and each member sliced from its bytes; the members of an entity come from an index, not a scan of every symbol (#730).
+  const buffers = new Map<string, Buffer | undefined>(), files = new Map<string, { path: string; hash: string | null }>()
+  const fileOf = db.prepare('select path, content_hash as hash from file where id = ?')
   const byColumn = new Map<string, { name: string; member?: Member; column?: Where & { id: string } }>()
   for (const e of entitiesOf(db, table)) {
-    for (const r of members.all(`${escapeLike(e.qualified_name)}.%`) as Array<Member & { hash: string | null; start_byte: number; end_byte: number }>) {
+    for (const r of membersUnder(db, e.qualified_name)) {
       if (r.qualified_name.slice(e.qualified_name.length + 1).includes('.')) continue
-      if (r.hash && !texts.has(r.hash)) texts.set(r.hash, store.read(r.hash)?.toString('utf8') ?? '')
-      const text = r.hash ? Buffer.from(texts.get(r.hash)!).subarray(r.start_byte, r.end_byte).toString('utf8') : ''
-      byColumn.set(norm(r.name), { name: r.name, member: { id: r.id, name: r.name, qualified_name: r.qualified_name, path: r.path, line: r.line, text } })
+      if (!files.has(r.file_id)) files.set(r.file_id, fileOf.get(r.file_id) as { path: string; hash: string | null })
+      const file = files.get(r.file_id)!
+      if (file.hash && !buffers.has(file.hash)) buffers.set(file.hash, store.read(file.hash))
+      const text = file.hash ? (buffers.get(file.hash)?.subarray(r.start_byte, r.end_byte).toString('utf8') ?? '') : ''
+      byColumn.set(norm(r.name), { name: r.name, member: { id: r.id, name: r.name, qualified_name: r.qualified_name, path: file.path, line: r.start_line, text } })
     }
   }
   const prefix = `${lc(table.qualified_name)}.`
@@ -144,9 +148,11 @@ const BEST: Evidence[] = ['observed', 'resolved', 'inferred']
  * whole or it selects the column by name, not when a whole-entity load merely brings the column along (over-fetch is get_orm_loads'). Raw SQL counts
  * only when the parsed statement names the column. A site found by pattern is `inferred`; an imported run's reads are `observed`.
  */
-export function piiReaders(db: Database.Database, store: EvidenceStore, catalog: Catalog, repositoryId: string, snapshotId: string, table: Table, columns: PiiColumn[], maxDepth: number, maxRows: number): { readers: Reader[]; horizon: boolean } {
+export function piiReaders(db: Database.Database, store: EvidenceStore, catalog: Catalog, repositoryId: string, snapshotId: string, table: Table, columns: PiiColumn[], maxDepth: number, maxRows: number, deadline?: number): { readers: Reader[]; horizon: boolean; stopped?: string } {
   const rows = new Map<string, Reader>()
-  let horizon = false
+  let horizon = false, stopped: string | undefined
+  /** Whether the `deadline` (epoch ms) has passed; the first stage to see it is the one the answer names (#730). */
+  const late = (stage: string) => deadline !== undefined && Date.now() > deadline && ((stopped ??= stage), true)
   const byNorm = new Map(columns.map((c) => [norm(c.column), c]))
   const endpointOf = db.prepare("select s.id, s.qualified_name, f.path, s.start_line as line from symbol s join file f on f.id = s.file_id where s.kind = 'endpoint' and s.qualified_name = ?")
   const add = (endpoint: Reader['endpoint'], c: PiiColumn, access: Reader['access'], via: Via, evidence: Evidence) => {
@@ -157,11 +163,19 @@ export function piiReaders(db: Database.Database, store: EvidenceStore, catalog:
       if (BEST.indexOf(evidence) < BEST.indexOf(known.evidence)) known.evidence = evidence
     }
   }
+  // One walk per distinct set of readers: columns that share a reader, and sites in one function, ask the same question (#730).
+  const reaching = new Map<string, Array<ReturnType<typeof analyzeImpact>['dependents'][number]>>()
   const endpointsReaching = (readerIds: string[], depthLeft: number) => {
     if (!readerIds.length) return []
-    const r = analyzeImpact(db, snapshotId, readerIds, [...IMPACT_TYPES], depthLeft, maxRows, (d) => d.kind === 'endpoint')
-    if (r.stopped_by || r.totals.dependents > maxRows) horizon = true
-    return r.dependents.filter((d) => d.kind === 'endpoint')
+    const key = `${depthLeft}\u0000${[...readerIds].sort().join('\u0000')}`
+    let found = reaching.get(key)
+    if (!found) {
+      const r = analyzeImpact(db, snapshotId, readerIds, [...IMPACT_TYPES], depthLeft, maxRows, (d) => d.kind === 'endpoint')
+      if (r.stopped_by || r.totals.dependents > maxRows) horizon = true
+      found = r.dependents.filter((d) => d.kind === 'endpoint')
+      reaching.set(key, found)
+    }
+    return found
   }
   const sym = (d: { id: string; qualified_name: string; path: string }): Reader['endpoint'] => ({ id: d.id, qualified_name: d.qualified_name, path: d.path, line: (endpointOf.get(d.qualified_name) as { line: number } | undefined)?.line ?? null })
 
@@ -169,6 +183,7 @@ export function piiReaders(db: Database.Database, store: EvidenceStore, catalog:
   const refs = db.prepare(`select a.source_id as id, a.detail, ${inferredSql()} as inferred from assertion a where a.type = 'references' and a.resolution = 'resolved' and a.target_id = ?`)
   for (const c of columns) {
     if (!c.property) continue
+    if (late('static reads')) break
     // C# says how a member is used (`use`: read, write, read_write); TypeScript says `access` (a key in a where clause is a write there, not a read of the column).
     const isRead = (detail: string | null) => {
       const d = (detail ? JSON.parse(detail) : {}) as { access?: string; use?: string }
@@ -188,17 +203,18 @@ export function piiReaders(db: Database.Database, store: EvidenceStore, catalog:
   }
 
   // Column sites (#663): found by pattern, so inferred.
-  const sites = ormLoads(db, store, {})
+  const sites = stopped ? { loads: [], writes: [], raw: [] } : ormLoads(db, store, { ...(deadline === undefined ? {} : { deadline }) })
+  if ('stopped' in sites) late('column sites (the source scan)')
   const here = (name: string | null) => name !== null && (lc(name) === lc(table.qualified_name) || lc(name.split('.').pop()!) === lc(table.name))
   const site = (fnId: string, names: string[], access: Reader['access'], via: Via) => {
     const hit = names.map((n) => byNorm.get(norm(n))).filter((c): c is PiiColumn => c !== undefined)
-    if (hit.length) for (const d of endpointsReaching([fnId], maxDepth)) for (const c of hit) add(sym(d), c, access, via, 'inferred')
+    if (hit.length && !late('column sites (the walk from each site)')) for (const d of endpointsReaching([fnId], maxDepth)) for (const c of hit) add(sym(d), c, access, via, 'inferred')
   }
   for (const l of sites.loads) if (here(l.table)) site(l.symbol_id, l.select ?? (l.returned ? l.loaded : []), 'read', 'load')
   for (const w of sites.writes) if (here(w.table)) site(w.symbol_id, w.columns, 'write', 'write')
   for (const r of sites.raw) if (r.resolved) for (const access of ['read', 'write'] as const) site(r.symbol_id, r.columns.filter((c) => c.access === access && here(c.table)).map((c) => c.column), access, access === 'read' ? 'raw_sql' : 'write')
   const readers = [...rows.values()].sort((a, b) => (a.endpoint.qualified_name < b.endpoint.qualified_name ? -1 : a.endpoint.qualified_name > b.endpoint.qualified_name ? 1 : a.column < b.column ? -1 : a.column > b.column ? 1 : a.access < b.access ? -1 : 1))
-  return { readers, horizon }
+  return { readers, horizon: horizon || stopped !== undefined, ...(stopped ? { stopped } : {}) }
 }
 
 /** Every endpoint that reads a tagged column of any table, one finding per endpoint and table (#614). Nothing is computed for a snapshot with no tagged column. */
