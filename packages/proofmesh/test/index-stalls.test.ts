@@ -5,15 +5,14 @@ import { describe, expect, it } from 'vitest'
 import { docComment } from '../src/indexer/doc-comments.js'
 import { createStagingStore } from '../src/meshstore/snapshot.js'
 import { packageImportCounts, packageUse } from '../src/query/external-usage.js'
-import { tmpDir } from './helpers.js'
+import { cpuMs, tmpDir } from './helpers.js'
 
 describe('FR7500 a Python docstring is found past comment lines in time linear in the body (#703)', () => {
   const body = (comment: string) => `def test_media_dsl(self):\n    ${comment}\n    # DSL Class-based media definitions\n    ${comment}\n\n    x = 1\n`
   it('a function body that opens with a banner of 64 #s (django test_media.py) documents nothing, at once', () => {
     for (const banner of ['#'.repeat(64), `#${' '.repeat(64)}x`, '# # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #']) {
-      const text = body(banner), t = performance.now()
-      expect(docComment('python', text, 0, text.length)).toBeUndefined()
-      expect(performance.now() - t).toBeLessThan(500)
+      const text = body(banner)
+      expect(cpuMs(() => expect(docComment('python', text, 0, text.length)).toBeUndefined())).toBeLessThan(500)
     }
   })
   it('a docstring after the banner is still the documentation, and a quote inside a comment opens none', () => {
@@ -51,9 +50,9 @@ describe('FR7501 the dependency offer counts every package\'s import sites in on
       }
       for (let i = 200; i < 400; i++) pkgs.push(`github.com/none${i}/lib`)
     })()
-    const t = performance.now(), go = packageImportCounts(db, 'go'), js = packageImportCounts(db, 'npm')
-    const counts = [...pkgs.map((p) => go(p)), ...npm.map((p) => js(p))]
-    expect(performance.now() - t).toBeLessThan(3000)
+    let go!: ReturnType<typeof packageImportCounts>, js!: typeof go, counts: number[] = []
+    const took = cpuMs(() => { go = packageImportCounts(db, 'go'); js = packageImportCounts(db, 'npm'); counts = [...pkgs.map((p) => go(p)), ...npm.map((p) => js(p))] })
+    expect(took).toBeLessThan(3000)
     const sample = [...pkgs.slice(0, 20), pkgs[399]!, 'fmt', 'github.com/co1']
     expect(sample.map((p) => go(p))).toEqual(sample.map((p) => packageUse(db, 'go', p).imports.length))
     expect(npm.map((p) => js(p))).toEqual(npm.map((p) => packageUse(db, 'npm', p).imports.length))

@@ -61,8 +61,10 @@ describe('FR274 get_job returns the figures the index prints, while the adapter 
       expect(job!.adapters!.typescript).toMatchObject({ adapter: 'typescript', language: 'typescript+javascript+vue+svelte+astro', done: 2, total: 6 })
       expect(job!.adapters!.typescript!.files_per_second).toBeGreaterThan(0)
       expect(job!.adapters!.typescript!.eta_seconds).toBeGreaterThanOrEqual(0)
-      for (let i = 0; i < 100 && !/analyze typescript 2\/6 \(/.test(stderr); i++) await sleep(100)
-      expect(stderr).toMatch(/analyze typescript 2\/6 \(typescript\+javascript\+vue\+svelte\+astro: [\d.]+ files\/s, about \d+s left\) \(still running\)/)
+      // Wait for the heartbeat line itself: the first 2/6 line has no "(still running)", and a busy host can print it well before the next beat (#815).
+      const beat = /analyze typescript 2\/6 \(typescript\+javascript\+vue\+svelte\+astro: [\d.]+ files\/s, about \d+s left\) \(still running\)/
+      for (let i = 0; i < 100 && !beat.test(stderr); i++) await sleep(100)
+      expect(stderr).toMatch(beat)
     } finally {
       fs.writeFileSync(gate, '')
       await exited

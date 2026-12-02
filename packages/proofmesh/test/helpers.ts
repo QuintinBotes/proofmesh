@@ -102,3 +102,11 @@ export async function indexedRepo(files: Record<string, string>) {
 }
 export const json = (o: unknown) => JSON.stringify(o, null, 2) + '\n'
 
+
+/** CPU milliseconds this process spends in a synchronous call: a busy host that deschedules the fork cannot inflate it, unlike wall time (#815). */
+export function cpuMs(fn: () => void): number {
+  const c0 = process.cpuUsage()
+  fn()
+  const c = process.cpuUsage(c0)
+  return (c.user + c.system) / 1000
+}
