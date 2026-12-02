@@ -16,6 +16,8 @@ const PATTERNS = [
   ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/g],
   ['generic secret assignment', /\b(api[_-]?key|secret|password|token)\b\s*[:=]\s*["'][^"'\s]{12,}["']/gi],
 ]
+// Names RFC 2606 and 6761 reserve for tests and examples never reach a real host.
+const RESERVED = /(^|\.)(test|example|invalid|localhost)$/i
 const HOST = /https?:\/\/([A-Za-z0-9.-]+)/g
 
 export function scan(dir, denyList = []) {
@@ -41,7 +43,7 @@ export function scanFiles(root, files, denyList = []) {
     const text = bytes.toString('utf8')
     const lineOf = (i) => text.slice(0, i).split('\n').length
     for (const [what, re] of PATTERNS) for (const m of text.matchAll(re)) if (!(what === 'email address' && (/(^|@)(example\.(com|org)|noreply\.github\.com)$/.test(m[0].split('@')[1]) || escapedOnly(text, m)))) hits.push({ file: rel, line: lineOf(m.index), what, text: m[0].slice(0, 60) })
-    for (const m of text.matchAll(HOST)) if (!ALLOWED_HOSTS.has(m[1].toLowerCase())) hits.push({ file: rel, line: lineOf(m.index), what: 'host not on the allow list', text: m[1] })
+    for (const m of text.matchAll(HOST)) if (!ALLOWED_HOSTS.has(m[1].toLowerCase()) && !RESERVED.test(m[1])) hits.push({ file: rel, line: lineOf(m.index), what: 'host not on the allow list', text: m[1] })
     for (const word of denyList) { const i = text.toLowerCase().indexOf(word.toLowerCase()); if (i >= 0) hits.push({ file: rel, line: lineOf(i), what: 'deny-list word', text: word }) }
   }
   return hits
