@@ -234,8 +234,8 @@ describe('#31 an index of a few edited TypeScript files patches the newest snaps
       db.prepare("insert into meta values ('identity', ?)").run(JSON.stringify(stored))
       return planPatch(db, { identity, paths: [], hashes: new Map(), docs: {}, envFiles: {}, runs: [], cached: () => true, readsEnv: () => false })
     }
-    expect(ask({ ...identity, format_version: '0.18' })).toBe('its identity differs beyond the manifest')
-    expect(ask({ ...identity, metrics: 0 })).toBe('its identity differs beyond the manifest')
+    expect(ask({ ...identity, format_version: '0.18' })).toMatch(/^its identity differs in (format_version|metrics)$/)
+    expect(ask({ ...identity, metrics: 0 })).toMatch(/^its identity differs in (format_version|metrics)$/)
     expect(ask({ ...identity, manifest_hash: 'b' })).toBe('no file is analysed again')
   })
 })

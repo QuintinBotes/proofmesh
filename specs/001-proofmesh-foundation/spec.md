@@ -2068,3 +2068,9 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR7837: MUST stop the pii readers of `get_table_reach` at its timeout in a stage it names (static reads, or the source scan or the walk of the column sites), say so in the limitations with the table, report `timeout` as a stop reason, and list the endpoints found before it.
 - FR7838: MUST stop the source scan of `get_property_reads` for Prisma, SQLAlchemy and TypeORM query sites at its timeout, say so in the limitations, and report `timeout`.
 - FR7839: MUST give each of FR7830 to FR7838 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR7910: MUST record, in the snapshot it seals, the key of each file that failed by its content (an invalid file, bytes that are not UTF-8), and never one an adapter lost (died, over its memory budget, handed to the syntax tier).
+- FR7911: MUST patch the newest snapshot of a repository that holds such a failed file when the file's key is unchanged, keeping its failed row, its reason and its place in the coverage counts; the patched snapshot equals a clean index of the same tree.
+- FR7912: MUST build whole when a failed file's content changed or a file newly fails, as before.
+- FR7913: MUST print `snapshot built whole: <reason>` as one line in the output of an index, and keep the reason in the job result, whenever the repository had an earlier snapshot and this one was not patched; the reason names what differs (for identity, the keys and the adapters that differ) and holds no file contents. A first index prints no such line.
+- FR7914: MUST give each of FR7910 to FR7913 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR7900: MUST keep the quotes of a quoted item in a Compose `environment:` list when its value is blanked (FR2263), so the file parses and its service and variable names are recorded.

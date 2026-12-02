@@ -631,7 +631,7 @@ export async function main(argv: string[]): Promise<number> {
         let started = false, phase = '', beat = 0
         const plan: Record<string, { mode: string; analyse: number; reuse: number }> = {}
         // A finished job keeps counts that mean something: the files indexed, not the last phase's zero.
-        const succeed = (r: Awaited<ReturnType<typeof indexRepository>>) => jobs.updateJob(jobId, { state: 'succeeded', finished_at: new Date().toISOString(), phase: 'done', done: r.counts.indexed, total: r.counts.indexed, progress_at: new Date().toISOString(), result: JSON.stringify({ snapshot_id: r.snapshotId, status: r.status, counts: r.counts, reuse: r.reuse ?? null, commit: r.commit ?? null, ...(r.memoryRestarts ? { memory_restarts: r.memoryRestarts } : {}), ...(r.fallbacks ? { fallbacks: r.fallbacks } : {}), ...(r.partial ? { partial: r.partial } : {}), memory: { host_heap_mb: heapLimitMb(), adapter_budgets: r.adapterBudgets } }) })
+        const succeed = (r: Awaited<ReturnType<typeof indexRepository>>) => jobs.updateJob(jobId, { state: 'succeeded', finished_at: new Date().toISOString(), phase: 'done', done: r.counts.indexed, total: r.counts.indexed, progress_at: new Date().toISOString(), result: JSON.stringify({ snapshot_id: r.snapshotId, status: r.status, counts: r.counts, reuse: r.reuse ?? null, ...(r.built_whole ? { built_whole: r.built_whole } : {}), commit: r.commit ?? null, ...(r.memoryRestarts ? { memory_restarts: r.memoryRestarts } : {}), ...(r.fallbacks ? { fallbacks: r.fallbacks } : {}), ...(r.partial ? { partial: r.partial } : {}), memory: { host_heap_mb: heapLimitMb(), adapter_budgets: r.adapterBudgets } }) })
         // The run report names the adapter that failed and those that had finished, so a failed index says where it broke.
         const fail = (e: unknown) => {
           const failure = asProofmeshError(e)
@@ -679,6 +679,7 @@ export async function main(argv: string[]): Promise<number> {
         if (r.resumed) console.log(`resumed from checkpoint: ${r.resumed.done} of ${r.resumed.total} batches were already done`)
         // repo move and repo untrust drop the grant without an index, so the index that runs without it says so (FR1720).
         if (r.analysisMode === 'no_execution' && r.adapterBudgets.csharp && !trusted) console.log(`analysed without build evaluation: C# projects were read without running MSBuild, so C# resolution may be partial; a person grants it with: proofmesh repo trust ${repoId} --build-evaluation`)
+        if (r.built_whole) console.log(`snapshot built whole: ${r.built_whole}`)
         if (r.reuse?.reused) console.log(`reused the facts of ${r.reuse.reused} of ${r.reuse.reused + r.reuse.analysed} files whose inputs did not change`)
         console.log(`snapshot ${r.snapshotId} ${r.status}${r.commit ? ` from commit ${r.commit} (${rev}); the working tree was not read` : ''}${r.analysisMode === 'trusted_build' ? ' (analysed with build execution)' : ''}`)
         // Observatory's Galaxy reads this; building it now keeps opening the view instant. It is a cache, so failure only costs time later.
