@@ -435,6 +435,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     }
     const db = resume ? openStagingStore(stagingFile) : patch ? cloneStagingStore(sealedPath(dataDir, patch.base.id), stagingFile) : createStagingStore(stagingFile)
     if (!resume && !patch) deferIndexes(db)
+    // A whole build checks each row's CHECK constraints once, in validate's quick_check, not per insert: an IN list is built again for every row an insert writes (#624).
+    if (!patch) db.pragma('ignore_check_constraints = ON')
     if (patch) trackChanges(db)
     let analysed = false
     let measuring: Measuring | undefined
@@ -726,7 +728,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         if (run.process) { await Promise.all([run.process, ...(run.helpers ?? []).map((h) => h.proc)].map((p) => p.sampleRss())); stopHelpers(run); run.closing = run.process.shutdown() }
       }
       analysed = true
-      // Every fact object is written now: they are made durable while the stages below write, not when the seal waits on them (#624).
+      // Every fact object is written now, and most are already durable: each batch's were synced while analysis went on, since the stages below hold the main thread (#624).
       const factsDurable = cache.flush()
       factsDurable.catch(() => {})
       // A file edited after capture would make the snapshot a mix of two trees, so it is not published (FR013).
@@ -1659,9 +1661,11 @@ function validate(db: Database.Database, store: EvidenceStore, patched = false):
   if (patched) try { narrow = patchedViolation(db, store) } catch (e) { log('warning', 'patched validation fell back to the whole check', { error: String(e) }) }
   if (narrow) fail(narrow)
   if (narrow === null) {
-    // The indexes were built by this process a moment ago, so only the file's page structure is checked: integrity_check also re-reads every index against its table, at about 0.4 s a snapshot.
+    // The indexes were built by this process a moment ago, so only the file's page structure and every row's CHECK and NOT NULL constraints are checked: integrity_check
+    // also re-reads every index against its table, at about 0.4 s a snapshot. A whole build wrote its rows unchecked, and quick_check skips the CHECK constraints while they are ignored.
+    db.pragma('ignore_check_constraints = OFF')
     const integrity = db.pragma('quick_check') as Array<{ quick_check: string }>
-    if (integrity[0]?.quick_check !== 'ok') fail('quick_check')
+    if (integrity[0]?.quick_check !== 'ok') fail(`quick_check: ${integrity[0]?.quick_check}`)
     if ((db.pragma('foreign_key_check') as unknown[]).length) fail('foreign_key_check')
     for (const ev of db.prepare('select distinct object_hash, max(end_byte) end_byte from evidence group by object_hash').iterate() as Iterable<{ object_hash: string; end_byte: number }>) {
       const size = store.size(ev.object_hash)

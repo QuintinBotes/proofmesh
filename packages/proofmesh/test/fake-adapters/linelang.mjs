@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import readline from 'node:readline'
 const send = (m) => process.stdout.write(JSON.stringify(m) + '\n')
-// A fault for the conformance kit's own tests, set by a launcher file: intolerant, stray, range, random, or linger.
+// A fault for the conformance kit's own tests, set by a launcher file: intolerant, stray, range, random, linger, or lines (a declaration ending on the line before it starts).
 const fault = globalThis.LINELANG_FAULT
 let workspace = ''
 const lines = (p) => fs.readFileSync(path.join(workspace, p), 'utf8').split('\n')
@@ -31,7 +31,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
         if (m) {
           const local = `${p}#${m[1]}`, name = fault === 'random' ? `${m[1]}${Math.random().toString(36).slice(2, 6)}` : m[1]
           defs.set(m[1], local)
-          symbols.push({ local_id: local, path: p, kind: 'function', name, qualified_name: `${p.replace(/\.fake$/, '')}:${name}`, range: fault === 'range' ? { ...range, end_byte: range.end_byte + 10000 } : range, signature: null })
+          symbols.push({ local_id: local, path: p, kind: 'function', name, qualified_name: `${p.replace(/\.fake$/, '')}:${name}`, range: fault === 'range' ? { ...range, end_byte: range.end_byte + 10000 } : fault === 'lines' ? { ...range, start_line: range.start_line + 1 } : range, signature: null })
         }
         at += bytes + 1
       }
