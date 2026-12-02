@@ -48,6 +48,20 @@ export function structure(db: Database.Database, snapshotId: string) {
   return result
 }
 
+const ownerMemo = new WeakMap<Database.Database, { projectOfFile: Map<string, string>; teamsOfProject: Map<string, string[]> }>()
+/** The project of each file and the teams of each project: read once per open snapshot, as a walk per column of a table asked for them each time (#730). */
+function ownership(db: Database.Database) {
+  const hit = ownerMemo.get(db)
+  if (hit) return hit
+  const projectOfFile = new Map<string, string>()
+  for (const r of db.prepare("select m.file_id, p.qualified_name from assertion a join symbol p on p.id = a.source_id join symbol m on m.id = a.target_id where a.type = 'contains' and p.kind = 'project'").all() as Array<{ file_id: string; qualified_name: string }>) if (!projectOfFile.has(r.file_id)) projectOfFile.set(r.file_id, r.qualified_name)
+  const teamsOfProject = new Map<string, string[]>()
+  for (const r of db.prepare("select p.qualified_name as project, t.qualified_name as team from assertion a join symbol p on p.id = a.source_id join symbol t on t.id = a.target_id where a.type = 'owned_by' and p.kind = 'project'").all() as Array<{ project: string; team: string }>) teamsOfProject.set(r.project, [...(teamsOfProject.get(r.project) ?? []), r.team])
+  const result = { projectOfFile, teamsOfProject }
+  ownerMemo.set(db, result)
+  return result
+}
+
 /**
  * Potential impact of changing the subjects: everything that reaches them along resolved relationships of the given
  * types, breadth first and bounded. Grouped by project (from project containment), area, and owning team. With imports among
@@ -149,10 +163,7 @@ export function analyzeImpact(db: Database.Database, snapshotId: string, subject
     info.delete(id)
   }
   // A file belongs to the projects that contain its module symbol; a project is owned by the teams it is owned_by.
-  const projectOfFile = new Map<string, string>()
-  for (const r of db.prepare("select m.file_id, p.qualified_name from assertion a join symbol p on p.id = a.source_id join symbol m on m.id = a.target_id where a.type = 'contains' and p.kind = 'project'").all() as Array<{ file_id: string; qualified_name: string }>) if (!projectOfFile.has(r.file_id)) projectOfFile.set(r.file_id, r.qualified_name)
-  const teamsOfProject = new Map<string, string[]>()
-  for (const r of db.prepare("select p.qualified_name as project, t.qualified_name as team from assertion a join symbol p on p.id = a.source_id join symbol t on t.id = a.target_id where a.type = 'owned_by' and p.kind = 'project'").all() as Array<{ project: string; team: string }>) teamsOfProject.set(r.project, [...(teamsOfProject.get(r.project) ?? []), r.team])
+  const { projectOfFile, teamsOfProject } = ownership(db)
   const count = (keys: string[]) => {
     const m = new Map<string, number>()
     for (const k of keys) m.set(k, (m.get(k) ?? 0) + 1)
