@@ -2118,3 +2118,9 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR8072: MUST, on a snapshot where the syntax tier read files for an adapter that failed or was unavailable (a `fallbacks` handoff), list no symbol of a language it read as `unused` in `find_unused` (it is `possibly_used`) and lead the limitations with a line naming the fallback and stating that the list is not evidence of non-use.
 - FR8073: MUST leave `find_unused` unchanged, with no such line, on a snapshot no adapter fell back on.
 - FR8074: MUST give each of FR8070 to FR8073 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR8140: MUST read a Python HTTP client path whose first segment is a bare interpolation (`f"{self._base}/api/partner/v2/orders/add"`, a base URL or host variable) as the path after it, so the call links to the route.
+- FR8141: MUST record no Python endpoint for a path made only of interpolations (`f"{base}/{path}"`).
+- FR8142: MUST record no outbound call for a capitalised callee (`httpx.Request("POST", url)`, `requests.Request`, `aiohttp.ClientRequest`, `urllib.request.Request`), which builds a request object; `client.request("POST", url)` still records one.
+- FR8143: MUST NOT read a relative-route literal whose first segment is an IANA top-level media type (`application`, `audio`, `font`, `image`, `message`, `model`, `multipart`, `text`, `video`) as a Python route.
+- FR8144: MUST record a Python endpoint for a callee whose name only begins with a verb word (`get_provider`, `_patch_mime`, `send_report`) only when its receiver names an HTTP client (`client`, `session`, `http`, `requests`, `api`) or the file imports an HTTP library; `get`, `_get`, `post`, `_push` and `request` alone are unchanged.
+- FR8145: MUST give each of FR8140 to FR8144 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
