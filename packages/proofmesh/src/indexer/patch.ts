@@ -60,8 +60,6 @@ export function planPatch(prev: Database.Database, a: {
   envFiles: Record<string, string>
   runs: Array<{ id: string; sources: string[]; keys: Map<string, string>; rekey?: (hashes: Map<string, string>) => Map<string, string> }>
   cached: (key: string) => boolean
-  /** Whether a source file's text reads an environment variable. */
-  readsEnv: (path: string) => boolean
   hasGoDigests?: boolean
 }): { adapter: string; files: Set<string>; meta: Map<string, string>; same: Map<string, string>; go: boolean; shared: Set<string>; added: string[]; removed: string[] } | string {
   const meta = new Map(prev.prepare('select key, value from meta').raw().all() as Array<[string, string]>)
@@ -140,9 +138,6 @@ export function planPatch(prev: Database.Database, a: {
   for (const p of goRemoved) goFiles.add(p)
   if (goFiles.size && files.size) return 'Go and another adapter both analyse files again'
   if (!files.size && !goFiles.size) return 'no file is analysed again'
-  // Environment variables are kept as the copy holds them (FR3045), so a file that reads or read one is known to need a whole build now, not after the adapters have analysed it.
-  const wasRead = prev.prepare("select 1 from evidence e join file f on f.id = e.file_id where e.extractor = 'env-vars' and f.path = ?")
-  for (const p of [...files, ...goFiles]) if (a.readsEnv(p) || wasRead.get(p)) return `${p} reads an environment variable`
   const same = new Map(replay.filter((r) => r.adapter === adapter && files.has(r.path) && content.get(r.path) === a.hashes.get(r.path)).map((r) => [r.path, r.object]))
   // Evidence IDs are content-derived. When two paths share bytes, a whole write decides
   // which path owns their common evidence by write order.

@@ -14,7 +14,7 @@ import { alembicFacts } from './alembic.js'
 import { ranger, schemaFacts } from './schema.js'
 import { byteOffsets, lastLine, parser, send, toolchain, type Range } from './common.js'
 
-const VERSION = '0.3.1'
+const VERSION = '0.3.2'
 type Sym = { local_id: string; path: string; kind: string; name: string; qualified_name: string; range: Range; signature: string | null; roles?: string[] }
 type Location = { uri?: string; targetUri?: string; range?: { start: { line: number; character: number } }; targetSelectionRange?: { start: { line: number; character: number } } }
 
@@ -285,7 +285,11 @@ function httpEndpoint(f: FileFacts, call: Node): string | undefined {
   const method = args[0]?.type === 'string' ? stringValue(args[0]).toUpperCase() : ''
   const first = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/.test(method) ? ((verb = method), args[1]) : args[0]
   if (!first) return undefined
-  const raw = first.type === 'string' ? stringValue(first) : first.type === 'identifier' ? f.constants.get(first.text) : undefined
+  let raw = first.type === 'string' ? stringValue(first) : first.type === 'identifier' ? f.constants.get(first.text) : undefined
+  // A leading interpolation of a module constant (`f"{BASE_PATH}/reports"`) is the constant's text, not an unknown base URL: the path keeps its prefix (#795).
+  const lead = first.type === 'string' && raw?.startsWith('{}') ? first.namedChildren.find((c) => c.type !== 'string_start' && c.type !== 'string_end') : undefined
+  const known = lead?.type === 'interpolation' && lead.namedChildren[0]?.type === 'identifier' ? f.constants.get(lead.namedChildren[0].text) : undefined
+  if (known !== undefined && raw) raw = known + raw.slice(2)
   // A path starts with `/` or a scheme, or is relative to a base URL and shaped like a route (`rates/add`).
   if (!raw || !(/^(\/|https?:\/\/)/.test(raw) || (/^[\w.{}-]+(\/[\w.{}-]+)+(\?|$)/.test(raw) && !MEDIA_TYPE.test(raw)))) return undefined
   let path = raw.replace(/^https?:\/\/[^/]*/, '').split('?')[0]!.replace(/\{\}/g, '{param}').replace(/^\/+|\/+$/g, '')
