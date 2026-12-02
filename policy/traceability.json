@@ -4250,6 +4250,21 @@
     "FR8214": [
       "packages/proofmesh/test/member-config-dir.test.ts"
     ],
+    "FR8300": [
+      "packages/proofmesh/test/analysis-workers.test.ts"
+    ],
+    "FR8301": [
+      "packages/proofmesh/test/analysis-workers.test.ts"
+    ],
+    "FR8302": [
+      "packages/proofmesh/test/analysis-workers.test.ts"
+    ],
+    "FR8303": [
+      "packages/proofmesh/test/analysis-workers.test.ts"
+    ],
+    "FR8304": [
+      "packages/proofmesh/test/analysis-workers.test.ts"
+    ],
     "FR8000": [
       "e2e/ecosystem.spec.ts"
     ],
