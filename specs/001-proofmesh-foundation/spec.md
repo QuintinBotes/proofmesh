@@ -2225,3 +2225,10 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR8535: MUST, when `max_bytes` cuts a `get_table_reach` answer, cut the `pii` columns and endpoints, the access scans, the property reads, the entities, the symbols and the schema timeline before the reach rows and accessors, so the reach rows stay while any other block is left to cut, with the stop reason `max_bytes`.
 - FR8536: MUST return the reach rows of a table under the default limits however many tagged columns it has.
 - FR8537: MUST give each of FR8530 to FR8536 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR8670: MUST say in `detail.non_virtual` of a resolved `calls` fact whose callee is a virtual, abstract or overriding method named through `base.` in C# (#804); a call on any other receiver carries no such mark.
+- FR8671: MUST NOT list, in an inbound `get_relationships` answer or its count, a call marked non_virtual as dispatching to the overrides or implementations of the member it names; it stays a call of that member.
+- FR8672: MUST NOT make `analyze_impact` list the caller of a member through a call marked non_virtual as a dependent of a sibling override reached upward from the subject; the member's own dependents, including that caller, are unchanged.
+- FR8673: MUST NOT follow, in `trace_paths` and the forward reach of property reads and transactions, a call marked non_virtual from the member it names down to that member's overrides or implementations.
+- FR8674: MUST NOT make `find_tests`, the dependents of `analyze_impact` with status, the context map and the endpoint of a query pattern count a call marked non_virtual as reaching a member by dispatch.
+- FR8675: MUST mark a resolved `super.x()` call in TypeScript `detail.non_virtual` and give it the same answers as FR8670 to FR8674; Python `super().x()`, Java and Kotlin `super.x()` are not marked.
+- FR8676: MUST give each of FR8670 to FR8675 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`. The C# adapter is 0.1.8 and the TypeScript adapter 0.2.27, so existing facts are analysed again.

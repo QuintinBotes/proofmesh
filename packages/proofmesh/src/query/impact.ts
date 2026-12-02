@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3'
-import { byId, closedSql, idOf, meets, stateOf } from '../meshstore/closed.js'
+import { byId, closedSql, idOf, meets, nonVirtualSql, stateOf } from '../meshstore/closed.js'
 import { byKey, cmp, keyCols, nodeKey, primeNodeKeys, sortEdgeRows } from '../meshstore/order.js'
 import { type Basis, inferredSql } from './basis.js'
 import { areaOf } from './galaxy.js'
@@ -143,10 +143,11 @@ export function analyzeImpact(db: Database.Database, snapshotId: string, subject
       for (let i = 0; i < nodes.length; i += 500) {
         const chunk = nodes.slice(i, i + 500)
         // An external subject is reached only through calls that resolved to it; nothing else points at an external.
-        const rows = db.prepare(`select e.src, e.dst, e.type, e.assertion_id, ${inferredSql()} as inferred, ${closedSql()} as closed${keyCols(db)} from edge e join assertion a on a.id = e.assertion_id where e.dst in (${chunk.map(() => '?').join(',')}) and e.type in (${types.map(() => '?').join(',')}) and e.resolution in ('resolved', 'resolved_external')`).all(...chunk, ...types) as Array<{ src: string; dst?: string; type?: string; assertion_id: string; inferred: number; closed?: string | null }>
+        const rows = db.prepare(`select e.src, e.dst, e.type, e.assertion_id, ${inferredSql()} as inferred, ${closedSql()} as closed, ${nonVirtualSql()} as non_virtual${keyCols(db)} from edge e join assertion a on a.id = e.assertion_id where e.dst in (${chunk.map(() => '?').join(',')}) and e.type in (${types.map(() => '?').join(',')}) and e.resolution in ('resolved', 'resolved_external')`).all(...chunk, ...types) as Array<{ src: string; dst?: string; type?: string; assertion_id: string; inferred: number; closed?: string | null; non_virtual?: string | null }>
         // A candidate site names its callers through assertion_candidate; it is an edge only while following (FR202).
         if (candidates) rows.push(...candidatesTo(db, chunk, types).map((c) => ({ src: c.src, assertion_id: c.assertion_id, inferred: 1 })))
-        const followed = (r: (typeof rows)[number]) => !(r.dst && upward.has(r.dst) && (r.type === 'implements' || r.type === 'overrides')) && !(r.dst && !at.get(r.dst)!.some((c) => meets(c, r.closed)))
+        // A call that is not virtual (`base.X()`) does not reach the members that override what it names, so it does not make its caller depend on a sibling reached upward.
+        const followed = (r: (typeof rows)[number]) => !(r.dst && upward.has(r.dst) && (r.type === 'implements' || r.type === 'overrides' || !!r.non_virtual)) && !(r.dst && !at.get(r.dst)!.some((c) => meets(c, r.closed)))
         // An edge from a caller reached on an earlier level adds nothing at this one; it can only show that an inferred edge was met, so it is not sorted.
         const fresh = rows.filter((r) => { if (!seen.has(r.src) || depthOf.get(r.src)! >= depth) return true; if (r.inferred && followed(r)) sawInferred = true; return false })
         preloadUp(fresh.map((r) => r.src).filter((id) => !seen.has(id)))

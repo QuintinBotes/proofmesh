@@ -1,6 +1,6 @@
 // impact_completeness (FR108 to FR114): every symbol a diff changed, every caller, implementer and importer of each, and whether each
 // is changed in the diff, reached by a test that executes it, or neither.
-import { closedOf, closedSql, idOf, meets, stateOf } from '../meshstore/closed.js'
+import { closedOf, closedSql, idOf, meets, nonVirtualSql, stateOf } from '../meshstore/closed.js'
 import { spawnSync } from 'node:child_process'
 import type Database from 'better-sqlite3'
 import { ProofmeshError } from '../core/errors.js'
@@ -163,8 +163,8 @@ export function complete(c: { sym: Sym; change: Changed['change']; snap: Snap },
   const site = db.prepare('select f.path, e.start_line as line from assertion_evidence ae join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id where ae.assertion_id = ? order by e.start_byte limit 1')
   const symbol = db.prepare(`${SYMBOL_SQL} where s.id = ?`)
   const inbound = (id: string, types: string[]) => [
-    ...db.prepare(`select e.src, e.type, e.assertion_id, ${inferredSql()} as inferred, ${closedSql()} as closed from edge e join assertion a on a.id = e.assertion_id where e.dst = ? and e.resolution = 'resolved' and e.type in (${types.map(() => '?').join(',')})`).all(id, ...types) as Array<{ src: string; type: string; assertion_id: string; inferred: number; closed: string | null }>,
-    ...(follow.on ? candidatesTo(db, [id], types).map((x) => ({ src: x.src, type: x.type, assertion_id: x.assertion_id, inferred: 1, closed: null })) : []),
+    ...db.prepare(`select e.src, e.type, e.assertion_id, ${inferredSql()} as inferred, ${closedSql()} as closed, ${nonVirtualSql()} as non_virtual from edge e join assertion a on a.id = e.assertion_id where e.dst = ? and e.resolution = 'resolved' and e.type in (${types.map(() => '?').join(',')})`).all(id, ...types) as Array<{ src: string; type: string; assertion_id: string; inferred: number; closed: string | null; non_virtual?: string | null }>,
+    ...(follow.on ? candidatesTo(db, [id], types).map((x) => ({ src: x.src, type: x.type, assertion_id: x.assertion_id, inferred: 1, closed: null, non_virtual: null })) : []),
   ]
 
   // The test nearest a symbol or file that executes it, by find_tests' evidence (FR112); a search cut short is counted, so neither can say so.
@@ -223,7 +223,7 @@ export function complete(c: { sym: Sym; change: Changed['change']; snap: Snap },
   for (const e of inbound(c.sym.id, ['calls', 'implements', 'overrides', 'inherits', 'references'])) { const s = symbol.get(e.src) as Sym | undefined; if (s) keep(s, e.type, e.assertion_id, null, e.inferred ? 'inferred' : 'observed') }
   for (const [m, inferred] of up) {
     const via = leanName(symbol.get(idOf(m)) as Sym)
-    for (const e of inbound(idOf(m), ['calls'])) { if (!meets(closedOf(m), e.closed)) continue; const s = symbol.get(e.src) as Sym | undefined; if (s) keep(s, 'calls', e.assertion_id, via, inferred || e.inferred ? 'inferred' : 'observed', down.get(m)) }
+    for (const e of inbound(idOf(m), ['calls'])) { if (e.non_virtual || !meets(closedOf(m), e.closed)) continue; const s = symbol.get(e.src) as Sym | undefined; if (s) keep(s, 'calls', e.assertion_id, via, inferred || e.inferred ? 'inferred' : 'observed', down.get(m)) }
   }
   // Callers of callers, breadth first, each at its shortest depth.
   let frontier = [...rows.values()].filter((r) => r.relation === 'calls')

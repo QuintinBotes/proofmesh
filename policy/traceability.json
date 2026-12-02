@@ -4807,6 +4807,28 @@
     ],
     "FR8345": [
       "packages/proofmesh/test/csharp-cold-parallel.test.ts"
+    ],
+    "FR8670": [
+      "packages/proofmesh/test/csharp.base-calls-804.test.ts"
+    ],
+    "FR8671": [
+      "packages/proofmesh/test/csharp.base-calls-804.test.ts"
+    ],
+    "FR8672": [
+      "packages/proofmesh/test/csharp.base-calls-804.test.ts"
+    ],
+    "FR8673": [
+      "packages/proofmesh/test/csharp.base-calls-804.test.ts"
+    ],
+    "FR8674": [
+      "packages/proofmesh/test/csharp.base-calls-804.test.ts"
+    ],
+    "FR8675": [
+      "packages/proofmesh/test/typescript.super-calls-804.test.ts"
+    ],
+    "FR8676": [
+      "packages/proofmesh/test/csharp.base-calls-804.test.ts",
+      "packages/proofmesh/test/typescript.super-calls-804.test.ts"
     ]
   },
   "manual": {
