@@ -2,7 +2,7 @@
 // An opener is read from source by pattern (an ORM unit of work, a transaction callback, a begin and its commit, an explicit BEGIN, a decorator or an
 // attribute), so every row is `inferred`. The calls are the snapshot's outbound facts (`dispatches_to` an endpoint, `publishes`, `sends_to`,
 // `calls_service`): those whose site lies in the transaction's scope, and those a resolved call made in that scope reaches, through interfaces too.
-import { closedSql, meets } from '../meshstore/closed.js'
+import { closedSql, meets, nonVirtualSql, reachedClosed } from '../meshstore/closed.js'
 import type Database from 'better-sqlite3'
 import type { EvidenceStore } from '../evidence/store.js'
 import { balanced } from './column-sites.js'
@@ -79,7 +79,7 @@ export function transactionBoundaries(db: Database.Database, store: EvidenceStor
   const files = (db.prepare("select id, path, content_hash as hash from file where disposition = 'indexed' and content_hash is not null order by path").all() as Array<{ id: string; path: string; hash: string }>).filter((f) => FILES.test(f.path) && !f.path.endsWith('.d.ts'))
   const fnsOf = db.prepare("select id, kind, name, qualified_name, start_byte, end_byte, start_line from symbol where file_id = ? and kind in ('function', 'method') order by start_byte")
   const facts = db.prepare(`select a.type, a.site_path, a.site_byte, t.qualified_name as target from assertion a join symbol t on t.id = a.target_id where a.source_id = ? and ${OUTBOUND}`)
-  const calls = db.prepare(`select a.target_id as id, a.site_byte, ${closedSql()} as closed from assertion a where a.source_id = ? and a.type = 'calls' and a.resolution = 'resolved' and a.target_id is not null`)
+  const calls = db.prepare(`select a.target_id as id, a.site_byte, ${closedSql()} as closed, ${nonVirtualSql()} as non_virtual from assertion a where a.source_id = ? and a.type = 'calls' and a.resolution = 'resolved' and a.target_id is not null`)
   const impls = db.prepare(`select e.src, ${closedSql()} as closed from edge e join assertion a on a.id = e.assertion_id where e.dst = ? and e.type in ('implements', 'overrides') and e.resolution = 'resolved'`)
   const named = db.prepare('select s.qualified_name, f.path from symbol s join file f on f.id = s.file_id where s.id = ?')
   const byPath = db.prepare("select content_hash as hash from file where path = ? and disposition = 'indexed'")
@@ -129,8 +129,8 @@ export function transactionBoundaries(db: Database.Database, store: EvidenceStor
           for (const x of facts.all(s) as Array<{ type: keyof typeof KIND; site_path: string; site_byte: number; target: string }>) {
             if (x.site_path === f.path && x.site_byte >= open.from && x.site_byte < open.to) { const line = lineIn(f.path, x.site_byte, raw); add({ kind: KIND[x.type], target: x.target, path: x.site_path, line, call_line: line, via: [] }) }
           }
-          for (const c of calls.all(s) as Array<{ id: string; site_byte: number; closed: string | null }>) {
-            if (c.site_byte >= open.from && c.site_byte < open.to) queue.push({ id: c.id, closed: c.closed, via: [], call_line: lineIn(f.path, c.site_byte, raw) })
+          for (const c of calls.all(s) as Array<{ id: string; site_byte: number; closed: string | null; non_virtual: string | null }>) {
+            if (c.site_byte >= open.from && c.site_byte < open.to) queue.push({ id: c.id, closed: reachedClosed(c.closed, c.non_virtual) ?? null, via: [], call_line: lineIn(f.path, c.site_byte, raw) })
           }
         }
         // Transitive: what those callees (and the implementations of an interface member) make, to max_depth hops.
@@ -143,7 +143,7 @@ export function transactionBoundaries(db: Database.Database, store: EvidenceStor
               visited.add(id)
               const via = [...q.via, (named.get(id) as { qualified_name: string } | undefined)?.qualified_name ?? id]
               for (const x of facts.all(id) as Array<{ type: keyof typeof KIND; site_path: string; site_byte: number; target: string }>) add({ kind: KIND[x.type], target: x.target, path: x.site_path, line: lineIn(x.site_path, x.site_byte), call_line: q.call_line, via })
-              for (const c of calls.all(id) as Array<{ id: string; closed: string | null }>) next.push({ id: c.id, closed: c.closed, via, call_line: q.call_line })
+              for (const c of calls.all(id) as Array<{ id: string; closed: string | null; non_virtual: string | null }>) next.push({ id: c.id, closed: reachedClosed(c.closed, c.non_virtual) ?? null, via, call_line: q.call_line })
             }
           }
           queue.push(...next)

@@ -1,4 +1,4 @@
-import { closedSql, meetsSql } from '../meshstore/closed.js'
+import { closedSql, meetsSql, nonVirtualSql } from '../meshstore/closed.js'
 import { areaOf } from './galaxy.js'
 import { findRules, type RuleKind, type RuleRow } from './rules.js'
 import { ruleChanges, type RuleChange } from './rule-changes.js'
@@ -2720,12 +2720,12 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     // targets, so the query keeps its index on the target.
     const bound = [...via].filter(([, closed]) => closed).map(([id, closed]) => ({ id, ...meetsSql(closed, 'assertion') }))
     const vp = [...via.keys()].map(() => '?').join(','), dp = dispatched.map(() => '?').join(','), np = named.map(() => '?').join(',')
-    const inbound = `select * from assertion where (target_id in (${sp}) and type in (${tp})${via.size && dispatched.length ? ` or target_id in (${vp}) and type in (${dp})${bound.map((b) => ` and (target_id <> ? or 1${b.sql})`).join('')}` : ''}) and resolution in (${rp})${notTest('assertion.source_id')} union select a.* from assertion_candidate c join assertion a on a.id = c.assertion_id where c.symbol_id in (${np}) and a.type in (${tp}) and a.resolution in (${rp})${notTest('a.source_id')}`
+    const inbound = `select * from assertion where (target_id in (${sp}) and type in (${tp})${via.size && dispatched.length ? ` or target_id in (${vp}) and type in (${dp}) and ${nonVirtualSql('assertion')} is null${bound.map((b) => ` and (target_id <> ? or 1${b.sql})`).join('')}` : ''}) and resolution in (${rp})${notTest('assertion.source_id')} union select a.* from assertion_candidate c join assertion a on a.id = c.assertion_id where c.symbol_id in (${np}) and a.type in (${tp}) and a.resolution in (${rp})${notTest('a.source_id')}`
     const inboundParams = [...ids, ...types, ...(via.size && dispatched.length ? [...via.keys(), ...dispatched, ...bound.flatMap((b) => [b.id, ...b.params])] : []), ...resolutions, ...named, ...types, ...resolutions]
     if (direction !== 'out') {
       const byTarget = (id: string, tys: string[], only = meetsSql('')) => ctx.db.prepare(`select a.*, ${siteCols(ctx.db)} from assertion a${indexed('assertion_by_target_site')} where a.target_id = ? and +a.type in (${tys.map(() => '?').join(',')}) and +a.resolution in (${rp})${only.sql}${notTest('a.source_id')} order by ${siteOrder(ctx.db)} limit ?`).all(id, ...tys, ...resolutions, ...only.params, cap) as A[]
       const byCandidate = (id: string) => ctx.db.prepare(`select a.*, ${siteCols(ctx.db, 'a', 'c')} from assertion_candidate c${indexed('candidate_by_site')} join assertion a on a.id = c.assertion_id where c.symbol_id = ? and +a.type in (${tp}) and +a.resolution in (${rp})${notTest('a.source_id')} order by ${siteOrder(ctx.db, 'a', 'c', 'c.assertion_id')} limit ?`).all(id, ...types, ...resolutions, cap) as A[]
-      all.push(...mergeInto([...ids.map((id) => byTarget(id, types)), ...(via.size && dispatched.length ? [...via].map(([id, closed]) => byTarget(id, dispatched, meetsSql(closed))) : []), ...named.map(byCandidate)], 'in'))
+      all.push(...mergeInto([...ids.map((id) => byTarget(id, types)), ...(via.size && dispatched.length ? [...via].map(([id, closed]) => { const m = meetsSql(closed); return byTarget(id, dispatched, { sql: `${m.sql} and ${nonVirtualSql()} is null`, params: m.params }) }) : []), ...named.map(byCandidate)], 'in'))
     }
     const viaOf = (a: A & { direction: 'in' | 'out' }): string | undefined => {
       if (a.direction !== 'in' || !via.size) return undefined

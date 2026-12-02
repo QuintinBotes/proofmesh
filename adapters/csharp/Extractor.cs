@@ -245,6 +245,12 @@ public static class Extractor
         return all.Count == 0 || all.Contains(null) ? null : new Dictionary<string, string> { ["closed"] = string.Join('|', all) };
     }
 
+    /// <summary>`base.X()` is compiled as a non-virtual call to the base implementation, so it never dispatches to an override: the call says so (#804). A call on `this` or a sealed or non-virtual member has no override to reach.</summary>
+    private static Dictionary<string, string>? NonVirtualDetail(ExpressionSyntax node, ISymbol member, Dictionary<string, string>? detail) =>
+        node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Expression: BaseExpressionSyntax } } && member is IMethodSymbol && (member.IsAbstract || member.IsVirtual || member.IsOverride)
+            ? new Dictionary<string, string>(detail ?? []) { ["non_virtual"] = "true" }
+            : detail;
+
     private sealed record Resolved(string Resolution, FactRef? Target = null, string? Reason = null, IReadOnlyList<string>? Candidates = null, Dictionary<string, string>? Detail = null);
 
     internal static FactRef External(ISymbol s)
@@ -258,7 +264,7 @@ public static class Extractor
     {
         var info = model.GetSymbolInfo(node);
         if (info.Symbol is { } sym)
-            return index.LocalIdOf(sym) is { } local ? new Resolved("resolved", FactRef.Sym(local), Detail: ClosedDetail([DispatchedThrough(model, node, sym)])) : new Resolved("resolved_external", External(sym));
+            return index.LocalIdOf(sym) is { } local ? new Resolved("resolved", FactRef.Sym(local), Detail: NonVirtualDetail(node, sym, ClosedDetail([DispatchedThrough(model, node, sym)]))) : new Resolved("resolved_external", External(sym));
         var candidates = info.CandidateSymbols.Select(index.LocalIdOf).OfType<string>().Distinct().Order(StringComparer.Ordinal).ToList();
         var why = new Dictionary<string, string> { ["why"] = $"the call does not bind: {info.CandidateReason}" };
         if (candidates.Count == 1 && info.CandidateSymbols.Length == 1) return new Resolved("candidate", Reason: "outside_capability", Candidates: candidates, Detail: why);
