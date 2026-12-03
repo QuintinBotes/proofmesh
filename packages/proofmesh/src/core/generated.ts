@@ -9109,6 +9109,16 @@ dynamic_reads: number
 incomplete_files: string[]
 }
 /**
+ * Configuration keys, present when the snapshot has a file or variable that defines any (#883: appsettings*.json keys, and variables of the form A__B for a key): config_key symbols, how many are read but defined nowhere in the repository or defined but never read (by a read of the key or of a section above it), and the first of each by name, at most max_rows.
+ */
+config_keys?: {
+keys: number
+undefined_in_repository: number
+unread: number
+first_undefined: string[]
+first_unread: string[]
+}
+/**
  * Markdown docs' mentions of code (FR820 to FR824): inline code and links resolved to one symbol or file, mentions of several symbols left ambiguous, and stale mentions whose code was renamed, moved or deleted since a snapshot that resolved them, which find_stale_mentions lists. All zero for a snapshot sealed before format 0.12.
  */
 doc_mentions: {

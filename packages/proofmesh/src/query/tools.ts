@@ -416,6 +416,33 @@ function importedLimitation(id: string, i: ImportedSnapshot): string {
 
 const SNAPSHOT_FRESHNESS: Envelope['freshness'] = { mode: 'snapshot', status: 'as_of_snapshot' }
 
+type ConfigFacts = { name: string; reads: number; readers: number; defined: number; undefined_in_repository: boolean; unread: boolean }
+/**
+ * Each configuration key's reads and definitions (#883). The host reads a section's keys through the section, and a key is defined by the file that defines
+ * it or any key below it, so a read counts for the keys below the one it names and a definition for the keys above: `GetSection("Payments")` reads
+ * `Payments:ApiKey`, and `Payments:ApiKey` defines `Payments`. Names compare without case, as the host's do. Where the snapshot has no definitions at
+ * all (no appsettings file, no variable of the form `A__B` for a key the code reads), nothing is said to be undefined.
+ */
+function configFacts(db: Database.Database): Map<string, ConfigFacts> {
+  const keys = db.prepare("select id, qualified_name as name from symbol where kind = 'config_key' order by qualified_name, id").all() as Array<{ id: string; name: string }>
+  if (!keys.length) return new Map()
+  const counts = (type: string) => new Map((db.prepare("select target_id as id, count(*) as n, count(distinct source_id) as r from assertion where type = ? and target_id in (select id from symbol where kind = 'config_key') group by target_id").all(type) as Array<{ id: string; n: number; r: number }>).map((c) => [c.id, c]))
+  const read = counts('reads_config'), defs = counts('defines_config')
+  const anyDefs = !!db.prepare("select 1 from assertion where type = 'defines_config' limit 1").get()
+  const prefixes = (name: string) => { const parts = name.toLowerCase().split(':'); return parts.map((_, i) => parts.slice(0, i + 1).join(':')) }
+  const readsAt = new Map<string, { n: number; r: number }>(), definedAt = new Map<string, number>()
+  for (const k of keys) {
+    const r = read.get(k.id), d = defs.get(k.id)
+    if (r) { const at = readsAt.get(k.name.toLowerCase()) ?? { n: 0, r: 0 }; readsAt.set(k.name.toLowerCase(), { n: at.n + r.n, r: at.r + r.r }) }
+    if (d) for (const p of prefixes(k.name)) definedAt.set(p, (definedAt.get(p) ?? 0) + d.n)
+  }
+  return new Map(keys.map((k) => {
+    const above = prefixes(k.name).map((p) => readsAt.get(p)), reads = above.reduce((n, a) => n + (a?.n ?? 0), 0), readers = above.reduce((n, a) => n + (a?.r ?? 0), 0)
+    const defined = definedAt.get(k.name.toLowerCase()) ?? 0
+    return [k.id, { name: k.name, reads, readers, defined, undefined_in_repository: anyDefs && defined === 0, unread: reads === 0 }]
+  }))
+}
+
 /** What an adapter read of a library member's declarations (#885): the stored JSON as the answer carries it. */
 function externalDeclarations(stored: string | null): { declarations?: Array<{ signature: string; doc?: string }>; declaration_count?: number } {
   if (!stored) return {}
@@ -1216,6 +1243,10 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const facts = meta.env_vars ? [...envFacts(ctx.db).values()] : []
     const envVars = meta.env_vars ? { variables: facts.length, undefined_in_repository: facts.filter((f) => f.undefined_in_repository).length, unread: facts.filter((f) => f.unread).length,
       dynamic_reads: (ctx.db.prepare("select count(*) as n from assertion where type = 'reads_env' and resolution = 'unresolved'").get() as { n: number }).n, incomplete_files: (JSON.parse(meta.env_vars) as { incomplete: string[] }).incomplete.slice(0, ctx.limits.max_rows) } : undefined
+    // Configuration keys, when the snapshot found a file or variable that defines any (#883): the keys read but defined nowhere, and defined but never read.
+    const configAll = ctx.db.prepare("select 1 from assertion where type = 'defines_config' limit 1").get() ? [...configFacts(ctx.db).values()] : []
+    const configKeys = configAll.length ? { keys: configAll.length, undefined_in_repository: configAll.filter((f) => f.undefined_in_repository).length, unread: configAll.filter((f) => f.unread).length,
+      first_undefined: configAll.filter((f) => f.undefined_in_repository).map((f) => f.name).slice(0, ctx.limits.max_rows), first_unread: configAll.filter((f) => f.unread).map((f) => f.name).slice(0, ctx.limits.max_rows) } : undefined
     // Files whose captured copy has a credential overwritten, counted by rule; the snapshot holds no value (FR9404).
     const byFile = meta.secrets_redacted ? Object.values(JSON.parse(meta.secrets_redacted) as Record<string, Record<string, number>>) : []
     const redacted = byFile.length ? { files: byFile.length, by_rule: Object.fromEntries([...new Set(byFile.flatMap(Object.keys))].sort().map((k) => [k, byFile.filter((f) => f[k]).length])) } : undefined
@@ -1245,6 +1276,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         ffi_seams: (meta.ffi_seams ? JSON.parse(meta.ffi_seams) : {}) as Record<string, number>,
         doc_mentions: docMentions,
         ...(envVars ? { env_vars: envVars } : {}),
+        ...(configKeys ? { config_keys: configKeys } : {}),
         ...(redacted ? { redacted_secrets: redacted } : {}),
         hubs: input.include_generated === true ? hubsOf(ctx.db, true) : snapshotSummary(ctx.db, ctx.snapshot.id).hubs,
         module_cycles: cycles,
@@ -2732,7 +2764,9 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     // An environment variable answers who reads it and where it is set (FR2264).
     const envVar = !isFile && !isExternal ? (ctx.db.prepare("select name from symbol where id = ? and kind = 'env_var'").get(subject) as { name: string } | undefined) : undefined
     const env = envVar ? envFacts(ctx.db, [subject]).get(subject)! : undefined
-    const types = (input.types as string[]) ?? (env ? ['reads_env', 'defines_env'] : [isFile ? 'imports' : 'calls', ...(isTypeSubject(ctx.db, subject) ? ['references'] : [])])
+    // A configuration key answers who reads it and where the repository sets it (#883).
+    const config = !isFile && !isExternal && ctx.db.prepare("select 1 from symbol where id = ? and kind = 'config_key'").get(subject) ? configFacts(ctx.db).get(subject) : undefined
+    const types = (input.types as string[]) ?? (env ? ['reads_env', 'defines_env'] : config ? ['reads_config', 'defines_config'] : [isFile ? 'imports' : 'calls', ...(isTypeSubject(ctx.db, subject) ? ['references'] : [])])
     // Outbound rows default to code in the repository: calls into frameworks and libraries are most of a method's calls and rarely the question.
     // Only calls into frameworks and libraries are left out by default; a type whose targets are external by nature, such as a package
     // dependency, keeps them.
@@ -2845,6 +2879,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const limitations = [
       ...(unboundHeritage ? [`${unboundHeritage} unresolved implements or inherits site${unboundHeritage === 1 ? ' names' : 's name'} this symbol's name but could not be bound to it (often a module with no declared dependency on this one), so the implementers and subclasses listed may be incomplete.`] : []),
       ...(env ? [`${envVar!.name} is read at ${env.reads} site${env.reads === 1 ? '' : 's'} by ${env.readers} symbol${env.readers === 1 ? '' : 's'} and defined at ${env.defined} place${env.defined === 1 ? '' : 's'} in the repository${env.undefined_in_repository ? '; it is undefined_in_repository, so it must come from the environment the code runs in' : ''}${env.unread ? '; it is unread by any literal-name read in code' : ''}.`] : []),
+      ...(config ? [`${config.name} is read at ${config.reads} site${config.reads === 1 ? '' : 's'} by ${config.readers} symbol${config.readers === 1 ? '' : 's'} and defined at ${config.defined} place${config.defined === 1 ? '' : 's'} in the repository${config.undefined_in_repository ? '; it is undefined_in_repository, so it must come from configuration the repository does not hold (user secrets, the host, a vault)' : ''}${config.unread ? '; no read in code names it or its section' : ''}.`] : []),
       ...(dynamicReads ? [`${dynamicReads} read${dynamicReads === 1 ? '' : 's'} in this snapshot name${dynamicReads === 1 ? 's' : ''} its variable dynamically (dynamic_name) and could also read this one.`] : []),
       // Lean rows leave the boundaries out, so its note counts those calling the subject's name and says how to list them.
       ...(boundaries.count ? [`${boundaries.count} unresolved call site${boundaries.count === 1 ? '' : 's'} in this snapshot ${boundaries.count === 1 ? 'has an unknown target and may call' : 'have unknown targets and may call'} this symbol${ctx.lean ? `, ${boundaries.name_matched} by its name; envelope compact lists them` : boundaries.items.length < boundaries.count ? `; listed first are the ${boundaries.name_matched} that call its name${boundaries.name_matched > boundaries.items.length ? ` (${boundaries.items.length} fit)` : ''}, then the nearest others by path` : ''}.`] : []),

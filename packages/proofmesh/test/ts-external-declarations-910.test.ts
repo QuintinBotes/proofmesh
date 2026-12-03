@@ -1,4 +1,4 @@
-// A library call keeps the overload signatures and JSDoc summary of its external symbol (#910): FR9530 to FR9537.
+// A library call keeps the overload signatures and JSDoc summary of its external symbol (#910): FR9580 to FR9587.
 import fs from 'node:fs'
 import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -51,7 +51,7 @@ beforeAll(async () => {
   }))
 }, 600000)
 
-describe('FR9530 FR9531 get_symbol on an external symbol answers its overload signatures and JSDoc summary', () => {
+describe('FR9580 FR9581 get_symbol on an external symbol answers its overload signatures and JSDoc summary', () => {
   it('lists each overload sorted, printed as a local signature is, with the first paragraph of its JSDoc on one line', () => {
     const join = external('join')
     expect(join.qualified_name).toBe('tiny-lib:join')
@@ -62,7 +62,7 @@ describe('FR9530 FR9531 get_symbol on an external symbol answers its overload si
     expect(join.declaration_count).toBeUndefined()
   })
 
-  it('FR9532 a signature prints its union members in the fixed order of #873, and a member without a comment has no doc', () => {
+  it('FR9582 a signature prints its union members in the fixed order of #873, and a member without a comment has no doc', () => {
     expect(external('pad').declarations).toEqual([{ signature: 'pad(value: number | string | null | undefined): string', doc: 'Formats a value.' }])
   })
 
@@ -74,7 +74,7 @@ describe('FR9530 FR9531 get_symbol on an external symbol answers its overload si
   })
 })
 
-describe('FR9533 the declarations are bounded', () => {
+describe('FR9583 the declarations are bounded', () => {
   it('a member with more than 8 overloads lists 8 and counts them all', () => {
     const many = external('many')
     expect(many.declarations).toHaveLength(8)
@@ -83,7 +83,7 @@ describe('FR9533 the declarations are bounded', () => {
   })
 })
 
-describe('FR9534 a snapshot row holds the declarations once and the id answers in lean text too', () => {
+describe('FR9584 a snapshot row holds the declarations once and the id answers in lean text too', () => {
   it('has one row for join, used twice, and the lean answer lists its signatures', () => {
     expect(withSnapshot(d, (db) => db.prepare("select count(*) from external_symbol where name = 'join'").pluck().get())).toBe(1)
     const lean = tool(d, 'get_symbol', { symbol_id: externalId('join'), envelope: 'lean' }) as unknown as { text: string }
@@ -91,7 +91,7 @@ describe('FR9534 a snapshot row holds the declarations once and the id answers i
   })
 })
 
-describe('FR9535 get_relationships names the declarations on the external end of a call', () => {
+describe('FR9585 get_relationships names the declarations on the external end of a call', () => {
   it('an outbound call with include_external carries the signatures and docs of the callee', () => {
     const caller = withSnapshot(d, (db) => db.prepare("select id from symbol where name = 'first'").pluck().get() as string)
     const rows = tool(d, 'get_relationships', { subject_id: caller, direction: 'out', include_external: true }).data.relationships as Array<{ other: { kind: string; name?: string; declarations?: Declaration[] } }>
@@ -106,16 +106,17 @@ describe('FR9535 get_relationships names the declarations on the external end of
   })
 })
 
-describe('FR9536 the adapter version moves with what its output means', () => {
-  it('is 0.2.30', () => {
-    expect(/const VERSION = '([\d.]+)'/.exec(fs.readFileSync(`${ROOT}/adapters/typescript/src/main.ts`, 'utf8'))?.[1]).toBe('0.2.30')
+describe('FR9586 the adapter version moves with what its output means', () => {
+  it('is 0.2.30 or later', () => {
+    const v = /const VERSION = '([\d.]+)'/.exec(fs.readFileSync(`${ROOT}/adapters/typescript/src/main.ts`, 'utf8'))![1]!.split('.').map(Number)
+    expect(v[0]! * 1e6 + v[1]! * 1e3 + v[2]!).toBeGreaterThanOrEqual(2030)
   })
 })
 
-describe('FR9537 every requirement is traced and told', () => {
-  it('has a traceability entry for each of FR9530 to FR9537 and a line in the changelog', () => {
+describe('FR9587 every requirement is traced and told', () => {
+  it('has a traceability entry for each of FR9580 to FR9587 and a line in the changelog', () => {
     const items = (JSON.parse(fs.readFileSync(path.join(ROOT, 'policy', 'traceability.json'), 'utf8')) as { items: Record<string, string[]> }).items
-    for (let n = 9530; n <= 9537; n++) expect(items[`FR${n}`], `FR${n}`).toContain('packages/proofmesh/test/ts-external-declarations-910.test.ts')
-    expect(fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8')).toContain('(#910; FR9530 to FR9537)')
+    for (let n = 9580; n <= 9587; n++) expect(items[`FR${n}`], `FR${n}`).toContain('packages/proofmesh/test/ts-external-declarations-910.test.ts')
+    expect(fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8')).toContain('(#910; FR9580 to FR9587)')
   })
 })

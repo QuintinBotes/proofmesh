@@ -5280,6 +5280,61 @@
     "FR9313": [
       "packages/proofmesh/test/typescript-canonical-types-687.test.ts"
     ],
+    "FR9500": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9501": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9502": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9503": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9504": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9505": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9506": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9507": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9508": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9509": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9520": [
+      "packages/proofmesh/test/csharp-external-declarations-885.test.ts",
+      "adapters/csharp/test/ExternalDeclarationsTests.cs"
+    ],
+    "FR9521": [
+      "packages/proofmesh/test/csharp-external-declarations-885.test.ts",
+      "adapters/csharp/test/ExternalDeclarationsTests.cs"
+    ],
+    "FR9522": [
+      "packages/proofmesh/test/csharp-external-declarations-885.test.ts",
+      "adapters/csharp/test/ExternalDeclarationsTests.cs"
+    ],
+    "FR9523": [
+      "packages/proofmesh/test/csharp-external-declarations-885.test.ts",
+      "adapters/csharp/test/ExternalDeclarationsTests.cs"
+    ],
+    "FR9524": [
+      "packages/proofmesh/test/csharp-external-declarations-885.test.ts"
+    ],
+    "FR9525": [
+      "packages/proofmesh/test/csharp-external-declarations-885.test.ts"
+    ],
+    "FR9526": [
+      "packages/proofmesh/test/csharp-external-declarations-885.test.ts"
+    ],
     "FR9400": [
       "packages/proofmesh/test/secrets-887.test.ts"
     ],
@@ -5479,28 +5534,28 @@
     "FR9319": [
       "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
     ],
-    "FR9530": [
+    "FR9580": [
       "packages/proofmesh/test/ts-external-declarations-910.test.ts"
     ],
-    "FR9531": [
+    "FR9581": [
       "packages/proofmesh/test/ts-external-declarations-910.test.ts"
     ],
-    "FR9532": [
+    "FR9582": [
       "packages/proofmesh/test/ts-external-declarations-910.test.ts"
     ],
-    "FR9533": [
+    "FR9583": [
       "packages/proofmesh/test/ts-external-declarations-910.test.ts"
     ],
-    "FR9534": [
+    "FR9584": [
       "packages/proofmesh/test/ts-external-declarations-910.test.ts"
     ],
-    "FR9535": [
+    "FR9585": [
       "packages/proofmesh/test/ts-external-declarations-910.test.ts"
     ],
-    "FR9536": [
+    "FR9586": [
       "packages/proofmesh/test/ts-external-declarations-910.test.ts"
     ],
-    "FR9537": [
+    "FR9587": [
       "packages/proofmesh/test/ts-external-declarations-910.test.ts"
     ],
     "FR9700": [
