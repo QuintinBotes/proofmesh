@@ -177,7 +177,8 @@ public static class NoExecutionLoader
         foreach (var f in ws.SourceFiles)
         {
             var owner = OwnerOf(f);
-            if (owner is not null && owner.DefaultCompileItems) members[owner.Path].Add(f);
+            // A project whose SDK does not compile Razor does not compile a stray .razor file either (#881).
+            if (owner is not null && owner.DefaultCompileItems) { if (!Razor.IsRazor(f) || owner.RazorSdk) members[owner.Path].Add(f); }
             else if (owner is null) loose.Add(f);
         }
         foreach (var p in projects)
@@ -249,7 +250,7 @@ public static class NoExecutionLoader
                 // shortcut: PrivateAssets="all" packages flow here too; honour it if a wrongly bound type ever shows up in a parity check.
                 if (dep is not null && Build(dep) is { } built) { refs.Add(built.Compilation.ToMetadataReference()); refs.AddRange(built.Compilation.References); dependenciesMissing |= built.DependenciesMissing; lacking.UnionWith(built.MissingPackages ?? []); }
             }
-            var trees = members[p.Path].Select(f => Tree(ws, f, index, treeByPath, parse, treeLoaded)).ToList();
+            var trees = members[p.Path].Select(f => Tree(ws, f, index, treeByPath, parse, treeLoaded, p)).ToList();
             var all = new List<SyntaxTree>(trees);
             if (GlobalUsings(p) is { Length: > 0 } usings) all.Add(CSharpSyntaxTree.ParseText(usings, Parse));
             // One assembly per name, as a build's conflict resolution leaves: the reference packs come first, then the project's own
@@ -278,15 +279,55 @@ public static class NoExecutionLoader
     private static List<MetadataReference> MetadataFrom(string? dir) =>
         dir is null ? [] : System.IO.Directory.GetFiles(dir, "*.dll").Select(Declarations.Reference).ToList();
 
-    private static SyntaxTree Tree(CapturedWorkspace ws, string rel, DeclarationIndex index, Dictionary<string, SyntaxTree> treeByPath, CSharpParseOptions parse, Action? treeLoaded)
+    private static SyntaxTree Tree(CapturedWorkspace ws, string rel, DeclarationIndex index, Dictionary<string, SyntaxTree> treeByPath, CSharpParseOptions parse, Action? treeLoaded, StaticProject? owner = null)
     {
         if (treeByPath.TryGetValue(rel, out var existing)) return existing;
         var bytes = File.ReadAllBytes(System.IO.Path.Combine(ws.Root, rel));
-        var tree = CSharpSyntaxTree.ParseText(SourceText.From(bytes, bytes.Length, Encoding.UTF8, canBeEmbedded: false), parse, System.IO.Path.Combine(ws.Root, rel));
-        index.AddTree(tree, rel, bytes, fingerprint: true);
+        SyntaxTree tree;
+        if (Razor.IsRazor(rel)) tree = RazorTree(ws, rel, bytes, index, parse, owner);
+        else
+        {
+            tree = CSharpSyntaxTree.ParseText(SourceText.From(bytes, bytes.Length, Encoding.UTF8, canBeEmbedded: false), parse, System.IO.Path.Combine(ws.Root, rel));
+            index.AddTree(tree, rel, bytes, fingerprint: true);
+        }
         treeByPath[rel] = tree;
         treeLoaded?.Invoke();
         return tree;
+    }
+
+    /// <summary>
+    /// The tree of a .razor or .cshtml file (#881): its C# as <see cref="Razor"/> generates it, in the namespace of the project's root and the
+    /// file's folders, with the `@using` lines of the imports files from the project's folder down to the file's.
+    /// </summary>
+    private static SyntaxTree RazorTree(CapturedWorkspace ws, string rel, byte[] bytes, DeclarationIndex index, CSharpParseOptions parse, StaticProject? owner)
+    {
+        var bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+        var text = Encoding.UTF8.GetString(bytes, bom, bytes.Length - bom);
+        var root = owner?.Directory ?? "";
+        var relative = root.Length > 0 && rel.StartsWith(root + "/", StringComparison.Ordinal) ? rel[(root.Length + 1)..] : rel;
+        var rootNamespace = owner is null ? "Razor" : owner.Properties.GetValueOrDefault("RootNamespace") is { } declared && owner.Expand(declared) is { Length: > 0 } expanded ? expanded : owner.AssemblyName;
+        var inherited = new List<string>();
+        var imports = Razor.IsImports(rel) ? [] : ImportsFiles(ws, rel, root);
+        foreach (var file in imports) inherited.AddRange(Razor.UsingLines(File.ReadAllText(System.IO.Path.Combine(ws.Root, file))));
+        var razor = Razor.Generate(relative, text, rootNamespace, inherited);
+        var tree = CSharpSyntaxTree.ParseText(razor.Code, parse, System.IO.Path.Combine(ws.Root, rel));
+        index.AddRazorTree(tree, rel, bytes, text, razor);
+        return tree;
+    }
+
+    /// <summary>The imports files that apply to a file, outermost first: `_Imports.razor` (`_ViewImports.cshtml`) in each folder from the project's down to the file's.</summary>
+    private static IEnumerable<string> ImportsFiles(CapturedWorkspace ws, string rel, string root)
+    {
+        var name = rel.EndsWith(".cshtml", StringComparison.OrdinalIgnoreCase) ? "_ViewImports.cshtml" : "_Imports.razor";
+        var chain = new List<string>();
+        for (var dir = System.IO.Path.GetDirectoryName(rel)?.Replace('\\', '/') ?? ""; ; dir = System.IO.Path.GetDirectoryName(dir)?.Replace('\\', '/') ?? "")
+        {
+            var candidate = dir.Length == 0 ? name : $"{dir}/{name}";
+            if (ws.SourceFiles.Contains(candidate)) chain.Add(candidate);
+            if (dir.Length <= root.Length) break;
+        }
+        chain.Reverse();
+        return chain;
     }
 
     private static Regex Glob(string pattern) =>

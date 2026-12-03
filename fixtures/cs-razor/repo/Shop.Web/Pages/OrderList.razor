@@ -1,0 +1,27 @@
+@page "/orders"
+@inject IOrderService Orders
+
+<h1>Orders</h1>
+@if (items is null)
+{
+    <p>Loading</p>
+}
+else
+{
+    foreach (var o in items)
+    {
+        <OrderRow Item="@o" OnSaved="@Reload" />
+    }
+}
+<button @onclick="Reload">Reload</button>
+<p>Total: @TotalText()</p>
+
+@code {
+    private List<Order>? items;
+
+    protected override async Task OnInitializedAsync() => items = await Orders.GetAsync();
+
+    private async Task Reload() { items = await Orders.GetAsync(); }
+
+    private string TotalText() => items?.Sum(o => o.Total).ToString("C") ?? "";
+}

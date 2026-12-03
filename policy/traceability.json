@@ -5335,6 +5335,69 @@
     "FR9526": [
       "packages/proofmesh/test/csharp-external-declarations-885.test.ts"
     ],
+    "FR9430": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9431": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9432": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9433": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9434": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9435": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9436": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9437": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9450": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9451": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9452": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9453": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9454": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9455": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9456": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9457": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9460": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9461": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9462": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9463": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9464": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
     "FR9400": [
       "packages/proofmesh/test/secrets-887.test.ts"
     ],
@@ -5531,6 +5594,33 @@
     "FR9318": [
       "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
     ],
+    "FR9760": [
+      "packages/proofmesh/test/large-table-scip-896-897.test.ts"
+    ],
+    "FR9761": [
+      "packages/proofmesh/test/large-table-scip-896-897.test.ts"
+    ],
+    "FR9762": [
+      "packages/proofmesh/test/large-table-scip-896-897.test.ts"
+    ],
+    "FR9763": [
+      "packages/proofmesh/test/large-table-scip-896-897.test.ts"
+    ],
+    "FR9764": [
+      "packages/proofmesh/test/large-table-scip-896-897.test.ts"
+    ],
+    "FR9765": [
+      "packages/proofmesh/test/scip-member-named-as-type-896.test.ts"
+    ],
+    "FR9766": [
+      "packages/proofmesh/test/scip-member-named-as-type-896.test.ts"
+    ],
+    "FR9767": [
+      "packages/proofmesh/test/large-table-scip-896-897.test.ts"
+    ],
+    "FR9768": [
+      "packages/proofmesh/test/large-table-628.test.ts"
+    ],
     "FR9319": [
       "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
     ],
@@ -5557,6 +5647,108 @@
     ],
     "FR9587": [
       "packages/proofmesh/test/ts-external-declarations-910.test.ts"
+    ],
+    "FR9730": [
+      "packages/proofmesh/test/syntax-large-file-895.test.ts"
+    ],
+    "FR9731": [
+      "packages/proofmesh/test/syntax-large-file-895.test.ts"
+    ],
+    "FR9732": [
+      "packages/proofmesh/test/syntax-large-file-895.test.ts"
+    ],
+    "FR9733": [
+      "packages/proofmesh/test/syntax-large-file-895.test.ts",
+      "packages/proofmesh/test/syntax-floor.test.ts"
+    ],
+    "FR9734": [
+      "packages/proofmesh/test/syntax-large-file-895.test.ts"
+    ],
+    "FR9735": [
+      "packages/proofmesh/test/syntax-large-file-895.test.ts"
+    ],
+    "FR9736": [
+      "packages/proofmesh/test/syntax-large-file-895.test.ts"
+    ],
+    "FR9640": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts",
+      "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR9641": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts",
+      "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR9642": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts",
+      "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR9643": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts",
+      "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR9644": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts",
+      "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR9645": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts",
+      "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR9646": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts",
+      "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR9647": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts"
+    ],
+    "FR9648": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts",
+      "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR9649": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts"
+    ],
+    "FR9650": [
+      "packages/proofmesh/test/csharp-razor-reuse-881.test.ts"
+    ],
+    "FR9651": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts"
+    ],
+    "FR9652": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts"
+    ],
+    "FR9653": [
+      "packages/proofmesh/test/csharp-razor-reuse-881.test.ts"
+    ],
+    "FR9654": [
+      "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR9655": [
+      "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR9680": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9681": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9682": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9683": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9684": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9685": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9686": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9687": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
     ],
     "FR9700": [
       "e2e/open-in-editor.spec.ts"
