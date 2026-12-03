@@ -24,7 +24,7 @@ public sealed class Linq2DbMapping : IExtractor
             var imported = root.DescendantNodes().OfType<UsingDirectiveSyntax>().Any(u => u.Name?.ToString().StartsWith("LinqToDB", StringComparison.Ordinal) == true);
             foreach (var attribute in root.DescendantNodes().OfType<AttributeSyntax>().Where(a => a.Name.ToString().Split('.')[^1] is "Table" or "TableAttribute"))
             {
-                if (attribute.Parent?.Parent is not ClassDeclarationSyntax declaration || model.GetDeclaredSymbol(declaration) is not INamedTypeSymbol entity || context.LocalIdOf(entity) is not { } id) continue;
+                if (attribute.Parent?.Parent is not TypeDeclarationSyntax declaration || model.GetDeclaredSymbol(declaration) is not INamedTypeSymbol entity || context.LocalIdOf(entity) is not { } id) continue;
                 var symbol = model.GetSymbolInfo(attribute).Symbol;
                 var bound = symbol is IMethodSymbol { ContainingType: var type } && IsType(type, "LinqToDB.Mapping", "TableAttribute");
                 if (!bound && !(symbol is null && (imported || attribute.Name.ToString().Contains("LinqToDB", StringComparison.Ordinal)))) continue;
