@@ -14,7 +14,7 @@ import { alembicFacts } from './alembic.js'
 import { ranger, schemaFacts } from './schema.js'
 import { byteOffsets, lastLine, parser, send, toolchain, type Range } from './common.js'
 
-const VERSION = '0.3.6'
+const VERSION = '0.3.7'
 type Sym = { local_id: string; path: string; kind: string; name: string; qualified_name: string; range: Range; signature: string | null; roles?: string[] }
 type Location = { uri?: string; targetUri?: string; range?: { start: { line: number; character: number } }; targetSelectionRange?: { start: { line: number; character: number } } }
 
@@ -1209,7 +1209,8 @@ async function analyseWithPyright(file: string) {
   const isField = (n: Node, type: string, field: string) => n.parent?.type === type && !!n.parent.childForFieldName(field)?.equals(n)
   const inImport = (n: Node) => { for (let p = n.parent; p; p = p.parent) if (p.type === 'import_from_statement' || p.type === 'import_statement') return true; return false }
   // A name a module alias qualifies (`click.Command`), and a re-export (`from .core import Command as Command`), are uses too; the callee of a call is a use only when it names a class (an object created).
-  const moduleNames = new Set(f.tree.rootNode.descendantsOfType('import_statement').flatMap((n) => n.namedChildren.map((c) => (c.type === 'aliased_import' ? c.childForFieldName('alias')! : c).text.split('.')[0]!)))
+  // `from shop import pricing` binds a module as often as a class, so its names qualify too (#949); Pyright then says whether `pricing.x` is a repository symbol.
+  const moduleNames = new Set([...f.tree.rootNode.descendantsOfType('import_statement').flatMap((n) => n.namedChildren.map((c) => (c.type === 'aliased_import' ? c.childForFieldName('alias')! : c).text.split('.')[0]!)), ...importedHere])
   const moduleAttribute = (n: Node) => isField(n, 'attribute', 'attribute') && n.parent!.childForFieldName('object')?.type === 'identifier' && moduleNames.has(n.parent!.childForFieldName('object')!.text)
   const reexport = (n: Node) => isField(n, 'aliased_import', 'alias') && n.parent!.childForFieldName('name')?.text === n.text && n.parent!.parent?.type === 'import_from_statement'
   const callee = (n: Node) => isField(n, 'call', 'function') || (n.parent?.type === 'attribute' && isField(n.parent, 'call', 'function') && isField(n, 'attribute', 'attribute'))

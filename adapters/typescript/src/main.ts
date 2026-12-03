@@ -11,7 +11,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.31'
+const VERSION = '0.2.33'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -1911,7 +1911,7 @@ function indexAngular(progress: () => void): void {
       if ('tag' in u) {
         if (!u.tag.includes('-') || /^(ng-|router-outlet$)/i.test(u.tag)) continue
         const found = [...new Set(scope.filter((c) => ngSelectors(c).includes(u.tag.toLowerCase())).map((c) => declLocal.get(keyOf(c))).filter((x): x is string => !!x))].sort()
-        const detail = { rule: 'angular_template', ...where(u.start) }
+        const detail = { rule: 'angular_template', inferred: 'an element is matched to a component by its selector', ...where(u.start) }
         facts.push({ type: 'renders', origin: 'framework_adapter', source: { symbol: from }, site: at(u.start, u.end), ...(found.length === 1 ? { resolution: 'resolved', target: { symbol: found[0] } } : found.length ? { resolution: 'ambiguous', reason: 'outside_capability', candidates: found } : { resolution: 'unresolved', reason: 'unknown_name' }), detail: found.length ? detail : { ...detail, name: u.tag, why: 'no component in scope has this selector' } })
         continue
       }
@@ -1922,7 +1922,7 @@ function indexAngular(progress: () => void): void {
           const decl = checker.getPropertyOfType(type, n.text)?.valueDeclaration, target = decl && declLocal.get(keyOf(decl))
           if (decl && target && target !== from) {
             const called = ts.isCallExpression(n.parent) && n.parent.expression === n && ts.isMethodDeclaration(decl), start = u.start + n.getStart(expr)
-            facts.push({ type: called ? 'calls' : 'references', origin: 'framework_adapter', source: { symbol: from }, site: at(start, u.start + n.getEnd()), resolution: 'resolved', target: { symbol: target }, detail: { rule: 'angular_template', ...(called ? {} : { use: 'value' }), ...where(start) } })
+            facts.push({ type: called ? 'calls' : 'references', origin: 'framework_adapter', source: { symbol: from }, site: at(start, u.start + n.getEnd()), resolution: 'resolved', target: { symbol: target }, detail: { rule: 'angular_template', inferred: 'a template expression is matched to a member of its component by name', ...(called ? {} : { use: 'value' }), ...where(start) } })
           }
         }
         ts.forEachChild(n, walk)
