@@ -106,7 +106,7 @@ These are not errors. If one repeats on every index, run `proofmesh index <repos
 | Symptom | Fix |
 | --- | --- |
 | `proofmesh: command not found`, or the plugin's MCP server does not start | The plugin registers the server but does not install the CLI. Install it from a clone (README, Install): `pnpm install --frozen-lockfile && pnpm build`, then put `packages/proofmesh/bin` on `PATH`. |
-| Node errors such as `SyntaxError`, or "requires Node" | Proofmesh needs Node.js 22.13 or later (`node --version`). |
+| Node errors such as `SyntaxError`, or "requires Node" | Proofmesh needs Node.js 22.14 or later (`node --version`); Node 22.13 crashes when it opens a database (a segmentation fault, exit 139). |
 | `pnpm: command not found`, or the wrong pnpm | Run `corepack enable`; the repository pins pnpm 10. |
 | `ERR_PNPM_OUTDATED_LOCKFILE` | Use `pnpm install --frozen-lockfile` from a clean checkout. |
 | `dotnet: command not found`, or `adapter_unavailable:csharp` | C# precise analysis needs the .NET 10 SDK. Install it, then `dotnet build adapters/csharp -c Release`. Without it, the syntax tier reads C#. |

@@ -1,7 +1,7 @@
 // What a C# call site says about its callee beyond the name: the qualifier written before it, and the type of the variable it is called on when the
 // source states one (a declared type, `new T()`, a cast, a generic factory's type argument, or the delegate parameter a lambda is given). The core
 // binds the name from these facts and the types the repository declares; this file only reads syntax, and never claims a target.
-import type { Node } from 'web-tree-sitter'
+import type { Node, Tree } from 'web-tree-sitter'
 import type { CallFacts } from './scope.js'
 
 const TYPE_DECLARATIONS = new Set(['class_declaration', 'struct_declaration', 'record_declaration', 'interface_declaration', 'record_struct_declaration'])
@@ -58,6 +58,30 @@ const ofParameters = (list: Node | null | undefined, name: string, lambda?: Node
   return undefined
 }
 
+// A type body's fields and properties by name, the last declaration of a name winning; read once per body and tree, since a body can hold thousands of
+// members and is asked about at every call in it (#895).
+let bodies: { tree: Tree; byId: Map<number, Map<string, Known>> } | undefined
+function membersOf(list: Node): Map<string, Known> {
+  if (bodies?.tree !== list.tree) bodies = { tree: list.tree, byId: new Map() }
+  let out = bodies.byId.get(list.id)
+  if (out) return out
+  bodies.byId.set(list.id, out = new Map())
+  for (const m of list.namedChildren) {
+    if (m.type === 'field_declaration' || m.type === 'event_field_declaration') {
+      const d = m.namedChildren.find((c) => c.type === 'variable_declaration')
+      for (const c of d?.namedChildren ?? []) {
+        const name = c.type === 'variable_declarator' ? (c.childForFieldName('name') ?? c.namedChildren[0])?.text : undefined
+        const k = name === undefined ? undefined : ofDeclaration(d!, name)
+        if (k) out.set(name!, k)
+      }
+    } else if (m.type === 'property_declaration') {
+      const name = m.childForFieldName('name')?.text
+      if (name !== undefined) out.set(name, { type: text(m.childForFieldName('type')), how: 'declared' })
+    }
+  }
+  return out
+}
+
 /** What the nearest declaration of a name before a node says: locals, parameters, lambda parameters, loop and catch variables, then the members of the enclosing types. */
 function known(name: string, at: Node): Known | undefined {
   for (let child: Node = at, parent = at.parent; parent; child = parent, parent = parent.parent) {
@@ -95,14 +119,10 @@ function known(name: string, at: Node): Known | undefined {
         if (c?.childForFieldName('name')?.text === name) found = { type: text(c.childForFieldName('type')), how: 'declared' }
         break
       }
-      case 'declaration_list': {
+      case 'declaration_list':
         // A field or property of the enclosing type, anywhere in its body.
-        for (const m of parent.namedChildren) {
-          if (m.type === 'field_declaration' || m.type === 'event_field_declaration') { const d = m.namedChildren.find((c) => c.type === 'variable_declaration'); if (d) found = ofDeclaration(d, name) ?? found }
-          else if (m.type === 'property_declaration' && m.childForFieldName('name')?.text === name) found = { type: text(m.childForFieldName('type')), how: 'declared' }
-        }
+        found = membersOf(parent).get(name)
         break
-      }
       default:
         // A primary constructor's parameters belong to the whole type.
         if (TYPE_DECLARATIONS.has(parent.type)) found = ofParameters(parent.childForFieldName('parameters') ?? parent.namedChildren.find((c) => c.type === 'parameter_list'), name)
