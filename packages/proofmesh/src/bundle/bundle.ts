@@ -14,7 +14,7 @@ import { queryHash } from '../query/cursor.js'
 export type Query = { tool: string; input: Record<string, unknown> }
 type EvidenceRow = { id: string; path: string; start_line: number; end_line: number; start_byte: number; end_byte: number; object_hash: string }
 
-export function exportBundle(dataDir: string, repositoryIdOrPath: string, out: string, queries: Query[], includeSource: boolean, writer: string): { dir: string; manifest: Record<string, unknown> } {
+export function exportBundle(dataDir: string, repositoryIdOrPath: string, out: string, queries: Query[], includeSource: boolean, writer: string): { dir: string; manifest: Record<string, unknown>; redacted: number } {
   if (fs.existsSync(out)) throw new ProofmeshError('INVALID_ARGUMENT', `${out} already exists`)
   const catalog = Catalog.open(dataDir)
   try {
@@ -32,6 +32,8 @@ export function exportBundle(dataDir: string, repositoryIdOrPath: string, out: s
         fs.writeFileSync(path.join(out, file), text)
         return { tool: q.tool, input_hash: queryHash(q.tool, q.input), query_id: env.query_id, file, sha256: sha256(text) }
       })
+      // Source slices with a credential the capture overwrote (FR9405): the bundle carries the redacted copy, as every answer does.
+      let redacted = 0
       const evidence = ids.map((id) => {
         const e = db.prepare('select e.id, f.path, e.start_line, e.end_line, e.start_byte, e.end_byte, e.object_hash from evidence e join file f on f.id = e.file_id where e.id = ?').get(id) as EvidenceRow | undefined
         if (!e) throw new ProofmeshError('NOT_FOUND', `evidence ${id} is not in snapshot ${snapshot.id}`)
@@ -40,6 +42,7 @@ export function exportBundle(dataDir: string, repositoryIdOrPath: string, out: s
         const slice = content.subarray(e.start_byte, e.end_byte)
         const file = includeSource ? `evidence/${id}.txt` : null
         if (file) fs.writeFileSync(path.join(out, file), slice)
+        if (file && slice.includes('[redacted')) redacted++
         return { ...e, slice_sha256: sha256(slice), file }
       })
       const body = {
@@ -51,7 +54,7 @@ export function exportBundle(dataDir: string, repositoryIdOrPath: string, out: s
       const problem = check(`bundle-format/${BUNDLE_FORMAT_VERSION}.schema.json`, manifest)
       if (problem) throw new ProofmeshError('INTERNAL_ERROR', `bundle manifest ${problem}`)
       fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n')
-      return { dir: out, manifest }
+      return { dir: out, manifest, redacted }
     } finally {
       db.close()
     }

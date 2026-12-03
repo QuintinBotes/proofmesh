@@ -794,6 +794,8 @@ export async function main(argv: string[]): Promise<number> {
           const census = (env.data.languages ?? []) as CensusRow[]
           console.log(`languages ${census.length}${census.length ? '' : ' (this snapshot predates the census; index again)'}`)
           for (const r of census) { const w = weakestCapability(r); console.log(`  ${r.language}${r.extension ? ` ${r.extension}` : ''}: ${r.files} file${r.files === 1 ? '' : 's'}, tier ${r.tier}, weakest ${w.capability}=${w.level}${r.remedy ? `, remedy: ${r.remedy}` : ''}`) }
+          const redacted = env.data.redacted_secrets as { files: number; by_rule: Record<string, number> } | undefined
+          if (redacted) console.log(`redacted credentials in ${redacted.files} file${redacted.files === 1 ? '' : 's'}: ${Object.entries(redacted.by_rule).map(([k, v]) => `${k} ${v}`).join(', ')}`)
           console.log(`unresolved ${env.unresolved.count}${Object.keys(env.unresolved.by_reason).length ? ` (${Object.entries(env.unresolved.by_reason).map(([k, v]) => `${k} ${v}`).join(', ')})` : ''}`)
           // The rules discovery applied, and what each adapter read from outside the repository (FR004).
           const catalog = Catalog.open(dataDir)

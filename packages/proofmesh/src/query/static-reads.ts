@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3'
-import { closedOf, closedSql, idOf, meets, nonVirtualSql, reachedClosed, stateOf } from '../meshstore/closed.js'
+import { closedOf, closedSql, idOf, meets, nonVirtualSql, reachedClosed, receiverOf, stateOf, withoutReceiver } from '../meshstore/closed.js'
+import { MAX_RECEIVERS, RECEIVER_SQL, receiverTypes } from '../meshstore/receiver.js'
 
 export type StaticRead = { entity: string; property: string; symbol_id: string; read_by: string[]; depth: number }
 export type StaticReads = { reads: StaticRead[]; methods: number; unresolved_calls: number; stopped_by: 'max_depth' | 'max_rows' | null; not_visited: number; /** Hops from the start to each function reached, for callers that match other sites against the reach (#612). */ depthOf: Map<string, number> }
@@ -14,10 +15,10 @@ const chunks = <T>(xs: T[]): T[][] => Array.from({ length: Math.ceil(xs.length /
 export function forwardReach(db: Database.Database, from: string[], maxDepth: number, maxNodes: number): { depthOf: Map<string, number>; stopped: StaticReads['stopped_by']; notVisited: number } {
   const depthOf = new Map<string, number>(from.map((id) => [id, 0]))
   let frontier = [...from], stopped: StaticReads['stopped_by'] = null, notVisited = 0
-  const forward = db.prepare(`select e.dst as id, ${closedSql()} as closed, ${nonVirtualSql()} as non_virtual, json_extract(a.detail, '$.receiver') as receiver from edge e join assertion a on a.id = e.assertion_id where e.src = ? and e.type in (${FORWARD.map(() => '?').join(',')}) and e.resolution = 'resolved'`)
+  const forward = db.prepare(`select e.dst as id, ${closedSql()} as closed, ${nonVirtualSql()} as non_virtual, ${RECEIVER_SQL} from edge e join assertion a on a.id = e.assertion_id where e.src = ? and e.type in (${FORWARD.map(() => '?').join(',')}) and e.resolution = 'resolved'`)
   // A call to an interface or virtual member may dispatch to any implementation of it.
   const down = db.prepare(`select e.src as id, ${closedSql()} as closed from edge e join assertion a on a.id = e.assertion_id where e.dst = ? and e.type in ('implements', 'overrides') and e.resolution = 'resolved'`)
-  type Next = { id: string; closed: string | null; non_virtual?: string | null; receiver?: string | null }
+  type Next = { id: string; closed: string | null; non_virtual?: string | null; receiver?: string | null; receiver_type?: string | null }
   // A call on `this` runs on the caller's own object (#869): a state also carries the type that object is known to be, after RECEIVER, so a
   // virtual call on `this` in a base class dispatches only to the overrides that type can run, not to those of its sibling classes.
   const types = receiverTypes(db)
@@ -25,14 +26,14 @@ export function forwardReach(db: Database.Database, from: string[], maxDepth: nu
   // Over states (closed.ts): a member called through one construction of a generic type runs that construction's implementations.
   const seen = new Set<string>(from)
   const step = (state: string) => {
-    const { base, receiver } = splitReceiver(state)
+    const receiver = receiverOf(state), base = withoutReceiver(state)
     const id = idOf(base), closed = closedOf(base), own = receiver ?? types.typeOf(id)
     return [
-      ...(forward.all(id, ...FORWARD) as Next[]).map((r) => withReceiver(stateOf(r.id, reachedClosed(r.closed, r.non_virtual)), r.receiver === 'this' ? own : undefined)),
-      ...(down.all(id) as Next[]).filter((r) => meets(closed, r.closed) && (!receiver || types.compatible(types.typeOf(r.id), receiver))).map((r) => withReceiver(r.id, receiver && types.derived(types.typeOf(r.id), receiver))),
+      ...(forward.all(id, ...FORWARD) as Next[]).map((r) => stateOf(r.id, reachedClosed(r.closed, r.non_virtual), types.after(own, r))),
+      ...(down.all(id) as Next[]).filter((r) => meets(closed, r.closed) && (!receiver || types.compatible(types.typeOf(r.id), receiver))).map((r) => stateOf(r.id, null, receiver && types.derived(types.typeOf(r.id), receiver))),
     ]
   }
-  const nodeOf = (state: string) => idOf(splitReceiver(state).base)
+  const nodeOf = idOf
   for (let depth = 1; frontier.length; depth++) {
     // The symbols one hop past the cut: the least the cut left out, since what lies beyond them is not walked.
     if (depth > maxDepth) { stopped = 'max_depth'; notVisited = new Set(frontier.flatMap((s) => step(s).map(nodeOf)).filter((id) => !depthOf.has(id))).size; break }
@@ -40,12 +41,12 @@ export function forwardReach(db: Database.Database, from: string[], maxDepth: nu
     for (const id of frontier) {
       for (let state of step(id)) {
         const to = nodeOf(state)
-        // shortcut: past 8 receiver types a member is walked for any receiver, so a base method many entities call does not multiply the walk; raise it if answers need it.
-        if (splitReceiver(state).receiver && (receivers.get(to) ?? 0) >= 8) state = splitReceiver(state).base
+        // shortcut: past MAX_RECEIVERS receiver types a member is walked for any receiver; raise it if answers need it.
+        if (receiverOf(state) && (receivers.get(to) ?? 0) >= MAX_RECEIVERS) state = withoutReceiver(state)
         if (seen.has(state) || seen.has(to)) continue
         if (!depthOf.has(to) && depthOf.size >= maxNodes) { stopped = 'max_rows'; break }
         seen.add(state)
-        if (splitReceiver(state).receiver) receivers.set(to, (receivers.get(to) ?? 0) + 1)
+        if (receiverOf(state)) receivers.set(to, (receivers.get(to) ?? 0) + 1)
         if (!depthOf.has(to)) depthOf.set(to, depth)
         next.push(state)
       }
@@ -53,37 +54,6 @@ export function forwardReach(db: Database.Database, from: string[], maxDepth: nu
     frontier = next
   }
   return { depthOf, stopped, notVisited }
-}
-
-const RECEIVER = '\u0001'
-const splitReceiver = (state: string): { base: string; receiver?: string } => { const i = state.indexOf(RECEIVER); return i < 0 ? { base: state } : { base: state.slice(0, i), receiver: state.slice(i + 1) } }
-const withReceiver = (base: string, receiver: string | undefined) => (receiver ? `${base}${RECEIVER}${receiver}` : base)
-
-/** The type that declares a member (by qualified name, in the member's file) and the types a type derives from, for what a receiver can run. */
-function receiverTypes(db: Database.Database) {
-  // The type is looked up in the member's own file, which the file index serves; a partial type declared elsewhere is unknown, so nothing is pruned for it.
-  const typeOfMember = db.prepare("select t.id from symbol m join symbol t on t.file_id = m.file_id and t.qualified_name = substr(m.qualified_name, 1, length(m.qualified_name) - length(m.name) - 1) where m.id = ? and t.kind in ('class', 'struct', 'interface') limit 1")
-  const bases = db.prepare("select dst as id from edge where src = ? and type in ('inherits', 'implements') and resolution = 'resolved'")
-  const typeCache = new Map<string, string | undefined>(), ancestorCache = new Map<string, Set<string>>()
-  const typeOf = (member: string) => {
-    if (!typeCache.has(member)) typeCache.set(member, (typeOfMember.get(member) as { id: string } | undefined)?.id)
-    return typeCache.get(member)
-  }
-  const ancestors = (type: string): Set<string> => {
-    const known = ancestorCache.get(type)
-    if (known) return known
-    const out = new Set<string>()
-    ancestorCache.set(type, out)
-    for (let frontier = [type]; frontier.length;) frontier = frontier.flatMap((t) => (bases.all(t) as Array<{ id: string }>).map((r) => r.id).filter((b) => !out.has(b) && !!out.add(b)))
-    return out
-  }
-  return {
-    typeOf,
-    /** Whether an object known to be `receiver` can run a member of `type`: the type is the receiver, a base of it, or derives from it; an unknown type can. */
-    compatible: (type: string | undefined, receiver: string) => !type || type === receiver || ancestors(receiver).has(type) || ancestors(type).has(receiver),
-    /** The more derived of the two, which the object is then known to be. */
-    derived: (type: string | undefined, receiver: string) => (type && ancestors(type).has(receiver) ? type : receiver),
-  }
 }
 
 /**

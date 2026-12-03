@@ -514,7 +514,10 @@ function envelope(ctx: Ctx, tool: ToolName, requested: Limits | undefined, r: Pa
   const imported = ctx.catalog.imported(ctx.snapshot.id)
   const importNote = imported ? [importedLimitation(ctx.snapshot.id, imported)] : []
   const editNote = ctx.edit ? [`Unsaved edit revision ${ctx.edit.revision} of ${ctx.edit.base_snapshot_id}. Scope: captured TypeScript and JavaScript project sources and configuration; installed packages and other language tiers are outside this view.`] : []
-  const limitations = [...editNote, ...importNote, ...partialNote, ...scopeNote, ...clampNotes, ...(r.limitations ?? []), ...(ctx.compact ? [] : standing)]
+  // Text the snapshot captured with a credential overwritten says so, in any answer that carries it (FR9403).
+  const rules = [...new Set([...JSON.stringify(r.data ?? null).matchAll(/\[redacted(?::([a-z-]+))?\]/g)].map((m) => m[1] ?? 'a span too short to name its rule'))]
+  const redactedNote = rules.length ? [`Source text in this answer has credential-shaped spans replaced, byte for byte, by [redacted:<rule>] and * (${rules.join(', ')}): the snapshot captured the redacted copy, so ranges, lines and hashes are those of that copy, and the value itself is in no answer.`] : []
+  const limitations = [...editNote, ...importNote, ...partialNote, ...scopeNote, ...clampNotes, ...(r.limitations ?? []), ...redactedNote, ...(ctx.compact ? [] : standing)]
   const order = ['max_rows', 'max_depth', 'max_bytes', 'timeout'] as const
   const env: Envelope = {
     schema_version: ENVELOPE_VERSION,
@@ -1019,6 +1022,7 @@ function tracePaths(ctx: Ctx, input: Record<string, unknown>, ws: Workspace | nu
   const runtime = input.include_observed === true && types.includes('calls') ? callGraph(ctx, ws) : null
   const crossing = new Map<string, { basis: Basis }>()
   const edges = {
+    receivers: sqlite.receivers,
     outEdges: (nodes: string[], ty: string[], rs: string[]) => {
       const here = nodes.filter((n) => !sideOf(n))
       const out = sqlite.outEdges(withFiles(here), ty, rs).map((e) => ({ ...e, src: one(e.src), dst: one(e.dst) }))
@@ -1169,7 +1173,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
   workspace_status(ctx, input) {
     // Keep per-file replay bindings out of status reads on large snapshots.
     const metadata = ctx.db.prepare(`select key, value from meta where key in
-      ('adapters', 'analysis_config', 'census', 'doc_links', 'env_vars', 'ffi_seams', 'generated_policy', 'git', 'module_cycles')`).all() as Array<{ key: string; value: string }>
+      ('adapters', 'analysis_config', 'census', 'doc_links', 'env_vars', 'ffi_seams', 'generated_policy', 'git', 'module_cycles', 'secrets_redacted')`).all() as Array<{ key: string; value: string }>
     const meta = Object.fromEntries(metadata.map(m => [m.key, m.value]))
     // File rows only when asked: on a large repository they would spend the row budget on unsupported files before anything useful.
     const ask = input.files as { disposition?: string[]; path_prefix?: string } | undefined
@@ -1205,6 +1209,9 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const facts = meta.env_vars ? [...envFacts(ctx.db).values()] : []
     const envVars = meta.env_vars ? { variables: facts.length, undefined_in_repository: facts.filter((f) => f.undefined_in_repository).length, unread: facts.filter((f) => f.unread).length,
       dynamic_reads: (ctx.db.prepare("select count(*) as n from assertion where type = 'reads_env' and resolution = 'unresolved'").get() as { n: number }).n, incomplete_files: (JSON.parse(meta.env_vars) as { incomplete: string[] }).incomplete.slice(0, ctx.limits.max_rows) } : undefined
+    // Files whose captured copy has a credential overwritten, counted by rule; the snapshot holds no value (FR9404).
+    const byFile = meta.secrets_redacted ? Object.values(JSON.parse(meta.secrets_redacted) as Record<string, Record<string, number>>) : []
+    const redacted = byFile.length ? { files: byFile.length, by_rule: Object.fromEntries([...new Set(byFile.flatMap(Object.keys))].sort().map((k) => [k, byFile.filter((f) => f[k]).length])) } : undefined
     return {
       data: {
         repository: { id: ctx.repo.id, name: ctx.repo.name, git: JSON.parse(meta.git ?? '{"available":false}') },
@@ -1231,6 +1238,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         ffi_seams: (meta.ffi_seams ? JSON.parse(meta.ffi_seams) : {}) as Record<string, number>,
         doc_mentions: docMentions,
         ...(envVars ? { env_vars: envVars } : {}),
+        ...(redacted ? { redacted_secrets: redacted } : {}),
         hubs: input.include_generated === true ? hubsOf(ctx.db, true) : snapshotSummary(ctx.db, ctx.snapshot.id).hubs,
         module_cycles: cycles,
         jobs: ctx.catalog.openJobs(ctx.repo.id),

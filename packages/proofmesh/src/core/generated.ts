@@ -9031,6 +9031,15 @@ generated_policy: ({
 } | null)
 }
 /**
+ * Files whose captured copy had a credential-shaped span overwritten before analysis (FR9400 to FR9404), present when there are any: how many, and for each rule how many files it redacted a span in. No value is kept.
+ */
+redacted_secrets?: {
+files: number
+by_rule: {
+[k: string]: number
+}
+}
+/**
  * Environment variables, present when the snapshot found any (FR2260 to FR2266): env_var symbols, how many are read but defined nowhere in the repository or defined but never read, reads whose name is not a literal (unresolved dynamic_name), and the files holding them, whose set of variables read is incomplete.
  */
 env_vars?: {
