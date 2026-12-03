@@ -5,6 +5,7 @@ import { sha256File } from '../src/core/hash.js'
 import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { Catalog } from '../src/meshstore/catalog.js'
+import { openSnapshot } from '../src/meshstore/snapshot.js'
 import { check, FACT_EXPORT_VERSION } from '../src/core/schemas.js'
 import { cli, indexedRepo, tmpDir, withSnapshot } from './helpers.js'
 
@@ -126,7 +127,12 @@ describe('FR2103 FR2104 snapshot graph exports', () => {
     const [header, ...rows] = lines
     expect(header).toEqual({ record: 'header', schema_version: FACT_EXPORT_VERSION, snapshot: index.snapshotId, commit: header.commit })
     for (const l of lines) expect(check('fact-export/0.1.schema.json', l), JSON.stringify(l)).toBeUndefined()
-    const [assertions, evidence] = withSnapshot(index.dataDir, db => ['assertion', 'assertion_evidence'].map(t => Number(db.prepare('select count(*) from ' + t).pluck().get())))
+    // The snapshot by id: an earlier test registered a second repository, and withSnapshot takes whichever the catalog lists first.
+    const catalog = Catalog.open(index.dataDir)
+    const db = openSnapshot(catalog, catalog.snapshot(index.snapshotId)!)
+    const [assertions, evidence] = ['assertion', 'assertion_evidence'].map(t => Number(db.prepare('select count(*) from ' + t).pluck().get()))
+    db.close()
+    catalog.close()
     expect(rows).toHaveLength(assertions!)
     expect(rows.reduce((n, r) => n + r.evidence.length, 0)).toBe(evidence)
     const call = rows.find(r => r.type === 'calls' && r.resolution === 'resolved' && r.evidence[0]?.path === 'src/api/entry.ts')!
