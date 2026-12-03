@@ -429,6 +429,8 @@ export function App() {
   // What names, lists, compares or marks symbols waits for every area; the Terrain's first view needs only the area level.
   const all = galaxy && whole === galaxy ? galaxy : null
   const needsAll = mode === 'claims' || (mode === 'diff' && diffSource === 'snapshots') || query.trim().length >= 2 || tableView || noWebGl || palette || !!step
+  // Reading every area is a step the views wait on (the Diff overlay, the matches), so the conclusion stays busy until it is done or failed (#838).
+  const reading = !!galaxy && needsAll && whole !== galaxy && !error
   useEffect(() => {
     if (!galaxy || !needsAll || whole === galaxy) return
     let live = true
@@ -1014,7 +1016,7 @@ export function App() {
       </section>}
       {palette && <Palette commands={commands} galaxy={all} noRepository={!status} onClose={() => setPalette(false)}
         onSymbol={(i) => { focusEvidence.current = true; void openPoint(i) }} onFile={openFile} />}
-      <footer className="bottom" aria-live="polite" aria-busy={loading} data-answered={answered} data-testid="conclusion">{loading ? 'Loading…' : mode === 'diff' && diffSource === 'commits' && review ? `Change review ${sideText(review.data.base)}..${sideText(review.data.head)}: ${summaryText(review.data.totals)}. Gate ${gate(review.data.totals).text}.` : mode === 'terrain' ? (galaxy && terrain ? (query.trim().length === 1 ? 'Type at least two characters to search.' : query.trim().length >= 2 ? (all ? `“${query.trim()}”: showing the ${plural(galaxyMatches.length, 'matching symbol')}; click one to explore it.` : 'Loading names…') : galaxyArea !== null ? `${galaxy.areas[galaxyArea]!.name}: ${plural(galaxy.areas[galaxyArea]!.count, 'symbol')}. Click a point to explore it.` : terrainSummary(galaxy, terrain.pairs, drawnPairs.length)) : '') : scene ? scene.conclusion : ''}</footer>
+      <footer className="bottom" aria-live="polite" aria-busy={loading || reading} data-answered={answered} data-testid="conclusion">{loading ? 'Loading…' : mode === 'diff' && diffSource === 'commits' && review ? `Change review ${sideText(review.data.base)}..${sideText(review.data.head)}: ${summaryText(review.data.totals)}. Gate ${gate(review.data.totals).text}.` : mode === 'terrain' ? (galaxy && terrain ? (query.trim().length === 1 ? 'Type at least two characters to search.' : query.trim().length >= 2 ? (all ? `“${query.trim()}”: showing the ${plural(galaxyMatches.length, 'matching symbol')}; click one to explore it.` : 'Loading names…') : galaxyArea !== null ? `${galaxy.areas[galaxyArea]!.name}: ${plural(galaxy.areas[galaxyArea]!.count, 'symbol')}. Click a point to explore it.` : terrainSummary(galaxy, terrain.pairs, drawnPairs.length)) : '') : scene ? scene.conclusion : ''}</footer>
     </div>
   )
 }

@@ -2293,3 +2293,5 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR8973: MUST read an MVC controller declared as a record like a class: its public actions are exposed as routes (#833).
 - FR8974: MUST report C# adapter version 0.1.11 or later, so C# snapshots built before FR8970 to FR8973 are analysed again.
 - FR8975: MUST give each of FR8970 to FR8974 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9010: MUST keep the Observatory's conclusion busy (`aria-busy` true) while a view that needs every area (the Diff overlay on the Terrain, claims, search matches, the palette) is still reading them, until they are read or the read failed, so a view that waits for a settled conclusion sees the overlay (#838).
+- FR9011: MUST give FR9010 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

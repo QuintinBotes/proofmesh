@@ -85,6 +85,7 @@ test('FR1301 FR1302 after exploring a symbol, Diff draws no other view over its 
   } finally { own.stop() }
 })
 
+// FR9010 and FR9011 trace the conclusion's busy state that the waits below rely on.
 test('FR3008 snapshot Diff returns to the same zoomed map and releases it for commit review', async ({ page }) => {
   const own = await serveView(view.dataDir)
   try {
@@ -101,19 +102,20 @@ test('FR3008 snapshot Diff returns to the same zoomed map and releases it for co
     })
     await page.goto(own.launchUrl)
     const canvas = page.locator('.terrain[data-ready] canvas').first()
-    await expect(canvas).toBeVisible()
+    // The first load reads the map from a busy host: wait for it as the other specs do, not for the default 5 s (#838).
+    await expect(canvas).toBeVisible({ timeout: 60000 })
     const original = await canvas.elementHandle()
     const controls = page.getByRole('toolbar', { name: 'Terrain controls' })
     const labels = page.locator('.terrain-label')
     const positions = () => labels.evaluateAll((els) => els.map((el) => [el.getAttribute('title'), el.getAttribute('style')]))
-    await expect(labels.first()).toBeVisible()
+    await expect(labels.first()).toBeVisible({ timeout: 60000 })
     // Wait for the requested camera zoom to be visible before taking its coordinates.
     const areaDistance = () => page.locator('.terrain-label.area[title="packages/billing"], .terrain-label.area[title="packages/api"]')
       .evaluateAll(els => els.length === 2 ? Math.abs(parseFloat((els[0] as HTMLElement).style.left) - parseFloat((els[1] as HTMLElement).style.left)) : 0)
     const fitDistance = await areaDistance()
     expect(fitDistance).toBeGreaterThan(0)
     await controls.getByRole('button', { name: 'Zoom in' }).click()
-    await expect.poll(areaDistance).toBeCloseTo(fitDistance * 1.6, 1)
+    await expect.poll(areaDistance, { timeout: 60000 }).toBeCloseTo(fitDistance * 1.6, 1)
     // Areas that come into view load their directories and files, so the map is read once it has stopped changing.
     const zoomed = await (async () => { let before = ''; for (let i = 0; i < 40; i++) { const now = JSON.stringify(await positions()); if (now === before) return JSON.parse(now); before = now; await page.waitForTimeout(250) } throw new Error('the zoomed map kept changing') })()
     const viewport = page.viewportSize()!
@@ -126,11 +128,13 @@ test('FR3008 snapshot Diff returns to the same zoomed map and releases it for co
     await page.locator('#diff-base').selectOption(BASE)
     await answered(page, () => page.getByRole('button', { name: 'Compare' }).click())
     await page.getByRole('tab', { name: 'Terrain' }).click()
-    await expect(controls).toBeVisible()
+    await expect(controls).toBeVisible({ timeout: 60000 })
     expect(await canvas.evaluate((el, old) => el === old, original)).toBe(true)
     await expect(page.locator('.diff-legend')).toBeVisible()
     await page.setViewportSize(viewport)
-    await expect.poll(positions).toEqual(zoomed)
+    // The Diff view reads every area, so labels the zoomed read had not yet seen may have come; the ones it had are where they were.
+    const titles = new Set(zoomed.map(([title]: [string]) => title))
+    await expect.poll(async () => (await positions()).filter(([title]) => titles.has(title)), { timeout: 60000 }).toEqual(zoomed)
 
     await page.getByRole('tab', { name: 'Diff' }).click()
     await page.getByRole('button', { name: 'Commits', exact: true }).click()

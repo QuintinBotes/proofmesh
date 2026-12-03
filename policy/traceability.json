@@ -3204,6 +3204,12 @@
     "FR3009": [
       "packages/proofmesh/test/ts-constructors.test.ts"
     ],
+    "FR9010": [
+      "e2e/diff.spec.ts"
+    ],
+    "FR9011": [
+      "e2e/diff.spec.ts"
+    ],
     "FR3008": [
       "e2e/diff.spec.ts"
     ],
