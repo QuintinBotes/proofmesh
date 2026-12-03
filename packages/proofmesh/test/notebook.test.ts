@@ -14,7 +14,7 @@ describe('FR3002 notebook cell citations', () => {
     const raw = fs.readFileSync(file, 'utf8')
     const { dataDir, repoId, snapshotId } = await indexedDataDir(repo)
     const find = (text: string) => (tool(dataDir, 'find_symbols', { text }).data as unknown as FindSymbolsData).symbols
-    const get = (id: string) => (tool(dataDir, 'get_symbol', { symbol_id: id }).data as unknown as GetSymbolData).symbol
+    const get = (id: string) => (tool(dataDir, 'get_symbol', { symbol_id: id }).data as unknown as GetSymbolData).symbol!
     const read = (id: string, snapshot_id?: string) => (tool(dataDir, 'read_evidence', { evidence_ids: [id], snapshot_id }).data as unknown as ReadEvidenceData).evidence[0]!
     const definitions = () => find('score').filter(s => s.kind === 'function')
     const original = definitions().map(s => get(s.id))
