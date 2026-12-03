@@ -16,7 +16,7 @@ public sealed class HostedServices : IExtractor
         foreach (var tree in context.VisitTrees())
         {
             var model = context.Model(tree);
-            foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>())
+            foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
                 if (declaration.BaseList is not { } list || model.GetDeclaredSymbol(declaration) is not { IsAbstract: false } type || context.LocalIdOf(type) is not { } typeId) continue;
                 foreach (var baseType in list.Types)
