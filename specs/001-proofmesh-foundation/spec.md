@@ -2389,3 +2389,9 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9575: MUST report C# adapter version 0.1.15 or later, so fact caches keyed before are analysed again.
 - FR9576: MUST apply `receiver_type` in the forward walk of `get_property_reads` too, so a method a base class declares, called on a class that does not override what it dispatches to, reads nothing of its siblings' overrides.
 - FR9577: MUST give each of FR9570 to FR9576 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9314: MUST declare a TypeORM or Prisma table, or an HTTP endpoint, that several TypeScript files name in the smallest path that names it, at its first site there, whatever programs the files fall in (#687).
+- FR9315: MUST keep that owner when another program of the workspace grows or shrinks, patched as in a cold index.
+- FR9316: MUST move the declaration to the next smallest path that names it when its owner stops naming it, and back, with the patched snapshot equal to a cold index of the same tree.
+- FR9317: MUST give each of FR9314 to FR9316 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9318: MUST give a patched snapshot's evidence row the kind a cold index gives it: the first write of the index decides it, not the row the patch copied from the previous snapshot (#874).
+- FR9319: MUST give FR9318 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
