@@ -2617,3 +2617,6 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9835: MUST still fail a file whose every document is not valid YAML, as FR9831 says.
 - FR9836: MUST read a document with an anchor, a merge key or a tag as YAML (never `invalid_yaml`), the tagged or aliased value being unreadable as a literal.
 - FR9837: MUST report the build adapter at 0.3.4 or later and keep the syntax adapter at 0.8.3 or later, and give each of FR9834 to FR9836 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9860: MUST make only an HTML file that a source names (a quoted `.html` or `.htm` path in a file that says `templateUrl`, resolved against that file) part of the cache key of the TypeScript adapter's facts: an edit to any other HTML file leaves every TypeScript fact reused, with the snapshot still holding the edited file (#938).
+- FR9861: MUST still re-analyse a component when the template its `templateUrl` names is edited, so a patched snapshot equals a cold index (FR9617, FR9620).
+- FR9862: MUST give each of FR9860 and FR9861 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

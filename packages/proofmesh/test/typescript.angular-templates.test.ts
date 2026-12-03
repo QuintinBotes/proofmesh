@@ -143,3 +143,29 @@ describe('FR9619 each requirement of #882 is traced and specified', () => {
     }
   })
 })
+
+describe('FR9860 only an HTML file a component names invalidates the TypeScript tier', () => {
+  const index = (d: string, repo: string) => { const r = cli(['--data-dir', d, 'index', repo]); expect(r.status, r.stderr).toBe(0); return r.stdout }
+  const repoOf = () => {
+    const repo = tmpDir('pm-ng-')
+    fs.mkdirSync(path.join(repo, 'src'), { recursive: true })
+    fs.mkdirSync(path.join(repo, 'docs'), { recursive: true })
+    fs.writeFileSync(path.join(repo, 'package.json'), '{ "name": "ng", "private": true, "dependencies": { "@angular/core": "18.0.0" } }')
+    fs.writeFileSync(path.join(repo, 'tsconfig.json'), '{ "compilerOptions": { "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "experimentalDecorators": true }, "include": ["src"] }')
+    fs.writeFileSync(path.join(repo, 'src', 'app.ts'), "import { Component } from '@angular/core'\n\n@Component({ selector: 'app-root', templateUrl: './app.html' })\nexport class App {\n  save() {}\n}\n")
+    fs.writeFileSync(path.join(repo, 'src', 'app.html'), '<button (click)="save()">Save</button>\n')
+    fs.writeFileSync(path.join(repo, 'docs', 'index.html'), '<h1>Docs</h1>\n')
+    const d = tmpDir()
+    for (const args of [['init'], ['repo', 'add', repo]]) expect(cli(['--data-dir', d, ...args]).status).toBe(0)
+    return { repo, d }
+  }
+
+  it('FR9860 FR9861 FR9862 an edit to an HTML file no component names reuses every TypeScript fact; an edit to the named template does not', () => {
+    const { repo, d } = repoOf()
+    index(d, repo)
+    fs.writeFileSync(path.join(repo, 'docs', 'index.html'), '<h1>Docs, edited</h1>\n')
+    expect(index(d, repo)).toMatch(/reused the facts of (\d+) of \1 files/)
+    fs.writeFileSync(path.join(repo, 'src', 'app.html'), '<button (click)="save()">Save it</button>\n')
+    expect(index(d, repo)).not.toMatch(/reused the facts of (\d+) of \1 files/)
+  }, 300000)
+})

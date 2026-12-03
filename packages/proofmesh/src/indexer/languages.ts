@@ -58,6 +58,14 @@ export const CONTRACT_NAME = /\.(proto|graphql|gql)$/i
 const DEPLOY_NAME = /^(Dockerfile(\..+)?|.+\.dockerfile|compose\.ya?ml|docker-compose.*\.ya?ml|\.gitlab-ci\.yml|Makefile)$/
 export const isDeployFile = (name: string, rel = name, head = '') => DEPLOY_NAME.test(name) || /^\.github\/workflows\/[^/]+\.ya?ml$/.test(rel) || (/\.ya?ml$/.test(name) && /^apiVersion:/m.test(head) && /^kind:/m.test(head))
 
+/**
+ * The HTML files a source may name as an Angular `templateUrl` (#938): every quoted `.html` path in a file that says `templateUrl`, resolved against the file.
+ * More than the real ones is sound (an extra file only re-analyses more); only the files named here are part of a TypeScript fact's cache key.
+ */
+export const isHtml = (file: string) => /\.html?$/i.test(file)
+export const templateUrls = (rel: string, bytes: Buffer): string[] =>
+  bytes.includes('templateUrl') ? [...bytes.toString('utf8').matchAll(/['"`]([^'"`\n]+\.html?)['"`]/gi)].map((m) => path.posix.normalize(path.posix.join(path.posix.dirname(rel), m[1]!))) : []
+
 const SYNTAX: Record<string, string> = {
   '.ipynb': 'jupyter',
   '.java': 'java', '.go': 'go', '.rs': 'rust', '.rb': 'ruby', '.lua': 'lua', '.zig': 'zig', '.dart': 'dart', '.ex': 'elixir', '.exs': 'elixir', '.php': 'php',
@@ -73,7 +81,7 @@ export const BUILT_IN: AdapterSpec[] = [
     id: 'typescript', languages: new Set(['typescript', 'javascript', 'vue', 'svelte', 'astro']), extensions: TS, fallback: true,
     // Prisma schemas name the tables Prisma Client code queries (A36); the syntax tier still analyses them as sources.
     // An Angular component's `templateUrl` names any HTML file (`app.html` as much as `app.component.html`), so every HTML file is captured with the adapter's configuration (#882).
-    isConfig: (name) => /^(tsconfig|jsconfig)(\..+)?\.json$/.test(name) || name === 'package.json' || /\.prisma$/i.test(name) || /\.html?$/i.test(name),
+    isConfig: (name) => /^(tsconfig|jsconfig)(\..+)?\.json$/.test(name) || name === 'package.json' || /\.prisma$/i.test(name) || isHtml(name),
     entry: () => process.env.PROOFMESH_TS_ADAPTER ?? createRequire(import.meta.url).resolve('@proofmesh/adapter-typescript'),
     unavailable: () => 'adapter_unavailable:typescript',
   },
