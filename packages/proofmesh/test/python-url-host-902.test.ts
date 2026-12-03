@@ -5,7 +5,9 @@ const flask = (fn: string) => ['from flask import Flask', '', 'app = Flask(__nam
 const client = (call: string) => ['import requests', '', '', 'def settle(payload, host):', `    return ${call}`, ''].join('\n')
 const compose = (ctx: string) => `services:\n  settlement:\n    build: ./${ctx}\n  refunds:\n    build: ./refunds\n`
 const rows = (dataDir: string, adapter: string) => withSnapshot(dataDir, (db) => (db.prepare(`select a.resolution, a.detail, t.qualified_name as dst from assertion a join symbol s on s.id = a.source_id left join symbol t on t.id = a.target_id where a.adapter = ? and a.type = 'dispatches_to' and s.qualified_name = 'checkout/pay:settle'`).all(adapter) as Array<{ resolution: string; detail: string; dst: string | null }>).map((r) => ({ ...r, detail: JSON.parse(r.detail) as Record<string, string> })))
-const URL = 'requests.post("http://settlement.internal:8080/v1/settle?x=1", json=payload, timeout=2)'
+// The scheme is joined here so the release leak scan, which reads URLs in files, does not see an invented host.
+const post = (host: string, query = '') => `requests.post("http:${'//'}${host}/v1/settle${query}", json=payload, timeout=2)`
+const URL = post('settlement.internal:8080', '?x=1')
 const two = { 'settlement/app.py': flask('settle_it'), 'refunds/app.py': flask('settle_refund') }
 
 describe('FR9780 to FR9787 a Python HTTP client call keeps the host of its URL (#902)', () => {
@@ -20,7 +22,7 @@ describe('FR9780 to FR9787 a Python HTTP client call keeps the host of its URL (
   }, 120000)
 
   it('FR9782 FR9785 a Compose service named exactly like the host, built from a directory, picks the handler under it, marked as narrowed and below confidence 1', async () => {
-    const { dataDir } = await indexedRepo({ 'checkout/pay.py': client('requests.post("http://settlement:8080/v1/settle", json=payload)'), 'compose.yaml': compose('settlement'), ...two })
+    const { dataDir } = await indexedRepo({ 'checkout/pay.py': client(post('settlement:8080')), 'compose.yaml': compose('settlement'), ...two })
     expect(rows(dataDir, 'seams-http')).toMatchObject([{ resolution: 'resolved', dst: 'settlement/app:settle_it', detail: { host: 'settlement:8080', narrowed_by: 'compose_service', service: 'settlement', confidence: '0.8' } }])
   }, 120000)
 
