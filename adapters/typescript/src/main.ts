@@ -1551,7 +1551,7 @@ function axiosClient(root: TS.Expression): { base: string | null } | undefined {
   return { base: !base ? '' : text && text.known ? text.text : null }
 }
 /** The endpoint `VERB path` a `fetch` or `axios` call names, as the Python client rule names it: no scheme, host, query or outer slash, each interpolation a `{param}`. */
-function httpClient(call: TS.CallExpression): { endpoint: string; rule: 'fetch_client' | 'axios_client'; prefixUnknown: boolean } | undefined {
+function httpClient(call: TS.CallExpression): { endpoint: string; rule: 'fetch_client' | 'axios_client'; prefixUnknown: boolean; absolute: boolean } | undefined {
   const callee = call.expression, args = call.arguments
   let rule: 'fetch_client' | 'axios_client', verb = 'GET', target: TS.Expression | undefined, config: TS.Expression | undefined, base: string | null = ''
   if (ts.isIdentifier(callee) && callee.text === 'fetch' && isGlobal(callee)) { rule = 'fetch_client'; target = args[0]; config = args[1] }
@@ -1577,7 +1577,8 @@ function httpClient(call: TS.CallExpression): { endpoint: string; rule: 'fetch_c
   // A path starts with `/` or a scheme, or is relative to a base URL and shaped like a route (`rates/add`); a prefix we do not know needs the `/` that ends it.
   if (!(/^(\/|https?:\/\/)/.test(text) || (!prefixUnknown && /^[\w.{}-]+(\/[\w.{}-]+)+(\?|$)/.test(text)))) return undefined
   const clean = text.replace(/^https?:\/\/[^/]*/, '').split(/[?#]/)[0]!.replace(/^\/+|\/+$/g, '')
-  return clean ? { endpoint: `${verb} ${clean}`, rule, prefixUnknown } : undefined
+  // A URL that names its host states its whole path: no base adds a prefix to it (#865).
+  return clean ? { endpoint: `${verb} ${clean}`, rule, prefixUnknown, absolute: /^https?:\/\//.test(text) } : undefined
 }
 
 const EXPRESS_VERBS = new Map([['get', 'GET'], ['post', 'POST'], ['put', 'PUT'], ['patch', 'PATCH'], ['delete', 'DELETE'], ['options', 'OPTIONS'], ['head', 'HEAD'], ['all', 'ANY']])
@@ -2186,7 +2187,7 @@ function analyze(paths: string[]) {
           if (client) {
             const r = range(sf, node.getStart(sf), node.getEnd()), local = `${p}#endpoint#${client.endpoint}`
             if (!endpoints.has(local)) { endpoints.add(local); clientEndpoints.push({ local_id: local, path: p, kind: 'endpoint', name: client.endpoint.split(' ')[1]!, qualified_name: client.endpoint, range: r, signature: null }) }
-            relationships.push({ type: 'dispatches_to', origin: 'framework_adapter', source: { symbol: from }, site: { path: p, range: r }, resolution: 'resolved', target: { symbol: local }, detail: { direction: 'outbound', rule: client.rule, ...(client.prefixUnknown ? { prefix_unknown: 'true' } : {}) } })
+            relationships.push({ type: 'dispatches_to', origin: 'framework_adapter', source: { symbol: from }, site: { path: p, range: r }, resolution: 'resolved', target: { symbol: local }, detail: { direction: 'outbound', rule: client.rule, ...(client.prefixUnknown ? { prefix_unknown: 'true' } : {}), ...(client.absolute ? { absolute_url: 'true' } : {}) } })
           }
           if (clientRules.length && ts.isCallExpression(node)) {
             const r = range(sf, node.getStart(sf), node.getEnd()), site = { path: p, range: r }
