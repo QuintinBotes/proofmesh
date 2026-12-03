@@ -1,1 +1,1 @@
-{ "name": "shop-web", "private": true, "dependencies": { "next": "14.2.0", "react": "18.3.1" } }
+{ "name": "shop-web", "private": true, "dependencies": { "next": "15.5.29", "react": "18.3.1" } }
