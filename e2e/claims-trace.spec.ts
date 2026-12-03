@@ -124,6 +124,9 @@ test('#50 S1.3 FR1953 a claim last checked against an older snapshot says checke
 test('#50 S2.1 FR1954 FR1955 the trail numbers each step in order at its subject, a subject visited again carries +n, and every step lists its tool and subjects', async () => {
   const steps = page.getByRole('list', { name: 'Steps in order' }).locator(':scope > li.step')
   await expect(steps).toHaveCount(10)
+  // Subject names arrive from get_symbol after the steps are drawn; wait for them before reading the text once.
+  await expect(steps.nth(2)).toContainText('createConnection')
+  await expect(steps.nth(4)).toContainText('titleCase')
   const text = await steps.allTextContents()
   expect(text.map((t) => /^\d+ (\w+) (\w+)/.exec(t)!.slice(1).join(' '))).toEqual([
     'searched find_symbols', 'opened get_symbol', 'searched find_symbols', 'opened get_symbol', 'changed compare_snapshots', 'opened analyze_impact',

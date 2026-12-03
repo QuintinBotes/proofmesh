@@ -55,7 +55,8 @@ describe('FR421 named profiles are chosen with --tools', () => {
       expect(tools.map((t) => t.name)).toEqual([...TOOLS])
       for (const t of tools) {
         const schema = loadSchema(`tools/${t.name}.input.schema.json`)
-        expect(t).toEqual({ name: t.name, description: schema.description, inputSchema: schema })
+        const { annotations: _a, ...listed } = t // annotations are FR9546 to FR9548
+        expect(listed).toEqual({ name: t.name, description: schema.description, inputSchema: schema })
       }
     } finally { await all.close() }
   })

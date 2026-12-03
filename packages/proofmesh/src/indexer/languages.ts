@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { sha256File } from '../core/hash.js'
 import { Catalog, type InstalledAdapter, type ScipIndexRecord } from '../meshstore/catalog.js'
 import type { Discovered } from './discovery.js'
+import { NO_SCOPE, type Scope } from './scope.js'
 
 export type AdapterSpec = {
   id: string
@@ -150,7 +151,7 @@ function installedSpec(a: InstalledAdapter): AdapterSpec {
 /** Which adapter analyses which file. Built-in adapters come first, so an installed one never takes their files. */
 export class Registry {
   /** serviceRegistries: files a workspace names as a repository's service registry, captured so links read them from the snapshot (A7). */
-  constructor(readonly specs: AdapterSpec[], readonly scip: ScipCoverage[] = [], readonly serviceRegistries: string[] = []) {}
+  constructor(readonly specs: AdapterSpec[], readonly scip: ScipCoverage[] = [], readonly serviceRegistries: string[] = [], /** The scope a person stored for the repository (#886); empty when none, then the tree's .proofmesh/config applies. */ readonly scope: Scope = NO_SCOPE) {}
   /**
    * A27: a file a SCIP index covers goes to the SCIP adapter when no semantic adapter analyses it and it still has the content the
    * index was named against; a covered file that changed since, or whose index changed, stays with its usual adapter and says so.
@@ -197,7 +198,7 @@ export function registryFor(dataDir: string, repositoryId?: string): Registry {
   try {
     const revokedGrant = (i: ScipIndexRecord) => (i.run && (!catalog.trustGrant(i.run.grant_id) || catalog.trustGrant(i.run.grant_id)!.revoked_at) ? i.run.grant_id : undefined)
     const scip = repositoryId ? catalog.scipIndexes(repositoryId).map((i) => { const revoked = revokedGrant(i); return { ...i, current: !revoked && fs.existsSync(i.path) && sha256File(i.path) === i.sha256, ...(revoked ? { revoked } : {}) } }) : []
-    return new Registry([...BUILT_IN, ...catalog.installedAdapters().map(installedSpec), ...(scip.length ? [scipSpec(scip)] : [])], scip, repositoryId ? catalog.registryPaths(repositoryId) : [])
+    return new Registry([...BUILT_IN, ...catalog.installedAdapters().map(installedSpec), ...(scip.length ? [scipSpec(scip)] : [])], scip, repositoryId ? catalog.registryPaths(repositoryId) : [], repositoryId ? catalog.scope(repositoryId) : undefined)
   } finally {
     catalog.close()
   }
