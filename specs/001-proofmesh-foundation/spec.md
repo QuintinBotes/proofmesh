@@ -2387,3 +2387,11 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9317: MUST give each of FR9314 to FR9316 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9318: MUST give a patched snapshot's evidence row the kind a cold index gives it: the first write of the index decides it, not the row the patch copied from the previous snapshot (#874).
 - FR9319: MUST give FR9318 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9680: MUST answer `find_unused` for one repository as before when `include_workspace` is not given: a library's exports stay `reachable_only_by` `public_export` (#884).
+- FR9681: MUST, with `include_workspace: true`, count the other members of this repository's linked workspaces as users, from the latest sealed link file: a symbol a member reaches through a resolved `package_symbol` link is left out, and a public export no member reaches in any way is `unused`.
+- FR9682: MUST list a symbol only a member's test code reaches as `reachable_only_by` `test`, and one a candidate link or an unresolved call that names it in another member could reach as `possibly_used` with the count of those sites.
+- FR9683: MUST count a member's test code as a user when `include_tests` is true.
+- FR9684: MUST name in a limitation the members read, each member whose snapshot is older than the link file, and each member of the workspace the link file holds no side for; and MUST NOT promote a public export to `unused` while this repository's own side of the link file is older than its snapshot, nor when no other member was read.
+- FR9685: MUST answer for this repository alone, with a limitation, when it is in no workspace or its workspace has no link file.
+- FR9686: MUST count a member's resolved `calls_endpoint` link as a use of an endpoint, so an endpoint another member calls leaves the list.
+- FR9687: MUST give each of FR9680 to FR9686 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

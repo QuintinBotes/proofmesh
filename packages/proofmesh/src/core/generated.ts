@@ -2883,7 +2883,7 @@ possibly_used: number
 }
 
 /**
- * Code nothing in the repository uses (FR940): symbols under path_prefix with no resolved use (call, reference, import, inheritance, injection) from another symbol, each with its path:line. Symbols only test code, a framework registration (route, job, handler, DI), or a package's public exports reach are listed apart under reachable_only_by; symbols an inferred edge or an unresolved call by their name could reach are listed under possibly_used with the count of such sites. Lean over MCP: unused rows first, tagged unused, reachable_only_by=<why> or possibly_used sites=<n>. A missing use is evidence only as far as the snapshot resolves calls: read the limitations.
+ * Code nothing in the repository uses (FR940): symbols under path_prefix with no resolved use (call, reference, import, inheritance, injection) from another symbol, each with its path:line. Symbols only test code, a framework registration (route, job, handler, DI), or a package's public exports reach are listed apart under reachable_only_by; symbols an inferred edge or an unresolved call by their name could reach are listed under possibly_used with the count of such sites. Lean over MCP: unused rows first, tagged unused, reachable_only_by=<why> or possibly_used sites=<n>. With include_workspace, uses in the other members of a linked workspace count. A missing use is evidence only as far as the snapshot resolves calls: read the limitations.
  */
 export interface FindUnusedInput {
 /**
@@ -2934,6 +2934,10 @@ include_generated?: boolean
  * Default false: symbols in test code are not checked, and a symbol only test code uses is listed under reachable_only_by test. True checks test code too and counts its uses.
  */
 include_tests?: boolean
+/**
+ * true counts the other repositories of this repository's workspaces as users, from the workspace's sealed link file (#884): a symbol one of them uses through a package or route link is left out, one only its tests use is reachable_only_by test, one a candidate link or an unresolved call by its name could reach is possibly_used with the count, and a public export none of them reaches is unused. A limitation names the members read, any whose snapshot is older than the link file, and any not in it. Files (kind module) are judged on this repository alone. Default false: this repository alone, as before.
+ */
+include_workspace?: boolean
 }
 
 export interface GetAdvisoriesData {

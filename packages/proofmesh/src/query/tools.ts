@@ -32,7 +32,7 @@ import { checkConformance } from './conformance.js'
 import { querySet } from './set.js'
 import { type Basis, basisOf, byBasis, inferredSql } from './basis.js'
 import { analyzeImpact, IMPACT_TYPES, structure, type Impact } from './impact.js'
-import { mismatchNotes, repoTag, withWorkspace, workspaceDependents, type Inbound, type Side, type Workspace, type WorkspaceDependent } from './workspace.js'
+import { mismatchNotes, repoTag, unusedAcross, withWorkspace, workspaceDependents, type Inbound, type Side, type Workspace, type WorkspaceDependent } from './workspace.js'
 import { CANDIDATE_TYPES, candidatesFrom, inferredNotes, resolveFollow, sitesNaming } from './inferred.js'
 import { ADAPTER_LANGUAGE_NAMES } from '../indexer/language-detect.js'
 import { registerTestFilter, hasRoles, isTestCode, isTestPath, parseRoles, rolesSql } from './tests.js'
@@ -2236,7 +2236,11 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
 
   find_unused(ctx, input) {
     const kinds = (input.kinds as string[] | undefined) ?? ['function', 'class', 'struct', 'interface', 'type_alias', 'enum', 'variable']
-    const { rows, checked, stopped, fallback } = findUnused(ctx.db, ctx.store, { deadline: ctx.started + ctx.limits.timeout_ms, kinds, pathPrefix: input.path_prefix as string | undefined, topLevelOnly: input.top_level_only !== false, includeTests: input.include_tests === true, includeGenerated: input.include_generated === true })
+    const local = findUnused(ctx.db, ctx.store, { deadline: ctx.started + ctx.limits.timeout_ms, kinds, pathPrefix: input.path_prefix as string | undefined, topLevelOnly: input.top_level_only !== false, includeTests: input.include_tests === true, includeGenerated: input.include_generated === true })
+    const { checked, stopped, fallback } = local
+    // #884: with include_workspace, the other members of this repository's linked workspaces are counted as users, from the sealed link file.
+    const across = input.include_workspace === true ? withWorkspace(ctx.catalog, ctx.repo, ctx.snapshot, ctx.db, (w) => ({ ...unusedAcross(w, local.rows, input.include_tests === true), limitations: w.limitations, unlinked: w.unlinked })) : null
+    const rows = across?.rows ?? local.rows
     const count = (f: (r: UnusedRow) => boolean) => rows.filter(f).length
     const by = (b: UnusedRow['by']) => count((r) => r.by === b)
     const totals = { checked, unused: count((r) => r.group === 'unused'), reachable_only_by: { test: by('test'), framework: by('framework'), public_export: by('public_export') }, possibly_used: count((r) => r.group === 'possibly_used') }
@@ -2247,6 +2251,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       'A symbol is unused when no resolved relationship from another symbol uses it (a call, reference, import, inheritance or injection). A use by reflection, configuration, a string or a call that did not resolve is not seen, so read possibly_used and the unresolved calls before deleting anything.',
       ...(refs ? [refs] : []),
       ...(rows.some((r) => r.group === 'possibly_used' && r.path.endsWith('.rb') && r.kind === 'class') ? ['Ruby classes are never listed as unused: the syntax tier does not resolve constants or autoloading, so a use of a class is not seen; search for the constant before deleting.'] : []),
+      ...(across ? [across.read.length ? `include_workspace read ${across.read.map(repoTag).join(', ')} from the sealed link file: a symbol one of them uses through a resolved link is not listed, and a public export none of them reaches is unused, not reachable_only_by public_export. Their calls that did not resolve and name a symbol count as possibly_used sites. Only symbols are checked across members: a file (kind module) is judged on this repository alone.` : 'include_workspace read no other member, so nothing was added to this repository alone.', ...across.limitations, ...across.unlinked] : []),
       ...(totals.reachable_only_by.public_export ? ['public_export: exported (export, or an export list) from a file that a package.json main, module, types or exports names, or that such a file re-exports; a file re-exported by name counts whole.'] : []),
       ...(input.include_tests === true ? [] : ['Test code was not checked; a symbol only test code uses is listed under reachable_only_by test.']),
       ...generatedNote(ctx, 'dead code', input),

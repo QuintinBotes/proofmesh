@@ -5297,6 +5297,30 @@
     ],
     "FR9319": [
       "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
+    ],
+    "FR9680": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9681": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9682": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9683": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9684": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9685": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9686": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9687": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
     ]
   },
   "manual": {
