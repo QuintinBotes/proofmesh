@@ -3,7 +3,7 @@
 // a `service`; a Deployment, StatefulSet, DaemonSet, Job or CronJob a `workload`; a CI job a `job`. Every row is inferred, names its rule in
 // detail.rule and sits at the line of its instruction. YAML is read with the OpenAPI reader (FR2247); environment values are never recorded.
 import path from 'node:path'
-import { parseYaml, type DocNode } from './openapi.js'
+import { NestingLimit, parseYaml, MAX_DEPTH, type DocNode } from './openapi.js'
 
 type Fact = Record<string, unknown>
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
@@ -310,12 +310,12 @@ export function deployFacts(paths: string[], ctx: DeployContext): { symbols: Fac
     let skipped = 0, unread = 0, otherEntities = 0, index = 0, parsed = 0
     // A file with `{{` is a template (Helm), so a document that does not parse is expected; any other that does not parse is malformed YAML (FR9831),
     // and the valid documents beside it keep their facts (FR9834).
-    const templated = /\{\{/.test(doc.text), found: K8s[] = [], malformed: Array<{ index: number; e: unknown }> = []
+    const templated = /\{\{/.test(doc.text), found: K8s[] = [], malformed: Array<{ index: number; e: unknown }> = [], deep: Array<{ index: number; e: unknown }> = []
     for (const text of yamlDocuments(doc.text)) {
       if (!text.trim()) continue
       index++
       let root: DocNode
-      try { root = parseYaml(text); parsed++ } catch (e) { if (templated) unread++; else malformed.push({ index, e }); continue }
+      try { root = parseYaml(text); parsed++ } catch (e) { if (e instanceof NestingLimit) deep.push({ index, e }); else if (templated) unread++; else malformed.push({ index, e }); continue }
       const kind = lit(at(root, 'kind')), name = lit(at(root, 'metadata', 'name'))
       if (lit(at(root, 'apiVersion'))?.startsWith('backstage.io/')) {
         const namespace = (lit(at(root, 'metadata', 'namespace')) ?? 'default').toLowerCase()
@@ -329,12 +329,13 @@ export function deployFacts(paths: string[], ctx: DeployContext): { symbols: Fac
       const labels = at(template, 'metadata', 'labels'), declared = lit(at(root, 'metadata', 'namespace'))
       found.push({ doc, root, kind, name, namespace: declared ?? 'default', declared, id: `${doc.path}#${kind}#${root.start}`, labels: new Map((labels?.kind === 'object' ? labels.members! : []).flatMap((m) => (lit(m.value) ? [[m.key, lit(m.value)!] as const] : []))) })
     }
-    if (malformed.length && !parsed) { ctx.fail(doc.path, malformed[0]!.e); continue }
+    // A document past the nesting limit is valid YAML the reader declines (`nesting_limit`), never `invalid_yaml` (FR9880); the file fails only when no document was read.
+    if (!parsed && malformed.length && !deep.length) { ctx.fail(doc.path, malformed[0]!.e); continue }
+    if (!parsed && deep.length && !malformed.length) { ctx.fail(doc.path, deep[0]!.e); continue }
     objects.push(...found)
-    for (const [i, { index: n, e }] of malformed.entries()) {
-      const at0 = (e as { offset?: number }).offset ?? 0, why = `line ${doc.range(at0, at0 + 1).start_line}: ${(e as Error).message}`
-      ctx.partial(doc.path, `document ${n} is not valid YAML (${why}) and is skipped`, i === 0 ? `invalid_yaml:document ${n}: ${why}` : undefined)
-    }
+    const why = (e: unknown) => { const at0 = (e as { offset?: number }).offset ?? 0; return `line ${doc.range(at0, at0 + 1).start_line}: ${(e as Error).message}` }
+    for (const [i, { index: n, e }] of malformed.entries()) ctx.partial(doc.path, `document ${n} is not valid YAML (${why(e)}) and is skipped`, i === 0 ? `invalid_yaml:document ${n}: ${why(e)}` : undefined)
+    for (const [i, { index: n, e }] of deep.entries()) ctx.partial(doc.path, `document ${n} is valid YAML nested deeper than the ${MAX_DEPTH} levels the reader takes, and is not read`, i === 0 && !malformed.length ? `nesting_limit:document ${n}: ${why(e)}` : undefined)
     if (skipped) ctx.partial(doc.path, `${skipped} document${skipped === 1 ? ' is' : 's are'} not a Deployment, StatefulSet, DaemonSet, Job, CronJob, Service or Ingress and ${skipped === 1 ? 'is' : 'are'} skipped`)
     if (otherEntities) ctx.partial(doc.path, `${otherEntities} Backstage entit${otherEntities === 1 ? 'y is' : 'ies are'} not a Component, API, System, Resource or Group, or ${otherEntities === 1 ? 'has' : 'have'} no literal name, and ${otherEntities === 1 ? 'is' : 'are'} skipped`)
     if (templated) ctx.partial(doc.path, 'templated: values written with {{ ... }} are not read', HELM.test(doc.text) ? 'templated:helm' : 'templated')

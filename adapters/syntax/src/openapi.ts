@@ -10,6 +10,8 @@ export type OpenApiEndpoint = { name: string; operationId?: string; start: numbe
 
 /** How deep a document may nest before it is refused: real descriptions stay far under it, and the readers recurse. */
 export const MAX_DEPTH = 200
+/** The document is valid YAML that the reader declines to read, which is not a parse error: a file is never called invalid for it (#941). */
+export class NestingLimit extends ParseError {}
 
 /**
  * The first document of a YAML 1.2 stream as a tree. The `yaml` package reads the text in its failsafe schema, so every scalar stays the text
@@ -26,7 +28,7 @@ export function parseYaml(text: string): DocNode {
   let depth = 0
   const convert = (n: unknown, fallback: number): DocNode => {
     if (isMap(n) || isSeq(n)) {
-      if (++depth > MAX_DEPTH) throw new ParseError(`nesting is deeper than ${MAX_DEPTH} levels`, n.range![0])
+      if (++depth > MAX_DEPTH) throw new NestingLimit(`nesting is deeper than ${MAX_DEPTH} levels`, n.range![0])
       try {
         const [start, , end] = n.range!
         if (isSeq(n)) return { kind: 'array', start, end, items: n.items.map((i) => convert(i, start)) }

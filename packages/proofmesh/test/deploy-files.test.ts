@@ -95,7 +95,7 @@ describe('FR2240 FR2241 FR2242 FR2243 FR2244 FR2245 Dockerfiles, Compose files, 
 
   it('FR2247 FR2248 the readers run nothing and fetch nothing, and read YAML with the OpenAPI reader', () => {
     const source = fs.readFileSync(path.join(ROOT, 'adapters', 'syntax', 'src', 'deploy.ts'), 'utf8')
-    expect(source).toMatch(/import \{ parseYaml, type DocNode \} from '\.\/openapi\.js'/)
+    expect(source).toMatch(/import \{[^}]*\bparseYaml\b[^}]*\} from '\.\/openapi\.js'/)
     for (const word of ['child_process', 'node:net', 'node:http', 'fetch(', 'spawn', 'execSync', 'execFile']) expect(source).not.toContain(word)
   })
 })
