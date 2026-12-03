@@ -643,10 +643,10 @@ function partialTypeWithPart(db: Database.Database, inFile: SymbolRow[], name: s
   return types.length === 1 ? types[0]!.id : undefined
 }
 
-/** The one type among symbols that share a name when the rest are its own constructors: a type-level question takes the type, and the constructor is named `Type.Type` (#792). */
+/** The one type among symbols that share a name when the rest are its own constructors or the job it declares (a hosted service): a type-level question takes the type, and the constructor is named `Type.Type` (#792, #827). */
 const typeWithItsConstructors = (hits: SymbolRow[]): SymbolRow | undefined => {
-  const type = hits.find((s) => s.kind !== 'constructor')
-  return type && hits.every((s) => s === type || (s.kind === 'constructor' && s.qualified_name.startsWith(`${type.qualified_name}.`))) ? type : undefined
+  const type = hits.find((s) => s.kind !== 'constructor' && s.kind !== 'job')
+  return type && hits.every((s) => s === type || (s.kind === 'constructor' && s.qualified_name.startsWith(`${type.qualified_name}.`)) || (s.kind === 'job' && s.qualified_name === type.qualified_name)) ? type : undefined
 }
 
 /** The symbol a `{ name, path }` names: its lean name, else its plain name, else the dotted tail of its lean name, unique in that file (FR100, FR3221). */
