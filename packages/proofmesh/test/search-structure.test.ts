@@ -8,7 +8,7 @@ import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { check } from '../src/core/schemas.js'
 import type { ProofmeshError } from '../src/core/errors.js'
 import { PROFILE } from '../src/query/tools.js'
-import { indexedDataDir, ROOT, tmpDir, tool } from './helpers.js'
+import { indexedDataDir, ROOT, tmpDir, tool, withSteppedClock } from './helpers.js'
 import { mcpClient } from './mcp-client.js'
 
 const FILES: Record<string, string> = {
@@ -205,7 +205,7 @@ describe('FR1067 a pattern is a resource surface: time, matches, bytes and files
 
   it('FR1067 the time limit stops the search and says so, instead of running on', () => {
     const t0 = Date.now()
-    const r = search({ pattern: '$A', language: 'typescript', limits: { timeout_ms: 1 } })
+    const r = withSteppedClock(() => search({ pattern: '$A', language: 'typescript', limits: { timeout_ms: 1 } }))
     expect(Date.now() - t0).toBeLessThan(10000)
     expect(r.completion.stop_reasons).toContain('timeout')
     expect(r.limitations).toContain('The search stopped at timeout_ms 1; total counts the matches found before it.')
