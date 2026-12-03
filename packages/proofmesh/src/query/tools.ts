@@ -680,6 +680,11 @@ function summaries(db: Database.Database, ids: string[]): Map<string, string> {
   if (!ids.length || !hasDetail(db)) return new Map()
   return new Map((db.prepare(`select id, json_extract(detail, '$.doc.summary') as summary from symbol where id in (${ids.map(() => '?').join(',')}) and json_extract(detail, '$.doc.summary') is not null`).all(...ids) as Array<{ id: string; summary: string }>).map((r) => [r.id, r.summary]))
 }
+/** The template actions each Helm workload or Service is written under (FR10002), where it is written under any. */
+function conditionals(db: Database.Database, ids: string[]): Map<string, string> {
+  if (!ids.length || !hasDetail(db)) return new Map()
+  return new Map((db.prepare(`select id, json_extract(detail, '$.conditional') as c from symbol where id in (${ids.map(() => '?').join(',')}) and json_extract(detail, '$.conditional') is not null`).all(...ids) as Array<{ id: string; c: string }>).map((r) => [r.id, r.c]))
+}
 /** A symbol as a lean row: at its declaration, with its kind, and its id when asked (FR096, FR100). */
 type CellAddress = ReturnType<NotebookCell['locate']>['address']
 const cellLabel = (cell?: CellAddress) => cell ? [`cell=${cell.id ?? cell.ordinal}`, `cell_line=${cell.start_line}`, ...(cell.reason ? [cell.reason] : [])] : []
@@ -1326,14 +1331,14 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const notebooks = notebookLocations(ctx)
     const docs = input.include === 'doc' ? summaries(ctx.db, rows.map((s) => s.id)) : new Map<string, string>()
     const env = rows.some((s) => s.kind === 'env_var') ? envFacts(ctx.db, rows.filter((s) => s.kind === 'env_var').map((s) => s.id)) : new Map<string, EnvFacts>()
-    const page = rows.slice(0, ctx.limits.max_rows), measured = metricsOf(ctx.db, page.map((s) => s.id))
+    const page = rows.slice(0, ctx.limits.max_rows), measured = metricsOf(ctx.db, page.map((s) => s.id)), cond = conditionals(ctx.db, page.filter((s) => s.kind === 'workload' || s.kind === 'service').map((s) => s.id))
     // A function, method or constructor row carries its metrics (FR2302).
-    const symbols = withRoles(ctx.db, page.map(s => ({ ...publicSymbol(s), ...notebooks.forSymbol(s), ...(docs.has(s.id) ? { summary: docs.get(s.id)! } : {}), ...env.get(s.id), ...(measured.has(s.id) ? { metrics: measured.get(s.id)! } : {}) })))
+    const symbols = withRoles(ctx.db, page.map(s => ({ ...publicSymbol(s), ...notebooks.forSymbol(s), ...(docs.has(s.id) ? { summary: docs.get(s.id)! } : {}), ...env.get(s.id), ...(measured.has(s.id) ? { metrics: measured.get(s.id)! } : {}), ...(cond.has(s.id) ? { conditional: cond.get(s.id)! } : {}) })))
     // A path prefix that names no indexed file says so, so an empty answer is not read as "no such symbol" (FR015).
     const noPath = prefix !== undefined && !ctx.db.prepare("select 1 from file where disposition = 'indexed' and path like ? escape '\\' limit 1").get(`${escape(prefix)}%`)
     // A manifest written with `{{ }}` or not valid YAML may hold a workload or service that was not read, so a miss is not "none in this repository" (FR9925).
     const unreadManifests = !kinds || kinds.includes('workload') || kinds.includes('service') ? (ctx.db.prepare("select path from file where disposition_detail glob 'templated*' or disposition_detail glob 'invalid_yaml*' or disposition_detail glob 'nesting_limit*' order by path limit 4").pluck().all() as string[]) : []
-    return { data: { symbols }, stop_reasons: rows.length > ctx.limits.max_rows ? ['max_rows'] : [], more: rows.length > ctx.limits.max_rows, shrink: 'symbols', lean: (data) => (data.symbols as typeof symbols).map((sym) => `${symbolRow(sym, input.include_ids === true)}${'summary' in sym ? ` doc=${quote(sym.summary as string)}` : ''}${env.has(sym.id) ? ` ${envTags(env.get(sym.id)!).join(' ')}` : ''}`), limitations: [...(input.include_tests === false ? [TEST_FILTER_NOTE] : []), ...(unreadManifests.length && (kinds || !symbols.length) ? [`Kubernetes manifests written with {{ }} or not valid YAML are read only in part (${unreadManifests.slice(0, 3).join(", ")}${unreadManifests.length > 3 ? ", ..." : ""}): a workload or service in them may be missing from this answer.`] : []), ...(noPath ? [`No indexed file is under path_prefix ${prefix}; the search covered nothing.`] : [])] }
+    return { data: { symbols }, stop_reasons: rows.length > ctx.limits.max_rows ? ['max_rows'] : [], more: rows.length > ctx.limits.max_rows, shrink: 'symbols', lean: (data) => (data.symbols as typeof symbols).map((sym) => `${symbolRow(sym, input.include_ids === true)}${'summary' in sym ? ` doc=${quote(sym.summary as string)}` : ''}${env.has(sym.id) ? ` ${envTags(env.get(sym.id)!).join(' ')}` : ''}${'conditional' in sym ? ` conditional=${quote(sym.conditional as string)}` : ''}`), limitations: [...(cond.size ? [`${cond.size === 1 ? 'A workload or service here is' : `${cond.size} workloads or services here are`} written inside a Helm template block ({{ if }}, {{ with }} or {{ range }}) and exist only when the chart renders it; each row's conditional= names the block.`] : []), ...(input.include_tests === false ? [TEST_FILTER_NOTE] : []), ...(unreadManifests.length && (kinds || !symbols.length) ? [`Kubernetes manifests written with {{ }} or not valid YAML are read only in part (${unreadManifests.slice(0, 3).join(", ")}${unreadManifests.length > 3 ? ", ..." : ""}): a workload or service in them may be missing from this answer.`] : []), ...(noPath ? [`No indexed file is under path_prefix ${prefix}; the search covered nothing.`] : [])] }
   },
 
   analyze_impact(ctx, input) {

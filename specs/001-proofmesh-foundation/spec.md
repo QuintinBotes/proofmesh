@@ -2670,3 +2670,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10016: MUST say in the languages doc that only `module.exports = x` is followed, and that an app or router handed over any other way (`exports.app`, a destructured member) is an unresolved route with its reason.
 - FR10017: MUST report the TypeScript adapter as version 0.2.35 or later.
 - FR10018: MUST give each of FR10010 to FR10017 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10000: MUST record a Kubernetes workload or Service whose document sits inside a Helm `{{ if }}`, `{{ with }}`, `{{ range }}`, `{{ define }}` or `{{ block }}` ... `{{ end }}` (the control action alone on its line) with `detail.conditional` naming the open actions, nested ones joined with `and` and an `else` as `else, after <the block it follows>`; a workload outside any block carries none.
+- FR10001: MUST give the `references` (image), `exposes` rows of such a workload or Service the same `detail.conditional`.
+- FR10002: MUST show `conditional` on a `find_symbols` row (lean `conditional="..."`) and in `get_symbol` detail, and state in the `find_symbols` limitations that such a workload exists only when the chart renders it.
+- FR10003: MUST give each of FR10000 to FR10002 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
