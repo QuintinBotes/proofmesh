@@ -1157,7 +1157,7 @@ class FactWriter {
         (patch ? " on conflict(id) do update set type = excluded.type, origin = excluded.origin, resolution = excluded.resolution, source_kind = excluded.source_kind, source_id = excluded.source_id, target_kind = excluded.target_kind, target_id = excluded.target_id, reason = excluded.reason, detail = excluded.detail, adapter = excluded.adapter, adapter_version = excluded.adapter_version, analysis_mode = excluded.analysis_mode, site_path = '', site_byte = 0" : '')),
       assertionEvidence: db.prepare('insert or ignore into assertion_evidence (assertion_id, evidence_id) values (?, ?)'),
       edge: db.prepare('insert into edge (src, type, dst, resolution, assertion_id) values (?, ?, ?, ?, ?)'),
-      external: db.prepare('insert or ignore into external_symbol (id, module, name) values (?, ?, ?)'),
+      external: db.prepare('insert or ignore into external_symbol (id, module, name, declarations) values (?, ?, ?, ?)'),
       candidate: db.prepare('insert or ignore into assertion_candidate (assertion_id, symbol_id, rank, reason) values (?, ?, ?, ?)'),
       moduleOf: db.prepare("select s.id from symbol s where s.file_id = ? and s.kind = 'module' order by s.id limit 1"),
       oldAssertion: db.prepare('select type, source_id, target_id from assertion where id = ?'),
@@ -1576,7 +1576,7 @@ class FactWriter {
     if (r.file) return { kind: 'file', id: this.fileId(r.file) }
     if (r.external) {
       const id = derivedId('ext', 24, r.external.module, r.external.name)
-      if (!this.seenExternal.has(id)) { this.stmt.external!.run(id, r.external.module, r.external.name); this.seenExternal.add(id) }
+      if (!this.seenExternal.has(id)) { this.stmt.external!.run(id, r.external.module, r.external.name, r.external.declarations ? canonicalJson({ declarations: r.external.declarations, ...(r.external.declaration_count ? { count: r.external.declaration_count } : {}) }) : null); this.seenExternal.add(id) }
       return { kind: 'external', id }
     }
     return { kind: null, id: null }

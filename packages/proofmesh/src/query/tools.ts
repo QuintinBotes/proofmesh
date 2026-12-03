@@ -402,6 +402,13 @@ function importedLimitation(id: string, i: ImportedSnapshot): string {
 
 const SNAPSHOT_FRESHNESS: Envelope['freshness'] = { mode: 'snapshot', status: 'as_of_snapshot' }
 
+/** What an adapter read of a library member's declarations (#885): the stored JSON as the answer carries it. */
+function externalDeclarations(stored: string | null): { declarations?: Array<{ signature: string; doc?: string }>; declaration_count?: number } {
+  if (!stored) return {}
+  const { declarations, count } = JSON.parse(stored) as { declarations: Array<{ signature: string; doc?: string }>; count?: number }
+  return { declarations, ...(count ? { declaration_count: count } : {}) }
+}
+
 type EnvFacts = { reads: number; readers: number; defined: number; undefined_in_repository: boolean; unread: boolean }
 /** Each environment variable's literal reads, the distinct symbols reading it, and the places the repository defines it (FR2264). */
 function envFacts(db: Database.Database, ids?: string[]): Map<string, EnvFacts> {
@@ -2596,6 +2603,17 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
   get_symbol(ctx, input) {
     if (input.symbol_id === undefined && input.path === undefined) throw new ProofmeshError('INVALID_ARGUMENT', 'give symbol_id or path')
     const id = input.path !== undefined ? fileAlias(ctx.db, fileAt(ctx, String(input.path)).id) : String(input.symbol_id)
+    // A member of a library the repository calls: its name and what its adapter read of the library's declarations (#885).
+    if (id?.startsWith('ext_')) {
+      const x = ctx.db.prepare('select id, module, name, declarations from external_symbol where id = ?').get(id) as { id: string; module: string; name: string; declarations: string | null } | undefined
+      if (!x) throw new ProofmeshError('NOT_FOUND', `symbol ${id} is not in snapshot ${ctx.snapshot.id}`)
+      const { declarations, declaration_count } = externalDeclarations(x.declarations)
+      return {
+        data: { external: { id, module: x.module, name: x.name, qualified_name: `${x.module}:${x.name}`, ...(declarations ? { declarations } : {}), ...(declaration_count ? { declaration_count } : {}) } }, evidence_ids: [],
+        limitations: [declarations ? `${x.module} is outside the repository: its declarations are those of the library the adapter bound calls to, and are not part of any snapshot file.` : `${x.module} is outside the repository and its adapter recorded no declarations for ${x.name} (the library has none to read, or the adapter does not record them).`],
+        lean: () => [leanRow(`${x.module}:${x.name}`, null, null), ...(declarations ?? []).map((d) => leanRow(d.signature, null, null, d.doc ? [`doc=${quote(d.doc)}`] : []))],
+      }
+    }
     const s = ctx.db.prepare(`${SYMBOL_SQL} where s.id = ?`).get(id) as SymbolRow | undefined
     if (!s) throw new ProofmeshError('NOT_FOUND', input.path !== undefined ? `${String(input.path)} has no module symbol in snapshot ${ctx.snapshot.id}` : `symbol ${String(input.symbol_id)} is not in snapshot ${ctx.snapshot.id}`)
     // Only a hash sealed with the snapshot is answered; none is computed here from another reading of the span (FR135).
@@ -2748,8 +2766,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       if (!kind || !id) return { kind: 'none' }
       if (kind === 'symbol') { const s = ctx.db.prepare(`${SYMBOL_SQL} where s.id = ?`).get(id) as SymbolRow; return { kind: 'symbol', id, symbol_kind: s.kind, name: s.name, qualified_name: s.qualified_name, path: s.path, start_line: s.start_line } }
       if (kind === 'file') { const f = ctx.db.prepare('select path from file where id = ?').get(id) as { path: string }; return { kind: 'file', id, name: f.path.split('/').pop()!, path: f.path } }
-      const x = ctx.db.prepare('select module, name from external_symbol where id = ?').get(id) as { module: string; name: string }
-      return { kind: 'external', id, name: x.name, module: x.module }
+      const x = ctx.db.prepare('select module, name, declarations from external_symbol where id = ?').get(id) as { module: string; name: string; declarations: string | null }
+      return { kind: 'external', id, name: x.name, module: x.module, ...externalDeclarations(x.declarations) }
     }
     const relationships = rows.map((a) => {
       const site = siteOf(ctx.db, a.id), basis = basisOf(a)

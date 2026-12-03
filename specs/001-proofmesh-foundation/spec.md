@@ -2387,3 +2387,11 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9317: MUST give each of FR9314 to FR9316 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9318: MUST give a patched snapshot's evidence row the kind a cold index gives it: the first write of the index decides it, not the row the patch copied from the previous snapshot (#874).
 - FR9319: MUST give FR9318 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9530: MUST record on the external symbol of a library member a TypeScript or JavaScript call or reference binds to the overload signatures of the member, sorted, at most 8 of at most 400 characters, with `declaration_count` when there are more, and the one-line first paragraph of each overload's JSDoc (at most 400 characters) when it has one (#910).
+- FR9531: MUST print each signature as a local signature is printed (#873), a constructor as `new Name(...)`, and record none for a member that is not callable or a whole-module import.
+- FR9532: MUST read them from the installed library's own declarations and copy no library source into the snapshot beyond those texts.
+- FR9533: MUST bound the declarations of a member by FR9530 whatever the library declares.
+- FR9534: MUST carry a member's declarations in a file's facts once, at the file's first use of the member, so each file's cached facts stand alone, and store them in the `declarations` column of `external_symbol`, answered in `get_symbol` for an `ext_` id in JSON and lean text.
+- FR9535: MUST answer the declarations as `declarations` on the external end of a `get_relationships` row.
+- FR9536: MUST move the TypeScript adapter version when what its facts say changes (0.2.30).
+- FR9537: MUST give each of FR9530 to FR9536 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
