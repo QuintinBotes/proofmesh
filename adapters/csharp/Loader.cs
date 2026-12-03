@@ -238,7 +238,7 @@ public static class NoExecutionLoader
                 var dlls = Toolchain.PackageAssemblies(id, chosen).ToList();
                 inputs.Add(Toolchain.PackageInput(id, chosen));
                 if (dlls.Count == 0 && !Toolchain.InCache(id, chosen)) { missing.Add(id); lacking.Add(id); dependenciesMissing = true; }
-                refs.AddRange(dlls.Select(d => MetadataReference.CreateFromFile(d)));
+                refs.AddRange(dlls.Select(Declarations.Reference));
                 foreach (var (dep, depVersion) in dependencyCache.TryGetValue($"{id}/{chosen}", out var known) ? known : dependencyCache[$"{id}/{chosen}"] = Toolchain.PackageDependencies(id, chosen))
                     queue.Enqueue((dep, central.GetValueOrDefault(dep) ?? depVersion, false));
             }
@@ -276,7 +276,7 @@ public static class NoExecutionLoader
     public static string AssemblyNameOf(MetadataReference r) => r is CompilationReference c ? c.Compilation.AssemblyName ?? "" : System.IO.Path.GetFileNameWithoutExtension(r.Display ?? "");
 
     private static List<MetadataReference> MetadataFrom(string? dir) =>
-        dir is null ? [] : System.IO.Directory.GetFiles(dir, "*.dll").Select(d => (MetadataReference)MetadataReference.CreateFromFile(d)).ToList();
+        dir is null ? [] : System.IO.Directory.GetFiles(dir, "*.dll").Select(Declarations.Reference).ToList();
 
     private static SyntaxTree Tree(CapturedWorkspace ws, string rel, DeclarationIndex index, Dictionary<string, SyntaxTree> treeByPath, CSharpParseOptions parse, Action? treeLoaded)
     {

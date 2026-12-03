@@ -535,11 +535,20 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["path", "reason"],
+        "required": [
+          "path",
+          "reason"
+        ],
         "properties": {
-          "path": { "type": "string" },
-          "reason": { "type": "string" },
-          "generated": { "type": "boolean" }
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "generated": {
+            "type": "boolean"
+          }
         }
       }
     },
@@ -549,10 +558,18 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["extension", "files"],
+        "required": [
+          "extension",
+          "files"
+        ],
         "properties": {
-          "extension": { "type": "string" },
-          "files": { "type": "integer", "minimum": 1 }
+          "extension": {
+            "type": "string"
+          },
+          "files": {
+            "type": "integer",
+            "minimum": 1
+          }
         }
       }
     },
@@ -986,6 +1003,44 @@
           "minimum": 0
         },
         "incomplete_files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "config_keys": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "keys",
+        "undefined_in_repository",
+        "unread",
+        "first_undefined",
+        "first_unread"
+      ],
+      "description": "Configuration keys, present when the snapshot has a file or variable that defines any (#883: appsettings*.json keys, and variables of the form A__B for a key): config_key symbols, how many are read but defined nowhere in the repository or defined but never read (by a read of the key or of a section above it), and the first of each by name, at most max_rows.",
+      "properties": {
+        "keys": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "undefined_in_repository": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unread": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "first_undefined": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "first_unread": {
           "type": "array",
           "items": {
             "type": "string"

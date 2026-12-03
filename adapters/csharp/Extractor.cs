@@ -109,6 +109,10 @@ public static class Extractor
         foreach (var (directive, to) in UsingImports(model, index))
             if (to != path && imported.Add(to))
                 rels.Add(new FactRelationship("imports", "semantic_resolver", FactRef.OfFile(path), new FactSite(path, index.RangeOf(tree, directive.Span)), "resolved", FactRef.OfFile(to)));
+        // A file carries a member's declarations once, at its first use: the facts of every file stand alone in the cache, and a repeat only grows the answer.
+        var carried = new HashSet<(string, string)>();
+        FactRef? Once(FactRef? r) => r?.External is { Declarations: not null } e && !carried.Add((e.Module, e.Name)) ? r with { External = e with { Declarations = null, DeclarationCount = null } } : r;
+        for (var i = 0; i < rels.Count; i++) rels[i] = rels[i] with { Source = Once(rels[i].Source)!, Target = Once(rels[i].Target) };
         return new FileFacts(rels, unresolved);
     }
 
@@ -263,7 +267,7 @@ public static class Extractor
     {
         var module = s.ContainingAssembly?.Name ?? (s.Locations.Any(l => l.IsInSource) ? "generated" : "unknown");
         var name = s is INamedTypeSymbol t ? t.ToDisplayString() : $"{s.ContainingType?.ToDisplayString() ?? s.ContainingNamespace?.ToDisplayString()}.{(s is IMethodSymbol { MethodKind: MethodKind.Constructor } ? ".ctor" : s.Name)}";
-        return FactRef.Ext(module, name);
+        return new FactRef(External: Declarations.Of(s, module, name));
     }
 
     private static Resolved ResolveCall(SemanticModel model, ExpressionSyntax node, DeclarationIndex index, string unbound)

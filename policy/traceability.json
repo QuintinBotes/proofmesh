@@ -5240,6 +5240,61 @@
     ],
     "FR9313": [
       "packages/proofmesh/test/typescript-canonical-types-687.test.ts"
+    ],
+    "FR9500": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9501": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9502": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9503": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9504": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9505": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9506": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9507": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9508": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9509": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9520": [
+      "packages/proofmesh/test/csharp-external-declarations-885.test.ts",
+      "adapters/csharp/test/ExternalDeclarationsTests.cs"
+    ],
+    "FR9521": [
+      "packages/proofmesh/test/csharp-external-declarations-885.test.ts",
+      "adapters/csharp/test/ExternalDeclarationsTests.cs"
+    ],
+    "FR9522": [
+      "packages/proofmesh/test/csharp-external-declarations-885.test.ts",
+      "adapters/csharp/test/ExternalDeclarationsTests.cs"
+    ],
+    "FR9523": [
+      "packages/proofmesh/test/csharp-external-declarations-885.test.ts",
+      "adapters/csharp/test/ExternalDeclarationsTests.cs"
+    ],
+    "FR9524": [
+      "packages/proofmesh/test/csharp-external-declarations-885.test.ts"
+    ],
+    "FR9525": [
+      "packages/proofmesh/test/csharp-external-declarations-885.test.ts"
+    ],
+    "FR9526": [
+      "packages/proofmesh/test/csharp-external-declarations-885.test.ts"
     ]
   },
   "manual": {
