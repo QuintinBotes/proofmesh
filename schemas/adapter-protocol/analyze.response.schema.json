@@ -180,6 +180,7 @@
               "uses_hook",
               "provides_context",
               "uses_context",
+              "defines_config",
               "builds_from"
             ]
           },
@@ -221,6 +222,33 @@
                   },
                   "name": {
                     "type": "string"
+                  },
+                  "declarations": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "description": "The declared signature and XML documentation summary of each overload of the library member, at most 8 sorted by signature, each text at most 400 characters; the same for every reference to the member.",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "signature"
+                      ],
+                      "properties": {
+                        "signature": {
+                          "type": "string",
+                          "maxLength": 400
+                        },
+                        "doc": {
+                          "type": "string",
+                          "maxLength": 400
+                        }
+                      }
+                    }
+                  },
+                  "declaration_count": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "How many overloads the member has, when more than the declarations listed."
                   }
                 }
               }
@@ -333,6 +361,33 @@
                   },
                   "name": {
                     "type": "string"
+                  },
+                  "declarations": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "description": "The declared signature and XML documentation summary of each overload of the library member, at most 8 sorted by signature, each text at most 400 characters; the same for every reference to the member.",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "signature"
+                      ],
+                      "properties": {
+                        "signature": {
+                          "type": "string",
+                          "maxLength": 400
+                        },
+                        "doc": {
+                          "type": "string",
+                          "maxLength": 400
+                        }
+                      }
+                    }
+                  },
+                  "declaration_count": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "How many overloads the member has, when more than the declarations listed."
                   }
                 }
               }

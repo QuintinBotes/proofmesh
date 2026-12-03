@@ -196,7 +196,7 @@ describe('FR962 SC-003 scenario 4: a variable-length path with no upper bound, o
 
   it('unknown labels and relationship types are refused with the valid ones', () => {
     expect(refusal({ query: 'MATCH (a:widget) RETURN a' })?.message).toMatch(/^unknown node label widget; the labels are function, class, method, .*env_var, image, workload, file, external$/)
-    expect(refusal({ query: 'MATCH (a)-[:writes]->(b) RETURN b' })?.message).toMatch(/^unknown relationship type writes; the types are calls, imports, .*mentions, reads_env, defines_env, builds_from$/)
+    expect(refusal({ query: 'MATCH (a)-[:writes]->(b) RETURN b' })?.message).toMatch(/^unknown relationship type writes; the types are calls, imports, .*mentions, reads_env, defines_env, defines_config, builds_from$/)
   })
 })
 

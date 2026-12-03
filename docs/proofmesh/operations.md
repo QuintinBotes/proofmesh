@@ -143,7 +143,7 @@ proofmesh export my-repo --format graphml --out graph.graphml
 proofmesh export my-repo --format csv --out graph-csv --path-prefix src/core
 ```
 
-Use a new output path for each export. Both formats read the current sealed snapshot. Add `--snapshot ID` to repeat an earlier export. The snapshot ID and recorded Git commit travel with the graph. The CSV directory also contains `metadata.json`, including for an empty selection.
+Use a new output path for each export. `--format csv` writes a directory, so `--out` names a directory and a path ending in `.csv` is refused. Both formats read the current sealed snapshot. Add `--snapshot ID` to repeat an earlier export. The snapshot ID and recorded Git commit travel with the graph. The CSV directory also contains `metadata.json`, including for an empty selection.
 
 GraphML opens as a directed graph. Filter nodes by `entity=symbol` to count declarations. File endpoints, external dependencies and boundaries have their own entity types. Each edge represents one assertion and records its resolution, basis when available, and first evidence location. A candidate or ambiguous assertion also carries its ranked candidate stable keys as JSON. With `--path-prefix`, the graph includes declarations under that path and both directions of crossing relationships. The far local endpoint carries `external_to_export=true`. Source text stays in the evidence store.
 
