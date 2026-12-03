@@ -52,6 +52,9 @@ jobs:
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test --shard=${{ matrix.shard }}/4
+        timeout-minutes: 16
+      - run: ps -eo pid,etime,args | cut -c1-220 | head -60
+        if: failure()
   csharp:
     runs-on: ubuntu-latest
     timeout-minutes: 30
