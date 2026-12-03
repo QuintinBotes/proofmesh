@@ -1,0 +1,22 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ledger
+  namespace: staging
+spec:
+  template:
+    spec:
+      containers:
+        - name: ledger
+          image: registry.x.test/shop/ledger@sha256:1111111111111111111111111111111111111111111111111111111111111111
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: audit
+spec:
+  template:
+    spec:
+      containers:
+        - name: audit
+          image: registry.x.test/shop/audit:1

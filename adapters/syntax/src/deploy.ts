@@ -14,7 +14,8 @@ export type DeployContext = {
   scripts: (manifest: string) => Set<string> | undefined
   /** The source a build output path is compiled from, where a tsconfig records outDir (FR2244). */
   fromOutput: (p: string) => string | undefined
-  partial: (file: string, reason: string) => void
+  /** `detail` is a machine-readable reason kept on the file's own row (`templated:helm`, FR9780). */
+  partial: (file: string, reason: string, detail?: string) => void
   fail: (file: string, e: unknown) => void
 }
 type Doc = { path: string; text: string; range: (start: number, end: number) => Range }
@@ -25,6 +26,8 @@ const DOCKERFILE = /(^|\/)(Dockerfile(\.[^/]+)?|[^/]+\.dockerfile)$/
 const COMPOSE = /(^|\/)(compose|docker-compose[^/]*)\.ya?ml$/
 const WORKFLOW = /^\.github\/workflows\/[^/]+\.ya?ml$/
 const GITLAB = /(^|\/)\.gitlab-ci\.yml$/
+// Go-template actions Helm charts use; any other `{{` is templated without saying which engine.
+const HELM = /\{\{-?\s*(\.(Values|Release|Chart|Capabilities|Files|Template)\b|(include|template|tpl|toYaml|default|required|define|if|else|end|range|with)\b)/
 const K8S_WORKLOADS = new Set(['Deployment', 'StatefulSet', 'DaemonSet', 'Job', 'CronJob'])
 
 const dirOf = (p: string) => (path.posix.dirname(p) === '.' ? '' : path.posix.dirname(p))
@@ -296,36 +299,42 @@ export function deployFacts(paths: string[], ctx: DeployContext): { symbols: Fac
   }
 
   // Kubernetes (FR2242): workloads and Services first from every manifest, so a selector matches a workload of any file.
-  type K8s = { doc: Doc; root: DocNode; kind: string; name: string; namespace: string; id: string; labels: Map<string, string> }
+  type K8s = { doc: Doc; root: DocNode; kind: string; name: string; namespace: string; declared?: string; id: string; labels: Map<string, string> }
   const objects: K8s[] = []
   const others = docs.filter((d) => !DOCKERFILE.test(d.path) && !COMPOSE.test(d.path) && !WORKFLOW.test(d.path) && !GITLAB.test(d.path) && !/(^|\/)Makefile$/.test(d.path))
   for (const doc of others) {
     let skipped = 0, unread = 0
+    // A file with `{{` is a template (Helm), so a document that does not parse is expected; any other that does not parse is malformed YAML (FR9781).
+    const templated = /\{\{/.test(doc.text), found: K8s[] = []
+    let malformed: unknown
     for (const text of yamlDocuments(doc.text)) {
       if (!text.trim()) continue
       let root: DocNode
-      try { root = parseYaml(text) } catch { unread++; continue }
+      try { root = parseYaml(text) } catch (e) { if (templated) unread++; else malformed ??= e; continue }
       const kind = lit(at(root, 'kind')), name = lit(at(root, 'metadata', 'name'))
       if (!lit(at(root, 'apiVersion')) || !kind || !(K8S_WORKLOADS.has(kind) || kind === 'Service' || kind === 'Ingress')) { skipped++; continue }
       if (!name) { unread++; continue }
       const template = kind === 'CronJob' ? at(root, 'spec', 'jobTemplate', 'spec', 'template') : at(root, 'spec', 'template')
-      const labels = at(template, 'metadata', 'labels')
-      objects.push({ doc, root, kind, name, namespace: lit(at(root, 'metadata', 'namespace')) ?? 'default', id: `${doc.path}#${kind}#${root.start}`, labels: new Map((labels?.kind === 'object' ? labels.members! : []).flatMap((m) => (lit(m.value) ? [[m.key, lit(m.value)!] as const] : []))) })
+      const labels = at(template, 'metadata', 'labels'), declared = lit(at(root, 'metadata', 'namespace'))
+      found.push({ doc, root, kind, name, namespace: declared ?? 'default', declared, id: `${doc.path}#${kind}#${root.start}`, labels: new Map((labels?.kind === 'object' ? labels.members! : []).flatMap((m) => (lit(m.value) ? [[m.key, lit(m.value)!] as const] : []))) })
     }
+    if (malformed) { ctx.fail(doc.path, malformed); continue }
+    objects.push(...found)
     if (skipped) ctx.partial(doc.path, `${skipped} document${skipped === 1 ? ' is' : 's are'} not a Deployment, StatefulSet, DaemonSet, Job, CronJob, Service or Ingress and ${skipped === 1 ? 'is' : 'are'} skipped`)
-    if (/\{\{/.test(doc.text)) ctx.partial(doc.path, 'templated: values written with {{ ... }} are not read')
+    if (templated) ctx.partial(doc.path, 'templated: values written with {{ ... }} are not read', HELM.test(doc.text) ? 'templated:helm' : 'templated')
     if (unread) ctx.partial(doc.path, `${unread} document${unread === 1 ? '' : 's'} could not be read as literal YAML`)
   }
   for (const o of objects) {
     const workload = K8S_WORKLOADS.has(o.kind)
     const template = o.kind === 'CronJob' ? at(o.root, 'spec', 'jobTemplate', 'spec', 'template') : at(o.root, 'spec', 'template')
     const containers = workload ? items(at(template, 'spec', 'containers')).flatMap((c) => { const m = member(c, 'image'); return m && lit(m.value) ? [{ image: lit(m.value)!, start: m.start, end: m.value.end }] : [] }) : []
-    out.symbols.push({ local_id: o.id, path: o.doc.path, kind: workload ? 'workload' : 'service', name: o.name, qualified_name: `${o.doc.path}:${o.kind}/${o.name}`, range: o.doc.range(o.root.start, o.root.end), signature: sig([['kind', [o.kind]], ['image', containers.map((c) => c.image)]]) })
+    out.symbols.push({ local_id: o.id, path: o.doc.path, kind: workload ? 'workload' : 'service', name: o.name, qualified_name: `${o.doc.path}:${o.kind}/${o.name}`, range: o.doc.range(o.root.start, o.root.end), signature: sig([['kind', [o.kind]], ['namespace', o.declared ? [o.declared] : []], ['image', containers.map((c) => c.image)]]) })
+    const ns: Record<string, string> = o.declared ? { namespace: o.declared } : {}
     // A container image a Compose service names is that service's image: matched by name, so inferred (contract_match).
     for (const c of containers) {
       const service = composeImages.get(repoOf(c.image))
-      if (service) out.relationships.push({ type: 'references', origin: 'contract_match', source: { symbol: o.id }, site: { path: o.doc.path, range: o.doc.range(c.start, c.end) }, resolution: 'resolved', target: { symbol: service }, detail: { image: c.image, ...why('k8s_image') } })
-      else rel('references', o.id, o.doc, c.start, c.end, external('docker', c.image), 'k8s_image', { image: c.image })
+      if (service) out.relationships.push({ type: 'references', origin: 'contract_match', source: { symbol: o.id }, site: { path: o.doc.path, range: o.doc.range(c.start, c.end) }, resolution: 'resolved', target: { symbol: service }, detail: { image: c.image, ...ns, ...why('k8s_image') } })
+      else rel('references', o.id, o.doc, c.start, c.end, external('docker', c.image), 'k8s_image', { image: c.image, ...ns })
     }
     if (o.kind === 'Service') {
       const selector = member(at(o.root, 'spec'), 'selector'), pairs = (selector?.value.kind === 'object' ? selector.value.members! : []).flatMap((m) => (lit(m.value) ? [[m.key, lit(m.value)!] as const] : []))

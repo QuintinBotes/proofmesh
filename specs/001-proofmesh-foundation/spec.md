@@ -2491,3 +2491,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9712: MUST list every reason `snapshot built whole: <reason>` can give in that guide, and fail a test when the fixed words of one are missing.
 - FR9713: MUST cover the Node, pnpm and dotnet install failures and a plugin without the CLI in that guide, and link it from `README.md` and the plugin's README.
 - FR9714: MUST give each of FR9710 to FR9713 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9780: MUST say why a Kubernetes manifest written with `{{ ... }}` is read in part: its file row stays `indexed` with `symbols: partial` and `disposition_detail` `templated:helm` (Go-template actions Helm uses) or `templated` (any other `{{`), and no value is taken from inside `{{ }}` (#924).
+- FR9781: MUST fail a deploy YAML file that has no `{{` and is not valid YAML with `invalid_yaml:line N: ...`, as a malformed Compose or workflow file fails, and record no symbol or row from it (#925).
+- FR9782: MUST record `metadata.namespace` of a Kubernetes workload or service when the manifest writes it as a literal: `namespace: <name>` in the symbol's signature and `namespace` in the `k8s_image` row's detail; a manifest that writes none records none, never `default` (#927).
+- FR9783: MUST give each of FR9780 to FR9782 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`, and raise the build adapter's version (0.3.2).

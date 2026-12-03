@@ -951,7 +951,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           const fr = fileResults.get(c.path)
           if (!fr) updateFile.run({ status: 'failed', detail: 'not_analysed', hash: null, caps: capabilities({}, 'failed'), path: c.path })
           // Discovery's detail stays: a file a stale SCIP index covers is indexed by its usual adapter and says why (A27).
-          else if (fr.status === 'ok') updateFile.run({ status: 'indexed', detail: c.detail, hash: c.hash, caps: capabilities({ ...fr.capabilities, ...tierOf(c), ...flagOf(c) }, 'unsupported'), path: c.path })
+          else if (fr.status === 'ok') updateFile.run({ status: 'indexed', detail: c.detail ?? fr.detail ?? null, hash: c.hash, caps: capabilities({ ...fr.capabilities, ...tierOf(c), ...flagOf(c) }, 'unsupported'), path: c.path })
           else updateFile.run({ status: 'failed', detail: fr.detail ?? 'adapter_failure', hash: null, caps: capabilities({ ...fr.capabilities, ...flagOf(c) }, 'failed'), path: c.path })
         }
       })()
