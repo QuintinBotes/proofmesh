@@ -2396,8 +2396,8 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9522: MUST bound the declarations of a member by FR9520 and FR9521 whatever the library declares, and copy no library source into the snapshot beyond those texts.
 - FR9523: MUST carry a member's declarations in a file's facts once, at the file's first use of the member, so each file's cached facts stand alone, and store them in the `declarations` column of `external_symbol`.
 - FR9524: MUST answer the declarations in `get_symbol` for an `ext_` id and as `declarations` on the external end of a `get_relationships` row.
-- FR9525: MUST report C# adapter version 0.1.18 or later, so fact caches keyed before are analysed again.
 - FR9526: MUST give each of FR9520 to FR9525 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9525: MUST report C# adapter version 0.1.18 or later, so fact caches keyed before are analysed again.
 - FR9430: MUST read a mapping annotation on a method of a Java class annotated `@RestController` or `@Controller` as an endpoint `VERB path` that `exposes` the method (#877): rule `spring_route`, origin `syntax`, resolved and read as inferred; `@GetMapping`, `@PostMapping`, `@PutMapping`, `@DeleteMapping` and `@PatchMapping` name their verbs, and a class that is no controller, and an interface, read none.
 - FR9431: MUST join the class-level `@RequestMapping` prefix to each path of a method's mapping, make each path of an array an endpoint, and give a mapping without a path the prefix itself.
 - FR9432: MUST make `@RequestMapping` an endpoint for each request method its `method` lists (`RequestMethod.POST` or a list), and an endpoint of verb `ANY` when it lists none.
@@ -2485,6 +2485,14 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9317: MUST give each of FR9314 to FR9316 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9318: MUST give a patched snapshot's evidence row the kind a cold index gives it: the first write of the index decides it, not the row the patch copied from the previous snapshot (#874).
 - FR9319: MUST give FR9318 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9580: MUST record on the external symbol of a library member a TypeScript or JavaScript call or reference binds to the overload signatures of the member, sorted, at most 8 of at most 400 characters, with `declaration_count` when there are more, and the one-line first paragraph of each overload's JSDoc (at most 400 characters) when it has one (#910).
+- FR9581: MUST print each signature as a local signature is printed (#873), a constructor as `new Name(...)`, and record none for a member that is not callable or a whole-module import.
+- FR9582: MUST read them from the installed library's own declarations and copy no library source into the snapshot beyond those texts.
+- FR9583: MUST bound the declarations of a member by FR9580 whatever the library declares.
+- FR9584: MUST carry a member's declarations in a file's facts once, at the file's first use of the member, so each file's cached facts stand alone, and store them in the `declarations` column of `external_symbol`, answered in `get_symbol` for an `ext_` id in JSON and lean text.
+- FR9585: MUST answer the declarations as `declarations` on the external end of a `get_relationships` row.
+- FR9586: MUST report TypeScript adapter version 0.2.30 or later, so fact caches keyed before are analysed again.
+- FR9587: MUST give each of FR9580 to FR9586 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9730: MUST read a C# file of thousands of members and calls in the syntax tier in time close to linear in its size (#895): each definition's extent, and each type body's fields and properties, are read once per file, not once per call, so a class of 3,000 methods and 15,000 calls takes seconds where it took minutes.
 - FR9731: MUST, in the syntax tier, send a `log` notification once each file of an `analyze` batch is done, so the core's silence timeout measures one file, not the batch.
 - FR9732: MUST stop a syntax-tier parse that passes its step limit (100,000 of tree-sitter's progress steps, about 20 times what the largest file discovery admits needs) and fail that file alone, with `detail: parse_step_limit` and a diagnostic that says why, while the other files of the batch are read.
