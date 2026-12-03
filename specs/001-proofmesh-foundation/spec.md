@@ -2679,8 +2679,9 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10022: MUST give each published `package.json` its repository, homepage, issue tracker, `engines.node` `>=22.14` and public `publishConfig`, and the CLI `os` darwin and linux.
 - FR10023: MUST describe in `RELEASING.md` how a maintainer packs, dry-runs, smoke-installs and publishes by hand; nothing in CI publishes.
 - FR10024: MUST give each of FR10020 to FR10023 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
-- FR10030: MUST relate a MediatR `Send` or `Publish` dispatch to the `Handle` method of each handler of the request (the implementation of the `IRequestHandler` or `INotificationHandler` `Handle`, found through the interface, including an inherited or explicit one) with `dispatches_to`, beside the dispatch to the handler class, which stays.
+- FR10030: MUST relate a MediatR `Send` or `Publish` dispatch to the `Handle` method of each handler of the request (the implementation of the `IRequestHandler` or `INotificationHandler` `Handle`, found through the interface, including an explicit one, and one inherited from a generic base class at its declaration) with `dispatches_to`, beside the dispatch to the handler class, which stays.
 - FR10031: MUST therefore list the sender as an inbound `dispatches_to` of that `Handle`, reach it with `trace_paths` from the sender, and find with `find_tests` the tests that send the request.
 - FR10032: MUST state in the C# documentation that a stream handler (`IStreamRequestHandler`, `CreateStream`) is not read, so it gets no dispatch edge.
 - FR10033: MUST report the C# adapter as version 0.1.21 or later.
-- FR10034: MUST give each of FR10030 to FR10033 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10035: MUST NOT count a client's `dispatches_to` that a contract match (`origin` `contract_match`, such as `http_route`) or an outbound call made as running its target in `find_tests`, so a test of a client is not listed for the server handler it is linked to.
+- FR10034: MUST give each of FR10030 to FR10033 and FR10035 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

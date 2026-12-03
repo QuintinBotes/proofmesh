@@ -27,8 +27,15 @@ namespace App
     {
         public Task Handle(ItemCreated notification, CancellationToken ct) => Task.CompletedTask;
     }
+    public record RenameItem(string Name) : IRequest<int>;
+    public abstract class BaseHandler<T> : IRequestHandler<T, int> where T : IRequest<int>
+    {
+        public Task<int> Handle(T request, CancellationToken ct) => Task.FromResult(2);
+    }
+    public class RenameHandler : BaseHandler<RenameItem> { }
     public static class Endpoints
     {
+        public static Task<int> Rename(ISender sender, RenameItem command) => sender.Send(command);
         public static Task<int> Create(ISender sender, CreateItem command) => sender.Send(command);
         public static Task Announce(IPublisher publisher, ItemCreated e) => publisher.Publish(e);
     }
@@ -58,13 +65,17 @@ describe('FR10030 to FR10033 MediatR dispatch reaches Handle', () => {
   // Both handlers name their method Handle, so the class prefix tells them apart.
   const handle = (cls: string) => {
     const d = tool(dataDir, 'find_symbols', { text: 'Handle', envelope: 'full' }).data as { symbols: Array<{ id: string; qualified_name: string }> }
-    return d.symbols.find((s) => s.qualified_name.includes(`${cls}.Handle`))!.id
+    return d.symbols.find((s) => new RegExp(`\\b${cls}(<[^>]*>)?\\.Handle`).test(s.qualified_name))!.id
   }
 
   it('FR10030 inbound dispatches_to on each Handle lists the sender, and the class keeps its edge', () => {
     expect(inbound(handle('CreateItemHandler'))).toContain('App.Endpoints.Create')
     expect(inbound(handle('AuditHandler'))).toContain('App.Endpoints.Announce')
     expect(inbound(ref('CreateItemHandler'))).toContain('App.Endpoints.Create')
+  })
+
+  it('FR10030 a Handle inherited from a generic base class is reached at its declaration', () => {
+    expect(inbound(handle('BaseHandler'))).toContain('App.Endpoints.Rename')
   })
 
   it('FR10031 trace_paths reaches Handle, and still reaches the class', () => {

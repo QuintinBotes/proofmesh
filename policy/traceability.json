@@ -6199,6 +6199,9 @@
     "FR10033": [
       "packages/proofmesh/test/csharp.mediatr-handle-967.test.ts"
     ],
+    "FR10035": [
+      "packages/proofmesh/test/find-tests-contract-link-967.test.ts"
+    ],
     "FR10034": [
       "packages/proofmesh/test/csharp.mediatr-handle-967.test.ts"
     ],

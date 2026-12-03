@@ -39,9 +39,9 @@ public sealed class MediatR : IExtractor
                                 context.Relate("handles", handlerId, baseType, requestId, Rule(handled.Name));
                                 if (!registry.Handlers.TryGetValue(requestId, out var known)) registry.Handlers[requestId] = known = [];
                                 known.Add(handlerId);
-                                // The method MediatR calls is the implementation of the interface's Handle; an explicit or inherited one is found the same way.
+                                // The method MediatR calls is the implementation of the interface's Handle; an explicit one is found the same way, and one inherited from a generic base is its declaration (OriginalDefinition), the symbol that has an ID.
                                 if (handled.GetMembers("Handle").OfType<IMethodSymbol>().FirstOrDefault() is { } contract
-                                    && type is INamedTypeSymbol handlerType && handlerType.FindImplementationForInterfaceMember(contract) is IMethodSymbol implementation && context.LocalIdOf(implementation) is { } methodId)
+                                    && type is INamedTypeSymbol handlerType && handlerType.FindImplementationForInterfaceMember(contract) is IMethodSymbol implementation && context.LocalIdOf(implementation.OriginalDefinition) is { } methodId)
                                 {
                                     if (!registry.HandleMethods.TryGetValue(requestId, out var methods)) registry.HandleMethods[requestId] = methods = [];
                                     methods.Add(methodId);
