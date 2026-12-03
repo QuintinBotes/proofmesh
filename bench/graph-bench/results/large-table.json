@@ -249,33 +249,30 @@
       "name": "kubernetes",
       "ref": "v1.37.3",
       "language": "go",
-      "want": "syntax",
-      "budget_min": 6,
+      "want": "scip",
+      "budget_min": 15,
       "outcome": "finished",
-      "cold_s": 242.424,
+      "cold_s": 948.62,
       "tiers": {
         "Go": {
-          "syntax": 17877,
-          "none": 48,
-          "precise": 46
+          "syntax": 7991,
+          "scip": 5391
         },
         "Shell": {
-          "syntax": 336
+          "syntax": 311
         },
         "Makefile": {
-          "syntax": 51
+          "syntax": 24,
+          "none": 1
         },
         "Dockerfile": {
-          "syntax": 42
-        },
-        "Starlark": {
-          "none": 31
+          "syntax": 41
         },
         "Python": {
           "precise": 7
         },
         "C": {
-          "syntax": 6
+          "syntax": 3
         },
         "PowerShell": {
           "none": 6
@@ -283,40 +280,39 @@
         "sed": {
           "none": 4
         },
-        "ANTLR": {
-          "none": 1
-        },
-        "PureBasic": {
-          "none": 1
-        },
         "YAML": {
-          "syntax": 6458
+          "syntax": 6260,
+          "none": 116
         },
         "JSON": {
-          "none": 1239
+          "none": 1152,
+          "precise": 76
         },
-        "Protocol": {
-          "precise": 137
+        "Protocol Buffer": {
+          "precise": 100
         },
-        "Ignore": {
-          "none": 81
+        "Ignore List": {
+          "none": 17
         },
-        "Git": {
-          "none": 15
+        "Go Checksums": {
+          "none": 40
         },
-        "EditorConfig": {
+        "Go Module": {
+          "precise": 39
+        },
+        "Git Attributes": {
           "none": 6
         },
+        "Go Template": {
+          "none": 1
+        },
+        "Go Workspace": {
+          "precise": 6
+        },
         "SVG": {
-          "none": 5
-        },
-        "CODEOWNERS": {
           "none": 4
         },
-        "TOML": {
-          "none": 4
-        },
-        "Graphviz": {
+        "Graphviz (DOT)": {
           "none": 3
         },
         "CSV": {
@@ -325,41 +321,46 @@
         "HTML": {
           "none": 1
         },
-        "INI": {
-          "none": 1
-        },
-        "Pip": {
-          "none": 1
-        },
         "Markdown": {
-          "none": 561
+          "none": 286
         },
         "Text": {
-          "none": 454
+          "none": 236
         },
-        "Gettext": {
+        "Gettext Catalog": {
           "none": 13
         },
         "unknown": {
-          "none": 417
+          "none": 2636
         },
         "other": {
-          "none": 1013
+          "none": 1010
         }
       },
       "load": [
-        29.4384765625,
-        29.4384765625,
-        18.42724609375
+        16.1640625,
+        82.203125,
+        9.5166015625
       ],
       "contended": true,
       "files": 31266,
-      "adapter_peak_mb": {
-        "python": 726,
-        "build": 311,
-        "syntax": 263
+      "scip": {
+        "tool": "scip-go",
+        "version": "v0.2.9",
+        "status": "ok",
+        "file": "/var/folders/5c/q01zh09n3wg6xp9b79fjtdn00000gn/T/large-kubernetes-CZOlg9/scip-out/index.scip",
+        "bytes": 326979702,
+        "gen_s": 135.372,
+        "prepare_s": 0.059,
+        "import_s": 3.307
       },
-      "process_tree_peak_mb": 2554,
+      "adapter_peak_mb": {
+        "python": 736,
+        "build": 311,
+        "syntax": 216,
+        "scip": 897
+      },
+      "process_tree_peak_mb": 5640,
       "counts": {
         "discovered": 31266,
         "indexed": 20249,
@@ -375,13 +376,14 @@
       "name": "rust-analyzer",
       "ref": "2026-11-30",
       "language": "rust",
-      "want": "syntax",
-      "budget_min": 2,
+      "want": "scip",
+      "budget_min": 10,
       "outcome": "finished",
-      "cold_s": 50.559,
+      "cold_s": 45.814,
       "tiers": {
         "Rust": {
-          "syntax": 1517
+          "scip": 944,
+          "syntax": 571
         },
         "TypeScript": {
           "precise": 30
@@ -399,19 +401,26 @@
           "syntax": 1
         },
         "TOML": {
-          "precise": 61
+          "precise": 50,
+          "none": 11
         },
         "HTML": {
           "none": 36
         },
         "JSON": {
-          "none": 16
+          "none": 13,
+          "precise": 3
         },
         "YAML": {
-          "syntax": 15
+          "syntax": 10,
+          "none": 5
         },
-        "Ignore": {
+        "Ignore List": {
           "none": 7
+        },
+        "JSON with Comments": {
+          "precise": 1,
+          "none": 1
         },
         "SVG": {
           "none": 2
@@ -419,7 +428,10 @@
         "EditorConfig": {
           "none": 1
         },
-        "Git": {
+        "Git Attributes": {
+          "none": 1
+        },
+        "Git Revision List": {
           "none": 1
         },
         "Text": {
@@ -432,26 +444,37 @@
           "none": 1
         },
         "unknown": {
-          "none": 543
+          "none": 556
         },
         "binary": {
           "none": 2
         }
       },
       "load": [
-        21.02783203125,
-        24.03271484375,
-        25.95166015625
+        9.1376953125,
+        9.1376953125,
+        6.4287109375
       ],
-      "contended": true,
+      "contended": false,
       "files": 2397,
+      "scip": {
+        "tool": "rust-analyzer",
+        "version": "2026-11-09",
+        "status": "ok",
+        "file": "/var/folders/5c/q01zh09n3wg6xp9b79fjtdn00000gn/T/large-rust-analyzer-OTtiu0/scip-out/index.scip",
+        "bytes": 50258233,
+        "gen_s": 45.424,
+        "prepare_s": 8.973,
+        "import_s": 0.514
+      },
       "adapter_peak_mb": {
-        "typescript": 267,
+        "typescript": 265,
         "python": 301,
         "build": 87,
-        "syntax": 242
+        "syntax": 171,
+        "scip": 887
       },
-      "process_tree_peak_mb": 638,
+      "process_tree_peak_mb": 1012,
       "counts": {
         "discovered": 2397,
         "indexed": 1613,
