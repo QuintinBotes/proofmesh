@@ -2552,7 +2552,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(safety.findings.length && data.some((t) => (t.schema?.timeline ?? []).some((e) => e.findings)) ? [`A timeline entry with findings breaks a migration safety rule (get_findings lists each with its readers). ${MIGRATION_NOTE}`] : []),
     ]
     return { data: { tables: data, stopped_by: stopped }, total, more, stop_reasons: [...(more || searchStopped === 'node_budget' ? ['max_rows' as const] : []), ...(searchStopped === 'max_depth' ? ['max_depth' as const] : []), ...(piiStopped.length ? ['timeout' as const] : [])], limitations, // Cut in this order: the secondary blocks first, the reach rows and accessors, which the tool is named for, last (#796).
-      paged: 'tables[].reach', shrink: ['tables[].pii.columns', 'tables[].pii.endpoints', 'tables[].access.scans', 'tables[].property_reads', 'tables[].entities', 'tables[].symbols', 'tables[].schema.timeline', 'tables[].reach', 'tables[].accessors'] }
+      paged: 'tables[].reach', shrink: ['tables[].pii.endpoints', 'tables[].pii.columns', 'tables[].access.scans', 'tables[].property_reads', 'tables[].entities', 'tables[].symbols', 'tables[].schema.timeline', 'tables[].reach', 'tables[].accessors'] }
   },
 
   get_property_reads(ctx, input) {

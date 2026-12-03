@@ -6201,6 +6201,36 @@
     ],
     "FR10083": [
       "packages/proofmesh/test/helm-partial-note-972.test.ts"
+    ],
+    "FR10050": [
+      "packages/proofmesh/test/pii-sibling-969.test.ts"
+    ],
+    "FR10051": [
+      "packages/proofmesh/test/pii-sibling-969.test.ts"
+    ],
+    "FR10052": [
+      "packages/proofmesh/test/pii-sibling-969.test.ts"
+    ],
+    "FR10053": [
+      "packages/proofmesh/test/pii-sibling-969.test.ts"
+    ],
+    "FR10054": [
+      "packages/proofmesh/test/pii-sibling-969.test.ts"
+    ],
+    "FR10055": [
+      "packages/proofmesh/test/pii-sibling-969.test.ts"
+    ],
+    "FR10040": [
+      "packages/proofmesh/test/class-literal-968.test.ts"
+    ],
+    "FR10041": [
+      "packages/proofmesh/test/class-literal-968.test.ts"
+    ],
+    "FR10042": [
+      "packages/proofmesh/test/class-literal-968.test.ts"
+    ],
+    "FR10043": [
+      "packages/proofmesh/test/class-literal-968.test.ts"
     ]
   },
   "manual": {
