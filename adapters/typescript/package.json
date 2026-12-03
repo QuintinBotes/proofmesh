@@ -1,7 +1,24 @@
 {
   "name": "@proofmesh/adapter-typescript",
   "version": "0.1.0",
+  "description": "The TypeScript and JavaScript adapter of Proofmesh. Installed with the proofmesh package; not meant to be used alone.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/QuintinBotes/proofmesh.git",
+    "directory": "adapters/typescript"
+  },
+  "homepage": "https://github.com/QuintinBotes/proofmesh#readme",
+  "bugs": {
+    "url": "https://github.com/QuintinBotes/proofmesh/issues"
+  },
+  "keywords": [
+    "code-graph",
+    "mcp",
+    "code-intelligence",
+    "static-analysis",
+    "coding-agents"
+  ],
   "files": [
     "dist"
   ],
@@ -14,5 +31,12 @@
   "dependencies": {
     "@astrojs/compiler": "4.0.0",
     "typescript": "^6.0.3"
+  },
+  "engines": {
+    "node": ">=22.14"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": false
   }
 }

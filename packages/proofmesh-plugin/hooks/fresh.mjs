@@ -10,7 +10,7 @@ import { deepestRoot } from './repos.mjs'
 
 const QUIET_MS = Number(process.env.PROOFMESH_HOOK_QUIET_MS ?? 4000)
 const STATE = process.env.PROOFMESH_HOOK_STATE ?? path.join(os.tmpdir(), `proofmesh-hooks-${os.userInfo().uid}`)
-const INSTALL = 'git clone https://github.com/QuintinBotes/proofmesh && cd proofmesh && pnpm install --frozen-lockfile && pnpm build && cd packages/proofmesh && npm link'
+const INSTALL = 'npm i -g proofmesh (until the first release is on npm, build it from a clone: git clone https://github.com/QuintinBotes/proofmesh && cd proofmesh && pnpm install --frozen-lockfile && pnpm build && cd packages/proofmesh && npm link)'
 let installed = true
 const proofmesh = (args) => { const r = spawnSync('proofmesh', args, { encoding: 'utf8' }); if (r.error?.code === 'ENOENT') installed = false; return r }
 const file = (id, kind) => path.join(STATE, `${id}.${kind}`)

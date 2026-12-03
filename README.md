@@ -19,16 +19,13 @@ Each answer names its snapshot's commit and says what it could not see. Use text
 
 ## Install
 
-Proofmesh runs on macOS and Linux (CI runs on Linux). Windows is not supported for now: it is untested, and the index host relies on POSIX process groups and `ps` for memory sampling (#890). You need Node.js 22.14+ and pnpm 10. For the C# precise tier you also need the .NET 10 SDK. The CLI is not on a package registry yet, so install it from a clone:
+Proofmesh runs on macOS and Linux (CI runs on Linux). Windows is not supported for now: it is untested, and the index host relies on POSIX process groups and `ps` for memory sampling (#890). You need Node.js 22.14 or later; for the C# precise tier, also the .NET 10 SDK.
 
 ```sh
-git clone https://github.com/QuintinBotes/proofmesh && cd proofmesh
-corepack enable                                  # provides pnpm
-pnpm install --frozen-lockfile && pnpm build     # builds the C# adapter too when dotnet is on PATH
-cd packages/proofmesh && npm link && cd ../..    # puts `proofmesh` on PATH
+npm i -g proofmesh
 ```
 
-Without `dotnet`, C# is read by the syntax tier. `proofmesh status` lists which adapters can run and why the others can't.
+Until the first release is published to npm, that command answers 404: build from a clone instead, as [CONTRIBUTING.md](CONTRIBUTING.md#set-up) describes, and run `npm link` in `packages/proofmesh` to put `proofmesh` on your PATH. Without `dotnet`, C# is read by the syntax tier. `proofmesh status` lists which adapters can run and why the others can't.
 
 ## Use it
 

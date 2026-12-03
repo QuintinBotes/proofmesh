@@ -46,6 +46,20 @@ describe('NFR013 FR070 FR073 NFR007 D12 AC33 release tooling builds, attests, si
     expect(fs.readFileSync(path.join(home, 'node_modules', 'proofmesh', 'dist', 'cli.mjs'), 'utf8')).not.toContain(ROOT)
   }, 300000)
 
+  it('FR10020 FR10022 FR10024 every packed tarball carries the licence, a README and npm metadata, and no debug symbols', () => {
+    for (const t of ['proofmesh-0.1.0.tgz', 'proofmesh-adapter-syntax-0.1.0.tgz', 'proofmesh-adapter-typescript-0.1.0.tgz']) {
+      const files = execFileSync('tar', ['-tzf', path.join(out, t)], { encoding: 'utf8' }).split('\n')
+      expect(files, t).toContain('package/LICENSE')
+      expect(files, t).toContain('package/README.md')
+      expect(files.filter((f) => f.endsWith('.pdb')), t).toEqual([])
+      const pkg = JSON.parse(execFileSync('tar', ['-xOzf', path.join(out, t), 'package/package.json'], { encoding: 'utf8' }))
+      expect(pkg.repository?.url, t).toBe('git+https://github.com/QuintinBotes/proofmesh.git')
+      expect(pkg.publishConfig?.access, t).toBe('public')
+      expect(pkg.engines?.node, t).toBe('>=22.14')
+      expect(JSON.stringify(pkg.dependencies ?? {}), t).not.toContain('workspace:')
+    }
+  })
+
   it('writes a CycloneDX SBOM and SLSA provenance whose subjects are the packed tarballs', () => {
     ok(run('sbom.mjs')); ok(run('provenance.mjs'))
     const sbom = JSON.parse(fs.readFileSync(path.join(out, 'sbom.cdx.json'), 'utf8'))

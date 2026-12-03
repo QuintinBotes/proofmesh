@@ -2674,3 +2674,8 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10001: MUST give the `references` (image), `exposes` rows of such a workload or Service the same `detail.conditional`.
 - FR10002: MUST show `conditional` on a `find_symbols` row (lean `conditional="..."`) and in `get_symbol` detail, and state in the `find_symbols` limitations that such a workload exists only when the chart renders it.
 - FR10003: MUST give each of FR10000 to FR10002 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10020: MUST pack every npm tarball (`proofmesh`, `@proofmesh/adapter-typescript`, `@proofmesh/adapter-syntax`) with the root `LICENSE`, a `README.md`, and no C# debug symbols (`.pdb`).
+- FR10021: MUST install the CLI in the README from npm (`npm i -g proofmesh`), keep the clone and `npm link` path in CONTRIBUTING.md, and give the npm command first in the plugin's install hint and README.
+- FR10022: MUST give each published `package.json` its repository, homepage, issue tracker, `engines.node` `>=22.14` and public `publishConfig`, and the CLI `os` darwin and linux.
+- FR10023: MUST describe in `RELEASING.md` how a maintainer packs, dry-runs, smoke-installs and publishes by hand; nothing in CI publishes.
+- FR10024: MUST give each of FR10020 to FR10023 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

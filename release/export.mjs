@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { readDenyList, scan } from './leak-scan.mjs'
 import { git, root } from './lib.mjs'
 
-export const EXPORTED = ['packages', 'adapters', 'apps', 'schemas', 'fixtures', 'e2e', 'policy', 'specs', 'docs/proofmesh', 'bench', 'release', 'scripts', 'Dockerfile', '.dockerignore', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.base.json', 'vitest.config.ts', '.gitignore', '.prettierrc.json', 'global.json', 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'README.md', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'GOVERNANCE.md', 'MAINTAINERS.md', 'SECURITY.md', 'THREAT_MODEL.md', 'COMPATIBILITY.md', 'ROADMAP.md', 'CHANGELOG.md']
+export const EXPORTED = ['packages', 'adapters', 'apps', 'schemas', 'fixtures', 'e2e', 'policy', 'specs', 'docs/proofmesh', 'bench', 'release', 'scripts', 'Dockerfile', '.dockerignore', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.base.json', 'vitest.config.ts', '.gitignore', '.prettierrc.json', 'global.json', 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'README.md', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'GOVERNANCE.md', 'MAINTAINERS.md', 'SECURITY.md', 'THREAT_MODEL.md', 'COMPATIBILITY.md', 'ROADMAP.md', 'CHANGELOG.md', 'RELEASING.md']
 
 export function exportTree(outDir, denyFile) {
   if (fs.existsSync(outDir) && fs.readdirSync(outDir).length) throw new Error(`${outDir} is not empty`)
