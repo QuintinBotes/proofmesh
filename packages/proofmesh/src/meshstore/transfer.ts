@@ -67,8 +67,11 @@ function checkRows(db: Database.Database): void {
 const metaOf = (db: Database.Database): Map<string, string> => new Map((db.prepare("select key, value from meta where key in ('analysis_mode', 'format_version', 'git', 'identity', 'snapshot_id')").all() as Array<{ key: string; value: string }>).map((r) => [r.key, r.value]))
 const adaptersOf = (identity: { adapters?: Array<{ id: string; version: string; entry_sha256: string }> }): Adapter[] => (identity.adapters ?? []).map((a) => ({ id: a.id, version: a.version, entry_sha256: a.entry_sha256 }))
 
-/** Writes a published snapshot built here, with its manifest, to a new file (FR1080). */
-export function exportSnapshot(dataDir: string, repositoryIdOrPath: string, snapshotId: string | undefined, out: string, writer: string, includeSource = false): Manifest {
+/**
+ * Writes a published snapshot built here, with its manifest, to a new file (FR1080). The manifest names no person or machine unless the caller
+ * passes a writer, and its time is the snapshot's own, so the same snapshot exports to the same bytes (FR9770 to FR9772).
+ */
+export function exportSnapshot(dataDir: string, repositoryIdOrPath: string, snapshotId: string | undefined, out: string, writer = 'proofmesh', includeSource = false): Manifest {
   const catalog = Catalog.open(dataDir)
   try {
     const repo = catalog.repository(repositoryIdOrPath)
@@ -97,7 +100,7 @@ export function exportSnapshot(dataDir: string, repositoryIdOrPath: string, snap
       schema_version: SNAPSHOT_EXPORT_VERSION, include_source: includeSource, objects,
       snapshot: { id: snapshot.id, format_version: meta.get('format_version')!, analysis_mode: snapshot.analysis_mode, identity_hash: snapshot.identity_hash },
       commit, adapters: adaptersOf(JSON.parse(meta.get('identity')!)), files: Object.fromEntries(files),
-      origin: { repository_id: repo.id, repository_name: repo.name, writer, exported_at: new Date().toISOString() },
+      origin: { repository_id: repo.id, repository_name: repo.name, writer, exported_at: snapshot.published_at ?? snapshot.created_at },
       store: { sha256: storeDigest, bytes: fs.statSync(store).size },
     }
     const manifest: Manifest = { ...body, manifest_sha256: sha256(canonicalJson(body)) }
