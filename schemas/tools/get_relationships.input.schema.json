@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "get_relationships.input.schema.json",
   "title": "get_relationships input",
-  "description": "Relationships of a symbol or file (subject_id or path) with the unresolved boundaries that could reach it. Calls only unless types are named. Inbound candidate and ambiguous calls naming the subject keep that resolution.",
+  "description": "Relationships of a symbol or file (subject_id or path) with the unresolved boundaries that could reach it. Calls only unless types are named.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
