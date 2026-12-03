@@ -1,7 +1,24 @@
 {
   "name": "@proofmesh/adapter-syntax",
   "version": "0.1.0",
+  "description": "The Tree-sitter syntax adapter of Proofmesh (Go, Java, Kotlin, Rust, Ruby, PHP, C/C++ and more). Installed with the proofmesh package; not meant to be used alone.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/QuintinBotes/proofmesh.git",
+    "directory": "adapters/syntax"
+  },
+  "homepage": "https://github.com/QuintinBotes/proofmesh#readme",
+  "bugs": {
+    "url": "https://github.com/QuintinBotes/proofmesh/issues"
+  },
+  "keywords": [
+    "code-graph",
+    "mcp",
+    "code-intelligence",
+    "static-analysis",
+    "coding-agents"
+  ],
   "files": [
     "dist"
   ],
@@ -50,5 +67,12 @@
     "./pattern": "./dist/pattern.mjs",
     "./metrics": "./dist/metrics.mjs",
     "./rules": "./dist/rules.mjs"
+  },
+  "engines": {
+    "node": ">=22.14"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": false
   }
 }

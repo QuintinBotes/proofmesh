@@ -1,8 +1,28 @@
 {
   "name": "proofmesh",
   "version": "0.1.0",
-  "description": "A code graph that shows its work.",
+  "description": "A code graph that shows its work: a local code graph for coding agents, with the file and line that prove each fact. Preview.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/QuintinBotes/proofmesh.git",
+    "directory": "packages/proofmesh"
+  },
+  "homepage": "https://github.com/QuintinBotes/proofmesh#readme",
+  "bugs": {
+    "url": "https://github.com/QuintinBotes/proofmesh/issues"
+  },
+  "keywords": [
+    "code-graph",
+    "mcp",
+    "code-intelligence",
+    "static-analysis",
+    "coding-agents"
+  ],
+  "os": [
+    "darwin",
+    "linux"
+  ],
   "files": [
     "bin",
     "dist"
@@ -30,5 +50,9 @@
     "better-sqlite3": "^13.0.3",
     "jsonc-parser": "3.3.1",
     "yaml": "^2.9.1"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": false
   }
 }
