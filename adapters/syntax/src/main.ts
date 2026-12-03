@@ -24,7 +24,7 @@ import { elixirCall } from './elixir.js'
 import { routeFacts } from './http-routes.js'
 import { webRouteFacts } from './web-routes.js'
 
-const VERSION = '0.8.4'
+const VERSION = '0.8.6'
 const SYNTAX_LANGUAGES = Object.keys(manifest).filter((l) => l !== 'hcl')
 // Tags kinds this tier keeps; variables, fields and properties are mostly locals and parameters, so they are left out. Proofmesh's
 // own queries name a property declared in a type's body `member`, and a database table or view `table`.
@@ -173,8 +173,13 @@ function boundedParse(reader: Parser, text: string): Tree {
 /** The Kotlin grammar wants a `;` between a class member and the `}` that closes the body on the same line, and without one it loses the rest of the file (#813). The parse is repeated with the last blank before each such `}` made a `;`, the same length so every offset is the file's, and kept when it has fewer errors. shortcut: a `}` with no blank before it is not repaired, when one turns up add the `;` and map offsets back. */
 function parseRepaired(reader: Parser, grammar: string, text: string): Tree {
   const tree = boundedParse(reader, text)
-  if (grammar !== 'kotlin' || !tree.rootNode.hasError) return tree
-  const repaired = boundedParse(reader, text.replace(/([^\s{;])([ \t]*)[ \t](?=\})/g, '$1$2;'))
+  if ((grammar !== 'kotlin' && grammar !== 'go') || !tree.rootNode.hasError) return tree
+  // Go 1.26 `new(expr)` (#971): the grammar reads the argument of `new` as a type, so a call in it is lost. The three letters of each `new` that the parse broke become blanks, the same length, so `(expr)` is read as an expression. shortcut: the blanked `new` is no call fact and the node text of a range that holds it shows blanks; when a fact needs that text, map it back.
+  const broken = grammar === 'go' ? tree.rootNode.descendantsOfType('call_expression').filter((c) => c.hasError && c.childForFieldName('function')?.type === 'identifier' && c.childForFieldName('function')!.text === 'new') : []
+  if (grammar === 'go' && !broken.length) return tree
+  let at = 0, patched = ''
+  for (const c of broken) { const f = c.childForFieldName('function')!; patched += text.slice(at, f.startIndex) + '   '; at = f.endIndex }
+  const repaired = boundedParse(reader, grammar === 'go' ? patched + text.slice(at) : text.replace(/([^\s{;])([ \t]*)[ \t](?=\})/g, '$1$2;'))
   const better = errors(repaired) < errors(tree)
   ;(better ? tree : repaired).delete()
   return better ? repaired : tree

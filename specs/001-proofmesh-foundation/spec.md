@@ -2679,3 +2679,11 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10022: MUST give each published `package.json` its repository, homepage, issue tracker, `engines.node` `>=22.14` and public `publishConfig`, and the CLI `os` darwin and linux.
 - FR10023: MUST describe in `RELEASING.md` how a maintainer packs, dry-runs, smoke-installs and publishes by hand; nothing in CI publishes.
 - FR10024: MUST give each of FR10020 to FR10023 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10060: MUST join the prefix of an enclosing Go `Group` or `Route` whose closure takes no parameter however many arguments follow the closure (`m.Group("/user", func() { m.Post("/login", h) }, reqSignOut)` is `POST user/login`; middleware values and calls such as `tokenRequiresScopes(...)` included), at every nesting level (#970).
+- FR10061: MUST leave a group with nothing after the closure as it was.
+- FR10062: MUST give each of FR10060 and FR10061 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10063: MUST record a call inside the argument of Go 1.26 `new(expr)` as any other call: `func F() *bool { return new(Helper()) }` makes `F` a caller of `Helper`, in a return, a composite literal or any other expression (#971).
+- FR10064: MUST record every call nested in that argument (`new(Wrapped(Other()))`).
+- FR10065: MUST record nothing but the builtin for `new(T)` with a type argument.
+- FR10066: MUST give each of FR10063 to FR10065 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10067: MUST report the syntax adapter at version 0.8.6 or later, its Go facts having changed.

@@ -6189,6 +6189,30 @@
     ],
     "FR10024": [
       "packages/proofmesh/test/release.test.ts"
+    ],
+    "FR10060": [
+      "packages/proofmesh/test/go-group-new-970-971.test.ts"
+    ],
+    "FR10061": [
+      "packages/proofmesh/test/go-group-new-970-971.test.ts"
+    ],
+    "FR10062": [
+      "packages/proofmesh/test/go-group-new-970-971.test.ts"
+    ],
+    "FR10063": [
+      "packages/proofmesh/test/go-group-new-970-971.test.ts"
+    ],
+    "FR10064": [
+      "packages/proofmesh/test/go-group-new-970-971.test.ts"
+    ],
+    "FR10065": [
+      "packages/proofmesh/test/go-group-new-970-971.test.ts"
+    ],
+    "FR10066": [
+      "packages/proofmesh/test/go-group-new-970-971.test.ts"
+    ],
+    "FR10067": [
+      "packages/proofmesh/test/go-group-new-970-971.test.ts"
     ]
   },
   "manual": {

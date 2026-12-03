@@ -219,7 +219,7 @@ function goRoutes(root: Node, c: RouteContext, out: Routes): void {
     const receiver = parts.fn.childForFieldName('operand')?.text, groups: Node[] = []
     for (let n: Node | null = call.parent; n; n = n.parent) {
       const owner = n.type === 'func_literal' && !named(n.childForFieldName('parameters')).length ? callOf(n.parent?.parent) : undefined
-      if (owner && (owner.field === 'Group' || owner.field === 'Route') && owner.args.length > 1 && owner.args.at(-1)!.id === n.id && owner.fn.childForFieldName('operand')?.text === receiver) groups.unshift(owner.args[0]!)
+      if (owner && (owner.field === 'Group' || owner.field === 'Route') && owner.args.slice(1).some((a) => a.id === n.id) && owner.fn.childForFieldName('operand')?.text === receiver) groups.unshift(owner.args[0]!)
     }
     for (const g of groups) {
       const p = stringOf(g, consts)
