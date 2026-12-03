@@ -60,8 +60,9 @@ describe('FR9524 get_relationships names the declarations on the external end of
 })
 
 describe('FR9525 the adapter version moves with what its output means', () => {
-  it('is 0.1.14', () => {
-    expect(/const string AdapterVersion = "([\d.]+)";/.exec(fs.readFileSync(`${ROOT}/adapters/csharp/Program.cs`, 'utf8'))?.[1]).toBe('0.1.14')
+  it('is 0.1.16 or later', () => {
+    const v = /const string AdapterVersion = "([\d.]+)";/.exec(fs.readFileSync(`${ROOT}/adapters/csharp/Program.cs`, 'utf8'))![1]!.split('.').map(Number)
+    expect(v[0]! * 1e6 + v[1]! * 1e3 + v[2]!).toBeGreaterThanOrEqual(1016)
   })
 })
 

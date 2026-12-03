@@ -5335,6 +5335,33 @@
     "FR9526": [
       "packages/proofmesh/test/csharp-external-declarations-885.test.ts"
     ],
+    "FR9400": [
+      "packages/proofmesh/test/secrets-887.test.ts"
+    ],
+    "FR9401": [
+      "packages/proofmesh/test/secrets-887.test.ts"
+    ],
+    "FR9402": [
+      "packages/proofmesh/test/secrets-887.test.ts"
+    ],
+    "FR9403": [
+      "packages/proofmesh/test/secrets-887.test.ts"
+    ],
+    "FR9404": [
+      "packages/proofmesh/test/secrets-887.test.ts"
+    ],
+    "FR9405": [
+      "packages/proofmesh/test/secrets-887.test.ts"
+    ],
+    "FR9406": [
+      "packages/proofmesh/test/secrets-887.test.ts"
+    ],
+    "FR9407": [
+      "packages/proofmesh/test/secrets-887.test.ts"
+    ],
+    "FR9408": [
+      "packages/proofmesh/test/secrets-887.test.ts"
+    ],
     "FR9470": [
       "packages/proofmesh/test/web-routes-879-880.test.ts"
     ],
@@ -5464,6 +5491,30 @@
     ],
     "FR9561": [
       "packages/proofmesh/test/mcp-config-clients.test.ts"
+    ],
+    "FR9570": [
+      "packages/proofmesh/test/csharp.this-receiver-875.test.ts"
+    ],
+    "FR9571": [
+      "packages/proofmesh/test/csharp.this-receiver-875.test.ts"
+    ],
+    "FR9572": [
+      "packages/proofmesh/test/csharp.this-receiver-875.test.ts"
+    ],
+    "FR9573": [
+      "packages/proofmesh/test/csharp.this-receiver-875.test.ts"
+    ],
+    "FR9574": [
+      "packages/proofmesh/test/csharp.this-receiver-875.test.ts"
+    ],
+    "FR9575": [
+      "packages/proofmesh/test/csharp.this-receiver-875.test.ts"
+    ],
+    "FR9576": [
+      "packages/proofmesh/test/csharp.this-receiver-875.test.ts"
+    ],
+    "FR9577": [
+      "packages/proofmesh/test/csharp.this-receiver-875.test.ts"
     ],
     "FR9314": [
       "packages/proofmesh/test/typescript-owner-path-687.test.ts"

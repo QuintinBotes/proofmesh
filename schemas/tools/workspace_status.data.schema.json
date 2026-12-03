@@ -974,6 +974,16 @@
         }
       }
     },
+    "redacted_secrets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["files", "by_rule"],
+      "description": "Files whose captured copy had a credential-shaped span overwritten before analysis (FR9400 to FR9404), present when there are any: how many, and for each rule how many files it redacted a span in. No value is kept.",
+      "properties": {
+        "files": { "type": "integer", "minimum": 1 },
+        "by_rule": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 } }
+      }
+    },
     "env_vars": {
       "type": "object",
       "additionalProperties": false,
