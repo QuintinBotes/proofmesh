@@ -293,7 +293,7 @@ current: boolean
 }
 
 /**
- * What changing symbols or files could affect: everything reaching them along resolved relationships, with totals by depth, project, area and team. Not a safety proof: unresolved calls could also reach them. A file subject follows imports, each file once at its shortest depth.
+ * What changing symbols or files could affect: everything reaching them along resolved relationships, with totals by depth, project, area and team. Not a safety proof: unresolved calls could also reach them.
  */
 export interface AnalyzeImpactInput {
 /**
@@ -2755,7 +2755,7 @@ current: boolean
 }
 
 /**
- * Tests that statically reach symbols or files, each with its evidence kind (call, transitive_call, dispatch, reference, import_only) and chain, strongest first. Tests are recognised by path and naming; ones reaching the code only through unresolved calls, reflection or configuration are missed.
+ * Tests that statically reach symbols or files, each with its evidence kind and chain, strongest first. Tests are recognised by path and naming; ones reaching the code only through unresolved calls, reflection or configuration are missed.
  */
 export interface FindTestsInput {
 /**
@@ -4663,7 +4663,7 @@ generated?: boolean
 }
 
 /**
- * Graph of areas: the children of a directory (subdirectories, files) or of a file (its symbols), each with symbol count, and the resolved relationships between them. Single-child chains collapse; text filters to children with a matching symbol.
+ * Graph of areas: the children of a directory (subdirectories, files) or of a file (its symbols), each with symbol count, and the resolved relationships between them.
  */
 export interface GetOverviewInput {
 /**
@@ -5358,7 +5358,7 @@ unread: boolean
 }
 
 /**
- * Relationships of a symbol or file (subject_id or path) with the unresolved boundaries that could reach it. Calls only unless types are named. Inbound candidate and ambiguous calls naming the subject keep that resolution.
+ * Relationships of a symbol or file (subject_id or path) with the unresolved boundaries that could reach it. Calls only unless types are named.
  */
 export interface GetRelationshipsInput {
 /**
@@ -6176,7 +6176,7 @@ message: string
 }
 
 /**
- * Innermost symbol holding each of 1 to 100 locations (path:line or path:line:column, column ignored), in every tier: id, stable_key, kind, lines, tier; the file's module when none holds the line. Lean rows: location, then name path:line kind, or - and the reason.
+ * Innermost symbol holding each of 1 to 100 locations (path:line or path:line:column, column ignored), in every tier: id, stable_key, kind, lines, tier; the file's module when none holds the line.
  */
 export interface GetSymbolsAtInput {
 /**
@@ -7169,7 +7169,7 @@ session_id?: string
 }
 
 /**
- * Tool catalog (each query with its profile and schemas, whether it pages or spans a workspace), the contract manifest, and the newest query records (never inputs or results).
+ * Tool catalog (each query with its profile and schemas, whether it pages or spans a workspace), the contract manifest.
  */
 export interface ListQueriesInput {
 /**
@@ -7216,7 +7216,7 @@ ref: (string | null)
 }
 
 /**
- * Registered repositories with repository_id, root (and whether it exists), current snapshot and commit. Needs no repository_id; call first when several are registered.
+ * Registered repositories with repository_id, root (and whether it exists), current snapshot and commit.
  */
 export interface ListRepositoriesInput {
 /**
