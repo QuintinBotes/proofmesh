@@ -966,10 +966,12 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       // A key the core had to disambiguate means an adapter named two declarations alike: recorded, never silent (FR147).
       const disambiguated = patch ? mergeDisambiguated((JSON.parse(patch.meta.get('key_disambiguated') ?? '{"keys":[]}') as { keys: Array<[string, string]> }).keys, writer.disambiguated, patch.files, runs.flatMap((r) => r.sources.map((x) => x.path))) : writer.disambiguated
       if (disambiguated.length) db.prepare("insert into meta (key, value) values ('key_disambiguated', ?)").run(canonicalJson({ count: disambiguated.length, truncated: false, keys: disambiguated }))
+      if (patch) writeProgress('uncited evidence')()
       if (patch) db.transaction(() => dropUncited(db, evidenceFiles, [...SEAMS, ...MENTIONS, ...rewritten, ...(reown ? ['codeowners'] : [])]))()
       // A removed file's rows are gone once nothing cites them; one still cited would name a file the snapshot does not hold.
       if (patch?.removed.length && db.prepare('select 1 from evidence where file_id in (select value from json_each(@f)) union all select 1 from symbol where file_id in (select value from json_each(@f)) limit 1').get({ f: JSON.stringify(patch.removed.map(fileId)) })) throw new NotPatchable('a row still cites a removed file')
       // Build modules a syntax-tier edge ties into a cycle, in an ecosystem whose builds forbid one (FR178).
+      writeProgress('module cycles')()
       const cycles = moduleCycles(db)
       db.prepare("insert into meta (key, value) values ('ffi_seams', ?)").run(ffiCensus(ffi))
       if (cycles.length) db.prepare("insert into meta (key, value) values ('module_cycles', ?)").run(canonicalJson(cycles))

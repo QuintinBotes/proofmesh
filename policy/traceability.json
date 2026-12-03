@@ -4976,6 +4976,18 @@
     ],
     "FR8828": [
       "packages/proofmesh/test/one-edit-host-625.test.ts"
+    ],
+    "FR8940": [
+      "packages/proofmesh/test/patch-passes-831.test.ts"
+    ],
+    "FR8941": [
+      "packages/proofmesh/test/patch-passes-831.test.ts"
+    ],
+    "FR8942": [
+      "packages/proofmesh/test/patch-passes-831.test.ts"
+    ],
+    "FR8943": [
+      "packages/proofmesh/test/patch-passes-831.test.ts"
     ]
   },
   "manual": {
