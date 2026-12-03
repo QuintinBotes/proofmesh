@@ -1,0 +1,21 @@
+{
+  "facts": [
+    { "path": "src/app/legacy/legacy.component.ts", "line": 3, "type": "renders", "from": "LegacyComponent", "to": "BadgeComponent", "resolution": "resolved", "reason": null, "template_line": "1" },
+    { "path": "src/app/legacy/legacy.component.ts", "line": 3, "type": "renders", "from": "LegacyComponent", "to": "ChipComponent", "resolution": "resolved", "reason": null, "template_line": "1" },
+    { "path": "src/app/legacy/legacy.component.ts", "line": 3, "type": "renders", "from": "LegacyComponent", "to": null, "resolution": "unresolved", "reason": "unknown_name", "template_line": "2", "name": "app-order-row" },
+    { "path": "src/app/legacy/legacy.component.ts", "line": 3, "type": "calls", "from": "LegacyComponent", "to": "LegacyComponent.show", "resolution": "resolved", "reason": null, "template_line": "3" },
+    { "path": "src/app/legacy/legacy.component.ts", "line": 3, "type": "calls", "from": "LegacyComponent", "to": "LegacyComponent.refresh", "resolution": "resolved", "reason": null, "template_line": "4" },
+    { "path": "src/app/legacy/legacy.component.ts", "line": 3, "type": "references", "from": "LegacyComponent", "to": "LegacyComponent.rows", "resolution": "resolved", "reason": null, "template_line": "6" },
+    { "path": "src/app/order-list.component.ts", "line": 4, "type": "calls", "from": "OrderListComponent", "to": "OrderListComponent.save", "resolution": "resolved", "reason": null, "template_line": "1" },
+    { "path": "src/app/order-list.component.ts", "line": 4, "type": "calls", "from": "OrderListComponent", "to": "OrderListComponent.total", "resolution": "resolved", "reason": null, "template_line": "1" },
+    { "path": "src/app/order-list.component.ts", "line": 4, "type": "renders", "from": "OrderListComponent", "to": "OrderRowComponent", "resolution": "resolved", "reason": null, "template_line": "2" },
+    { "path": "src/app/order-list.component.ts", "line": 4, "type": "references", "from": "OrderListComponent", "to": "OrderListComponent.orders", "resolution": "resolved", "reason": null, "template_line": "2" },
+    { "path": "src/app/order-list.component.ts", "line": 4, "type": "renders", "from": "OrderListComponent", "to": null, "resolution": "unresolved", "reason": "unknown_name", "template_line": "3", "name": "app-missing" },
+    { "path": "src/app/order-list.component.ts", "line": 4, "type": "references", "from": "OrderListComponent", "to": "OrderListComponent.trackById", "resolution": "resolved", "reason": null, "template_line": "5" },
+    { "path": "src/app/order-row.component.ts", "line": 6, "type": "calls", "from": "OrderRowComponent", "to": "OrderRowComponent.open", "resolution": "resolved", "reason": null },
+    { "path": "src/app/order-row.component.ts", "line": 6, "type": "calls", "from": "OrderRowComponent", "to": "OrderRowComponent.label", "resolution": "resolved", "reason": null }
+  ],
+  "inline_site_text": ["open", "label"],
+  "inbound_save": ["OrderListComponent"],
+  "unused": ["src/app/legacy/legacy.module:LegacyModule", "src/app/order-list.component:OrderListComponent"]
+}

@@ -1,0 +1,6 @@
+<button (click)="save()">{{ total() | currency }}</button>
+<app-order-row [order]="orders[0]" />
+<app-missing></app-missing>
+<ul>
+  <li *ngFor="let o of orders; trackBy: trackById">{{ o.id }}</li>
+</ul>
