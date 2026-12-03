@@ -4986,6 +4986,21 @@
     "FR9074": [
       "packages/proofmesh/test/patch-shared-evidence-842.test.ts"
     ],
+    "FR9090": [
+      "packages/proofmesh/test/compile-cache-dir-848.test.ts"
+    ],
+    "FR9091": [
+      "packages/proofmesh/test/compile-cache-dir-848.test.ts"
+    ],
+    "FR9092": [
+      "packages/proofmesh/test/compile-cache-dir-848.test.ts"
+    ],
+    "FR9093": [
+      "packages/proofmesh/test/compile-cache-dir-848.test.ts"
+    ],
+    "FR9094": [
+      "packages/proofmesh/test/compile-cache-dir-848.test.ts"
+    ],
     "FR8770": [
       "packages/proofmesh/test/write-checks-624.test.ts"
     ],
