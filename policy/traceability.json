@@ -5039,6 +5039,27 @@
     "FR9094": [
       "packages/proofmesh/test/compile-cache-dir-848.test.ts"
     ],
+    "FR9150": [
+      "packages/proofmesh/test/py-add-file.test.ts"
+    ],
+    "FR9151": [
+      "packages/proofmesh/test/py-add-file.test.ts"
+    ],
+    "FR9152": [
+      "packages/proofmesh/test/py-add-file.test.ts"
+    ],
+    "FR9153": [
+      "packages/proofmesh/test/py-add-file.test.ts"
+    ],
+    "FR9154": [
+      "packages/proofmesh/test/py-add-file.test.ts"
+    ],
+    "FR9155": [
+      "packages/proofmesh/test/py-add-file.test.ts"
+    ],
+    "FR9156": [
+      "packages/proofmesh/test/py-add-file.test.ts"
+    ],
     "FR8770": [
       "packages/proofmesh/test/write-checks-624.test.ts"
     ],
