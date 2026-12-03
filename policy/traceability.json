@@ -5903,6 +5903,21 @@
     "FR9873": [
       "packages/proofmesh/test/backstage-title-940.test.ts"
     ],
+    "FR9880": [
+      "packages/proofmesh/test/yaml-nesting-limit-941.test.ts"
+    ],
+    "FR9881": [
+      "packages/proofmesh/test/yaml-nesting-limit-941.test.ts"
+    ],
+    "FR9882": [
+      "packages/proofmesh/test/yaml-nesting-limit-941.test.ts"
+    ],
+    "FR9883": [
+      "packages/proofmesh/test/yaml-nesting-limit-941.test.ts"
+    ],
+    "FR9884": [
+      "packages/proofmesh/test/yaml-nesting-limit-941.test.ts"
+    ],
     "FR9770": [
       "packages/proofmesh/test/snapshot-transfer.test.ts"
     ],

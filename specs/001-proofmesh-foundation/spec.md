@@ -2601,6 +2601,11 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9871: MUST record no title for an entity without one: the name is not copied into it.
 - FR9872: MUST NOT guess a title that is not a plain scalar (a list, a mapping, or a value written with `{{ ... }}`): the entity carries none.
 - FR9873: MUST report the build adapter at 0.3.5 or later, and give each of FR9870 to FR9872 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9880: MUST NOT report YAML nested deeper than the reader's limit of 200 levels as `invalid_yaml`, since it is valid: a document past the limit is unread with the reason `nesting_limit`, naming the limit (`nesting_limit:document N: line L: nesting is deeper than 200 levels` for one document of a multi-document file; `nesting_limit:line L: ...` when the file fails), and a file whose only documents are past the limit fails with it (#941).
+- FR9881: MUST keep the facts of the other documents of a file when one is past the limit: the file is `indexed` with `symbols: partial` and the document is named with its index and line.
+- FR9882: MUST keep `invalid_yaml` for text that is not YAML (FR9831, FR9834, FR9835).
+- FR9883: MUST report the build adapter at 0.3.6 or later.
+- FR9884: MUST give each of FR9880 to FR9883 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9790: `proofmesh --version` (also `-v`) MUST print one line, the package version with the build commit as semver build metadata (`0.1.0+abc1234`, `.dirty` appended for a build with uncommitted changes, the bare version outside a git checkout), and `proofmesh version` MUST print that line, then the full commit and the store, snapshot-export, link and bundle format versions the build writes (#906).
 - FR9791: A command run from a clone whose `dist` was built from a commit whose `packages` or `schemas` differ from `HEAD` MUST warn once on stderr, naming both commits, only when stderr is a terminal (or `PROOFMESH_STALE_CHECK=1`) and never for `mcp` or `trail`, and MUST stay silent when only other files changed or git cannot tell (#906).
 - FR9792: `export --format csv` MUST refuse an `--out` ending in `.csv` with a message that suggests a directory name and creates nothing, and `--help` MUST say that csv writes a directory (#907).

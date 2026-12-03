@@ -9,12 +9,12 @@ import readline from 'node:readline'
 import { byteOffsets, send, type Range } from './common.js'
 import { parseStarlark, type SNode, type StarlarkFile } from './starlark.js'
 import { parseToml, type JNode } from './toml.js'
-import { MAX_DEPTH, externalRefs, openApiEndpoints, parseYaml } from './openapi.js'
+import { MAX_DEPTH, NestingLimit, externalRefs, openApiEndpoints, parseYaml } from './openapi.js'
 import { graphqlDocument, protoContracts } from './contracts.js'
 import { deployFacts } from './deploy.js'
 import { ParseError, catalogLookup, parseXml, readBuildScript, readCatalog, readPom, readSettings, type Catalog, type GradleDep, type Pom, type XNode } from './jvm.js'
 
-const VERSION = '0.3.5'
+const VERSION = '0.3.6'
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 type Fact = Record<string, unknown>
 type Manifest = { path: string; dir: string; text: string; at: Uint32Array; lines: number[] }
@@ -238,6 +238,7 @@ function load(file: string): Manifest {
 
 function fail(file: string, e: unknown, manifest: Manifest | undefined, kind: string) {
   if (!(e instanceof ParseError)) throw e
+  if (e instanceof NestingLimit) kind = 'nesting_limit'
   results.set(file, { status: 'failed', detail: `${kind}:line ${manifest ? lineOf(manifest, e.offset) : 1}: ${e.message}` })
 }
 
