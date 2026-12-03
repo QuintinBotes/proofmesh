@@ -21,9 +21,10 @@ import { luaBindings } from './lua.js'
 import { goLiteralInitializer, goMethodResult } from './go-scope.js'
 import { zigCalls } from './zig.js'
 import { elixirCall } from './elixir.js'
+import { routeFacts } from './http-routes.js'
 import { webRouteFacts } from './web-routes.js'
 
-const VERSION = '0.8.1'
+const VERSION = '0.8.2'
 const SYNTAX_LANGUAGES = Object.keys(manifest).filter((l) => l !== 'hcl')
 // Tags kinds this tier keeps; variables, fields and properties are mostly locals and parameters, so they are left out. Proofmesh's
 // own queries name a property declared in a type's body `member`, and a database table or view `table`.
@@ -346,6 +347,10 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
   // A C or C++ definition is tagged at its declarator, and the body it holds hangs from the function_definition above.
   const extent = (d: (typeof defs)[number]) => { let p = d.node.parent; while (p && /^(pointer|reference|parenthesized)_declarator$/.test(p.type)) p = p.parent; return (lang === 'c' || lang === 'cpp' || lang === 'objc') && d.node.type === 'function_declarator' && p?.type === 'function_definition' ? p : d.node }
   const enclosing = (n: Node) => defs.filter((d) => within(n, extent(d)) || (d.body && within(n, d.body)) || d.node === n).sort((a, b) => b.node.startIndex - a.node.startIndex)[0]?.id ?? moduleId
+  // HTTP routes (#877, #878): Spring's mappings and Go's registrations are endpoints that expose their handlers; an inline Go handler is a function symbol, so its calls are its own.
+  const routes = routeFacts(lang, tree.rootNode, text, { file, module, range, symbolIds: new Set(symbols.map((s) => s.local_id as string)), enclosing })
+  symbols.push(...routes.symbols)
+  defs.push(...routes.defs)
   const relationships: Array<Record<string, unknown>> = calls.map((c) => ({ type: 'calls', origin: 'syntax', source: { symbol: enclosing(c.node) }, site: { path: file, range: c.site }, resolution: 'unresolved', reason: 'outside_capability', detail: { callee: c.name, ...c.facts, callee_start: String(c.at.start_byte), callee_end: String(c.at.end_byte) } }))
   for (const v of goTypeReferences) relationships.push({
     type: 'references', origin: 'syntax', source: { symbol: v.id }, site: { path: file, range: range(v.node) },
@@ -398,6 +403,7 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
     const declared = symbols.find((s) => s.kind === 'table' && key(s) === t.parts.join('.').toLowerCase())
     relationships.push({ type: 'references', origin: 'syntax', source: { symbol: enclosing(t.name) }, site: { path: file, range: range(t.name) }, ...(declared ? { resolution: 'candidate', candidates: [declared.local_id] } : { resolution: 'unresolved', reason: 'outside_capability' }), detail: { name: t.parts.join('.') } })
   }
+  relationships.push(...routes.relationships)
   // Schema facts (#609): columns, indexes, keys, triggers and the ordered changes a DDL or migration file makes; a table the grammar missed is declared here.
   if (lang === 'sql' && !cell) {
     const migration = migrationOf(file)
@@ -421,7 +427,7 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
   }
   // Imports and references are partial wherever the language names any: this tier resolves neither.
   const named = (capture: string, found: number) => (!query.captureNames.includes(capture) ? 'unsupported' : found ? 'partial' : 'complete')
-  return { symbols, relationships, result: { path: file, status: 'ok', capabilities: { text: 'complete', syntax, symbols: 'partial', imports: query.captureNames.includes('import') ? 'partial' : 'unsupported', references: lua || goTypeReferences.length ? 'partial' : named('reference.table', references.length), resolved_calls: 'unsupported' } } }
+  return { symbols, relationships, result: { path: file, status: 'ok', capabilities: { text: 'complete', syntax, symbols: 'partial', imports: query.captureNames.includes('import') ? 'partial' : 'unsupported', references: lua || goTypeReferences.length ? 'partial' : named('reference.table', references.length), resolved_calls: 'unsupported', ...(routes.relationships.length ? { framework: 'partial' } : {}) } } }
 }
 
 readline.createInterface({ input: process.stdin }).on('line', async (line) => {
