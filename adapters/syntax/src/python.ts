@@ -14,7 +14,7 @@ import { alembicFacts } from './alembic.js'
 import { ranger, schemaFacts } from './schema.js'
 import { byteOffsets, lastLine, parser, send, toolchain, type Range } from './common.js'
 
-const VERSION = '0.3.3'
+const VERSION = '0.3.4'
 type Sym = { local_id: string; path: string; kind: string; name: string; qualified_name: string; range: Range; signature: string | null; roles?: string[] }
 type Location = { uri?: string; targetUri?: string; range?: { start: { line: number; character: number } }; targetSelectionRange?: { start: { line: number; character: number } } }
 
@@ -356,9 +356,9 @@ function targets(r: ImportRef): string[] {
 /** Every workspace file Pyright may read to resolve this file's imports: each package on a dotted path and the module itself, as
  *  source or stub, searched as Pyright searches: from the workspace root and, for an absolute import, from the importing file's own
  *  directory and each editable install's directory too. */
-function dependencies(file: string, f: FileFacts): string[] {
+function dependencies(file: string, f: FileFacts, dirs: Set<string>): { files: string[]; dirs: string[] } {
   const dir = path.posix.dirname(file) === '.' ? '' : path.posix.dirname(file)
-  const out = new Set<string>()
+  const out = new Set<string>(), seen = new Set<string>()
   const editable = extraPaths.filter((p) => p.startsWith(workspace + '/')).map((p) => path.relative(workspace, p))
   for (const r of importRefs(file, f)) {
     const parts = r.dotted.split('.').filter(Boolean)
@@ -366,12 +366,14 @@ function dependencies(file: string, f: FileFacts): string[] {
     for (const base of r.relative ? [r.base] : ['', dir, ...editable]) {
       for (const p of named) {
         const rel = path.posix.join(base, ...p)
+        // A directory with no __init__ is a namespace package: it makes an import resolve, or not, though no file is named.
+        if (dirs.has(rel)) seen.add(rel)
         for (const c of [`${rel}.py`, `${rel}.pyi`, `${rel}/__init__.py`, `${rel}/__init__.pyi`]) if (pythonFiles.has(c.replace(/^\.\//, ''))) out.add(c.replace(/^\.\//, ''))
       }
     }
   }
   out.delete(file)
-  return [...out].sort()
+  return { files: [...out].sort(), dirs: [...seen].sort() }
 }
 
 const ASSIGNS_ATTRIBUTE = /\b(?:self|cls)\.\w+[^\n(]*=(?!=)/
@@ -395,15 +397,21 @@ function outline(f: FileFacts): string {
 }
 
 /** Units (A16): one per file, keyed by its own text and a digest of the outlines of every file it imports, directly or not (the import
- *  graph's strongly connected groups, each digested over its dependencies' digests). The id also carries a hash of every Python path,
- *  because adding or removing a module can change what any import resolves to. An edit that leaves a file's outline alone re-analyses
- *  that file only; one that changes it re-analyses the files that import it, directly or not. */
+ *  graph's strongly connected groups, each digested over its dependencies' digests), and by what the repository's other files could
+ *  change for it: which files and directories its imports find, whether each module root it names is in the repository, and whether
+ *  any file imports Pulumi or the source folder exists. No list of paths is in a key (#856), so adding or removing a module nothing
+ *  it imports is named by re-analyses that file alone. An edit that leaves a file's outline alone re-analyses that file only; one that
+ *  changes it re-analyses the files that import it, directly or not. */
 async function units(): Promise<Array<{ id: string; files: string[]; depends_on: string[] }>> {
   const files = [...pythonFiles].sort()
   const all = await Promise.all(files.map(readFacts))
-  const deps = new Map(files.map((p, i) => [p, dependencies(p, all[i]!)] as const))
+  const dirs = new Set(files.flatMap((p) => { const out: string[] = []; for (let d = path.posix.dirname(p); d !== '.' && d !== '/'; d = path.posix.dirname(d)) out.push(d); return out }))
+  const found = new Map(files.map((p, i) => [p, dependencies(p, all[i]!, dirs)] as const))
+  const deps = new Map(files.map((p) => [p, found.get(p)!.files] as const))
   const outlines = new Map(files.map((p, i) => [p, createHash('sha256').update(outline(all[i]!)).digest('hex')] as const))
-  const paths = createHash('sha256').update(files.join('\n')).digest('hex').slice(0, 16)
+  // What a file's calls and Pulumi rules read of the whole repository: the module roots its imports name, and the two repository-wide flags.
+  const everywhere = JSON.stringify([sourceRoots, await importsPackage(/^pulumi/)])
+  const roots = new Map(files.map((p, i) => [p, [...new Set([...imported(all[i]!).values()].map((v) => v.split('.')[0]!))].sort().map((r) => `${r}:${isWorkspaceModule(r)}`)] as const))
   const index = new Map<string, number>(), low = new Map<string, number>(), stack: string[] = [], onStack = new Set<string>(), groups: string[][] = []
   // Tarjan's algorithm. shortcut: recursive, so an import chain thousands of modules deep could exhaust the stack; make it iterative then.
   const visit = (v: string) => {
@@ -423,10 +431,10 @@ async function units(): Promise<Array<{ id: string; files: string[]; depends_on:
   const digestOf = new Map<string, string>()
   for (const g of groups) {
     const imported = [...new Set(g.flatMap((p) => deps.get(p)!.filter((d) => !g.includes(d)).map((d) => digestOf.get(d)!)))].sort()
-    const digest = createHash('sha256').update(JSON.stringify([g.map((p) => [p, outlines.get(p)]), imported])).digest('hex').slice(0, 16)
+    const digest = createHash('sha256').update(JSON.stringify([g.map((p) => [p, outlines.get(p), found.get(p)!.files, found.get(p)!.dirs, roots.get(p)]), imported, everywhere])).digest('hex').slice(0, 16)
     for (const p of g) digestOf.set(p, digest)
   }
-  return files.map((p) => ({ id: `${paths}:${p}:${digestOf.get(p)}`, files: [p], depends_on: [] }))
+  return files.map((p) => ({ id: `${p}:${digestOf.get(p)}`, files: [p], depends_on: [] }))
 }
 
 // ---- Calls ----
