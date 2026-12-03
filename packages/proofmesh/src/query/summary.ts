@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3'
+import { isScoped, type Scope } from '../indexer/scope.js'
 import type { Envelope } from '../core/generated.js'
 import { excludeGeneratedSql } from './generated-policy.js'
 
@@ -74,6 +75,13 @@ export function partialLimitations(db: Database.Database, id: string): string[] 
   if (!row) return []
   const p = JSON.parse(row.value) as { adapters: string[]; missing: number; files: number }
   return [`partial: adapter ${p.adapters.join(', ')} failed, ${p.missing} of ${p.files} files are missing from snapshot ${id} (failed with adapter_died); answers leave them out. Index again to complete the snapshot.`]
+}
+
+/** The scope a snapshot was indexed under (#886), from the analysis configuration it recorded; none for an unscoped snapshot. */
+export function snapshotScope(db: Database.Database): Scope | undefined {
+  const row = db.prepare("select value from meta where key = 'analysis_config'").get() as { value: string } | undefined
+  const scope = row ? (JSON.parse(row.value) as { scope?: Scope }).scope : undefined
+  return isScoped(scope) ? scope : undefined
 }
 
 export function snapshotSummary(db: Database.Database, snapshotId: string): SnapshotSummary {

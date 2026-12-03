@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "analyze_impact.input.schema.json",
   "title": "analyze_impact input",
-  "description": "What changing symbols or files could affect: everything reaching them along resolved relationships, with totals by depth, project, area and team. Not a safety proof: unresolved calls could also reach them. A file subject follows imports, each file once at its shortest depth.",
+  "description": "What changing symbols or files could affect: everything reaching them along resolved relationships, with totals by depth, project, area and team. Not a safety proof: unresolved calls could also reach them.",
   "type": "object",
   "additionalProperties": false,
   "properties": {

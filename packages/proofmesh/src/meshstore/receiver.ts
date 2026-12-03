@@ -14,8 +14,10 @@ export type ReceiverTypes = ReturnType<typeof receiverTypes>
 /** The type that declares a member (by qualified name, in the member's file) and the types a type derives from, for what a receiver can run. */
 export function receiverTypes(db: Database.Database) {
   // The type is looked up in the member's own file, which the file index serves; a partial type declared elsewhere is unknown, so nothing is pruned for it.
-  const typeOfMember = db.prepare("select t.id from symbol m join symbol t on t.file_id = m.file_id and t.qualified_name = substr(m.qualified_name, 1, length(m.qualified_name) - length(m.name) - 1) where m.id = ? and t.kind in ('class', 'struct', 'interface') limit 1")
-  const bases = db.prepare("select dst as id from edge where src = ? and type in ('inherits', 'implements') and resolution = 'resolved'")
+  // Prepared on first use: a graph without symbols (the traversal test oracle's tables) asks for nothing.
+  const lazy = (sql: string) => { let st: Database.Statement | undefined; return { get: (...a: unknown[]) => (st ??= db.prepare(sql)).get(...a), all: (...a: unknown[]) => (st ??= db.prepare(sql)).all(...a) } }
+  const typeOfMember = lazy("select t.id from symbol m join symbol t on t.file_id = m.file_id and t.qualified_name = substr(m.qualified_name, 1, length(m.qualified_name) - length(m.name) - 1) where m.id = ? and t.kind in ('class', 'struct', 'interface') limit 1")
+  const bases = lazy("select dst as id from edge where src = ? and type in ('inherits', 'implements') and resolution = 'resolved'")
   const typeCache = new Map<string, string | undefined>(), ancestorCache = new Map<string, Set<string>>()
   const typeOf = (member: string) => {
     if (!typeCache.has(member)) typeCache.set(member, (typeOfMember.get(member) as { id: string } | undefined)?.id)
@@ -30,7 +32,7 @@ export function receiverTypes(db: Database.Database) {
     return out
   }
   // The class a call names, by qualified name; two classes of one name (in different projects) are not told apart, so neither is taken.
-  const typeNamed = db.prepare("select id from symbol where qualified_name = ? and kind in ('class', 'struct') limit 2")
+  const typeNamed = lazy("select id from symbol where qualified_name = ? and kind in ('class', 'struct') limit 2")
   const namedCache = new Map<string, string | undefined>()
   const named = (name: string | null | undefined) => {
     if (!name) return undefined

@@ -4,7 +4,7 @@ Proofmesh serves its tools over MCP on stdio (`proofmesh mcp`) and over Streamab
 
 ## Tool profiles (FR420 to FR423)
 
-A client that does not defer tool loading puts every listed tool's name, description and input schema into the model's context before the first question. So `proofmesh mcp` lists only the `core` profile, whose `tools/list` stays under 20,000 bytes (17,995 bytes for 14 core tools; a test fails when the headroom drops below 1,000):
+A client that does not defer tool loading puts every listed tool's name, description and input schema into the model's context before the first question. So `proofmesh mcp` lists only the `core` profile, whose `tools/list` stays under 20,000 bytes (18,963 bytes for 14 core tools, annotations included; a test fails when the headroom drops below 1,000):
 
 | Profile | Tools |
 |---|---|
@@ -19,9 +19,13 @@ A client that does not defer tool loading puts every listed tool's name, descrip
 - `list_queries` lists every tool with its `profile`, loaded or not, and says how to load the others.
 - A call to a tool of a profile the server was not started with is `INVALID_ARGUMENT` with `details.profile` naming the profile, and the message says which `--tools` option loads it.
 
+## Tool annotations (#888, FR9546 to FR9550)
+
+Every tool of every profile carries MCP `annotations`, so a client that runs read-only tools in parallel or without a confirmation prompt can do so. A query tool is `readOnlyHint: true, destructiveHint: false, openWorldHint: false`: it reads a sealed snapshot and reaches nothing outside the machine. `freshness: "strict"` can start an index job when the working tree differs from the snapshot; that writes only Proofmesh's own data directory (as every call writes its query record) and never the repository, so the hint stays `true`. The tools that start or store something, `request_index`, `save_memory`, `impact_completeness` (it indexes a commit that has no snapshot) and `prepare_verification`, are `readOnlyHint: false, destructiveHint: false, openWorldHint: false`, and `idempotentHint: true` except `prepare_verification`, whose binding carries the time it was prepared. `apply_edit` and `discard_edit` (`--editor`) change only the connection's own edit view and are idempotent. The annotations count against the 20,000 bytes of the core `tools/list`; to keep the 1,000-byte headroom some descriptions lost detail the input schema or the server instructions already give. A test fails when a tool has no annotations.
+
 ## Connecting a Diderot evidence reader
 
-Start Proofmesh with `proofmesh mcp --http --port 7719 --tools evidence`. The four tools carry MCP read-only hints. Symbol lookup and relationship queries read sealed snapshot tables. Evidence reads verify the stored source bytes. Strict freshness can start an index, so this profile accepts only snapshot freshness. Adding `core` or `all` restores the broader versions of these tools and removes their read-only hints.
+Start Proofmesh with `proofmesh mcp --http --port 7719 --tools evidence`. The four tools carry MCP read-only hints. Symbol lookup and relationship queries read sealed snapshot tables. Evidence reads verify the stored source bytes. Strict freshness can start an index, so this profile accepts only snapshot freshness. Adding `core` or `all` restores the broader versions of these tools, which accept strict freshness; their annotations are the same.
 
 The repository and its published facts stay unchanged. Successful queries record the tool, input hash and timing in the local catalog. If session trail recording is enabled, the catalog also records subject ids and paths. Pagination can create a local cursor-signing key. Reads can warm process and filesystem caches. The data directory must be writable.
 
