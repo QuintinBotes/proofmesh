@@ -269,24 +269,44 @@ function censusLabel(d: Discovered, root: string): NonNullable<Discovered['censu
   return found.name === 'unknown' ? { language: 'unknown', kind: 'unknown', extension: found.extension! } : { language: found.name, kind: found.kind }
 }
 
-/** The git facts of a commit-ish in the working tree at root: HEAD unless another is named. */
-export function gitInfo(root: string, rev = 'HEAD'): GitInfo {
+/** The git facts of a commit-ish in the working tree at root, one git command at a time: each step yields its arguments and is sent the trimmed output, or null when git failed. */
+function* gitSteps(root: string, rev: string): Generator<string[], GitInfo, string | null> {
   if (fs.existsSync(path.join(root, '.git'))) {
-    const git = (...args: string[]) => { const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : null }
-    const commit = git('rev-parse', '-q', '--verify', `${rev}^{commit}`)
+    const commit = yield ['rev-parse', '-q', '--verify', `${rev}^{commit}`]
     // Local refs only, never a fetch: how far the commit is behind the remote default branch as the last fetch left it, naming the
     // branch compared and when that fetch happened, so a stale remote ref is not read as "current".
-    const remote = ['refs/remotes/origin/HEAD', 'refs/remotes/origin/main', 'refs/remotes/origin/master'].find((r) => git('rev-parse', '-q', '--verify', r))
-    const behind = commit && remote ? git('rev-list', '--count', `${commit}..${remote}`) : null
-    const compared = remote ? (git('symbolic-ref', '--short', '-q', remote) || remote.replace('refs/remotes/', '')) : null
-    const common = git('rev-parse', '--path-format=absolute', '--git-common-dir')
+    let remote: string | undefined
+    for (const r of ['refs/remotes/origin/HEAD', 'refs/remotes/origin/main', 'refs/remotes/origin/master']) if (!remote && (yield ['rev-parse', '-q', '--verify', r])) remote = r
+    const behind = commit && remote ? yield ['rev-list', '--count', `${commit}..${remote}`] : null
+    const compared = remote ? ((yield ['symbolic-ref', '--short', '-q', remote]) || remote.replace('refs/remotes/', '')) : null
+    const common = yield ['rev-parse', '--path-format=absolute', '--git-common-dir']
     const fetchHead = common ? path.join(common, 'FETCH_HEAD') : null
     const fetched = fetchHead && fs.existsSync(fetchHead) ? fs.statSync(fetchHead).mtime.toISOString() : null
-    const ref = rev === 'HEAD' ? git('symbolic-ref', '--short', '-q', 'HEAD') : git('rev-parse', '--abbrev-ref', rev)
+    const ref = rev === 'HEAD' ? yield ['symbolic-ref', '--short', '-q', 'HEAD'] : yield ['rev-parse', '--abbrev-ref', rev]
     return { available: true, ...(commit ? { commit } : {}), ref: ref || 'detached', behind_remote: behind === null ? null : Number(behind), behind_ref: compared, fetched_at: fetched }
   }
-  const r = spawnSync('git', ['-C', root, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' })
-  return r.status === 0 ? { available: false, reason: 'root_is_not_worktree_top' } : { available: false, reason: 'no_git' }
+  return (yield ['rev-parse', '--show-toplevel']) !== null ? { available: false, reason: 'root_is_not_worktree_top' } : { available: false, reason: 'no_git' }
+}
+
+/** The git facts of a commit-ish in the working tree at root: HEAD unless another is named. */
+export function gitInfo(root: string, rev = 'HEAD'): GitInfo {
+  const steps = gitSteps(root, rev)
+  for (let step = steps.next(); ; ) {
+    if (step.done) return step.value
+    const r = spawnSync('git', ['-C', root, ...step.value], { encoding: 'utf8' })
+    step = steps.next(r.status === 0 ? r.stdout.trim() : null)
+  }
+}
+
+/** gitInfo without blocking: an index asks for it first and reads it once the adapters have loaded, so its git commands run beside the capture (#625). */
+export async function gitInfoAsync(root: string, rev = 'HEAD'): Promise<GitInfo> {
+  const steps = gitSteps(root, rev)
+  for (let step = steps.next(); ; ) {
+    if (step.done) return step.value
+    const args = ['-C', root, ...step.value]
+    const out = await new Promise<string | null>((resolve) => execFile('git', args, { encoding: 'utf8' }, (e, stdout) => resolve(e ? null : stdout.trim())))
+    step = steps.next(out)
+  }
 }
 
 /**

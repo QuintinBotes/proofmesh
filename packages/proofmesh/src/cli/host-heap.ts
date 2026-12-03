@@ -8,7 +8,7 @@ const FLAG = '--max-old-space-size='
 const OUT_OF_HEAP = /FATAL ERROR: .*(Allocation failed - JavaScript heap out of memory|heap out of memory)/i
 const HOST_MARKER = 'PROOFMESH_INDEX_HOST'
 /** What a child's environment keeps: the variables the index and its git and .NET children read, never the rest. */
-const KEEP = /^(PATH|HOME|USER|LOGNAME|TMPDIR|LANG|LC_.*|PROOFMESH_.*|DOTNET_.*|NUGET_.*|GIT_.*|XDG_.*|NODE_EXTRA_CA_CERTS|SSL_CERT_.*)$/
+const KEEP = /^(PATH|HOME|USER|LOGNAME|TMPDIR|LANG|LC_.*|PROOFMESH_.*|DOTNET_.*|NUGET_.*|GIT_.*|XDG_.*|NODE_EXTRA_CA_CERTS|NODE_COMPILE_CACHE|SSL_CERT_.*)$/
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 const SIGNAL_EXIT_CODES = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129, SIGKILL: 137 }
 const SHUTDOWN_GRACE_MS = 5_000

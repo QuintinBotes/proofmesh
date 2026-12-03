@@ -607,6 +607,8 @@ export async function main(argv: string[]): Promise<number> {
         // The host holds every relationship until the write, so it runs under the machine rule's heap; a host that dies of heap exhaustion fails its job by name.
         if (needsHeap()) {
           jobs.close()
+          // The index host and its adapters are processes that each load megabytes of JavaScript: V8 keeps what it compiled in the data directory, beside the snapshots and not counted with them, so the next start is sooner (#625).
+          process.env.NODE_COMPILE_CACHE ??= path.join(dataDir, 'compile-cache')
           // A host that died of heap exhaustion or a signal, or exited before it recorded its outcome, left its row open; this process says how it ended (FR840).
           const failOpenJob = (error: string) => {
             const again = Catalog.open(dataDir)
@@ -649,15 +651,17 @@ export async function main(argv: string[]): Promise<number> {
             const now = new Date().toISOString(), label = phaseLabel(p)
             if (p.plan && p.adapter) plan[p.adapter] = p.plan
             // Running from the first progress, which comes after the lease is held, so status never sees it running without one.
+            report.update(p)
+            stages.update(p)
+            // One write per progress, the running adapter's figures with the phase: each is a commit of the catalog (#625).
+            const live = report.current()
             jobs.updateJob(jobId, {
               ...(started ? {} : { state: 'running', started_at: now, owner: LEASE_OWNER }), phase: label, done: p.done, total: p.total, progress_at: now,
               ...(label !== phase ? { phase_started_at: now } : {}), ...(p.plan ? { plan: JSON.stringify(plan) } : {}),
+              adapter_progress: JSON.stringify(live ? { [live.adapter]: live } : {}),
             })
             started = true
             phase = label
-            report.update(p)
-            stages.update(p)
-            recordAdapters()
           }, undefined, rev, keepCurrent && !!rev, {
             wait: !noWait, allowPartial, onNotice: (line) => process.stderr.write(`${line}\n`),
             // The job row is final before the index lease is free, so get_job never reads a finished job as interrupted (FR740).
