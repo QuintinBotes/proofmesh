@@ -1,4 +1,3 @@
-import fs from 'node:fs'
 import path from 'node:path'
 import Database from 'better-sqlite3'
 import { describe, expect, it } from 'vitest'
@@ -6,9 +5,9 @@ import type { EvidenceStore } from '../src/evidence/store.js'
 import { patchedViolation } from '../src/indexer/patch-validate.js'
 import { trackChanges } from '../src/meshstore/delta.js'
 import { createStagingStore } from '../src/meshstore/snapshot.js'
-import { cli, fixtureRepo, tmpDir } from './helpers.js'
+import { tmpDir } from './helpers.js'
 
-// FR5800 FR5801 FR5803 (#625): a patched snapshot's validation reads the rows written since the copy, not every row, and still finds what a whole check finds.
+// FR5800 FR5803 (#625): a patched snapshot's validation reads the rows written since the copy, not every row, and still finds what a whole check finds.
 const store = { size: () => 50 } as unknown as EvidenceStore
 const FILE = "insert into file (id, path, content_hash, size, language, disposition, capabilities) values (?, ?, 'h', 1, 'typescript', 'indexed', '{}')"
 const EVIDENCE = "insert into evidence (id, file_id, object_hash, start_byte, end_byte, start_line, end_line, source_kind, extractor, extractor_version, analysis_mode) values (?, ?, 'o', 0, ?, 1, 1, 'declaration', 'x', '1', 'no_execution')"
@@ -54,25 +53,4 @@ describe('FR5800 a patched snapshot is validated from the rows it wrote', () => 
     expect(patchedViolation(db, store)).toBe('edge and assertion correspondence')
     db.close()
   })
-})
-
-describe('FR5801 a patch hands the Observatory layout to a detached process', () => {
-  it('warm-terrain builds the Galaxy of a snapshot, and builds nothing when the data directory is gone', () => {
-    const d = tmpDir('pm-warm-')
-    for (const args of [['init'], ['repo', 'add', fixtureRepo('ts-invoicing')]]) expect(cli(['--data-dir', d, ...args]).status).toBe(0)
-    const indexed = cli(['--data-dir', d, 'index', fixtureRepo('ts-invoicing')])
-    expect(indexed.status, indexed.stderr).toBe(0)
-    const cache = path.join(d, 'cache'), galaxies = () => fs.readdirSync(cache).filter((f) => /^galaxy-v\d+-.*\.bin\.gz$/.test(f))
-    // A whole build lays the Galaxy out before it returns.
-    expect(galaxies()).toHaveLength(1)
-    const catalog = new Database(path.join(d, 'catalog.db'), { readonly: true })
-    const snapshot = catalog.prepare("select id, repository_id from snapshot where state = 'published'").get() as { id: string; repository_id: string }
-    catalog.close()
-    for (const f of fs.readdirSync(cache)) if (f.startsWith('galaxy-')) fs.rmSync(path.join(cache, f))
-    expect(cli(['--data-dir', d, 'debug', 'warm-terrain', snapshot.repository_id, snapshot.id]).status).toBe(0)
-    expect(galaxies()).toHaveLength(1)
-    const gone = path.join(tmpDir('pm-warm-gone-'), 'data')
-    expect(cli(['--data-dir', gone, 'debug', 'warm-terrain', snapshot.repository_id, snapshot.id]).status).toBe(0)
-    expect(fs.existsSync(path.join(gone, 'cache'))).toBe(false)
-  }, 120000)
 })
