@@ -5280,6 +5280,57 @@
     "FR9313": [
       "packages/proofmesh/test/typescript-canonical-types-687.test.ts"
     ],
+    "FR9470": [
+      "packages/proofmesh/test/web-routes-879-880.test.ts"
+    ],
+    "FR9471": [
+      "packages/proofmesh/test/web-routes-879-880.test.ts"
+    ],
+    "FR9472": [
+      "packages/proofmesh/test/web-routes-879-880.test.ts"
+    ],
+    "FR9473": [
+      "packages/proofmesh/test/web-routes-879-880.test.ts"
+    ],
+    "FR9474": [
+      "packages/proofmesh/test/web-routes-879-880.test.ts"
+    ],
+    "FR9475": [
+      "packages/proofmesh/test/web-routes-879-880.test.ts"
+    ],
+    "FR9476": [
+      "packages/proofmesh/test/web-routes-879-880.test.ts"
+    ],
+    "FR9477": [
+      "packages/proofmesh/test/web-routes-879-880.test.ts"
+    ],
+    "FR9480": [
+      "packages/proofmesh/test/web-routes-879-880.test.ts"
+    ],
+    "FR9481": [
+      "packages/proofmesh/test/web-routes-879-880.test.ts"
+    ],
+    "FR9482": [
+      "packages/proofmesh/test/web-routes-879-880.test.ts"
+    ],
+    "FR9483": [
+      "packages/proofmesh/test/web-routes-879-880.test.ts"
+    ],
+    "FR9484": [
+      "packages/proofmesh/test/web-routes-879-880.test.ts"
+    ],
+    "FR9485": [
+      "packages/proofmesh/test/web-routes-879-880.test.ts"
+    ],
+    "FR9486": [
+      "packages/proofmesh/test/web-routes-879-880.test.ts"
+    ],
+    "FR9487": [
+      "packages/proofmesh/test/web-routes-879-880.test.ts"
+    ],
+    "FR9488": [
+      "packages/proofmesh/test/web-routes-879-880.test.ts"
+    ],
     "FR9530": [
       "packages/proofmesh/test/index-scope-886.test.ts"
     ],
@@ -5400,12 +5451,47 @@
     ],
     "FR9687": [
       "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9700": [
+      "e2e/open-in-editor.spec.ts"
+    ],
+    "FR9701": [
+      "apps/observatory/test/editor.test.ts",
+      "e2e/open-in-editor.spec.ts"
+    ],
+    "FR9702": [
+      "apps/observatory/test/editor.test.ts",
+      "e2e/open-in-editor.spec.ts"
+    ],
+    "FR9703": [
+      "e2e/open-in-editor.spec.ts"
+    ],
+    "FR9704": [
+      "apps/observatory/test/editor.test.ts"
+    ],
+    "FR9705": [
+      "apps/observatory/test/editor.test.ts"
+    ],
+    "FR9710": [
+      "packages/proofmesh/test/troubleshooting-892.test.ts"
+    ],
+    "FR9711": [
+      "packages/proofmesh/test/troubleshooting-892.test.ts"
+    ],
+    "FR9712": [
+      "packages/proofmesh/test/troubleshooting-892.test.ts"
+    ],
+    "FR9713": [
+      "packages/proofmesh/test/troubleshooting-892.test.ts"
+    ],
+    "FR9714": [
+      "packages/proofmesh/test/troubleshooting-892.test.ts"
     ]
   },
   "manual": {
     "AC34": "Maintainer approves the Trace view screenshots written by e2e/trace.spec.ts (trace-dark.png, trace-light.png). Approved on 2026-11-12 (ADR revision 20); the baselines are in docs/proofmesh/milestones/ac34/.",
     "AC35": "Integrator runs the private-codebase smoke run; results stay in eval/results/.",
-    "FR074": "No CI exists in this repository. When CI is added, a maintainer reviews that pull-request workflows run on pull_request (not pull_request_target), with read-only permissions and no secrets or release credentials; release signing runs only on tags (docs/proofmesh/release.md).",
+    "FR074": "A maintainer reviews that .github/workflows/ci.yml runs on pull_request and push to main (not pull_request_target), with permissions limited to contents: read, no secrets and no release credentials; release signing runs only on tags (docs/proofmesh/release.md).",
     "SC006": "A maintainer registers Proofmesh in Claude Code and in Codex with proofmesh mcp-config, asks both the same snapshot-pinned questions (bench/eval/samples/invoicing-questions.json), records the sessions, scores them with bench/eval/run.mjs, and confirms both cite the same snapshot id. Last run on 2026-11-12 on the final build, over fixtures/ts-invoicing (snapshot snap_7278727f7dee33d0928b30e7): headless Claude Code 2.1.322 (claude -p, only the Proofmesh MCP server and its tools) and Codex 0.163.0 (codex exec, read-only sandbox, the server passed with -c and its tools approved for that server only) answered the same three snapshot-pinned questions identically, citing the same snapshot id, and both answers equal the fixture oracle.",
     "FR049.publication": "A maintainer publishes the signed npm packages and the OCI image, with checksums, SBOM, signatures, provenance and release notes, to the registries; publication is never automated.",
     "SC016.tag": "A maintainer tags the release commit of the public fresh-history repository; CI builds, signs (keyless) and attests the artifacts from that tag, including the C# adapter.",

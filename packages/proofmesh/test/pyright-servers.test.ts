@@ -9,13 +9,13 @@ import { fixtureRepo } from './helpers.js'
 // FR7807: the behaviours here are traced and have a changelog line.
 const python = () => BUILT_IN.find((x) => x.id === 'python')!
 
-/** Starts the Python adapter on the py-shop fixture with `servers` Pyright servers, asks for every file in two chunks and shuts down. */
+/** Starts the Python adapter with the memory budget the host gives it on a large machine (the machine's own memory would cap the server count at 2 on a 16 GB CI runner), on the py-shop fixture with `servers` Pyright servers, asks for every file in two chunks and shuts down. */
 async function run(servers: number | undefined, opts: { stallLargest?: boolean; concurrency?: number } = {}) {
   const root = fixtureRepo('py-shop')
   const files: string[] = []
   const walk = (d: string) => { for (const e of fs.readdirSync(path.join(root, d), { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) { if (!/^(\.venv|\.git|__pycache__)$/.test(e.name)) walk(p) } else if (e.name.endsWith('.py')) files.push(p) } }
   walk('.'); files.sort()
-  const child = spawn(process.execPath, [python().entry()!], { stdio: ['pipe', 'pipe', 'ignore'] })
+  const child = spawn(process.execPath, ['--max-old-space-size=24576', python().entry()!], { stdio: ['pipe', 'pipe', 'ignore'] })
   const waiting = new Map<number, (v: any) => void>()
   readline.createInterface({ input: child.stdout }).on('line', (l) => { const m = JSON.parse(l); if (m.id !== undefined) waiting.get(m.id)?.(m.result) })
   let id = 0
