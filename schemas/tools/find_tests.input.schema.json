@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "find_tests.input.schema.json",
   "title": "find_tests input",
-  "description": "Tests that statically reach symbols or files, each with its evidence kind (call, transitive_call, dispatch, reference, import_only) and chain, strongest first. Tests are recognised by path and naming; ones reaching the code only through unresolved calls, reflection or configuration are missed.",
+  "description": "Tests that statically reach symbols or files, each with its evidence kind and chain, strongest first. Tests are recognised by path and naming; ones reaching the code only through unresolved calls, reflection or configuration are missed.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
