@@ -2512,6 +2512,6 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9712: MUST list every reason `snapshot built whole: <reason>` can give in that guide, and fail a test when the fixed words of one are missing.
 - FR9713: MUST cover the Node, pnpm and dotnet install failures and a plugin without the CLI in that guide, and link it from `README.md` and the plugin's README.
 - FR9714: MUST give each of FR9710 to FR9713 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
-- FR9790: `proofmesh scip run` MUST pass rust-analyzer's `--config-path` after the `scip` subcommand, whose flag it is, so the pinned rust-analyzer 2026-11-09 accepts the command (#929).
-- FR9791: MUST keep build scripts and procedural macros from running in a rust-analyzer run by replacing its build-data command (`cargo.buildScripts.overrideCommand`, nested JSON) with `true`, since its `scip` command ignores `buildScripts.enable` and `procMacro.enable`.
-- FR9792: MUST give each of FR9790 and FR9791 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9820: `proofmesh scip run` MUST pass rust-analyzer's `--config-path` after the `scip` subcommand, whose flag it is, so the pinned rust-analyzer 2026-11-09 accepts the command (#929).
+- FR9821: MUST keep build scripts and procedural macros from running in a rust-analyzer run by replacing its build-data command (`cargo.buildScripts.overrideCommand`, nested JSON) with `true`, since its `scip` command ignores `buildScripts.enable` and `procMacro.enable`.
+- FR9822: MUST give each of FR9820 and FR9821 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

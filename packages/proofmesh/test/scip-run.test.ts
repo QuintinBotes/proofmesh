@@ -184,7 +184,7 @@ describe('FR228 scip run runs only a pinned indexer, in a disposable copy, offli
     expect(argv.slice(-4)).toEqual(['img@sha256:' + 'a'.repeat(64), 'scip-go', '--output', '/work/index.scip'])
   })
 
-  // FR9790, FR9791 (traced with FR9792): checked against rust-analyzer 2026-11-09 on a crate whose build script and procedural macro leave a mark (#929).
+  // FR9820, FR9821 (traced with FR9822): checked against rust-analyzer 2026-11-09 on a crate whose build script and procedural macro leave a mark (#929).
   it('rust-analyzer runs with build scripts and procedural macros off, and scip-java and scip-go are told to work offline', async () => {
     const { INDEXERS } = await import('../src/scip/indexers.js')
     const ctx = { dir: '/w', out: '/w/index.scip', cache: '/c', home: '/h' }
