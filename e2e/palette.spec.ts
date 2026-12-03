@@ -68,10 +68,12 @@ test.describe('the command palette on the TypeORM sample', () => {
     await page.keyboard.press('Enter')
     await expect(page.getByRole('tab', { name: 'Terrain' })).toHaveAttribute('aria-selected', 'true')
     // The file's symbols now fill most of the view, its name over them.
-    await expect(label).toBeVisible()
-    const box = (await label.boundingBox())!, canvas = (await page.locator('.terrain').boundingBox())!
-    expect(box.y).toBeGreaterThanOrEqual(canvas.y)
-    expect(box.y + box.height).toBeLessThanOrEqual(canvas.y + canvas.height)
+    // The labels are laid out again as the zoom settles, so one that was visible may be gone for a frame (#850): read its box until it is whole, inside the canvas.
+    const canvas = (await page.locator('.terrain').boundingBox())!
+    await expect.poll(async () => {
+      const box = await label.boundingBox()
+      return !!box && box.y >= canvas.y && box.y + box.height <= canvas.y + canvas.height
+    }, { timeout: 10000 }).toBe(true)
     await page.getByRole('toolbar', { name: 'Terrain controls' }).getByRole('button', { name: 'Fit everything' }).click()
     await blur(page)
   })

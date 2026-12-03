@@ -3889,7 +3889,7 @@
       "packages/proofmesh/test/patch-validate.test.ts"
     ],
     "FR5801": [
-      "packages/proofmesh/test/patch-validate.test.ts"
+      "packages/proofmesh/test/index-returns.test.ts"
     ],
     "FR5802": [
       "packages/proofmesh/test/snapshot-patch.test.ts"
@@ -4985,6 +4985,18 @@
     ],
     "FR9074": [
       "packages/proofmesh/test/patch-shared-evidence-842.test.ts"
+    ],
+    "FR9100": [
+      "packages/proofmesh/test/index-returns.test.ts"
+    ],
+    "FR9101": [
+      "packages/proofmesh/test/index-returns.test.ts"
+    ],
+    "FR9102": [
+      "packages/proofmesh/test/index-returns.test.ts"
+    ],
+    "FR9103": [
+      "packages/proofmesh/test/index-returns.test.ts"
     ],
     "FR8770": [
       "packages/proofmesh/test/write-checks-624.test.ts"
