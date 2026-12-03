@@ -7,5 +7,10 @@ namespace Proofmesh.Adapter.CSharp;
 public static class Heartbeat
 {
     public static void Start(TimeSpan period, Action beat, CancellationToken stop = default) =>
-        new Thread(() => { while (!stop.WaitHandle.WaitOne(period)) beat(); }) { IsBackground = true, Name = "heartbeat" }.Start();
+        new Thread(() =>
+        {
+            // A beat that throws (stdout closed: the core is gone) ends the heartbeat, not the process; an unhandled exception here would.
+            try { while (!stop.WaitHandle.WaitOne(period)) beat(); }
+            catch (Exception) { }
+        }) { IsBackground = true, Name = "heartbeat" }.Start();
 }

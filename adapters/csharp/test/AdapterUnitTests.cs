@@ -213,8 +213,9 @@ public class AdapterUnitTests
     [Fact]
     public void The_heartbeat_keeps_beating_while_pool_workers_are_blocked_on_one_lock()
     {
-        // FR9780 (traced with FR9781). As AnalyzeAsync binds under memory pressure (#922): every pool worker waits on one lock while a holder works, so the pool is saturated.
-        // A thread-pool timer at this period was measured silent for 2.8 s here; the heartbeat must not be.
+        // FR9810. As AnalyzeAsync binds under memory pressure (#922): every pool worker waits on one lock while a holder works, so the pool is saturated.
+        // A thread-pool timer at this period was measured silent for 2.3 to 2.8 s here (and 6.5 s over 90 s); its delay is bounded by thread
+        // injection, so a bound loose enough for any load (10 s) would pass it too. 2 s is twenty periods for a thread that only sleeps.
         var period = TimeSpan.FromMilliseconds(100);
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var gate = new object();
@@ -224,6 +225,18 @@ public class AdapterUnitTests
         var one = new object();
         Parallel.For(0, 60, _ => { lock (one) { var end = clock.Elapsed + period; while (clock.Elapsed < end) { } } });
         stop.Cancel();
-        lock (gate) Assert.True(longest < TimeSpan.FromSeconds(1), $"the heartbeat was silent for {longest.TotalSeconds:F1} s");
+        lock (gate) Assert.True(longest < TimeSpan.FromSeconds(2), $"the heartbeat was silent for {longest.TotalSeconds:F1} s");
+    }
+
+    [Fact]
+    public void A_heartbeat_that_cannot_write_ends_without_stopping_the_process()
+    {
+        // FR9810: a closed stdout makes the beat throw; on its own thread that would end the process.
+        var beats = 0;
+        using var stop = new CancellationTokenSource();
+        Heartbeat.Start(TimeSpan.FromMilliseconds(20), () => { Interlocked.Increment(ref beats); throw new IOException("broken pipe"); }, stop.Token);
+        Thread.Sleep(500);
+        stop.Cancel();
+        Assert.Equal(1, Volatile.Read(ref beats));
     }
 }
