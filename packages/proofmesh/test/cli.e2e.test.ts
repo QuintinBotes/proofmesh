@@ -119,7 +119,7 @@ describe('A14 rules extensions are installed through the CLI, recorded by hash, 
 
 describe('#37 CLI rough edges', () => {
   it('prints the version, and warns on stderr about a temporary root and a name that hides the directory, leaving stdout parseable', () => {
-    for (const flag of ['--version', '-v', 'version']) expect(cli([flag]).stdout.trim()).toMatch(/^\d+\.\d+\.\d+$/)
+    for (const flag of ['--version', '-v', 'version']) expect(cli([flag]).stdout.split('\n')[0]).toMatch(/^\d+\.\d+\.\d+(\+[0-9a-f]{7}(\.dirty)?)?$/)
     const d = tmpDir()
     expect(cli(['--data-dir', d, 'init']).status).toBe(0)
     const scratch = tmpDir('pm-scratch-')

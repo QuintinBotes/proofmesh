@@ -146,6 +146,8 @@ describe('FR314 an adapter that dies hands its files to the syntax tier instead 
     for (const text of [stored, meta]) expect(text).not.toContain('LEDGER_SECRET_TOKEN')
     expect(censusRow(d, 'TypeScript')).toMatchObject({ tier: 'syntax', reason: 'adapter_failed:typescript', tiers: [{ tier: 'syntax', files: 2 }, { tier: 'precise:typescript', files: 1 }] })
     expect(censusRow(d, 'TypeScript').remedy).toMatch(/typescript adapter failed on these files/)
+    // #895, FR9733: the remedy names why the adapter stopped.
+    expect(censusRow(d, 'TypeScript').remedy).toContain('it stopped with: adapter typescript exited with code 1 while analysing die.ts')
   }, 240000)
 })
 

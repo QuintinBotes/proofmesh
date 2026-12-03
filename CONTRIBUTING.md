@@ -8,7 +8,7 @@ Every commit is signed off (`git commit -s`), which adds `Signed-off-by: Your Na
 
 ## Set up
 
-Requirements: Node.js 22.13 or later with pnpm 10 (`corepack enable`), the .NET 10 SDK for the C# adapter, and git.
+Requirements: Node.js 22.14 or later with pnpm 10 (`corepack enable`), the .NET 10 SDK for the C# adapter, and git.
 
 ```
 pnpm install --frozen-lockfile
