@@ -5240,6 +5240,85 @@
     ],
     "FR9313": [
       "packages/proofmesh/test/typescript-canonical-types-687.test.ts"
+    ],
+    "FR9530": [
+      "packages/proofmesh/test/index-scope-886.test.ts"
+    ],
+    "FR9531": [
+      "packages/proofmesh/test/index-scope-886.test.ts"
+    ],
+    "FR9532": [
+      "packages/proofmesh/test/index-scope-886.test.ts"
+    ],
+    "FR9533": [
+      "packages/proofmesh/test/index-scope-886.test.ts"
+    ],
+    "FR9534": [
+      "packages/proofmesh/test/index-scope-886.test.ts"
+    ],
+    "FR9535": [
+      "packages/proofmesh/test/index-scope-886.test.ts"
+    ],
+    "FR9536": [
+      "packages/proofmesh/test/index-scope-886.test.ts"
+    ],
+    "FR9537": [
+      "packages/proofmesh/test/index-scope-886.test.ts"
+    ],
+    "FR9538": [
+      "packages/proofmesh/test/index-scope-886.test.ts"
+    ],
+    "FR9539": [
+      "packages/proofmesh/test/index-scope-886.test.ts"
+    ],
+    "FR9540": [
+      "packages/proofmesh/test/index-scope-886.test.ts"
+    ],
+    "FR9546": [
+      "packages/proofmesh/test/mcp-annotations.test.ts",
+      "packages/proofmesh/test/tool-profiles.test.ts"
+    ],
+    "FR9547": [
+      "packages/proofmesh/test/mcp-annotations.test.ts"
+    ],
+    "FR9548": [
+      "packages/proofmesh/test/mcp-annotations.test.ts"
+    ],
+    "FR9549": [
+      "packages/proofmesh/test/mcp-annotations.test.ts"
+    ],
+    "FR9550": [
+      "packages/proofmesh/test/mcp-annotations.test.ts"
+    ],
+    "FR9554": [
+      "packages/proofmesh/test/mcp-config-clients.test.ts"
+    ],
+    "FR9555": [
+      "packages/proofmesh/test/mcp-config-clients.test.ts"
+    ],
+    "FR9556": [
+      "packages/proofmesh/test/mcp-config-clients.test.ts"
+    ],
+    "FR9557": [
+      "packages/proofmesh/test/mcp-config-clients.test.ts"
+    ],
+    "FR9558": [
+      "packages/proofmesh/test/mcp-config-clients.test.ts"
+    ],
+    "FR9559": [
+      "packages/proofmesh/test/mcp-config-clients.test.ts"
+    ],
+    "FR9560": [
+      "packages/proofmesh/test/mcp-config-clients.test.ts"
+    ],
+    "FR9541": [
+      "packages/proofmesh/test/index-scope-886.test.ts"
+    ],
+    "FR9551": [
+      "packages/proofmesh/test/mcp-annotations.test.ts"
+    ],
+    "FR9561": [
+      "packages/proofmesh/test/mcp-config-clients.test.ts"
     ]
   },
   "manual": {

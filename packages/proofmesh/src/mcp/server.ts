@@ -8,7 +8,7 @@ import { asProofmeshError, ProofmeshError } from '../core/errors.js'
 import { queryId, randomToken } from '../core/hash.js'
 import { log } from '../core/log.js'
 import { loadSchema } from '../core/schemas.js'
-import { LEAN, PROFILE, runTool, TOOLS, type ToolName } from '../query/tools.js'
+import { annotationsOf, LEAN, PROFILE, runTool, TOOLS, type ToolName } from '../query/tools.js'
 
 /** Sent to every client at initialize, so an agent knows when the graph beats reading files. */
 const INSTRUCTIONS = [
@@ -85,10 +85,9 @@ function createServer(dataDir: string, version: string, profiles: string[], sess
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [...TOOLS.filter(loaded).map((name) => {
       const tool = slim && name in AGENT && !profiles.includes(PROFILE[name]) ? { name, description: AGENT[name]!.description, inputSchema: { type: 'object' as const, properties: AGENT[name]!.properties } } : listing(name, full)
-      if (!restricted(name)) return tool
+      if (!restricted(name)) return { ...tool, annotations: annotationsOf(name) }
       const properties = (tool.inputSchema as { type: 'object'; properties?: Record<string, unknown> }).properties
-      return { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...properties, freshness: { enum: ['snapshot'] } } },
-        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } }
+      return { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...properties, freshness: { enum: ['snapshot'] } } }, annotations: annotationsOf(name) }
     }), ...(editor ? editorTools.map(editorListing) : [])],
   }))
   server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {

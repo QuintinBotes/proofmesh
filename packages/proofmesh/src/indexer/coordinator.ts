@@ -25,6 +25,7 @@ import { type Measuring, METRICS_VERSION, startMetrics } from './metrics.js'
 import { fillTerms, TERMS_VERSION } from './terms.js'
 import { adapterBudget, AdapterBudgetError, AdapterProcess, AdapterProtocolError, PROTOCOL_VERSION } from './adapter-host.js'
 import { assemble, FactCache, fileKeys, replayFacts, splitByFile, type FileFacts, type ReplayFact } from './fact-cache.js'
+import { effectiveScope } from './scope.js'
 import { analysisConfig, checkoutCommit, discoverAsync, gitInfoAsync, type Discovered } from './discovery.js'
 import { CONTRACT_NAME, registryFor, type AdapterSpec, type Registry } from './languages.js'
 import { dependencyFingerprint } from './dependency-fingerprint.js'
@@ -248,6 +249,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     progress({ phase: 'discover', done: 0, total: 0 })
     // A checked-out commit holds tracked files only, and git never ignores a tracked file (A19).
     // The walk lets the event loop run, so a signal, the heartbeat and a cancel are seen during it, and it reports the files found (FR370, FR371).
+    // The scope that applies to this tree is part of the snapshot's identity: a change to it is a different snapshot (#886).
+    const scope = effectiveScope(root, registry.scope)
     const discovered = await discoverAsync(root, registry, checkout ? () => false : undefined, { onFound: (done) => progress({ phase: 'discover', done, total: 0 }), signal: lock.signal })
 
     // The snapshot's git facts are read while the files are captured and the adapters load; after discovery, which bounds its own git child (FR372).
@@ -328,7 +331,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     // FR-004 (#31): the packages the adapters would read are fingerprinted without them (lockfile plus each direct dependency's installed version),
     // so an index whose every input equals the current snapshot's answers `unchanged` before any adapter starts. A changed fingerprint is a full build.
     const dependencies = dependencyFingerprint(root, repo.root)
-    const earlyKey = sha256(canonicalJson({ repository: repo.id, manifest, dependencies, node: process.version, mode: requestedMode, versions: analysisVersions(), config: { ...analysisConfig(), generated_policy: GENERATED_POLICY },
+    const earlyKey = sha256(canonicalJson({ repository: repo.id, manifest, dependencies, node: process.version, mode: requestedMode, versions: analysisVersions(), config: { ...analysisConfig(scope), generated_policy: GENERATED_POLICY },
       adapters: runs.map((r) => ({ id: r.spec.id, entry: r.spec.sha256 ?? (() => { try { return sha256File(r.spec.entry()!) } catch { return 'not_started' } })(), config: { ...r.config, ...r.spec.config?.() }, budget: r.budgetMb, files: [...r.sources, ...r.configs].map((c) => [c.path, hashOf.get(c.path)]) })) }))
     const head = catalog.currentSnapshot(repo.id)
     const headMeta = head?.state === 'published' && !catalog.imported(head.id) ? (k: string) => metaValue(catalog, head, k) : undefined
@@ -404,7 +407,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     // Raising a budget must index again: a file the old budget failed is not the answer under the new one. Facts do not change with it.
     const budgets = Object.fromEntries(runs.map((r) => [r.spec.id, r.budgetMb!]))
     // site_key: an assertion is keyed by its site's span, not its start byte (#134), so a snapshot written the old way is not reused.
-    const identity = { replay_version: 1, navigation_storage: 'referenced', repository_id: repo.id, manifest_hash: manifest, config_hash: sha256(canonicalJson({ ...analysisConfig(), generated_policy: GENERATED_POLICY, adapters: configs, adapter_memory_mb: budgets })), analysis_mode: analysisMode, adapters, ...analysisVersions() }
+    const identity = { replay_version: 1, navigation_storage: 'referenced', repository_id: repo.id, manifest_hash: manifest, config_hash: sha256(canonicalJson({ ...analysisConfig(scope), generated_policy: GENERATED_POLICY, adapters: configs, adapter_memory_mb: budgets })), analysis_mode: analysisMode, adapters, ...analysisVersions() }
     // The fallbacks a published snapshot recorded. One made while analysing (an adapter died) is not a function of the inputs, so it is never the answer to a later index:
     // the identity takes a `retry` number past each such snapshot, and the adapter is asked again.
     const recorded = (id: string): Array<{ adapter: string; files: number; reason: string; kind: string }> => {
@@ -507,7 +510,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         db.prepare("insert into resume_meta (key, value) values ('writer', ?)").run(writerBuild())
         const git = await gitFacts
         const insertMeta = db.prepare('insert into meta (key, value) values (?, ?)')
-        for (const [k, v] of Object.entries({ format_version: FORMAT_VERSION, snapshot_id: snapshotId, repository_id: repo.id, identity: identityJson, analysis_mode: analysisMode, adapters: canonicalJson(adapters), git: canonicalJson(git), analysis_config: canonicalJson(analysisConfig()), generated_policy: canonicalJson(GENERATED_POLICY), early_key: earlyKey, dependencies })) insertMeta.run(k, v)
+        for (const [k, v] of Object.entries({ format_version: FORMAT_VERSION, snapshot_id: snapshotId, repository_id: repo.id, identity: identityJson, analysis_mode: analysisMode, adapters: canonicalJson(adapters), git: canonicalJson(git), analysis_config: canonicalJson(analysisConfig(scope)), generated_policy: canonicalJson(GENERATED_POLICY), early_key: earlyKey, dependencies })) insertMeta.run(k, v)
         const insertFile = db.prepare('insert into file (id, path, content_hash, size, language, disposition, disposition_detail, capabilities) values (?, ?, ?, ?, ?, ?, ?, ?)')
         const updateDiscovery = patch && db.prepare(`update file set size = @size, language = @language,
           disposition = iif(@capture, disposition, @status), disposition_detail = iif(@capture, disposition_detail, @detail),
