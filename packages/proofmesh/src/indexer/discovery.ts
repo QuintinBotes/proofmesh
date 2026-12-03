@@ -7,6 +7,7 @@ import { ADAPTER_LANGUAGE_NAMES, adapterLanguageId, detectLanguage, type Kind } 
 import { CODEOWNERS_PATHS } from './ownership.js'
 import { attributeLookup, isGeneratedFile, type Attributes } from './generated-vendored.js'
 import { isDoc } from './doc-links.js'
+import { effectiveScope, isScoped, PathScope, type Scope } from './scope.js'
 
 /** Directories excluded wherever they sit. `build` is not one: it is output only where a manifest names it (FR295). */
 export const EXCLUDED_DIRS = ['node_modules', 'dist', 'bin', 'obj'] as const
@@ -33,7 +34,8 @@ export type Discovered = {
 
 export type GitInfo = { available: boolean; reason?: string; commit?: string; ref?: string; behind_remote?: number | null; behind_ref?: string | null; fetched_at?: string | null }
 
-export const analysisConfig = () => ({
+/** The discovery rules recorded with a snapshot and held by its identity; a scope joins them only when there is one, so an unscoped snapshot keeps its identity (#886). */
+export const analysisConfig = (scope?: Scope) => ({
   excluded_dirs: EXCLUDED_DIRS.map((d) => `**/${d}/**`),
   build_output: ['gradle:build', 'maven:target', 'cmake:CMakeCache.txt'],
   max_file_bytes: MAX_FILE_BYTES,
@@ -42,6 +44,7 @@ export const analysisConfig = () => ({
   metadata_dirs: ['.git'],
   ignore: 'git',
   ignored_dirs: 'one_entry',
+  ...(isScoped(scope) ? { scope: { include: scope.include, exclude: scope.exclude } } : {}),
 })
 
 /** git ls-files gets this long, then it is killed (SIGKILL, since a hung child may ignore SIGTERM) and discovery fails naming it. */
@@ -126,6 +129,7 @@ export async function discoverAsync(root: string, registry: Registry, ignored: (
 function* walk(root: string, registry: Registry, ignored: (rel: string) => boolean): Generator<number, Discovered[]> {
   const out: Discovered[] = []
   const attributes = attributeLookup(root)
+  const scope = new PathScope(effectiveScope(root, registry.scope))
   function* dir(dirRel: string, inherited: Place): Generator<number, void> {
     const abs = path.join(root, dirRel)
     let entries: fs.Dirent[]
@@ -148,11 +152,14 @@ function* walk(root: string, registry: Registry, ignored: (rel: string) => boole
       } else if (entry.isDirectory() && ignored(`${rel}/`)) {
         // git ignores it as a whole (it lists it with --directory only when nothing inside is tracked or re-included), so it is one entry and never read (FR380).
         out.push({ path: `${rel}/`, size: 0, status: 'excluded', detail: 'gitignore', language: null, role: null })
+      } else if (entry.isDirectory() && scope.dir(rel)) {
+        // The scope leaves the whole directory out: one entry, and nothing inside is read (#886).
+        out.push({ path: `${rel}/`, size: 0, status: 'excluded', detail: scope.dir(rel)!, language: null, role: null })
       } else if (entry.isDirectory()) {
         yield* dir(rel, childPlace(here, entry.name, entries, root, dirRel))
         continue
       } else if (entry.isFile()) {
-        const attrs = attributes(rel), before = classify(root, rel, ignored, registry, here, attrs), routed = registry.route(before, root)
+        const attrs = attributes(rel), before = classify(root, rel, ignored, registry, here, attrs, scope), routed = registry.route(before, root)
         // A file that routing makes a source (a SCIP index covers it) was not one when classified: it is judged for generated now.
         const promoted = routed.status === 'capture' && routed.role === 'source' && !routed.generated && (before.status !== 'capture' || before.role !== 'source')
         out.push(promoted && (attrs.generated ?? isGeneratedFile(path.posix.basename(rel), readHead(path.join(root, rel), BINARY_PROBE_BYTES) ?? '')) ? { ...routed, generated: true } : routed)
@@ -180,7 +187,7 @@ function childPlace(here: Place, name: string, entries: fs.Dirent[], root: strin
   return { ...(vendored ? { vendored } : {}), ...(output ? { output } : {}) }
 }
 
-function classify(root: string, rel: string, ignored: (rel: string) => boolean, registry: Registry, place: Place, attrs: Attributes): Discovered {
+function classify(root: string, rel: string, ignored: (rel: string) => boolean, registry: Registry, place: Place, attrs: Attributes, scope: PathScope): Discovered {
   const abs = path.join(root, rel)
   const segments = rel.split('/').slice(0, -1)
   let size = 0
@@ -192,6 +199,8 @@ function classify(root: string, rel: string, ignored: (rel: string) => boolean, 
   const excluded = EXCLUDED_DIRS.find((d) => segments.includes(d))
   if (excluded) return { path: rel, size, status: 'excluded', detail: `**/${excluded}/**`, language: null, role: null }
   if (ignored(rel)) return { path: rel, size, status: 'excluded', detail: 'gitignore', language: null, role: null }
+  const outside = scope.file(rel)
+  if (outside === 'config:exclude') return { path: rel, size, status: 'excluded', detail: outside, language: null, role: null }
   // An attribute set to false overrides the path rules (FR291); one set to true makes a file vendored when no path rule did.
   const vendored = attrs.vendored === false ? undefined : place.vendored ?? (attrs.vendored ? 'vendored:linguist_vendored' : undefined)
   if (vendored) return { path: rel, size, status: 'excluded', detail: vendored, language: null, role: null }
@@ -210,6 +219,8 @@ function classify(root: string, rel: string, ignored: (rel: string) => boolean, 
   }
   const name = path.posix.basename(rel)
   const found = classifyCaptured(root, rel, name, head, size, registry)
+  // An include names the code to read; the configuration, manifests and ownership files that say how it resolves stay, wherever they sit (#886).
+  if (outside && !(found.status === 'capture' && (found.role !== 'source' || registry.manifestLanguage(name, rel, head)))) return { path: rel, size, status: 'excluded', detail: outside, language: null, role: null }
   // A Markdown doc is flagged as a source is, so a generated one names no code (FR822).
   return ((found.status === 'capture' && found.role === 'source') || isDoc(found)) && (attrs.generated ?? isGeneratedFile(name, head)) ? { ...found, generated: true } : found
 }
@@ -260,7 +271,7 @@ function sourceLanguageOf(registry: Registry, root: string, name: string, rel: s
 /** The row of the language census a file belongs to. Source files take the name of the language their adapter was given. */
 function censusLabel(d: Discovered, root: string): NonNullable<Discovered['census']> {
   if (d.detail === 'binary') return { language: 'binary', kind: 'binary' }
-  if (d.path.endsWith('/')) return { language: 'unknown', kind: 'unknown', extension: '(ignored directory)' }
+  if (d.path.endsWith('/')) return { language: 'unknown', kind: 'unknown', extension: d.detail?.startsWith('config:') ? '(out-of-scope directory)' : '(ignored directory)' }
   const adapterName = d.role === 'source' && d.language ? ADAPTER_LANGUAGE_NAMES[d.language] : undefined
   if (adapterName) return { language: adapterName, kind: 'code' }
   // A link is never followed and an unreadable file has no text: they are named by their file name alone.

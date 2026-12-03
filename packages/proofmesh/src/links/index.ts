@@ -15,7 +15,7 @@ import { loadServiceMap, servicesNamed, type Service, type ServiceMap } from '..
 
 export const LINK_FORMAT_VERSION = '0.4'
 /** Each rule's version, and the link format's, join the link file's identity: a changed rule or format seals a new file. */
-export const RULES = { http_route: '6', messaging: '2', package: '1', service_name: '3', service_registry: '2', cloud_deploy: '1', cloud_messaging: '1', package_symbol: '1', shared_table: '2' } as const
+export const RULES = { http_route: '7', messaging: '2', package: '1', service_name: '3', service_registry: '2', cloud_deploy: '1', cloud_messaging: '1', package_symbol: '1', shared_table: '2' } as const
 export const linkPath = (dataDir: string, id: string) => path.join(dataDir, 'links', `${id}.db`)
 
 type Member = { repository_id: string; snapshot_id: string; name: string; db: Database.Database; registry?: Registry }
@@ -377,7 +377,7 @@ export function route(qualified: string): { verb: string; segments: string[] } {
   return { verb: verb.toUpperCase(), segments: rest.join(' ').toLowerCase().replace(/^\/+|\/+$/g, '').split('/').filter(Boolean).map((s) => (s.startsWith('{*') ? '{*}' : /^\{[^}]*\}$/.test(s) ? '{}' : s)) }
 }
 
-/** How well a client route matches a server route: 1 exact, 0.9 a literal where the server has a parameter, 0.6 the client path is a suffix of the server's, 0 none or when no literal segment matched literally. */
+/** How well a client route matches a server route: 1 exact, 0.9 a literal where the server has a parameter, 0.6 the client path is a suffix of the server's, 0 none, when no literal segment matched literally, or when a suffix starts with a literal on a parameter. */
 export function routeScore(client: string, server: string): number {
   const c = route(client), s = route(server)
   // A catch-all route (`{*path}`) accepts anything and so names no operation; it never counts as a match.
@@ -391,6 +391,8 @@ export function routeScore(client: string, server: string): number {
   for (const [i, seg] of tail.entries()) {
     const want = c.segments[i]!
     if (seg === want) { literal ||= seg !== '{}'; continue }
+    // A suffix whose first literal stands on a parameter (`notes/reply` on `chats/{id}/reply`) would need a base URL that ends inside the route (#865).
+    if (seg === '{}' && i === 0 && s.segments.length > c.segments.length) return 0
     if (seg === '{}') { score = Math.min(score, 0.9); continue }
     // A segment with text outside its braces (`{id}:cancel`) is a template: the client segment must fit it, and its literal part is evidence.
     if (seg.includes('{') && new RegExp(`^${seg.split(/\{[^}]*\}/).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')}$`).test(want)) { literal = true; score = Math.min(score, 0.9); continue }
@@ -433,10 +435,10 @@ function matchAll(members: Member[], store: EvidenceStore, services?: ServiceMap
   for (const m of members) {
     // http_route: an outbound HTTP client fact to an endpoint another member exposes.
     const own = exposed.get(m)!
-    for (const f of q<Fact & { prefix_unknown: string | null; path: string | null; roles: string | null }>(m.db, `select a.id as assertion_id, a.source_id, t.qualified_name as name, json_extract(a.detail, '$.rule') as rule, json_extract(a.detail, '$.prefix_unknown') as prefix_unknown, sf.path as path, ${rolesSql(m.db, 'ss')} as roles from assertion a join symbol t on t.id = a.target_id left join symbol ss on ss.id = a.source_id left join file sf on sf.id = ss.file_id where a.type = 'dispatches_to' and t.kind = 'endpoint' and json_extract(a.detail, '$.direction') = 'outbound'`)) {
+    for (const f of q<Fact & { prefix_unknown: string | null; absolute_url: string | null; path: string | null; roles: string | null }>(m.db, `select a.id as assertion_id, a.source_id, t.qualified_name as name, json_extract(a.detail, '$.rule') as rule, json_extract(a.detail, '$.prefix_unknown') as prefix_unknown, json_extract(a.detail, '$.absolute_url') as absolute_url, sf.path as path, ${rolesSql(m.db, 'ss')} as roles from assertion a join symbol t on t.id = a.target_id left join symbol ss on ss.id = a.source_id left join file sf on sf.id = ss.file_id where a.type = 'dispatches_to' and t.kind = 'endpoint' and json_extract(a.detail, '$.direction') = 'outbound'`)) {
       if (own.some((e) => routeScore(f.name, e.qualified_name) === 1)) continue
       const client = route(f.name).segments
-      const scored = others(m).flatMap((o) => exposed.get(o)!.filter((e) => !e.test).map((e) => ({ repository_id: o.repository_id, symbol_id: e.id, confidence: routeScore(f.name, e.qualified_name), longer: route(e.qualified_name).segments.length > client.length })).filter((t) => t.confidence > 0))
+      const scored = others(m).flatMap((o) => exposed.get(o)!.filter((e) => !e.test).map((e) => ({ repository_id: o.repository_id, symbol_id: e.id, confidence: routeScore(f.name, e.qualified_name), longer: route(e.qualified_name).segments.length > client.length })).filter((t) => t.confidence > 0 && !(t.longer && f.absolute_url === 'true')))
       let targets: Target[] = bestOf(scored)
       // A client path another member serves in full while a different member serves it as the end of a longer route is usually a prefix a helper adds (#756): both are candidates.
       const prefixed = scored.filter((t) => t.longer && !targets.some((b) => b.repository_id === t.repository_id))

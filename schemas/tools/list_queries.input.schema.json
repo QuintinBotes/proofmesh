@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "tools/list_queries.input.schema.json",
   "title": "list_queries input",
-  "description": "Tool catalog (each query with its profile and schemas, whether it pages or spans a workspace), the contract manifest, and the newest query records (never inputs or results).",
+  "description": "Tool catalog (each query with its profile and schemas, whether it pages or spans a workspace), the contract manifest.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
