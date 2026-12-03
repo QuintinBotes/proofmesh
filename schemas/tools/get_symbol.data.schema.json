@@ -4,9 +4,6 @@
   "title": "get_symbol data",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "symbol"
-  ],
   "properties": {
     "symbol": {
       "type": "object",
@@ -500,6 +497,68 @@
           "endpoint"
         ]
       }
+    },
+    "external": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "module",
+        "name",
+        "qualified_name"
+      ],
+      "description": "The answer for an external symbol id (ext_): a member of a library the repository calls, with what its adapter read of the installed library's declarations (#885).",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "module": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "qualified_name": {
+          "type": "string"
+        },
+        "declarations": {
+          "type": "array",
+          "maxItems": 8,
+          "description": "A library member's declared signatures, one per overload, with the XML documentation summary of each, read from the installed library by the adapter (#885); at most 8, each text at most 400 characters.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "signature"
+            ],
+            "properties": {
+              "signature": {
+                "type": "string"
+              },
+              "doc": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "declaration_count": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many overloads the member has, when more than the declarations listed."
+        }
+      }
     }
-  }
+  },
+  "anyOf": [
+    {
+      "required": [
+        "symbol"
+      ]
+    },
+    {
+      "required": [
+        "external"
+      ]
+    }
+  ]
 }

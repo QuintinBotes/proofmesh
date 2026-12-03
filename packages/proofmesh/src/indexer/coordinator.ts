@@ -1047,7 +1047,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const labels = new Map(discovered.map((d) => [d.path, d.census!]))
       const censusFiles = (db.prepare('select path, disposition, disposition_detail as detail, capabilities from file').all() as Array<{ path: string; disposition: string; detail: string | null; capabilities: string }>)
         .map((f) => ({ label: labels.get(f.path)!, disposition: f.disposition, detail: f.detail, capabilities: JSON.parse(f.capabilities) as Record<string, string> }))
-      db.prepare("insert into meta (key, value) values ('census', ?)").run(JSON.stringify(buildCensus(censusFiles, { overrides: process.env.PROOFMESH_CS_ADAPTER ? { csharp: process.env.PROOFMESH_CS_ADAPTER } : {} })))
+      db.prepare("insert into meta (key, value) values ('census', ?)").run(JSON.stringify(buildCensus(censusFiles, { overrides: process.env.PROOFMESH_CS_ADAPTER ? { csharp: process.env.PROOFMESH_CS_ADAPTER } : {}, failures: Object.fromEntries([...handoffs].filter(([, h]) => h.kind === 'failed').map(([a, h]) => [a, h.reason])) })))
       const counts = countDispositions((db.prepare('select disposition from file').all() as Array<{ disposition: string }>).map((r) => r.disposition))
       // A file the syntax tier read for a fallback adapter that could not: what the adapter's job reports, kept with the snapshot (FR313).
       const fallbacks = [...handoffs].map(([adapter, h]) => said({ adapter, ...h }))
@@ -1165,7 +1165,7 @@ class FactWriter {
         (patch ? " on conflict(id) do update set type = excluded.type, origin = excluded.origin, resolution = excluded.resolution, source_kind = excluded.source_kind, source_id = excluded.source_id, target_kind = excluded.target_kind, target_id = excluded.target_id, reason = excluded.reason, detail = excluded.detail, adapter = excluded.adapter, adapter_version = excluded.adapter_version, analysis_mode = excluded.analysis_mode, site_path = '', site_byte = 0" : '')),
       assertionEvidence: db.prepare('insert or ignore into assertion_evidence (assertion_id, evidence_id) values (?, ?)'),
       edge: db.prepare('insert into edge (src, type, dst, resolution, assertion_id) values (?, ?, ?, ?, ?)'),
-      external: db.prepare('insert or ignore into external_symbol (id, module, name) values (?, ?, ?)'),
+      external: db.prepare('insert or ignore into external_symbol (id, module, name, declarations) values (?, ?, ?, ?)'),
       candidate: db.prepare('insert or ignore into assertion_candidate (assertion_id, symbol_id, rank, reason) values (?, ?, ?, ?)'),
       moduleOf: db.prepare("select s.id from symbol s where s.file_id = ? and s.kind = 'module' order by s.id limit 1"),
       oldAssertion: db.prepare('select type, source_id, target_id from assertion where id = ?'),
@@ -1584,7 +1584,7 @@ class FactWriter {
     if (r.file) return { kind: 'file', id: this.fileId(r.file) }
     if (r.external) {
       const id = derivedId('ext', 24, r.external.module, r.external.name)
-      if (!this.seenExternal.has(id)) { this.stmt.external!.run(id, r.external.module, r.external.name); this.seenExternal.add(id) }
+      if (!this.seenExternal.has(id)) { this.stmt.external!.run(id, r.external.module, r.external.name, r.external.declarations ? canonicalJson({ declarations: r.external.declarations, ...(r.external.declaration_count ? { count: r.external.declaration_count } : {}) }) : null); this.seenExternal.add(id) }
       return { kind: 'external', id }
     }
     return { kind: null, id: null }
@@ -1595,10 +1595,13 @@ class FactWriter {
     this.db.exec(`create temp table patch_env (id text primary key) without rowid;
       insert into patch_env select id from assertion where adapter = 'env-vars';
       delete from edge where dst in (select id from symbol where kind = 'env_var') and assertion_id in (select id from patch_env);
+      delete from edge where dst in (select id from symbol where kind = 'config_key') and assertion_id in (select id from patch_env);
       delete from assertion_evidence where assertion_id in (select id from patch_env);
       delete from assertion where id in (select id from patch_env);
       delete from symbol_fts where symbol_id in (select id from symbol where kind = 'env_var');
       delete from symbol where kind = 'env_var';
+      delete from symbol_fts where symbol_id in (select id from symbol where kind = 'config_key' and evidence_id in (select id from evidence where extractor = 'env-vars'));
+      delete from symbol where kind = 'config_key' and evidence_id in (select id from evidence where extractor = 'env-vars');
       delete from evidence where extractor = 'env-vars';
       drop table patch_env`)
   }
@@ -1685,7 +1688,9 @@ class FactWriter {
   }
 
   /** One env_var symbol per name, cited at its first definition, else its first read (FR2260), and the rows that read or define it; a dynamic read is unresolved `dynamic_name`. */
-  envVars(rows: EnvRow[], p: Producer): void {
+  envVars(all: EnvRow[], p: Producer): void {
+    const rows = all.filter((r) => r.type !== 'defines_config')
+    this.configKeys(all.filter((r) => r.type === 'defines_config'), p)
     const kindOf = (r: EnvRow) => (r.type === 'defines_env' ? 'configuration' : 'reference_site')
     const rangeOf = (r: EnvRow) => ({ start_byte: r.site.start_byte, end_byte: r.site.end_byte, start_line: r.site.line, end_line: r.site.line })
     const first = new Map<string, EnvRow>()
@@ -1706,6 +1711,41 @@ class FactWriter {
       this.assertion(id, r.type, r.origin, target ? 'resolved' : 'unresolved', r.source.kind, r.source.id, target ? 'symbol' : null, target, target ? null : 'dynamic_name', r.detail ? canonicalJson(r.detail) : null, p.id, p.version, p.mode)
       if (target) this.stmt.edge!.run(r.source.id, r.type, target, 'resolved', id)
       this.stmt.assertionEvidence!.run(id, this.evidence(r.site.path, range, kindOf(r), p))
+    }
+  }
+
+  /**
+   * The rows that define a configuration key: each leaf of an appsettings file, and each variable of the form `A__B` (#883). A key the code reads is a `config_key`
+   * symbol already (names compare without case, as the host's do); one only a file defines is made here, cited at its first definition, the base file's
+   * before an environment's. A variable names a key only where the repository has the key.
+   */
+  configKeys(rows: EnvRow[], p: Producer): void {
+    if (!rows.length) return
+    const find = this.db.prepare("select id from symbol where kind = 'config_key' and lower(qualified_name) = ? order by id").pluck()
+    const rangeOf = (r: EnvRow) => ({ start_byte: r.site.start_byte, end_byte: r.site.end_byte, start_line: r.site.line, end_line: r.site.line })
+    const byName = new Map<string, string[]>()
+    const key = (name: string) => name.toLowerCase()
+    const defined = new Set(rows.filter((r) => r.detail?.form === 'appsettings').map((r) => key(r.name!)))
+    const first = (r: EnvRow) => `${r.detail?.environment ? 1 : 0}${r.site.path}\n${String(r.site.start_byte).padStart(12, '0')}`
+    for (const r of [...rows].sort((a, b) => (first(a) < first(b) ? -1 : 1))) {
+      const k = key(r.name!)
+      if (byName.has(k)) continue
+      const known = find.all(k) as string[]
+      if (known.length) { byName.set(k, known); continue }
+      if (!defined.has(k) || r.detail?.form !== 'appsettings') continue
+      const id = derivedId('sym', 24, this.scope, r.site.path, 'config_key', r.name!, r.site.start_byte), stable = `${r.site.path}#${r.name}#config_key`
+      this.keys.add(stable)
+      this.stmt.symbol!.run(null, id, this.fileId(r.site.path), 'config_key', r.name, r.name, r.site.start_byte, r.site.end_byte, r.site.line, r.site.line, null, stable, this.evidence(r.site.path, rangeOf(r), 'configuration', p), null, null)
+      this.stmt.fts!.run(null, id, r.name, r.name)
+      byName.set(k, [id])
+    }
+    for (const r of rows) for (const target of byName.get(key(r.name!)) ?? []) {
+      const range = rangeOf(r), id = derivedId('as', 24, this.scope, r.type, r.source.id, r.site.path, range.start_byte, range.end_byte, target)
+      if (this.seenAssertion.has(id)) continue
+      this.seenAssertion.add(id)
+      this.assertion(id, r.type, r.origin, 'resolved', r.source.kind, r.source.id, 'symbol', target, null, canonicalJson(r.detail ?? {}), p.id, p.version, p.mode)
+      this.stmt.edge!.run(r.source.id, r.type, target, 'resolved', id)
+      this.stmt.assertionEvidence!.run(id, this.evidence(r.site.path, range, 'configuration', p))
     }
   }
 

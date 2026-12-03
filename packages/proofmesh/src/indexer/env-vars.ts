@@ -11,12 +11,12 @@ import { sha256 } from '../core/hash.js'
 import { hostingType } from '../links/index.js'
 
 /** Part of snapshot identity: a change to the read or definition rules indexes again. */
-export const ENV_VARS_VERSION = '2'
+export const ENV_VARS_VERSION = '3'
 
 /** A name, or a dynamic read's expression, and its char offset in the text it was found in. */
 type At = { name: string; at: number; dynamic?: true; /** The bytes of the text the name stands for, when it is not the name itself. */ len?: number }
 export type Site = { path: string; line: number; start_byte: number; end_byte: number }
-export type EnvRow = { type: 'reads_env' | 'defines_env'; name: string | null; source: { kind: 'symbol' | 'file'; id: string }; site: Site; origin: string; detail?: Record<string, string> }
+export type EnvRow = { type: 'reads_env' | 'defines_env' | 'defines_config'; name: string | null; source: { kind: 'symbol' | 'file'; id: string }; site: Site; origin: string; detail?: Record<string, string> }
 
 const base = (p: string) => p.slice(p.lastIndexOf('/') + 1)
 const NAME = /^[A-Za-z_]\w*$/
@@ -24,9 +24,11 @@ const DOTENV = /^\.env(\..+)?$/
 const COMPOSE = /^(docker-)?compose(\.[\w.-]+)?\.ya?ml$/i
 const WORKFLOW = /(^|\/)\.github\/workflows\/[^/]+\.ya?ml$/
 const DOCKERFILE = /^(Dockerfile|Containerfile)(\..+)?$|\.(dockerfile|containerfile)$/i
+/** `appsettings.json` and its environment variants (`appsettings.Production.json`): the environment is the second group (#883). */
+const APPSETTINGS = /^appsettings(?:\.([^.]+))?\.json$/i
 
 /** Whether a file no adapter reads may define variables, by its name; whether it does decides if it is captured. */
-export const envCandidate = (p: string) => DOTENV.test(base(p)) || DOCKERFILE.test(base(p)) || /\.ya?ml$/i.test(p)
+export const envCandidate = (p: string) => DOTENV.test(base(p)) || APPSETTINGS.test(base(p)) || DOCKERFILE.test(base(p)) || /\.ya?ml$/i.test(p)
 /** A discovered file no adapter reads that may define variables: the indexer and the freshness check read the same ones. */
 export const isEnvDefiner = (d: { path: string; status: string; detail: string | null }) => d.status === 'unsupported' && !!d.detail?.startsWith('no_adapter:') && envCandidate(d.path)
 
@@ -61,6 +63,72 @@ function dotenv(text: string): At[] {
     }
     offset += line.length + 1
   }
+  return out
+}
+
+/**
+ * The leaf keys of an appsettings file, as the configuration system flattens them: `A:B` for a nested object, `A:0` for an array item (comments and
+ * trailing commas are allowed, as the host's JSON reader allows them). A key's site is its last segment's text; an array item has no key text, so it
+ * takes the key of the array. Throws on text that is not JSON, which leaves the file unread.
+ * shortcut: a key written with an escape is named by its decoded text but cited by its raw bytes; 20,000 keys is the most one file defines.
+ */
+function appsettingsKeys(text: string): At[] {
+  const out: At[] = []
+  let i = text.charCodeAt(0) === 0xfeff ? 1 : 0
+  const bad = (): never => { throw new Error('not JSON') }
+  const ws = () => {
+    for (;;) {
+      while (i < text.length && /\s/.test(text[i]!)) i++
+      if (text.startsWith('//', i)) { const e = text.indexOf('\n', i); i = e < 0 ? text.length : e }
+      else if (text.startsWith('/*', i)) { const e = text.indexOf('*/', i + 2); i = e < 0 ? text.length : e + 2 }
+      else return
+    }
+  }
+  const str = () => {
+    if (text[i] !== '"') bad()
+    const start = i + 1
+    for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === '\\') i++
+    if (i >= text.length) bad()
+    i++
+    return { raw: text.slice(start, i - 1), at: start }
+  }
+  const value = (path: string, key: { at: number; len: number } | null, depth: number): void => {
+    if (depth > 64) bad()
+    ws()
+    const c = text[i]
+    if (c === '{') {
+      for (i++; ; ) {
+        ws()
+        if (text[i] === '}') { i++; return }
+        const k = str()
+        ws()
+        if (text[i++] !== ':') bad()
+        let name = k.raw
+        try { name = JSON.parse(`"${k.raw}"`) as string } catch { /* the raw text stands for the key */ }
+        value(path ? `${path}:${name}` : name, { at: k.at, len: Buffer.byteLength(k.raw) }, depth + 1)
+        ws()
+        if (text[i] === ',') i++
+        else if (text[i] !== '}') bad()
+      }
+    }
+    if (c === '[') {
+      let n = 0
+      for (i++; ; ) {
+        ws()
+        if (text[i] === ']') { i++; return }
+        value(path ? `${path}:${n++}` : String(n++), key, depth + 1)
+        ws()
+        if (text[i] === ',') i++
+        else if (text[i] !== ']') bad()
+      }
+    }
+    if (c === '"') str()
+    else { const m = /^[^\s,\]}/]+/.exec(text.slice(i, i + 64)); if (!m) bad(); i += m![0].length }
+    if (path && key) { if (out.length >= 20000) bad(); out.push({ name: path, at: key.at, len: key.len }) }
+  }
+  value('', null, 0)
+  ws()
+  if (i < text.length) bad()
   return out
 }
 
@@ -151,7 +219,7 @@ export function blockNames(block: string): At[] {
 /** What a file no adapter reads defines, by its kind. */
 export function definitions(p: string, text: string): Array<At & { site: Site; form: string }> {
   const b = base(p)
-  const [form, found] = DOTENV.test(b) ? ['dotenv', dotenv(text)] : DOCKERFILE.test(b) ? ['dockerfile', dockerfile(text)]
+  const [form, found] = APPSETTINGS.test(b) ? ['appsettings', appsettingsKeys(text)] : DOTENV.test(b) ? ['dotenv', dotenv(text)] : DOCKERFILE.test(b) ? ['dockerfile', dockerfile(text)]
     : [COMPOSE.test(b) ? 'compose' : WORKFLOW.test(p) ? 'workflow' : 'kubernetes', yamlNames(p, text)]
   return sitesOf(p, text, found).map((s) => ({ ...s, form }))
 }
@@ -315,7 +383,12 @@ export function envRows(db: Database.Database, sources: Source[], definers: Arra
       rows.push({ type: 'reads_env', name: lit[3]!, source: { kind: c.source_kind, id: c.source_id }, site: { path: c.path, line: c.start_line + (s.slice(0, at).match(/\n/g)?.length ?? 0), start_byte: start, end_byte: start + lit[3]!.length }, origin: 'semantic_resolver', detail: { via: w.qualified_name } })
     }
   }
-  for (const d of definers) for (const x of d.defs) rows.push({ type: 'defines_env', name: x.name, source: { kind: 'file', id: files.get(d.path)!.id }, site: x.site, origin: 'configuration_adapter', detail: { form: x.form } })
+  for (const d of definers) for (const x of d.defs) {
+    const source = { kind: 'file' as const, id: files.get(d.path)!.id }
+    // A key of appsettings.json is a configuration key, not a variable (#883); `appsettings.Production.json` defines it for Production.
+    if (x.form === 'appsettings') rows.push({ type: 'defines_config', name: x.name, source, site: x.site, origin: 'configuration_adapter', detail: { form: x.form, ...(APPSETTINGS.exec(base(d.path))?.[1] ? { environment: APPSETTINGS.exec(base(d.path))![1]! } : {}) } })
+    else rows.push({ type: 'defines_env', name: x.name, source, site: x.site, origin: 'configuration_adapter', detail: { form: x.form } })
+  }
   // Hosting resources' environment maps, read from the bytes the snapshot captured (A35's resources).
   const captured = new Map<string, Buffer | undefined>()
   for (const r of db.prepare("select s.signature, s.start_byte, s.end_byte, f.id as file_id, f.path, f.content_hash from symbol s join file f on f.id = s.file_id where s.kind = 'resource' and s.signature like 'resource \"%' and f.content_hash is not null order by f.path, s.start_byte").all() as Array<{ signature: string; start_byte: number; end_byte: number; file_id: string; path: string; content_hash: string }>) {
@@ -326,6 +399,11 @@ export function envRows(db: Database.Database, sources: Source[], definers: Arra
     const pre = bytes.subarray(0, r.start_byte).toString('utf8'), block = bytes.subarray(r.start_byte, r.end_byte).toString('utf8')
     const form = r.path.endsWith('.tf') ? 'terraform' : 'pulumi'
     for (const x of sitesOf(r.path, pre + block, blockNames(block).map((n) => ({ ...n, at: n.at + pre.length })))) rows.push({ type: 'defines_env', name: x.name, source: { kind: 'file', id: r.file_id }, site: x.site, origin: 'configuration_adapter', detail: { form } })
+  }
+  // The host reads `Payments__ApiKey` as the key `Payments:ApiKey`: a variable of that form also defines the key, where the repository has one (#883).
+  for (const r of [...rows]) {
+    const segments = r.type === 'defines_env' && r.name ? r.name.split('__') : []
+    if (segments.length > 1 && segments.every(Boolean)) rows.push({ ...r, type: 'defines_config', name: segments.join(':'), detail: { ...r.detail, environment_variable: r.name! } })
   }
   return { rows, incomplete: [...incomplete].sort() }
 }

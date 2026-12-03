@@ -33,7 +33,7 @@ using var heartbeat = new Timer(_ =>
     if (current.Busy) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"working: {current.Message}" } });
 }, null, 10000, 10000);
 
-const string AdapterVersion = "0.1.17";
+const string AdapterVersion = "0.1.18";
 CapturedWorkspace? workspace = null;
 string mode = "no_execution";
 var extensionPaths = new List<string>();
