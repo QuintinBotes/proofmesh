@@ -104,7 +104,7 @@ proofmesh init && proofmesh repo add <clone>
 proofmesh snapshot import <clone> app.pms
 ```
 
-The file holds the sealed snapshot and a manifest: its commit, each adapter's id, version and code hash, the content hash of every file it read, its origin (repository name, `proofmesh by <user>`, time) and hashes over all of it. Format 0.2 also carries reusable per-file adapter facts. Pass `--include-source` to export the selected snapshot’s original source files for offline evidence reads. Moving it is up to you; no server and no network are involved.
+The file holds the sealed snapshot and a manifest: its commit, each adapter's id, version and code hash, the content hash of every file it read, its origin (repository id and name, a writer, and the snapshot's own publish time) and hashes over all of it. The writer is `proofmesh` unless you pass `--writer NAME`, free text that is written into the manifest as given, so do not put a secret in it. No user name, host name or path is written by Proofmesh, and exporting the same snapshot twice gives the same bytes. `origin.repository_name` is the name the repository is registered under, which is the folder's name unless `proofmesh repo add <path> --name N` gave another; there is no option to leave it out or to rename a registration, so register the repository under the name you want to share before exporting. Format 0.2 also carries reusable per-file adapter facts. Pass `--include-source` to export the selected snapshot’s original source files for offline evidence reads. Moving it is up to you; no server and no network are involved.
 
 Import refuses, with the reason, and changes nothing when:
 
@@ -115,6 +115,18 @@ Import refuses, with the reason, and changes nothing when:
 - the repository already has a snapshot: an import never replaces one. Use a fresh data directory, or index instead.
 
 A file edited in the clone before import is published stale: import prints it, and every answer says so. By default, evidence uses matching files in the clone. With `--include-source`, a stale file’s evidence can show the original snapshot bytes, verified against their digest. Every answer from an imported snapshot carries `snapshot.imported` (origin, time, stale count), a first limitation beginning `imported:` and, in lean text, `imported` in the header line. The digests show that the file is the one that was exported and unchanged; they do not show who exported it, so its facts are only as honest as the data directory that built it. Import never grants build evaluation and runs no code. The next `proofmesh index` seals a local snapshot. It reuses per-file facts whose adapter, analysis mode, configuration, file and dependency inputs still match, and recomputes workspace facts. Older 0.1 archives carry no reusable facts and require a full first index. Retention (`gc`) keeps fact objects referenced by retained snapshots.
+
+### Reading a snapshot export without Proofmesh (FR9777)
+
+The file is, in order: the line `proofmesh-snapshot 0.2`; one line of JSON, the manifest (`schemas/snapshot-export/0.2.schema.json`); `store.bytes` bytes, the sealed snapshot, an SQLite database whose sha256 is `store.sha256`; then each entry of `objects[]` in manifest order, `bytes` long and named by its `sha256` (per-file adapter facts, and with `--include-source` the source files). The file ends after the last object. To read it, split off the two lines, take the next `store.bytes` bytes to a `.db` file and open it with any SQLite 3 library. The store's tables (`file`, `symbol`, `assertion`, `evidence`, `assertion_evidence`, `assertion_candidate`) are those of `schemas/snapshot-format/<manifest.snapshot.format_version>.sql`, and that layout changes with the snapshot format; to cite facts without depending on it, use the fact export below.
+
+## Exporting facts with their evidence
+
+```sh
+proofmesh export my-repo --format facts --out facts.jsonl [--path-prefix src/core] [--snapshot ID]
+```
+
+JSON Lines, one JSON object per line (`schemas/fact-export/0.1.schema.json`, version `fact_export` in `list_queries`' `contract`). The first line is `{"record":"header","schema_version":"0.1","snapshot":...,"commit":...}`. Each later line is one assertion: `id`, `type`, `origin` (what produced it: `syntax`, `semantic_resolver`, `framework_adapter`, `contract_match` and the rest), `resolution`, `basis` (`observed`, `inferred`, or null when unresolved), `reason`, `adapter`, `adapter_version`, `analysis_mode`, `source` and `target` (the same identities as the CSV export's), `evidence` and `candidates`. Every evidence row has `path`, `start_line`, `end_line`, `start_byte`, `end_byte` (exclusive), `object_hash` (the sha256 of the file's bytes the range was read from), `source_kind`, `extractor`, `extractor_version` and `analysis_mode`. A candidate or ambiguous assertion lists its ranked `candidates` (`stable_key`, `rank`, `reason`); every other has an empty list. Changes are additive within 0.x; ignore fields you do not know. The same snapshot exports to the same bytes. No source text is in the file.
 
 ## Architecture and API docs from the graph (#607; FR5700 to FR5707)
 
