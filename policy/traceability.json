@@ -6030,6 +6030,36 @@
     ],
     "FR9623": [
       "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9940": [
+      "packages/proofmesh/test/entry-points-950-952-953.test.ts"
+    ],
+    "FR9941": [
+      "packages/proofmesh/test/entry-points-950-952-953.test.ts"
+    ],
+    "FR9942": [
+      "packages/proofmesh/test/entry-points-950-952-953.test.ts"
+    ],
+    "FR9943": [
+      "packages/proofmesh/test/entry-points-950-952-953.test.ts"
+    ],
+    "FR9944": [
+      "packages/proofmesh/test/entry-points-950-952-953.test.ts"
+    ],
+    "FR9945": [
+      "packages/proofmesh/test/entry-points-950-952-953.test.ts"
+    ],
+    "FR9946": [
+      "packages/proofmesh/test/entry-points-950-952-953.test.ts"
+    ],
+    "FR9947": [
+      "packages/proofmesh/test/entry-points-950-952-953.test.ts"
+    ],
+    "FR9948": [
+      "packages/proofmesh/test/entry-points-950-952-953.test.ts"
+    ],
+    "FR9949": [
+      "packages/proofmesh/test/entry-points-950-952-953.test.ts"
     ]
   },
   "manual": {
