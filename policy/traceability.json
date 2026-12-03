@@ -6187,6 +6187,24 @@
     "FR10022": [
       "packages/proofmesh/test/release.test.ts"
     ],
+    "FR10030": [
+      "packages/proofmesh/test/csharp.mediatr-handle-967.test.ts"
+    ],
+    "FR10031": [
+      "packages/proofmesh/test/csharp.mediatr-handle-967.test.ts"
+    ],
+    "FR10032": [
+      "packages/proofmesh/test/csharp.mediatr-handle-967.test.ts"
+    ],
+    "FR10033": [
+      "packages/proofmesh/test/csharp.mediatr-handle-967.test.ts"
+    ],
+    "FR10035": [
+      "packages/proofmesh/test/find-tests-contract-link-967.test.ts"
+    ],
+    "FR10034": [
+      "packages/proofmesh/test/csharp.mediatr-handle-967.test.ts"
+    ],
     "FR10024": [
       "packages/proofmesh/test/release.test.ts"
     ],
@@ -6213,6 +6231,36 @@
     ],
     "FR10067": [
       "packages/proofmesh/test/go-group-new-970-971.test.ts"
+    ],
+    "FR10080": [
+      "packages/proofmesh/test/helm-partial-note-972.test.ts"
+    ],
+    "FR10081": [
+      "packages/proofmesh/test/helm-partial-note-972.test.ts"
+    ],
+    "FR10082": [
+      "packages/proofmesh/test/helm-partial-note-972.test.ts"
+    ],
+    "FR10083": [
+      "packages/proofmesh/test/helm-partial-note-972.test.ts"
+    ],
+    "FR10050": [
+      "packages/proofmesh/test/pii-sibling-969.test.ts"
+    ],
+    "FR10051": [
+      "packages/proofmesh/test/pii-sibling-969.test.ts"
+    ],
+    "FR10052": [
+      "packages/proofmesh/test/pii-sibling-969.test.ts"
+    ],
+    "FR10053": [
+      "packages/proofmesh/test/pii-sibling-969.test.ts"
+    ],
+    "FR10054": [
+      "packages/proofmesh/test/pii-sibling-969.test.ts"
+    ],
+    "FR10055": [
+      "packages/proofmesh/test/pii-sibling-969.test.ts"
     ],
     "FR10040": [
       "packages/proofmesh/test/class-literal-968.test.ts"

@@ -27,6 +27,8 @@ public sealed class ServiceRegistry
 public sealed class DispatchRegistry
 {
     internal Dictionary<string, List<string>> Handlers { get; } = new(StringComparer.Ordinal);
+    /// <summary>The Handle methods MediatR calls for each request, by request ID, beside the handler classes in Handlers.</summary>
+    internal Dictionary<string, List<string>> HandleMethods { get; } = new(StringComparer.Ordinal);
     internal List<(ExtractionContext Context, string Caller, SyntaxNode Site, string Request, string Rule)> Dispatches { get; } = [];
 }
 
