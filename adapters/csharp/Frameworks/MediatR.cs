@@ -28,7 +28,7 @@ public sealed class MediatR : IExtractor
             {
                 switch (node)
                 {
-                    case ClassDeclarationSyntax { BaseList: { } list } declaration when model.GetDeclaredSymbol(declaration) is { IsAbstract: false } type && context.LocalIdOf(type) is { } handlerId:
+                    case TypeDeclarationSyntax { BaseList: { } list } declaration when model.GetDeclaredSymbol(declaration) is { IsAbstract: false } type && context.LocalIdOf(type) is { } handlerId:
                         foreach (var baseType in list.Types)
                         {
                             if (model.GetTypeInfo(baseType.Type).Type is not { } reached) continue;
