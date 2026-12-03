@@ -4928,6 +4928,27 @@
     ],
     "FR8802": [
       "packages/proofmesh/test/metrics-feed-820.test.ts"
+    ],
+    "FR8820": [
+      "packages/proofmesh/test/one-edit-host-625.test.ts"
+    ],
+    "FR8821": [
+      "packages/proofmesh/test/one-edit-host-625.test.ts"
+    ],
+    "FR8822": [
+      "packages/proofmesh/test/one-edit-host-625.test.ts"
+    ],
+    "FR8823": [
+      "packages/proofmesh/test/one-edit-host-625.test.ts"
+    ],
+    "FR8824": [
+      "packages/proofmesh/test/one-edit-host-625.test.ts"
+    ],
+    "FR8825": [
+      "packages/proofmesh/test/one-edit-host-625.test.ts"
+    ],
+    "FR8826": [
+      "packages/proofmesh/test/one-edit-host-625.test.ts"
     ]
   },
   "manual": {

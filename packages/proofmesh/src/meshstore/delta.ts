@@ -1,12 +1,24 @@
 // Snapshot deltas (FR2700 to FR2704, #31): ids derive from content, so two snapshots of one repository share almost every row. Only the newest
 // snapshot of a repository stays a whole sealed file; each older one is kept as the rows that differ from the snapshot it was compacted onto
 // (a reverse delta), and is rebuilt into a private temporary file when something opens it. The data directory grows by what an edit changed.
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import Database from 'better-sqlite3'
+
+/**
+ * A copy of a sealed file, cloned where the file system can (#625). libuv copies byte by byte on macOS even when asked to clone, about a second
+ * for a 100 MB snapshot on a busy machine, so there `cp -c` asks for clonefile(2); a copy that fails is made the plain way.
+ */
+export function cloneFile(from: string, to: string): void {
+  if (process.platform === 'darwin') {
+    try { execFileSync('/bin/cp', ['-c', from, to], { stdio: 'ignore' }); return } catch { fs.rmSync(to, { force: true }) }
+  }
+  fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE)
+}
 
 export const deltaPath = (dataDir: string, snapshotId: string) => path.join(dataDir, 'snapshots', `${snapshotId}.delta`)
 const sealed = (dataDir: string, snapshotId: string) => path.join(dataDir, 'snapshots', `${snapshotId}.db`)
@@ -204,7 +216,7 @@ export function materialise(dataDir: string, snapshotId: string, verifyBase: (id
   fs.mkdirSync(dir, { recursive: true })
   if (!exitHook) { exitHook = true; process.on('exit', () => { try { fs.rmSync(path.join(root, String(process.pid)), { recursive: true, force: true }) } catch { /* the next process sweeps it */ } }) }
   const file = path.join(dir, `${snapshotId}.db`), tmp = `${file}.tmp`
-  fs.copyFileSync(sealed(dataDir, at), tmp, fs.constants.COPYFILE_FICLONE)
+  cloneFile(sealed(dataDir, at), tmp)
   fs.chmodSync(tmp, 0o600)
   const db = new Database(tmp)
   try {

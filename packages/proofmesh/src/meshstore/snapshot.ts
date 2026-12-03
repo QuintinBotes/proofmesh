@@ -5,7 +5,7 @@ import { sha256File } from '../core/hash.js'
 import { ProofmeshError } from '../core/errors.js'
 import { readSql } from '../core/schemas.js'
 import type { Catalog, SnapshotRow } from './catalog.js'
-import { deltaPath, finishCompaction, materialise, readDelta, startCompaction, type ChangedKeys } from './delta.js'
+import { cloneFile, deltaPath, finishCompaction, materialise, readDelta, startCompaction, type ChangedKeys } from './delta.js'
 
 export const FORMAT_VERSION = '0.20'
 
@@ -25,11 +25,22 @@ export function createStagingStore(file: string): Database.Database {
   return db
 }
 
+/**
+ * Reads a file once, in order, so its pages are in memory. A clone shares the sealed file's blocks but none of its cached pages, and a sealed
+ * file read only in part since it was written is much the same: one sequential read (tens of milliseconds for 100 MB) spares a patch a random
+ * read from disk for every page it scans, which was most of a one-edit index (#625).
+ */
+export function readThrough(file: string): void {
+  const fd = fs.openSync(file, 'r'), chunk = Buffer.allocUnsafe(1 << 20)
+  try { while (fs.readSync(fd, chunk) > 0) { /* into the page cache */ } } finally { fs.closeSync(fd) }
+}
+
 /** A staging file that starts as a copy of a sealed snapshot, to be patched (#31); a clone where the file system has them. */
 export function cloneStagingStore(from: string, file: string): Database.Database {
   fs.rmSync(path.dirname(file), { recursive: true, force: true })
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  fs.copyFileSync(from, file, fs.constants.COPYFILE_FICLONE)
+  cloneFile(from, file)
+  readThrough(file)
   fs.chmodSync(file, 0o644)
   return openStagingStore(file)
 }
