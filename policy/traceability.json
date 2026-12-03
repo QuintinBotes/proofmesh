@@ -5683,6 +5683,15 @@
     ],
     "FR9714": [
       "packages/proofmesh/test/troubleshooting-892.test.ts"
+    ],
+    "FR9790": [
+      "packages/proofmesh/test/scip-run.test.ts"
+    ],
+    "FR9791": [
+      "packages/proofmesh/test/scip-run.test.ts"
+    ],
+    "FR9792": [
+      "packages/proofmesh/test/scip-run.test.ts"
     ]
   },
   "manual": {
