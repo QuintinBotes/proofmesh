@@ -20,7 +20,7 @@ sh bench/graph-bench/run-all.sh [<orbit-clone-or-url> [<copy-dir>]]
   `5bd5dffa`, the commit `questions.json` names symbols at.
 - Never pass a working checkout as `<copy-dir>`: `incremental.sh` edits two files there and restores them with
   `git checkout`.
-- Needs Node 22.13+, `graphify` on `PATH` (`uv tool install graphifyy`; results below are 0.9.108), `sqlite3`, git,
+- Needs Node 22.14+, `graphify` on `PATH` (`uv tool install graphifyy`; results below are 0.9.108), `sqlite3`, git,
   and `/usr/bin/time` (peak memory). `PM_DATA_DIR` moves ProofMesh's data directory (default `.bench-data/` here).
 - It takes about five minutes. Everything it writes goes to `out/` and `.bench-data/`, both ignored by git.
 

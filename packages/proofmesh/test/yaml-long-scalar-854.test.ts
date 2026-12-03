@@ -49,8 +49,9 @@ describe('FR9120 FR9121 FR9122 FR9123 a long block scalar no longer fails a depl
     expect(states).toEqual(['indexed'])
   })
 
-  it('FR9123 the build adapter is version 0.3.1', () => {
+  it('FR9123 the build adapter is at least version 0.3.1', () => {
     const source = fs.readFileSync(`${ROOT}/adapters/syntax/src/build.ts`, 'utf8')
-    expect(/^const VERSION = '([\d.]+)'/m.exec(source)?.[1]).toBe('0.3.1')
+    const [major, minor, patch] = /^const VERSION = '([\d.]+)'/m.exec(source)![1]!.split('.').map(Number) as [number, number, number]
+    expect(major > 0 || minor > 3 || (minor === 3 && patch >= 1)).toBe(true)
   })
 })

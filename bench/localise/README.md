@@ -13,7 +13,7 @@ pnpm install --frozen-lockfile && pnpm build
 node bench/localise/run.mjs            # then read bench/localise/out/results.md
 ```
 
-- Needs Node 22.13+, git and python3. The first run needs the network: it downloads the dataset rows from the
+- Needs Node 22.14+, git and python3. The first run needs the network: it downloads the dataset rows from the
   Hugging Face datasets server and fetches each base commit (depth 1). Both are cached under `$LOCALISE_CACHE`
   (default `~/.cache/proofmesh-localise`), with ProofMesh's data directory; later runs are offline.
 - `--only <id,id>` runs some instances; `--baseline-only` skips ProofMesh. `$LOCALISE_OUT` moves `out/`.

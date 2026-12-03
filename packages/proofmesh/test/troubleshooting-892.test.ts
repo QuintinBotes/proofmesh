@@ -53,7 +53,7 @@ describe('FR9712 the guide names every reason a snapshot is built whole', () => 
 
 describe('FR9713 FR9714 the guide covers install failures and is linked', () => {
   it('names the Node, pnpm and dotnet failures and is linked from both READMEs', () => {
-    expect(missing(['Node.js 22.13', 'corepack enable', 'dotnet: command not found', 'proofmesh: command not found', 'PROOFMESH_CS_ADAPTER'])).toEqual([])
+    expect(missing(['Node.js 22.14', 'corepack enable', 'dotnet: command not found', 'proofmesh: command not found', 'PROOFMESH_CS_ADAPTER'])).toEqual([])
     for (const readme of ['README.md', 'packages/proofmesh-plugin/README.md']) expect(read(readme)).toMatch(/docs\/proofmesh\/troubleshooting\.md|troubleshooting\.md/)
   })
 })

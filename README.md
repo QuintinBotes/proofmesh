@@ -19,7 +19,7 @@ Each answer names its snapshot's commit and says what it could not see. Use text
 
 ## Install
 
-Proofmesh runs on macOS and Linux (CI runs on Linux). Windows is not supported for now: it is untested, and the index host relies on POSIX process groups and `ps` for memory sampling (#890). You need Node.js 22.13+ and pnpm 10. For the C# precise tier you also need the .NET 10 SDK. The CLI is not on a package registry yet, so install it from a clone:
+Proofmesh runs on macOS and Linux (CI runs on Linux). Windows is not supported for now: it is untested, and the index host relies on POSIX process groups and `ps` for memory sampling (#890). You need Node.js 22.14+ and pnpm 10. For the C# precise tier you also need the .NET 10 SDK. The CLI is not on a package registry yet, so install it from a clone:
 
 ```sh
 git clone https://github.com/QuintinBotes/proofmesh && cd proofmesh
