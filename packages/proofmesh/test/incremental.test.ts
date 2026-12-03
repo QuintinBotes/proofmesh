@@ -56,8 +56,8 @@ const transitions: Transition[] = [
   { name: 'rename a function its importers call', fixture: 'py-shop', reused: 2, change: (r) => write(r, 'shop/pricing.py', (t) => t.replace('def total(', 'def subtotal(')) },
   // #496: a body behind a written return type is no part of what an importer reads, so editing it re-analyses its own file only.
   { name: 'edit the body of an annotated function its importers call', fixture: 'py-shop', reused: 5, before: (r) => write(r, 'shop/pricing.py', (t) => t.replace('def total(items):', 'def total(items) -> int:')), change: (r) => write(r, 'shop/pricing.py', (t) => t.replace('return sum(', 'return 0 + sum(')) },
-  // A new module can change what an import resolves to anywhere, here `import requests` in shop/discounts.py.
-  { name: 'add a module', fixture: 'py-shop', reused: 0, change: (r) => fs.writeFileSync(path.join(r, 'requests.py'), 'def get(url):\n    return url\n') },
+  // A new module changes what an import resolves to only for the files whose import finds it (FR9151), here `import requests` in shop/discounts.py and so its importers; pricing and legacy keep their facts.
+  { name: 'add a module', fixture: 'py-shop', reused: 2, change: (r) => fs.writeFileSync(path.join(r, 'requests.py'), 'def get(url):\n    return url\n') },
   // py-django: table mappings and routes are workspace facts, asked for on every index; only shop/models.py, shop/views.py, which imports it,
   // and shop/urls.py, which imports views, are reanalysed of its ten files.
   { name: 'A9 rename a mapped table', fixture: 'py-django', reused: 7, change: (r) => write(r, 'shop/models.py', (t) => t.replace('db_table = "sales_orders"', 'db_table = "orders"')) },
