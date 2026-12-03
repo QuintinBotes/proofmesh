@@ -5,3 +5,8 @@ packages:
 onlyBuiltDependencies:
   - better-sqlite3
   - esbuild
+# THIRD_PARTY_NOTICES.md lists fsevents, a macOS-only optional dependency; installing the darwin ones everywhere keeps `release:notices --check` the same on Linux CI as on a Mac.
+supportedArchitectures:
+  os:
+    - current
+    - darwin

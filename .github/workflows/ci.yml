@@ -31,8 +31,6 @@ jobs:
       - run: pnpm check:languages
       - run: pnpm check:fixtures
       - run: pnpm check:traceability
-      - run: node release/notices.mjs; git diff | head -80
-        if: always()
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
