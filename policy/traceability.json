@@ -6213,6 +6213,18 @@
     ],
     "FR10067": [
       "packages/proofmesh/test/go-group-new-970-971.test.ts"
+    ],
+    "FR10040": [
+      "packages/proofmesh/test/class-literal-968.test.ts"
+    ],
+    "FR10041": [
+      "packages/proofmesh/test/class-literal-968.test.ts"
+    ],
+    "FR10042": [
+      "packages/proofmesh/test/class-literal-968.test.ts"
+    ],
+    "FR10043": [
+      "packages/proofmesh/test/class-literal-968.test.ts"
     ]
   },
   "manual": {

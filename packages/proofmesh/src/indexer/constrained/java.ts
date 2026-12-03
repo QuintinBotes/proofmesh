@@ -189,6 +189,13 @@ export function resolveJava(m: Model, rels: Rel[], added: Rel[] = []): Map<Rel, 
       else if (!found.types.length && found.hidden.length) out.set(rel, undeclared(rel, found.hidden))
       continue
     }
+    // `X.class` names a type, as `new X()` does (#968).
+    if (rel.type === 'references' && rel.detail?.form === 'class_literal' && rel.detail.name) {
+      const found = resolveType(from, rel.detail.name)
+      if (found.types.length) out.set(rel, bind(rel, found.types, found.rule))
+      else if (found.hidden.length) out.set(rel, undeclared(rel, found.hidden))
+      continue
+    }
     if (rel.type !== 'calls') continue
     const callee = rel.detail?.callee
     if (!callee) continue
