@@ -13,9 +13,11 @@ export function moduleCycles(db: Database.Database): ModuleCycle[] {
     .flatMap((p) => { const eco = FORBIDDEN.find(([re]) => re.test(path.posix.basename(p.path)))?.[1]; return eco ? [[p.id, { name: p.name, eco }] as const] : [] }))
   if (projects.size < 2) return []
   // Each syntax-tier edge that binds a source to a symbol or file, as a pair of modules; the lowest assertion of a pair is its sample.
+  // Both sets are materialized first: with a snapshot's statistics the planner otherwise joined every module to every module before
+  // looking for an edge, seconds on a few thousand files with no syntax-tier edge at all (#831).
   const pairs = db.prepare(`
-    with owner as (select s.file_id as file_id, e.src as project from edge e join symbol s on s.id = e.dst and s.kind = 'module' join symbol p on p.id = e.src and p.kind = 'project' where e.type = 'contains'),
-    bound as (
+    with owner as materialized (select s.file_id as file_id, e.src as project from edge e join symbol s on s.id = e.dst and s.kind = 'module' join symbol p on p.id = e.src and p.kind = 'project' where e.type = 'contains'),
+    bound as materialized (
       select a.id, a.type, case a.source_kind when 'file' then a.source_id else (select file_id from symbol where id = a.source_id) end as src_file,
         case when a.resolution = 'resolved' then case a.target_kind when 'file' then a.target_id else (select file_id from symbol where id = a.target_id) end else (select file_id from symbol where id = c.symbol_id) end as dst_file
       from assertion a left join assertion_candidate c on c.assertion_id = a.id
