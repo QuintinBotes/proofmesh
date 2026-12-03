@@ -121,6 +121,10 @@
               "type": "string",
               "description": "The SCIP index's own symbol for this definition, as the index wrote it (FR441)."
             },
+            "conditional": {
+              "type": "string",
+              "description": "The template actions a Helm workload or Service is written under (`if .Values.x`, `with`, `range`): it exists only when the chart renders it there (FR10000)."
+            },
             "overload_evidence_ids": {
               "type": "array",
               "items": {

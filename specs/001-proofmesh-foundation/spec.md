@@ -2661,3 +2661,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9980: MUST name in the `#if` limitation of an answer (conditional code no define enables was not read) only files of C# or Razor, and none of another language: a shell, YAML or PHP file that lists symbols only in part is not blamed on C# `#if` regions.
 - FR9981: MUST carry no such limitation in a snapshot with no C# or Razor file that lists symbols only in part, whatever other files are partial.
 - FR9982: MUST give each of FR9980 and FR9981 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10000: MUST record a Kubernetes workload or Service whose document sits inside a Helm `{{ if }}`, `{{ with }}`, `{{ range }}`, `{{ define }}` or `{{ block }}` ... `{{ end }}` (the control action alone on its line) with `detail.conditional` naming the open actions, nested ones joined with `and` and an `else` as `else, after <the block it follows>`; a workload outside any block carries none.
+- FR10001: MUST give the `references` (image), `exposes` rows of such a workload or Service the same `detail.conditional`.
+- FR10002: MUST show `conditional` on a `find_symbols` row (lean `conditional="..."`) and in `get_symbol` detail, and state in the `find_symbols` limitations that such a workload exists only when the chart renders it.
+- FR10003: MUST give each of FR10000 to FR10002 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

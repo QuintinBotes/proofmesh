@@ -155,6 +155,10 @@
             },
             "description": "Position in the decoded notebook cell. Ordinals, lines and UTF-16 columns start at one. The end is exclusive."
           },
+          "conditional": {
+            "type": "string",
+            "description": "The template actions a Helm workload or Service is written under (`if .Values.x`, `with`, `range`): it exists only when the chart renders it there (FR10000)."
+          },
           "summary": {
             "type": "string",
             "description": "With include doc: the symbol's documentation summary, when it has one (FR2342)."
