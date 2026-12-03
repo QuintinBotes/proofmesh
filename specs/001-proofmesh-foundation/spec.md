@@ -2636,3 +2636,6 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9935: MUST singularize a Rails nested resource's parameter as ActiveSupport's default rules do for a word in `-ses`: `statuses` and `aliases` give `status` and `alias`, `buses` gives `bus`, `addresses` gives `address`, and `categories` still gives `category` (#948).
 - FR9936: MUST give a Laravel nested `apiResource` or `resource` the same singular (`statuses.replies` is `statuses/{status}/replies`), the rule being shared.
 - FR9937: MUST give each of FR9935 and FR9936 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9980: MUST name in the `#if` limitation of an answer (conditional code no define enables was not read) only files of C# or Razor, and none of another language: a shell, YAML or PHP file that lists symbols only in part is not blamed on C# `#if` regions.
+- FR9981: MUST carry no such limitation in a snapshot with no C# or Razor file that lists symbols only in part, whatever other files are partial.
+- FR9982: MUST give each of FR9980 and FR9981 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
