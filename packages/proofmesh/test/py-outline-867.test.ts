@@ -3,12 +3,12 @@ import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { cli, tmpDir } from './helpers.js'
 
-// #867 and #868, FR9280 to FR9284 (FR9285: the entries and the changelog line): a Python file is keyed by what an importer can observe of the
+// #867 and #868, FR9280 to FR9284 and FR9286 (FR9285: the entries and the changelog line): a Python file is keyed by what an importer can observe of the
 // files it imports, and a patch keeps the rows of a re-analysed file whose facts come back unchanged, workspace symbols (endpoints) included, and
 // reads the environment variables of every path with the bytes of one that read any (FR9284: each step's dump holds envs/b's reads).
 // Each step indexes the edited tree from the warm data directory and from a cold one: the same id and the same normalized dump prove the reused facts.
 const DEBUG = { PROOFMESH_LOG_LEVEL: 'debug' }
-const CORE = '"""Core."""\nfrom typing import List\n\n\ndef plain(x):\n    return x + 1\n\n\ndef typed(x: int) -> int:\n    return x + 1\n\n\nclass Box:\n    def __init__(self) -> None:\n        self.size = 1\n\n    def area(self) -> int:\n        return self.size\n\n\nNAMES = []  # type: List[str]\n'
+const CORE = '"""Core."""\nimport functools\nfrom typing import List\n\n\ndef plain(x):\n    return x + 1\n\n\ndef typed(x: int) -> int:\n    return x + 1\n\n\nclass Box:\n    def __init__(self) -> None:\n        self.size = 1\n\n    def area(self) -> int:\n        return self.size\n\n\nclass Other:\n    def __init__(this) -> None:\n        this.size = 1\n\n    def grow(me, by: int) -> None:\n        alias = me\n        alias.extra = by\n\n    def poke(me) -> None:\n        setattr(me, "flag", 1)\n\n    @staticmethod\n    def make(target: Box) -> int:\n        target.size = 2\n        return 1\n\n\n@functools.lru_cache\ndef cached(x: int) -> int:\n    return x\n\n\nNAMES = []  # type: List[str]\n'
 const FILES: Record<string, string> = {
   'pyproject.toml': '[project]\nname = "fx"\n',
   'lib/__init__.py': '',
@@ -84,6 +84,14 @@ describe('#867 #868 a Python edit re-analyses the importers only when they can o
   it('FR9283 a signature edit re-analyses the importers and patches, though the one declaring an endpoint has the facts it had (#868)', () => {
     expect(step((t) => t.replace('def typed(x: int) -> int:', 'def typed(x: int, y: int = 0) -> int:'))).toEqual(IMPORTERS)
     expect(step((t) => t.replace('def area(self) -> int:', 'def area(self, scale: int = 1) -> int:'))).toEqual(IMPORTERS)
+  }, 900_000)
+
+  it('FR9286 a method assigning an attribute through its first parameter whatever its name, or a name bound to it, setattr and an unsafe decorator keep the body in the key; a staticmethod does not', () => {
+    expect(step((t) => t.replace('this.size = 1', 'this.size = "1"'))).toEqual(IMPORTERS)
+    expect(step((t) => t.replace('alias.extra = by', 'alias.extra = str(by)'))).toEqual(IMPORTERS)
+    expect(step((t) => t.replace('setattr(me, "flag", 1)', 'setattr(me, "flag", "1")'))).toEqual(IMPORTERS)
+    expect(step((t) => t.replace('def cached(x: int) -> int:\n    return x', 'def cached(x: int) -> int:\n    return x + 1'))).toEqual(IMPORTERS)
+    expect(step((t) => t.replace('target.size = 2', 'target.size = 3'))).toEqual(ALONE)
   }, 900_000)
 
   it('FR9284 a patch that re-analyses neither of two paths with the same bytes keeps the environment-variable reads of both', () => {

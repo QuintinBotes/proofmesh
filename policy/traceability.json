@@ -5210,6 +5210,9 @@
     ],
     "FR9285": [
       "packages/proofmesh/test/py-outline-867.test.ts"
+    ],
+    "FR9286": [
+      "packages/proofmesh/test/py-outline-867.test.ts"
     ]
   },
   "manual": {
