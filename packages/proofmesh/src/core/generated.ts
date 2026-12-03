@@ -5935,6 +5935,19 @@ generated?: boolean
  * The stable_key of the symbol on the far side (FR280): the key every tool takes as `key`, unique in the snapshot and the same in every tier. Absent when the id is no symbol, such as a file.
  */
 key?: string
+/**
+ * A library member's declared signatures, one per overload, with the XML documentation summary of each, read from the installed library by the adapter (#885); at most 8, each text at most 400 characters.
+ * 
+ * @maxItems 8
+ */
+declarations?: {
+signature: string
+doc?: string
+}[]
+/**
+ * How many overloads the member has, when more than the declarations listed.
+ */
+declaration_count?: number
 }
 site: {
 path: string
@@ -6042,6 +6055,19 @@ generated?: boolean
  * The stable_key of the symbol on the far side (FR280): the key every tool takes as `key`, unique in the snapshot and the same in every tier. Absent when the id is no symbol, such as a file.
  */
 key?: string
+/**
+ * A library member's declared signatures, one per overload, with the XML documentation summary of each, read from the installed library by the adapter (#885); at most 8, each text at most 400 characters.
+ * 
+ * @maxItems 8
+ */
+declarations?: {
+signature: string
+doc?: string
+}[]
+/**
+ * How many overloads the member has, when more than the declarations listed.
+ */
+declaration_count?: number
 }
 site: {
 path: string
