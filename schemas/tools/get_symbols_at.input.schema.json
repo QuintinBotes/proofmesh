@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "get_symbols_at.input.schema.json",
   "title": "get_symbols_at input",
-  "description": "Innermost symbol holding each of 1 to 100 locations (path:line or path:line:column, column ignored), in every tier: id, stable_key, kind, lines, tier; the file's module when none holds the line. Lean rows: location, then name path:line kind, or - and the reason.",
+  "description": "Innermost symbol holding each of 1 to 100 locations (path:line or path:line:column, column ignored), in every tier: id, stable_key, kind, lines, tier; the file's module when none holds the line.",
   "type": "object",
   "additionalProperties": false,
   "required": [

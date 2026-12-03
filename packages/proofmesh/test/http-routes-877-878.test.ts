@@ -4,7 +4,7 @@ import Database from 'better-sqlite3'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { Catalog } from '../src/meshstore/catalog.js'
 import { snapshotFile } from '../src/meshstore/snapshot.js'
-import { cli, indexedRepo, rows, tmpDir, tool, withSnapshot } from './helpers.js'
+import { cli, indexedRepo, ROOT, rows, tmpDir, tool, withSnapshot } from './helpers.js'
 
 // #877 and #878, from the synthetic repros of the issues. FR9430 to FR9436 are Spring's mappings (Java and Kotlin), FR9450 to FR9456 Go's registrations
 // (net/http, gin, chi, echo), FR9460 to FR9462 what they give: links from a client in another repository, entry points, and code that is not unused.
@@ -283,6 +283,13 @@ describe('#878 Go net/http, gin, chi and echo routes are endpoints that expose t
     expect(d.rows.filter((r) => /quiet|gor/.test(r.path))).toEqual([])
     expect(d.endpoints.filter((e) => /some-key|gorilla|quiet/.test(e))).toEqual([])
     expect(d.rows.filter((r) => r.path === 'main.go' && r.line >= 66)).toEqual([])
+  })
+})
+
+describe('#877 #878 the syntax adapter version', () => {
+  it('FR9464 the syntax adapter is at least 0.8.1, as it emits routes a 0.8.0 index lacks', () => {
+    const v = /^const VERSION = '(\d+)\.(\d+)\.(\d+)'/m.exec(fs.readFileSync(path.join(ROOT, 'adapters/syntax/src/main.ts'), 'utf8'))!.slice(1).map(Number)
+    expect(v[0]! * 1e6 + v[1]! * 1e3 + v[2]!).toBeGreaterThanOrEqual(8001)
   })
 })
 
