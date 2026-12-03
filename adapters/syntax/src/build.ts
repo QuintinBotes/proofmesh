@@ -9,12 +9,12 @@ import readline from 'node:readline'
 import { byteOffsets, send, type Range } from './common.js'
 import { parseStarlark, type SNode, type StarlarkFile } from './starlark.js'
 import { parseToml, type JNode } from './toml.js'
-import { MAX_DEPTH, openApiEndpoints, parseYaml } from './openapi.js'
+import { MAX_DEPTH, externalRefs, openApiEndpoints, parseYaml } from './openapi.js'
 import { graphqlDocument, protoContracts } from './contracts.js'
 import { deployFacts } from './deploy.js'
 import { ParseError, catalogLookup, parseXml, readBuildScript, readCatalog, readPom, readSettings, type Catalog, type GradleDep, type Pom, type XNode } from './jvm.js'
 
-const VERSION = '0.3.1'
+const VERSION = '0.3.3'
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 type Fact = Record<string, unknown>
 type Manifest = { path: string; dir: string; text: string; at: Uint32Array; lines: number[] }
@@ -333,7 +333,8 @@ function compute(): { symbols: Fact[]; relationships: Fact[] } {
         if (!ignored) builds.push(entry)
       } else if (OPENAPI_NAME.test(base)) {
         // An API description (FR253): its endpoints are declared where it states them; a file that is no OpenAPI or Swagger document declares none.
-        const found = openApiEndpoints(/\.json$/i.test(base) ? parseJson(m.text, true) : parseYaml(m.text))
+        const tree = /\.json$/i.test(base) ? parseJson(m.text, true) : parseYaml(m.text)
+        const found = openApiEndpoints(tree)
         const seen = new Set<string>()
         for (const e of found?.endpoints ?? []) {
           const id = `${file}#endpoint#${e.name}`
@@ -341,6 +342,13 @@ function compute(): { symbols: Fact[]; relationships: Fact[] } {
           seen.add(id)
           symbols.push({ local_id: id, path: file, kind: 'endpoint', name: e.name.split(' ')[1], qualified_name: e.name, range: rangeOf(m, e.start, e.end), signature: e.operationId ? `operationId: ${e.operationId}` : null })
         }
+        // A remote or relative-file $ref is never fetched or read (FR9800): each is an unresolved row at its line, from the operation it sits in, and the file reports partial.
+        const refs = found ? externalRefs(tree) : []
+        for (const r of refs) {
+          const owner = found!.endpoints.find((e) => e.start <= r.start && r.end <= e.end)
+          relationships.push({ type: 'references', origin: 'configuration_adapter', source: owner ? { symbol: `${file}#endpoint#${owner.name}` } : { file }, site: { path: file, range: rangeOf(m, r.start, r.end) }, resolution: 'unresolved', reason: 'outside_capability', detail: { rule: 'openapi_external_ref', ref: r.ref } })
+        }
+        if (refs.length) partial(file, `${refs.length} $ref${refs.length === 1 ? '' : 's'} to another document not read: a remote or relative-file $ref is recorded, never followed`)
         if (found?.skipped) partial(file, `${found.skipped} path item${found.skipped === 1 ? '' : 's'} not read: only an inline path item is read, a $ref is not followed`)
       } else if (CONTRACT_NAME.test(base)) {
         // A schema-first contract (FR400, FR401): its RPCs, root fields, messages and types are declared where it states them.

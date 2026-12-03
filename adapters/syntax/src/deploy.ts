@@ -25,6 +25,8 @@ const DOCKERFILE = /(^|\/)(Dockerfile(\.[^/]+)?|[^/]+\.dockerfile)$/
 const COMPOSE = /(^|\/)(compose|docker-compose[^/]*)\.ya?ml$/
 const WORKFLOW = /^\.github\/workflows\/[^/]+\.ya?ml$/
 const GITLAB = /(^|\/)\.gitlab-ci\.yml$/
+// Backstage catalog entities (FR9802): the kinds read, and the symbol kind each is recorded as.
+const BACKSTAGE_KINDS: Record<string, string> = { Component: 'service', API: 'service', System: 'service', Resource: 'resource', Group: 'team' }
 const K8S_WORKLOADS = new Set(['Deployment', 'StatefulSet', 'DaemonSet', 'Job', 'CronJob'])
 
 const dirOf = (p: string) => (path.posix.dirname(p) === '.' ? '' : path.posix.dirname(p))
@@ -298,14 +300,22 @@ export function deployFacts(paths: string[], ctx: DeployContext): { symbols: Fac
   // Kubernetes (FR2242): workloads and Services first from every manifest, so a selector matches a workload of any file.
   type K8s = { doc: Doc; root: DocNode; kind: string; name: string; namespace: string; id: string; labels: Map<string, string> }
   const objects: K8s[] = []
+  type Entity = { doc: Doc; root: DocNode; kind: string; name: string; namespace: string; ref: string; id: string }
+  const entities: Entity[] = []
   const others = docs.filter((d) => !DOCKERFILE.test(d.path) && !COMPOSE.test(d.path) && !WORKFLOW.test(d.path) && !GITLAB.test(d.path) && !/(^|\/)Makefile$/.test(d.path))
   for (const doc of others) {
-    let skipped = 0, unread = 0
+    let skipped = 0, unread = 0, otherEntities = 0
     for (const text of yamlDocuments(doc.text)) {
       if (!text.trim()) continue
       let root: DocNode
       try { root = parseYaml(text) } catch { unread++; continue }
       const kind = lit(at(root, 'kind')), name = lit(at(root, 'metadata', 'name'))
+      if (lit(at(root, 'apiVersion'))?.startsWith('backstage.io/')) {
+        const namespace = (lit(at(root, 'metadata', 'namespace')) ?? 'default').toLowerCase()
+        if (kind && name && BACKSTAGE_KINDS[kind]) entities.push({ doc, root, kind, name, namespace, ref: `${kind.toLowerCase()}:${namespace}/${name.toLowerCase()}`, id: `${doc.path}#backstage#${root.start}` })
+        else otherEntities++
+        continue
+      }
       if (!lit(at(root, 'apiVersion')) || !kind || !(K8S_WORKLOADS.has(kind) || kind === 'Service' || kind === 'Ingress')) { skipped++; continue }
       if (!name) { unread++; continue }
       const template = kind === 'CronJob' ? at(root, 'spec', 'jobTemplate', 'spec', 'template') : at(root, 'spec', 'template')
@@ -313,6 +323,7 @@ export function deployFacts(paths: string[], ctx: DeployContext): { symbols: Fac
       objects.push({ doc, root, kind, name, namespace: lit(at(root, 'metadata', 'namespace')) ?? 'default', id: `${doc.path}#${kind}#${root.start}`, labels: new Map((labels?.kind === 'object' ? labels.members! : []).flatMap((m) => (lit(m.value) ? [[m.key, lit(m.value)!] as const] : []))) })
     }
     if (skipped) ctx.partial(doc.path, `${skipped} document${skipped === 1 ? ' is' : 's are'} not a Deployment, StatefulSet, DaemonSet, Job, CronJob, Service or Ingress and ${skipped === 1 ? 'is' : 'are'} skipped`)
+    if (otherEntities) ctx.partial(doc.path, `${otherEntities} Backstage entit${otherEntities === 1 ? 'y is' : 'ies are'} not a Component, API, System, Resource or Group, or ${otherEntities === 1 ? 'has' : 'have'} no literal name, and ${otherEntities === 1 ? 'is' : 'are'} skipped`)
     if (/\{\{/.test(doc.text)) ctx.partial(doc.path, 'templated: values written with {{ ... }} are not read')
     if (unread) ctx.partial(doc.path, `${unread} document${unread === 1 ? '' : 's'} could not be read as literal YAML`)
   }
@@ -342,6 +353,43 @@ export function deployFacts(paths: string[], ctx: DeployContext): { symbols: Fac
         if (!m || !name) continue
         const target = objects.find((s) => s.kind === 'Service' && s.name === name && s.namespace === o.namespace)
         rel('exposes', o.id, o.doc, m.start, m.value.end, target ? { resolution: 'resolved', target: { symbol: target.id } } : { resolution: 'unresolved', reason: 'dependency_missing' }, 'k8s_ingress', { service: name })
+      }
+    }
+  }
+
+  // Backstage (FR9802 to FR9805): each entity is a symbol; spec.owner is owned_by, providesApis, consumesApis and dependsOn are edges, and an API's
+  // definition file is linked. A reference to an entity no file here declares names it as a backstage external, never a guess; nothing is fetched.
+  const byRef = new Map<string, Entity[]>()
+  for (const e of entities) byRef.set(e.ref, [...(byRef.get(e.ref) ?? []), e])
+  for (const e of entities) {
+    const meta = at(e.root, 'metadata'), spec = at(e.root, 'spec')
+    const annotation = lit(at(meta, 'annotations', 'backstage.io/source-location'))
+    // The component's source: where its annotation says, else the directory holding the catalog file.
+    const location = e.kind === 'Component' || e.kind === 'API' ? annotation ?? (dirOf(e.doc.path) || '.') : undefined
+    out.symbols.push({ local_id: e.id, path: e.doc.path, kind: BACKSTAGE_KINDS[e.kind], name: e.name, qualified_name: e.ref, range: e.doc.range(e.root.start, Math.max(e.root.end, e.root.start + 1)), signature: sig([['kind', [e.kind]], ['type', [lit(at(spec, 'type')) ?? ''].filter(Boolean)], ['lifecycle', [lit(at(spec, 'lifecycle')) ?? ''].filter(Boolean)], ['location', location === undefined ? [] : [location]]]) })
+    /** An entity ref as Backstage reads it: `[kind:][namespace/]name`, kind and namespace defaulting, compared in lower case. */
+    const refOf = (text: string, defaultKind: string) => { const m = /^(?:([^:/]+):)?(?:([^:/]+)\/)?([^:/]+)$/.exec(text.trim()); return m ? `${(m[1] ?? defaultKind).toLowerCase()}:${(m[2] ?? e.namespace).toLowerCase()}/${m[3]!.toLowerCase()}` : undefined }
+    const edge = (type: string, relation: string, start: number, end: number, text: string | undefined, defaultKind: string) => {
+      const ref = text === undefined ? undefined : refOf(text, defaultKind)
+      if (!ref) return
+      // Two files that declare one ref leave it ambiguous between both, never the one read last.
+      const hits = byRef.get(ref) ?? []
+      rel(type, e.id, e.doc, start, end, hits.length > 1 ? { resolution: 'ambiguous', candidates: hits.map((h) => h.id) } : hits[0] ? { resolution: 'resolved', target: { symbol: hits[0].id } } : external('backstage', ref), 'backstage_relation', { relation, ref })
+    }
+    const owner = member(spec, 'owner')
+    if (owner) edge('owned_by', 'owner', owner.start, owner.value.end, lit(owner.value), 'group')
+    for (const [key, type, kind] of [['providesApis', 'references', 'api'], ['consumesApis', 'depends_on', 'api'], ['dependsOn', 'depends_on', 'component']] as const) {
+      for (const i of items(at(spec, key))) edge(type, key, i.start, i.end, lit(i), kind)
+    }
+    const definition = e.kind === 'API' ? at(spec, 'definition') : undefined
+    const placeholder = definition?.kind === 'object' ? definition.members!.find((m) => ['$text', '$json', '$yaml', '$openapi', '$asyncapi'].includes(m.key)) : undefined
+    const target = lit(placeholder?.value)
+    if (placeholder && target) {
+      const site = [placeholder.start, placeholder.value.end] as const, detail = { relation: 'definition', ref: target }
+      if (/^[a-z][a-z0-9+.-]*:/i.test(target)) rel('references', e.id, e.doc, ...site, { resolution: 'unresolved', reason: 'outside_capability' }, 'backstage_definition', detail)
+      else {
+        const file = join(dirOf(e.doc.path), target)
+        rel('references', e.id, e.doc, ...site, ctx.files.has(file) ? { resolution: 'resolved', target: { file } } : { resolution: 'unresolved', reason: 'dependency_missing' }, 'backstage_definition', detail)
       }
     }
   }
