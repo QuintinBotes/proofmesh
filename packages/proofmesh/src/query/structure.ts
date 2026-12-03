@@ -211,13 +211,7 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
     return c.kind === 'interface' && /\.[cm]?[jt]sx?$/.test(c.path) && c.qualified_name.includes(':') && tail.includes('.') ? tail : ''
   }
   const candidateSites = db.prepare("select count(distinct a.id) as n from assertion_candidate c join assertion a on a.id = c.assertion_id where c.symbol_id = ? and a.resolution in ('candidate', 'ambiguous') and a.origin <> 'documentation'")
-  // Unresolved calls name their callee; any but one whose receiver is known to be a missing package could reach a symbol of that name. A bare name from a missing import (an uninstalled
-  // workspace package) has no receiver to rule it out.
-  const byName = new Map<string, number>()
-  for (const r of db.prepare("select json_extract(detail, '$.callee') as callee, count(*) as n from assertion where type = 'calls' and resolution = 'unresolved' and (reason <> 'dependency_missing' or json_extract(detail, '$.callee') not glob '*[.:\\]*') and json_extract(detail, '$.callee') is not null group by callee").all() as Array<{ callee: string; n: number }>) {
-    const name = String(r.callee).split(/[.:\\]/).pop()!
-    byName.set(name, (byName.get(name) ?? 0) + r.n)
-  }
+  const byName = unresolvedCallNames(db)
   const pub = publicFiles(db, store)
   const declaration = db.prepare('select object_hash, start_byte, end_byte from evidence where id = ?')
   const texts = new Map<string, string>()
@@ -284,6 +278,19 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
   const rank = (r: UnusedRow) => (r.group === 'unused' ? 0 : r.group === 'reachable_only_by' ? 1 : 2)
   rows.sort((a, b) => rank(a) - rank(b) || (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line || (a.qualified_name < b.qualified_name ? -1 : a.qualified_name > b.qualified_name ? 1 : 0)))
   return { rows, checked: seen + modules.checked, stopped, fallback: { files: fell.length, reasons: [...new Set(fell.map((f) => f.detail))].sort() } }
+}
+
+/**
+ * The count of unresolved calls by the name of their callee. Any but one whose receiver is known to be a missing package could reach a symbol of that name; a bare name from
+ * a missing import (an uninstalled workspace package) has no receiver to rule it out.
+ */
+export function unresolvedCallNames(db: Database.Database): Map<string, number> {
+  const byName = new Map<string, number>()
+  for (const r of db.prepare("select json_extract(detail, '$.callee') as callee, count(*) as n from assertion where type = 'calls' and resolution = 'unresolved' and (reason <> 'dependency_missing' or json_extract(detail, '$.callee') not glob '*[.:\\]*') and json_extract(detail, '$.callee') is not null group by callee").all() as Array<{ callee: string; n: number }>) {
+    const name = String(r.callee).split(/[.:\\]/).pop()!
+    byName.set(name, (byName.get(name) ?? 0) + r.n)
+  }
+  return byName
 }
 
 /** Files no other file imports and none of whose symbols another file uses; tests and manifest entries are listed apart. */

@@ -2456,6 +2456,14 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9766: MUST give FR9765 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9767: MUST read the tiers of each language from `proofmesh status --json`, which lists every tier a language's files are read at, so a language with an imported SCIP index and files outside it shows both counts.
 - FR9768: MUST read a C# row's tiers from the census entry named `C#`, and MUST NOT call a row met when the census lists none of its language's files.
+- FR9680: MUST answer `find_unused` for one repository as before when `include_workspace` is not given: a library's exports stay `reachable_only_by` `public_export` (#884).
+- FR9681: MUST, with `include_workspace: true`, count the other members of this repository's linked workspaces as users, from the latest sealed link file: a symbol a member reaches through a resolved `package_symbol` link is left out, and a public export no member reaches stays `reachable_only_by` `public_export`, never `unused`, because an application outside the workspace may use it.
+- FR9682: MUST list a symbol only a member's test code reaches as `reachable_only_by` `test`, and one a candidate link or an unresolved call that names it in another member could reach as `possibly_used` with the count of those sites.
+- FR9683: MUST count a member's test code as a user when `include_tests` is true.
+- FR9684: MUST name in a limitation the members read, each member whose snapshot is older than the link file, and each member of the workspace the link file holds no side for; and MUST say, whatever the state of the members (stale, not linked or none read), that no member read uses a public export that stays `reachable_only_by` `public_export`, and MUST NOT list it as `unused`.
+- FR9685: MUST answer for this repository alone, with a limitation, when it is in no workspace or its workspace has no link file.
+- FR9686: MUST count a member's resolved `calls_endpoint` link as a use of an endpoint, so an endpoint another member calls leaves the list.
+- FR9687: MUST give each of FR9680 to FR9686 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9700: MUST show an "Open in editor" link beside the file and line of an evidence row (the evidence panel, a change review row and a claims row) only when an editor is set in Observatory settings; with none set, which is the default, no link is shown (#893).
 - FR9701: MUST build the link from the chosen editor's URL scheme and the registered root of the repository: `vscode://file/<abs>:<line>`, `cursor://file/<abs>:<line>`, `zed://file/<abs>:<line>` or `idea://open?file=<abs>&line=<line>`.
 - FR9702: MUST keep the choice in this browser only, and treat a browser that blocks storage as having none chosen.
