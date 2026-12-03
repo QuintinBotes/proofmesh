@@ -2552,6 +2552,9 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9712: MUST list every reason `snapshot built whole: <reason>` can give in that guide, and fail a test when the fixed words of one are missing.
 - FR9713: MUST cover the Node, pnpm and dotnet install failures and a plugin without the CLI in that guide, and link it from `README.md` and the plugin's README.
 - FR9714: MUST give each of FR9710 to FR9713 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9820: `proofmesh scip run` MUST pass rust-analyzer's `--config-path` after the `scip` subcommand, whose flag it is, so the pinned rust-analyzer 2026-11-09 accepts the command (#929).
+- FR9821: MUST keep build scripts and procedural macros from running in a rust-analyzer run by replacing its build-data command (`cargo.buildScripts.overrideCommand`, nested JSON) with `true`, since its `scip` command ignores `buildScripts.enable` and `procMacro.enable`.
+- FR9822: MUST give each of FR9820 and FR9821 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9770: MUST write no operating-system user name, host name or home path into a snapshot export or a bundle: `origin.writer` is `proofmesh` unless the person passes `--writer NAME` to `snapshot export` or `bundle export` (#905).
 - FR9771: MUST set a snapshot export's `origin.exported_at` to the snapshot's own publish time, not the clock of the export (#905).
 - FR9772: MUST write the same bytes each time the same snapshot is exported with the same options, a snapshot export and a bundle export alike (a bundle's `created_at` is the snapshot's publish time and its query ids derive from the snapshot and the query) (#905).
