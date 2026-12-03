@@ -53,10 +53,12 @@ export const INDEXERS: Indexer[] = [
       'linux-arm64': asset('rust-analyzer-aarch64-unknown-linux-gnu.gz', '813ca3cec78ac6dab99c7bc9d51e63578f6d401b994ecf29cc0dcad86f9b2cd4'),
     },
     install: 'download the rust-analyzer asset for your platform from https://github.com/rust-lang/rust-analyzer/releases/tag/2026-11-09, gunzip it and put it on PATH',
-    // Build scripts and procedural macros are code the project ships; off, they never run.
-    args: (c) => ['--config-path', `${c.dir}/.proofmesh-rust-analyzer.json`, 'scip', '.', '--output', c.out],
+    // Build scripts and procedural macros are code the project ships; they must never run. `--config-path` is a flag of `scip`, not of
+    // rust-analyzer (#929). `scip` ignores `buildScripts.enable` and `procMacro.enable` and always runs `cargo check` for build data,
+    // which runs build scripts and compiles procedural macros; replaced by `true`, neither runs and no macro library exists to load.
+    args: (c) => ['scip', '.', '--output', c.out, '--config-path', `${c.dir}/.proofmesh-rust-analyzer.json`],
     env: (c) => ({ CARGO_HOME: c.cache, CARGO_NET_OFFLINE: 'true' }),
-    files: () => ({ '.proofmesh-rust-analyzer.json': JSON.stringify({ 'cargo.buildScripts.enable': false, 'procMacro.enable': false }) }),
+    files: () => ({ '.proofmesh-rust-analyzer.json': JSON.stringify({ cargo: { buildScripts: { overrideCommand: ['true'] } } }) }),
   },
 ]
 

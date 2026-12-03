@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import Database from 'better-sqlite3'
 import { describe, expect, it } from 'vitest'
@@ -77,6 +78,38 @@ function forge(file: string, edit: (db: Database.Database) => void, manifestEdit
 const refusal = (r: { status: number | null; stderr: string }) => { expect(r.status).toBe(1); return r.stderr }
 
 describe('FR1080 to FR1085 start from a snapshot built elsewhere for the same commit (#39)', () => {
+  it('FR9770 FR9771 FR9772 an export names no user, host or home path and carries no wall-clock time, so the same snapshot exports to the same bytes; --writer names one on request', () => {
+    const { a, origin, file } = exported()
+    const again = path.join(tmpDir('pm-xfer-again-'), 's.pms')
+    expect(cli(['--data-dir', a, 'snapshot', 'export', origin, '--out', again]).status).toBe(0)
+    expect(fs.readFileSync(again).equals(fs.readFileSync(file))).toBe(true)
+    const manifest = JSON.parse(fs.readFileSync(file).subarray(MAGIC.length, fs.readFileSync(file).indexOf(0x0a, MAGIC.length)).toString('utf8'))
+    const c = Catalog.open(a)
+    try { expect(manifest.origin.exported_at).toBe(c.snapshot(manifest.snapshot.id)!.published_at) } finally { c.close() }
+    const head = fs.readFileSync(file).subarray(0, fs.readFileSync(file).indexOf(0x0a, MAGIC.length)).toString('utf8')
+    for (const leak of [os.userInfo().username, os.hostname(), os.homedir()]) expect(head).not.toContain(leak)
+    const named = path.join(tmpDir('pm-xfer-named-'), 's.pms')
+    expect(cli(['--data-dir', a, 'snapshot', 'export', origin, '--out', named, '--writer', 'ci-build-7']).status).toBe(0)
+    expect(JSON.parse(fs.readFileSync(named).subarray(MAGIC.length, fs.readFileSync(named).indexOf(0x0a, MAGIC.length)).toString('utf8')).origin.writer).toBe('ci-build-7')
+  })
+
+  it('FR9777 the documented layout reads the store and every object with no Proofmesh code: two lines, store.bytes of SQLite, then objects[] in order', () => {
+    const { file } = exported()
+    const bytes = fs.readFileSync(file)
+    const first = bytes.indexOf(0x0a), second = bytes.indexOf(0x0a, first + 1)
+    expect(bytes.subarray(0, first).toString()).toBe('proofmesh-snapshot 0.2')
+    const m = JSON.parse(bytes.subarray(first + 1, second).toString('utf8'))
+    let at = second + 1
+    const store = bytes.subarray(at, at += m.store.bytes)
+    expect(sha256(store)).toBe(m.store.sha256)
+    for (const part of m.objects) expect(sha256(bytes.subarray(at, at += part.bytes))).toBe(part.sha256)
+    expect(at).toBe(bytes.length)
+    const db = path.join(tmpDir('pm-xfer-layout-'), 'store.db')
+    fs.writeFileSync(db, store)
+    const h = new Database(db, { readonly: true })
+    try { expect(h.prepare('select count(*) from evidence where object_hash is not null').pluck().get()).toBeGreaterThan(0) } finally { h.close() }
+  })
+
   it('FR1080 FR1081 FR1083 FR1084 a clone at the same commit imports the snapshot, answers at once, and every answer says imported with its origin', () => {
     const { origin, a, file, clone, b } = exported()
     // Measure the import process's own CPU time, read as it exits: a busy machine stretches wall-clock time, not the work the import does.
@@ -91,9 +124,9 @@ describe('FR1080 to FR1085 start from a snapshot built elsewhere for the same co
     expect((here.data.symbols as unknown[]).length).toBeGreaterThan(0)
     expect(here.data).toEqual(there.data)
     expect(here.snapshot!.id).toBe(there.snapshot!.id)
-    expect((here.snapshot as any).imported).toMatchObject({ origin: { repository_id: there.snapshot!.repository_id, repository_name: path.basename(origin), writer: expect.stringMatching(/^proofmesh by /) }, stale_count: 0 })
+    expect((here.snapshot as any).imported).toMatchObject({ origin: { repository_id: there.snapshot!.repository_id, repository_name: path.basename(origin), writer: 'proofmesh' }, stale_count: 0 })
     expect((there.snapshot as any).imported).toBeUndefined()
-    expect(here.limitations[0]).toMatch(/^imported: snapshot snap_[0-9a-f]+ was built elsewhere \(proofmesh by [^,]+, repository pm-xfer-origin-[^,]+, exported [^)]+\) and imported [^;]+; its facts are only as honest as the data directory that built it\. Every file it read matched the working tree on import\.$/)
+    expect(here.limitations[0]).toMatch(/^imported: snapshot snap_[0-9a-f]+ was built elsewhere \(proofmesh, repository pm-xfer-origin-[^,]+, exported [^)]+\) and imported [^;]+; its facts are only as honest as the data directory that built it\. Every file it read matched the working tree on import\.$/)
     // Evidence comes from the clone's own bytes, so a symbol's source reads and verifies without a re-index.
     const sym = (tool(b, 'get_symbol', { symbol_id: (here.data.symbols as Array<{ id: string }>)[0]!.id }).data as { symbol: { evidence_id: string } }).symbol
     expect((tool(b, 'read_evidence', { evidence_ids: [sym.evidence_id] }).data.evidence as any[])[0]).toMatchObject({ integrity: { status: 'verified' }, text: expect.stringContaining('invoiceTotal') })
@@ -251,9 +284,9 @@ describe('FR1080 to FR1085 start from a snapshot built elsewhere for the same co
     const { file, clone, b } = exported()
     const before = state(b)
     const trigger = forge(file, (db) => db.exec("create trigger t after insert on meta begin select 1; end"))
-    expect(refusal(cli(['--data-dir', b, 'snapshot', 'import', clone, trigger]))).toMatch(/the snapshot's tables are not those of format 0\.20; nothing changed/)
+    expect(refusal(cli(['--data-dir', b, 'snapshot', 'import', clone, trigger]))).toMatch(/the snapshot's tables are not those of format 0\.21; nothing changed/)
     const view = forge(file, (db) => db.exec('drop table external_symbol; create view external_symbol as select 1 as id, 2 as module, 3 as name'))
-    expect(refusal(cli(['--data-dir', b, 'snapshot', 'import', clone, view]))).toMatch(/not those of format 0\.20/)
+    expect(refusal(cli(['--data-dir', b, 'snapshot', 'import', clone, view]))).toMatch(/not those of format 0\.21/)
     // An identity edited to claim another adapter no longer hashes to the snapshot's id.
     const identity = forge(file, (db) => {
       const v = JSON.parse((db.prepare("select value from meta where key = 'identity'").get() as { value: string }).value)

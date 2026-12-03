@@ -5280,6 +5280,61 @@
     "FR9313": [
       "packages/proofmesh/test/typescript-canonical-types-687.test.ts"
     ],
+    "FR9500": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9501": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9502": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9503": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9504": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9505": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9506": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9507": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9508": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9509": [
+      "packages/proofmesh/test/csharp-config-keys-883.test.ts"
+    ],
+    "FR9520": [
+      "packages/proofmesh/test/csharp-external-declarations-885.test.ts",
+      "adapters/csharp/test/ExternalDeclarationsTests.cs"
+    ],
+    "FR9521": [
+      "packages/proofmesh/test/csharp-external-declarations-885.test.ts",
+      "adapters/csharp/test/ExternalDeclarationsTests.cs"
+    ],
+    "FR9522": [
+      "packages/proofmesh/test/csharp-external-declarations-885.test.ts",
+      "adapters/csharp/test/ExternalDeclarationsTests.cs"
+    ],
+    "FR9523": [
+      "packages/proofmesh/test/csharp-external-declarations-885.test.ts",
+      "adapters/csharp/test/ExternalDeclarationsTests.cs"
+    ],
+    "FR9524": [
+      "packages/proofmesh/test/csharp-external-declarations-885.test.ts"
+    ],
+    "FR9525": [
+      "packages/proofmesh/test/csharp-external-declarations-885.test.ts"
+    ],
+    "FR9526": [
+      "packages/proofmesh/test/csharp-external-declarations-885.test.ts"
+    ],
     "FR9430": [
       "packages/proofmesh/test/http-routes-877-878.test.ts"
     ],
@@ -5539,16 +5594,28 @@
     "FR9318": [
       "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
     ],
-    "FR9780": [
+    "FR9830": [
       "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
     ],
-    "FR9781": [
+    "FR9831": [
       "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
     ],
-    "FR9782": [
+    "FR9832": [
       "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
     ],
-    "FR9783": [
+    "FR9833": [
+      "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
+    ],
+    "FR9834": [
+      "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
+    ],
+    "FR9835": [
+      "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
+    ],
+    "FR9836": [
+      "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
+    ],
+    "FR9837": [
       "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
     ],
     "FR9760": [
@@ -5578,8 +5645,99 @@
     "FR9768": [
       "packages/proofmesh/test/large-table-628.test.ts"
     ],
+    "FR9780": [
+      "packages/proofmesh/test/python-url-host-902.test.ts"
+    ],
+    "FR9781": [
+      "packages/proofmesh/test/python-url-host-902.test.ts"
+    ],
+    "FR9782": [
+      "packages/proofmesh/test/python-url-host-902.test.ts"
+    ],
+    "FR9783": [
+      "packages/proofmesh/test/python-url-host-902.test.ts"
+    ],
+    "FR9784": [
+      "packages/proofmesh/test/python-url-host-902.test.ts"
+    ],
+    "FR9785": [
+      "packages/proofmesh/test/python-url-host-902.test.ts"
+    ],
+    "FR9786": [
+      "packages/proofmesh/test/python-url-host-902.test.ts"
+    ],
+    "FR9787": [
+      "packages/proofmesh/test/python-url-host-902.test.ts"
+    ],
+    "FR9800": [
+      "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
+    ],
+    "FR9801": [
+      "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
+    ],
+    "FR9802": [
+      "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
+    ],
+    "FR9803": [
+      "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
+    ],
+    "FR9804": [
+      "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
+    ],
+    "FR9805": [
+      "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
+    ],
+    "FR9806": [
+      "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
+    ],
     "FR9319": [
       "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
+    ],
+    "FR9580": [
+      "packages/proofmesh/test/ts-external-declarations-910.test.ts"
+    ],
+    "FR9581": [
+      "packages/proofmesh/test/ts-external-declarations-910.test.ts"
+    ],
+    "FR9582": [
+      "packages/proofmesh/test/ts-external-declarations-910.test.ts"
+    ],
+    "FR9583": [
+      "packages/proofmesh/test/ts-external-declarations-910.test.ts"
+    ],
+    "FR9584": [
+      "packages/proofmesh/test/ts-external-declarations-910.test.ts"
+    ],
+    "FR9585": [
+      "packages/proofmesh/test/ts-external-declarations-910.test.ts"
+    ],
+    "FR9586": [
+      "packages/proofmesh/test/ts-external-declarations-910.test.ts"
+    ],
+    "FR9587": [
+      "packages/proofmesh/test/ts-external-declarations-910.test.ts"
+    ],
+    "FR9730": [
+      "packages/proofmesh/test/syntax-large-file-895.test.ts"
+    ],
+    "FR9731": [
+      "packages/proofmesh/test/syntax-large-file-895.test.ts"
+    ],
+    "FR9732": [
+      "packages/proofmesh/test/syntax-large-file-895.test.ts"
+    ],
+    "FR9733": [
+      "packages/proofmesh/test/syntax-large-file-895.test.ts",
+      "packages/proofmesh/test/syntax-floor.test.ts"
+    ],
+    "FR9734": [
+      "packages/proofmesh/test/syntax-large-file-895.test.ts"
+    ],
+    "FR9735": [
+      "packages/proofmesh/test/syntax-large-file-895.test.ts"
+    ],
+    "FR9736": [
+      "packages/proofmesh/test/syntax-large-file-895.test.ts"
     ],
     "FR9640": [
       "packages/proofmesh/test/csharp.razor-881.test.ts",
@@ -5695,6 +5853,65 @@
     ],
     "FR9714": [
       "packages/proofmesh/test/troubleshooting-892.test.ts"
+    ],
+    "FR9810": [
+      "adapters/csharp/test/AdapterUnitTests.cs"
+    ],
+    "FR9811": [
+      "packages/proofmesh/test/csharp-heartbeat-922.test.ts"
+    ],
+    "FR9812": [
+      "packages/proofmesh/test/csharp-heartbeat-922.test.ts"
+    ],
+    "FR9820": [
+      "packages/proofmesh/test/scip-run.test.ts"
+    ],
+    "FR9821": [
+      "packages/proofmesh/test/scip-run.test.ts"
+    ],
+    "FR9822": [
+      "packages/proofmesh/test/scip-run.test.ts"
+    ],
+    "FR9770": [
+      "packages/proofmesh/test/snapshot-transfer.test.ts"
+    ],
+    "FR9771": [
+      "packages/proofmesh/test/snapshot-transfer.test.ts"
+    ],
+    "FR9772": [
+      "packages/proofmesh/test/snapshot-transfer.test.ts",
+      "packages/proofmesh/test/bundle.test.ts"
+    ],
+    "FR9773": [
+      "packages/proofmesh/test/export-graph.test.ts"
+    ],
+    "FR9774": [
+      "packages/proofmesh/test/export-graph.test.ts"
+    ],
+    "FR9775": [
+      "packages/proofmesh/test/export-graph.test.ts"
+    ],
+    "FR9776": [
+      "packages/proofmesh/test/export-graph.test.ts",
+      "packages/proofmesh/test/contract.test.ts"
+    ],
+    "FR9777": [
+      "packages/proofmesh/test/snapshot-transfer.test.ts"
+    ],
+    "FR9790": [
+      "packages/proofmesh/test/version-build-906.test.ts"
+    ],
+    "FR9791": [
+      "packages/proofmesh/test/version-build-906.test.ts"
+    ],
+    "FR9792": [
+      "packages/proofmesh/test/export-graph.test.ts"
+    ],
+    "FR9793": [
+      "packages/proofmesh/test/version-build-906.test.ts"
+    ],
+    "FR9794": [
+      "packages/proofmesh/test/version-build-906.test.ts"
     ]
   },
   "manual": {

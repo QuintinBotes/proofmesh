@@ -14,8 +14,8 @@ var sendLock = new object();
 void Send(object message) { var bytes = JsonSerializer.SerializeToUtf8Bytes(message, json); lock (sendLock) { stdout.Write(bytes); stdout.WriteByte((byte)'\n'); stdout.Flush(); } }
 
 // The core times out an adapter that stays silent. One step, such as binding a large project on a loaded machine, can take
-// longer than that window, so while a request runs a timer repeats the latest progress every ten seconds. A crashed or
-// deadlocked process stops writing and is still caught.
+// longer than that window, so while a request runs a heartbeat thread repeats the latest progress every ten seconds. Its own
+// thread, not the pool, so workers blocked on a lock cannot hold it back (#922). A crashed or wholly hung process stops writing and is still caught.
 var current = new WorkState();
 void Progress(string message) => current.Message = message;
 string? initStage = null;
@@ -28,12 +28,12 @@ void InitializeProgress(string stage, int done, int total)
     lastInitReport = Stopwatch.GetTimestamp();
     Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = "initializing", initialize = new { stage, done, total } } });
 }
-using var heartbeat = new Timer(_ =>
+Heartbeat.Start(TimeSpan.FromSeconds(10), () =>
 {
     if (current.Busy) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"working: {current.Message}" } });
-}, null, 10000, 10000);
+});
 
-const string AdapterVersion = "0.1.17";
+const string AdapterVersion = "0.1.19";
 CapturedWorkspace? workspace = null;
 string mode = "no_execution";
 var extensionPaths = new List<string>();

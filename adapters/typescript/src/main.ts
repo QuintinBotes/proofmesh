@@ -10,10 +10,12 @@ import { declaredFacts, type ClientRule } from './declared-clients.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.29'
+const VERSION = '0.2.30'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
-type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
+type Declaration = { signature: string; doc?: string }
+type External = { module: string; name: string; declarations?: Declaration[]; declaration_count?: number }
+type Ref = { symbol: string } | { file: string } | { external: External }
 
 let workspace = ''
 /** The repository itself, read only for installed packages under node_modules: external inputs (A2), never sources. */
@@ -726,9 +728,55 @@ function unresolvedImport(id: TS.Identifier): string | undefined {
 function externalRef(sym: TS.Symbol, decl: TS.Declaration): Ref {
   const sf = decl.getSourceFile(), full = checker.getFullyQualifiedName(sym)
   const quoted = /^"([^"]+)"\.(.+)$/.exec(full)
-  if (program!.isSourceFileDefaultLibrary(sf)) return { external: { module: path.basename(sf.fileName), name: quoted && path.isAbsolute(quoted[1]!) ? quoted[2]! : full } }
-  if (quoted && !path.isAbsolute(quoted[1]!)) return { external: { module: quoted[1]!, name: quoted[2]! } }
-  return { external: { module: packageOf(sf.fileName) ?? path.basename(sf.fileName), name: quoted ? quoted[2]! : full } }
+  const named = (module: string, name: string): Ref => ({ external: withDeclarations({ module, name }, sym, decl) })
+  if (program!.isSourceFileDefaultLibrary(sf)) return named(path.basename(sf.fileName), quoted && path.isAbsolute(quoted[1]!) ? quoted[2]! : full)
+  if (quoted && !path.isAbsolute(quoted[1]!)) return named(quoted[1]!, quoted[2]!)
+  return named(packageOf(sf.fileName) ?? path.basename(sf.fileName), quoted ? quoted[2]! : full)
+}
+
+const MAX_OVERLOADS = 8, MAX_TEXT = 400
+const cut = (text: string) => text.length <= MAX_TEXT ? text : `${text.slice(0, MAX_TEXT - 1)}…`
+/** The first paragraph of a JSDoc comment on one line, bounded; undefined when there is none. */
+const summaryOf = (parts: readonly TS.SymbolDisplayPart[]): string | undefined => {
+  const one = ts.displayPartsToString(parts as TS.SymbolDisplayPart[]).split(/\r?\n\s*\r?\n/)[0]!.split(/\s+/).filter(Boolean).join(' ')
+  return one ? cut(one) : undefined
+}
+const declarationMemo = new WeakMap<object, Map<string, { declarations?: Declaration[]; declaration_count?: number }>>()
+
+/**
+ * The overload signatures of a library member (printed as a local signature is, #873) and the summary of each one's JSDoc, as the installed
+ * library declares them (#910): at most 8 sorted by text, with their count when there are more. A member that is not callable has none. Read once
+ * per member and program; a file carries them once, at its first use (carryOnce).
+ */
+function withDeclarations(external: { module: string; name: string }, sym: TS.Symbol, decl: TS.Declaration): External {
+  let memo = declarationMemo.get(checker)
+  if (!memo) declarationMemo.set(checker, memo = new Map())
+  const key = `${external.module}\n${external.name}`
+  let found = memo.get(key)
+  if (!found) {
+    found = {}
+    try {
+      const type = checker.getTypeOfSymbolAtLocation(sym.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(sym) : sym, decl)
+      const all = [...type.getCallSignatures().map((sig) => ({ sig, name: sym.name })), ...type.getConstructSignatures().map((sig) => ({ sig, name: `new ${sym.name}` }))]
+        .map(({ sig, name }) => ({ signature: cut(printSignature(name, sig)), doc: summaryOf(sig.getDocumentationComment(checker)) }))
+        .sort((a, b) => a.signature < b.signature ? -1 : a.signature > b.signature ? 1 : 0)
+        .filter((d, i, list) => !i || d.signature !== list[i - 1]!.signature)
+      if (all.length) found = { declarations: all.slice(0, MAX_OVERLOADS).map((d) => d.doc ? d : { signature: d.signature }), ...(all.length > MAX_OVERLOADS ? { declaration_count: all.length } : {}) }
+    } catch { /* a member the checker cannot type has no declarations, not an error */ }
+    memo.set(key, found)
+  }
+  return { ...external, ...found }
+}
+
+/** A file's facts stand alone in the cache, so a member's declarations travel once in a file, at its first use, and the repeats name the member only. */
+function carryOnce(facts: unknown[]): void {
+  const carried = new Set<string>()
+  const once = (r: Ref | undefined): Ref | undefined => {
+    const e = r && 'external' in r ? r.external : undefined
+    if (!e?.declarations || !carried.has(`${e.module}\n${e.name}`) && carried.add(`${e.module}\n${e.name}`)) return r
+    return { external: { module: e.module, name: e.name } }
+  }
+  for (const f of facts as Array<{ source?: Ref; target?: Ref }>) { if (f.source) f.source = once(f.source)!; if (f.target) f.target = once(f.target)! }
 }
 
 function isFunctionLike(e: TS.Expression | undefined): boolean {
@@ -2258,6 +2306,7 @@ function analyze(paths: string[]) {
     if (sfc) relationships.push(...templateFacts(sf, sfc, p, (target, start, end) => refer(declLocal.get(keyOf(sf))!, target, start, end, 'value')))
     for (const r of references.values()) relationships.push({ type: 'references', origin: 'semantic_resolver', source: { symbol: r.from }, site: { path: p, range: range(sf, ...r.site) }, ...(r.more.length ? { sites: r.more.map((at) => range(sf, ...at)) } : {}), resolution: 'external' in r.target ? 'resolved_external' : 'resolved', target: r.target, detail: { use: [...r.uses].sort().join(','), ...(r.access ? { access: r.access } : {}) } })
     relationships.push(...(routeFacts.get(p) ?? []))
+    carryOnce(relationships)
     symbols.push(...clientEndpoints)
     file_results.push({
       path: p, status: 'ok', local_bindings: lexical.result(),

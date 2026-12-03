@@ -75,6 +75,7 @@
         "adapter_protocol",
         "bundle_format",
         "snapshot_export",
+        "fact_export",
         "catalog_migration"
       ],
       "properties": {
@@ -107,6 +108,11 @@
           "type": "string",
           "pattern": "^[0-9]+\\.[0-9]+$",
           "description": "schemas/snapshot-export/<version>.schema.json, the manifest of a file proofmesh snapshot export writes."
+        },
+        "fact_export": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+$",
+          "description": "schemas/fact-export/<version>.schema.json, one line of the JSON Lines file proofmesh export --format facts writes."
         },
         "catalog_migration": {
           "type": "integer",

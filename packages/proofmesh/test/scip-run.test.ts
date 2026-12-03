@@ -184,12 +184,13 @@ describe('FR228 scip run runs only a pinned indexer, in a disposable copy, offli
     expect(argv.slice(-4)).toEqual(['img@sha256:' + 'a'.repeat(64), 'scip-go', '--output', '/work/index.scip'])
   })
 
+  // FR9820, FR9821 (traced with FR9822): checked against rust-analyzer 2026-11-09 on a crate whose build script and procedural macro leave a mark (#929).
   it('rust-analyzer runs with build scripts and procedural macros off, and scip-java and scip-go are told to work offline', async () => {
     const { INDEXERS } = await import('../src/scip/indexers.js')
     const ctx = { dir: '/w', out: '/w/index.scip', cache: '/c', home: '/h' }
     const ra = INDEXERS.find((i) => i.tool === 'rust-analyzer')!
-    expect(JSON.parse(ra.files!()['.proofmesh-rust-analyzer.json']!)).toEqual({ 'cargo.buildScripts.enable': false, 'procMacro.enable': false })
-    expect(ra.args(ctx)).toEqual(['--config-path', '/w/.proofmesh-rust-analyzer.json', 'scip', '.', '--output', '/w/index.scip'])
+    expect(JSON.parse(ra.files!()['.proofmesh-rust-analyzer.json']!)).toEqual({ cargo: { buildScripts: { overrideCommand: ['true'] } } })
+    expect(ra.args(ctx)).toEqual(['scip', '.', '--output', '/w/index.scip', '--config-path', '/w/.proofmesh-rust-analyzer.json'])
     expect(ra.env(ctx).CARGO_NET_OFFLINE).toBe('true')
     expect(INDEXERS.find((i) => i.tool === 'scip-java')!.env(ctx).MAVEN_ARGS).toMatch(/^-o /)
     expect(INDEXERS.find((i) => i.tool === 'scip-go')!.env(ctx).GOPROXY).toBe('off')

@@ -18,7 +18,7 @@ Incremental indexing, strict freshness, watchers, resumable jobs, cursors, Strea
 
 1. The source packet is materialized in the repository (section 15 lists the paths) and committed on a branch, which is the run's baseline.
 2. `/orbit:init` has created `.orbit/config.yaml` in the repository.
-3. Node.js `>=22.13` and pnpm 10 are installed. The .NET 10 SDK is installed for the legacy checks.
+3. Node.js `>=22.14` and pnpm 10 are installed. The .NET 10 SDK is installed for the legacy checks.
 
 ## 3. Hard constraints
 
@@ -33,7 +33,7 @@ Incremental indexing, strict freshness, watchers, resumable jobs, cursors, Strea
 ## 4. Layout and scripts
 
 ```text
-package.json                 private root; "type": "module"; engines node >=22.13; packageManager pnpm@10
+package.json                 private root; "type": "module"; engines node >=22.14; packageManager pnpm@10
 pnpm-workspace.yaml          packages/*, adapters/*, apps/*
 tsconfig.base.json           strict, ES2022, NodeNext
 .prettierrc.json

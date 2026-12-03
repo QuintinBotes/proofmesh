@@ -10,8 +10,9 @@ import { runTool } from '../query/tools.js'
 import { exportEntities } from './entity-export.js'
 import { loadExportPolicy } from './export-policy.js'
 import { inferredSql } from '../query/basis.js'
+import { FACT_EXPORT_VERSION } from '../core/schemas.js'
 
-const USAGE = 'usage: proofmesh export <repository> --format graphml|csv [--snapshot ID] [--path-prefix PATH] --out PATH | export <repository> --format entities|utopia [--snapshot ID] [--workspace NAME] [--since EXPORT|SNAPSHOT] [--include-names] --out PATH | export <repository> --query JSON --format mermaid|dot|mermaid-sequence [--max-nodes N] [--direction LR|RL|TD|BT]'
+const USAGE = 'usage: proofmesh export <repository> --format graphml|csv|facts [--snapshot ID] [--path-prefix PATH] --out PATH (graphml and facts: a file; csv: a new directory, not a .csv name) | export <repository> --format entities|utopia [--snapshot ID] [--workspace NAME] [--since EXPORT|SNAPSHOT] [--include-names] --out PATH | export <repository> --query JSON --format mermaid|dot|mermaid-sequence [--max-nodes N] [--direction LR|RL|TD|BT]'
 type Row = Record<string, string | number | null>
 const nodeFields = ['stable_key', 'entity', 'kind', 'name', 'path', 'line', 'tier', 'external_to_export']
 const edgeFields = ['type', 'basis', 'resolution', 'reason', 'path', 'line', 'candidate_keys']
@@ -62,6 +63,25 @@ function* edges(db: Database.Database, prefix: string): Generator<Row> {
     left join evidence e on e.id = (select ev.id from assertion_evidence ae join evidence ev on ev.id = ae.evidence_id
       join file ef on ef.id = ev.file_id where ae.assertion_id = a.id order by ef.path, ev.start_byte, ev.id limit 1)
     left join file f on f.id = e.file_id order by a.id`).iterate({ prefix }) as Iterable<Row>
+}
+
+// One JSON line per assertion with every evidence row and ranked candidate (FR9773 to FR9776); the line a CSV edge keeps is only its first evidence's start.
+function* facts(db: Database.Database, prefix: string, meta: Metadata) {
+  yield JSON.stringify({ record: 'header', schema_version: FACT_EXPORT_VERSION, ...meta }) + '\n'
+  for (const r of db.prepare(`${scope(db)}
+    select a.id, a.type, a.origin, a.resolution,
+      case when a.resolution = 'unresolved' then null when ${inferredSql()} then 'inferred' else 'observed' end as basis,
+      a.reason, a.adapter, a.adapter_version, a.analysis_mode, src.graph_id as source, dst.graph_id as target,
+      (select json_group_array(json_object('path', ef.path, 'start_line', ev.start_line, 'end_line', ev.end_line, 'start_byte', ev.start_byte,
+          'end_byte', ev.end_byte, 'object_hash', ev.object_hash, 'source_kind', ev.source_kind, 'extractor', ev.extractor,
+          'extractor_version', ev.extractor_version, 'analysis_mode', ev.analysis_mode) order by ef.path, ev.start_byte, ev.id)
+        from assertion_evidence ae join evidence ev on ev.id = ae.evidence_id join file ef on ef.id = ev.file_id where ae.assertion_id = a.id) as evidence,
+      (select json_group_array(json_object('stable_key', s.stable_key, 'rank', c.rank, 'reason', c.reason) order by c.rank, s.stable_key)
+        from assertion_candidate c join symbol s on s.id = c.symbol_id where c.assertion_id = a.id) as candidates
+    from selected a join endpoints src on src.raw = a.source_id join endpoints dst on dst.raw = coalesce(a.target_id, a.id)
+    order by a.id`).iterate({ prefix }) as Iterable<Row>) {
+    yield JSON.stringify({ record: 'assertion', ...r, evidence: JSON.parse(String(r.evidence ?? '[]')), candidates: JSON.parse(String(r.candidates ?? '[]')) }) + '\n'
+  }
 }
 
 function xml(value: string | number): string {
@@ -120,9 +140,9 @@ async function writeGraph(db: Database.Database, prefix: string, meta: Metadata,
   const stage = fs.mkdtempSync(path.join(path.dirname(path.resolve(out)), '.proofmesh-export-'))
   const write = (name: string, lines: Iterable<string>) => pipeline(Readable.from(lines), fs.createWriteStream(path.join(stage, name), { mode: 0o600 }))
   try {
-    if (format === 'graphml') {
-      await write('graph.graphml', graphml(db, prefix, meta))
-      fs.linkSync(path.join(stage, 'graph.graphml'), out)
+    if (format === 'graphml' || format === 'facts') {
+      await write('graph', format === 'facts' ? facts(db, prefix, meta) : graphml(db, prefix, meta))
+      fs.linkSync(path.join(stage, 'graph'), out)
     } else {
       await write('nodes.csv', csv(nodes(db, prefix), ['id', ...nodeFields], meta))
       await write('edges.csv', csv(edges(db, prefix), ['id', 'source', 'target', ...edgeFields], meta))
@@ -185,7 +205,8 @@ export async function runGraphExport(dataDir: string, args: string[], version: s
   }
   if (options.has('--workspace') || options.has('--since')) throw new ProofmeshError('INVALID_ARGUMENT', USAGE)
   if (options.has('--max-nodes') || options.has('--direction')) throw new ProofmeshError('INVALID_ARGUMENT', USAGE)
-  if (!repository || !out || (format !== 'graphml' && format !== 'csv')) throw new ProofmeshError('INVALID_ARGUMENT', USAGE)
+  if (!repository || !out || (format !== 'graphml' && format !== 'csv' && format !== 'facts')) throw new ProofmeshError('INVALID_ARGUMENT', USAGE)
+  if (format === 'csv' && /\.csv$/i.test(out)) throw new ProofmeshError('INVALID_ARGUMENT', `--format csv writes a directory of nodes.csv, edges.csv, metadata.json and load.cypher, and ${out} reads as a single file; pass a directory name, such as --out ${out.replace(/\.csv$/i, '')}`)
   const prefix = (options.get('--path-prefix') ?? '').replace(/\/+$/, '')
   if (options.get('--path-prefix')?.startsWith('/') || prefix.split('/').some(s => s === '..' || s === '.')) throw new ProofmeshError('INVALID_ARGUMENT', '--path-prefix must be a repository-relative path')
   const catalog = Catalog.open(dataDir)
