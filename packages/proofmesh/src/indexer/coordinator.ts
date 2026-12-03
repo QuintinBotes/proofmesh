@@ -1284,7 +1284,7 @@ class FactWriter {
       if (this.localToSymbol.has(`${p.id}:${s.local_id}`)) throw new AdapterProtocolError(`duplicate symbol ${s.local_id}`)
       const ev = this.evidence(s.path, s.range, this.configPaths.has(s.path) ? 'configuration' : 'declaration', p)
       const overloads = s.detail?.overloads?.map(range => this.evidence(s.path, range, 'declaration', p, true))
-      const detail = s.detail && { ...(s.detail.scip !== undefined ? { scip: s.detail.scip } : {}), ...(overloads ? { overload_evidence_ids: overloads } : {}) }
+      const detail = s.detail && { ...(s.detail.scip !== undefined ? { scip: s.detail.scip } : {}), ...(s.detail.conditional ? { conditional: s.detail.conditional } : {}), ...(overloads ? { overload_evidence_ids: overloads } : {}) }
       return [this.fileId(s.path), s.range.start_byte, s.range.end_byte, s.range.start_line, s.range.end_line, s.signature, ev, s.roles?.length ? JSON.stringify([...new Set(s.roles)].sort()) : null, detail && Object.keys(detail).length ? JSON.stringify(detail) : null]
     }
     // Where each symbol sits in the symbol table and in the full-text index.
@@ -1566,7 +1566,7 @@ class FactWriter {
       }
       const ev = this.evidence(s.path, s.range, this.configPaths.has(s.path) ? 'configuration' : 'declaration', p)
       const overloads = s.detail?.overloads?.map(range => this.evidence(s.path, range, 'declaration', p, true))
-      const detail = s.detail && { ...(s.detail.scip !== undefined ? { scip: s.detail.scip } : {}), ...(overloads ? { overload_evidence_ids: overloads } : {}) }
+      const detail = s.detail && { ...(s.detail.scip !== undefined ? { scip: s.detail.scip } : {}), ...(s.detail.conditional ? { conditional: s.detail.conditional } : {}), ...(overloads ? { overload_evidence_ids: overloads } : {}) }
       // Leave space for new Go declarations without moving other files' rows.
       this.lastSymbolRowid ??= Number(this.db.prepare('select max(rowid) from symbol').pluck().get())
       const rowid = firstRowid ?? this.lastSymbolRowid + (goSource(p.id, s.path) ? 64 : 1)

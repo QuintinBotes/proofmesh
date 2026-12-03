@@ -240,6 +240,25 @@ function yamlDocuments(text: string): string[] {
   return cuts.slice(0, -1).map((c, i) => blank(plain.slice(0, c)) + plain.slice(c, cuts[i + 1]) + blank(plain.slice(cuts[i + 1])))
 }
 
+/**
+ * What each position of a Helm template sits under: the control actions (`{{- if .Values.x }}`, `with`, `range`, `define`, `block`) open there (FR10000).
+ * Only actions alone on their line are read, the lines `yamlDocuments` blanks; an `else` replaces its block's text with itself and the block it follows.
+ */
+function helmBlocks(text: string): Array<{ at: number; open: string[] }> {
+  const out: Array<{ at: number; open: string[] }> = [], stack: string[] = []
+  for (const line of text.matchAll(/^[ \t]*(\{\{.*\}\})[ \t]*$/gm)) {
+    for (const a of line[1]!.matchAll(/\{\{-?\s*(.*?)\s*-?\}\}/g)) {
+      const action = a[1]!.replace(/\s+/g, ' ')
+      if (/^(if|with|range|define|block)\b/.test(action)) stack.push(action)
+      else if (/^else\b/.test(action) && stack.length) stack.push(`${action}, after ${stack.pop()}`)
+      else if (/^end\b/.test(action)) stack.pop()
+      else continue
+      out.push({ at: line.index! + line[0].length, open: [...stack] })
+    }
+  }
+  return out
+}
+
 /** The lines of a `run:` or `script:` value with where each sits: a plain or quoted scalar is one line, a block scalar (`|`) each line under it. */
 function scriptLines(doc: Doc, n: DocNode): Array<{ text: string; start: number; end: number }> {
   if (n.kind === 'string') return [{ text: n.value!, start: n.start, end: n.end }]
@@ -303,7 +322,7 @@ export function deployFacts(paths: string[], ctx: DeployContext): { symbols: Fac
   }
 
   // Kubernetes (FR2242): workloads and Services first from every manifest, so a selector matches a workload of any file.
-  type K8s = { doc: Doc; root: DocNode; kind: string; name: string; namespace: string; declared?: string; id: string; labels: Map<string, string> }
+  type K8s = { doc: Doc; root: DocNode; kind: string; name: string; namespace: string; declared?: string; id: string; labels: Map<string, string>; conditional?: string }
   const objects: K8s[] = []
   type Entity = { doc: Doc; root: DocNode; kind: string; name: string; namespace: string; ref: string; id: string }
   const entities: Entity[] = []
@@ -312,7 +331,7 @@ export function deployFacts(paths: string[], ctx: DeployContext): { symbols: Fac
     let skipped = 0, unread = 0, otherEntities = 0, index = 0, parsed = 0
     // A file with `{{` is a template (Helm), so a document that does not parse is expected; any other that does not parse is malformed YAML (FR9831),
     // and the valid documents beside it keep their facts (FR9834).
-    const templated = /\{\{/.test(doc.text), found: K8s[] = [], malformed: Array<{ index: number; e: unknown }> = [], deep: Array<{ index: number; e: unknown }> = []
+    const templated = /\{\{/.test(doc.text), blocks = templated ? helmBlocks(doc.text) : [], found: K8s[] = [], malformed: Array<{ index: number; e: unknown }> = [], deep: Array<{ index: number; e: unknown }> = []
     for (const text of yamlDocuments(doc.text)) {
       if (!text.trim()) continue
       index++
@@ -333,7 +352,9 @@ export function deployFacts(paths: string[], ctx: DeployContext): { symbols: Fac
       if (!name) { unread++; continue }
       const template = kind === 'CronJob' ? at(root, 'spec', 'jobTemplate', 'spec', 'template') : at(root, 'spec', 'template')
       const labels = at(template, 'metadata', 'labels'), declared = lit(at(root, 'metadata', 'namespace'))
-      found.push({ doc, root, kind, name, namespace: declared ?? 'default', declared, id: `${doc.path}#${kind}#${root.start}`, labels: new Map((labels?.kind === 'object' ? labels.members! : []).flatMap((m) => (lit(m.value) ? [[m.key, lit(m.value)!] as const] : []))) })
+      // A document under a `{{ if }}`, `with` or `range` is rendered only when the chart says so (FR10000).
+      const open = blocks.filter((b) => b.at <= root.start).pop()?.open
+      found.push({ doc, root, kind, name, namespace: declared ?? 'default', declared, ...(open?.length ? { conditional: open.join(' and ') } : {}), id: `${doc.path}#${kind}#${root.start}`, labels: new Map((labels?.kind === 'object' ? labels.members! : []).flatMap((m) => (lit(m.value) ? [[m.key, lit(m.value)!] as const] : []))) })
     }
     // A document past the nesting limit is valid YAML the reader declines (`nesting_limit`), never `invalid_yaml` (FR9880); the file fails only when no document was read.
     if (!parsed && malformed.length && !deep.length) { ctx.fail(doc.path, malformed[0]!.e); continue }
@@ -351,8 +372,9 @@ export function deployFacts(paths: string[], ctx: DeployContext): { symbols: Fac
     const workload = K8S_WORKLOADS.has(o.kind)
     const template = o.kind === 'CronJob' ? at(o.root, 'spec', 'jobTemplate', 'spec', 'template') : at(o.root, 'spec', 'template')
     const containers = workload ? items(at(template, 'spec', 'containers')).flatMap((c) => { const m = member(c, 'image'); return m && lit(m.value) ? [{ image: lit(m.value)!, start: m.start, end: m.value.end }] : [] }) : []
-    out.symbols.push({ local_id: o.id, path: o.doc.path, kind: workload ? 'workload' : 'service', name: o.name, qualified_name: `${o.doc.path}:${o.kind}/${o.name}`, range: o.doc.range(o.root.start, o.root.end), signature: sig([['kind', [o.kind]], ['namespace', o.declared ? [o.declared] : []], ['image', containers.map((c) => c.image)]]) })
-    const ns: Record<string, string> = o.declared ? { namespace: o.declared } : {}
+    out.symbols.push({ local_id: o.id, path: o.doc.path, kind: workload ? 'workload' : 'service', name: o.name, qualified_name: `${o.doc.path}:${o.kind}/${o.name}`, range: o.doc.range(o.root.start, o.root.end), signature: sig([['kind', [o.kind]], ['namespace', o.declared ? [o.declared] : []], ['image', containers.map((c) => c.image)]]), ...(o.conditional ? { detail: { conditional: o.conditional } } : {}) })
+    // The rows such a workload or Service carries say so too (FR10001).
+    const ns: Record<string, string> = { ...(o.declared ? { namespace: o.declared } : {}), ...(o.conditional ? { conditional: o.conditional } : {}) }
     // A container image a Compose service names is that service's image: matched by name, so inferred (contract_match).
     for (const c of containers) {
       const service = composeImages.get(repoOf(c.image))
@@ -363,7 +385,7 @@ export function deployFacts(paths: string[], ctx: DeployContext): { symbols: Fac
       const selector = member(at(o.root, 'spec'), 'selector'), pairs = (selector?.value.kind === 'object' ? selector.value.members! : []).flatMap((m) => (lit(m.value) ? [[m.key, lit(m.value)!] as const] : []))
       if (!selector || !pairs.length) continue
       const matched = objects.filter((w) => K8S_WORKLOADS.has(w.kind) && w.namespace === o.namespace && pairs.every(([k, v]) => w.labels.get(k) === v))
-      const detail = { selector: pairs.map(([k, v]) => `${k}=${v}`).join(',') }
+      const detail = { selector: pairs.map(([k, v]) => `${k}=${v}`).join(','), ...(o.conditional ? { conditional: o.conditional } : {}) }
       for (const w of matched) rel('exposes', o.id, o.doc, selector.start, selector.value.end, { resolution: 'resolved', target: { symbol: w.id } }, 'k8s_selector', detail)
       if (!matched.length) rel('exposes', o.id, o.doc, selector.start, selector.value.end, { resolution: 'unresolved', reason: 'dependency_missing' }, 'k8s_selector', detail)
     }
@@ -373,7 +395,7 @@ export function deployFacts(paths: string[], ctx: DeployContext): { symbols: Fac
         const m = member(at(b, 'service'), 'name') ?? member(b, 'serviceName'), name = lit(m?.value)
         if (!m || !name) continue
         const target = objects.find((s) => s.kind === 'Service' && s.name === name && s.namespace === o.namespace)
-        rel('exposes', o.id, o.doc, m.start, m.value.end, target ? { resolution: 'resolved', target: { symbol: target.id } } : { resolution: 'unresolved', reason: 'dependency_missing' }, 'k8s_ingress', { service: name })
+        rel('exposes', o.id, o.doc, m.start, m.value.end, target ? { resolution: 'resolved', target: { symbol: target.id } } : { resolution: 'unresolved', reason: 'dependency_missing' }, 'k8s_ingress', { service: name, ...(o.conditional ? { conditional: o.conditional } : {}) })
       }
     }
   }

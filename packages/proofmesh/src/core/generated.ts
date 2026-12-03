@@ -2519,6 +2519,10 @@ end_line: number
 end_column: number
 }
 /**
+ * The template actions a Helm workload or Service is written under (`if .Values.x`, `with`, `range`): it exists only when the chart renders it there (FR10000).
+ */
+conditional?: string
+/**
  * With include doc: the symbol's documentation summary, when it has one (FR2342).
  */
 summary?: string
@@ -5606,6 +5610,10 @@ detail?: {
  * The SCIP index's own symbol for this definition, as the index wrote it (FR441).
  */
 scip?: string
+/**
+ * The template actions a Helm workload or Service is written under (`if .Values.x`, `with`, `range`): it exists only when the chart renders it there (FR10000).
+ */
+conditional?: string
 /**
  * Declaration evidence for each overload in source order.
  */
@@ -9228,6 +9236,10 @@ detail?: {
  * The SCIP index's own symbol for this definition, as the index wrote it (FR441).
  */
 scip?: string
+/**
+ * The template actions a Helm workload or Service is written under (`if .Values.x`, `with`, `range`): it exists only when the chart renders it there (FR10000).
+ */
+conditional?: string
 /**
  * Protocol 1.5. Source-ordered declaration name ranges for the signatures of a shared callable symbol.
  */

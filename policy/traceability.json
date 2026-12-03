@@ -5987,6 +5987,18 @@
     "FR9937": [
       "packages/proofmesh/test/routes-templated-946-947-948.test.ts"
     ],
+    "FR10000": [
+      "packages/proofmesh/test/helm-conditional-961.test.ts"
+    ],
+    "FR10001": [
+      "packages/proofmesh/test/helm-conditional-961.test.ts"
+    ],
+    "FR10002": [
+      "packages/proofmesh/test/helm-conditional-961.test.ts"
+    ],
+    "FR10003": [
+      "packages/proofmesh/test/helm-conditional-961.test.ts"
+    ],
     "FR9980": [
       "packages/proofmesh/test/if-note-csharp-only-954.test.ts"
     ],
@@ -5995,6 +6007,33 @@
     ],
     "FR9982": [
       "packages/proofmesh/test/if-note-csharp-only-954.test.ts"
+    ],
+    "FR10010": [
+      "packages/proofmesh/test/express-require-app-962.test.ts"
+    ],
+    "FR10011": [
+      "packages/proofmesh/test/express-require-app-962.test.ts"
+    ],
+    "FR10012": [
+      "packages/proofmesh/test/express-require-app-962.test.ts"
+    ],
+    "FR10013": [
+      "packages/proofmesh/test/express-require-app-962.test.ts"
+    ],
+    "FR10014": [
+      "packages/proofmesh/test/express-require-app-962.test.ts"
+    ],
+    "FR10015": [
+      "packages/proofmesh/test/express-require-app-962.test.ts"
+    ],
+    "FR10016": [
+      "packages/proofmesh/test/express-require-app-962.test.ts"
+    ],
+    "FR10017": [
+      "packages/proofmesh/test/express-require-app-962.test.ts"
+    ],
+    "FR10018": [
+      "packages/proofmesh/test/express-require-app-962.test.ts"
     ],
     "FR9770": [
       "packages/proofmesh/test/snapshot-transfer.test.ts"
