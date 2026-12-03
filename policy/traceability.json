@@ -5621,8 +5621,53 @@
     "FR9768": [
       "packages/proofmesh/test/large-table-628.test.ts"
     ],
+    "FR9800": [
+      "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
+    ],
+    "FR9801": [
+      "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
+    ],
+    "FR9802": [
+      "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
+    ],
+    "FR9803": [
+      "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
+    ],
+    "FR9804": [
+      "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
+    ],
+    "FR9805": [
+      "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
+    ],
+    "FR9806": [
+      "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
+    ],
     "FR9319": [
       "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
+    ],
+    "FR9580": [
+      "packages/proofmesh/test/ts-external-declarations-910.test.ts"
+    ],
+    "FR9581": [
+      "packages/proofmesh/test/ts-external-declarations-910.test.ts"
+    ],
+    "FR9582": [
+      "packages/proofmesh/test/ts-external-declarations-910.test.ts"
+    ],
+    "FR9583": [
+      "packages/proofmesh/test/ts-external-declarations-910.test.ts"
+    ],
+    "FR9584": [
+      "packages/proofmesh/test/ts-external-declarations-910.test.ts"
+    ],
+    "FR9585": [
+      "packages/proofmesh/test/ts-external-declarations-910.test.ts"
+    ],
+    "FR9586": [
+      "packages/proofmesh/test/ts-external-declarations-910.test.ts"
+    ],
+    "FR9587": [
+      "packages/proofmesh/test/ts-external-declarations-910.test.ts"
     ],
     "FR9730": [
       "packages/proofmesh/test/syntax-large-file-895.test.ts"
@@ -5786,6 +5831,21 @@
     ],
     "FR9777": [
       "packages/proofmesh/test/snapshot-transfer.test.ts"
+    ],
+    "FR9790": [
+      "packages/proofmesh/test/version-build-906.test.ts"
+    ],
+    "FR9791": [
+      "packages/proofmesh/test/version-build-906.test.ts"
+    ],
+    "FR9792": [
+      "packages/proofmesh/test/export-graph.test.ts"
+    ],
+    "FR9793": [
+      "packages/proofmesh/test/version-build-906.test.ts"
+    ],
+    "FR9794": [
+      "packages/proofmesh/test/version-build-906.test.ts"
     ]
   },
   "manual": {

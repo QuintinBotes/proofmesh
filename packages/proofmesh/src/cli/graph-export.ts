@@ -12,7 +12,7 @@ import { loadExportPolicy } from './export-policy.js'
 import { inferredSql } from '../query/basis.js'
 import { FACT_EXPORT_VERSION } from '../core/schemas.js'
 
-const USAGE = 'usage: proofmesh export <repository> --format graphml|csv|facts [--snapshot ID] [--path-prefix PATH] --out PATH | export <repository> --format entities|utopia [--snapshot ID] [--workspace NAME] [--since EXPORT|SNAPSHOT] [--include-names] --out PATH | export <repository> --query JSON --format mermaid|dot|mermaid-sequence [--max-nodes N] [--direction LR|RL|TD|BT]'
+const USAGE = 'usage: proofmesh export <repository> --format graphml|csv|facts [--snapshot ID] [--path-prefix PATH] --out PATH (graphml and facts: a file; csv: a new directory, not a .csv name) | export <repository> --format entities|utopia [--snapshot ID] [--workspace NAME] [--since EXPORT|SNAPSHOT] [--include-names] --out PATH | export <repository> --query JSON --format mermaid|dot|mermaid-sequence [--max-nodes N] [--direction LR|RL|TD|BT]'
 type Row = Record<string, string | number | null>
 const nodeFields = ['stable_key', 'entity', 'kind', 'name', 'path', 'line', 'tier', 'external_to_export']
 const edgeFields = ['type', 'basis', 'resolution', 'reason', 'path', 'line', 'candidate_keys']
@@ -206,6 +206,7 @@ export async function runGraphExport(dataDir: string, args: string[], version: s
   if (options.has('--workspace') || options.has('--since')) throw new ProofmeshError('INVALID_ARGUMENT', USAGE)
   if (options.has('--max-nodes') || options.has('--direction')) throw new ProofmeshError('INVALID_ARGUMENT', USAGE)
   if (!repository || !out || (format !== 'graphml' && format !== 'csv' && format !== 'facts')) throw new ProofmeshError('INVALID_ARGUMENT', USAGE)
+  if (format === 'csv' && /\.csv$/i.test(out)) throw new ProofmeshError('INVALID_ARGUMENT', `--format csv writes a directory of nodes.csv, edges.csv, metadata.json and load.cypher, and ${out} reads as a single file; pass a directory name, such as --out ${out.replace(/\.csv$/i, '')}`)
   const prefix = (options.get('--path-prefix') ?? '').replace(/\/+$/, '')
   if (options.get('--path-prefix')?.startsWith('/') || prefix.split('/').some(s => s === '..' || s === '.')) throw new ProofmeshError('INVALID_ARGUMENT', '--path-prefix must be a repository-relative path')
   const catalog = Catalog.open(dataDir)

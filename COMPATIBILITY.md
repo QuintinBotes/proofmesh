@@ -10,7 +10,7 @@
 | Snapshot export format | 0.2 | `schemas/snapshot-export/`. Export writes 0.2 with per-file facts when available and optional source; its `origin.writer` is `proofmesh` unless `--writer NAME` is passed, and `origin.exported_at` is the snapshot's own publish time, so one snapshot exports to the same bytes (#905). Import reads 0.1 and 0.2 when the snapshot format, analysis versions, commit and adapters match. A clone importing 0.1 rebuilds its fact cache on its first local index. |
 | Fact export format | 0.1 | `schemas/fact-export/`. `proofmesh export <repository> --format facts` writes JSON Lines: a `header` line, then one `assertion` line each with its `origin`, `resolution`, `basis`, every evidence row (path, line and byte range, `object_hash`, extractor and its version, analysis mode) and its ranked candidates. Additive within 0.x as the tool envelopes are: a field may be added, none is removed or changes meaning, and a reader ignores fields it does not know; a removal or change of meaning is a new version announced one minor release ahead. |
 | Catalog | 0035 | `schemas/catalog/`. Forward-only migrations, 0001 to the version shown, applied on open; a catalog newer than the CLI refuses to open. Back it up before upgrading (`proofmesh backup`). |
-| Node.js | 22.13 or later | The active LTS line. |
+| Node.js | 22.14 or later | The active LTS line. Node 22.13 is not supported: better-sqlite3 crashes with a segmentation fault when it opens a database there (#899). |
 | .NET | 10 | Only the C# adapter needs it. |
 
 `list_queries` returns the contract versions above as `contract`, the manifest a client can check before it relies on a schema. A test fails when this table and the code disagree.

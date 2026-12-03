@@ -143,4 +143,13 @@ describe('FR2103 FR2104 snapshot graph exports', () => {
     expect(rows.find(r => r.resolution === 'unresolved')).toMatchObject({ basis: null, reason: expect.any(String), candidates: [] })
     expect(JSON.stringify(lines)).not.toContain('MUST_STAY_IN_SOURCE')
   })
+
+  it('FR9792 --format csv refuses an --out that ends in .csv, names a directory instead, and creates nothing', () => {
+    const r = run('csv', 'out.csv')
+    expect(r.status).not.toBe(0)
+    expect(r.stderr).toContain('pass a directory name')
+    expect(r.stderr).toContain('out')
+    expect(fs.existsSync(file('out.csv'))).toBe(false)
+    expect(cli(['--help']).stdout).toContain('csv: a new directory')
+  })
 })
