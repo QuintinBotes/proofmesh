@@ -4928,6 +4928,15 @@
     ],
     "FR8802": [
       "packages/proofmesh/test/metrics-feed-820.test.ts"
+    ],
+    "FR8880": [
+      "packages/proofmesh/test/csharp-workspace-patch-829.test.ts"
+    ],
+    "FR8881": [
+      "packages/proofmesh/test/csharp-workspace-patch-829.test.ts"
+    ],
+    "FR8882": [
+      "packages/proofmesh/test/csharp-workspace-patch-829.test.ts"
     ]
   },
   "manual": {

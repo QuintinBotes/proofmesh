@@ -156,6 +156,12 @@ const DISPOSITION: Record<Discovered['status'], string> = { capture: 'pending', 
 /** Every file row reports each capability separately (FR003): what its adapter reported, and `fill` for each it left out. */
 const capabilities = (reported: Record<string, string>, fill: string) => canonicalJson({ ...Object.fromEntries(CAPS.map((k) => [k, fill])), ...reported })
 const NOT_RUN = capabilities({}, 'not_run')
+/** Workspace facts without the places they cite: a fact in an unchanged file keeps its place, and a patch writes again those in the files it re-analyses (#829). */
+const placeless = (ws: AnalyzeResponse) => ({
+  symbols: ws.symbols.map(({ range: _, ...s }) => ({ ...s, detail: s.detail && { ...s.detail, overloads: s.detail.overloads?.length } })),
+  relationships: ws.relationships.map(({ site, sites, ...r }) => ({ ...r, site: site.path, sites: sites?.length })),
+  file_results: ws.file_results,
+})
 
 /** write is relationship resolution; initialize and analyze name the adapter. */
 export type Progress = { phase: 'discover' | 'capture' | 'prepare' | 'initialize' | 'analyze' | 'write' | 'check' | 'seal'; stage?: string; adapter?: string; /** The languages the adapter analyses, during its own phases. */ language?: string; done: number; total: number; plan?: { mode: 'incremental' | 'full'; analyse: number; reuse: number; budget_mb: number; budget_source: 'setting' | 'machine' } }
@@ -570,17 +576,22 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
             ws = { symbols: [], relationships: [], file_results: [], diagnostics: [] }
             }
           }
-          workspaceDigests[run.spec.id] = sha256(canonicalJson({ symbols: ws.symbols, relationships: ws.relationships, file_results: ws.file_results }))
-          workspaceShapes[run.spec.id] = sha256(canonicalJson({ symbols: ws.symbols, file_results: ws.file_results }))
-          // A patch keeps the workspace facts the copy holds, so they must be the ones it was sealed with.
+          const facts = placeless(ws)
+          workspaceDigests[run.spec.id] = sha256(canonicalJson(facts))
+          workspaceShapes[run.spec.id] = sha256(canonicalJson({ symbols: facts.symbols, file_results: facts.file_results }))
+          // A patch keeps the workspace facts the copy holds, so they must be the ones it was sealed with, but for their places in the
+          // re-analysed files: the patching adapter's symbols there are rewritten with the files' own, and every relationship sited there is (#829).
           if (patch) {
-            if (wsFailed || run.unstartable || ws.symbols.some((x) => patch!.files.has(x.path))) throw new NotPatchable(`the workspace facts of ${run.spec.id} changed`)
+            const mine = ws.symbols.filter((x) => patch!.files.has(x.path))
+            if (wsFailed || run.unstartable || (mine.length && (patch.go || run.spec.id !== patch.adapter)) || ws.file_results.some((f) => patch!.files.has(f.path))) throw new NotPatchable(`the workspace facts of ${run.spec.id} changed`)
             // A project names each file it contains, so an added or removed file changes the relationships of another adapter's workspace, never its symbols.
             if (patch.side.workspace[run.spec.id] !== workspaceDigests[run.spec.id]) {
               if (!patch.added.length && !patch.removed.length || run.spec.id === patch.adapter || patch.side.shapes?.[run.spec.id] !== workspaceShapes[run.spec.id]) throw new NotPatchable(`the workspace facts of ${run.spec.id} changed`)
               rewritten.add(run.spec.id)
             }
-            writer.mapSymbols(ws.symbols, producer)
+            writer.mapSymbols(ws.symbols.filter((x) => !patch!.files.has(x.path)), producer)
+            // A clean index writes the workspace symbols before the files' own, so they lead the re-analysed files' symbols.
+            patched.symbols.push(...mine)
           // A workspace that failed is not journalled: a resumed run asks again, and replays only the handoffs its batches journalled.
           } else if (!wsFailed) {
             fs.writeFileSync(wsJournal, JSON.stringify(ws))
