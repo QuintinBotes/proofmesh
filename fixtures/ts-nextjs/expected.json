@@ -1,0 +1,51 @@
+{
+  "endpoints": [
+    { "qualified_name": "ANY api/health", "path": "pages/api/health.ts", "line": 1 },
+    { "qualified_name": "ANY api/users/{id}", "path": "pages/api/users/[id].ts", "line": 7 },
+    { "qualified_name": "DELETE api/orders/{id}", "path": "app/api/orders/[id]/route.ts", "line": 7 },
+    { "qualified_name": "GET api/docs/{*slug?}", "path": "app/api/docs/[[...slug]]/route.ts", "line": 1 },
+    { "qualified_name": "GET api/files/{*slug}", "path": "app/api/files/[...slug]/route.ts", "line": 1 },
+    { "qualified_name": "GET api/orders/{id}", "path": "app/api/orders/[id]/route.ts", "line": 3 },
+    { "qualified_name": "POST api/cart", "path": "app/(shop)/api/cart/route.ts", "line": 5 }
+  ],
+  "exposes": [
+    { "from": "ANY api/health", "to": "pages/api/health:handler", "rule": "nextjs_route", "line": 1, "site_text": "handler" },
+    { "from": "ANY api/users/{id}", "to": "pages/api/users/[id]:user", "rule": "nextjs_route", "line": 7, "site_text": "export default" },
+    { "from": "DELETE api/orders/{id}", "to": "app/api/orders/[id]/route:DELETE", "rule": "nextjs_route", "line": 7, "site_text": "DELETE" },
+    { "from": "GET api/docs/{*slug?}", "to": "app/api/docs/[[...slug]]/route:GET", "rule": "nextjs_route", "line": 1, "site_text": "GET" },
+    { "from": "GET api/files/{*slug}", "to": "app/api/files/[...slug]/route:GET", "rule": "nextjs_route", "line": 1, "site_text": "GET" },
+    { "from": "GET api/orders/{id}", "to": "app/api/orders/[id]/route:GET", "rule": "nextjs_route", "line": 3, "site_text": "GET" },
+    { "from": "POST api/cart", "to": "app/(shop)/api/cart/route:addToCart", "rule": "nextjs_route", "line": 5, "site_text": "POST" }
+  ],
+  "exposes_unresolved": [
+    { "from": "app/_private/api/route:GET", "reason": "outside_capability", "rule": "nextjs_route", "why": "the route is under a private (_) or parallel-route (@) folder, which the app router ignores", "line": 1 },
+    { "from": "app/dashboard/route:GET", "reason": "outside_capability", "rule": "nextjs_route", "why": "a page file at the same segment already serves it: a route handler cannot share one", "line": 1 }
+  ],
+  "client": [
+    { "from": "components/Order:loadOrder", "to": "app/api/orders/[id]/route:GET", "endpoint": "GET api/orders/{id}", "confidence": "0.9", "rule": "http_route" }
+  ],
+  "links": [
+    {
+      "type": "calls_endpoint",
+      "rule": "http_route",
+      "source_repository": "store",
+      "source": "Store.Clients.IInventoryApi.GetStock",
+      "target_repository": null,
+      "target": null,
+      "confidence": 1,
+      "resolution": "unresolved",
+      "reason": "no_match"
+    },
+    {
+      "type": "calls_endpoint",
+      "rule": "http_route",
+      "source_repository": "store",
+      "source": "Store.Clients.IOrdersApi.GetOrder",
+      "target_repository": "shop",
+      "target": "GET api/orders/{id}",
+      "confidence": 1,
+      "resolution": "resolved",
+      "reason": null
+    }
+  ]
+}

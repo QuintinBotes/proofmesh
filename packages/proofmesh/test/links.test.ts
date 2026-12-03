@@ -121,3 +121,10 @@ describe('A7 http_route links a C# Refit client to a TypeScript server\'s Expres
     expect(sorted(links(d, link(d).id).rows.filter((l) => l.rule === 'http_route'))).toEqual(sorted(expectedFor('ts-routes').links))
   }, 300000)
 })
+
+describe('FR9606 http_route links a C# Refit client to a TypeScript server\'s Next.js route handler', () => {
+  it('FR9606 the client\'s GET api/orders/{orderId} matches the App Router GET api/orders/{id}, as the hand-written oracle says', () => {
+    const { d } = workspace([['cs-links/repo-a', 'store'], ['ts-nextjs/repo', 'shop']])
+    expect(sorted(links(d, link(d).id).rows.filter((l) => l.rule === 'http_route'))).toEqual(sorted(expectedFor('ts-nextjs').links))
+  }, 300000)
+})
