@@ -376,24 +376,31 @@ function dependencies(file: string, f: FileFacts, dirs: Set<string>): { files: s
   return { files: [...out].sort(), dirs: [...seen].sort() }
 }
 
-const ASSIGNS_ATTRIBUTE = /\b(?:self|cls)\.\w+[^\n(]*=(?!=)/
+const ASSIGNS_ATTRIBUTE = /\b(?:self|cls)\.\w+[^\n(]*=(?!=)|\b(?:global|nonlocal)\b/
+/** A comment Pyright reads: a type comment, or a `# pyright:` line that sets how strictly it infers. */
+const READ_COMMENT = /^#\s*(?:type|pyright)\s*:/
 /**
- * A file as an importer can observe it: its text without comments and without the body of a function that has a written return type
- * and assigns no attribute of self or cls, since neither can change what an importer resolves or infers.
- * shortcut: a body that is not left out (no return annotation, or an attribute assigned in it) counts whole, so an edit in one
- * re-analyses every importer; Pyright infers an unannotated return type, and an attribute's type, from such bodies.
+ * A file as an importer can observe it (#867): its syntax tree, each node bracketed with its type and each token with its text, so no
+ * other comment, blank line, indentation width or position counts, nor the body of a function that has a written return type and
+ * assigns no attribute of self or cls and no global, since none can change what an importer resolves or infers.
+ * shortcut: any other body counts token for token, so an edit in one re-analyses every importer; Pyright infers an unannotated return
+ * type, and an attribute's or a global's type, from such bodies.
  */
 function outline(f: FileFacts): string {
-  const skip: Array<[number, number]> = []
-  for (const n of f.tree.rootNode.descendantsOfType(['comment', 'function_definition'])) {
-    if (n.type === 'comment') { skip.push([n.startIndex, n.endIndex]); continue }
+  const bare = new Set<number>()
+  for (const n of f.tree.rootNode.descendantsOfType('function_definition')) {
     const body = n.childForFieldName('body')
-    if (body && n.childForFieldName('return_type') && !ASSIGNS_ATTRIBUTE.test(body.text)) skip.push([body.startIndex, body.endIndex])
+    if (body && n.childForFieldName('return_type') && !ASSIGNS_ATTRIBUTE.test(body.text)) bare.add(body.startIndex)
   }
-  skip.sort((a, b) => a[0] - b[0])
-  let out = '', at = 0
-  for (const [a, b] of skip) { if (a < at) continue; out += f.text.slice(at, a); at = b }
-  return out + f.text.slice(at)
+  const out: string[] = [], c = f.tree.rootNode.walk()
+  for (;;) {
+    const type = c.nodeType
+    if (type === 'comment') { if (READ_COMMENT.test(c.nodeText)) out.push(c.nodeText) }
+    else if (c.currentFieldName === 'body' && bare.has(c.startIndex)) out.push('...')
+    else if (c.gotoFirstChild()) { out.push(`(${type}`); continue }
+    else out.push(c.nodeText)
+    while (!c.gotoNextSibling()) { if (!c.gotoParent()) { c.delete(); return out.join('\0') } out.push(')') }
+  }
 }
 
 /** Units (A16): one per file, keyed by its own text and a digest of the outlines of every file it imports, directly or not (the import

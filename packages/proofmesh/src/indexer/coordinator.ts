@@ -818,6 +818,11 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       if (!patch) progress({ phase: 'write', done: 0, total: pending.length })
       // The names the language's rules can bind are bound before anything is written, from the whole workspace's facts (FR171).
       const readCaptured = (p: string) => { const h = hashOf.get(p); return h ? store.read(h) : undefined }
+      // A file found unchanged after its workspace symbols were taken (#868) keeps its rows, those symbols' included: they are the copy's, as the workspace digest is.
+      if (patch && patched.producer) {
+        writer.mapSymbols(patched.symbols.filter((s) => !patch!.files.has(s.path)), patched.producer)
+        patched.symbols = patched.symbols.filter((s) => patch!.files.has(s.path))
+      }
       // A patch registers the re-analysed files' symbols only when it rewrites them, below: they are delivered, not lost (#841 with #843).
       if (lossy.size) pending = writer.withoutLost(pending, lossy, new Set(patched.producer ? patched.symbols.map((s) => `${patched.producer!.id}:${s.local_id}`) : []))
       const bound = vendoredGoImports(constrain(declared, pending, readCaptured), discovered, (p) => fs.readFileSync(path.join(root, p), 'utf8'))
@@ -844,7 +849,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         log('debug', 'patch writes the files whose facts changed', { files: files.size })
         const list = (xs: Iterable<string>) => JSON.stringify([...xs])
         // The environment-variable rows are written again whole after everything else, as a clean index writes them (#797): the files that had any are scanned again with the re-analysed ones.
-        envWas = new Set(db.prepare("select distinct f.path from evidence e join file f on f.id = e.file_id where e.extractor = 'env-vars'").pluck().all() as string[])
+        // A path with the bytes of one that had any reads what it reads, though its evidence is filed under the other (#842): their content hashes are in the set too.
+        envWas = new Set((db.prepare("select distinct f.path, f.content_hash from evidence e join file f on f.id = e.file_id where e.extractor = 'env-vars'").raw().all() as Array<[string, string | null]>).flat().filter((x): x is string => !!x))
         // Paths with the same bytes share their evidence: the rows of a rewritten path that another path still cites go to that path before the patch writes (#842).
         const wasHash = new Map(db.prepare('select path, content_hash from file where content_hash is not null').raw().all() as Array<[string, string]>)
         const groups = (hashes: Map<string, string>) => { const m = new Map<string, string[]>(); for (const [p, h] of hashes) m.set(h, [...(m.get(h) ?? []), p]); return m }
@@ -967,7 +973,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       // The assertions a patch did not write again are gone before the environment variables read the calls of the wrappers.
       db.transaction(() => writer.dropUnwritten(staleIds))()
       // Environment variables: who reads each and where the repository sets it (FR2260 to FR2266). A patch wrote none yet: the files it re-analysed and the ones that had any are read again, and a file with none has none to read.
-      const envSources = captured.filter((c) => c.role === 'source' && c.language && READ_LANGUAGES.has(c.language) && !notUtf8.has(c.path) && fileResults.get(c.path)?.status === 'ok' && (!patch || patch.files.has(c.path) || envWas.has(c.path))).map((c) => ({ path: c.path, language: c.language!, hash: c.hash }))
+      const envSources = captured.filter((c) => c.role === 'source' && c.language && READ_LANGUAGES.has(c.language) && !notUtf8.has(c.path) && fileResults.get(c.path)?.status === 'ok' && (!patch || patch.files.has(c.path) || envWas.has(c.path) || envWas.has(c.hash))).map((c) => ({ path: c.path, language: c.language!, hash: c.hash }))
       const env = envRows(db, envSources, envFiles, (h) => store.read(h))
       if (env.rows.length || envFiles.length) {
         db.transaction(() => writer.envVars(env.rows, { id: 'env-vars', version: ENV_VARS_VERSION, mode: 'no_execution' }))()

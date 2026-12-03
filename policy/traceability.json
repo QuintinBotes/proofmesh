@@ -5192,6 +5192,24 @@
     ],
     "FR9192": [
       "packages/proofmesh/test/patch-add-delete-860.test.ts"
+    ],
+    "FR9280": [
+      "packages/proofmesh/test/py-outline-867.test.ts"
+    ],
+    "FR9281": [
+      "packages/proofmesh/test/py-outline-867.test.ts"
+    ],
+    "FR9282": [
+      "packages/proofmesh/test/py-outline-867.test.ts"
+    ],
+    "FR9283": [
+      "packages/proofmesh/test/py-outline-867.test.ts"
+    ],
+    "FR9284": [
+      "packages/proofmesh/test/py-outline-867.test.ts"
+    ],
+    "FR9285": [
+      "packages/proofmesh/test/py-outline-867.test.ts"
     ]
   },
   "manual": {
