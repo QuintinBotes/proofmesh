@@ -2679,3 +2679,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10022: MUST give each published `package.json` its repository, homepage, issue tracker, `engines.node` `>=22.14` and public `publishConfig`, and the CLI `os` darwin and linux.
 - FR10023: MUST describe in `RELEASING.md` how a maintainer packs, dry-runs, smoke-installs and publishes by hand; nothing in CI publishes.
 - FR10024: MUST give each of FR10020 to FR10023 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10040: MUST record a Java class literal (`X.class`, in an annotation argument or any code) and a Kotlin one (`X::class`) as a `references` row that names the class (`detail.form` `class_literal`), unresolved until the language's rules bind it; the syntax adapter is at 0.8.5 or later.
+- FR10041: MUST bind such a row to the class the language's rules name, by the rules `new X()` and a supertype use (the same file, an import, the package, a wildcard import), as a candidate (or ambiguous), and leave it unresolved when no rule finds one; a Kotlin name not starting with an upper-case letter is a value and binds to nothing.
+- FR10042: MUST NOT list as `not_imported` in `find_entry_points` a Java or Kotlin file whose class another file uses only as a class literal (`@ImportRuntimeHints(Hints.class)`, `@Import(Config.class)`, `foo(X.class)`, `X::class`).
+- FR10043: MUST give each of FR10040 to FR10042 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
