@@ -338,7 +338,12 @@ export function deployFacts(paths: string[], ctx: DeployContext): { symbols: Fac
       let root: DocNode
       try {
         // An unquoted value that starts with `{{ }}` is not YAML; with each action marked, kind and name of a Helm document are still read (FR9920).
-        try { root = parseYaml(text) } catch (e) { if (!templated || e instanceof NestingLimit) throw e; try { root = parseYaml(text.replace(/\{\{.*?\}\}/g, ACTION)) } catch { throw e } }
+        // A list item that is only an action (`- {{ toYaml $c | nindent 8 }}`) with keys under it renders to a mapping, so it is blanked to a bare `-` the keys below belong to (#972).
+        try { root = parseYaml(text) } catch (e) {
+          if (!templated || e instanceof NestingLimit) throw e
+          const marked = text.replace(/\{\{.*?\}\}/g, ACTION)
+          try { root = parseYaml(marked) } catch { try { root = parseYaml(text.replace(/^([ \t]*-[ \t]+)\{\{.*\}\}[ \t]*$/gm, (m, dash: string) => dash + ' '.repeat(m.length - dash.length)).replace(/\{\{.*?\}\}/g, ACTION)) } catch { throw e } }
+        }
         parsed++
       } catch (e) { if (e instanceof NestingLimit) deep.push({ index, e }); else if (templated) unread++; else malformed.push({ index, e }); continue }
       const kind = lit(at(root, 'kind')), name = lit(at(root, 'metadata', 'name'))

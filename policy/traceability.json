@@ -6190,6 +6190,18 @@
     "FR10024": [
       "packages/proofmesh/test/release.test.ts"
     ],
+    "FR10080": [
+      "packages/proofmesh/test/helm-partial-note-972.test.ts"
+    ],
+    "FR10081": [
+      "packages/proofmesh/test/helm-partial-note-972.test.ts"
+    ],
+    "FR10082": [
+      "packages/proofmesh/test/helm-partial-note-972.test.ts"
+    ],
+    "FR10083": [
+      "packages/proofmesh/test/helm-partial-note-972.test.ts"
+    ],
     "FR10050": [
       "packages/proofmesh/test/pii-sibling-969.test.ts"
     ],
