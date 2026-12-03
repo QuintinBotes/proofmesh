@@ -279,11 +279,11 @@ describe('FR250 to FR254 corrections: hostile inputs, base paths, option wrapper
     expect(row.disposition_detail).toMatch(/^invalid_openapi:line 1: nesting is deeper than/)
   })
 
-  it('FR253 a YAML mapping nested too deep is invalid_openapi too', async () => {
+  it('FR253 FR9880 a YAML mapping nested too deep is nesting_limit: valid YAML the reader declines, not invalid_openapi', async () => {
     const lines = Array.from({ length: 400 }, (_, i) => `${' '.repeat(i)}k${i}:`)
     const row = await failed({ 'openapi.yaml': ['openapi: 3.0.0', 'x-deep:', ...lines.map((l) => ' ' + l)].join('\n') + '\n' }, 'openapi.yaml')
     expect(row.disposition).toBe('failed')
-    expect(row.disposition_detail).toMatch(/^invalid_openapi:line \d+: nesting is deeper than/)
+    expect(row.disposition_detail).toMatch(/^nesting_limit:line \d+: nesting is deeper than/)
   })
 
   it('FR253 duplicate-key checking does work in the number of keys, not its square', async () => {
