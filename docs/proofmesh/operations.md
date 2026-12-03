@@ -1,4 +1,8 @@
-# Operations: index progress and jobs, indexing a commit, moving a repository, backup, restore, retention, client configuration
+# Operations: supported platforms, index progress and jobs, indexing a commit, moving a repository, backup, restore, retention, client configuration
+
+## Supported platforms (#890)
+
+macOS and Linux are supported; the pull-request CI runs on Linux (`.github/workflows/ci.yml`). Windows is unsupported for now and untested: the index host samples adapter memory with `ps` and stops adapters by process group, and paths, signals and file cloning are POSIX-shaped. Whether it works there, and what does not, is tracked in #890.
 
 ## Index progress and jobs
 
@@ -23,6 +27,18 @@ An adapter that passes its budget is started again with half the files of the ba
 Raise a budget for one repository and adapter with `proofmesh repo config <repository> --adapter <id> --memory-mb <n>` (it keeps the rest of that adapter's configuration), or for every adapter, the conformance kit and `proofmesh adapter check` with the environment variable `PROOFMESH_ADAPTER_MEMORY_MB` (a whole number of MB). A budget set too low for an adapter to start costs that adapter's files, so raise it when the run reports `memory_budget` for many files.
 
 The index summary prints each adapter's budget and whether a setting or the machine chose it (`adapter memory budget csharp 24576 MB (half of this machine's memory, 8 to 32 GB)`), and `get_job` carries the same in the job's `plan` while it runs and in its `result` after.
+
+## Choosing which paths are indexed (#886, FR9530 to FR9541)
+
+Discovery leaves out what git ignores, `node_modules`, `dist`, `bin`, `obj`, vendored code and build output. To leave out more, or to read less of a large monorepo, name a scope:
+
+- `proofmesh repo config <repository> --include 'services/payments/**' --include libs --exclude legacy --exclude '**/*.generated.ts'` stores it (each flag takes one glob and repeats; a new call replaces the whole scope). `--clear` removes it. The next index rebuilds.
+- A tree can carry the same lists in `.proofmesh/config`, a YAML file with `include:` and `exclude:` lists, so a team shares them. A scope stored with `repo config` replaces the file's; with neither, nothing is left out. An invalid file or glob stops the index, naming the file.
+- Globs are `*` and `?` inside one path segment and `**` for any number of segments, written from the repository root. An exclude without a `/` names a file or directory at any depth, as in `.gitignore` (`legacy`, `*.gen.ts`); an include always starts at the root (`libs` is the top-level `libs`). A glob that names a directory takes everything in it. Negation, character classes and braces are refused. An exclude wins over an include.
+- An include selects source files. Configuration, manifests and ownership files that say how included code resolves (`tsconfig.json`, `package.json`, `.proofmesh/`, `.github/CODEOWNERS`) are still read; an exclude removes them as well.
+- A directory the scope leaves out is one `excluded` entry with rule `config:include` or `config:exclude` and is never read, so a scope also makes an index faster; a file outside it is `excluded` with the same rules. The language census counts them (a directory under extension `(out-of-scope directory)`).
+- The scope is part of the snapshot's identity and of its recorded analysis configuration (`workspace_status` shows it), so changing it indexes again and `--clear` returns to the unscoped snapshot; an unscoped snapshot is unchanged by this feature. A change under an excluded path does not make the snapshot stale.
+- Every answer from a scoped snapshot, compact and lean included, carries a limitation naming the scope: a caller, importer, test or reference outside it is not seen, so "none" never covers it. `find_unused` adds that callers outside the scope were not read, so a symbol it lists may be used there.
 
 ## Index host heap
 
@@ -141,7 +157,17 @@ To load the CSV export into Neo4j 5.26 or later, copy `nodes.csv` and `edges.csv
 
 ## Client configuration (A13, FR041)
 
-`proofmesh mcp-config [--client claude-code|codex] [--scope project|user]` prints the registration for this installation. It writes only when asked, and only a Claude Code `.mcp.json` (`--write .mcp.json`), keeping the other servers in it. `packages/proofmesh-plugin/` is the Claude Code plugin: a skill that sends agents to Proofmesh before searching by hand, and the MCP registration.
+`proofmesh mcp-config [--client claude-code|codex|cursor|vscode|gemini] [--scope project|user]` prints the registration for this installation, with the absolute path of its `proofmesh.mjs` (#889, FR9554 to FR9560). Each client reads its own file in its own shape:
+
+| Client | Project file | User file (`--scope user`) | Entry |
+|---|---|---|---|
+| `claude-code` (default) | `.mcp.json` | `~/.claude.json` | `mcpServers.proofmesh` |
+| `cursor` | `.cursor/mcp.json` | `~/.cursor/mcp.json` | `mcpServers.proofmesh` |
+| `vscode` (Copilot agent mode) | `.vscode/mcp.json` | the user profile's `mcp.json` (macOS `~/Library/Application Support/Code/User/mcp.json`, Linux `~/.config/Code/User/mcp.json`, Windows `%APPDATA%\Code\User\mcp.json`) | `servers.proofmesh` with `type: "stdio"`; the key is `servers`, not `mcpServers` |
+| `gemini` | `.gemini/settings.json` | `~/.gemini/settings.json` | `mcpServers.proofmesh` |
+| `codex` | `.codex/config.toml` | `~/.codex/config.toml` | `[mcp_servers.proofmesh]` |
+
+It writes only when asked: `--write` adds the entry to the client's project file under the current directory (`--write <file>` names the file, whose name must be the client's), creating its folder and keeping every other server, setting and comment in it; running it again changes nothing. A user-level file is printed, never edited. A file that is not a JSON object (a Codex file with a malformed table header) is refused and left as it was; a Codex file is checked by its table headers, not parsed as TOML. `packages/proofmesh-plugin/` is the Claude Code plugin: a skill that sends agents to Proofmesh before searching by hand, and the MCP registration.
 
 ## Evaluation harness (A12)
 

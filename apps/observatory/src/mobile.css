@@ -34,6 +34,7 @@
   /* Header: the name and the sheet's button over the search. */
   .top { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: 'brand crumbs controls' 'search search find'; gap: 8px; align-items: center; padding: 8px 12px; flex: none; }
   .brand { grid-area: brand; }
+  .settings summary { justify-content: center; min-width: 44px; }
   .top .crumbs { grid-area: crumbs; margin: 0; min-width: 0; max-width: 40vw; }
   .top .crumbs .snap, .top .crumbs .crumb-rest { display: none; }
   .top .crumbs { font-size: 13px; }
