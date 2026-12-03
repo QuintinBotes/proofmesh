@@ -2552,6 +2552,9 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9712: MUST list every reason `snapshot built whole: <reason>` can give in that guide, and fail a test when the fixed words of one are missing.
 - FR9713: MUST cover the Node, pnpm and dotnet install failures and a plugin without the CLI in that guide, and link it from `README.md` and the plugin's README.
 - FR9714: MUST give each of FR9710 to FR9713 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9810: The C# adapter MUST send its `working:` heartbeat from a thread of its own, not from the thread pool, so it still writes every ten seconds while every pool worker binding a request waits on the one-at-a-time lock taken under memory pressure, and the core does not stop a working adapter as silent (#922); a heartbeat that cannot write ends without stopping the process.
+- FR9811: The C# adapter MUST report version 0.1.19 or later.
+- FR9812: MUST give each of FR9810 and FR9811 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9820: `proofmesh scip run` MUST pass rust-analyzer's `--config-path` after the `scip` subcommand, whose flag it is, so the pinned rust-analyzer 2026-11-09 accepts the command (#929).
 - FR9821: MUST keep build scripts and procedural macros from running in a rust-analyzer run by replacing its build-data command (`cargo.buildScripts.overrideCommand`, nested JSON) with `true`, since its `scip` command ignores `buildScripts.enable` and `procMacro.enable`.
 - FR9822: MUST give each of FR9820 and FR9821 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

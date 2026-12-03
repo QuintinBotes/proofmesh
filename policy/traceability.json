@@ -5830,6 +5830,15 @@
     "FR9714": [
       "packages/proofmesh/test/troubleshooting-892.test.ts"
     ],
+    "FR9810": [
+      "adapters/csharp/test/AdapterUnitTests.cs"
+    ],
+    "FR9811": [
+      "packages/proofmesh/test/csharp-heartbeat-922.test.ts"
+    ],
+    "FR9812": [
+      "packages/proofmesh/test/csharp-heartbeat-922.test.ts"
+    ],
     "FR9820": [
       "packages/proofmesh/test/scip-run.test.ts"
     ],
