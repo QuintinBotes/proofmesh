@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3'
-import { byId, closedSql, idOf, meets, nonVirtualSql, reachedClosed, stateOf } from './closed.js'
+import { byId, closedOf, closedSql, idOf, meets, nonVirtualSql, reachedClosed, receiverOf, stateOf, withoutReceiver } from './closed.js'
 import { assertionKey, cmp, nodeKey } from './order.js'
+import { MAX_RECEIVERS, RECEIVER_SQL, type ReceiverTypes, receiverTypes } from './receiver.js'
 
 export type TraceOptions = {
   source: string
@@ -29,35 +30,42 @@ export type TraceResult = {
  * One hop. `closed` is what the edge says of the constructed types it names (closed.ts); `down` marks a hop that starts at the edge's target,
  * as dispatch from an interface member to its implementation does; `dispatch` an implements or overrides hop.
  */
-export type Hop = { src: string; dst: string; assertion_id: string; closed?: string | null; down?: boolean; dispatch?: boolean; non_virtual?: boolean }
+export type Hop = { src: string; dst: string; assertion_id: string; closed?: string | null; down?: boolean; dispatch?: boolean; non_virtual?: boolean; receiver?: string | null; receiver_type?: string | null }
 
 /** Minimal graph access, so the same search runs over SQLite and over the in-memory test oracle. */
 export interface EdgeSource {
   outEdges(nodes: string[], types: string[], resolutions: string[]): Hop[]
+  /** What the receiver of a call says of the member it runs on (receiver.ts); a source without it follows a call to every override, as before (#875). */
+  receivers?: ReceiverTypes
 }
 
 /** Relationship types a path follows in both directions: a call to an interface or virtual member may dispatch to any implementation. */
 export const DISPATCH_TYPES = ['implements', 'overrides'] as const
 /** The columns of a hop after its ends, read from an edge and its assertion. */
-export const HOP_SQL = `e.assertion_id, e.type, ${closedSql()} as closed, ${nonVirtualSql()} as non_virtual from edge e join assertion a on a.id = e.assertion_id`
-export type HopRow = { src: string; dst: string; assertion_id: string; type: string; closed: string | null; non_virtual: string | null }
+export const HOP_SQL = `e.assertion_id, e.type, ${closedSql()} as closed, ${nonVirtualSql()} as non_virtual, ${RECEIVER_SQL} from edge e join assertion a on a.id = e.assertion_id`
+export type HopRow = { src: string; dst: string; assertion_id: string; type: string; closed: string | null; non_virtual: string | null; receiver: string | null; receiver_type: string | null }
 export const hop = ({ type, non_virtual, ...r }: HopRow, down: boolean): Hop => ({ ...r, down, non_virtual: !!non_virtual, dispatch: (DISPATCH_TYPES as readonly string[]).includes(type) })
 
 /** What a node reached by dispatch from a constructed type is marked with: a path never climbs from there to another construction of the type. */
 const DISPATCHED = '^'
 /** What a member reached by climbing from an override or an implementation is marked with: a path goes up from there, not down to a sibling, unless a call dispatches to it. */
 const CLIMBED = '<'
-/** The state a hop leads to from a state of its source, or null when the hop contradicts the constructed type the walk came through. */
-function step(e: Hop, closed: string): string | null {
-  if (!e.down) return e.dispatch ? (closed === DISPATCHED ? null : stateOf(e.dst, CLIMBED)) : stateOf(e.dst, reachedClosed(e.closed, e.non_virtual))
+/** The state a hop leads to from a state of its source, or null when the hop contradicts the constructed type or the receiver the walk came through. */
+function step(e: Hop, state: string, types?: ReceiverTypes): string | null {
+  const closed = closedOf(state), receiver = receiverOf(state)
+  // Climbing from an override, the object is still of the override's type.
+  if (!e.down) return e.dispatch ? (closed === DISPATCHED ? null : stateOf(e.dst, CLIMBED, receiver ?? types?.typeOf(e.src))) : stateOf(e.dst, reachedClosed(e.closed, e.non_virtual), types?.after(receiver ?? types.typeOf(e.src), e))
   // A member reached by climbing from an override is not where a virtual call lands, so its other overrides are not reached from it (#810).
   if (closed === CLIMBED || (closed !== DISPATCHED && !meets(closed, e.closed))) return null
-  return stateOf(e.dst, e.dispatch && closed ? DISPATCHED : '')
+  // An object known to be a type runs only the overrides that type can, not those of its sibling classes (#875).
+  if (receiver && types && !types.compatible(types.typeOf(e.dst), receiver)) return null
+  return stateOf(e.dst, e.dispatch && closed ? DISPATCHED : '', receiver && types?.derived(types.typeOf(e.dst), receiver))
 }
 
 export class SqliteEdges implements EdgeSource {
+  readonly receivers: ReceiverTypes
   /** `extra` adds edges the `edge` table does not hold, such as candidate calls, for the nodes of a level. */
-  constructor(private readonly db: Database.Database, private readonly extra?: (nodes: string[]) => Array<{ src: string; dst: string; assertion_id: string }>) {}
+  constructor(private readonly db: Database.Database, private readonly extra?: (nodes: string[]) => Array<{ src: string; dst: string; assertion_id: string }>) { this.receivers = receiverTypes(db) }
   outEdges(nodes: string[], types: string[], resolutions: string[]) {
     const out: Hop[] = []
     const tp = types.map(() => '?').join(','), rp = resolutions.map(() => '?').join(',')
@@ -87,12 +95,14 @@ export function trace(edges: EdgeSource, o: TraceOptions): TraceResult {
   let stopped: TraceResult['stopped_by'] = null
   let depth = 0
   const unexplored = new Map<string, number>()
+  const receivers = new Map<string, number>()
   // The search runs over states (closed.ts), so a call through one construction of a generic type is not followed into another's implementations.
   const steps = () => {
-    const at = byId(frontier), out: Array<{ e: Hop; from: string; to: string }> = []
-    for (const e of edges.outEdges([...at.keys()], o.types, o.resolutions)) for (const c of at.get(e.src) ?? []) {
-      const to = step(e, c)
-      if (to !== null) out.push({ e, from: stateOf(e.src, c), to })
+    const at = new Map<string, string[]>(), out: Array<{ e: Hop; from: string; to: string }> = []
+    for (const s of frontier) { const id = idOf(s), list = at.get(id); if (list) list.push(s); else at.set(id, [s]) }
+    for (const e of edges.outEdges([...at.keys()], o.types, o.resolutions)) for (const from of at.get(e.src) ?? []) {
+      const to = step(e, from, edges.receivers)
+      if (to !== null) out.push({ e, from, to })
     }
     return out
   }
@@ -115,9 +125,11 @@ export function trace(edges: EdgeSource, o: TraceOptions): TraceResult {
     const discoveredNow = new Set<string>()
     // A node reached on an earlier level with no known construction has had every hop followed.
     const before = (state: string) => seen.has(state) && !discoveredNow.has(state)
-    for (const { e, from, to } of out) {
+    for (const { e, from, to: reached } of out) {
+      // shortcut: past MAX_RECEIVERS receiver types a member is walked for any receiver, so a base method many classes call does not multiply the walk.
+      const to = receiverOf(reached) && (receivers.get(e.dst) ?? 0) >= MAX_RECEIVERS ? withoutReceiver(reached) : reached
       if (before(to) || before(e.dst)) continue
-      if (!discoveredNow.has(to)) { discoveredNow.add(to); next.push(to); seen.add(to) }
+      if (!discoveredNow.has(to)) { discoveredNow.add(to); next.push(to); seen.add(to); if (receiverOf(to)) receivers.set(e.dst, (receivers.get(e.dst) ?? 0) + 1) }
       if (explored.length < 500) explored.push({ from: e.src, to: e.dst, assertion_id: e.assertion_id, depth })
       else exploredTruncated = true
       const list = parents.get(to) ?? []
@@ -139,6 +151,8 @@ export function trace(edges: EdgeSource, o: TraceOptions): TraceResult {
     const rank = o.rank ?? ((id: string) => id)
     const route = (p: TraceResult['paths'][number]) => `${p.nodes.map(rank).join('>')}|${p.assertions.map(rank).join('>')}`
     paths.sort((a, b) => cmp(route(a), route(b)) || cmp(a.nodes.join('>'), b.nodes.join('>')) || cmp(a.assertions.join('>'), b.assertions.join('>')))
+    // A node reached for two receiver types by one chain of assertions is one path.
+    paths.splice(0, paths.length, ...paths.filter((p, i) => !i || route(p) !== route(paths[i - 1]!) || p.nodes.join('>') !== paths[i - 1]!.nodes.join('>')))
     if (paths.length > o.maxRows) { paths.length = o.maxRows; stopped = 'max_rows' }
   }
   const horizon = stopped === 'max_depth' || stopped === 'timeout'

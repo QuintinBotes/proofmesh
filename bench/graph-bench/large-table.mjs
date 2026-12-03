@@ -10,14 +10,15 @@ import { fileURLToPath } from 'node:url'
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.join(HERE, '../..')
 
-// budgetMin is the cold index a repository is held to on an 18-core machine, in minutes. PROVISIONAL until the first uncontended run:
-// the C# figure scales the measured 188 s for 29,000 synthetic files to roslyn's size; the others are rough syntax-tier allowances.
+// budgetMin is the cold index a repository is held to on an 18-core machine, in minutes. Set on 3 Dec 2026 from the first run on final main
+// (load above 18 throughout): 1.5 times the measured vscode (23.0 min), kubernetes (4.0) and rust-analyzer (0.8, floor 2) cold times.
+// roslyn never finished (#628), so its 45 is still the provisional scaling of the 188 s measured for 29,000 synthetic files.
 // want is the tier the repository must reach: precise for the languages with an adapter, syntax for Go and Rust until a SCIP index is imported.
 export const REPOS = {
-  vscode: { url: 'https://github.com/microsoft/vscode.git', ref: '1.149.0', language: 'typescript', want: 'precise', budgetMin: 30 },
+  vscode: { url: 'https://github.com/microsoft/vscode.git', ref: '1.149.0', language: 'typescript', want: 'precise', budgetMin: 35 },
   roslyn: { url: 'https://github.com/dotnet/roslyn.git', ref: 'eef62713f4ac1bd0a07310e85c23cf45135ea71b', language: 'csharp', want: 'precise', budgetMin: 45 },
-  kubernetes: { url: 'https://github.com/kubernetes/kubernetes.git', ref: 'v1.37.3', language: 'go', want: 'syntax', budgetMin: 15 },
-  'rust-analyzer': { url: 'https://github.com/rust-lang/rust-analyzer.git', ref: '2026-11-30', language: 'rust', want: 'syntax', budgetMin: 10 },
+  kubernetes: { url: 'https://github.com/kubernetes/kubernetes.git', ref: 'v1.37.3', language: 'go', want: 'syntax', budgetMin: 6 },
+  'rust-analyzer': { url: 'https://github.com/rust-lang/rust-analyzer.git', ref: '2026-11-30', language: 'rust', want: 'syntax', budgetMin: 2 },
 }
 
 const tierClass = (t) => (t === 'syntax' ? 'syntax' : t === 'none' ? 'none' : t.startsWith('scip:') ? 'scip' : 'precise')
@@ -99,7 +100,7 @@ async function measure(name, work) {
   load.push(max, os.loadavg()[0]); row.load = load
   row.contended = max > os.cpus().length
   Object.assign(row, parseIndex(out, err))
-  if (row.outcome === 'finished' && code !== 0) row.outcome = `index exited ${code}: ${err.trim().split('\n')[0].slice(0, 200)}`
+  if (row.outcome === 'finished' && code !== 0) row.outcome = `index exited ${code}: ${err.trim().split('\n').pop().slice(0, 300)}`
   if (row.outcome === 'finished') { row.cold_s = (Date.now() - t0) / 1000; row.tiers = tiersOf(pm('status', clone).stdout) }
   return row
 }

@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3'
-import { byId, closedSql, idOf, meets, nonVirtualSql, stateOf } from '../meshstore/closed.js'
+import { closedOf, closedSql, idOf, meets, nonVirtualSql, receiverOf, stateOf, withoutReceiver } from '../meshstore/closed.js'
 import { byKey, cmp, keyCols, nodeKey, primeNodeKeys, sortEdgeRows } from '../meshstore/order.js'
+import { MAX_RECEIVERS, RECEIVER_SQL, receiverTypes } from '../meshstore/receiver.js'
 import { type Basis, inferredSql } from './basis.js'
 import { areaOf } from './galaxy.js'
 import { candidatesTo, sitesNaming } from './inferred.js'
@@ -79,6 +80,8 @@ export function analyzeImpact(db: Database.Database, snapshotId: string, subject
   // the interfaces it implements, a member through the member it overrides or implements. Those peers share the reached node's depth.
   const { membersOf, kindOf } = structure(db, snapshotId)
   const files = types.includes('imports')
+  // The type an object is known to be (receiver.ts, #875): a member reached upward from an override is called on an object of the override's type.
+  const receivers = receiverTypes(db)
   type Up = { dst: string; inferred: number; closed: string | null }
   // What a node dispatches to, read for a whole level of callers in one query a chunk instead of one lookup per node reached; the walks share it.
   const upCache = { above: new Map<string, Up[]>(), overrides: new Map<string, Up[]>() }
@@ -101,12 +104,12 @@ export function analyzeImpact(db: Database.Database, snapshotId: string, subject
     // A member the walk already reached (an interface member that is itself the subject) is not upward: its implementers are dependents.
     const upward = new Set<string>()
     const follow = (rows: Up[]) => rows.filter((r) => { if (r.inferred) sawInferred = true; return !(observedOnly && r.inferred) })
-    const peers = (id: string, members = true): string[] => {
+    const peers = (id: string, members = true, receiver?: string): string[] => {
       const out: string[] = []
       if (TYPE_KINDS.has(kindOf.get(id) ?? '')) {
         if (members) out.push(...(membersOf.get(id) ?? []))
         if (members) for (const { dst, closed } of follow(upOf(id, 'above'))) for (const m of membersOf.get(dst) ?? []) { if (!depthOf.has(m)) upward.add(m); out.push(stateOf(m, closed)) }
-      } else for (const { dst, closed } of follow(upOf(id, 'overrides'))) { if (!depthOf.has(dst)) upward.add(dst); out.push(stateOf(dst, closed)) }
+      } else for (const { dst, closed } of follow(upOf(id, 'overrides'))) { if (!depthOf.has(dst)) upward.add(dst); out.push(stateOf(dst, closed, receiver ? receivers.derived(receivers.typeOf(id), receiver) : receivers.typeOf(id))) }
       if (files) out.push(...(db.prepare("select id from symbol where file_id = ? and kind = 'module' union select file_id from symbol where id = ? and kind = 'module'").all(id, id) as Array<{ id: string }>).map((r) => r.id))
       return out
     }
@@ -116,17 +119,23 @@ export function analyzeImpact(db: Database.Database, snapshotId: string, subject
     /** The assertion that first reached each node. */
     const via = new Map<string, string>()
     // A type that only names the reached node (a parameter of its primary constructor, or a constructor parameter the container injects, or an implementer of an interface, registered in the container or not, whose members that implement it have edges of their own) is a dependent on its own, not through every member (#718, #754, #790, #826).
-    const reach = (id: string, depth: number, into: string[], assertion?: string, members = true) => {
+    const receiverCount = new Map<string, number>()
+    const reach = (from: string, depth: number, into: string[], assertion?: string, members = true) => {
+      const id = idOf(from)
       // A node already reached at this depth by dispatch alone takes the edge's label, so overrides is not hidden by which came first.
       if (assertion && (!depthOf.has(id) || (depthOf.get(id) === depth && !via.has(id)))) via.set(id, assertion)
-      const queue = [id]
+      const queue = [from]
       while (queue.length) {
-        const state = queue.pop()!, n = idOf(state)
+        let state = queue.pop()!
+        const n = idOf(state)
+        // shortcut: past MAX_RECEIVERS receiver types a member is walked for any receiver, so a base method many classes call does not multiply the walk.
+        if (receiverOf(state) && (receiverCount.get(n) ?? 0) >= MAX_RECEIVERS) state = withoutReceiver(state)
         if (seen.has(state) || seen.has(n)) continue
         seen.add(state)
+        if (receiverOf(state)) receiverCount.set(n, (receiverCount.get(n) ?? 0) + 1)
         if (!depthOf.has(n)) depthOf.set(n, depth)
         into.push(state)
-        queue.push(...peers(n, members || n !== id))
+        queue.push(...peers(n, members || n !== id, receiverOf(state)))
       }
     }
     let frontier: string[] = []
@@ -137,17 +146,27 @@ export function analyzeImpact(db: Database.Database, snapshotId: string, subject
       if (depth > maxDepth) { stopped = 'max_depth'; break }
       const next: string[] = []
       // Taken in the order of where the nodes sit, so which edge reaches a node first does not depend on ids.
-      const at = byId(frontier)
+      const at = new Map<string, string[]>()
+      for (const s of frontier) { const id = idOf(s), list = at.get(id); if (list) list.push(s); else at.set(id, [s]) }
       primeNodeKeys(db, at.keys())
       const nodes = [...at.keys()].sort(byKey((n) => nodeKey(db, n)))
       for (let i = 0; i < nodes.length; i += 500) {
         const chunk = nodes.slice(i, i + 500)
         // An external subject is reached only through calls that resolved to it; nothing else points at an external.
-        const rows = db.prepare(`select e.src, e.dst, e.type, e.assertion_id, ${inferredSql()} as inferred, ${closedSql()} as closed, ${nonVirtualSql()} as non_virtual${keyCols(db)} from edge e join assertion a on a.id = e.assertion_id where e.dst in (${chunk.map(() => '?').join(',')}) and e.type in (${types.map(() => '?').join(',')}) and e.resolution in ('resolved', 'resolved_external')`).all(...chunk, ...types) as Array<{ src: string; dst?: string; type?: string; assertion_id: string; inferred: number; closed?: string | null; non_virtual?: string | null }>
+        const rows = db.prepare(`select e.src, e.dst, e.type, e.assertion_id, ${inferredSql()} as inferred, ${closedSql()} as closed, ${nonVirtualSql()} as non_virtual, ${RECEIVER_SQL}${keyCols(db)} from edge e join assertion a on a.id = e.assertion_id where e.dst in (${chunk.map(() => '?').join(',')}) and e.type in (${types.map(() => '?').join(',')}) and e.resolution in ('resolved', 'resolved_external')`).all(...chunk, ...types) as Array<{ src: string; dst?: string; type?: string; assertion_id: string; inferred: number; closed?: string | null; non_virtual?: string | null; receiver?: string | null; receiver_type?: string | null }>
         // A candidate site names its callers through assertion_candidate; it is an edge only while following (FR202).
         if (candidates) rows.push(...candidatesTo(db, chunk, types).map((c) => ({ src: c.src, assertion_id: c.assertion_id, inferred: 1 })))
         // A call that is not virtual (`base.X()`) does not reach the members that override what it names, so it does not make its caller depend on a sibling reached upward.
-        const followed = (r: (typeof rows)[number]) => !(r.dst && upward.has(r.dst) && (r.type === 'implements' || r.type === 'overrides' || !!r.non_virtual)) && !(r.dst && !at.get(r.dst)!.some((c) => meets(c, r.closed)))
+        // The callers it makes of the nodes reached at its target: one for each state of the target the edge can reach. A call on an object of another type than the one the target was reached
+        // through, or from a member such an object cannot run, adds none (#875); a call on `this` carries the type on to the caller.
+        const callers = (r: (typeof rows)[number]): string[] => {
+          if (!r.dst || (upward.has(r.dst) && (r.type === 'implements' || r.type === 'overrides' || !!r.non_virtual))) return r.dst ? [] : [r.src]
+          return at.get(r.dst)!.filter((s) => meets(closedOf(s), r.closed)).flatMap((s) => {
+            const before = receivers.before(r.src, receiverOf(s), r)
+            return before === false ? [] : [stateOf(r.src, null, before)]
+          })
+        }
+        const followed = (r: (typeof rows)[number]) => callers(r).length > 0
         // An edge from a caller reached on an earlier level adds nothing at this one; it can only show that an inferred edge was met, so it is not sorted.
         const fresh = rows.filter((r) => { if (!seen.has(r.src) || depthOf.get(r.src)! >= depth) return true; if (r.inferred && followed(r)) sawInferred = true; return false })
         preloadUp(fresh.map((r) => r.src).filter((id) => !seen.has(id)))
@@ -155,7 +174,7 @@ export function analyzeImpact(db: Database.Database, snapshotId: string, subject
         for (const r of fresh) {
           if (!followed(r)) continue
           if (r.inferred) sawInferred = true
-          if (!(observedOnly && r.inferred)) reach(r.src, depth, next, r.assertion_id, !['references', 'injects', 'implements', 'registered_as'].includes(r.type!))
+          if (!(observedOnly && r.inferred)) for (const c of new Set(callers(r))) reach(c, depth, next, r.assertion_id, !['references', 'injects', 'implements', 'registered_as'].includes(r.type!))
           // Checked per row, so a hub with thousands of callers cannot overshoot the budget within one level (FR210).
           if (depthOf.size > budget) break
         }
