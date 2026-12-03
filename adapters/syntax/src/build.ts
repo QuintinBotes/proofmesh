@@ -14,7 +14,7 @@ import { graphqlDocument, protoContracts } from './contracts.js'
 import { deployFacts } from './deploy.js'
 import { ParseError, catalogLookup, parseXml, readBuildScript, readCatalog, readPom, readSettings, type Catalog, type GradleDep, type Pom, type XNode } from './jvm.js'
 
-const VERSION = '0.3.3'
+const VERSION = '0.3.4'
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 type Fact = Record<string, unknown>
 type Manifest = { path: string; dir: string; text: string; at: Uint32Array; lines: number[] }
@@ -258,7 +258,7 @@ function compute(): { symbols: Fact[]; relationships: Fact[] } {
   const composers: Array<{ m: Manifest; root: JNode; project: Project }> = []
   const gems: Array<{ m: Manifest; project: Project; deps: GemDep[] }> = []
   const builds: Array<{ m: Manifest; file: StarlarkFile; eco: 'bazel' | 'buck'; targets: Array<{ project: Project; call: Extract<SNode, { kind: 'call' }> }>; others: Array<{ label: string; call: Extract<SNode, { kind: 'call' }> }> }> = []
-  const partial = (file: string, reason: string) => { results.set(file, { ...results.get(file)!, partial: true }); if (!diagnostics.some((d) => d.path === file && d.message === reason)) diagnostics.push({ level: 'warning', message: reason, path: file }) }
+  const partial = (file: string, reason: string, detail?: string) => { results.set(file, { ...results.get(file)!, partial: true, ...(detail ? { detail } : {}) }); if (!diagnostics.some((d) => d.path === file && d.message === reason)) diagnostics.push({ level: 'warning', message: reason, path: file }) }
   const declare = (p: Omit<Project, 'id'>, idSuffix = '') => {
     const project = { ...p, id: `project:${p.manifest.path}${idSuffix}` }
     projects.push(project)
@@ -798,7 +798,7 @@ function compute(): { symbols: Fact[]; relationships: Fact[] } {
 const fileResult = (file: string) => {
   const r = results.get(file) ?? { status: 'ok' as const }
   return r.status === 'ok'
-    ? { path: file, status: 'ok', capabilities: { text: 'complete', syntax: 'complete', symbols: r.partial ? 'partial' : 'complete' } }
+    ? { path: file, status: 'ok', ...(r.detail ? { detail: r.detail } : {}), capabilities: { text: 'complete', syntax: 'complete', symbols: r.partial ? 'partial' : 'complete' } }
     : { path: file, status: 'failed', detail: r.detail, capabilities: { text: 'complete', syntax: 'failed' } }
 }
 

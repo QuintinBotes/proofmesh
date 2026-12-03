@@ -2602,3 +2602,11 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9792: `export --format csv` MUST refuse an `--out` ending in `.csv` with a message that suggests a directory name and creates nothing, and `--help` MUST say that csv writes a directory (#907).
 - FR9793: The Node.js floor MUST be 22.14 in every `engines.node` and in every document that states it, because better-sqlite3 13 crashes when it opens a database on 22.13 (#899).
 - FR9794: MUST give each of FR9790 to FR9793 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9830: MUST say why a Kubernetes manifest written with `{{ ... }}` is read in part: its file row stays `indexed` with `symbols: partial` and `disposition_detail` `templated:helm` (Go-template actions Helm uses) or `templated` (any other `{{`), and no value is taken from inside `{{ }}` (#924).
+- FR9831: MUST fail a deploy YAML file that has no `{{` and is not valid YAML with `invalid_yaml:line N: ...`, as a malformed Compose or workflow file fails, and record no symbol or row from it (#925).
+- FR9832: MUST record `metadata.namespace` of a Kubernetes workload or service when the manifest writes it as a literal: `namespace: <name>` in the symbol's signature and `namespace` in the `k8s_image` row's detail; a manifest that writes none records none, never `default` (#927).
+- FR9833: MUST give each of FR9830 to FR9832 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`, and raise the build adapter's version.
+- FR9834: MUST keep the valid documents of a multi-document deploy YAML file when another document is not valid YAML: their facts stay, the file's row is `indexed` with `symbols: partial` and `disposition_detail` `invalid_yaml:document N: line L: ...` for the first malformed document (N counts the file's non-blank documents from 1), and a diagnostic names each (#925).
+- FR9835: MUST still fail a file whose every document is not valid YAML, as FR9831 says.
+- FR9836: MUST read a document with an anchor, a merge key or a tag as YAML (never `invalid_yaml`), the tagged or aliased value being unreadable as a literal.
+- FR9837: MUST report the build adapter at 0.3.4 or later and keep the syntax adapter at 0.8.3 or later, and give each of FR9834 to FR9836 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

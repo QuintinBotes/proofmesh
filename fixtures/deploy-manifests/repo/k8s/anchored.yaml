@@ -1,0 +1,27 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: &n mailer
+  labels:
+    <<: &base
+      app: mailer
+spec:
+  template:
+    spec:
+      containers:
+        - name: mailer
+          image: !!str registry.x.test/shop/mailer:1
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: again
+  labels:
+    app: &app again
+    copy: *app
+spec:
+  template:
+    spec:
+      containers:
+        - name: again
+          image: registry.x.test/shop/again:1

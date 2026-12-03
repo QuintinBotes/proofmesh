@@ -5594,6 +5594,30 @@
     "FR9318": [
       "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
     ],
+    "FR9830": [
+      "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
+    ],
+    "FR9831": [
+      "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
+    ],
+    "FR9832": [
+      "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
+    ],
+    "FR9833": [
+      "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
+    ],
+    "FR9834": [
+      "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
+    ],
+    "FR9835": [
+      "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
+    ],
+    "FR9836": [
+      "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
+    ],
+    "FR9837": [
+      "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
+    ],
     "FR9760": [
       "packages/proofmesh/test/large-table-scip-896-897.test.ts"
     ],
