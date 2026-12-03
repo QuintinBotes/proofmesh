@@ -5918,6 +5918,48 @@
     "FR9884": [
       "packages/proofmesh/test/yaml-nesting-limit-941.test.ts"
     ],
+    "FR9920": [
+      "packages/proofmesh/test/routes-templated-946-947-948.test.ts"
+    ],
+    "FR9921": [
+      "packages/proofmesh/test/routes-templated-946-947-948.test.ts"
+    ],
+    "FR9922": [
+      "packages/proofmesh/test/routes-templated-946-947-948.test.ts"
+    ],
+    "FR9923": [
+      "packages/proofmesh/test/routes-templated-946-947-948.test.ts"
+    ],
+    "FR9924": [
+      "packages/proofmesh/test/routes-templated-946-947-948.test.ts"
+    ],
+    "FR9930": [
+      "packages/proofmesh/test/routes-templated-946-947-948.test.ts"
+    ],
+    "FR9931": [
+      "packages/proofmesh/test/routes-templated-946-947-948.test.ts"
+    ],
+    "FR9932": [
+      "packages/proofmesh/test/routes-templated-946-947-948.test.ts"
+    ],
+    "FR9935": [
+      "packages/proofmesh/test/routes-templated-946-947-948.test.ts"
+    ],
+    "FR9936": [
+      "packages/proofmesh/test/routes-templated-946-947-948.test.ts"
+    ],
+    "FR9937": [
+      "packages/proofmesh/test/routes-templated-946-947-948.test.ts"
+    ],
+    "FR9980": [
+      "packages/proofmesh/test/if-note-csharp-only-954.test.ts"
+    ],
+    "FR9981": [
+      "packages/proofmesh/test/if-note-csharp-only-954.test.ts"
+    ],
+    "FR9982": [
+      "packages/proofmesh/test/if-note-csharp-only-954.test.ts"
+    ],
     "FR9770": [
       "packages/proofmesh/test/snapshot-transfer.test.ts"
     ],

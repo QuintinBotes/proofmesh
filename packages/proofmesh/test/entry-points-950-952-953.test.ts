@@ -74,8 +74,8 @@ describe('FR9946 to FR9949 Express in CommonJS yields endpoints (#953)', () => {
     expect(entries(dataDir).filter((e) => e.reason === 'endpoint')).toEqual([])
   }, 180000)
 
-  it('FR9949 the TypeScript adapter is at least 0.2.32', () => {
+  it('FR9949 the TypeScript adapter is at least 0.2.34', () => {
     const version = /^const VERSION = '([\d.]+)'/m.exec(fs.readFileSync(path.join(ROOT, 'adapters', 'typescript', 'src', 'main.ts'), 'utf8'))![1]!.split('.').map(Number)
-    expect(version[0]! * 1e6 + version[1]! * 1e3 + version[2]!).toBeGreaterThanOrEqual(2032)
+    expect(version[0]! * 1e6 + version[1]! * 1e3 + version[2]!).toBeGreaterThanOrEqual(2034)
   })
 })

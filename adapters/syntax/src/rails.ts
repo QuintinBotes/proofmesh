@@ -40,7 +40,7 @@ const span = (n: Node): [number, number] => [n.startIndex, n.endIndex]
 
 /** Rails' inflector for the common cases only: `owner` is `owners`, `category` is `categories`; an irregular or custom inflection is missed. */
 export const plural = (s: string) => (/[^aeiou]y$/.test(s) ? `${s.slice(0, -1)}ies` : /(s|x|z|ch|sh)$/.test(s) ? `${s}es` : `${s}s`)
-export const singular = (s: string) => (/ies$/.test(s) ? `${s.slice(0, -3)}y` : /(ss|us)$/.test(s) ? s : /(sses|xes|zes|ches|shes)$/.test(s) ? s.slice(0, -2) : s.replace(/s$/, ''))
+export const singular = (s: string) => (/(alias|status|bus)es$/.test(s) ? s.slice(0, -2) : /ies$/.test(s) ? `${s.slice(0, -3)}y` : /(ss|us)$/.test(s) ? s : /(sses|xes|zes|ches|shes)$/.test(s) ? s.slice(0, -2) : s.replace(/s$/, ''))
 
 /** Column types Rails knows, as the DDL a PostgreSQL adapter writes for them. */
 const TYPES: Record<string, string> = {

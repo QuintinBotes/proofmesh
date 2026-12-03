@@ -2634,4 +2634,18 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9946: MUST read a CommonJS `require('m')` of a string literal as an import of `m` where the TypeScript adapter names what a callee imports: `const m = require('m')` (then `m()` or `m.f()`), `const { f } = require('m')` (then `f()`, or `f: g` bound as `g`), and `require('m')()` or `require('m').f()` directly.
 - FR9947: MUST therefore record the routes of an Express application or router held in a CommonJS variable (`const app = express()`, `Router()`, `require('express').Router()`) as endpoints (rule `express_route`) exposing their handlers, mounts included.
 - FR9948: MUST bind nothing for a `require` whose argument is not a string literal, or that names another module, and MUST say in the languages doc that an application or router another file hands over with `module.exports` is not followed.
-- FR9949: MUST report the TypeScript adapter as version 0.2.32 or later, and give each of FR9946 to FR9948 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9949: MUST report the TypeScript adapter as version 0.2.34 or later, and give each of FR9946 to FR9948 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9920: MUST read a Kubernetes document of a file written with `{{ }}` whose only YAML error is an unquoted value that starts with an action (`image: {{ .Values.registry }}/api:{{ .Values.tag }}`): with each action replaced by a mark, the workload or service is recorded from its literal kind and `metadata.name`, and no value that holds an action or the mark (image, name, label) is taken (#946).
+- FR9921: MUST give a Service whose selector matches such a workload a resolved `exposes` to it.
+- FR9922: MUST leave a document whose kind or `metadata.name` holds an action unread, the file keeping `templated:helm` or `templated` and its partial symbols.
+- FR9923: MUST say, in a `find_symbols` answer that asks for `workload` or `service` rows (or finds none), that manifests written with `{{ }}` or not valid YAML are read only in part and name up to three of them, so a miss is not read as "none in this repository".
+- FR9924: MUST give each of FR9920 to FR9923 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9930: MUST join the prefix of every enclosing `Group` or `Route` whose closure takes no parameter and whose receiver is the call's receiver (`m.Group("/user", func() { m.Post("/login", h) })` is `POST user/login`), nested ones and a constant of the file included (#947).
+- FR9931: MUST, when such a prefix is not a string literal or a constant of the file, record the registration as an unresolved `exposes` with `detail.why` and no endpoint with a guessed path.
+- FR9932: MUST give each of FR9930 and FR9931 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9935: MUST singularize a Rails nested resource's parameter as ActiveSupport's default rules do for a word in `-ses`: `statuses` and `aliases` give `status` and `alias`, `buses` gives `bus`, `addresses` gives `address`, and `categories` still gives `category` (#948).
+- FR9936: MUST give a Laravel nested `apiResource` or `resource` the same singular (`statuses.replies` is `statuses/{status}/replies`), the rule being shared.
+- FR9937: MUST give each of FR9935 and FR9936 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9980: MUST name in the `#if` limitation of an answer (conditional code no define enables was not read) only files of C# or Razor, and none of another language: a shell, YAML or PHP file that lists symbols only in part is not blamed on C# `#if` regions.
+- FR9981: MUST carry no such limitation in a snapshot with no C# or Razor file that lists symbols only in part, whatever other files are partial.
+- FR9982: MUST give each of FR9980 and FR9981 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
