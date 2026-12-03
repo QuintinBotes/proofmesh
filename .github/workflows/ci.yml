@@ -1,0 +1,66 @@
+# FR074, NFR007: runs on pull_request and push to main only (never pull_request_target), with read-only permissions and no secrets.
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.13'
+          cache: pnpm
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm typecheck
+      - run: pnpm check:licenses
+      - run: pnpm check:schemas
+      - run: pnpm check:languages
+      - run: pnpm check:fixtures
+      - run: pnpm check:traceability
+      - run: pnpm test
+  csharp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.13'
+          cache: pnpm
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test:csharp
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.13'
+          cache: pnpm
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e

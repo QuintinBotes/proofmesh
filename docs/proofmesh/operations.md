@@ -1,4 +1,8 @@
-# Operations: index progress and jobs, indexing a commit, moving a repository, backup, restore, retention, client configuration
+# Operations: supported platforms, index progress and jobs, indexing a commit, moving a repository, backup, restore, retention, client configuration
+
+## Supported platforms (#890)
+
+macOS and Linux are supported; the pull-request CI runs on Linux (`.github/workflows/ci.yml`). Windows is unsupported for now and untested: the index host samples adapter memory with `ps` and stops adapters by process group, and paths, signals and file cloning are POSIX-shaped. Whether it works there, and what does not, is tracked in #890.
 
 ## Index progress and jobs
 
