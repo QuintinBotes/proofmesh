@@ -2625,3 +2625,6 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9860: MUST make only an HTML file that a source names (a quoted `.html` or `.htm` path in a file that says `templateUrl`, resolved against that file) part of the cache key of the TypeScript adapter's facts: an edit to any other HTML file leaves every TypeScript fact reused, with the snapshot still holding the edited file (#938).
 - FR9861: MUST still re-analyse a component when the template its `templateUrl` names is edited, so a patched snapshot equals a cold index (FR9617, FR9620).
 - FR9862: MUST give each of FR9860 and FR9861 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9980: MUST name in the `#if` limitation of an answer (conditional code no define enables was not read) only files of C# or Razor, and none of another language: a shell, YAML or PHP file that lists symbols only in part is not blamed on C# `#if` regions.
+- FR9981: MUST carry no such limitation in a snapshot with no C# or Razor file that lists symbols only in part, whatever other files are partial.
+- FR9982: MUST give each of FR9980 and FR9981 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
