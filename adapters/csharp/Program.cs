@@ -33,7 +33,7 @@ using var heartbeat = new Timer(_ =>
     if (current.Busy) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"working: {current.Message}" } });
 }, null, 10000, 10000);
 
-const string AdapterVersion = "0.1.11";
+const string AdapterVersion = "0.1.12";
 CapturedWorkspace? workspace = null;
 string mode = "no_execution";
 var extensionPaths = new List<string>();
@@ -206,7 +206,10 @@ object[]? Units(bool fingerprints)
     if (fingerprints)
         units = units
             .Concat(unnamed.OrderBy(t => index.PathOf(t), StringComparer.Ordinal).Select(t => (object)new { id = $"unnamed {index.PathOf(t)}", files = new[] { index.PathOf(t) }, depends_on = new[] { unitOf[projectOf[t].Compilation] } }))
-            .Concat(Extractor.NameMatches(projectOf.Keys, index).Select(m => (object)new { id = $"name matches of {index.PathOf(m.Tree)}", files = new[] { index.PathOf(m.Tree) }, fingerprint = Hash(m.Answers) }));
+            .Concat(Extractor.NameMatches(projectOf.Keys, index).Select(m => (object)new { id = $"name matches of {index.PathOf(m.Tree)}", files = new[] { index.PathOf(m.Tree) }, fingerprint = Hash(m.Answers) }))
+            // A file that names a namespace in a `using` imports every file with a type in it, a file no other file reads included (#844): keyed by those files.
+            .Concat(projectOf.AsParallel().AsOrdered().Select(t => (Path: index.PathOf(t.Key), Imports: Extractor.UsingImports(t.Value.Compilation.GetSemanticModel(t.Key, ignoreAccessibility: true), index).Select(u => u.Path).ToList()))
+                .Where(u => u.Path is not null && u.Imports.Count > 0).Select(u => (object)new { id = $"usings of {u.Path}", files = new[] { u.Path }, fingerprint = Hash(u.Imports) }));
     return units.ToArray();
 }
 

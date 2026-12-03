@@ -56,17 +56,23 @@ function resolveEntry(indexed: Set<string>, dir: string, target: string): string
 // ---------- the file import graph ----------
 type ImportEdge = { from: string; to: string; line: number; kind: string; inferred: boolean }
 
-/** Resolved imports between indexed files, and imports bound to one candidate module (inferred), with the import's line. */
-function importEdges(db: Database.Database): ImportEdge[] {
+/**
+ * Resolved imports between indexed files, and imports bound to one candidate module (inferred), with the import's line; with `kind`, only
+ * those of that kind: a C# `using` imports every file of a namespace, millions of edges a caller after re-exports need not read (#845).
+ */
+function importEdges(db: Database.Database, only: { kind?: string } = {}): ImportEdge[] {
   const line = '(select e.start_line from assertion_evidence ae join evidence e on e.id = ae.evidence_id where ae.assertion_id = a.id order by e.start_byte limit 1)'
-  const resolved = db.prepare(`select fa.path as "from", fb.path as "to", ${line} as line, coalesce(json_extract(a.detail, '$.kind'), 'static') as kind, 0 as inferred
+  const kind = "coalesce(json_extract(a.detail, '$.kind'), 'static')"
+  const where = only.kind === undefined ? '' : ` and ${kind} = @kind`
+  const args = only.kind === undefined ? {} : { kind: only.kind }
+  const resolved = db.prepare(`select fa.path as "from", fb.path as "to", ${line} as line, ${kind} as kind, 0 as inferred
     from assertion a join file fa on fa.id = a.source_id join file fb on fb.id = a.target_id
-    where a.type = 'imports' and a.resolution = 'resolved' and a.source_kind = 'file' and a.target_kind = 'file' and fa.id <> fb.id`).all() as ImportEdge[]
+    where a.type = 'imports' and a.resolution = 'resolved' and a.source_kind = 'file' and a.target_kind = 'file' and fa.id <> fb.id${where}`).all(args) as ImportEdge[]
   // A syntax-tier import bound to exactly one module is a candidate edge: followed, and marked inferred (#10).
-  const candidate = db.prepare(`select fa.path as "from", fb.path as "to", ${line} as line, coalesce(json_extract(a.detail, '$.kind'), 'static') as kind, 1 as inferred
+  const candidate = db.prepare(`select fa.path as "from", fb.path as "to", ${line} as line, ${kind} as kind, 1 as inferred
     from assertion a join file fa on fa.id = (case a.source_kind when 'file' then a.source_id else (select file_id from symbol where id = a.source_id) end)
     join assertion_candidate c on c.assertion_id = a.id join symbol m on m.id = c.symbol_id and m.kind = 'module' join file fb on fb.id = m.file_id
-    where a.type = 'imports' and a.resolution = 'candidate' and fa.id <> fb.id`).all() as ImportEdge[]
+    where a.type = 'imports' and a.resolution = 'candidate' and fa.id <> fb.id${where}`).all(args) as ImportEdge[]
   return [...resolved, ...candidate].map((e) => ({ ...e, inferred: !!e.inferred }))
 }
 
@@ -282,9 +288,12 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
 
 /** Files no other file imports and none of whose symbols another file uses; tests and manifest entries are listed apart. */
 function unusedModules(db: Database.Database, o: { pathPrefix?: string; includeTests: boolean; includeGenerated: boolean; deadline?: number }, pub: Set<string>): { rows: UnusedRow[]; checked: number; stopped: boolean } {
-  const edges = importEdges(db).filter((e) => e.from !== e.to)
-  const importers = new Map<string, string[]>()
-  for (const e of edges) push(importers, e.to, e.from)
+  // The importers of one file at a time, as importEdges finds them: a C# `using` imports every file of a namespace, millions of edges in all, read one file between deadline checks (#845).
+  const importers = db.prepare(`select fa.path from assertion a join file fa on fa.id = a.source_id
+      where a.target_id = @file and a.type = 'imports' and a.resolution = 'resolved' and a.source_kind = 'file' and a.target_kind = 'file' and fa.id <> @file
+    union all select fa.path from assertion_candidate c join assertion a on a.id = c.assertion_id
+      join file fa on fa.id = (case a.source_kind when 'file' then a.source_id else (select file_id from symbol where id = a.source_id) end)
+      where c.symbol_id in (select id from symbol where file_id = @file and kind = 'module') and a.type = 'imports' and a.resolution = 'candidate' and fa.id <> @file`).pluck()
   const usedFrom = db.prepare(`select distinct f.path from symbol d join edge e on e.dst = d.id and e.resolution = 'resolved' and e.type in (${marks(USE_TYPES.length)})
     join symbol s on s.id = e.src join file f on f.id = s.file_id where d.file_id = ? and s.file_id <> d.file_id`)
   // A file a deploy file names by path, a Dockerfile's COPY or a job's run: line, is used (FR2240 scenario 5).
@@ -298,7 +307,7 @@ function unusedModules(db: Database.Database, o: { pathPrefix?: string; includeT
     if (!o.includeTests && isTestPath(m.path)) continue
     checked++
     if (named.has(m.path)) continue
-    const from = [...(importers.get(m.path) ?? []), ...(usedFrom.all(file_id, ...USE_TYPES) as Array<{ path: string }>).map((r) => r.path)]
+    const from = [...(importers.all({ file: file_id }) as string[]), ...(usedFrom.all(file_id, ...USE_TYPES) as Array<{ path: string }>).map((r) => r.path)]
     if (from.some((p) => o.includeTests || !isTestPath(p))) continue
     out.push(from.length ? { ...row, group: 'reachable_only_by', by: 'test' } : pub.has(m.path) ? { ...row, group: 'reachable_only_by', by: 'public_export' } : { ...row, group: 'unused' })
   }
@@ -309,7 +318,7 @@ function unusedModules(db: Database.Database, o: { pathPrefix?: string; includeT
 function publicFiles(db: Database.Database, store: EvidenceStore): Set<string> {
   const entries = manifestEntries(db, store).filter((m) => m.kind !== 'bin' && m.file).map((m) => m.file!)
   const reexports = new Map<string, string[]>()
-  for (const e of importEdges(db)) if (e.kind === 're_export') push(reexports, e.from, e.to)
+  if (entries.length) for (const e of importEdges(db, { kind: 're_export' })) push(reexports, e.from, e.to)
   const seen = new Set(entries), queue = [...entries]
   while (queue.length) for (const to of reexports.get(queue.pop()!) ?? []) if (!seen.has(to)) { seen.add(to); queue.push(to) }
   return seen
