@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type Database from 'better-sqlite3'
+import { vi } from 'vitest'
 import { Catalog, initDataDir } from '../src/meshstore/catalog.js'
 import { openSnapshot } from '../src/meshstore/snapshot.js'
 import { indexRepository } from '../src/indexer/coordinator.js'
@@ -68,6 +69,12 @@ export function evidenceSlice(dataDir: string, db: Database.Database, evidenceId
   return content.subarray(e.start_byte, e.end_byte).toString('utf8')
 }
 
+/** Runs `fn` with a clock that moves 5 ms on every read, so a deadline of 1 ms has passed at the first check after the query starts: the stage a deadline stops is the first one that looks, whatever the machine's speed. */
+export function withSteppedClock<T>(fn: () => T): T {
+  let now = Date.now()
+  const spy = vi.spyOn(Date, 'now').mockImplementation(() => (now += 5))
+  try { return fn() } finally { spy.mockRestore() }
+}
 export const tool = (dataDir: string, name: string, input: Record<string, unknown> = {}): Envelope => runTool(dataDir, name, input)
 
 export function symbolId(dataDir: string, qualifiedName: string): string {

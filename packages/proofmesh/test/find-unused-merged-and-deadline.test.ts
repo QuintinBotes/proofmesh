@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import { indexedRepo, tool } from './helpers.js'
+import { indexedRepo, tool, withSteppedClock } from './helpers.js'
 
 // #791, #798: find_unused does not list an interface merged into another declaration, and stops at timeout_ms saying so.
 const MANY = Array.from({ length: 300 }, (_, i) => `export function dead${i}(): number { return ${i} }`).join('\n')
@@ -34,7 +34,7 @@ describe('FR8532 FR8533 find_unused stops at its deadline and says so (#798)', (
   it('FR8532 with a tiny timeout it returns what it has, timed_out, with the timeout as a stop reason, a limitation and fewer candidates checked', () => {
     const full = unused()
     expect(full.completion.timed_out).toBe(false)
-    const cut = unused({ limits: { timeout_ms: 1 } })
+    const cut = withSteppedClock(() => unused({ limits: { timeout_ms: 1 } }))
     expect(cut.completion.timed_out).toBe(true)
     expect(cut.completion.stop_reasons).toContain('timeout')
     expect(cut.limitations.join('\n')).toMatch(/check stopped at timeout_ms 1 after \d+ candidates/)

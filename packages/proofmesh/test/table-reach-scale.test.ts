@@ -8,7 +8,7 @@ import { ormLoads } from '../src/query/orm-loads.js'
 import { loadPiiRules, piiColumns, piiReaders } from '../src/query/pii.js'
 import { findTables } from '../src/query/table-reach.js'
 import { Catalog } from '../src/meshstore/catalog.js'
-import { expectedFor, fixtureRepo, indexedDataDir, indexedRepo, tool, withSnapshot } from './helpers.js'
+import { expectedFor, fixtureRepo, indexedDataDir, indexedRepo, tool, withSnapshot, withSteppedClock } from './helpers.js'
 
 // #730, from a synthetic repository: a 200 KB literal, entities of many members. FR7839 is the trace of each behaviour below.
 // A run of word characters as long as a base64 literal in a generated file: a regex that starts at each of its letters reads it quadratically.
@@ -163,7 +163,7 @@ describe('FR7836 FR7837 FR7838 a deadline stops the ORM scan and the pii readers
   })
 
   it('FR7837 get_table_reach with a timeout of 1 ms says which stage stopped and reports the timeout', () => {
-    const env = tool(dataDir, 'get_table_reach', { table: E.table, limits: { timeout_ms: 1 } })
+    const env = withSteppedClock(() => tool(dataDir, 'get_table_reach', { table: E.table, limits: { timeout_ms: 1 } }))
     expect(env.completion).toMatchObject({ timed_out: true, truncated: true })
     expect(env.completion.stop_reasons).toContain('timeout')
     expect(env.limitations.join('\n')).toMatch(/pii readers stopped at timeout_ms 1, in the stage named: users: static reads\./)
@@ -171,7 +171,7 @@ describe('FR7836 FR7837 FR7838 a deadline stops the ORM scan and the pii readers
   })
 
   it('FR7838 get_property_reads with a timeout of 1 ms says its scan of source files for query sites stopped', () => {
-    const env = tool(dataDir, 'get_property_reads', { endpoint: 'GET users/contact', limits: { timeout_ms: 1 } })
+    const env = withSteppedClock(() => tool(dataDir, 'get_property_reads', { endpoint: 'GET users/contact', limits: { timeout_ms: 1 } }))
     expect(env.completion.stop_reasons).toContain('timeout')
     expect(env.limitations.join('\n')).toMatch(/scan of source files for Prisma, SQLAlchemy and TypeORM query sites stopped at timeout_ms 1/)
     expect(tool(dataDir, 'get_property_reads', { endpoint: 'GET users/contact' }).limitations.join('\n')).not.toMatch(/query sites stopped/)
