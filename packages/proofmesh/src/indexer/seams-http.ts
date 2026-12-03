@@ -11,8 +11,8 @@
 //   - declared endpoint -> handler, `exposes`, where code serves the same endpoint, or where the document's operationId names exactly one
 //     function (confidence 0.7); a declared endpoint nothing serves is an unresolved `exposes` and invents no link.
 //   - a client whose URL names its host (`url_host`) and that several handlers match is narrowed to the handlers under the build context of the
-//     Compose service of that name (the host or its first label), detail.service; where no service maps the host, or none of the handlers is
-//     under it, the row stays `ambiguous` with detail.host_unmapped (#902). A host built at run time (`host_unresolved`) is carried, never guessed.
+//     Compose service named exactly like the host, detail.narrowed_by `compose_service` and detail.service, confidence at most 0.8; where
+//     no service maps the host, or none of the handlers is under it, the row stays `ambiguous` with detail.host_unmapped (#902). A host built at run time (`host_unresolved`) is carried, never guessed.
 import type { AnalyzeResponse } from '../core/generated.js'
 import { CAP } from './constrained/common.js'
 import { route, routeScore } from '../links/index.js'
@@ -28,6 +28,8 @@ type Item<P> = { rel: Rel; producer: P }
 export const SEAMS_VERSION = '3'
 /** The confidence of a match made only on a repository's own endpoints when the client's base is unknown (`fetch(base + '/orders')`). */
 const PREFIX_UNKNOWN = 0.5
+/** The confidence of a handler chosen from several by the Compose service its URL's host names: inferred, not exact. */
+const NARROWED = 0.8
 /** The confidence of a handler found only by the operationId of the document that declares the endpoint. */
 const OPERATION_ID = 0.7
 
@@ -118,17 +120,21 @@ export function linkHttp<P extends { id: string }>(code: CodeSym[], endpoints: E
     if (!pool.length) { emit({ ...base, resolution: 'unresolved', reason: 'unknown_name', detail }); continue }
     let handlers = [...new Map(pool.flatMap((m) => m.o.handlers.map((h) => [h.ref, { ...h, via: m }] as const)).filter(([r]) => r !== me)).values()]
     if (!handlers.length) { emit({ ...base, resolution: 'unresolved', reason: 'not_indexed', detail: { ...detail, endpoint: pool[0]!.endpoint, why: 'declared_without_handler' } }); continue }
-    // The host a literal URL names says which service it calls, where a Compose service of that name is built from a directory that holds some of the handlers.
-    const url = rel.detail.url_host ? rel.detail.url_host.toLowerCase().replace(/:\d+$/, '') : undefined
+    // The host a literal URL names says which service it calls, where a Compose service named exactly like the host (an external host that merely starts like a service is not it) is built from a directory that holds some of the handlers.
+    const host = rel.detail.url_host?.toLowerCase().replace(/:\d+$/, '')
     let hostDetail: Record<string, string> = rel.detail.host_unresolved ? { host_unresolved: 'true' } : {}
-    if (url) {
-      const service = [url, url.split('.')[0]!].find((n) => contexts.get(n))
-      const own = service ? handlers.filter((h) => handlerPath.get(h.ref)?.startsWith(`${contexts.get(service)}/`)) : []
-      hostDetail = { host: rel.detail.url_host!, ...(own.length && handlers.length > 1 ? { service: service! } : own.length ? {} : { host_unmapped: 'true' }) }
-      if (own.length) handlers = own
+    let narrowed = false
+    if (host) {
+      hostDetail = { host: rel.detail.url_host! }
+      // Narrowing is tried only where several handlers match.
+      if (handlers.length > 1) {
+        const own = contexts.get(host) ? handlers.filter((h) => handlerPath.get(h.ref)?.startsWith(`${contexts.get(host)}/`)) : []
+        if (!own.length) hostDetail.host_unmapped = 'true'
+        else if (own.length < handlers.length) { handlers = own; narrowed = true; hostDetail = { ...hostDetail, narrowed_by: 'compose_service', service: host } }
+      }
     }
     detail = { ...detail, ...hostDetail }
-    const confidence = (m: { score: number }, h: { cap: number }) => Math.min(m.score, h.cap, prefixUnknown ? PREFIX_UNKNOWN : 1)
+    const confidence = (m: { score: number }, h: { cap: number }) => Math.min(m.score, h.cap, prefixUnknown ? PREFIX_UNKNOWN : 1, narrowed ? NARROWED : 1)
     // A base-unknown client is matched by its suffix alone, so two endpoints that end so are ambiguous whatever serves them.
     if (handlers.length === 1 && !(prefixUnknown && pool.length > 1)) {
       const h = handlers[0]!

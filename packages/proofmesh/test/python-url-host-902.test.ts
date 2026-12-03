@@ -19,9 +19,23 @@ describe('FR9780 to FR9787 a Python HTTP client call keeps the host of its URL (
     expect(rows(dataDir, 'seams-http')).toMatchObject([{ resolution: 'ambiguous', detail: { host: 'settlement.internal:8080', host_unmapped: 'true' } }])
   }, 120000)
 
-  it('FR9782 FR9785 a Compose service named like the host, built from a directory, picks the handler under it', async () => {
+  it('FR9782 FR9785 a Compose service named exactly like the host, built from a directory, picks the handler under it, marked as narrowed and below confidence 1', async () => {
+    const { dataDir } = await indexedRepo({ 'checkout/pay.py': client('requests.post("http://settlement:8080/v1/settle", json=payload)'), 'compose.yaml': compose('settlement'), ...two })
+    expect(rows(dataDir, 'seams-http')).toMatchObject([{ resolution: 'resolved', dst: 'settlement/app:settle_it', detail: { host: 'settlement:8080', narrowed_by: 'compose_service', service: 'settlement', confidence: '0.8' } }])
+  }, 120000)
+
+  it('FR9782 FR9783 an external host that only starts like a service name is not that service', async () => {
     const { dataDir } = await indexedRepo({ 'checkout/pay.py': client(URL), 'compose.yaml': compose('settlement'), ...two })
-    expect(rows(dataDir, 'seams-http')).toMatchObject([{ resolution: 'resolved', dst: 'settlement/app:settle_it', detail: { host: 'settlement.internal:8080' } }])
+    const [call] = rows(dataDir, 'seams-http')
+    expect(call).toMatchObject({ resolution: 'ambiguous', detail: { host_unmapped: 'true' } })
+    expect(call!.detail.narrowed_by).toBeUndefined()
+  }, 120000)
+
+  it('FR9783 a call with one matching handler is not marked host_unmapped', async () => {
+    const { dataDir } = await indexedRepo({ 'checkout/pay.py': client(URL), 'settlement/app.py': flask('settle_it') })
+    const [call] = rows(dataDir, 'seams-http')
+    expect(call).toMatchObject({ resolution: 'resolved', dst: 'settlement/app:settle_it' })
+    expect(call!.detail.host_unmapped).toBeUndefined()
   }, 120000)
 
   it('FR9784 a host built at run time is recorded as unresolved, never guessed, and does not narrow the match', async () => {

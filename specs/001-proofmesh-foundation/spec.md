@@ -2495,10 +2495,10 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9768: MUST read a C# row's tiers from the census entry named `C#`, and MUST NOT call a row met when the census lists none of its language's files.
 - FR9780: MUST keep, in the outbound `dispatches_to` of a Python HTTP client call whose URL is a literal or a module constant with a scheme, `detail.url_scheme`, `detail.url_host` (host and port, never credentials) and `detail.url_path` (the path with its leading slash, without query).
 - FR9781: MUST leave the endpoint symbol's name, `VERB path`, unchanged, since one endpoint symbol serves every call to the same path.
-- FR9782: MUST narrow several equally good handlers of a client whose URL names a host to those under the build context of the Compose service named like the host or its first label, and resolve the client when one remains, with `detail.host` and, if several remain, `detail.service`.
-- FR9783: MUST, where no Compose service maps the host, or none of the handlers is under it, leave the row as it was and give it `detail.host_unmapped` `true`.
+- FR9782: MUST narrow several equally good handlers of a client whose URL names a host to those under the build context of the Compose service whose name equals the host exactly (with or without a port; never its first label, so an external host is not a local service), and resolve the client when one remains, with `detail.host`, `detail.narrowed_by` `compose_service`, `detail.service` and a confidence of at most 0.8.
+- FR9783: MUST, where no Compose service maps the host, or none of the handlers is under it, leave the row as it was and give it `detail.host_unmapped` `true`, only where narrowing was tried, that is, several handlers matched.
 - FR9784: MUST record a URL whose host is built at run time, or a path on a base held in a variable, as `detail.host_unresolved` `true`, and never narrow by it.
-- FR9785: MUST read a Compose service's build context into `detail.context` of its `builds_from` row (syntax adapter 0.8.2).
+- FR9785: MUST read a Compose service's build context into `detail.context` of its `builds_from` row (syntax adapter 0.8.3).
 - FR9786: MUST NOT read a Kubernetes Service name or a conventions file as a host mapping; those hosts stay unmapped.
 - FR9787: MUST give each of FR9780 to FR9785 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9680: MUST answer `find_unused` for one repository as before when `include_workspace` is not given: a library's exports stay `reachable_only_by` `public_export` (#884).
