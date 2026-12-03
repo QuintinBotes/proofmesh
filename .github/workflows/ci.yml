@@ -31,6 +31,8 @@ jobs:
       - run: pnpm check:languages
       - run: pnpm check:fixtures
       - run: pnpm check:traceability
+      - run: node release/notices.mjs; git diff | head -80
+        if: always()
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -50,6 +52,7 @@ jobs:
           global-json-file: global.json
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test --shard=${{ matrix.shard }}/4
   csharp:
     runs-on: ubuntu-latest

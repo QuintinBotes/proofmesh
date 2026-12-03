@@ -25,7 +25,7 @@ describe('NFR013 FR070 FR073 NFR007 D12 AC33 release tooling builds, attests, si
     const home = tmpDir('pm-release-install-')
     fs.writeFileSync(path.join(home, 'package.json'), JSON.stringify({ name: 't', private: true, pnpm: { overrides: { ...locked('packages/proofmesh'), ...locked('adapters/syntax'), ...locked('adapters/typescript'), '@proofmesh/adapter-syntax': `file:${out}/proofmesh-adapter-syntax-0.1.0.tgz`, '@proofmesh/adapter-typescript': `file:${out}/proofmesh-adapter-typescript-0.1.0.tgz` } } }))
     const add = spawnSync('pnpm', ['add', '--offline', path.join(out, 'proofmesh-0.1.0.tgz')], { cwd: home, encoding: 'utf8' })
-    expect(add.status, add.stderr).toBe(0)
+    expect(add.status, add.stderr + add.stdout).toBe(0)
     const bin = path.join(home, 'node_modules', '.bin', 'proofmesh'), data = path.join(home, 'data')
     const cli = (...args: string[]) => { const r = spawnSync(bin, ['--data-dir', data, ...args], { cwd: home, encoding: 'utf8' }); expect(r.status, r.stderr).toBe(0); return r.stdout }
     expect(cli('--help')).toMatch(/^proofmesh 0\.1\.0/)
