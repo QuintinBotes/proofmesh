@@ -13,7 +13,7 @@ import { Catalog, type SnapshotRow } from '../meshstore/catalog.js'
 import { acquireIndexLock, type HeldLock } from '../meshstore/index-lock.js'
 import { changedKeys, trackChanges } from '../meshstore/delta.js'
 import { patchedViolation } from './patch-validate.js'
-import { capturedFileHashes, cloneStagingStore, readThrough, createStagingStore, deferIndexes, faultPoint, FORMAT_VERSION, metaValue, openSnapshot, openStagingStore, restoreIndexes, sealAndPublish, sealedPath, stagingDir } from '../meshstore/snapshot.js'
+import { capturedFileHashes, cloneStagingStore, readThrough, READ_THROUGH_MAX_BYTES, createStagingStore, deferIndexes, faultPoint, FORMAT_VERSION, metaValue, openSnapshot, openStagingStore, restoreIndexes, sealAndPublish, sealedPath, stagingDir } from '../meshstore/snapshot.js'
 import { CAPS, computeSummary } from '../query/summary.js'
 import { fillAggregates } from '../query/overview.js'
 import { readSql } from '../core/schemas.js'
@@ -983,9 +983,12 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       if (patch) db.exec('delete from file_link; delete from file_stat')
       fillAggregates(db)
       progress({ phase: 'check', stage: 'analyze', done: 0, total: 0 })
-      // A patched copy keeps the statistics of the snapshot it was copied from, and a sample of each index brings them up to date (#625); a whole build reads every row.
-      if (patch) db.pragma('analysis_limit = 2000')
-      db.exec('ANALYZE')
+      // A patched copy keeps the statistics of the snapshot it was copied from (#835). Up to READ_THROUGH_MAX_BYTES it analyses in full the tables a patch wrote
+      // (all of them where their rows are not logged), so they equal a cold index's, and a table it did not write keeps the exact statistics it had.
+      // A larger file takes a bounded sample of each index instead (#625), which is cheap but not a cold index's numbers.
+      if (!patch) db.exec('ANALYZE')
+      else if (fs.statSync(stagingFile).size > READ_THROUGH_MAX_BYTES) { db.pragma('analysis_limit = 2000'); db.exec('ANALYZE') }
+      else for (const t of db.prepare("select name from main.sqlite_master where type = 'table' and (name in (select tbl from temp.changed_key) or name not in (select substr(name, 16) from temp.sqlite_master where type = 'trigger' and name like 'changed\\_insert\\_%' escape '\\'))").pluck().all() as string[]) db.exec(`ANALYZE main."${t}"`)
       progress({ phase: 'check', stage: 'summary and census', done: 0, total: 0 })
       db.prepare("insert into meta (key, value) values ('summary', ?)").run(canonicalJson(computeSummary(db)))
       // The language census (FR136): every discovered file in exactly one row, from the final disposition of each.
