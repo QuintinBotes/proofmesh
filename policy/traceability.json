@@ -4923,6 +4923,24 @@
     "FR8913": [
       "packages/proofmesh/test/csharp.hosted-record-827-828.test.ts"
     ],
+    "FR8970": [
+      "packages/proofmesh/test/csharp.records-833.test.ts"
+    ],
+    "FR8971": [
+      "packages/proofmesh/test/csharp.records-833.test.ts"
+    ],
+    "FR8972": [
+      "packages/proofmesh/test/csharp.records-833.test.ts"
+    ],
+    "FR8973": [
+      "packages/proofmesh/test/csharp.records-833.test.ts"
+    ],
+    "FR8974": [
+      "packages/proofmesh/test/csharp.records-833.test.ts"
+    ],
+    "FR8975": [
+      "packages/proofmesh/test/csharp.records-833.test.ts"
+    ],
     "FR8770": [
       "packages/proofmesh/test/write-checks-624.test.ts"
     ],

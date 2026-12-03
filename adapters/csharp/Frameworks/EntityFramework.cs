@@ -49,7 +49,7 @@ public sealed class EntityFramework : IExtractor
                         break;
                     case AttributeSyntax attribute
                         when model.GetSymbolInfo(attribute).Symbol is IMethodSymbol { ContainingType: var attributeType } && IsType(attributeType, "System.ComponentModel.DataAnnotations.Schema", "TableAttribute")
-                             && attribute.Parent?.Parent is ClassDeclarationSyntax declaration && model.GetDeclaredSymbol(declaration) is { } entity && context.LocalIdOf(entity) is { } entityId:
+                             && attribute.Parent?.Parent is TypeDeclarationSyntax declaration && model.GetDeclaredSymbol(declaration) is { } entity && context.LocalIdOf(entity) is { } entityId:
                     {
                         explicitlyMapped.Add(Key((ITypeSymbol)entity));
                         var arguments = attribute.ArgumentList?.Arguments ?? default;

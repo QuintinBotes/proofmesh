@@ -56,7 +56,7 @@ public sealed class AspNetCore : IExtractor
             {
                 switch (node)
                 {
-                    case ClassDeclarationSyntax declaration when model.GetDeclaredSymbol(declaration) is INamedTypeSymbol controller && IsController(controller):
+                    case TypeDeclarationSyntax declaration when model.GetDeclaredSymbol(declaration) is INamedTypeSymbol controller && IsController(controller):
                         foreach (var method in declaration.Members.OfType<MethodDeclarationSyntax>())
                             if (model.GetDeclaredSymbol(method) is IMethodSymbol action && IsAction(action) && context.LocalIdOf(action) is { } actionId)
                                 Action(context, controller, action, method, actionId);

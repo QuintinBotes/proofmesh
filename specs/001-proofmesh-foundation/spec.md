@@ -2281,3 +2281,9 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR8911: MUST read `[Table]` on a linq2db entity declared as a record, a struct or a class alike: the table exists, `maps_to` the entity, its `ITable<T>` property is an accessor and the methods that read it are readers (#828).
 - FR8912: MUST report C# adapter version 0.1.10 or later, so C# snapshots built before FR8911 are analysed again.
 - FR8913: MUST give each of FR8910 to FR8912 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR8970: MUST read `[Table]` on an Entity Framework Core entity declared as a record or a struct like a class: the table exists and `maps_to` the entity, its `DbSet<T>` property is an accessor and the methods that read it are readers (#833).
+- FR8971: MUST read a MediatR handler declared as a record or a struct like a class: it `handles` the request its interface names (#833).
+- FR8972: MUST read a hosted service declared as a record or a struct like a class: it `runs` as a job (#833).
+- FR8973: MUST read an MVC controller declared as a record like a class: its public actions are exposed as routes (#833).
+- FR8974: MUST report C# adapter version 0.1.11 or later, so C# snapshots built before FR8970 to FR8973 are analysed again.
+- FR8975: MUST give each of FR8970 to FR8974 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
