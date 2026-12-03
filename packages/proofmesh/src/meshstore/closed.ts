@@ -22,10 +22,16 @@ export function meetsSql(closed: string, a = 'a'): { sql: string; params: string
   return { sql: types.length ? ` and (${types.map(() => `instr(coalesce('|' || ${closedSql(a)} || '|', ?), ?) > 0`).join(' or ')})` : '', params: types.flatMap((t) => [`|${t}|`, `|${t}|`]) }
 }
 
-/** A state of a walk: a node, with the constructed types it was reached through when they are known. A state with none is the node's id. */
-export const stateOf = (id: string, closed?: string | null) => (closed ? `${id}\0${closed}` : id)
-export const idOf = (state: string) => state.split('\0', 1)[0]!
-export const closedOf = (state: string) => state.slice(idOf(state).length + 1)
+/**
+ * A state of a walk: a node, with the constructed types it was reached through when they are known, and the type the object it runs on is known
+ * to be when that is (receiver.ts, #875). A state with neither is the node's id.
+ */
+const RECEIVER = '\u0001'
+export const stateOf = (id: string, closed?: string | null, receiver?: string | null) => `${id}${closed ? `\0${closed}` : ''}${receiver ? `${RECEIVER}${receiver}` : ''}`
+export const idOf = (state: string) => state.split(/[\0\u0001]/, 1)[0]!
+export const receiverOf = (state: string): string | undefined => { const i = state.indexOf(RECEIVER); return i < 0 ? undefined : state.slice(i + 1) }
+export const withoutReceiver = (state: string) => { const i = state.indexOf(RECEIVER); return i < 0 ? state : state.slice(0, i) }
+export const closedOf = (state: string) => { const s = withoutReceiver(state); return s.slice(idOf(s).length + 1) }
 
 /** The constructed types each node of some states was reached through ('' when unknown), so one query over the ids serves every state. */
 export function byId(states: Iterable<string>): Map<string, string[]> {
