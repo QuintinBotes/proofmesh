@@ -2277,6 +2277,10 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR8826: MUST give each of FR8820 to FR8825, FR8827 and FR8828 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR8827: MUST link a workspace file to its evidence object only while the object has no write permission and the index does not run as root, and copy it otherwise, so an adapter that writes to a workspace file cannot change an evidence object.
 - FR8828: MUST read a sealed snapshot through before a patch only when it is at most 512 MB; a larger one is patched reading only the pages its statements touch.
+- FR8940: MUST compute a patched snapshot's module cycles as a clean index of the same tree does: an edit that ties two build modules into a cycle reports it, and the edit that unties them removes it (#831).
+- FR8941: MUST drop, in a patch, the evidence rows an edit leaves uncited (a deleted function's), so the patched snapshot's normalized dump equals a clean index's.
+- FR8942: MUST report the uncited evidence pass of a patch (`write: uncited evidence`) and the module cycle pass (`write: module cycles`) as their own stages in `index --timings`, apart from `write: database indexes`; and MUST compute module cycles from the syntax-tier edges first, so the pass does not join every module to every module.
+- FR8943: MUST give each of FR8940 to FR8942 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR8910: MUST resolve `{ name, path }` naming a C# class that is a hosted service to the class, not to the `job` symbol it declares under the same qualified name, as it does for the class's constructors (#827).
 - FR8911: MUST read `[Table]` on a linq2db entity declared as a record, a struct or a class alike: the table exists, `maps_to` the entity, its `ITable<T>` property is an accessor and the methods that read it are readers (#828).
 - FR8912: MUST report C# adapter version 0.1.10 or later, so C# snapshots built before FR8911 are analysed again.
