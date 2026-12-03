@@ -1022,6 +1022,7 @@ function tracePaths(ctx: Ctx, input: Record<string, unknown>, ws: Workspace | nu
   const runtime = input.include_observed === true && types.includes('calls') ? callGraph(ctx, ws) : null
   const crossing = new Map<string, { basis: Basis }>()
   const edges = {
+    receivers: sqlite.receivers,
     outEdges: (nodes: string[], ty: string[], rs: string[]) => {
       const here = nodes.filter((n) => !sideOf(n))
       const out = sqlite.outEdges(withFiles(here), ty, rs).map((e) => ({ ...e, src: one(e.src), dst: one(e.dst) }))

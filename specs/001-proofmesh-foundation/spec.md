@@ -2433,6 +2433,14 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9559: MUST refuse a client file it cannot parse, saying nothing was written, and leave it as it was.
 - FR9560: MUST edit only a client's project file: a user-level scope, another client's file name and an unknown client are refused, and `docs/proofmesh/operations.md` lists each client's files.
 - FR9561: MUST give each of FR9554 to FR9560 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9570: MUST mark a C# call of an instance method on an object whose static type is a non-generic class or struct other than the one that declares the member (`r.Run()` with `CityRepo r`, `Run` declared in `Repo`) with that type's qualified name as `receiver_type` in its detail (#875), and leave a call on the declaring type or through an interface unmarked.
+- FR9571: MUST, in `trace_paths`, carry across calls the type the object is known to be (the type a call names, or on `this` the caller's own type or the type it was itself reached as), and follow a virtual call only into the overrides that type can run (declared in it, a base of it, or a type derived from it): from `CityService.F` over `CityRepo r; r.Run()` it reaches `CityRepo.Load` and not `BillRepo.Load`, through an inherited method, a method held in a field, a call on `this` and a `base.` call.
+- FR9572: MUST still reach every override from a call through the base type and from a walk that starts at the base method.
+- FR9573: MUST, in `analyze_impact`, carry the type the other way: a member reached upward from an override is called on an object of the override's type, so the callers of an inherited method that name a sibling class, and the members of a sibling class that call it on `this`, are not dependents, while a caller through the base type is.
+- FR9574: MUST, in `find_tests`, follow the same rule, so a test that runs a `CityRepo` does not cover `BillRepo.Load` and a test through the base type covers both.
+- FR9575: MUST report C# adapter version 0.1.15 or later, so fact caches keyed before are analysed again.
+- FR9576: MUST apply `receiver_type` in the forward walk of `get_property_reads` too, so a method a base class declares, called on a class that does not override what it dispatches to, reads nothing of its siblings' overrides.
+- FR9577: MUST give each of FR9570 to FR9576 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9314: MUST declare a TypeORM or Prisma table, or an HTTP endpoint, that several TypeScript files name in the smallest path that names it, at its first site there, whatever programs the files fall in (#687).
 - FR9315: MUST keep that owner when another program of the workspace grows or shrinks, patched as in a cold index.
 - FR9316: MUST move the declaration to the next smallest path that names it when its owner stops naming it, and back, with the patched snapshot equal to a cold index of the same tree.
