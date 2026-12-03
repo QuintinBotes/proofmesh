@@ -27,7 +27,7 @@ import { adapterBudget, AdapterBudgetError, AdapterProcess, AdapterProtocolError
 import { assemble, FactCache, fileKeys, replayFacts, splitByFile, type FileFacts, type ReplayFact } from './fact-cache.js'
 import { effectiveScope } from './scope.js'
 import { analysisConfig, checkoutCommit, discoverAsync, gitInfoAsync, type Discovered } from './discovery.js'
-import { CONTRACT_NAME, registryFor, type AdapterSpec, type Registry } from './languages.js'
+import { CONTRACT_NAME, isHtml, registryFor, templateUrls, type AdapterSpec, type Registry } from './languages.js'
 import { dependencyFingerprint } from './dependency-fingerprint.js'
 import { buildCensus } from './census.js'
 import { changedGoSites, dropUncited, goSource, mergeDisambiguated, NotPatchable, planPatch, readSide, reownShared, writeSide, type PatchSide } from './patch.js'
@@ -309,6 +309,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     const envFiles: Array<{ path: string; hash: string; defs: NonNullable<ReturnType<typeof envFile>>['defs'] }> = []
     // Files with a credential overwritten in their captured copy, and how many spans each rule took; never a value (FR9400 to FR9408).
     const redacted: Record<string, Record<string, number>> = {}
+    // The HTML files some source names as a templateUrl: the only ones whose edit can change a TypeScript fact (#938, FR9860).
+    const templated = new Set<string>()
     const capture = (d: Discovered) => { const c = capturedBytes(d.path, d.language, fs.readFileSync(path.join(root, d.path))); if (Object.keys(c.rules).length) redacted[d.path] = c.rules; return c.bytes }
     for (const [i, d] of discovered.entries()) {
       if (i && i % 1000 === 0) progress({ phase: 'capture', done: i, total: discovered.length })
@@ -316,6 +318,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       else if (isEnvDefiner(d) || (d.status === 'capture' && d.language === 'deploy' && envCandidate(d.path))) { const e = envFile(d.path, fs.readFileSync(path.join(root, d.path))); if (e) envFiles.push({ path: d.path, hash: store.put(e.blob, 'later'), defs: e.defs }) }
       if (d.status !== 'capture') continue
       const bytes = capture(d)
+      if (d.role === 'source') for (const t of templateUrls(d.path, bytes)) templated.add(t)
       if (d.role !== 'registry' && !isUtf8(bytes)) notUtf8.add(d.path)
       captured.push({ ...d, hash: store.put(bytes, 'later') })
     }
@@ -453,7 +456,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     }
     const prepareKeys = (run: AdapterRun, config: Record<string, unknown>) => {
       const inputs = { adapter: { ...run.manifest, entry_sha256: run.entrySha256 }, analysisMode: run.mode, config,
-        externalInputs: run.inputs ?? [], configs: run.configs.map(c => ({ path: c.path, hash: hashOf.get(c.path)! })),
+        externalInputs: run.inputs ?? [], configs: run.configs.filter((c) => !isHtml(c.path) || templated.has(c.path)).map(c => ({ path: c.path, hash: hashOf.get(c.path)! })),
         sources: run.sources.map(s => s.path), units: run.units, hashOf: (p: string) => hashOf.get(p) }
       run.keys = fileKeys({ ...inputs, repository: repo.id })
       run.alone = (p) => fileKeys({ ...inputs, repository: repo.id, sources: [p] }).get(p)!
