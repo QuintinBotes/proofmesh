@@ -24,7 +24,7 @@ test('FR9700 FR9701 FR9702 FR9703 an evidence row opens in the chosen editor: of
   // Off by default: no action beside the file fact.
   await expect(page.getByRole('link', { name: /in editor$/ })).toHaveCount(0)
 
-  await page.getByText('Settings', { exact: true }).click()
+  await page.locator('summary[aria-label="Settings"]').click()
   await page.getByLabel('Open in editor').selectOption('vscode')
   const link = page.getByRole('complementary', { name: 'Evidence' }).getByRole('link', { name: /^Open packages\/billing\/src\/invoice\.ts:\d+ in editor$/ })
   await expect(link).toHaveCount(1)
@@ -38,7 +38,7 @@ test('FR9700 FR9701 FR9702 FR9703 an evidence row opens in the chosen editor: of
   // The choice is kept in this browser; JetBrains has its own shape; turning it off removes the action.
   await page.reload()
   await page.locator('.crumbs').waitFor()
-  await page.getByText('Settings', { exact: true }).click()
+  await page.locator('summary[aria-label="Settings"]').click()
   await expect(page.getByLabel('Open in editor')).toHaveValue('vscode')
   await page.getByLabel('Open in editor').selectOption('idea')
   // The reload keeps the open symbol in the address, so its evidence is there again.

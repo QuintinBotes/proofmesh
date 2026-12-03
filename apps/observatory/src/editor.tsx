@@ -31,7 +31,7 @@ export function OpenInEditor({ path, line }: { path: string; line: number }) {
 export function EditorSetting({ value, onChange }: { value: Editor | null; onChange: (e: Editor | null) => void }) {
   return (
     <details className="settings">
-      <summary>Settings</summary>
+      <summary aria-label="Settings" title="Settings">⚙</summary>
       <label>Open in editor <select value={value ?? ''} onChange={(e) => onChange(isEditor(e.target.value) ? e.target.value : null)}>
         <option value="">Off</option>
         {(Object.keys(EDITORS) as Editor[]).map((k) => <option key={k} value={k}>{EDITORS[k]}</option>)}

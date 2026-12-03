@@ -648,7 +648,7 @@ export function App() {
     <EditorContext.Provider value={editorHref}>
     <div className="app" data-drawer={drawer ? 'open' : 'closed'} data-picking={picking || undefined}>
       <header className="top">
-        <div className="brand"><span className="mark" aria-hidden="true">◎</span> PROOFMESH <span className="dim">OBSERVATORY</span></div>
+        <div className="brand"><span className="mark" aria-hidden="true">◎</span> PROOFMESH <span className="dim">OBSERVATORY</span> <EditorSetting value={editor} onChange={(e) => { setEditor(e); saveEditor(e) }} /></div>
         <div className="tabs" role="tablist" aria-label="Mode">
           {VIEWS.map(([m, name], i) => <button key={m} type="button" role="tab" aria-selected={mode === m} aria-keyshortcuts={String(i + 1)} data-key={i + 1} onClick={() => openView(m)}>{name}</button>)}
         </div>
@@ -656,7 +656,6 @@ export function App() {
           onChange={(e) => search(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') search(query) }} />
         <button type="button" className="mobile-only find-btn" onClick={() => setPalette(true)}>Find</button>
         <button type="button" className="mobile-only controls-btn" aria-expanded={drawer} onClick={() => setDrawer((d) => !d)}>Controls</button>
-        <EditorSetting value={editor} onChange={(e) => { setEditor(e); saveEditor(e) }} />
         {status && (
           <div className="crumbs">
             <b>{visible(status.data.repository.name)}</b><span className="crumb-rest"> · {new Date(status.snapshot.published_at).toLocaleDateString()} · {status.snapshot.analysis_mode === 'no_execution' ? 'no execution' : 'trusted build'}</span>

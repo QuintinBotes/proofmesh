@@ -329,6 +329,7 @@ kbd { font: 11px ui-monospace, Menlo, monospace; padding: 0 5px; border: 1px sol
 .graph-label.edge, .graph-label.stub { font-size: 11px; color: var(--dim); }
 .center > .hint { padding-top: 64px; }
 .open-editor { font-size: 12px; margin-inline-start: 6px; }
-.settings { font-size: 12px; color: var(--dim); }
-.settings summary { cursor: pointer; }
+.settings { display: inline-block; position: relative; margin-inline-start: 6px; font-size: 12px; letter-spacing: normal; font-weight: 400; color: var(--dim); }
+.settings summary { cursor: pointer; font-size: 14px; }
+.settings label { position: absolute; z-index: 30; top: 100%; left: 0; padding: 8px 10px; white-space: nowrap; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--text); }
 .settings select { font: inherit; }
