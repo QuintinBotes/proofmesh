@@ -2606,6 +2606,13 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9882: MUST keep `invalid_yaml` for text that is not YAML (FR9831, FR9834, FR9835).
 - FR9883: MUST report the build adapter at 0.3.6 or later.
 - FR9884: MUST give each of FR9880 to FR9883 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9900: MUST read a `.cshtml` file of a project whose SDK does not compile Razor (`Microsoft.NET.Sdk`, a plugin that copies its views as content) as the C# it holds, in the project's namespace and with its references, so the file is indexed at tier `precise:csharp` and never failed as `adapter_failure` (#945).
+- FR9901: MUST keep a stray `.razor` file of such a project out of its compilation, and MUST report the C# adapter at 0.1.20 or later.
+- FR9902: MUST give each of FR9900 and FR9901 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9910: MUST patch the snapshot, not build it whole, when a C# body edit adds, removes or changes an Entity Framework or linq2db site (a `references` row of rule `efcore_site` or `linq2db_site`) in a re-analysed file, while no other workspace fact of the adapter changed and the sites of every other file are as sealed (#955).
+- FR9911: MUST write the sites of the re-analysed files again from the new facts, so the patched snapshot answers `get_orm_loads`, `get_table_reach` and the relationships of the edited method as a cold index of the edited tree does.
+- FR9912: MUST still build the snapshot whole when any other workspace fact of the adapter changed, or the sites of a file that was not re-analysed did.
+- FR9913: MUST give each of FR9910 to FR9912 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9790: `proofmesh --version` (also `-v`) MUST print one line, the package version with the build commit as semver build metadata (`0.1.0+abc1234`, `.dirty` appended for a build with uncommitted changes, the bare version outside a git checkout), and `proofmesh version` MUST print that line, then the full commit and the store, snapshot-export, link and bundle format versions the build writes (#906).
 - FR9791: A command run from a clone whose `dist` was built from a commit whose `packages` or `schemas` differ from `HEAD` MUST warn once on stderr, naming both commits, only when stderr is a terminal (or `PROOFMESH_STALE_CHECK=1`) and never for `mcp` or `trail`, and MUST stay silent when only other files changed or git cannot tell (#906).
 - FR9792: `export --format csv` MUST refuse an `--out` ending in `.csv` with a message that suggests a directory name and creates nothing, and `--help` MUST say that csv writes a directory (#907).

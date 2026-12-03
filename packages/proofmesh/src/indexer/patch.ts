@@ -14,7 +14,7 @@ export class NotPatchable extends Error {
 }
 
 /** What a patch needs of a snapshot that the snapshot does not hold, kept beside it in the cache and never part of it. */
-export type PatchSide = { v: 1; snapshot: string; workspace: Record<string, string>; doc_refs: Record<string, DocRef[]>; relationships?: Record<string, string>; /** Each workspace digest without its relationships (#740). */ shapes?: Record<string, string>; /** And without its `contains` relationships (#860). */ uncontained?: Record<string, string> }
+export type PatchSide = { v: 1; snapshot: string; workspace: Record<string, string>; doc_refs: Record<string, DocRef[]>; relationships?: Record<string, string>; /** Each workspace digest without its relationships (#740). */ shapes?: Record<string, string>; /** And without its `contains` relationships (#860). */ uncontained?: Record<string, string>; /** And without its ORM sites, which are kept by file (#955). */ core?: Record<string, string>; sites?: Record<string, Record<string, string>> }
 const sideFile = (dataDir: string, id: string) => path.join(dataDir, 'cache', 'patch', `${id}.json`)
 
 export function readSide(dataDir: string, id: string): PatchSide | undefined {
