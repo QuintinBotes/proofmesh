@@ -30,7 +30,7 @@ export function hubsOf(db: Database.Database, includeGenerated: boolean): Snapsh
 }
 
 export function computeSummary(db: Database.Database): SnapshotSummary {
-  const files = db.prepare('select path, disposition, capabilities from file').all() as Array<{ path: string; disposition: string; capabilities: string }>
+  const files = db.prepare('select path, language, disposition, capabilities from file').all() as Array<{ path: string; language: string | null; disposition: string; capabilities: string }>
   const dispositions = { indexed: 0, excluded_by_rule: 0, unsupported: 0, failed: 0, pending: 0 }
   for (const f of files) dispositions[f.disposition as keyof typeof dispositions]++
   const indexedCaps = files.filter((f) => f.disposition === 'indexed').map((f) => JSON.parse(f.capabilities) as Record<string, string>)
@@ -49,7 +49,8 @@ export function computeSummary(db: Database.Database): SnapshotSummary {
     join assertion_evidence ae on ae.assertion_id = a.id join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id
     where a.resolution = 'unresolved' group by a.id order by f.path, e.start_byte limit 20`).all() as SnapshotSummary['unresolved']['sample'])
   const hubs = hubsOf(db, false)
-  const partialPaths = files.filter((f) => f.disposition === 'indexed' && (JSON.parse(f.capabilities) as Record<string, string>).symbols === 'partial').map((f) => f.path).sort()
+  // Only C# and Razor have conditional regions that go unread; another language's partial file is not blamed on #if (#954).
+  const partialPaths = files.filter((f) => f.disposition === 'indexed' && (f.language === 'csharp' || f.language === 'razor') && (JSON.parse(f.capabilities) as Record<string, string>).symbols === 'partial').map((f) => f.path).sort()
   const partialSymbols = { count: partialPaths.length, paths: partialPaths.slice(0, 5) }
   const calls = tally(unresolvedRows.filter((r) => r.call))
   // Which missing packages the dependency_missing sites are blamed on, from the detail the adapter attached.
