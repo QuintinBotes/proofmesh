@@ -5228,6 +5228,18 @@
     ],
     "FR9224": [
       "packages/proofmesh/test/patch-doc-links-864.test.ts"
+    ],
+    "FR9310": [
+      "packages/proofmesh/test/typescript-canonical-types-687.test.ts"
+    ],
+    "FR9311": [
+      "packages/proofmesh/test/typescript-canonical-types-687.test.ts"
+    ],
+    "FR9312": [
+      "packages/proofmesh/test/typescript-canonical-types-687.test.ts"
+    ],
+    "FR9313": [
+      "packages/proofmesh/test/typescript-canonical-types-687.test.ts"
     ]
   },
   "manual": {
