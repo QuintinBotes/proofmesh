@@ -179,7 +179,7 @@ public static class NoExecutionLoader
             var owner = OwnerOf(f);
             // A project whose SDK does not compile Razor does not compile a stray .razor file either (#881). Its .cshtml views are content the host
             // compiles (a plugin's), so they are read in the project's namespace with its references, whatever its SDK (#945).
-            if (owner is not null && (Razor.IsRazor(f) ? owner.RazorSdk && owner.DefaultCompileItems || f.EndsWith(".cshtml", StringComparison.OrdinalIgnoreCase) : owner.DefaultCompileItems)) members[owner.Path].Add(f);
+            if (owner is not null && (!Razor.IsRazor(f) || owner.RazorSdk || f.EndsWith(".cshtml", StringComparison.OrdinalIgnoreCase)) && owner.DefaultCompileItems) members[owner.Path].Add(f);
             else if (owner is null) loose.Add(f);
         }
         foreach (var p in projects)

@@ -32,6 +32,17 @@ describe('FR9900 a .cshtml file of a plain Microsoft.NET.Sdk project is read as 
   }, 240000)
 })
 
+describe('FR9900 EnableDefaultCompileItems=false keeps an unlisted .cshtml out, and a listed one is read', () => {
+  it('reads only the view a Compile item names', async () => {
+    const project = PROJECT.replace('</PropertyGroup>', '<EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup><ItemGroup><Compile Include="Models\\ConfigModel.cs" /><Compile Include="Views\\Configure.cshtml" /></ItemGroup>')
+    const { dataDir } = await indexedRepo({ ...files, 'Shop.Plugin/Shop.Plugin.csproj': project, 'Shop.Plugin/Views/Other.cshtml': '<div>@Model</div>\n' })
+    withSnapshot(dataDir, (db) => {
+      const symbols = (path: string) => (db.prepare("select count(*) as n from symbol s join file f on f.id = s.file_id where f.path = ? and s.kind = 'class'").get(path) as { n: number }).n
+      expect([symbols('Shop.Plugin/Views/Configure.cshtml'), symbols('Shop.Plugin/Views/Other.cshtml')]).toEqual([1, 0])
+    })
+  }, 240000)
+})
+
 describe('FR9901 a stray .razor file of such a project stays out of its compilation', () => {
   it('is not read as a component', async () => {
     const { dataDir } = await indexedRepo({ ...files, 'Shop.Plugin/Stray.razor': '<p>@Name</p>\n@code { string Name = ""; }\n' })
