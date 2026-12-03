@@ -276,7 +276,7 @@ export function deployFacts(paths: string[], ctx: DeployContext): { symbols: Fac
         built = images.get(file)
         const target = built && (stage ? built.stages.find((x) => x.alias === stage) : built.final)
         const site = member(s.value, 'build')!
-        rel('builds_from', id, doc, site.start, site.value.end, target ? { resolution: 'resolved', target: { symbol: target.id } } : { resolution: 'unresolved', reason: 'dependency_missing' }, 'compose_build', { dockerfile: file })
+        rel('builds_from', id, doc, site.start, site.value.end, target ? { resolution: 'resolved', target: { symbol: target.id } } : { resolution: 'unresolved', reason: 'dependency_missing' }, 'compose_build', { dockerfile: file, context: join(dir, context) })
       } else if (image) { const site = member(s.value, 'image')!; rel('references', id, doc, site.start, site.value.end, external('docker', image), 'compose_image', { image }) }
       const deps = at(s.value, 'depends_on')
       for (const d of deps?.kind === 'object' ? deps.members!.map((m) => ({ name: m.key, start: m.start, end: m.start + m.key.length })) : items(deps).flatMap((i) => (lit(i) ? [{ name: lit(i)!, start: i.start, end: i.end }] : []))) {
