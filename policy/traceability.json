@@ -5891,6 +5891,18 @@
     "FR9842": [
       "apps/observatory/test/terrain.test.ts"
     ],
+    "FR9870": [
+      "packages/proofmesh/test/backstage-title-940.test.ts"
+    ],
+    "FR9871": [
+      "packages/proofmesh/test/backstage-title-940.test.ts"
+    ],
+    "FR9872": [
+      "packages/proofmesh/test/backstage-title-940.test.ts"
+    ],
+    "FR9873": [
+      "packages/proofmesh/test/backstage-title-940.test.ts"
+    ],
     "FR9770": [
       "packages/proofmesh/test/snapshot-transfer.test.ts"
     ],
