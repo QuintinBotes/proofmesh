@@ -205,7 +205,8 @@ export function resolveGo(m: Model, rels: Rel[]): Map<Rel, Rel> {
       else if (imp?.state === 'undeclared') out.set(rel, undeclared(rel, [imp.project!]))
       continue
     }
-    if (rel.type !== 'calls') continue
+    // A Go route (#878) names its handler as a call names its callee, and is bound by the same rules.
+    if (rel.type !== 'calls' && !(rel.type === 'exposes' && rel.detail?.rule === 'go_route')) continue
     const callee = rel.detail?.callee
     if (!callee) continue
     const qualifier = rel.detail?.qualifier, shadowed = rel.detail?.shadowed === 'local'
@@ -266,6 +267,11 @@ export function resolveGo(m: Model, rels: Rel[]): Map<Rel, Rel> {
   for (const rel of chainCalls.sort((a, b) => a.site.range.end_byte - b.site.range.end_byte)) {
     const owner = returnedAt.get(`${rel.site.path}#${rel.detail!.go_receiver_call_end}`)
     if (owner) bindMethod(rel, owner, rel.detail!.callee!, 'go_method_result_receiver')
+  }
+  // A route's handler found by its name is the one the endpoint exposes, as an override found by its name is the base's: resolved for the walks that follow routes, and read as inferred.
+  for (const [rel, bound] of [...out]) if (rel.type === 'exposes' && bound.resolution === 'candidate') {
+    const { candidates, ...rest } = bound
+    out.set(rel, { ...rest, resolution: 'resolved', target: { symbol: candidates![0]! }, detail: { ...bound.detail, rule: 'go_route', bound_by: bound.detail?.rule ?? '', inferred: 'name_match' } })
   }
   return out
 }
