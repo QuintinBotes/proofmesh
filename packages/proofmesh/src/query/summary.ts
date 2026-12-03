@@ -16,6 +16,8 @@ export type SnapshotSummary = {
   /** External inputs the adapters needed but could not find, such as packages missing from the NuGet cache (A2). */
   missing_inputs: string[]
   call_sites: number
+  /** Indexed files whose symbols an adapter read only in part (C# code under a conditional directive no define enables), sorted by path; `paths` is the first few (FR9140). */
+  partial_symbols: { count: number; paths: string[] }
   hubs: Array<{ id: string; kind: string; name: string; qualified_name: string; path: string; inbound: number }>
 }
 
@@ -27,7 +29,7 @@ export function hubsOf(db: Database.Database, includeGenerated: boolean): Snapsh
 }
 
 export function computeSummary(db: Database.Database): SnapshotSummary {
-  const files = db.prepare('select disposition, capabilities from file').all() as Array<{ disposition: string; capabilities: string }>
+  const files = db.prepare('select path, disposition, capabilities from file').all() as Array<{ path: string; disposition: string; capabilities: string }>
   const dispositions = { indexed: 0, excluded_by_rule: 0, unsupported: 0, failed: 0, pending: 0 }
   for (const f of files) dispositions[f.disposition as keyof typeof dispositions]++
   const indexedCaps = files.filter((f) => f.disposition === 'indexed').map((f) => JSON.parse(f.capabilities) as Record<string, string>)
@@ -46,6 +48,8 @@ export function computeSummary(db: Database.Database): SnapshotSummary {
     join assertion_evidence ae on ae.assertion_id = a.id join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id
     where a.resolution = 'unresolved' group by a.id order by f.path, e.start_byte limit 20`).all() as SnapshotSummary['unresolved']['sample'])
   const hubs = hubsOf(db, false)
+  const partialPaths = files.filter((f) => f.disposition === 'indexed' && (JSON.parse(f.capabilities) as Record<string, string>).symbols === 'partial').map((f) => f.path).sort()
+  const partialSymbols = { count: partialPaths.length, paths: partialPaths.slice(0, 5) }
   const calls = tally(unresolvedRows.filter((r) => r.call))
   // Which missing packages the dependency_missing sites are blamed on, from the detail the adapter attached.
   // A site names every package its project lacks; it counts once under each, so the counts say what restoring one package could fix.
@@ -56,7 +60,7 @@ export function computeSummary(db: Database.Database): SnapshotSummary {
   const total = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0)
   const adapters = JSON.parse((db.prepare("select value from meta where key = 'adapters'").get() as { value: string } | undefined)?.value ?? '[]') as Array<{ external_inputs?: string[] }>
   const missing_inputs = adapters.flatMap((a) => (a.external_inputs ?? []).filter((i) => i.endsWith(' missing'))).sort()
-  return { files_discovered: files.length, dispositions, capabilities, unresolved: { count: total(by_reason), sample, by_reason }, unresolved_calls: { count: total(calls), by_reason: calls, dependency_missing_by_package: byPackage }, missing_inputs, call_sites: (db.prepare("select count(*) as n from assertion where type = 'calls'").get() as { n: number }).n, hubs }
+  return { files_discovered: files.length, dispositions, capabilities, unresolved: { count: total(by_reason), sample, by_reason }, unresolved_calls: { count: total(calls), by_reason: calls, dependency_missing_by_package: byPackage }, missing_inputs, call_sites: (db.prepare("select count(*) as n from assertion where type = 'calls'").get() as { n: number }).n, hubs, partial_symbols: partialSymbols }
 }
 
 const memo = new Map<string, SnapshotSummary>()
@@ -77,7 +81,7 @@ export function snapshotSummary(db: Database.Database, snapshotId: string): Snap
   if (hit) return hit
   const stored = db.prepare("select value from meta where key = 'summary'").get() as { value: string } | undefined
   const parsed = stored ? (JSON.parse(stored.value) as SnapshotSummary) : undefined
-  const summary = parsed?.unresolved_calls && parsed.missing_inputs && parsed.call_sites !== undefined ? parsed : computeSummary(db)
+  const summary = parsed?.unresolved_calls && parsed.missing_inputs && parsed.call_sites !== undefined && parsed.partial_symbols ? parsed : computeSummary(db)
   memo.set(snapshotId, deepFreeze(summary))
   return summary
 }

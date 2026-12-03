@@ -19,7 +19,8 @@ export const MAX_DEPTH = 200
 export function parseYaml(text: string): DocNode {
   const docs = parseAllDocuments(text, { schema: 'failsafe', prettyErrors: false, strict: true, uniqueKeys: false, merge: false })
   const docList = Array.isArray(docs) ? docs : [docs]
-  for (const d of docList) if (d.errors.length) throw new ParseError(d.errors[0]!.message.split('\n')[0]!, d.errors[0]!.pos[0])
+  // The package's 1024-character limit on an implicit key counts the whitespace and comments before the key, so a blanked block scalar (FR2263) or a long comment block trips it on valid YAML (FR9120): only a key that is itself over the limit is refused.
+  for (const d of docList) { const e = d.errors.find((x) => x.code !== 'KEY_OVER_1024_CHARS' || x.pos[1] - x.pos[0] > 1024); if (e) throw new ParseError(e.message.split('\n')[0]!, e.pos[0]) }
   const doc = docList.find((d) => d.contents) ?? docList[0]
   if (!doc?.contents) return { kind: 'other', start: 0, end: 1 }
   let depth = 0

@@ -2332,3 +2332,13 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9154: MUST analyse again the files that name a module root (the first name of an absolute import) when a directory or module of that name first appears in, or last leaves, the repository, since a call through it is unresolved for another reason; MUST analyse every Python file again when the source folder `src` appears or goes.
 - FR9155: MUST analyse every Python file again when the first file that imports Pulumi is added or the last is deleted, since the Pulumi rules read every file only while one does.
 - FR9156: MUST give each of FR9150 to FR9155 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`. The Python adapter is 0.3.4, so cached Python facts are not reused from 0.3.3.
+- FR9120: MUST read a YAML deploy or OpenAPI file whose implicit key follows more than 1,024 characters of whitespace, comments or blanked text, as the `yaml` package's limit on a key's distance from its `:` counts them: a block scalar of an environment value, blanked when it is captured (FR2263), no longer fails the file as `invalid_yaml` (#854).
+- FR9121: MUST read the steps after such a scalar like those of a file with a short one: the `uses:` of a step, or a service of a compose file, that follows a long block scalar is read.
+- FR9122: MUST still refuse YAML with another error as `invalid_yaml`, such as an unclosed flow sequence, a duplicate key or an implicit key that is itself over 1,024 characters.
+- FR9123: MUST report build adapter version 0.3.1, so deploy files that failed before are analysed again.
+- FR9124: MUST give each of FR9120 to FR9123 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9130: MUST parse C# with every symbol a project or props file of the repository sets literally in `<DefineConstants>`, with no build trust: a member under `#if WORKSPACE` of a file linked into a project that defines `WORKSPACE` is in the snapshot (#855).
+- FR9131: MUST record the symbols of a C# file that holds text a conditional directive turned off as `partial`, and a file with none as `complete`.
+- FR9132: MUST say, in the limitations of an answer that carries the snapshot's standing limits, how many indexed files list symbols only in part and name the first five by path, saying that a member declared in conditional code no define enables is missing, not absent; an answer from a snapshot with no such file carries no such line.
+- FR9133: MUST report C# adapter version 0.1.13, so fact caches keyed before are analysed again.
+- FR9134: MUST give each of FR9130 to FR9133 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

@@ -488,6 +488,7 @@ function envelope(ctx: Ctx, tool: ToolName, requested: Limits | undefined, r: Pa
     git.ref === 'detached' || (git.behind_remote != null && git.fetched_at && Date.now() - Date.parse(git.fetched_at) > 86_400_000)
       ? `The snapshot is of ${git.ref === 'detached' ? 'a detached head' : `branch ${git.ref}`}; behind_remote counts the commits of ${git.behind_ref ?? 'no remote branch'} it lacks, as of the last fetch${git.fetched_at ? ` at ${git.fetched_at}` : ''}, without fetching, so it can understate how stale it is.`
       : null,
+    summary.partial_symbols.count ? `${summary.partial_symbols.count} indexed file${summary.partial_symbols.count === 1 ? ' lists' : 's list'} symbols only in part: conditional code no define enables was not read (C# \`#if\` regions no project's DefineConstants sets), so a member declared there is missing, not absent: ${summary.partial_symbols.paths.join(', ')}${summary.partial_symbols.count > summary.partial_symbols.paths.length ? `, and ${summary.partial_symbols.count - summary.partial_symbols.paths.length} more` : ''}.` : null,
     missing.length ? `${missing.length} external input${missing.length === 1 ? ' was' : 's were'} missing when this snapshot was built; ${blamed} unresolved site${blamed === 1 ? ' is' : 's are'} blamed on them as dependency_missing, and workspace_status counts them by package.` : null,
   ].filter((x): x is string => !!x)
   // A snapshot published with files missing says so in every answer, compact and lean included (FR343).
