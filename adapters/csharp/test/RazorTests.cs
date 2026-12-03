@@ -6,7 +6,7 @@ using Xunit;
 namespace Proofmesh.Adapter.CSharp.Tests;
 
 // #881: a .razor file read as C# without the Razor source generator, every fact cited at the file's own text.
-// Traced in policy/traceability.json: FR9640 FR9641 FR9642 FR9643 FR9644 FR9645 FR9646 FR9648.
+// Traced in policy/traceability.json: FR9640 FR9641 FR9642 FR9643 FR9644 FR9645 FR9646 FR9648 FR9654 FR9655.
 public class RazorTests
 {
     private sealed record Read(List<FactRelationship> Relationships, List<FactSymbol> Symbols, byte[] Bytes, RazorTree Tree)
@@ -120,6 +120,27 @@ public class RazorTests
         Assert.Contains("public IndexModel Model => default!;", page);
         Assert.Contains("namespace AspNetCoreGeneratedDocument;", view);
         Assert.Contains("class Views_Home_Index : global::Microsoft.AspNetCore.Mvc.Razor.RazorPage<Foo.Bar>", view);
+    }
+
+    // FR9654: a file ending inside a character literal is a gap, not an exception.
+    [Theory]
+    [InlineData("@code { char c = '\\")]
+    [InlineData("@{ var c = '\\")]
+    [InlineData("@(Foo('\\")]
+    public void A_file_ending_inside_a_character_literal_is_a_gap_not_a_failure(string razor)
+    {
+        var tree = Razor.Generate("Pages/P.razor", razor, "App", []);
+
+        Assert.NotEmpty(tree.Gaps);
+    }
+
+    // FR9655: only `<Name` followed by whitespace, `/` or `>` is a tag, and nothing in a script or style is.
+    [Fact]
+    public void A_less_than_sign_or_script_text_is_not_a_component_tag()
+    {
+        var razor = "<script>if (i<Child ) { x = '<Child />'; }</script>\n<style>a<Child b {}</style>\n<p>for (i<Child;i++) a<Child.Name;</p>\n<Real />\n";
+
+        Assert.Equal(["Real"], Razor.Generate("Pages/P.razor", razor, "App", []).Tags.Select(t => t.Name));
     }
 
     // Every character of what is generated stands for a place in the file, whatever part of the file was written so far: a truncated file is a gap, not a failure.

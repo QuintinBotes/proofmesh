@@ -191,9 +191,9 @@ describe('FR9648 what the reading of a file cannot follow is partial, with the r
 })
 
 describe('FR9649 the C# adapter version reflects the Razor reading', () => {
-  it('the C# adapter is version 0.1.15 or later', () => {
+  it('the C# adapter is version 0.1.17 or later', () => {
     const v = /const string AdapterVersion = "([\d.]+)";/.exec(fs.readFileSync(`${ROOT}/adapters/csharp/Program.cs`, 'utf8'))![1]!.split('.').map(Number)
-    expect(v[0]! * 1e6 + v[1]! * 1e3 + v[2]!).toBeGreaterThanOrEqual(1015)
+    expect(v[0]! * 1e6 + v[1]! * 1e3 + v[2]!).toBeGreaterThanOrEqual(1017)
   })
 })
 

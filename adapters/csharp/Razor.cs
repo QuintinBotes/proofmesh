@@ -201,7 +201,7 @@ public static class Razor
             if (c == '/' && p + 1 < t.Length && t[p + 1] == '*') { var e = t.IndexOf("*/", p + 2, StringComparison.Ordinal); return e < 0 ? t.Length : e + 2; }
             if (c == '\'')
             {
-                if (p + 1 < t.Length && t[p + 1] == '\\') { var e = t.IndexOf('\'', p + 3); return e < 0 || e - p > 10 ? p : e + 1; }
+                if (p + 1 < t.Length && t[p + 1] == '\\') { var e = p + 3 <= t.Length ? t.IndexOf('\'', p + 3) : -1; return e < 0 || e - p > 10 ? p : e + 1; }
                 return p + 2 < t.Length && t[p + 2] == '\'' ? p + 3 : p;
             }
             if (c != '"') return p;
@@ -281,10 +281,19 @@ public static class Razor
                     if (mode == Mode.Element && depth == 0) return;
                     continue;
                 }
-                if (!char.IsLetter(t[i + 1])) { i++; continue; }
+                if (!IsTagStart(i)) { i++; continue; }
                 if (Tag()) depth++;
                 if (mode == Mode.Element && depth == 0) return;
             }
+        }
+
+        // `<Name` opens a tag only when the name ends at whitespace, `/` or `>`: `i<N;` and `a<b` do not.
+        private bool IsTagStart(int p)
+        {
+            if (p + 1 >= t.Length || !char.IsLetter(t[p + 1])) return false;
+            var q = p + 1;
+            while (q < t.Length && (char.IsLetterOrDigit(t[q]) || t[q] is '.' or '-' or '_' or ':')) q++;
+            return q < t.Length && (char.IsWhiteSpace(t[q]) || t[q] is '/' or '>');
         }
 
         /// <summary>An opening tag at i, with its attributes read; true when an end tag closes it.</summary>

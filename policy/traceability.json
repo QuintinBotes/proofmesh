@@ -5529,6 +5529,12 @@
     "FR9653": [
       "packages/proofmesh/test/csharp-razor-reuse-881.test.ts"
     ],
+    "FR9654": [
+      "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR9655": [
+      "adapters/csharp/test/RazorTests.cs"
+    ],
     "FR9700": [
       "e2e/open-in-editor.spec.ts"
     ],

@@ -2438,7 +2438,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9572: MUST still reach every override from a call through the base type and from a walk that starts at the base method.
 - FR9573: MUST, in `analyze_impact`, carry the type the other way: a member reached upward from an override is called on an object of the override's type, so the callers of an inherited method that name a sibling class, and the members of a sibling class that call it on `this`, are not dependents, while a caller through the base type is.
 - FR9574: MUST, in `find_tests`, follow the same rule, so a test that runs a `CityRepo` does not cover `BillRepo.Load` and a test through the base type covers both.
-- FR9575: MUST report C# adapter version 0.1.15 or later, so fact caches keyed before are analysed again.
+- FR9575: MUST report C# adapter version 0.1.17 or later, so fact caches keyed before are analysed again.
 - FR9576: MUST apply `receiver_type` in the forward walk of `get_property_reads` too, so a method a base class declares, called on a class that does not override what it dispatches to, reads nothing of its siblings' overrides.
 - FR9577: MUST give each of FR9570 to FR9576 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9314: MUST declare a TypeORM or Prisma table, or an HTTP endpoint, that several TypeScript files name in the smallest path that names it, at its first site there, whatever programs the files fall in (#687).
@@ -2456,11 +2456,13 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9646: MUST cite every fact of a `.razor` or `.cshtml` file at the bytes and lines of the file itself, after a byte order mark or text that is not ASCII, and cite a fact about text the reading adds (the base class of a component) at the character of the file it stands for, so no range is empty.
 - FR9647: MUST NOT list in `find_unused` a method, property or component that only a `.razor` or `.cshtml` file calls, references, injects or renders, nor a routable component or Razor Page.
 - FR9648: MUST mark a `.razor` or `.cshtml` file whose reading cannot follow a construct (a block or expression never closed, a statement without braces) `partial` in its syntax, with an unresolved `references` row at the construct whose `detail.rule` is `razor_gap` and `detail.why` the reason; and MUST fail the files with the reason `razor_not_read_in_trusted_build` under a trusted build, whose generated trees cannot be mapped back to the file, never leave them silently out.
-- FR9649: MUST report C# adapter version 0.1.15 or later, so fact caches keyed before are analysed again.
+- FR9649: MUST report C# adapter version 0.1.17 or later, so fact caches keyed before are analysed again.
 - FR9650: MUST analyse again the files that render a component (name its tag) when a `.razor` file declaring a component is added or removed, since no C# token of theirs spells its name, and analyse no other file again when a component no tag names is added or when a method body of a component is edited.
 - FR9651: MUST say in `docs/proofmesh/languages.md` what the reading without the generator does not follow: the value of a component parameter not beginning with `@`, tag helpers, what an imports file lends, and the trusted build.
 - FR9652: MUST give each of FR9640 to FR9651 and FR9653 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9653: MUST seal, for the index that follows an edit of a `.razor` file (lines moved above the code, a method body, a new component a tag then names), the snapshot a clean index of the same tree seals.
+- FR9654: MUST read a `.razor` or `.cshtml` file that ends inside a character literal (`'\`) as partial facts plus a `razor_gap`, never fail the file.
+- FR9655: MUST treat `<Name` in markup as a tag only when the name is followed by whitespace, `/` or `>`, and read nothing inside `<script>` or `<style>` as a tag, so text like `i<N;` renders no component.
 - FR9700: MUST show an "Open in editor" link beside the file and line of an evidence row (the evidence panel, a change review row and a claims row) only when an editor is set in Observatory settings; with none set, which is the default, no link is shown (#893).
 - FR9701: MUST build the link from the chosen editor's URL scheme and the registered root of the repository: `vscode://file/<abs>:<line>`, `cursor://file/<abs>:<line>`, `zed://file/<abs>:<line>` or `idea://open?file=<abs>&line=<line>`.
 - FR9702: MUST keep the choice in this browser only, and treat a browser that blocks storage as having none chosen.
