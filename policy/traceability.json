@@ -5620,6 +5620,12 @@
     ],
     "FR9714": [
       "packages/proofmesh/test/troubleshooting-892.test.ts"
+    ],
+    "FR9780": [
+      "adapters/csharp/test/AdapterUnitTests.cs"
+    ],
+    "FR9781": [
+      "adapters/csharp/test/AdapterUnitTests.cs"
     ]
   },
   "manual": {

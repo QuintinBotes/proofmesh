@@ -209,4 +209,21 @@ public class AdapterUnitTests
         Assert.False(loaded.Single().DependenciesMissing);
         Assert.Contains(diagnostics, d => d.Message.Contains("cannot evaluate"));
     }
+
+    [Fact]
+    public void The_heartbeat_keeps_beating_while_pool_workers_are_blocked_on_one_lock()
+    {
+        // FR9780 (traced with FR9781). As AnalyzeAsync binds under memory pressure (#922): every pool worker waits on one lock while a holder works, so the pool is saturated.
+        // A thread-pool timer at this period was measured silent for 2.8 s here; the heartbeat must not be.
+        var period = TimeSpan.FromMilliseconds(100);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var gate = new object();
+        TimeSpan last = TimeSpan.Zero, longest = TimeSpan.Zero;
+        using var stop = new CancellationTokenSource();
+        Heartbeat.Start(period, () => { lock (gate) { longest = longest > clock.Elapsed - last ? longest : clock.Elapsed - last; last = clock.Elapsed; } }, stop.Token);
+        var one = new object();
+        Parallel.For(0, 60, _ => { lock (one) { var end = clock.Elapsed + period; while (clock.Elapsed < end) { } } });
+        stop.Cancel();
+        lock (gate) Assert.True(longest < TimeSpan.FromSeconds(1), $"the heartbeat was silent for {longest.TotalSeconds:F1} s");
+    }
 }

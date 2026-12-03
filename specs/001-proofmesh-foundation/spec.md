@@ -2491,3 +2491,5 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9712: MUST list every reason `snapshot built whole: <reason>` can give in that guide, and fail a test when the fixed words of one are missing.
 - FR9713: MUST cover the Node, pnpm and dotnet install failures and a plugin without the CLI in that guide, and link it from `README.md` and the plugin's README.
 - FR9714: MUST give each of FR9710 to FR9713 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9780: The C# adapter MUST send its `working:` heartbeat from a thread of its own, not from the thread pool, so it still writes every ten seconds while every pool worker binding a request waits on the one-at-a-time lock taken under memory pressure, and the core does not stop a working adapter as silent (#922; C# adapter 0.1.18).
+- FR9781: MUST give FR9780 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
