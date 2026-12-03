@@ -257,6 +257,12 @@ public static class Extractor
             ? new Dictionary<string, string>(detail ?? []) { ["non_virtual"] = "true" }
             : detail;
 
+    /// <summary>A call of an instance method on `this`, written `X()`, `this.X()` or `base.X()`, runs on the caller's own object, so a member it reaches by dispatch is an override of that object's type (#869).</summary>
+    private static Dictionary<string, string>? ThisDetail(ExpressionSyntax node, ISymbol member, Dictionary<string, string>? detail) =>
+        node is InvocationExpressionSyntax { Expression: IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax or BaseExpressionSyntax } } && member is IMethodSymbol { IsStatic: false, MethodKind: MethodKind.Ordinary }
+            ? new Dictionary<string, string>(detail ?? []) { ["receiver"] = "this" }
+            : detail;
+
     private sealed record Resolved(string Resolution, FactRef? Target = null, string? Reason = null, IReadOnlyList<string>? Candidates = null, Dictionary<string, string>? Detail = null);
 
     internal static FactRef External(ISymbol s)
@@ -270,7 +276,7 @@ public static class Extractor
     {
         var info = model.GetSymbolInfo(node);
         if (info.Symbol is { } sym)
-            return index.LocalIdOf(sym) is { } local ? new Resolved("resolved", FactRef.Sym(local), Detail: NonVirtualDetail(node, sym, ClosedDetail([DispatchedThrough(model, node, sym)]))) : new Resolved("resolved_external", External(sym));
+            return index.LocalIdOf(sym) is { } local ? new Resolved("resolved", FactRef.Sym(local), Detail: ThisDetail(node, sym, NonVirtualDetail(node, sym, ClosedDetail([DispatchedThrough(model, node, sym)])))) : new Resolved("resolved_external", External(sym));
         var candidates = info.CandidateSymbols.Select(index.LocalIdOf).OfType<string>().Distinct().Order(StringComparer.Ordinal).ToList();
         var why = new Dictionary<string, string> { ["why"] = $"the call does not bind: {info.CandidateReason}" };
         if (candidates.Count == 1 && info.CandidateSymbols.Length == 1) return new Resolved("candidate", Reason: "outside_capability", Candidates: candidates, Detail: why);
