@@ -230,12 +230,10 @@ export function workspaceDependents(ws: Workspace, reached: Map<string, number>,
 /**
  * #884: find_unused across a linked workspace. A symbol another member uses through a resolved package or route link is used and leaves the list; one only that member's
  * tests use is reachable_only_by test; one it reaches through a candidate link, or by an unresolved call that names it, is possibly_used with the count of such sites; a
- * public export no member reaches in any way is unused. Nothing is promoted to unused when this repository's side of the link file is older than its snapshot (a new symbol
- * is not in it) or when no other member was read.
+ * public export no member reaches stays reachable_only_by public_export, never unused: an application outside the workspace may use it.
  */
 export function unusedAcross(ws: Workspace, rows: UnusedRow[], includeTests: boolean): { rows: UnusedRow[]; read: Array<Repository & { snapshot_id: string }> } {
   const read = [...new Map(ws.header.flatMap((h) => h.members).filter((m) => m.id !== ws.self).map((m) => [m.id, m])).values()]
-  const selfStale = ws.header.some((h) => h.members.some((m) => m.id === ws.self && !m.current))
   const hits = new Map<string, Inbound[]>()
   for (const r of ws.inbound(rows.map((u) => u.id), [...PACKAGE_SYMBOL_TYPES, 'calls_endpoint'], undefined, true)) (hits.get(r.target) ?? hits.set(r.target, []).get(r.target)!).push(r)
   const names = read.map((m) => unresolvedCallNames(ws.member(m.id, m.snapshot_id).db))
@@ -248,7 +246,7 @@ export function unusedAcross(ws: Workspace, rows: UnusedRow[], includeTests: boo
     if (by === 'test' || by === 'framework') { out.push(row); continue }
     const candidates = new Set(mine.map((h) => h.assertion_id)).size, sites = candidates + names.reduce((n, m) => n + (m.get(r.name) ?? 0), 0)
     if (sites) out.push({ ...r, group: 'possibly_used', sites: (r.sites ?? 0) + sites, ...(r.inferred || candidates ? { inferred: true } : {}) })
-    else out.push(by === 'public_export' && read.length && !selfStale ? { ...r, group: 'unused' } : row)
+    else out.push(row)
   }
   const rank = (u: UnusedRow) => (u.group === 'unused' ? 0 : u.group === 'reachable_only_by' ? 1 : 2)
   const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)

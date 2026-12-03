@@ -66,17 +66,18 @@ describe('FR9680 FR9681 FR9682 FR9683 FR9684 FR9685 FR9686 FR9687 find_unused co
     expect(rows.find((r) => r.name === 'hidden')).toEqual({ name: 'hidden', group: 'unused' })
   }, 300000)
 
-  it('FR9681 FR9682 with include_workspace a used export leaves the list, a test-only one is reachable_only_by test, an unresolved call by name makes possibly_used, and the rest is unused', () => {
+  it('FR9681 FR9682 with include_workspace a used export leaves the list, a test-only one is reachable_only_by test, an unresolved call by name makes possibly_used, and a public export no member uses stays public_export', () => {
     const { d, ids } = workspace()
     const { env, rows } = listed(d, { repository_id: ids.lib, kinds: ['function'], include_workspace: true })
-    expect(rows).toEqual([
-      { name: 'parseMoney', group: 'unused' }, { name: 'legacyMoney', group: 'unused' }, { name: 'localHelper', group: 'unused' }, { name: 'hidden', group: 'unused' },
-      { name: 'roundMoney', group: 'reachable_only_by', by: 'test' }, { name: 'padMoney', group: 'possibly_used', sites: 1 },
-    ])
-    expect(rows.some((r) => r.name === 'formatMoney')).toBe(false)
-    expect(env.data.totals).toMatchObject({ unused: 4, reachable_only_by: { test: 1, public_export: 0 }, possibly_used: 1 })
-    // The members read, and the commit of each, are named.
-    expect(env.limitations.some((l) => /include_workspace read repo=svc@\w+, repo=web@\w+/.test(l))).toBe(true)
+    const byName = (n: string) => rows.find((r) => r.name === n)
+    for (const n of ['parseMoney', 'legacyMoney', 'localHelper']) expect(byName(n)).toEqual({ name: n, group: 'reachable_only_by', by: 'public_export' })
+    expect(byName('hidden')).toEqual({ name: 'hidden', group: 'unused' })
+    expect(byName('roundMoney')).toEqual({ name: 'roundMoney', group: 'reachable_only_by', by: 'test' })
+    expect(byName('padMoney')).toEqual({ name: 'padMoney', group: 'possibly_used', sites: 1 })
+    expect(byName('formatMoney')).toBeUndefined()
+    expect(env.data.totals).toMatchObject({ unused: 1, reachable_only_by: { test: 1, public_export: 3 }, possibly_used: 1 })
+    // The members read, and the commit of each, are named; a public export is not called unused because an app outside the workspace may use it.
+    expect(env.limitations.some((l) => /include_workspace read repo=svc@\w+, repo=web@\w+/.test(l) && l.includes('stays reachable_only_by public_export'))).toBe(true)
   }, 300000)
 
   it('FR9683 include_tests counts the other member\'s test as a user', () => {
@@ -85,7 +86,7 @@ describe('FR9680 FR9681 FR9682 FR9683 FR9684 FR9685 FR9686 FR9687 find_unused co
     expect(rows.some((r) => r.name === 'roundMoney')).toBe(false)
   }, 300000)
 
-  it('FR9684 a member whose snapshot is older than the link file, and a member not in it, are each named, and the library is not promoted to unused while its own side is stale', () => {
+  it('FR9684 a member whose snapshot is older than the link file, and a member not in it, are each named, and no public export is called unused, whether a member is stale or not linked, or the library itself is stale', () => {
     const { d, dirs, ids, run } = workspace()
     fs.appendFileSync(path.join(dirs.web, 'src', 'price.ts'), '\n// changed\n')
     run('index', dirs.web)
@@ -95,7 +96,9 @@ describe('FR9680 FR9681 FR9682 FR9683 FR9684 FR9685 FR9686 FR9687 find_unused co
     const { env } = listed(d, { repository_id: ids.lib, kinds: ['function'], include_workspace: true })
     expect(env.limitations.some((l) => l.includes('was built from older snapshots of web;'))).toBe(true)
     expect(env.limitations.some((l) => l.startsWith('batch is in workspace money but not in its link file'))).toBe(true)
-    // The library itself changed after the link file: a symbol it holds now may be missing from the file's side, so a public export is not called unused.
+    // A stale member and an unlinked member are present: the unused public export stays public_export.
+    expect(listed(d, { repository_id: ids.lib, kinds: ['function'], include_workspace: true }).rows.find((r) => r.name === 'parseMoney')).toMatchObject({ group: 'reachable_only_by', by: 'public_export' })
+    // The library itself changed after the link file: a symbol it holds now may be missing from the file's side, so it is not in the file's side; a public export is still never called unused.
     fs.appendFileSync(path.join(dirs.lib, 'src', 'index.ts'), 'export function newMoney(n: number): number { return n }\n')
     run('index', dirs.lib)
     const { rows } = listed(d, { repository_id: ids.lib, kinds: ['function'], include_workspace: true })
