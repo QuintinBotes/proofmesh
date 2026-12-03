@@ -5620,6 +5620,31 @@
     ],
     "FR9714": [
       "packages/proofmesh/test/troubleshooting-892.test.ts"
+    ],
+    "FR9770": [
+      "packages/proofmesh/test/snapshot-transfer.test.ts"
+    ],
+    "FR9771": [
+      "packages/proofmesh/test/snapshot-transfer.test.ts"
+    ],
+    "FR9772": [
+      "packages/proofmesh/test/snapshot-transfer.test.ts"
+    ],
+    "FR9773": [
+      "packages/proofmesh/test/export-graph.test.ts"
+    ],
+    "FR9774": [
+      "packages/proofmesh/test/export-graph.test.ts"
+    ],
+    "FR9775": [
+      "packages/proofmesh/test/export-graph.test.ts"
+    ],
+    "FR9776": [
+      "packages/proofmesh/test/export-graph.test.ts",
+      "packages/proofmesh/test/contract.test.ts"
+    ],
+    "FR9777": [
+      "packages/proofmesh/test/snapshot-transfer.test.ts"
     ]
   },
   "manual": {

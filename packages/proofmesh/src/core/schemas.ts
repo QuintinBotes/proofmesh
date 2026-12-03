@@ -13,6 +13,7 @@ const cache = new Map<string, ValidateFunction>(), tolerantCache = new Map<strin
 export const ENVELOPE_VERSION = '0.1'
 export const BUNDLE_FORMAT_VERSION = '0.1'
 export const SNAPSHOT_EXPORT_VERSION = '0.2'
+export const FACT_EXPORT_VERSION = '0.1'
 
 export const loadSchema = (relative: string): Record<string, unknown> =>
   JSON.parse(fs.readFileSync(path.join(schemasDir(), relative), 'utf8')) as Record<string, unknown>

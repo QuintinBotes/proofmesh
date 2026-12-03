@@ -59,7 +59,7 @@ import { weakestCapability, type CensusRow } from '../indexer/census.js'
 import { countLabel, duration, phaseLabel, progressReporter, stageTimer } from './progress.js'
 
 export const VERSION = '0.1.0'
-const SNAPSHOT_USAGE = 'usage: proofmesh snapshot pin <id> | snapshot unpin <id> | snapshot export <repository> [--snapshot <id>] --out <file> [--include-source] | snapshot import <repository> <file>'
+const SNAPSHOT_USAGE = 'usage: proofmesh snapshot pin <id> | snapshot unpin <id> | snapshot export <repository> [--snapshot <id>] --out <file> [--include-source] [--writer NAME] | snapshot import <repository> <file>'
 const MCP_USAGE = 'mcp [--editor] [--http [--port P]]           MCP server on stdio, or Streamable HTTP on loopback with a bearer token; --editor enables session-scoped TypeScript edits; [--tools P[,P]] lists tool profiles other than core (data, claims, extra, all, evidence); --tools agent lists five core tools with short schemas'
 const USAGE = `proofmesh ${VERSION}: a code graph that shows its work
 
@@ -112,7 +112,7 @@ Usage: proofmesh [--data-dir DIR] <command>
   verification run <vr_id> [--container IMAGE]   the host-side launcher: run an approved recipe in a disposable copy of the snapshot
   notes add <dir> | notes sync | notes list | notes accept <id>   curated memory notes
   bundle export <repository> --out <dir.pmb> [--query <json>]... [--include-source]   portable evidence bundle; source only with consent
-  export <repository> --format graphml|csv --out PATH [--path-prefix PATH] [--snapshot ID]   stream snapshot symbols and relationships
+  export <repository> --format graphml|csv|facts --out PATH [--path-prefix PATH] [--snapshot ID]   stream snapshot symbols and relationships; facts is JSON Lines, one assertion per line with all of its evidence
   export <repository> --format entities|utopia --out PATH [--workspace NAME] [--since EXPORT|SNAPSHOT] [--include-names]   incremental JSON Lines of stable-keyed entities and contract links for an organisational knowledge graph; counts only unless .proofmesh/export.yaml (or --include-names) lets names and paths out
   export <repository> --query JSON --format mermaid|dot|mermaid-sequence [--max-nodes N]   print a query diagram
   bundle check <dir.pmb>            verify a bundle offline, with no data directory
@@ -121,7 +121,7 @@ Usage: proofmesh [--data-dir DIR] <command>
   trail on <repo> | trail off <repo>   record the session trail of Claude Code sessions in this repository, and the subjects of each MCP query by its session (off by default): the paths and symbol ids they search, open, change and claim, never source text
   trail record | trail purge [--session <id>]   append trail entries (JSON lines on stdin; the plugin does this) | delete one session's trail and query subjects, or all
   snapshot pin <id> | snapshot unpin <id>
-  snapshot export <repository> [--snapshot <id>] --out <file> [--include-source]   write a snapshot built here, with a manifest of its commit, adapters and file hashes, and optional source
+  snapshot export <repository> [--snapshot <id>] --out <file> [--include-source] [--writer NAME]   write a snapshot built here, with a manifest of its commit, adapters and file hashes, and optional source
   snapshot import <repository> <file>   start from a snapshot built elsewhere for the same commit: verified against its hashes, the adapters here and the working tree, refused when anything does not match, and never over a snapshot the repository has
   mcp-config [--client claude-code|codex|cursor|vscode|gemini] [--scope project|user] [--write [<file>]]   print the client registration; --write adds it to the client's project file, keeping its other servers
   index <repository-id or path> [--rev <commit-ish>] [--no-wait] [--allow-partial] [--timings]   capture, analyse, seal, and publish a snapshot; --timings prints the milliseconds each stage took; --rev indexes a commit without touching the working tree; one index per repository at a time: a second waits, or with --no-wait exits INDEX_IN_PROGRESS; progress on stderr
@@ -881,9 +881,9 @@ export async function main(argv: string[]): Promise<number> {
       case 'trail': return await runTrail(dataDir, rest, take)
       case 'snapshot': {
         if (rest[0] === 'export' && rest[1]) {
-          const opts = [...rest], out = take(opts, '--out'), id = take(opts, '--snapshot'), includeSource = has(opts, '--include-source')
+          const opts = [...rest], out = take(opts, '--out'), id = take(opts, '--snapshot'), includeSource = has(opts, '--include-source'), writer = take(opts, '--writer')
           if (!out) throw new ProofmeshError('INVALID_ARGUMENT', SNAPSHOT_USAGE)
-          const m = exportSnapshot(dataDir, opts[1]!, id, path.resolve(out), `proofmesh by ${os.userInfo().username}`, includeSource)
+          const m = exportSnapshot(dataDir, opts[1]!, id, path.resolve(out), writer, includeSource)
           console.log(`snapshot ${m.snapshot.id} of commit ${m.commit} written to ${path.resolve(out)}: ${Object.keys(m.files).length} file hashes, ${m.store.bytes} bytes of sealed facts, ${includeSource ? 'source included' : 'no source'}`)
           console.log(`on a clone at that commit: proofmesh snapshot import <repository> ${path.resolve(out)}`)
           return 0

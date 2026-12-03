@@ -11,7 +11,7 @@ import type Database from 'better-sqlite3'
 import { ProofmeshError } from '../core/errors.js'
 import { queryId, sha256 } from '../core/hash.js'
 import { applyLimits, type AppliedLimits } from '../core/limits.js'
-import { BUNDLE_FORMAT_VERSION, check, ENVELOPE_VERSION, SNAPSHOT_EXPORT_VERSION } from '../core/schemas.js'
+import { BUNDLE_FORMAT_VERSION, check, ENVELOPE_VERSION, FACT_EXPORT_VERSION, SNAPSHOT_EXPORT_VERSION } from '../core/schemas.js'
 import type { Envelope, Limits, ListQueriesData } from '../core/generated.js'
 import { CATALOG_VERSION, Catalog, LEASE_OWNER, lastIndexFailure, noSnapshot, type ImportedSnapshot, type PropertyRead, type SnapshotRow, type TrailEntry } from '../meshstore/catalog.js'
 import { FORMAT_VERSION, openSnapshot } from '../meshstore/snapshot.js'
@@ -176,7 +176,7 @@ const PROFILES_NOTE = 'Over MCP, proofmesh mcp lists the core profile; start it 
 /** The version of every public contract this build speaks (FR037, FR076); COMPATIBILITY.md states the same versions and their policy. */
 export const CONTRACT: ListQueriesData['contract'] = {
   envelope: ENVELOPE_VERSION, snapshot_format: FORMAT_VERSION, link_format: LINK_FORMAT_VERSION, adapter_protocol: PROTOCOL_VERSION,
-  bundle_format: BUNDLE_FORMAT_VERSION, snapshot_export: SNAPSHOT_EXPORT_VERSION, catalog_migration: CATALOG_VERSION,
+  bundle_format: BUNDLE_FORMAT_VERSION, snapshot_export: SNAPSHOT_EXPORT_VERSION, fact_export: FACT_EXPORT_VERSION, catalog_migration: CATALOG_VERSION,
 }
 
 /** What a snapshot's references capability means for an answer, said once per snapshot. */

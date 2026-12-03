@@ -2491,3 +2491,11 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9712: MUST list every reason `snapshot built whole: <reason>` can give in that guide, and fail a test when the fixed words of one are missing.
 - FR9713: MUST cover the Node, pnpm and dotnet install failures and a plugin without the CLI in that guide, and link it from `README.md` and the plugin's README.
 - FR9714: MUST give each of FR9710 to FR9713 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9770: MUST write no operating-system user name, host name or home path into a snapshot export or a bundle: `origin.writer` is `proofmesh` unless the person passes `--writer NAME` to `snapshot export` or `bundle export` (#905).
+- FR9771: MUST set a snapshot export's `origin.exported_at` to the snapshot's own publish time, not the clock of the export (#905).
+- FR9772: MUST write the same bytes each time the same snapshot is exported with the same options (#905).
+- FR9773: MUST write `export <repository> --format facts --out PATH` as JSON Lines: a `header` line (`schema_version`, `snapshot`, `commit`), then one `assertion` line for each assertion in `--path-prefix` scope, each with its `origin`, `resolution`, `basis`, `reason`, adapter, adapter version, analysis mode, `source` and `target` (#904).
+- FR9774: MUST give every evidence row of an assertion in that line, not only the first: `path`, `start_line`, `end_line`, `start_byte`, `end_byte`, `object_hash` (the sha256 of the file the range was read from), `source_kind`, `extractor`, `extractor_version` and `analysis_mode` (#904).
+- FR9775: MUST give a candidate or ambiguous assertion its ranked `candidates` (`stable_key`, `rank`, `reason`), and an empty list to every other (#904).
+- FR9776: MUST fix each fact-export line in `schemas/fact-export/0.1.schema.json`, name its version as `fact_export` in `list_queries`' `contract` and in `COMPATIBILITY.md`, and treat a change as additive within 0.x (#904).
+- FR9777: MUST document the snapshot export file (the header line, the manifest line, `store.bytes` bytes of SQLite store, then each of `objects[]` in order), and how to read the store without Proofmesh, in `docs/proofmesh/operations.md` and the schema (#904).
