@@ -2625,3 +2625,14 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9860: MUST make only an HTML file that a source names (a quoted `.html` or `.htm` path in a file that says `templateUrl`, resolved against that file) part of the cache key of the TypeScript adapter's facts: an edit to any other HTML file leaves every TypeScript fact reused, with the snapshot still holding the edited file (#938).
 - FR9861: MUST still re-analyse a component when the template its `templateUrl` names is edited, so a patched snapshot equals a cold index (FR9617, FR9620).
 - FR9862: MUST give each of FR9860 and FR9861 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9920: MUST read a Kubernetes document of a file written with `{{ }}` whose only YAML error is an unquoted value that starts with an action (`image: {{ .Values.registry }}/api:{{ .Values.tag }}`): with each action replaced by a mark, the workload or service is recorded from its literal kind and `metadata.name`, and no value that holds an action or the mark (image, name, label) is taken (#946).
+- FR9921: MUST give a Service whose selector matches such a workload a resolved `exposes` to it.
+- FR9922: MUST leave a document whose kind or `metadata.name` holds an action unread, the file keeping `templated:helm` or `templated` and its partial symbols.
+- FR9923: MUST say, in a `find_symbols` answer that asks for `workload` or `service` rows (or finds none), that manifests written with `{{ }}` or not valid YAML are read only in part and name up to three of them, so a miss is not read as "none in this repository".
+- FR9924: MUST give each of FR9920 to FR9923 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9930: MUST join the prefix of every enclosing `Group` or `Route` whose closure takes no parameter and whose receiver is the call's receiver (`m.Group("/user", func() { m.Post("/login", h) })` is `POST user/login`), nested ones and a constant of the file included (#947).
+- FR9931: MUST, when such a prefix is not a string literal or a constant of the file, record the registration as an unresolved `exposes` with `detail.why` and no endpoint with a guessed path.
+- FR9932: MUST give each of FR9930 and FR9931 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9935: MUST singularize a Rails nested resource's parameter as ActiveSupport's default rules do for a word in `-ses`: `statuses` and `aliases` give `status` and `alias`, `buses` gives `bus`, `addresses` gives `address`, and `categories` still gives `category` (#948).
+- FR9936: MUST give a Laravel nested `apiResource` or `resource` the same singular (`statuses.replies` is `statuses/{status}/replies`), the rule being shared.
+- FR9937: MUST give each of FR9935 and FR9936 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
