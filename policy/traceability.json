@@ -6187,6 +6187,24 @@
     "FR10022": [
       "packages/proofmesh/test/release.test.ts"
     ],
+    "FR10030": [
+      "packages/proofmesh/test/csharp.mediatr-handle-967.test.ts"
+    ],
+    "FR10031": [
+      "packages/proofmesh/test/csharp.mediatr-handle-967.test.ts"
+    ],
+    "FR10032": [
+      "packages/proofmesh/test/csharp.mediatr-handle-967.test.ts"
+    ],
+    "FR10033": [
+      "packages/proofmesh/test/csharp.mediatr-handle-967.test.ts"
+    ],
+    "FR10035": [
+      "packages/proofmesh/test/find-tests-contract-link-967.test.ts"
+    ],
+    "FR10034": [
+      "packages/proofmesh/test/csharp.mediatr-handle-967.test.ts"
+    ],
     "FR10024": [
       "packages/proofmesh/test/release.test.ts"
     ],

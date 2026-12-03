@@ -78,6 +78,9 @@
       {"type": "dispatches_to", "from": "method Shop.Api.OrdersController.Place", "to": "class Shop.Application.PlaceOrderHandler", "detail": {"rule": "Send"}, "line": 17, "site_text": "mediator.Send(command)"},
       {"type": "dispatches_to", "from": "method Shop.Api.OrdersController.Notify", "to": "class Shop.Application.EmailOnOrderPlaced", "detail": {"rule": "Publish"}, "line": 34, "site_text": "mediator.Publish(new OrderPlaced(id))"},
       {"type": "dispatches_to", "from": "method Shop.Api.OrdersController.Notify", "to": "class Shop.Application.AuditOnOrderPlaced", "detail": {"rule": "Publish"}, "line": 34, "site_text": "mediator.Publish(new OrderPlaced(id))"},
+      {"type": "dispatches_to", "from": "method Shop.Api.OrdersController.Place", "to": "method Shop.Application.PlaceOrderHandler.Handle", "detail": {"rule": "Send"}, "line": 17, "site_text": "mediator.Send(command)"},
+      {"type": "dispatches_to", "from": "method Shop.Api.OrdersController.Notify", "to": "method Shop.Application.EmailOnOrderPlaced.Handle", "detail": {"rule": "Publish"}, "line": 34, "site_text": "mediator.Publish(new OrderPlaced(id))"},
+      {"type": "dispatches_to", "from": "method Shop.Api.OrdersController.Notify", "to": "method Shop.Application.AuditOnOrderPlaced.Handle", "detail": {"rule": "Publish"}, "line": 34, "site_text": "mediator.Publish(new OrderPlaced(id))"},
       {"type": "dispatches_to", "from": "method Shop.Api.OrdersController.Cancel", "reason": "outside_capability", "detail": {"rule": "Send", "why": "no handler of the request type is declared in the repository"}, "line": 20, "site_text": "mediator.Send(new CancelOrder(id))"},
       {"type": "dispatches_to", "from": "method Shop.Api.OrdersController.Forward", "reason": "outside_capability", "detail": {"rule": "Send", "why": "the request type is not statically known"}, "line": 37, "site_text": "mediator.Send(request)"}
     ],
