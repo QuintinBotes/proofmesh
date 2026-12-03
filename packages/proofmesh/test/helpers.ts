@@ -85,8 +85,9 @@ export function symbolId(dataDir: string, qualifiedName: string): string {
 }
 
 export function cli(args: string[], env: Record<string, string> = {}): { status: number | null; stdout: string; stderr: string } {
-  const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...process.env, ...env } })
-  return { status: r.status, stdout: r.stdout, stderr: r.stderr }
+  // spawnSync blocks the worker, so vitest's own test timeout cannot fire: a command that hangs would hold its shard until the CI step is killed. This ends it, and the test fails on a null status.
+  const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...process.env, ...env }, timeout: 300_000, killSignal: 'SIGKILL' })
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr + (r.error ? `\n${r.error.message}` : '') }
 }
 
 export type Row = { type: string; from: string; to: string | null; resolution: string; reason: string | null; origin: string; detail: Record<string, string> | null; line: number; path: string; candidates: string[] }
