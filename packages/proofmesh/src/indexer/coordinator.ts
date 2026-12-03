@@ -873,14 +873,19 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           for (const site of sites) if (!files.has(site)) evidenceFiles.push(fileId(site))
           const passes = list([...SEAMS, ...MENTIONS, ...rewritten])
           const stalePasses = 'select id from assertion where adapter in (select value from json_each(@passes))'
-          staleIds = patch!.go ? db.prepare(`${stalePasses}
-            or (adapter = 'syntax' and site_path in (select value from json_each(@sites)))`)
-            .pluck().all({ passes, sites: list(new Set([...sites, ...files])) }) as string[]
-            : db.prepare(`${stalePasses}
-            union select id from assertion where source_id in (select value from json_each(@named)) and adapter not in ('codeowners', 'env-vars')
+          const named = `select id from assertion where source_id in (select value from json_each(@named)) and adapter not in ('codeowners', 'env-vars')
             union select id from assertion where target_id in (select value from json_each(@named)) and adapter not in ('codeowners', 'env-vars')
             union select assertion_id from assertion_candidate where symbol_id in (select value from json_each(@old))
-            union select assertion_id from assertion_evidence where evidence_id in (select id from evidence where file_id in (select value from json_each(@files)))`).pluck().all({ passes, named: list([...old, ...pFileIds]), old: list(old), files: list(pFileIds) }) as string[]
+            union select assertion_id from assertion_evidence where evidence_id in (select id from evidence where file_id in (select value from json_each(@files)))`
+          if (patch!.go) staleIds = db.prepare(`${stalePasses}
+            or (adapter = 'syntax' and site_path in (select value from json_each(@sites)))`)
+            .pluck().all({ passes, sites: list(new Set([...sites, ...files])) }) as string[]
+          else {
+            const touchedIds = new Set(db.prepare(named).pluck().all({ named: list([...old, ...pFileIds]), old: list(old), files: list(pFileIds) }) as string[])
+            staleIds = [...new Set([...(db.prepare(stalePasses).pluck().all({ passes }) as string[]), ...touchedIds])]
+            // A doc link no re-analysed file names or cites is written again only when what it says changed (#864).
+            writer.keepMentions(new Set((db.prepare("select id from assertion where adapter in ('doc-links', 'doc-comments')").pluck().all() as string[]).filter((id) => !touchedIds.has(id))))
+          }
           // Positions: the re-analysed files' uses and bindings, and the declarations in them a use reaches. A key no file uses any more loses
           // its declaration; one first used here whose declaration is in another file would need that file's facts, so it builds whole.
           const key = (extractor: string, k: string) => JSON.stringify([extractor, k])
@@ -969,6 +974,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         writer.mentions(mentions.recorded.filter((m) => !m.source), { id: 'doc-links', version: DOC_LINKS_VERSION, mode: 'no_execution' })
         writer.mentions(mentions.recorded.filter((m) => m.source && m.target?.id !== m.source), docComments)
       })()
+      if (patch) log('debug', 'patch left doc links as they were', { left: writer.left, written: mentions.recorded.length - writer.left })
       // Hashing needs each file's captured text and the declared spans, so it follows the last write and costs adapters nothing (FR130).
       // The assertions a patch did not write again are gone before the environment variables read the calls of the wrappers.
       db.transaction(() => writer.dropUnwritten(staleIds))()
@@ -1116,6 +1122,10 @@ class FactWriter {
   /** Patching (#31): each assertion written, and those whose old edges, evidence and candidates were cleared before it was. */
   readonly written = new Set<string>()
   private cleared = new Set<string>()
+  /** Patching (#864): the doc links of the copy a patch may keep as they are. */
+  private kept = new Set<string>()
+  /** How many doc links the patch left as they were. */
+  left = 0
 
   constructor(
     private readonly db: Database.Database,
@@ -1153,6 +1163,9 @@ class FactWriter {
       dropAssertionEvidence: db.prepare('delete from assertion_evidence where assertion_id = ?'),
       dropCandidates: db.prepare('delete from assertion_candidate where assertion_id = ?'),
       dropAssertion: db.prepare('delete from assertion where id = ?'),
+      mentionRow: db.prepare(`select resolution, target_kind, detail,
+        (select group_concat(symbol_id) from (select symbol_id from assertion_candidate where assertion_id = ? order by rank)) as candidates,
+        (select group_concat(evidence_id) from assertion_evidence where assertion_id = ?) as evidence from assertion where id = ?`),
     }
   }
 
@@ -1400,11 +1413,16 @@ class FactWriter {
     return hash
   }
 
-  private evidence(filePath: string, range: { start_byte: number; end_byte: number; start_line: number; end_line: number }, kind: string, p: Producer, lexical = false): string {
+  private evidenceId(filePath: string, range: { start_byte: number; end_byte: number }, p: Producer, lexical = false): string {
     const hash = this.capturedHash(filePath, range)
     // Local uses and declarations cite a specific path even when a sibling file has identical bytes.
-    const id = lexical ? derivedId('ev', 24, hash, range.start_byte, range.end_byte, p.id, 'lexical', filePath)
+    return lexical ? derivedId('ev', 24, hash, range.start_byte, range.end_byte, p.id, 'lexical', filePath)
       : derivedId('ev', 24, hash, range.start_byte, range.end_byte, p.id)
+  }
+
+  private evidence(filePath: string, range: { start_byte: number; end_byte: number; start_line: number; end_line: number }, kind: string, p: Producer, lexical = false): string {
+    const hash = this.capturedHash(filePath, range)
+    const id = this.evidenceId(filePath, range, p, lexical)
     if (!this.seenEvidence.has(id)) {
       this.stmt.evidence!.run(id, this.fileId(filePath), hash, range.start_byte, range.end_byte, range.start_line, range.end_line, kind, p.id, p.version, p.mode)
       this.seenEvidence.add(id)
@@ -1616,6 +1634,14 @@ class FactWriter {
     }
   }
 
+  /** The doc links and comment references of the copy a patch may leave as they are: those that no re-analysed file names or cites (#864). */
+  keepMentions(ids: Set<string>): void { this.kept = ids }
+
+  private sameMention(id: string, resolution: string, targetKind: string | null, detail: string, candidates: string[], evidence: string): boolean {
+    const row = this.stmt.mentionRow!.get(id, id, id) as { resolution: string; target_kind: string | null; detail: string | null; candidates: string | null; evidence: string | null } | undefined
+    return !!row && row.resolution === resolution && row.target_kind === targetKind && row.detail === detail && (row.candidates ?? '') === candidates.join(',') && row.evidence === evidence
+  }
+
   /** The evidence of a range the core read itself, such as a documentation comment (FR2340). */
   docEvidence(filePath: string, range: { start_byte: number; end_byte: number; start_line: number; end_line: number }, p: Producer): string {
     return this.evidence(filePath, range, 'declaration', p)
@@ -1627,12 +1653,21 @@ class FactWriter {
    */
   mentions(rows: Mention[], p: Producer): void {
     for (const m of rows) {
-      const ev = this.evidence(m.path, { start_byte: m.start_byte, end_byte: m.end_byte, start_line: m.line, end_line: m.line }, 'reference_site', p), source = m.source ?? this.fileId(m.path), target = m.target
+      const range = { start_byte: m.start_byte, end_byte: m.end_byte, start_line: m.line, end_line: m.line }, source = m.source ?? this.fileId(m.path), target = m.target
       const type = m.source ? 'references' : 'mentions'
       const id = derivedId('as', 24, this.scope, type, source, m.path, m.start_byte, m.end_byte, target?.id ?? '')
       if (this.seenAssertion.has(id)) continue
+      const detail = canonicalJson({ text: m.text, ...(m.more ? { more: String(m.more) } : {}) })
+      // A row of the copy that already says this, citing the same evidence, stays as it is.
+      if (this.kept.has(id) && this.sameMention(id, target ? 'resolved' : 'ambiguous', target?.kind ?? null, detail, m.candidates ?? [], this.evidenceId(m.path, range, p))) {
+        this.seenAssertion.add(id)
+        this.written.add(id)
+        this.left++
+        continue
+      }
+      const ev = this.evidence(m.path, range, 'reference_site', p)
       this.seenAssertion.add(id)
-      this.assertion(id, type, 'documentation', target ? 'resolved' : 'ambiguous', m.source ? 'symbol' : 'file', source, target?.kind ?? null, target?.id ?? null, target ? null : 'ambiguous', canonicalJson({ text: m.text, ...(m.more ? { more: String(m.more) } : {}) }), p.id, p.version, p.mode)
+      this.assertion(id, type, 'documentation', target ? 'resolved' : 'ambiguous', m.source ? 'symbol' : 'file', source, target?.kind ?? null, target?.id ?? null, target ? null : 'ambiguous', detail, p.id, p.version, p.mode)
       if (target) this.stmt.edge!.run(source, type, target.id, 'resolved', id)
       ;(m.candidates ?? []).forEach((c, rank) => this.stmt.candidate!.run(id, c, rank, 'ambiguous'))
       this.stmt.assertionEvidence!.run(id, ev)
