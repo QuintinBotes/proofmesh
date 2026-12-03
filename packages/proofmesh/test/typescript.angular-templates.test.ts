@@ -48,6 +48,15 @@ describe('FR9610 to FR9617 Angular component templates are read on fixtures/ts-a
   })
 })
 
+describe('FR9962 FR9963 impact through an Angular template', () => {
+  it('lists the component a template calls and the component that renders it, not their members, and reads the template rows as inferred', async () => {
+    const { dataDir } = await indexedDataDir(fixtureRepo('ts-angular'))
+    const open = (tool(dataDir, 'find_symbols', { text: 'open' }).data.symbols as Array<{ id: string }>)[0]!
+    const rows = tool(dataDir, 'analyze_impact', { subject_ids: [open.id], envelope: 'full' }).data.dependents as Array<{ name: string; depth: number; relationship: string; basis: string }>
+    expect(rows.map((r) => [r.name, r.depth, r.relationship, r.basis])).toEqual([['OrderRowComponent', 1, 'calls', 'inferred'], ['OrderListComponent', 2, 'renders', 'inferred']])
+  }, 180000)
+})
+
 describe('FR9617 an edit to a templateUrl file re-analyses its component, from a warm cache as from a cold index', () => {
   const index = (d: string, repo: string) => { const r = cli(['--data-dir', d, 'index', repo]); expect(r.status, r.stderr).toBe(0); return /snapshot (snap_\w+) (?:published|unchanged)/.exec(r.stdout)![1]! }
   const fresh = (repo: string) => { const d = tmpDir(); for (const args of [['init'], ['repo', 'add', repo]]) expect(cli(['--data-dir', d, ...args]).status).toBe(0); return d }
