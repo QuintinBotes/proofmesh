@@ -2525,6 +2525,14 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9766: MUST give FR9765 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9767: MUST read the tiers of each language from `proofmesh status --json`, which lists every tier a language's files are read at, so a language with an imported SCIP index and files outside it shows both counts.
 - FR9768: MUST read a C# row's tiers from the census entry named `C#`, and MUST NOT call a row met when the census lists none of its language's files.
+- FR9780: MUST keep, in the outbound `dispatches_to` of a Python HTTP client call whose URL is a literal or a module constant with a scheme, `detail.url_scheme`, `detail.url_host` (host and port, never credentials) and `detail.url_path` (the path with its leading slash, without query).
+- FR9781: MUST leave the endpoint symbol's name, `VERB path`, unchanged, since one endpoint symbol serves every call to the same path.
+- FR9782: MUST narrow several equally good handlers of a client whose URL names a host to those under the build context of the Compose service whose name equals the host exactly (with or without a port; never its first label, so an external host is not a local service), and resolve the client when one remains, with `detail.host`, `detail.narrowed_by` `compose_service`, `detail.service` and a confidence of at most 0.8.
+- FR9783: MUST, where no Compose service maps the host, or none of the handlers is under it, leave the row as it was and give it `detail.host_unmapped` `true`, only where narrowing was tried, that is, several handlers matched.
+- FR9784: MUST record a URL whose host is built at run time, or a path on a base held in a variable, as `detail.host_unresolved` `true`, and never narrow by it.
+- FR9785: MUST read a Compose service's build context into `detail.context` of its `builds_from` row (syntax adapter 0.8.3).
+- FR9786: MUST NOT read a Kubernetes Service name or a conventions file as a host mapping; those hosts stay unmapped.
+- FR9787: MUST give each of FR9780 to FR9785 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9680: MUST answer `find_unused` for one repository as before when `include_workspace` is not given: a library's exports stay `reachable_only_by` `public_export` (#884).
 - FR9681: MUST, with `include_workspace: true`, count the other members of this repository's linked workspaces as users, from the latest sealed link file: a symbol a member reaches through a resolved `package_symbol` link is left out, and a public export no member reaches stays `reachable_only_by` `public_export`, never `unused`, because an application outside the workspace may use it.
 - FR9682: MUST list a symbol only a member's test code reaches as `reachable_only_by` `test`, and one a candidate link or an unresolved call that names it in another member could reach as `possibly_used` with the count of those sites.
