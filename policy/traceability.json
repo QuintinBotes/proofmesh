@@ -5691,7 +5691,8 @@
       "packages/proofmesh/test/snapshot-transfer.test.ts"
     ],
     "FR9772": [
-      "packages/proofmesh/test/snapshot-transfer.test.ts"
+      "packages/proofmesh/test/snapshot-transfer.test.ts",
+      "packages/proofmesh/test/bundle.test.ts"
     ],
     "FR9773": [
       "packages/proofmesh/test/export-graph.test.ts"
