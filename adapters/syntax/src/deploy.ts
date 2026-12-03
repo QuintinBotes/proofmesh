@@ -39,8 +39,10 @@ const why = (rule: string) => ({ rule, inferred: 'deploy_pattern' })
 const member = (n: DocNode | undefined, key: string) => (n?.kind === 'object' ? n.members!.find((m) => m.key === key) : undefined)
 const at = (n: DocNode | undefined, ...keys: string[]) => keys.reduce<DocNode | undefined>((x, k) => member(x, k)?.value, n)
 const items = (n: DocNode | undefined) => (n?.kind === 'array' ? n.items! : [])
+// A template action left in a document that only parses once it is replaced by this mark (FR9920) is no literal.
+const ACTION = '\uE000'
 /** A value read literally: a string with no template in it; anything else is not read, never guessed (FR2240 scenario 6). */
-const lit = (n: DocNode | undefined) => (n?.kind === 'string' && !n.value!.includes('{{') ? n.value! : undefined)
+const lit = (n: DocNode | undefined) => (n?.kind === 'string' && !n.value!.includes('{{') && !n.value!.includes(ACTION) ? n.value! : undefined)
 const keys = (n: DocNode | undefined) => (n?.kind === 'object' ? n.members!.map((m) => m.key) : items(n).flatMap((i) => (lit(i) ? [lit(i)!.split('=')[0]!] : [])))
 /** An image reference without its tag or digest, as two files that name one image both write it. */
 const repoOf = (image: string) => image.replace(/@.*$/, '').replace(/:[^/:]*$/, '')
@@ -315,7 +317,11 @@ export function deployFacts(paths: string[], ctx: DeployContext): { symbols: Fac
       if (!text.trim()) continue
       index++
       let root: DocNode
-      try { root = parseYaml(text); parsed++ } catch (e) { if (e instanceof NestingLimit) deep.push({ index, e }); else if (templated) unread++; else malformed.push({ index, e }); continue }
+      try {
+        // An unquoted value that starts with `{{ }}` is not YAML; with each action marked, kind and name of a Helm document are still read (FR9920).
+        try { root = parseYaml(text) } catch (e) { if (!templated || e instanceof NestingLimit) throw e; try { root = parseYaml(text.replace(/\{\{.*?\}\}/g, ACTION)) } catch { throw e } }
+        parsed++
+      } catch (e) { if (e instanceof NestingLimit) deep.push({ index, e }); else if (templated) unread++; else malformed.push({ index, e }); continue }
       const kind = lit(at(root, 'kind')), name = lit(at(root, 'metadata', 'name'))
       if (lit(at(root, 'apiVersion'))?.startsWith('backstage.io/')) {
         const namespace = (lit(at(root, 'metadata', 'namespace')) ?? 'default').toLowerCase()

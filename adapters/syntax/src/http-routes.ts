@@ -214,7 +214,17 @@ function goRoutes(root: Node, c: RouteContext, out: Routes): void {
     // Only a call on a router the rules know may have a path that is no literal; any other receiver must show a route.
     if (!router && !(pattern !== undefined && pattern.startsWith('/'))) continue
     if (!router && /^(Get|Post|Put|Delete|Patch|Head|Options|Connect|Trace)$/.test(field) && !(args.at(-1)?.type === 'func_literal' || /^(identifier|selector_expression)$/.test(args.at(-1)!.type))) continue
-    const base = router ?? { prefix: '', inferred: UNKNOWN }
+    let base: Router = router ?? { prefix: '', inferred: UNKNOWN }
+    // `m.Group("/user", func() { m.Post(...) })`: a closure with no parameter registers on the router it captured, under the group's prefix (FR9921).
+    const receiver = parts.fn.childForFieldName('operand')?.text, groups: Node[] = []
+    for (let n: Node | null = call.parent; n; n = n.parent) {
+      const owner = n.type === 'func_literal' && !named(n.childForFieldName('parameters')).length ? callOf(n.parent?.parent) : undefined
+      if (owner && (owner.field === 'Group' || owner.field === 'Route') && owner.args.length > 1 && owner.args.at(-1)!.id === n.id && owner.fn.childForFieldName('operand')?.text === receiver) groups.unshift(owner.args[0]!)
+    }
+    for (const g of groups) {
+      const p = stringOf(g, consts)
+      base = base.prefix === null ? base : p === undefined ? { ...base, prefix: null, why: 'a group prefix is not a string literal or a constant of the file' } : { ...base, prefix: joined(base.prefix, p) }
+    }
     const why = pattern === undefined ? 'the route pattern is not a string literal or a constant of the file' : base.prefix === null ? base.why : verb === undefined ? 'the request method is not a name the rules read' : undefined
     if (why) { out.relationships.push({ type: 'exposes', origin: 'syntax', source: { symbol: c.enclosing(call) }, site, resolution: 'unresolved', reason: 'outside_capability', detail: { rule: 'go_route', why } }); continue }
     const name = endpointOf(verb!, joined(base.prefix!, pattern!)), id = `${c.file}#endpoint#${name}`
