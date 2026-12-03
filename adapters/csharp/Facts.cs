@@ -16,7 +16,10 @@ public sealed record FactRef(string? Symbol = null, string? File = null, FactExt
     public static FactRef Ext(string module, string name) => new(External: new FactExternal(module, name));
 }
 
-public sealed record FactExternal(string Module, string Name);
+public sealed record FactExternal(string Module, string Name, IReadOnlyList<FactDeclaration>? Declarations = null, int? DeclarationCount = null);
+
+/// <summary>One overload of a library member as its metadata declares it, with the summary of its XML documentation.</summary>
+public sealed record FactDeclaration(string Signature, string? Doc);
 public sealed record FactSite(string Path, FactRange Range);
 
 public sealed record FactRelationship(string Type, string Origin, FactRef Source, FactSite Site, string Resolution,
