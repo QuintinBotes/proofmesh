@@ -283,7 +283,7 @@ describe('FR5802 #625 a patched snapshot carries what a clean index stores besid
 })
 
 describe('#835 a patched snapshot has the planner statistics a clean index has', () => {
-  it('FR8990 the sqlite_stat1 of a patched snapshot equals that of a clean index of the same tree, after two successive patches', () => {
+  it('FR8990 FR8991 the sqlite_stat1 of a patched snapshot equals that of a clean index of the same tree, after two successive patches', () => {
     // The full-text index's own tables are left out: their rows are segments a patch merges where a clean index writes them once.
     const stats = (dir: string, id: string) => { const db = new Database(path.join(dir, 'snapshots', `${id}.db`), { readonly: true }); try { return db.prepare("select tbl, idx, stat from sqlite_stat1 where tbl not like 'symbol\\_fts%' escape '\\' order by tbl, idx").all() } finally { db.close() } }
     // Enough calls that a table holds more rows than a sample of 2,000 reads, where a sampled analysis differs from a full one.
