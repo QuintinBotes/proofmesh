@@ -5,6 +5,8 @@ import { sha256File } from '../src/core/hash.js'
 import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { Catalog } from '../src/meshstore/catalog.js'
+import { openSnapshot } from '../src/meshstore/snapshot.js'
+import { check, FACT_EXPORT_VERSION } from '../src/core/schemas.js'
 import { cli, indexedRepo, tmpDir, withSnapshot } from './helpers.js'
 
 const root = tmpDir('pm-graph-exports-')
@@ -115,6 +117,31 @@ describe('FR2103 FR2104 snapshot graph exports', () => {
     const wrong = cli(['--data-dir', index.dataDir, 'export', other, '--format', 'csv', '--snapshot', index.snapshotId, '--out', file('wrong')])
     expect(wrong.stderr).toContain('different repository')
     expect(fs.existsSync(file('wrong'))).toBe(false)
+  })
+
+  it('FR9773 FR9774 FR9775 FR9776 the facts export gives every assertion its origin, resolution, basis, every evidence row with its ranges, hash and extractor, and its candidates, in a form the schema checks', () => {
+    expect(run('facts', 'facts.jsonl', '--snapshot', index.snapshotId).status).toBe(0)
+    expect(run('facts', 'facts2.jsonl', '--snapshot', index.snapshotId).status).toBe(0)
+    expect(fs.readFileSync(file('facts.jsonl'))).toEqual(fs.readFileSync(file('facts2.jsonl')))
+    const lines = fs.readFileSync(file('facts.jsonl'), 'utf8').trimEnd().split('\n').map(l => JSON.parse(l))
+    const [header, ...rows] = lines
+    expect(header).toEqual({ record: 'header', schema_version: FACT_EXPORT_VERSION, snapshot: index.snapshotId, commit: header.commit })
+    for (const l of lines) expect(check('fact-export/0.1.schema.json', l), JSON.stringify(l)).toBeUndefined()
+    // The snapshot by id: an earlier test registered a second repository, and withSnapshot takes whichever the catalog lists first.
+    const catalog = Catalog.open(index.dataDir)
+    const db = openSnapshot(catalog, catalog.snapshot(index.snapshotId)!)
+    const [assertions, evidence] = ['assertion', 'assertion_evidence'].map(t => Number(db.prepare('select count(*) from ' + t).pluck().get()))
+    db.close()
+    catalog.close()
+    expect(rows).toHaveLength(assertions!)
+    expect(rows.reduce((n, r) => n + r.evidence.length, 0)).toBe(evidence)
+    const call = rows.find(r => r.type === 'calls' && r.resolution === 'resolved' && r.evidence[0]?.path === 'src/api/entry.ts')!
+    expect(call).toMatchObject({ origin: expect.any(String), basis: 'observed', adapter: expect.any(String), evidence: [expect.objectContaining({ start_line: 2, end_line: 2, source_kind: 'call_site', extractor: expect.any(String), extractor_version: expect.any(String), analysis_mode: 'no_execution' })] })
+    const text = fs.readFileSync(path.join(index.repo, call.evidence[0].path))
+    expect(sha256File(path.join(index.repo, call.evidence[0].path))).toBe(call.evidence[0].object_hash)
+    expect(text.subarray(call.evidence[0].start_byte, call.evidence[0].end_byte).toString()).toMatch(/target/)
+    expect(rows.find(r => r.resolution === 'unresolved')).toMatchObject({ basis: null, reason: expect.any(String), candidates: [] })
+    expect(JSON.stringify(lines)).not.toContain('MUST_STAY_IN_SOURCE')
   })
 
   it('FR9792 --format csv refuses an --out that ends in .csv, names a directory instead, and creates nothing', () => {

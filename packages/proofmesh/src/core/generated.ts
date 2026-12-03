@@ -7211,6 +7211,10 @@ bundle_format: string
  */
 snapshot_export: string
 /**
+ * schemas/fact-export/<version>.schema.json, one line of the JSON Lines file proofmesh export --format facts writes.
+ */
+fact_export: string
+/**
  * The newest schemas/catalog/NNNN.sql migration.
  */
 catalog_migration: number
