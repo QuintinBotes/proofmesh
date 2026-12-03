@@ -104,6 +104,9 @@ export function replayFacts(db: Database.Database): ReplayFact[] {
   return row ? JSON.parse(row.value) : []
 }
 
+/** At most this much fact text is held parsed ahead of the batches that take it: the first files of a large repository, not all of them. */
+const PRELOAD_BYTES = 128 * 1024 * 1024
+
 /** Per-file analyze answers by key, in `<dataDir>/cache/facts.db`. Rows a published index of the repository did not use are pruned. */
 export class FactCache {
   private readonly db: Database.Database
@@ -124,8 +127,31 @@ export class FactCache {
     return row?.facts
   }
 
+  /** Fact objects read, checked and parsed ahead of `get`, by object hash; each is taken once. */
+  private readonly preloaded = new Map<string, FileFacts>()
+  private preloading = false
+
+  /**
+   * Reads, checks and parses fact objects ahead of `get`, yielding between files: an index does this while its adapters load, so a patch
+   * does not parse every unchanged file's facts after they have (#625). stopPreload() ends it; an object it did not reach is read by `get`.
+   */
+  async preload(objects: string[], budgetBytes = PRELOAD_BYTES): Promise<void> {
+    this.preloading = true
+    for (const hash of objects) {
+      if (!this.preloading || budgetBytes <= 0) return
+      const bytes = await fs.promises.readFile(this.objects.objectPath(hash)).catch(() => undefined)
+      if (!this.preloading || !bytes || sha256(bytes) !== hash) continue
+      this.preloaded.set(hash, JSON.parse(bytes.toString('utf8')) as FileFacts)
+      budgetBytes -= bytes.length
+    }
+  }
+
+  stopPreload(): void { this.preloading = false }
+
   get(key: string): FileFacts | undefined {
     const hash = this.object(key)
+    const ready = hash ? this.preloaded.get(hash) : undefined
+    if (ready) { this.preloaded.delete(hash!); return ready }
     const bytes = hash && this.objects.read(hash)
     return bytes && sha256(bytes) === hash ? JSON.parse(bytes.toString('utf8')) : undefined
   }
@@ -179,6 +205,8 @@ export class FactCache {
   }
 
   close(): void {
+    this.stopPreload()
+    this.preloaded.clear()
     this.db.close()
   }
 }

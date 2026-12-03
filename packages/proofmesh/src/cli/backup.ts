@@ -6,7 +6,7 @@ import { ProofmeshError } from '../core/errors.js'
 import { sha256File } from '../core/hash.js'
 import { Catalog } from '../meshstore/catalog.js'
 
-const SKIP = new Set(['staging', 'catalog.db', 'catalog.db-wal', 'catalog.db-shm'])
+const SKIP = new Set(['staging', 'compile-cache', 'catalog.db', 'catalog.db-wal', 'catalog.db-shm'])
 
 function walk(dir: string, rel = ''): string[] {
   return fs.readdirSync(path.join(dir, rel), { withFileTypes: true }).flatMap((e) => {

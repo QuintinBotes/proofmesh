@@ -13,7 +13,7 @@ import { Catalog, type SnapshotRow } from '../meshstore/catalog.js'
 import { acquireIndexLock, type HeldLock } from '../meshstore/index-lock.js'
 import { changedKeys, trackChanges } from '../meshstore/delta.js'
 import { patchedViolation } from './patch-validate.js'
-import { capturedFileHashes, cloneStagingStore, createStagingStore, deferIndexes, faultPoint, FORMAT_VERSION, metaValue, openSnapshot, openStagingStore, restoreIndexes, sealAndPublish, sealedPath, stagingDir } from '../meshstore/snapshot.js'
+import { capturedFileHashes, cloneStagingStore, readThrough, createStagingStore, deferIndexes, faultPoint, FORMAT_VERSION, metaValue, openSnapshot, openStagingStore, restoreIndexes, sealAndPublish, sealedPath, stagingDir } from '../meshstore/snapshot.js'
 import { CAPS, computeSummary } from '../query/summary.js'
 import { fillAggregates } from '../query/overview.js'
 import { readSql } from '../core/schemas.js'
@@ -25,7 +25,7 @@ import { type Measuring, METRICS_VERSION, startMetrics } from './metrics.js'
 import { fillTerms, TERMS_VERSION } from './terms.js'
 import { adapterBudget, AdapterBudgetError, AdapterProcess, AdapterProtocolError, PROTOCOL_VERSION } from './adapter-host.js'
 import { assemble, FactCache, fileKeys, replayFacts, splitByFile, type FileFacts, type ReplayFact } from './fact-cache.js'
-import { analysisConfig, checkoutCommit, discoverAsync, gitInfo, type Discovered } from './discovery.js'
+import { analysisConfig, checkoutCommit, discoverAsync, gitInfoAsync, type Discovered } from './discovery.js'
 import { CONTRACT_NAME, registryFor, type AdapterSpec, type Registry } from './languages.js'
 import { dependencyFingerprint } from './dependency-fingerprint.js'
 import { buildCensus } from './census.js'
@@ -144,6 +144,34 @@ function resumable(file: string): boolean {
     db.close()
   }
 }
+/**
+ * The files the adapters read, as captured: one directory per repository kept from index to index, each file a hard link to its evidence object
+ * (read only, and named by its content), so an index writes only the files whose content changed, and nothing is copied (#625). A file whose
+ * inode is not its object's is written again; anything else in the directory, such as a restore's output, goes. An object is linked only
+ * when no one can write it through the link: it has no write permission and the index does not run as root, who writes regardless; else
+ * the file is a copy.
+ */
+export function syncWorkspace(dir: string, files: Array<{ path: string; hash: string }>, store: EvidenceStore): void {
+  const want = new Map(files.map((f) => [f.path, f.hash]))
+  if (fs.existsSync(dir)) {
+    for (const e of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
+      const file = path.join(e.parentPath, e.name)
+      if (!e.isDirectory() && !want.has(path.relative(dir, file).split(path.sep).join('/'))) fs.rmSync(file, { force: true })
+    }
+  }
+  const link = process.platform !== 'win32' && process.getuid?.() !== 0
+  for (const [p, hash] of want) {
+    const target = path.join(dir, p), object = store.objectPath(hash)
+    const there = fs.lstatSync(target, { throwIfNoEntry: false }), own = fs.statSync(object, { throwIfNoEntry: false })
+    const readOnly = !!own && (own.mode & 0o222) === 0
+    if (there && link && readOnly && there.ino === own.ino) continue
+    if (there) fs.rmSync(target, { recursive: true, force: true })
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    // A copy where a link cannot be made or would not be read only; never written through a link that is there, which is an evidence object.
+    try { if (!link || !readOnly) throw new Error('not linked'); fs.linkSync(object, target) } catch { fs.rmSync(target, { force: true }); fs.writeFileSync(target, store.read(hash)!) }
+  }
+}
+
 /** A failed adapter call as the index reports it: the adapter named once, and which adapters had finished, for the run report. */
 const adapterFailure = (id: string, finished: string[], what: string, e: AdapterProtocolError, extra: Record<string, unknown> = {}) => {
   const say = (text: string) => (text.startsWith(`adapter ${id} `) ? text : `adapter ${id} ${what}: ${text}`)
@@ -191,6 +219,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
   const settle = (result: IndexResult) => { outcome = { result }; return result }
   const progress = (p: Progress) => onProgress?.(p)
   let runs: AdapterRun[] = []
+  const early = new Map<string, AdapterProcess>()
   const finished: string[] = []
   let jobDir: string | undefined
   let cache: FactCache | undefined
@@ -204,12 +233,25 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     const root = checkout?.tree ?? repo.root
     const store = new EvidenceStore(dataDir)
     const requestedMode: Mode = catalog.activeTrust(repo.id) ? 'trusted_build' : 'no_execution'
-    progress({ phase: 'discover', done: 0, total: 0 })
     registry ??= registryFor(dataDir, repo.id)
+    // The adapters the current snapshot used start now and load while the files are discovered and captured (#625); one this index does not use is stopped.
+    const last = catalog.currentSnapshot(repo.id)
+    let lastAdapters: string[] = []
+    try { lastAdapters = last?.state === 'published' ? (JSON.parse(metaValue(catalog, last, 'adapters') ?? '[]') as Array<{ id: string }>).map((a) => a.id) : [] } catch { /* none start early */ }
+    for (const spec of registry.specs) {
+      if (!lastAdapters.includes(spec.id) || !spec.entry()) continue
+      // An extension that fails its check stops the index only if the adapter is used, as before: that adapter is started later, and checked then.
+      try { catalog.verifyExtensions(spec.id) } catch { continue }
+      early.set(spec.id, new AdapterProcess(spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), spec.id, undefined, adapterBudget(catalog.adapterConfig(repo.id, spec.id)).mb))
+      log('debug', 'adapter started before discovery', { adapter: spec.id })
+    }
+    progress({ phase: 'discover', done: 0, total: 0 })
     // A checked-out commit holds tracked files only, and git never ignores a tracked file (A19).
     // The walk lets the event loop run, so a signal, the heartbeat and a cancel are seen during it, and it reports the files found (FR370, FR371).
     const discovered = await discoverAsync(root, registry, checkout ? () => false : undefined, { onFound: (done) => progress({ phase: 'discover', done, total: 0 }), signal: lock.signal })
 
+    // The snapshot's git facts are read while the files are captured and the adapters load; after discovery, which bounds its own git child (FR372).
+    const gitFacts = checkout ? Promise.resolve(checkout.git) : gitInfoAsync(repo.root)
     // One adapter per file: the first in registry order that claims its language, unless a SCIP index takes it (A27).
     const owner = (language: string) => registry!.specs.find((s) => s.languages.has(language))
     // A fallback adapter that is not there leaves its files to the syntax tier, each saying why (FR311).
@@ -296,13 +338,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       return settle({ snapshotId: head.id, status: 'unchanged', analysisMode: headMeta('analysis_mode') as Mode, counts: countDispositions(discovered.map((d) => (d.status === 'capture' ? 'indexed' : DISPOSITION[d.status]))), commit: checkout?.git.commit, adapterPeakRssKb: {}, adapterPhaseMs: {}, adapterBudgets: Object.fromEntries(runs.map((r) => [r.spec.id, { mb: r.budgetMb!, source: r.budgetSource! }])), ...(headFallbacks.length ? { fallbacks: headFallbacks.map(said) } : {}) })
     }
 
-    const workspace = path.join(jobDir, 'workspace')
-    for (const c of captured) {
-      if (notUtf8.has(c.path)) continue
-      const target = path.join(workspace, c.path)
-      fs.mkdirSync(path.dirname(target), { recursive: true })
-      fs.writeFileSync(target, store.read(c.hash)!)
-    }
+    // The repository's index lock is held, so no other index uses its workspace.
+    const workspace = path.join(dataDir, 'staging', 'workspace', repo.id)
+    syncWorkspace(workspace, captured.filter((c) => !notUtf8.has(c.path)), store)
     const memoryRestarts: NonNullable<IndexResult['memoryRestarts']> = []
     // Every adapter loads its project at once, so the stage waits on the slowest and not on the sum (`--timings` charges the wait to the last adapter's initialize stage).
     const request = (run: AdapterRun): Parameters<AdapterProcess['initialize']>[0] => ({
@@ -322,7 +360,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     }
     const started = runs.map((run) => {
       catalog.verifyExtensions(run.spec.id)
-      run.process = new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb)
+      run.process = early.get(run.spec.id) ?? new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb)
+      early.delete(run.spec.id)
       const initialization = { phase: 'initialize', adapter: run.spec.id, language: languagesOf(run) } as const
       progress({ ...initialization, done: 0, total: run.sources.length + run.configs.length })
       // A repository indexed for the first time analyses every file, so its helpers load beside the first adapter instead of after it.
@@ -336,6 +375,15 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       })
       return { run, answered: answered.then((init) => ({ init }), (error: unknown) => ({ error })) }
     })
+    for (const p of early.values()) p.killNow()
+    early.clear()
+    // While the adapters load, the cached facts of the files whose content the current snapshot already had are read ahead (#625).
+    cache = new FactCache(dataDir)
+    if (headMeta) {
+      let replayed: ReplayFact[] = []
+      try { replayed = JSON.parse(headMeta('replay_facts') ?? '[]') as ReplayFact[] } catch { /* nothing is read ahead */ }
+      void cache.preload(replayed.filter((r) => runs.some((run) => run.spec.id === r.adapter) && hashOf.get(r.path) === r.content).map((r) => r.object))
+    }
     for (const { run, answered } of started) {
       const settled = await answered
       if ('error' in settled) throw settled.error
@@ -379,6 +427,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     const adapterBudgets = Object.fromEntries(runs.map((r) => [r.spec.id, { mb: r.budgetMb!, source: r.budgetSource! }]))
     const phases = () => Object.fromEntries(runs.flatMap((r) => (r.process && Object.keys(r.process.phaseMs).length ? [[r.spec.id, r.process.phaseMs]] : [])))
     const peaks = async () => {
+      await Promise.all(runs.map((r) => r.closing))
       await Promise.all(runs.flatMap((r) => [r.process, ...(r.helpers ?? []).map((h) => h.proc)].map((p) => p?.sampleRss())))
       return Object.fromEntries(runs.flatMap((r) => { const peak = Math.max(0, ...[r.process, ...(r.helpers ?? []).map((h) => h.proc)].map((p) => p?.peakRssKb ?? 0)); return peak ? [[r.spec.id, peak]] : [] }))
     }
@@ -388,7 +437,6 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       if (catalog.currentSnapshot(repo.id)?.id !== snapshotId) catalog.publish(snapshotId, repo.id, existing.store_digest!, keepCurrent)
       return settle({ snapshotId, status: 'unchanged', analysisMode, counts: countDispositions(discovered.map((d) => (d.status === 'capture' ? 'indexed' : DISPOSITION[d.status]))), commit: checkout?.git.commit, adapterPeakRssKb: await peaks(), adapterPhaseMs: phases(), adapterBudgets, ...(recorded(snapshotId).length ? { fallbacks: recorded(snapshotId).map(said) } : {}) })
     }
-    cache = new FactCache(dataDir)
     const previous = catalog.currentSnapshot(repo.id)
     const imported = previous && catalog.imported(previous.id)
     let replay: ReplayFact[] = []
@@ -426,6 +474,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     if (base && !catalog.imported(base.id)) {
       const side = readSide(dataDir, base.id)
       if (!side) builtWhole = 'the newest snapshot has no patch record'
+      if (side) readThrough(sealedPath(dataDir, base.id))
       const prev = side ? openSnapshot(catalog, base) : undefined
       try {
         const plan = prev && planPatch(prev, {
@@ -455,8 +504,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         // A patch is not resumed: its checkpoint tables are temporary.
         db.exec(patch ? RESUME_DDL.replace(/create table/g, 'create temp table') + 'delete from meta;' : RESUME_DDL)
         db.prepare("insert into resume_meta (key, value) values ('writer', ?)").run(writerBuild())
+        const git = await gitFacts
         const insertMeta = db.prepare('insert into meta (key, value) values (?, ?)')
-        for (const [k, v] of Object.entries({ format_version: FORMAT_VERSION, snapshot_id: snapshotId, repository_id: repo.id, identity: identityJson, analysis_mode: analysisMode, adapters: canonicalJson(adapters), git: canonicalJson(checkout?.git ?? gitInfo(repo.root)), analysis_config: canonicalJson(analysisConfig()), generated_policy: canonicalJson(GENERATED_POLICY), early_key: earlyKey, dependencies })) insertMeta.run(k, v)
+        for (const [k, v] of Object.entries({ format_version: FORMAT_VERSION, snapshot_id: snapshotId, repository_id: repo.id, identity: identityJson, analysis_mode: analysisMode, adapters: canonicalJson(adapters), git: canonicalJson(git), analysis_config: canonicalJson(analysisConfig()), generated_policy: canonicalJson(GENERATED_POLICY), early_key: earlyKey, dependencies })) insertMeta.run(k, v)
         const insertFile = db.prepare('insert into file (id, path, content_hash, size, language, disposition, disposition_detail, capabilities) values (?, ?, ?, ?, ?, ?, ?, ?)')
         const updateDiscovery = patch && db.prepare(`update file set size = @size, language = @language,
           disposition = iif(@capture, disposition, @status), disposition_detail = iif(@capture, disposition_detail, @detail),
@@ -521,6 +571,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         return { symbols: r.symbols.filter((x) => !failed.has(x.path)), relationships: r.relationships.filter((x) => !failed.has(x.site.path)), file_results: r.file_results.filter((f) => !failed.has(f.path)), diagnostics: r.diagnostics }
       }
       const batchSize = BATCH()
+      // What was not read ahead by now is read as each batch asks for it.
+      cache.stopPreload()
       for (const run of runs) {
         if (run === late) {
           late.sources.sort((a, b) => byPath.get(a.path)!.i - byPath.get(b.path)!.i)
@@ -736,7 +788,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         }
         if (!partial.has(run.spec.id)) finished.push(run.spec.id)
         // An adapter that has answered every batch holds its program and checker for nothing: it leaves now, not when the index ends (#32).
-        if (run.process) { await Promise.all([run.process, ...(run.helpers ?? []).map((h) => h.proc)].map((p) => p.sampleRss())); stopHelpers(run); run.closing = run.process.shutdown() }
+        // Its last memory sample (a `ps` of every process, tens of milliseconds) is taken on the way out, not waited for here (#625).
+        if (run.process) { const proc = run.process; run.closing = Promise.all([proc, ...(run.helpers ?? []).map((h) => h.proc)].map((p) => p.sampleRss())).then(() => { stopHelpers(run); return proc.shutdown() }) }
       }
       analysed = true
       // Every fact object is written now, and most are already durable: each batch's were synced while analysis went on, since the stages below hold the main thread (#624).
@@ -986,6 +1039,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     throw e
   } finally {
     cache?.close()
+    for (const p of early.values()) p.killNow()
     for (const r of runs) { stopHelpers(r); await Promise.all((r.helpers ?? []).map((h) => h.closing)); await (r.closing ?? r.process?.shutdown()) }
     if (jobDir) fs.rmSync(jobDir, { recursive: true, force: true })
     // The outcome is recorded before the lock is free: a reader that finds the lock free and the job still running knows it was interrupted (#130).
@@ -1447,11 +1501,11 @@ class FactWriter {
     return { kind: null, id: null }
   }
 
-  /** Removes what `envVars` wrote, so a patch writes it again as a clean index does, last (#797). */
+  /** Removes what `envVars` wrote, so a patch writes it again as a clean index does, last (#797). Its edges all end at a variable, so they are found by that index (#625). */
   clearEnvVars(): void {
     this.db.exec(`create temp table patch_env (id text primary key) without rowid;
       insert into patch_env select id from assertion where adapter = 'env-vars';
-      delete from edge where assertion_id in (select id from patch_env);
+      delete from edge where dst in (select id from symbol where kind = 'env_var') and assertion_id in (select id from patch_env);
       delete from assertion_evidence where assertion_id in (select id from patch_env);
       delete from assertion where id in (select id from patch_env);
       delete from symbol_fts where symbol_id in (select id from symbol where kind = 'env_var');
