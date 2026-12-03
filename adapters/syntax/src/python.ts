@@ -14,7 +14,7 @@ import { alembicFacts } from './alembic.js'
 import { ranger, schemaFacts } from './schema.js'
 import { byteOffsets, lastLine, parser, send, toolchain, type Range } from './common.js'
 
-const VERSION = '0.3.4'
+const VERSION = '0.3.5'
 type Sym = { local_id: string; path: string; kind: string; name: string; qualified_name: string; range: Range; signature: string | null; roles?: string[] }
 type Location = { uri?: string; targetUri?: string; range?: { start: { line: number; character: number } }; targetSelectionRange?: { start: { line: number; character: number } } }
 
@@ -270,7 +270,7 @@ const HTTP_RECEIVER = /client|session|http|requests|api/i
 const HTTP_IMPORT = /^\s*(import|from)\s+(httpx|requests|aiohttp|urllib3?|http\.client|httplib2|treq|pycurl)\b/m
 const MEDIA_TYPE = /^(application|audio|font|image|message|model|multipart|text|video)\//i
 const ROUTE_REGISTRATION = new Set(['add_api_route', 'add_route', 'route', 'add_url_rule', 'api_route', 'websocket'])
-function httpEndpoint(f: FileFacts, call: Node): string | undefined {
+function httpEndpoint(f: FileFacts, call: Node): { endpoint: string; absolute: boolean } | undefined {
   // A decorated route (`@router.get("/x")`) or a route registration declares what this service exposes; it calls nothing.
   if (call.parent?.type === 'decorator') return undefined
   const fn = call.childForFieldName('function')!
@@ -296,7 +296,8 @@ function httpEndpoint(f: FileFacts, call: Node): string | undefined {
   // A base-URL variable (`f"{self._base}/orders/add"`) is the host, not a first segment.
   if (!/^(\/|https?:)/.test(raw)) path = path.replace(/^(\{param\}\/)+/, '')
   // A bare host, or a path of interpolations alone, names no operation.
-  return /[\w.-]/.test(path.replace(/\{param\}/g, '')) ? `${verb} ${path}` : undefined
+  // A URL that names its host states its whole path: no base adds a prefix to it (#865).
+  return /[\w.-]/.test(path.replace(/\{param\}/g, '')) ? { endpoint: `${verb} ${path}`, absolute: /^https?:/.test(raw) } : undefined
 }
 
 // ---- Imports ----
@@ -1180,11 +1181,11 @@ async function analyseWithPyright(file: string) {
   for (const [k, call] of calls.entries()) {
     const r = resolved[k]!
     const site = { path: file, range: rangeOf(f, call) }
-    const endpoint = httpEndpoint(f, call)
+    const client = httpEndpoint(f, call), endpoint = client?.endpoint
     if (endpoint) {
       let sym = endpoints.get(endpoint)
       if (!sym) { sym = { local_id: `${file}#endpoint#${endpoint}`, path: file, kind: 'endpoint', name: endpoint.split(' ')[1]!, qualified_name: endpoint, range: rangeOf(f, call), signature: null }; endpoints.set(endpoint, sym) }
-      relationships.push({ type: 'dispatches_to', origin: 'framework_adapter', source: { symbol: within(call) }, site, resolution: 'resolved', target: { symbol: sym.local_id }, detail: { direction: 'outbound', rule: 'http_client' } })
+      relationships.push({ type: 'dispatches_to', origin: 'framework_adapter', source: { symbol: within(call) }, site, resolution: 'resolved', target: { symbol: sym.local_id }, detail: { direction: 'outbound', rule: 'http_client', ...(client!.absolute ? { absolute_url: 'true' } : {}) } })
     }
     // A call that does not resolve keeps the name it calls and its argument count, which find its likely targets by name.
     const fn = call.childForFieldName('function'), named = fn?.type === 'attribute' ? fn.childForFieldName('attribute') : fn

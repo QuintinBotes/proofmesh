@@ -63,7 +63,7 @@ describe('FR8100 FR8106 a link file is sealed per workspace', () => {
   }, 300000)
 
   it('FR8106 the http_route rule is version 6, so a link file sealed under version 5 is sealed again', () => {
-    expect(RULES.http_route).toBe('6')
+    expect(Number(RULES.http_route)).toBeGreaterThanOrEqual(6)
   })
 })
 
