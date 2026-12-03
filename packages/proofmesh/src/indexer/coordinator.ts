@@ -41,7 +41,8 @@ import { moduleCycles } from './module-cycles.js'
 import { CLIENT_ADAPTERS, clientsFor } from './clients.js'
 import { DOC_LINKS_VERSION, isDoc, resolveMentions, scanDoc, staleMentions, type Mention, type Stale } from './doc-links.js'
 import { DOC_COMMENTS_VERSION, fillDocComments, type DocRef } from './doc-comments.js'
-import { envFile, envRows, ENV_VARS_VERSION, envCandidate, isEnvDefiner, redactValues, READ_LANGUAGES, type EnvRow } from './env-vars.js'
+import { envFile, envRows, ENV_VARS_VERSION, envCandidate, isEnvDefiner, READ_LANGUAGES, type EnvRow } from './env-vars.js'
+import { capturedBytes, SECRETS_VERSION } from './secrets.js'
 
 export type IndexResult = {
   snapshotId: string
@@ -79,7 +80,7 @@ type Producer = { id: string; version: string; mode: Mode }
 type Relationship = { rel: Rel; producer: Producer; qualified?: boolean }
 const SEAMS = [FFI_PRODUCER, 'seams-http', 'seams-schema'], MENTIONS = ['doc-links', 'doc-comments']
 /** The versions of this build's analysis that a snapshot's identity names; an imported snapshot must name the same (FR1082). */
-export const analysisVersions = () => ({ format_version: FORMAT_VERSION, format_ddl: sha256(readSql(`snapshot-format/${FORMAT_VERSION}.sql`)), ownership: OWNERSHIP_VERSION, resolution: RESOLUTION_VERSION, seams: SEAMS_VERSION, schema_seams: SCHEMA_SEAMS_VERSION, ffi_seams: FFI_SEAMS_VERSION, raw_ddl: RAW_DDL_VERSION, doc_links: DOC_LINKS_VERSION, doc_comments: DOC_COMMENTS_VERSION, env_vars: ENV_VARS_VERSION, metrics: METRICS_VERSION, terms: TERMS_VERSION, site_key: 'span' })
+export const analysisVersions = () => ({ format_version: FORMAT_VERSION, format_ddl: sha256(readSql(`snapshot-format/${FORMAT_VERSION}.sql`)), ownership: OWNERSHIP_VERSION, resolution: RESOLUTION_VERSION, seams: SEAMS_VERSION, schema_seams: SCHEMA_SEAMS_VERSION, ffi_seams: FFI_SEAMS_VERSION, raw_ddl: RAW_DDL_VERSION, doc_links: DOC_LINKS_VERSION, doc_comments: DOC_COMMENTS_VERSION, env_vars: ENV_VARS_VERSION, secrets: SECRETS_VERSION, metrics: METRICS_VERSION, terms: TERMS_VERSION, site_key: 'span' })
 
 /** Import kinds, strongest first: a file that imports another both for its values and for its types depends on it at run time. */
 const IMPORT_KINDS = ['static', 're_export', 'type_only']
@@ -303,12 +304,15 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     const docs: Array<{ path: string; hash: string; generated?: true }> = []
     // Files no adapter reads that define environment variables: only their names are kept, in a copy with every other byte blanked (FR2263).
     const envFiles: Array<{ path: string; hash: string; defs: NonNullable<ReturnType<typeof envFile>>['defs'] }> = []
+    // Files with a credential overwritten in their captured copy, and how many spans each rule took; never a value (FR9400 to FR9408).
+    const redacted: Record<string, Record<string, number>> = {}
+    const capture = (d: Discovered) => { const c = capturedBytes(d.path, d.language, fs.readFileSync(path.join(root, d.path))); if (Object.keys(c.rules).length) redacted[d.path] = c.rules; return c.bytes }
     for (const [i, d] of discovered.entries()) {
       if (i && i % 1000 === 0) progress({ phase: 'capture', done: i, total: discovered.length })
-      if (isDoc(d)) docs.push({ path: d.path, hash: store.put(fs.readFileSync(path.join(root, d.path)), 'later'), ...(d.generated ? { generated: d.generated } : {}) })
+      if (isDoc(d)) docs.push({ path: d.path, hash: store.put(capture(d), 'later'), ...(d.generated ? { generated: d.generated } : {}) })
       else if (isEnvDefiner(d) || (d.status === 'capture' && d.language === 'deploy' && envCandidate(d.path))) { const e = envFile(d.path, fs.readFileSync(path.join(root, d.path))); if (e) envFiles.push({ path: d.path, hash: store.put(e.blob, 'later'), defs: e.defs }) }
       if (d.status !== 'capture') continue
-      const bytes = d.language === 'deploy' ? redactValues(d.path, fs.readFileSync(path.join(root, d.path))) : fs.readFileSync(path.join(root, d.path))
+      const bytes = capture(d)
       if (d.role !== 'registry' && !isUtf8(bytes)) notUtf8.add(d.path)
       captured.push({ ...d, hash: store.put(bytes, 'later') })
     }
@@ -1003,6 +1007,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         try { stale = staleMentions(prev, db, mentions.unmatched, Object.fromEntries(docs.map((d) => [d.path, d.hash]))) } finally { prev?.close() }
       }
       db.prepare("insert into meta (key, value) values ('doc_links', ?)").run(canonicalJson({ docs: Object.fromEntries(docs.map((d) => [d.path, d.hash])), stale }))
+      if (Object.keys(redacted).length) db.prepare("insert into meta (key, value) values ('secrets_redacted', ?)").run(canonicalJson(redacted))
       if (unreadable.length) db.prepare("insert into meta (key, value) values ('body_hash_missing', ?)").run(canonicalJson({ count: unreadable.length, paths: unreadable.slice(0, 20) }))
       if (patch) for (const table of ['term', 'term_file']) db.prepare(`delete from ${table} where file_id in (select value from json_each(?))`).run(JSON.stringify(pFileIds))
       fillTerms(db, store, patchedFiles, writeProgress('search terms'))
