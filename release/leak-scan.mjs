@@ -16,8 +16,8 @@ const PATTERNS = [
   ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/g],
   ['generic secret assignment', /\b(api[_-]?key|secret|password|token)\b\s*[:=]\s*["'][^"'\s]{12,}["']/gi],
 ]
-// Names RFC 2606 and 6761 reserve for tests and examples never reach a real host.
-const RESERVED = /(^|\.)(test|example|invalid|localhost)$/i
+// Names RFC 2606 and 6761 reserve for tests and examples, and RFC 6762 for multicast DNS (.local), never reach a public host.
+const RESERVED = /(^|\.)(test|example|invalid|localhost|local)$/i
 const HOST = /https?:\/\/([A-Za-z0-9.-]+)/g
 
 export function scan(dir, denyList = []) {

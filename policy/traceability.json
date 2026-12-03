@@ -5193,6 +5193,45 @@
     "FR9192": [
       "packages/proofmesh/test/patch-add-delete-860.test.ts"
     ],
+    "FR9240": [
+      "packages/proofmesh/test/link-suffix-865.test.ts"
+    ],
+    "FR9241": [
+      "packages/proofmesh/test/link-suffix-865.test.ts"
+    ],
+    "FR9242": [
+      "packages/proofmesh/test/link-suffix-865.test.ts"
+    ],
+    "FR9243": [
+      "packages/proofmesh/test/link-suffix-865.test.ts"
+    ],
+    "FR9244": [
+      "packages/proofmesh/test/link-suffix-865.test.ts"
+    ],
+    "FR9250": [
+      "packages/proofmesh/test/csharp.this-receiver-869.test.ts"
+    ],
+    "FR9251": [
+      "packages/proofmesh/test/csharp.this-receiver-869.test.ts"
+    ],
+    "FR9252": [
+      "packages/proofmesh/test/csharp.this-receiver-869.test.ts"
+    ],
+    "FR9253": [
+      "packages/proofmesh/test/csharp.this-receiver-869.test.ts"
+    ],
+    "FR9254": [
+      "packages/proofmesh/test/csharp.this-receiver-869.test.ts"
+    ],
+    "FR9260": [
+      "packages/proofmesh/test/table-reach-unreached-870.test.ts"
+    ],
+    "FR9261": [
+      "packages/proofmesh/test/table-reach-unreached-870.test.ts"
+    ],
+    "FR9262": [
+      "packages/proofmesh/test/table-reach-unreached-870.test.ts"
+    ],
     "FR9280": [
       "packages/proofmesh/test/py-outline-867.test.ts"
     ],
@@ -5267,6 +5306,24 @@
     ],
     "FR9408": [
       "packages/proofmesh/test/secrets-887.test.ts"
+    ],
+    "FR9314": [
+      "packages/proofmesh/test/typescript-owner-path-687.test.ts"
+    ],
+    "FR9315": [
+      "packages/proofmesh/test/typescript-owner-path-687.test.ts"
+    ],
+    "FR9316": [
+      "packages/proofmesh/test/typescript-owner-path-687.test.ts"
+    ],
+    "FR9317": [
+      "packages/proofmesh/test/typescript-owner-path-687.test.ts"
+    ],
+    "FR9318": [
+      "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
+    ],
+    "FR9319": [
+      "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
     ]
   },
   "manual": {

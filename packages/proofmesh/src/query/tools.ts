@@ -2403,6 +2403,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const reached = tables.map((t) => tableReach(ctx.db, ctx.snapshot.id, t, ctx.limits.max_depth, Number.MAX_SAFE_INTEGER))
     const total = reached.reduce((n, t) => n + t.reach.length, 0), end = ctx.page.offset + ctx.limits.max_rows, more = total > end
     const lowerBound = !reached.some((t) => t.reach.some((x) => x.basis === 'inferred'))
+    // A mapped table nothing reaches most often has its production access behind a generic repository, which is not followed (FR7653), so the answer says so (#870).
+    const unreached = reached.filter((t) => t.entities.length && !t.reach.length).map((t) => t.qualified_name)
     let before = 0
     for (const t of reached) { const from = before; before += t.reach.length; t.reach = t.reach.slice(Math.max(0, ctx.page.offset - from), Math.max(0, end - from)) }
     const observed = ctx.catalog.observations(ctx.repo.id, 'table')
@@ -2438,6 +2440,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const limitations = [
       'static reach, not load',
       'Static reach only: code that reaches the table through unresolved calls, raw SQL, reflection, or configuration is missed.',
+      ...(unreached.length ? [`No endpoint or job reaches ${unreached.join(', ')}. Access through a generic repository is not followed: a repository whose DbSet<T> or Set<T>() takes its own type parameter, used as Repo<Entity>, names no entity, so code that reaches the table only that way is missed, and a reader the accessors count in test code reaches no endpoint. An empty reach is not evidence that no endpoint uses the table.`] : []),
       ...(reached.some((t) => t.horizon) ? [lowerBound ? 'A limit stopped the search; the reach is a lower bound.' : 'A limit stopped the search, so the reach is incomplete.'] : []),
       // A name-matched row may not reach the table, so with one the list is neither a lower nor an upper bound.
       ...(lowerBound ? [] : ['Rows with basis inferred rest on a name match, not a resolved call chain, so they may not reach the table: the reach is a lower bound only for its observed rows.']),

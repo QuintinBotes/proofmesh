@@ -10,7 +10,7 @@ import { declaredFacts, type ClientRule } from './declared-clients.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.28'
+const VERSION = '0.2.29'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
@@ -43,14 +43,14 @@ const declarationKeys = new Map<string, string>()
 const constructorOf = new Map<string, string>()
 /** Pulumi resources by the `new` expression that constructs each (A8, A25). */
 const resourceLocal = new Map<string, string>()
-/** TypeORM and Prisma tables already declared, each at its first mapping or Prisma Client access in index order (A9, A36). */
+/** TypeORM and Prisma tables already declared, each by the smallest path that maps or accesses it, at its first site there (A9, A36; #687). */
 const declaredTables = new Set<string>()
 /** Each Prisma model's table by its Prisma Client accessor, read from the workspace's Prisma schemas (A36). */
 const prismaTables = new Map<string, { qualified: string; name: string }>()
-/** Candidate Express registrations and decorated classes in index order, read once every file is indexed; then the route facts by file. */
+/** Candidate Express registrations and decorated classes in path order, read once every file is indexed; then the route facts by file. */
 const routeSites: Array<TS.CallExpression | TS.ClassDeclaration> = []
 const routeFacts = new Map<string, Array<Record<string, unknown>>>()
-/** GraphQL resolver maps' root objects, `Query: { ... }` and the like, in index order (FR402). */
+/** GraphQL resolver maps' root objects, `Query: { ... }` and the like, in path order (FR402). */
 const resolverRoots: TS.PropertyAssignment[] = []
 const keyOf = (n: TS.Node) => `${n.getSourceFile().fileName}|${n.pos}|${n.end}|${n.kind}`
 const symbolsByFile = new Map<string, Array<Record<string, unknown>>>()
@@ -381,7 +381,9 @@ function buildProjects(): void {
   externalInputs = packageInputs(() => progress('Reading TypeScript package inputs'))
   for (const f of files.filter((f) => /\.prisma$/i.test(f.path)).sort((a, b) => (a.path < b.path ? -1 : 1))) readPrismaSchema(fs.readFileSync(path.join(workspace, f.path), 'utf8'))
   lap('package inputs')
-  for (const [p, project] of projectOf) {
+  // In path order, not program order, so the file that declares a table or an endpoint several files name is the smallest path, whatever
+  // programs the files fall in: the owner then depends on which files name it, not on the rest of the workspace (#687).
+  for (const [p, project] of [...projectOf].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     declarationProgress()
     const sf = project.program.getSourceFile(path.join(workspace, p))
     if (!sf) continue
@@ -1549,7 +1551,7 @@ function axiosClient(root: TS.Expression): { base: string | null } | undefined {
   return { base: !base ? '' : text && text.known ? text.text : null }
 }
 /** The endpoint `VERB path` a `fetch` or `axios` call names, as the Python client rule names it: no scheme, host, query or outer slash, each interpolation a `{param}`. */
-function httpClient(call: TS.CallExpression): { endpoint: string; rule: 'fetch_client' | 'axios_client'; prefixUnknown: boolean } | undefined {
+function httpClient(call: TS.CallExpression): { endpoint: string; rule: 'fetch_client' | 'axios_client'; prefixUnknown: boolean; absolute: boolean } | undefined {
   const callee = call.expression, args = call.arguments
   let rule: 'fetch_client' | 'axios_client', verb = 'GET', target: TS.Expression | undefined, config: TS.Expression | undefined, base: string | null = ''
   if (ts.isIdentifier(callee) && callee.text === 'fetch' && isGlobal(callee)) { rule = 'fetch_client'; target = args[0]; config = args[1] }
@@ -1575,7 +1577,8 @@ function httpClient(call: TS.CallExpression): { endpoint: string; rule: 'fetch_c
   // A path starts with `/` or a scheme, or is relative to a base URL and shaped like a route (`rates/add`); a prefix we do not know needs the `/` that ends it.
   if (!(/^(\/|https?:\/\/)/.test(text) || (!prefixUnknown && /^[\w.{}-]+(\/[\w.{}-]+)+(\?|$)/.test(text)))) return undefined
   const clean = text.replace(/^https?:\/\/[^/]*/, '').split(/[?#]/)[0]!.replace(/^\/+|\/+$/g, '')
-  return clean ? { endpoint: `${verb} ${clean}`, rule, prefixUnknown } : undefined
+  // A URL that names its host states its whole path: no base adds a prefix to it (#865).
+  return clean ? { endpoint: `${verb} ${clean}`, rule, prefixUnknown, absolute: /^https?:\/\//.test(text) } : undefined
 }
 
 const EXPRESS_VERBS = new Map([['get', 'GET'], ['post', 'POST'], ['put', 'PUT'], ['patch', 'PATCH'], ['delete', 'DELETE'], ['options', 'OPTIONS'], ['head', 'HEAD'], ['all', 'ANY']])
@@ -1654,7 +1657,7 @@ function nestRoutes(cls: TS.ClassDeclaration, file: string): RouteSite[] {
 
 /**
  * Inbound HTTP endpoints (A7, A9) with the C# rules' fact shapes: each endpoint, named by verb and path, exposes the code that handles it,
- * declared once at its first site in index order. Express: `<verb>(path, ...handlers)` on a value of `express()` or `express.Router()`,
+ * declared once, by the smallest path that registers it, at its first site there (#687). Express: `<verb>(path, ...handlers)` on a value of `express()` or `express.Router()`,
  * under every chain of `use(prefix, router)` mounts up to an application. NestJS: the verb decorators of a `@Controller` class's methods.
  * A path or mount prefix that is not a string literal, or a router no application mounts, leaves the handler's exposes unresolved.
  */
@@ -2184,7 +2187,7 @@ function analyze(paths: string[]) {
           if (client) {
             const r = range(sf, node.getStart(sf), node.getEnd()), local = `${p}#endpoint#${client.endpoint}`
             if (!endpoints.has(local)) { endpoints.add(local); clientEndpoints.push({ local_id: local, path: p, kind: 'endpoint', name: client.endpoint.split(' ')[1]!, qualified_name: client.endpoint, range: r, signature: null }) }
-            relationships.push({ type: 'dispatches_to', origin: 'framework_adapter', source: { symbol: from }, site: { path: p, range: r }, resolution: 'resolved', target: { symbol: local }, detail: { direction: 'outbound', rule: client.rule, ...(client.prefixUnknown ? { prefix_unknown: 'true' } : {}) } })
+            relationships.push({ type: 'dispatches_to', origin: 'framework_adapter', source: { symbol: from }, site: { path: p, range: r }, resolution: 'resolved', target: { symbol: local }, detail: { direction: 'outbound', rule: client.rule, ...(client.prefixUnknown ? { prefix_unknown: 'true' } : {}), ...(client.absolute ? { absolute_url: 'true' } : {}) } })
           }
           if (clientRules.length && ts.isCallExpression(node)) {
             const r = range(sf, node.getStart(sf), node.getEnd()), site = { path: p, range: r }
