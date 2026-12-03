@@ -281,3 +281,23 @@ describe('FR5802 #625 a patched snapshot carries what a clean index stores besid
     try { expect(db.prepare("select count(*) from sqlite_stat1 where tbl = 'edge'").pluck().get() as number).toBeGreaterThan(0) } finally { db.close() }
   }, 300000)
 })
+
+describe('#835 a patched snapshot has the planner statistics a clean index has', () => {
+  it('FR8990 the sqlite_stat1 of a patched snapshot equals that of a clean index of the same tree, after two successive patches', () => {
+    // The full-text index's own tables are left out: their rows are segments a patch merges where a clean index writes them once.
+    const stats = (dir: string, id: string) => { const db = new Database(path.join(dir, 'snapshots', `${id}.db`), { readonly: true }); try { return db.prepare("select tbl, idx, stat from sqlite_stat1 where tbl not like 'symbol\\_fts%' escape '\\' order by tbl, idx").all() } finally { db.close() } }
+    // Enough calls that a table holds more rows than a sample of 2,000 reads, where a sampled analysis differs from a full one.
+    const { repo, d } = setup()
+    for (let i = 0; i < 100; i++) fs.writeFileSync(path.join(repo, `packages/format/src/gen${i}.ts`), Array.from({ length: 30 }, (_, j) => `export function g${j}(n: number): number { return ${j ? `g${j - 1}(n) + ` : ''}n % ${j + 2} }`).join('\n') + `\nexport const total${i} = g29(${i})\n`)
+    index(d, repo)
+    for (const [from, to] of [['  return `${', '  const unused = 1;\n  return `${'], ['const unused = 1;', 'const unused = 1;\n  const another = 2;']] as const) {
+      edit(repo, (t) => t.replace(from, to))
+      const patched = index(d, repo)
+      expect(patched.patched).toBe(true)
+      const clean = fresh(repo); expect(index(clean, repo).id).toBe(patched.id)
+      const cold = stats(clean, patched.id)
+      expect(cold.length).toBeGreaterThan(0)
+      expect(stats(d, patched.id)).toEqual(cold)
+    }
+  }, 300000)
+})

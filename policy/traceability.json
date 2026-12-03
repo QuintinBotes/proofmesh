@@ -4976,6 +4976,12 @@
     ],
     "FR8943": [
       "packages/proofmesh/test/patch-passes-831.test.ts"
+    ],
+    "FR8990": [
+      "packages/proofmesh/test/snapshot-patch.test.ts"
+    ],
+    "FR8991": [
+      "packages/proofmesh/test/snapshot-patch.test.ts"
     ]
   },
   "manual": {
