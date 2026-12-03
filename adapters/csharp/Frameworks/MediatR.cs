@@ -8,6 +8,7 @@ namespace Proofmesh.Adapter.CSharp;
 /// MediatR: a concrete class implementing IRequestHandler or INotificationHandler handles its request type. A Send or Publish call whose
 /// request has a statically known class or struct type dispatches to every handler of exactly that type, in any project; a call whose
 /// request type is not known, or that no handler in the repository handles, stays unresolved on the caller.
+/// The dispatch also targets each handler's Handle method, the one MediatR calls. Stream handlers (CreateStream) are not read.
 /// </summary>
 public sealed class MediatR : IExtractor
 {
@@ -38,6 +39,13 @@ public sealed class MediatR : IExtractor
                                 context.Relate("handles", handlerId, baseType, requestId, Rule(handled.Name));
                                 if (!registry.Handlers.TryGetValue(requestId, out var known)) registry.Handlers[requestId] = known = [];
                                 known.Add(handlerId);
+                                // The method MediatR calls is the implementation of the interface's Handle; an explicit or inherited one is found the same way.
+                                if (handled.GetMembers("Handle").OfType<IMethodSymbol>().FirstOrDefault() is { } contract
+                                    && type is INamedTypeSymbol handlerType && handlerType.FindImplementationForInterfaceMember(contract) is IMethodSymbol implementation && context.LocalIdOf(implementation) is { } methodId)
+                                {
+                                    if (!registry.HandleMethods.TryGetValue(requestId, out var methods)) registry.HandleMethods[requestId] = methods = [];
+                                    methods.Add(methodId);
+                                }
                             }
                         }
                         break;
@@ -58,7 +66,12 @@ public sealed class MediatR : IExtractor
         foreach (var d in registry.Dispatches)
         {
             if (registry.Handlers.TryGetValue(d.Request, out var found))
+            {
                 foreach (var handler in found) d.Context.Relate("dispatches_to", d.Caller, d.Site, handler, Rule(d.Rule));
+                // The dispatch also lands on the Handle method, so inbound, tests and trace to it see the sender (#967).
+                if (registry.HandleMethods.TryGetValue(d.Request, out var methods))
+                    foreach (var method in methods) d.Context.Relate("dispatches_to", d.Caller, d.Site, method, Rule(d.Rule));
+            }
             else
                 d.Context.Unresolved("dispatches_to", d.Caller, d.Site, "outside_capability", Rule(d.Rule, "no handler of the request type is declared in the repository"));
         }

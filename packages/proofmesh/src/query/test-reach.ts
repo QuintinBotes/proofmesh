@@ -29,8 +29,8 @@ const local = (qn: string) => qn.slice(qn.indexOf(':') + 1)
 // have adapters record imported names if a language's import syntax defeats this.
 // `a as b` binds the export a, so b is left out.
 export const importedNames = (text: string) => text.replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1/g, ' ').replace(/^\s*from\s+\S+/, ' ').replace(/([\w$]+)\s+as\s+[\w$]+/g, '$1').match(/[\w$]+|\*/g) ?? []
-/** Relationships that run their target: a call, a render, a hook. Heritage runs nothing of the member above (dispatch covers the way down), nor does injection. */
-const RUNS = ['calls', 'renders', 'uses_hook']
+/** Relationships that run their target: a call, a render, a hook, a dispatch (a MediatR send runs the handler's Handle, #967; a client's call to an endpoint is not one, see below). Heritage runs nothing of the member above (dispatch covers the way down), nor does injection. */
+const RUNS = ['calls', 'renders', 'uses_hook', 'dispatches_to']
 
 const withRoles = new Map<string, Set<string>>()
 /** The files in which some symbol has a test role, so whose adapter sent them (deprecated is no test role); computed once per open snapshot. shortcut: a role-aware file that happens to hold no test or support symbol is judged by the old rule. */
@@ -130,7 +130,7 @@ export function testReach(db: Database.Database, snapshotId: string, subjects: s
       const nodes = [...at.keys()].sort(byKey((n) => nodeKey(db, n))), next: State[] = []
       for (let i = 0; i < nodes.length; i += 500) {
         const chunk = nodes.slice(i, i + 500)
-        const rows = db.prepare(`select e.src, e.dst, e.type, e.assertion_id, ${inferredSql()} as inferred, ${closedSql()} as closed, ${nonVirtualSql()} as non_virtual, ${RECEIVER_SQL}${keyCols(db)} from edge e join assertion a on a.id = e.assertion_id where e.dst in (${chunk.map(() => '?').join(',')}) and e.type in (${types.map(() => '?').join(',')}) and e.resolution in ('resolved', 'resolved_external')`).all(...chunk, ...types) as Array<{ src: string; dst: string; type: string; assertion_id: string; inferred: number; closed?: string | null; non_virtual?: string | null; receiver?: string | null; receiver_type?: string | null }>
+        const rows = db.prepare(`select e.src, e.dst, e.type, e.assertion_id, ${inferredSql()} as inferred, ${closedSql()} as closed, ${nonVirtualSql()} as non_virtual, ${RECEIVER_SQL}${keyCols(db)} from edge e join assertion a on a.id = e.assertion_id where e.dst in (${chunk.map(() => '?').join(',')}) and e.type in (${types.map(() => '?').join(',')}) and e.resolution in ('resolved', 'resolved_external') and not (e.type = 'dispatches_to' and coalesce(json_extract(a.detail, '$.direction'), '') = 'outbound')`).all(...chunk, ...types) as Array<{ src: string; dst: string; type: string; assertion_id: string; inferred: number; closed?: string | null; non_virtual?: string | null; receiver?: string | null; receiver_type?: string | null }>
         // A candidate call names its caller through assertion_candidate; it is a call only while following (FR205).
         if (follow) rows.push(...candidatesTo(db, chunk, types).map((c) => ({ ...c, inferred: 1 })))
         // A caller that already has a state of mode 0 takes no other state, so its edge only shows whether an inferred edge was met; it is not sorted.
