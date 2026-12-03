@@ -4,9 +4,10 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import readline from 'node:readline'
 import { describe, expect, it } from 'vitest'
+import { buildCensus } from '../src/indexer/census.js'
 import { tmpDir } from './helpers.js'
 
-// #895, FR9730 to FR9732 (FR9733: the entries and the changelog line): the syntax tier reads a large C# file in time linear enough for a batch of them,
+// #895, FR9730 to FR9733 (FR9734: the entries and the changelog line): the syntax tier reads a large C# file in time linear enough for a batch of them,
 // says when each file is done so the core's silence timeout is per file, and fails alone a file whose parse passes its step limit, saying why.
 const entry = createRequire(import.meta.url).resolve('@proofmesh/adapter-syntax')
 
@@ -69,4 +70,10 @@ describe('#895 the syntax tier and a batch of large C# files', () => {
     expect(reply.symbols.every((s) => s.path === 'Small.cs')).toBe(true)
     expect(reply.diagnostics.map((d) => d.message)).toEqual(['could not parse Many.cs: the parse passed 3 steps and was stopped: the file is too large or too deeply nested for the syntax tier'])
   }, 60_000)
+
+  it('FR9733 names in the census remedy why the adapter that handed files to the syntax tier stopped', () => {
+    const row = (failures?: Record<string, string>) => buildCensus([{ label: { language: 'C#', kind: 'code' }, disposition: 'indexed', detail: 'adapter_failed:csharp', capabilities: { tier: 'syntax' } }], failures ? { failures } : {})[0]!
+    expect(row({ csharp: 'adapter csharp analyze timed out: no message from the adapter for 60000 ms (stopped with SIGKILL)' }).remedy).toBe('The csharp adapter failed on these files, so the syntax tier read them; it stopped with: adapter csharp analyze timed out: no message from the adapter for 60000 ms (stopped with SIGKILL).')
+    expect(row().remedy).toBe("The csharp adapter failed on these files, so the syntax tier read them; the job's result and the snapshot's `fallbacks` say why.")
+  })
 })

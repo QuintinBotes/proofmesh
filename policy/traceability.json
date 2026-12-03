@@ -5308,6 +5308,10 @@
       "packages/proofmesh/test/syntax-large-file-895.test.ts"
     ],
     "FR9733": [
+      "packages/proofmesh/test/syntax-large-file-895.test.ts",
+      "packages/proofmesh/test/syntax-floor.test.ts"
+    ],
+    "FR9734": [
       "packages/proofmesh/test/syntax-large-file-895.test.ts"
     ]
   },

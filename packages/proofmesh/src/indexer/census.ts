@@ -103,7 +103,8 @@ function fileReason(f: CensusFile, tier: string): string | null {
 /** The advice for a row: advice only, nothing here runs or installs anything. */
 /** Where an adapter's entry point can be overridden from the environment, so a remedy can say when the override is the problem. */
 const OVERRIDE_ENV: Record<string, string> = { csharp: 'PROOFMESH_CS_ADAPTER' }
-export type CensusContext = { overrides?: Record<string, string> }
+/** `failures`: why each adapter that failed during analysis handed files to the syntax tier, as the snapshot's `fallbacks` keep it. */
+export type CensusContext = { overrides?: Record<string, string>; failures?: Record<string, string> }
 function remedy(language: string, kind: Kind, reason: string | null, ctx: CensusContext): string | null {
   if (!reason || kind === 'data' || kind === 'prose' || kind === 'binary' || kind === 'unknown') return null
   const r = route(language)
@@ -117,7 +118,11 @@ function remedy(language: string, kind: Kind, reason: string | null, ctx: Census
     if (override && build) return `${OVERRIDE_ENV[id]} names ${override}, which does not exist; correct the path or unset it. Without it, ${build}`
     return build ? build[0]!.toUpperCase() + build.slice(1) : `The ${id} adapter is not present in this install; reinstall Proofmesh or, for an adapter you added, restore its file.`
   }
-  if (reason.startsWith('adapter_failed:')) return `The ${reason.slice('adapter_failed:'.length)} adapter failed on these files, so the syntax tier read them; the job's result and the snapshot's \`fallbacks\` say why.`
+  if (reason.startsWith('adapter_failed:')) {
+    // The row names why the adapter stopped (#895), so a census read alone says whether it was the file, the machine or the adapter.
+    const id = reason.slice('adapter_failed:'.length), why = ctx.failures?.[id]
+    return `The ${id} adapter failed on these files, so the syntax tier read them; ${why ? `it stopped with: ${why}` : "the job's result and the snapshot's `fallbacks` say why"}.`
+  }
   if (reason.startsWith('adapter_changed:')) {
     const id = reason.slice('adapter_changed:'.length)
     return `The ${id} adapter changed after it was added; check it with \`proofmesh adapter check ${id} --fixture <dir>\` and add it again.`
