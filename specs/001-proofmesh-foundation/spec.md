@@ -2430,3 +2430,14 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9317: MUST give each of FR9314 to FR9316 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9318: MUST give a patched snapshot's evidence row the kind a cold index gives it: the first write of the index decides it, not the row the patch copied from the previous snapshot (#874).
 - FR9319: MUST give FR9318 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9700: MUST show an "Open in editor" link beside the file and line of an evidence row (the evidence panel, a change review row and a claims row) only when an editor is set in Observatory settings; with none set, which is the default, no link is shown (#893).
+- FR9701: MUST build the link from the chosen editor's URL scheme and the registered root of the repository: `vscode://file/<abs>:<line>`, `cursor://file/<abs>:<line>`, `zed://file/<abs>:<line>` or `idea://open?file=<abs>&line=<line>`.
+- FR9702: MUST keep the choice in this browser only, and treat a browser that blocks storage as having none chosen.
+- FR9703: MUST make the link a keyboard-reachable link named for a screen reader with the path and line it opens, and MUST NOT make a network request for it.
+- FR9704: MUST encode each segment of the path and show no link for a line that is not a whole number of one or more, so a file name cannot change the URL it is in.
+- FR9705: MUST give each of FR9700 to FR9704 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9710: MUST list every code of `ErrorCode` in `docs/proofmesh/troubleshooting.md` with its cause and the command that fixes it, and fail a test when one is missing (#892).
+- FR9711: MUST list every census and fallback reason the source can say (`adapter_unavailable`, `adapter_failed`, `adapter_changed`, `scip_stale`, `scip_revoked`, `no_precise_tier`, `memory_budget`, `not_in_any_project`, the `pyright_*` reasons and the census's own words) in that guide, and fail a test when one is missing.
+- FR9712: MUST list every reason `snapshot built whole: <reason>` can give in that guide, and fail a test when the fixed words of one are missing.
+- FR9713: MUST cover the Node, pnpm and dotnet install failures and a plugin without the CLI in that guide, and link it from `README.md` and the plugin's README.
+- FR9714: MUST give each of FR9710 to FR9713 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

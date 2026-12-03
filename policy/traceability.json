@@ -5427,6 +5427,41 @@
     ],
     "FR9319": [
       "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
+    ],
+    "FR9700": [
+      "e2e/open-in-editor.spec.ts"
+    ],
+    "FR9701": [
+      "apps/observatory/test/editor.test.ts",
+      "e2e/open-in-editor.spec.ts"
+    ],
+    "FR9702": [
+      "apps/observatory/test/editor.test.ts",
+      "e2e/open-in-editor.spec.ts"
+    ],
+    "FR9703": [
+      "e2e/open-in-editor.spec.ts"
+    ],
+    "FR9704": [
+      "apps/observatory/test/editor.test.ts"
+    ],
+    "FR9705": [
+      "apps/observatory/test/editor.test.ts"
+    ],
+    "FR9710": [
+      "packages/proofmesh/test/troubleshooting-892.test.ts"
+    ],
+    "FR9711": [
+      "packages/proofmesh/test/troubleshooting-892.test.ts"
+    ],
+    "FR9712": [
+      "packages/proofmesh/test/troubleshooting-892.test.ts"
+    ],
+    "FR9713": [
+      "packages/proofmesh/test/troubleshooting-892.test.ts"
+    ],
+    "FR9714": [
+      "packages/proofmesh/test/troubleshooting-892.test.ts"
     ]
   },
   "manual": {

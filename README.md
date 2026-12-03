@@ -60,6 +60,7 @@ proofmesh index <repository>           # re-index each repository (proofmesh rep
 ## More
 
 - `docs/proofmesh/`: architecture, MCP tools (`mcp.md`), languages, operations (`operations.md`), observations, adapter authoring, release process
+- `docs/proofmesh/troubleshooting.md`: what an error code, a census reason or a build failure means, and the command that fixes it
 - `packages/proofmesh-plugin/README.md`: the Claude Code plugin
 - CONTRIBUTING.md, SECURITY.md, ROADMAP.md
 - License: Apache-2.0 (LICENSE, NOTICE, THIRD_PARTY_NOTICES.md)
