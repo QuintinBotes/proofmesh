@@ -5279,6 +5279,24 @@
     ],
     "FR9313": [
       "packages/proofmesh/test/typescript-canonical-types-687.test.ts"
+    ],
+    "FR9314": [
+      "packages/proofmesh/test/typescript-owner-path-687.test.ts"
+    ],
+    "FR9315": [
+      "packages/proofmesh/test/typescript-owner-path-687.test.ts"
+    ],
+    "FR9316": [
+      "packages/proofmesh/test/typescript-owner-path-687.test.ts"
+    ],
+    "FR9317": [
+      "packages/proofmesh/test/typescript-owner-path-687.test.ts"
+    ],
+    "FR9318": [
+      "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
+    ],
+    "FR9319": [
+      "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
     ]
   },
   "manual": {
