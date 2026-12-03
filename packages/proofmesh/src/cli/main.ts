@@ -51,7 +51,7 @@ import { exportSnapshot, importSnapshot } from '../meshstore/transfer.js'
 import { runGc } from './gc.js'
 import { runTrail } from './trail.js'
 import { runGraphExport } from './graph-export.js'
-import { versionText, warnIfStale } from './build-info.js'
+import { versionLine, versionText, warnIfStale } from './build-info.js'
 import { runMcpConfig } from './mcp-config.js'
 import { registerBoundaries, runBoundaryCheck } from './boundaries.js'
 import { runConventions } from './conventions.js'
@@ -159,7 +159,7 @@ export async function main(argv: string[]): Promise<number> {
   const dataDirFlag = take(args, '--data-dir')
   const dataDir = resolveDataDir(dataDirFlag)
   const [cmd, ...rest] = args
-  if (cmd && cmd !== 'mcp' && cmd !== 'version' && cmd !== '--version' && cmd !== '-v') warnIfStale()
+  if (cmd && cmd !== 'mcp' && cmd !== 'trail' && cmd !== 'version' && cmd !== '--version' && cmd !== '-v') warnIfStale()
   try {
     switch (cmd) {
       case 'init': {
@@ -904,9 +904,11 @@ export async function main(argv: string[]): Promise<number> {
         return 0
       }
       case 'mcp-config': return runMcpConfig(dataDirFlag, rest, take)
-      case 'version':
       case '--version':
       case '-v':
+        console.log(versionLine(VERSION))
+        return 0
+      case 'version':
         console.log(versionText(VERSION))
         return 0
       case undefined:

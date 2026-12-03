@@ -11,13 +11,12 @@ const DIST = path.join(ROOT, 'packages', 'proofmesh', 'dist', 'cli.mjs')
 
 describe('#906 --version identifies the build', () => {
   it('FR9790 --version prints the version, the commit dist was built from, and the formats the build writes', () => {
-    for (const flag of ['--version', '-v', 'version']) {
-      const lines = cli([flag]).stdout.trim().split('\n')
-      expect(lines[0]).toMatch(/^\d+\.\d+\.\d+$/)
-      expect(lines[1]).toMatch(/^build: [0-9a-f]{12}( \(dirty.*\))?$/)
-      expect(lines[2]).toContain(`store ${FORMAT_VERSION}`)
-      expect(lines[2]).toContain(`link ${LINK_FORMAT_VERSION}`)
-    }
+    for (const flag of ['--version', '-v']) expect(cli([flag]).stdout).toMatch(/^\d+\.\d+\.\d+\+[0-9a-f]{7}(\.dirty)?\n$/)
+    const lines = cli(['version']).stdout.trim().split('\n')
+    expect(lines[0]).toMatch(/^\d+\.\d+\.\d+\+[0-9a-f]{7}(\.dirty)?$/)
+    expect(lines[1]).toMatch(/^build: [0-9a-f]{12}( \(dirty.*\))?$/)
+    expect(lines[2]).toContain(`store ${FORMAT_VERSION}`)
+    expect(lines[2]).toContain(`link ${LINK_FORMAT_VERSION}`)
   })
 
   it('FR9793 and FR9794 every engines.node and the documents that state the Node floor say 22.14, and the changelog and traceability record this change', () => {
@@ -51,7 +50,7 @@ describe('#906 --version identifies the build', () => {
     const copy = path.join(pkg, 'dist', 'cli.mjs')
     fs.writeFileSync(copy, text.replace(/(commit":")[0-9a-f]{40}/, `$1${built}`))
     fs.symlinkSync(path.join(ROOT, 'packages', 'proofmesh', 'dist', 'schemas'), path.join(pkg, 'dist', 'schemas'))
-    const init = (d: string) => spawnSync(process.execPath, ['--input-type=module', '-e', `import { main } from ${JSON.stringify(copy)}; process.exitCode = await main(['--data-dir', ${JSON.stringify(d)}, 'init'])`], { encoding: 'utf8' })
+    const init = (d: string) => spawnSync(process.execPath, ['--input-type=module', '-e', `import { main } from ${JSON.stringify(copy)}; process.exitCode = await main(['--data-dir', ${JSON.stringify(d)}, 'init'])`], { encoding: 'utf8', env: { ...process.env, PROOFMESH_STALE_CHECK: '1' } })
     expect(init(tmpDir()).stderr).not.toContain('warning')
     fs.writeFileSync(path.join(clone, 'notes.md'), 'x\n')
     git(clone, 'add', '-A')
