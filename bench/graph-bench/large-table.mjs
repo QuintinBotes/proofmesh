@@ -91,7 +91,7 @@ export function scipIndex(spec, clone, work) {
       // CGO off and the toolchain local, as `proofmesh scip run` runs it; kubernetes vendors its modules, so nothing is fetched.
       args = [...base, '-e', 'GOTOOLCHAIN=local', '-e', 'GOPROXY=off', '-e', 'CGO_ENABLED=0', '--network', 'none', s.image, '/tool/indexer', '--output', '/out/index.scip']
     } else {
-      // The crates are fetched once online into a registry cache; the index run is offline, as run-lang.sh runs it (rust-analyzer 2026-11-09 has no --config-path flag, so build scripts and procedural macros stay on, inside the no-network container).
+      // The crates are fetched once online into a registry cache; the index run is offline, as run-lang.sh runs it (build scripts and procedural macros stay on, inside the no-network container, where `proofmesh scip run` turns them off).
       const cargo = path.join(work, 'cargo'); fs.mkdirSync(cargo)
       const fetch = docker('run', '--rm', '--platform', plat, '--memory', s.memory, '-v', `${clone}:/src:ro`, '-v', `${cargo}:/usr/local/cargo/registry`, '--entrypoint', 'sh', s.image, '-c', 'mkdir /work && cp -a /src/. /work && cd /work && cargo fetch --locked >&2')
       if (fetch.status !== 0) return { tool: s.tool, status: 'unavailable', reason: `cargo fetch failed: ${fetch.stderr.trim().split('\n').pop()}` }

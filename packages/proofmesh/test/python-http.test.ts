@@ -20,7 +20,7 @@ describe('A7 the Python adapter names the endpoints a client calls, as framework
       where a.type = 'dispatches_to' and a.origin = 'framework_adapter' order by src`).all())).toEqual([
       { src: 'app/client:Shop.order', dst: 'GET api/orders/{param}', detail: '{"direction":"outbound","rule":"http_client"}' },
       { src: 'app/client:Shop.orders', dst: 'GET api/orders/getAll', detail: '{"direction":"outbound","rule":"http_client"}' },
-      { src: 'app/client:Shop.ping', dst: 'GET health', detail: '{"absolute_url":"true","direction":"outbound","rule":"http_client"}' },
+      { src: 'app/client:Shop.ping', dst: 'GET health', detail: '{"absolute_url":"true","direction":"outbound","rule":"http_client","url_host":"status.example.com","url_path":"/health","url_scheme":"https"}' },
       { src: 'app/client:Shop.place', dst: 'POST api/orders/add', detail: '{"direction":"outbound","rule":"http_client"}' },
       { src: 'app/client:Shop.raw', dst: 'POST api/orders/getAll', detail: '{"direction":"outbound","rule":"http_client"}' },
       { src: 'app/client:Shop.settle', dst: 'POST api/orders/settle', detail: '{"direction":"outbound","rule":"http_client"}' },

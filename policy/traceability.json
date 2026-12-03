@@ -5621,6 +5621,30 @@
     "FR9768": [
       "packages/proofmesh/test/large-table-628.test.ts"
     ],
+    "FR9780": [
+      "packages/proofmesh/test/python-url-host-902.test.ts"
+    ],
+    "FR9781": [
+      "packages/proofmesh/test/python-url-host-902.test.ts"
+    ],
+    "FR9782": [
+      "packages/proofmesh/test/python-url-host-902.test.ts"
+    ],
+    "FR9783": [
+      "packages/proofmesh/test/python-url-host-902.test.ts"
+    ],
+    "FR9784": [
+      "packages/proofmesh/test/python-url-host-902.test.ts"
+    ],
+    "FR9785": [
+      "packages/proofmesh/test/python-url-host-902.test.ts"
+    ],
+    "FR9786": [
+      "packages/proofmesh/test/python-url-host-902.test.ts"
+    ],
+    "FR9787": [
+      "packages/proofmesh/test/python-url-host-902.test.ts"
+    ],
     "FR9800": [
       "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
     ],
@@ -5814,6 +5838,15 @@
     ],
     "FR9812": [
       "packages/proofmesh/test/csharp-heartbeat-922.test.ts"
+    ],
+    "FR9820": [
+      "packages/proofmesh/test/scip-run.test.ts"
+    ],
+    "FR9821": [
+      "packages/proofmesh/test/scip-run.test.ts"
+    ],
+    "FR9822": [
+      "packages/proofmesh/test/scip-run.test.ts"
     ],
     "FR9770": [
       "packages/proofmesh/test/snapshot-transfer.test.ts"
