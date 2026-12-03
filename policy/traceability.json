@@ -5319,6 +5319,9 @@
     "FR9767": [
       "packages/proofmesh/test/large-table-scip-896-897.test.ts"
     ],
+    "FR9768": [
+      "packages/proofmesh/test/large-table-628.test.ts"
+    ],
     "FR9319": [
       "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
     ]

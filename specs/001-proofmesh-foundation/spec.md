@@ -2395,3 +2395,4 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9765: MUST give a SCIP definition that is a member of a type (a field or method) a declaration of its own, never the declaration of its enclosing type, even when the member has the type's name (a Go `type Resource struct { Resource string }`), so the two symbols get two keys and the index imports (#896).
 - FR9766: MUST give FR9765 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9767: MUST read the tiers of each language from `proofmesh status --json`, which lists every tier a language's files are read at, so a language with an imported SCIP index and files outside it shows both counts.
+- FR9768: MUST read a C# row's tiers from the census entry named `C#`, and MUST NOT call a row met when the census lists none of its language's files.

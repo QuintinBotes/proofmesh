@@ -156,6 +156,7 @@ Declared clients (#622; FR3120 to FR3125): in-house HTTP and messaging wrappers 
 
 Conformance: declared standards checked against the code (#585; FR2510 to FR2516):
 
+- The large-repository table reads C# tiers from the census entry `C#`, and a row whose language the census does not list is missed, not met (FR9768).
 - New tool `check_conformance` (profile `extra`, a workspace tool, JSON by default): reads the standards a repository records in `.proofmesh/standards.yaml` (`schemas/standards/0.1.schema.json`), each a rule that names a practice (a `find_practice` definition), a boundary (a rule of the repository's boundary rules) or a data-ownership rule (tables only one repository may declare), with its scope (repositories, paths) and its source (`ref`, `date`). Per rule and repository it lists the compliant, violating and unknown sites with `file:line` evidence, the totals, and the rule's source and date.
 - Each violating site says whether it is `new` since the repository's previous published snapshot, matched by function, relationship or table rather than line; a repository with no previous snapshot reports none as new. A site found by name only, or one a practice's arguments hide, is `unknown`, never violating.
 - Read-only and deterministic; a standards file is data and nothing in it is executed. Core `tools/list` is unchanged.

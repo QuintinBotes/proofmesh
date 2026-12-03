@@ -148,9 +148,11 @@ export function parseIndex(log, timeText) {
 export function verdict(row) {
   if (row.outcome !== 'finished') return `missed: ${row.outcome}`
   // the census names a language as the adapter spells it (`Rust`, `Go`), the row as the table does
-  const t = Object.entries(row.tiers).find(([l]) => l.toLowerCase() === row.language)?.[1] ?? {}, total = Object.values(t).reduce((a, b) => a + b, 0)
+  const t = Object.entries(row.tiers).find(([l]) => l.toLowerCase().replace('#', 'sharp') === row.language)?.[1] ?? {}, total = Object.values(t).reduce((a, b) => a + b, 0)
   const deep = (t.precise ?? 0) + (t.scip ?? 0)
   const reasons = []
+  // The census names C# `C#`; a language it does not list at all is a miss, never a vacuous pass.
+  if (total === 0) reasons.push(`no ${row.language} files in the census`)
   if (row.want === 'precise' && deep < total) reasons.push(`${total - deep} of ${total} ${row.language} files at the syntax tier`)
   if (row.want === 'syntax' && deep === 0) reasons.push(`${row.language} at the syntax tier, no SCIP index imported`)
   if (row.want === 'scip' && (t.scip ?? 0) === 0) reasons.push(`${row.language} at the syntax tier, ${row.scip?.status === 'ok' ? 'the SCIP index covered no file' : `no SCIP index imported (${row.scip?.tool ?? 'indexer'} ${row.scip?.status ?? 'not run'}${row.scip?.reason ? `: ${row.scip.reason}` : ''})`}`)
