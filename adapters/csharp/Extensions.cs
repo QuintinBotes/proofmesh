@@ -81,6 +81,8 @@ public sealed class ExtractionContext(Compilation compilation, ProjectFacts proj
     /// <summary>The local ID of a symbol declared in an indexed file, else null.</summary>
     public string? LocalIdOf(ISymbol symbol) => index.LocalIdOf(symbol);
     public string? PathOf(SyntaxTree tree) => index.PathOf(tree);
+    /// <summary>What a .razor or .cshtml file generates (#881), or null for a tree that is not one.</summary>
+    internal RazorTree? RazorOf(SyntaxTree tree) => index.RazorOf(tree);
     /// <summary>The local ID of the declaration that contains a node, or of its file's module for top-level code: the owner calls use.</summary>
     public string? OwnerOf(SyntaxNode node) => index.OwnerOf(node) ?? (PathOf(node.SyntaxTree) is { } path ? index.ModuleOf(path) : null);
     public FactRange RangeOf(SyntaxNode node) => index.RangeOf(node.SyntaxTree, node.Span);

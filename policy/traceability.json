@@ -5297,6 +5297,56 @@
     ],
     "FR9319": [
       "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
+    ],
+    "FR9640": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts",
+      "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR9641": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts",
+      "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR9642": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts",
+      "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR9643": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts",
+      "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR9644": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts",
+      "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR9645": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts",
+      "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR9646": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts",
+      "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR9647": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts"
+    ],
+    "FR9648": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts",
+      "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR9649": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts"
+    ],
+    "FR9650": [
+      "packages/proofmesh/test/csharp-razor-reuse-881.test.ts"
+    ],
+    "FR9651": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts"
+    ],
+    "FR9652": [
+      "packages/proofmesh/test/csharp.razor-881.test.ts"
+    ],
+    "FR9653": [
+      "packages/proofmesh/test/csharp-razor-reuse-881.test.ts"
     ]
   },
   "manual": {

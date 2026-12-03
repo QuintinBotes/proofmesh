@@ -1,0 +1,17 @@
+<tr>
+    <td>@Item.Name</td>
+    <td>@Item.Total</td>
+    <td><button @onclick="Save">Save</button></td>
+</tr>
+
+@code {
+    [Parameter] public Order Item { get; set; } = default!;
+    [Parameter] public EventCallback OnSaved { get; set; }
+    [Inject] private IOrderService Service { get; set; } = default!;
+
+    private async Task Save()
+    {
+        await Service.SaveAsync(Item);
+        await OnSaved.InvokeAsync();
+    }
+}
