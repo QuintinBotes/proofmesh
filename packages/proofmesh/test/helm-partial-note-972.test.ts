@@ -1,4 +1,5 @@
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { EvidenceStore } from '../src/evidence/store.js'
 import { indexedRepo, tool, withSnapshot } from './helpers.js'
 
 // #972 the partial-read note on every find_symbols answer that could hold a workload (FR10081, FR10082), and a Helm Deployment whose list item is only an
@@ -65,5 +66,17 @@ describe('#972 a partly read Helm manifest is named in find_symbols, and a bare-
     const n = note(answer({ text: 'events-webhook' }))!
     expect(n).toContain('(chart/templates/events-webhook/deployment.yaml, chart/templates/events-webhook/service.yaml, chart/templates/z-text.yaml, and 2 more)')
     expect(n).not.toContain('a.yaml')
+  }, 240000)
+
+  it('FR10082 a call with no text reads no blob, and the text of a manifest is read once per snapshot, not on every call', () => {
+    const read = vi.spyOn(EvidenceStore.prototype, 'read')
+    try {
+      expect(note(answer({ kinds: ['workload'] }))).toContain('(chart/templates/a.yaml, chart/templates/b.yaml, chart/templates/events-webhook/deployment.yaml, and 2 more)')
+      expect(read).not.toHaveBeenCalled()
+      answer({ text: 'events-webhook' })
+      const first = read.mock.calls.length
+      answer({ text: 'events-webhook' })
+      expect(read.mock.calls.length).toBe(first)
+    } finally { read.mockRestore() }
   }, 240000)
 })

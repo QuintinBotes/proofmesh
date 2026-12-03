@@ -1208,16 +1208,27 @@ function entryWitnesses(ctx: Ctx, roots: EntryPoint[], target: string, alternati
   return { hits, stops: [...stops], unresolved: { scope: 'query' as const, items: boundaries, count, by_reason: byReason } }
 }
 
+// The partly read files of a snapshot and their lowercased text, kept for the last few snapshots so repeated calls and pages read no blob twice (#972).
+const manifestCache = new Map<string, { files: Array<{ path: string; hash: string | null }>; texts: Map<string, string> }>()
+
 /**
  * The note for Kubernetes manifests read only in part (`{{ }}` or invalid YAML): a workload or service in them may be missing, so it is on every answer
  * that could hold one, with the files whose path or text matches the query first and the total count (FR9925, FR10080 to FR10082, #972).
  */
 function unreadManifestNote(ctx: Ctx, lowerText: string): string | undefined {
-  const files = ctx.db.prepare("select path, content_hash as hash from file where disposition_detail glob 'templated*' or disposition_detail glob 'invalid_yaml*' or disposition_detail glob 'nesting_limit*' order by path").all() as Array<{ path: string; hash: string | null }>
+  let cached = manifestCache.get(`${ctx.dataDir}:${ctx.snapshot.id}`)
+  if (!cached) {
+    cached = { files: ctx.db.prepare("select path, content_hash as hash from file where disposition_detail glob 'templated*' or disposition_detail glob 'invalid_yaml*' or disposition_detail glob 'nesting_limit*' order by path").all() as Array<{ path: string; hash: string | null }>, texts: new Map() }
+    manifestCache.set(`${ctx.dataDir}:${ctx.snapshot.id}`, cached)
+    if (manifestCache.size > 4) manifestCache.delete(manifestCache.keys().next().value!)
+  }
+  const { files, texts } = cached
   if (!files.length) return undefined
   const named = files.filter((f) => lowerText && f.path.toLowerCase().includes(lowerText))
   // shortcut: file text is read for at most 200 files outside the path matches, so a match past them is listed by path order; raise it if a large chart repository needs more.
-  const rest = files.filter((f) => !named.includes(f)), texted = lowerText ? rest.slice(0, 200).filter((f) => f.hash && ctx.store.read(f.hash)?.toString('utf8').toLowerCase().includes(lowerText)) : []
+  const rest = files.filter((f) => !named.includes(f))
+  const textOf = (f: { path: string; hash: string | null }) => { if (!texts.has(f.path)) texts.set(f.path, f.hash ? ctx.store.read(f.hash)?.toString('utf8').toLowerCase() ?? '' : ''); return texts.get(f.path)! }
+  const texted = lowerText ? rest.slice(0, 200).filter((f) => textOf(f).includes(lowerText)) : []
   const listed = [...named, ...texted, ...rest.filter((f) => !texted.includes(f))].slice(0, 3).map((f) => f.path)
   return `Kubernetes manifests written with {{ }} or not valid YAML are read only in part (${listed.join(', ')}${files.length > listed.length ? `, and ${files.length - listed.length} more` : ''}): a workload or service in them may be missing from this answer.`
 }
