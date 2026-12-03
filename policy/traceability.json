@@ -5192,6 +5192,21 @@
     ],
     "FR9192": [
       "packages/proofmesh/test/patch-add-delete-860.test.ts"
+    ],
+    "FR9220": [
+      "packages/proofmesh/test/patch-doc-links-864.test.ts"
+    ],
+    "FR9221": [
+      "packages/proofmesh/test/patch-doc-links-864.test.ts"
+    ],
+    "FR9222": [
+      "packages/proofmesh/test/patch-doc-links-864.test.ts"
+    ],
+    "FR9223": [
+      "packages/proofmesh/test/patch-doc-links-864.test.ts"
+    ],
+    "FR9224": [
+      "packages/proofmesh/test/patch-doc-links-864.test.ts"
     ]
   },
   "manual": {
