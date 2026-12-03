@@ -147,7 +147,9 @@ function resumable(file: string): boolean {
 /**
  * The files the adapters read, as captured: one directory per repository kept from index to index, each file a hard link to its evidence object
  * (read only, and named by its content), so an index writes only the files whose content changed, and nothing is copied (#625). A file whose
- * inode is not its object's is written again; anything else in the directory, such as a restore's output, goes.
+ * inode is not its object's is written again; anything else in the directory, such as a restore's output, goes. An object is linked only
+ * when no one can write it through the link: it has no write permission and the index does not run as root, who writes regardless; else
+ * the file is a copy.
  */
 export function syncWorkspace(dir: string, files: Array<{ path: string; hash: string }>, store: EvidenceStore): void {
   const want = new Map(files.map((f) => [f.path, f.hash]))
@@ -157,15 +159,16 @@ export function syncWorkspace(dir: string, files: Array<{ path: string; hash: st
       if (!e.isDirectory() && !want.has(path.relative(dir, file).split(path.sep).join('/'))) fs.rmSync(file, { force: true })
     }
   }
-  const link = process.platform !== 'win32'
+  const link = process.platform !== 'win32' && process.getuid?.() !== 0
   for (const [p, hash] of want) {
     const target = path.join(dir, p), object = store.objectPath(hash)
-    const there = fs.lstatSync(target, { throwIfNoEntry: false })
-    if (there && link && there.ino === fs.statSync(object, { throwIfNoEntry: false })?.ino) continue
+    const there = fs.lstatSync(target, { throwIfNoEntry: false }), own = fs.statSync(object, { throwIfNoEntry: false })
+    const readOnly = !!own && (own.mode & 0o222) === 0
+    if (there && link && readOnly && there.ino === own.ino) continue
     if (there) fs.rmSync(target, { recursive: true, force: true })
     fs.mkdirSync(path.dirname(target), { recursive: true })
-    // A copy where a link cannot be made; never written through a link that is there, which is an evidence object.
-    try { if (!link) throw new Error('no links'); fs.linkSync(object, target) } catch { fs.rmSync(target, { force: true }); fs.writeFileSync(target, store.read(hash)!) }
+    // A copy where a link cannot be made or would not be read only; never written through a link that is there, which is an evidence object.
+    try { if (!link || !readOnly) throw new Error('not linked'); fs.linkSync(object, target) } catch { fs.rmSync(target, { force: true }); fs.writeFileSync(target, store.read(hash)!) }
   }
 }
 

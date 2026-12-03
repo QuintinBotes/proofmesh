@@ -2271,4 +2271,6 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR8823: MUST read, check and parse the cached facts of the files whose content the current snapshot already had while the adapters load; a fact read ahead is the one `get` returns, taken once; at most 128 MB of fact text is read ahead; an object that fails its hash is not read ahead.
 - FR8824: MUST start the adapters the current snapshot used before discovery and use them for the index; one the index does not use is stopped, and none is left running.
 - FR8825: MUST run the index host and its Node adapters with V8's compile cache in `<data dir>/compile-cache` (left out of a backup), unless `NODE_COMPILE_CACHE` names another directory.
-- FR8826: MUST give each of FR8820 to FR8825 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR8826: MUST give each of FR8820 to FR8825, FR8827 and FR8828 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR8827: MUST link a workspace file to its evidence object only while the object has no write permission and the index does not run as root, and copy it otherwise, so an adapter that writes to a workspace file cannot change an evidence object.
+- FR8828: MUST read a sealed snapshot through before a patch only when it is at most 512 MB; a larger one is patched reading only the pages its statements touch.

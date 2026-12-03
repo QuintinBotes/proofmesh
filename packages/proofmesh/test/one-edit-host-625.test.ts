@@ -1,15 +1,19 @@
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { spawnSync } from 'node:child_process'
+import { describe, expect, it, vi } from 'vitest'
 import { EvidenceStore } from '../src/evidence/store.js'
 import { syncWorkspace } from '../src/indexer/coordinator.js'
 import { gitInfo, gitInfoAsync } from '../src/indexer/discovery.js'
 import { FactCache } from '../src/indexer/fact-cache.js'
 import { cloneFile } from '../src/meshstore/delta.js'
+import { READ_THROUGH_MAX_BYTES, readThrough } from '../src/meshstore/snapshot.js'
 import { cli, copyFixture, ROOT, tmpDir } from './helpers.js'
 
-// FR8820 to FR8826 (#625): the host's share of a one-edit index; FR8826 is the entries in policy/traceability.json and the CHANGELOG line.
+// FR8820 to FR8828 (#625): the host's share of a one-edit index; FR8826 is the entries in policy/traceability.json and the CHANGELOG line.
+// Root writes through any mode, so as root the workspace holds copies, never links.
+const linking = process.platform !== 'win32' && process.getuid?.() !== 0
 describe('#625 one-edit index: host stages', () => {
   it('FR8820: the adapters\' workspace is kept per repository as hard links to the evidence objects; a sync rewrites only what changed and removes the rest', () => {
     const data = tmpDir(), dir = path.join(data, 'staging', 'workspace', 'repo_x'), store = new EvidenceStore(data)
@@ -17,7 +21,7 @@ describe('#625 one-edit index: host stages', () => {
     const ino = (p: string) => fs.statSync(path.join(dir, p)).ino
     syncWorkspace(dir, [{ path: 'a.ts', hash: put('a1') }, { path: 'src/b.ts', hash: put('b1') }, { path: 'src/c', hash: put('c1') }], store)
     expect(fs.readFileSync(path.join(dir, 'src/b.ts'), 'utf8')).toBe('b1')
-    expect(ino('a.ts')).toBe(fs.statSync(store.objectPath(put('a1'))).ino)
+    if (linking) expect(ino('a.ts')).toBe(fs.statSync(store.objectPath(put('a1'))).ino)
     const kept = ino('src/b.ts')
     // What an adapter left (a restore's output) and a file no longer captured go; a file that became a directory is replaced.
     fs.mkdirSync(path.join(dir, 'obj'))
@@ -31,6 +35,37 @@ describe('#625 one-edit index: host stages', () => {
     syncWorkspace(dir, [{ path: 'src/c', hash: put('c2') }], store)
     expect(fs.readFileSync(path.join(dir, 'src/c'), 'utf8')).toBe('c2')
     expect(fs.existsSync(path.join(dir, 'a.ts'))).toBe(false)
+  })
+
+  it('FR8827: an adapter that writes to a workspace file cannot change an evidence object: a linked object is read only, and a writable one is copied', () => {
+    const data = tmpDir(), dir = path.join(data, 'staging', 'workspace', 'repo_x'), store = new EvidenceStore(data)
+    const hash = store.put(Buffer.from('export const a = 1\n')), object = store.objectPath(hash)
+    expect(fs.statSync(object).mode & 0o222).toBe(0)
+    syncWorkspace(dir, [{ path: 'a.ts', hash }], store)
+    const adapterWrites = (file: string) => spawnSync(process.execPath, ['-e', 'require("fs").writeFileSync(process.argv[1], "changed")', file])
+    adapterWrites(path.join(dir, 'a.ts'))
+    expect(fs.readFileSync(object, 'utf8')).toBe('export const a = 1\n')
+    expect(store.verify(hash).integrity.status).toBe('verified')
+    // An object someone made writable is not linked: the workspace gets a copy of it.
+    const other = store.put(Buffer.from('export const b = 2\n')), writable = store.objectPath(other)
+    fs.chmodSync(writable, 0o644)
+    syncWorkspace(dir, [{ path: 'b.ts', hash: other }], store)
+    expect(fs.statSync(path.join(dir, 'b.ts')).ino).not.toBe(fs.statSync(writable).ino)
+    expect(adapterWrites(path.join(dir, 'b.ts')).status).toBe(0)
+    expect(fs.readFileSync(writable, 'utf8')).toBe('export const b = 2\n')
+  })
+
+  it('FR8828: a sealed file is read through only up to 512 MB; a larger one is left to the pages the patch reads', () => {
+    const d = tmpDir(), file = path.join(d, 'a.db')
+    fs.writeFileSync(file, Buffer.alloc(3 << 20, 7))
+    const reads = vi.spyOn(fs, 'readSync')
+    try {
+      readThrough(file, (3 << 20) - 1)
+      expect(reads).not.toHaveBeenCalled()
+      readThrough(file)
+      expect(reads.mock.calls.length).toBeGreaterThan(1)
+    } finally { reads.mockRestore() }
+    expect(READ_THROUGH_MAX_BYTES).toBe(512 * 1024 * 1024)
   })
 
   it('FR8821: a sealed file is cloned to the same bytes', () => {

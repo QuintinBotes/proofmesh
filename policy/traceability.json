@@ -4949,6 +4949,12 @@
     ],
     "FR8826": [
       "packages/proofmesh/test/one-edit-host-625.test.ts"
+    ],
+    "FR8827": [
+      "packages/proofmesh/test/one-edit-host-625.test.ts"
+    ],
+    "FR8828": [
+      "packages/proofmesh/test/one-edit-host-625.test.ts"
     ]
   },
   "manual": {
