@@ -4953,6 +4953,32 @@
     "FR9001": [
       "packages/proofmesh/test/csharp.impact-registered-826.test.ts"
     ],
+    "FR9020": [
+      "packages/proofmesh/test/resumable-index.test.ts"
+    ],
+    "FR9021": [
+      "packages/proofmesh/test/resumable-index.test.ts"
+    ],
+    "FR9022": [
+      "packages/proofmesh/test/csharp-reuse-added.test.ts"
+    ],
+    "FR9023": [
+      "packages/proofmesh/test/csharp-reuse-added.test.ts"
+    ],
+    "FR9024": [
+      "packages/proofmesh/test/find-unused-imports-845.test.ts"
+    ],
+    "FR9025": [
+      "packages/proofmesh/test/find-unused-imports-845.test.ts"
+    ],
+    "FR9026": [
+      "packages/proofmesh/test/csharp-reuse-added.test.ts"
+    ],
+    "FR9027": [
+      "packages/proofmesh/test/resumable-index.test.ts",
+      "packages/proofmesh/test/csharp-reuse-added.test.ts",
+      "packages/proofmesh/test/find-unused-imports-845.test.ts"
+    ],
     "FR9060": [
       "packages/proofmesh/test/patch-fallback-841.test.ts"
     ],
@@ -4997,6 +5023,21 @@
     ],
     "FR9103": [
       "packages/proofmesh/test/index-returns.test.ts"
+    ],
+    "FR9090": [
+      "packages/proofmesh/test/compile-cache-dir-848.test.ts"
+    ],
+    "FR9091": [
+      "packages/proofmesh/test/compile-cache-dir-848.test.ts"
+    ],
+    "FR9092": [
+      "packages/proofmesh/test/compile-cache-dir-848.test.ts"
+    ],
+    "FR9093": [
+      "packages/proofmesh/test/compile-cache-dir-848.test.ts"
+    ],
+    "FR9094": [
+      "packages/proofmesh/test/compile-cache-dir-848.test.ts"
     ],
     "FR8770": [
       "packages/proofmesh/test/write-checks-624.test.ts"

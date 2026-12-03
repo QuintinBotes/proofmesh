@@ -106,15 +106,21 @@ public static class Extractor
             if (r.Resolution == "resolved" && r.Detail?.ContainsKey("inferred") != true && r.Type is "calls" or "references" or "inherits" or "implements" or "overrides" && r.Target?.Symbol is { } t
                 && index.PathOfId(t) is { } to && to != path && imported.Add(to))
                 rels.Add(new FactRelationship("imports", "semantic_resolver", FactRef.OfFile(path), r.Site, "resolved", FactRef.OfFile(to)));
-        // A `using` names a namespace, and every file declaring a type in it (or in a namespace named earlier in the dotted name) is imported.
-        foreach (var directive in root.DescendantNodes().OfType<UsingDirectiveSyntax>().Where(u => u.Alias is null && u.StaticKeyword.IsKind(SyntaxKind.None) && u.Name is not null))
-            foreach (var part in directive.Name!.DescendantNodesAndSelf().OfType<NameSyntax>())
-                if (model.GetSymbolInfo(part).Symbol is INamespaceSymbol ns)
-                    foreach (var to in index.NamespacePaths(model.Compilation, ns))
-                        if (to != path && imported.Add(to))
-                            rels.Add(new FactRelationship("imports", "semantic_resolver", FactRef.OfFile(path), new FactSite(path, index.RangeOf(tree, directive.Span)), "resolved", FactRef.OfFile(to)));
+        foreach (var (directive, to) in UsingImports(model, index))
+            if (to != path && imported.Add(to))
+                rels.Add(new FactRelationship("imports", "semantic_resolver", FactRef.OfFile(path), new FactSite(path, index.RangeOf(tree, directive.Span)), "resolved", FactRef.OfFile(to)));
         return new FileFacts(rels, unresolved);
     }
+
+    /// <summary>A `using` names a namespace, and every file declaring a type in it (or in a namespace named earlier in the dotted name) is imported, in this order.</summary>
+    internal static IEnumerable<(UsingDirectiveSyntax Directive, string Path)> UsingImports(SemanticModel model, DeclarationIndex index) =>
+        from directive in model.SyntaxTree.GetRoot().DescendantNodes().OfType<UsingDirectiveSyntax>()
+        where directive.Alias is null && directive.StaticKeyword.IsKind(SyntaxKind.None) && directive.Name is not null
+        from part in directive.Name!.DescendantNodesAndSelf().OfType<NameSyntax>()
+        let ns = model.GetSymbolInfo(part).Symbol as INamespaceSymbol
+        where ns is not null
+        from to in index.NamespacePaths(model.Compilation, ns)
+        select (directive, to);
 
     /// <summary>A call whose name is on a later line than the start of its receiver chain (`xs` then `.Flat()` on the next line) is cited from its own name, not from the chain's first line (#710).</summary>
     private static Microsoft.CodeAnalysis.Text.TextSpan CallSpan(SyntaxTree tree, SyntaxNode node)

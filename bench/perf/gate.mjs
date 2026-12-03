@@ -78,7 +78,7 @@ try {
       cold_ms: cold.ms, edit_ms: edit.ms, peak_mb: Math.round(Math.max(cold.peakKb, edit.peakKb) / 1024), cold_disk_mb: mb(coldDisk), edit_disk_mb: mb(dirSize(data) - coldDisk),
       load1: Math.max(...load), stages: stages(cold.out),
     })
-    fs.rmSync(data, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }) // a detached process may still be closing a file
     if (isBusy(Math.max(...load), cpus, perCpu)) refuse(Math.max(...load)) // measured while the machine became busy: no verdict
   }
 } finally { fs.rmSync(work, { recursive: true, force: true }) }

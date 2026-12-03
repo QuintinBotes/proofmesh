@@ -5,7 +5,7 @@ import { sha256 } from '../src/core/hash.js'
 import { AdapterProcess } from '../src/indexer/adapter-host.js'
 import { fileKeys, splitByFile } from '../src/indexer/fact-cache.js'
 import { BUILT_IN } from '../src/indexer/languages.js'
-import { cli, indexedDataDir, indexedRepo, tmpDir } from './helpers.js'
+import { cli, indexedDataDir, indexedRepo, ROOT, tmpDir } from './helpers.js'
 
 const project = (items = '') => `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup>${items}</ItemGroup></Project>`
 
@@ -81,7 +81,6 @@ describe('FR8591 a file that another file can read re-analyses the files that ca
     ['a type another file names', { 'App/Missing.cs': 'namespace App;\npublic static class Missing { public static int Value => 1; }\n' }, ALL, ['App/U2.cs']],
     ['an attribute another file writes without its suffix', { 'App/Tagged.cs': 'namespace App;\npublic class TaggedAttribute : System.Attribute { }\n' }, ALL, ['App/U3.cs']],
     ['an extension method', { 'App/More.cs': 'public static class More { public static string Describe(this object o) => ""; }\n' }, ALL, ['App/U3.cs']],
-    ['a type in a namespace another file imports', { 'Lib/Extra.cs': 'namespace Lib;\npublic class Extra { }\n' }, ['App/U1.cs', 'App/U2.cs', 'App/U3.cs', 'Lib/Calc.cs'], ['App/U2.cs']],
     ['a part of a partial type', { 'Lib/BoxMore.cs': 'namespace Lib;\npublic partial class Box { public int Open(int x) => x; }\n' }, ['App/U1.cs', 'App/U2.cs', 'App/U3.cs', 'Lib/Calc.cs'], []],
     ['a namespace no other file declares', { 'App/Deep.cs': 'namespace App.Deep;\npublic class Thing { }\n' }, ALL, []],
     ['a global using', { 'App/Usings.cs': 'global using System.Text;\n' }, ALL, []],
@@ -128,4 +127,40 @@ describe('FR8592 adding or removing a file no other file reads reuses the facts 
     // U8, which no file names either, is removed: no other file is analysed.
     expect(await reindexed(repo, dataDir, 'App/U8.cs', null)).toContain('reused the facts of 10 of 10 files')
   }, 120000)
+})
+
+describe('FR9022 and FR9023 a file whose namespace another file imports is analysed with only the files whose `using` names it', () => {
+  it.each<[string, Record<string, string>, string[]]>([
+    ['FR9022: a type in a namespace another file imports re-analyses the importer alone', { 'Lib/Extra.cs': 'namespace Lib;\npublic class Extra { }\n' }, ['App/U2.cs']],
+    ['FR9022: two types in a namespace no `using` names re-analyse no other file', { 'Lib/Sub.cs': 'namespace Lib.Deep;\npublic class Sub { }\n', 'Lib/Sub2.cs': 'namespace Lib.Deep;\npublic class Sub2 { }\n' }, []],
+  ])('%s', async (_, added, again) => {
+    expect((await add(added)).again).toEqual(again)
+  })
+
+  it('FR9022: in a repository, adding a type to an imported namespace analyses it and its one importer, and seals what a clean index does', async () => {
+    const { repo, dataDir } = await indexedRepo({
+      'Lib/Lib.csproj': project(),
+      'Lib/Calc.cs': 'namespace Lib;\npublic static class Calc { public static int Add(int a, int b) => a + b; }\n',
+      'App/App.csproj': project('<ProjectReference Include="../Lib/Lib.csproj" />'),
+      'App/U1.cs': 'using Lib;\nnamespace App;\npublic static class U1 { public static int Run() => Calc.Add(1, 1); }\n',
+      ...Object.fromEntries([2, 3, 4, 5, 6].map((n) => [`App/U${n}.cs`, `namespace App;\npublic static class U${n} { public static int Run() => Lib.Calc.Add(${n}, 1); }\n`])),
+    })
+    expect(await reindexed(repo, dataDir, 'Lib/Probe.cs', 'namespace Lib;\npublic static class Probe { public static int Value => 1; }\n')).toContain('reused the facts of 6 of 8 files')
+  }, 120000)
+
+  it('FR9023: removing it again re-analyses the importer alone, and a cold index of either tree gives every file the facts a replay would', async () => {
+    const extra = { 'Lib/Extra.cs': 'namespace Lib;\npublic class Extra { }\n' }
+    const withExtra = { ...files, ...extra }
+    const had = await analysed(withExtra), removed = await baseline
+    expect([...removed].filter(([p, a]) => a.key !== had.get(p)!.key).map(([p]) => p)).toEqual(['App/U2.cs'])
+    expect([...removed].filter(([p, a]) => a.facts !== had.get(p)!.facts).map(([p]) => p)).toEqual(['App/U2.cs'])
+  }, 60000)
+})
+
+// #844; FR9027 is the traceability entry and changelog line of FR9020 to FR9026.
+describe('FR9026 the C# adapter is version 0.1.12 or later, so fact caches keyed before usings had units of their own are analysed again', () => {
+  it('FR9026 reports the version in its handshake', () => {
+    const v = /const string AdapterVersion = "0\.1\.(\d+)";/.exec(fs.readFileSync(`${ROOT}/adapters/csharp/Program.cs`, 'utf8'))
+    expect(Number(v?.[1])).toBeGreaterThanOrEqual(12)
+  })
 })
