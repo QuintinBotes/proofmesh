@@ -191,9 +191,7 @@ test('#46 S4 FR056 FR1404 #451 zooming into src/data-source names its busiest sy
   await page.waitForTimeout(500)
 })
 
-test('#451 pointing at a symbol lights it and the symbols it is linked to, names the busiest of them, and a click opens its card', async () => {
-  // Hosted runners have no GPU, so the Terrain draws on a software rasteriser, and the neighbourhood names one label fewer (9 of 10) there. Skipped on CI only, until #914 settles whether the count depends on the renderer; it still runs everywhere else.
-  test.skip(!!process.env.CI, 'the neighbourhood label count differs on the software rasteriser (#914)')
+test('#451 FR9840 FR9841 pointing at a symbol lights it and the symbols it is linked to, names the busiest of them, and a click opens its card', async () => {
   await page.getByRole('region', { name: 'Areas' }).getByRole('button', { name: /^src\/query-builder/ }).click()
   await page.waitForTimeout(900)
   const zoomIn = page.getByRole('toolbar', { name: 'Terrain controls' }).getByRole('button', { name: 'Zoom in' })
@@ -201,6 +199,8 @@ test('#451 pointing at a symbol lights it and the symbols it is linked to, names
   for (let i = 0; i < 8 && !(await symbols.count()); i++) { await zoomIn.click(); await page.waitForTimeout(450) }
   await page.waitForTimeout(700)
   const labels = await symbols.evaluateAll((ls) => ls.map((l) => ({ point: l.getAttribute('data-point')!, text: l.textContent!, at: (l as HTMLElement).dataset.at!.split(',').map(Number) as [number, number] })))
+  const boxes = () => symbols.evaluateAll((ls) => ls.map((l) => { const [left, top, width, height] = (l as HTMLElement).dataset.box!.split(',').map(Number) as [number, number, number, number]; return { point: l.getAttribute('data-point')!, left, top, width, height } }))
+  const before = await boxes()
   expect(labels.length).toBeGreaterThan(0)
   const box = (await page.locator('.terrain-canvas').boundingBox())!
   // Rest the pointer on a named point, so it is the one the tooltip names.
@@ -211,9 +211,14 @@ test('#451 pointing at a symbol lights it and the symbols it is linked to, names
     if ((await page.locator('.galaxy-tip b').first().textContent().catch(() => '')) === l.text) { rested = l; break }
   }
   expect(rested, 'a named point under the pointer').toBeDefined()
-  // Its neighbourhood is named: more labels than before, the point's own among them.
-  await expect.poll(() => symbols.count()).toBeGreaterThanOrEqual(labels.length)
+  // Its neighbourhood is named, the point's own among them. The neighbourhood is placed before the busiest symbols (FR9840), so a name that was there
+  // goes only where a label now placed takes its room; how many go depends on where the view settled, not on the renderer (#914).
   await expect(page.locator(`.terrain-label.symbol[data-point="${rested!.point}"]`)).toHaveCount(1)
+  await page.waitForTimeout(700)
+  const after = await boxes()
+  const over = (a: (typeof after)[number], b: (typeof after)[number]) => a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height
+  for (const gone of before.filter((b) => !after.some((a) => a.point === b.point))) expect(after.some((a) => over(gone, a)), `symbol ${gone.point} lost its name with nothing over its place`).toBe(true)
+  expect(after.length).toBeGreaterThan(0)
   // Clicking it opens its card (one request, FR1180) and the evidence panel.
   await page.mouse.down(); await page.mouse.up()
   await expect(page.locator('.ev-title')).toContainText(rested!.text, { timeout: 30000 })

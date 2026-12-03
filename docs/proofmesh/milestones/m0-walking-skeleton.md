@@ -71,7 +71,7 @@ Root scripts, each runnable on its own:
 | `pnpm build` | Build the package, the adapter, and Observatory; copy Observatory assets into the package |
 | `pnpm typecheck` | `tsc --noEmit` in every workspace package |
 | `pnpm test` | Vitest across the workspace |
-| `pnpm test:e2e` | Build, then Playwright against `proofmesh view` on the fixture, using the installed Google Chrome (`channel: 'chrome'`); never download browsers |
+| `pnpm test:e2e` | Build, then Playwright against `proofmesh view` on the fixture, using the installed Google Chrome (`channel: 'chrome'`); never download browsers; `PROOFMESH_E2E_SOFTWARE_GL=1` draws the Terrain on SwiftShader, as a hosted runner without a GPU does |
 | `pnpm check:licenses` | Fail on any production dependency license outside `policy/licenses.json` |
 | `pnpm check:schemas` | Regenerate TypeScript types from `schemas/` and fail if the tree changes |
 | `pnpm verify` | All of the above in order |

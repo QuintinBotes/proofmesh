@@ -123,6 +123,22 @@ describe('FR1404 semantic zoom: labels by on-screen size, never overlapping', ()
     expect(named.length).toBeGreaterThan(0)
   })
 
+  it('FR9840 a pinned neighbourhood is named before the busiest symbols, so a symbol named without it goes only where a label placed with it takes its room (#914)', () => {
+    const s = synthetic(4, 9), ts = terrainOf(s)
+    s.degree.forEach((_, i) => { s.degree[i] = 1 + ((i * 2654435761) >>> 0) % 60 })
+    const hubs = Uint32Array.from(Array.from({ length: s.n }, (_, i) => i)).sort((a, b) => s.degree[b]! - s.degree[a]! || a - b)
+    const hit = (a: { left: number; width: number; top: number; height: number }, b: typeof a) => a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height
+    let dropped = 0
+    fc.assert(fc.property(fc.double({ min: 400, max: 4000, noNaN: true }), fc.double({ min: -1, max: 0, noNaN: true }), fc.double({ min: -1, max: 0, noNaN: true }), fc.array(fc.integer({ min: 0, max: 80 }), { minLength: 1, maxLength: 15 }), (px, ox, oy, near) => {
+      const v = { kx: px / FRAME, bx: ox * px, ky: px / FRAME, by: oy * px, width: 1400, height: 900 }
+      const plain = labels(s, ts, v, { hubs }), lit = labels(s, ts, v, { hubs, pinned: near.map((j) => hubs[j]!) })
+      for (const b of plain.filter((l) => l.kind === 'symbol')) if (!lit.some((l) => l.key === b.key)) { dropped++; expect(lit.some((l) => hit(b, l)), `${b.text} left out with nothing over its place`).toBe(true) }
+    }), { numRuns: 500 })
+    // FR9842: the neighbourhood rule has its entry in policy/traceability.json and its line in CHANGELOG.md.
+    // The check is not vacuous: lighting a neighbourhood does cost some symbols their names.
+    expect(dropped).toBeGreaterThan(0)
+  })
+
   it('no two labels overlap and every labelled area is at least LABEL_PX on both sides, at any zoom and pan', () => {
     const g = synthetic(30, 9), t = terrainOf(g), hubs = everyone(g)
     fc.assert(fc.property(fc.double({ min: 200, max: 400000, noNaN: true }), fc.double({ min: -1, max: 0, noNaN: true }), fc.double({ min: -1, max: 0, noNaN: true }), (px, ox, oy) => {

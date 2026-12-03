@@ -5848,6 +5848,16 @@
     "FR9822": [
       "packages/proofmesh/test/scip-run.test.ts"
     ],
+    "FR9840": [
+      "apps/observatory/test/terrain.test.ts",
+      "e2e/terrain-typeorm.spec.ts"
+    ],
+    "FR9841": [
+      "e2e/terrain-typeorm.spec.ts"
+    ],
+    "FR9842": [
+      "apps/observatory/test/terrain.test.ts"
+    ],
     "FR9770": [
       "packages/proofmesh/test/snapshot-transfer.test.ts"
     ],
