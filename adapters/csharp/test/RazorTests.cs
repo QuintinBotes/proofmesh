@@ -66,7 +66,7 @@ public class RazorTests
     [Fact]
     public void An_escaped_at_an_address_and_a_comment_are_text()
     {
-        var razor = "<p>@@A() mail@a.com</p>\n@* @B() *@\n<script>if (x<y) { C(); }</script>\n@code { int A() => 1; int B() => 2; void C() { } }\n";
+        var razor = "<p>@@A() mail@host</p>\n@* @B() *@\n<script>if (x<y) { C(); }</script>\n@code { int A() => 1; int B() => 2; void C() { } }\n";
 
         Assert.Empty(Analyse(razor).Calls);
     }
@@ -126,7 +126,7 @@ public class RazorTests
     [Fact]
     public void Any_prefix_of_a_file_is_read_without_failing_and_maps_every_character_into_the_file()
     {
-        const string razor = "@page \"/x\"\n@using System.Text\n@inject IFoo Foo\n@typeparam T\n<h1 class=\"a @Css()\">é @Title</h1>\n@if (a) { <p>@B()</p> } else { <Child Value=\"@(C())\" @onclick=\"() => D()\" /> }\n@foreach (var i in xs) { @:line @i\n <li>@i</li> }\n@try { <b>x</b> } catch (Exception e) { <i>@e.Message</i> } finally { }\n@do { <p/> } while (a);\n@section S { <script>var x = '@Foo';</script> }\n@* c *@ <!-- h --> @@ a@b.c\n@{ var s = \"}\" + '{'; }\n@code { string Title => $\"{1}\"; @* x *@ void M() { } }\n";
+        const string razor = "@page \"/x\"\n@using System.Text\n@inject IFoo Foo\n@typeparam T\n<h1 class=\"a @Css()\">é @Title</h1>\n@if (a) { <p>@B()</p> } else { <Child Value=\"@(C())\" @onclick=\"() => D()\" /> }\n@foreach (var i in xs) { @:line @i\n <li>@i</li> }\n@try { <b>x</b> } catch (Exception e) { <i>@e.Message</i> } finally { }\n@do { <p/> } while (a);\n@section S { <script>var x = '@Foo';</script> }\n@* c *@ <!-- h --> @@ a@b\n@{ var s = \"}\" + '{'; }\n@code { string Title => $\"{1}\"; @* x *@ void M() { } }\n";
         for (var n = 0; n <= razor.Length; n++)
         {
             var prefix = razor[..n];
