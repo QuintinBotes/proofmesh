@@ -1,4 +1,5 @@
-import { closedSql, meets, nonVirtualSql, stateOf } from '../meshstore/closed.js'
+import { closedSql, meets, nonVirtualSql, receiverOf, stateOf, withoutReceiver } from '../meshstore/closed.js'
+import { MAX_RECEIVERS, RECEIVER_SQL, receiverTypes } from '../meshstore/receiver.js'
 import type Database from 'better-sqlite3'
 import { byKey, cmp, keyCols, nodeKey, primeNodeKeys, sortEdgeRows } from '../meshstore/order.js'
 import { type Basis, basisOf, inferredSql } from './basis.js'
@@ -15,8 +16,8 @@ type Evidence = (typeof EVIDENCE)[number]
 type Hop = { name: string; key: string; path: string; line: number }
 export type TestRow = { id: string; kind: string; name: string; qualified_name: string; path: string; project: string | null; line: number; depth: number; evidence: Evidence; basis: Basis; via?: string }
 /** A node on the way from a subject to a test; `next` leads back to the subject. mode 0 runs the subject, 1 runs it by dispatch, 2 only references it. */
-/** `closed` is the constructed types a member above was reached through (closed.ts), whose callers alone count. */
-type State = { node: string; closed?: string | null; mode: number; depth: number; next?: State; assertion?: string; peer?: boolean; via?: string }
+/** `closed` is the constructed types a member above was reached through (closed.ts), whose callers alone count; `receiver` the type the object that runs it is known to be (receiver.ts, #875). */
+type State = { node: string; closed?: string | null; receiver?: string; mode: number; depth: number; next?: State; assertion?: string; peer?: boolean; via?: string }
 type Info = { id: string; kind: string; name: string; qualified_name: string; start_line: number; stable_key: string; file_id: string; path: string; roles: string | null }
 
 const NODE_BUDGET = 50000
@@ -88,6 +89,7 @@ export function testReach(db: Database.Database, snapshotId: string, subjects: s
   const upOf = (id: string): Up[] => { if (!upCache.has(id)) preloadUp([id]); return upCache.get(id)! }
   // A handler runs when its request is sent, so the request's tests reach the handler by dispatch (MediatR, from the handles edge).
   const handled = db.prepare(`select e.dst, ${inferredSql()} as inferred from edge e join assertion a on a.id = e.assertion_id where e.src = ? and e.type = 'handles' and e.resolution = 'resolved'`)
+  const receivers = receiverTypes(db)
   load(subjects)
   // A test does not test itself: a subject in test code has no rows.
   const roots = subjects.filter((id) => infos.has(id) && !testCode(infos.get(id)!))
@@ -95,20 +97,24 @@ export function testReach(db: Database.Database, snapshotId: string, subjects: s
   /** One breadth-first walk; with observedOnly it follows no inferred edge, so a test it reaches is reached by a chain of observed hops alone (FR184). */
   const walk = (observedOnly: boolean) => {
     let sawInferred = false
-    const peers = (id: string, subject: boolean): Array<{ id: string; dispatch: boolean; closed?: string | null }> => {
+    const peers = (id: string, subject: boolean, receiver?: string): Array<{ id: string; dispatch: boolean; closed?: string | null; receiver?: string }> => {
       const up = upOf(id).filter((r) => { if (r.inferred) sawInferred = true; return !(observedOnly && r.inferred) })
       const requests = subject && TYPE_KINDS.has(kindOf.get(id) ?? '') ? (handled.all(id) as Array<{ dst: string; inferred: number }>).filter((r) => { if (r.inferred) sawInferred = true; return !(observedOnly && r.inferred) }).map((r) => ({ id: r.dst, dispatch: true })) : []
-      if (!TYPE_KINDS.has(kindOf.get(id) ?? '')) return up.map((r) => ({ id: r.dst, dispatch: true, closed: r.closed }))
+      if (!TYPE_KINDS.has(kindOf.get(id) ?? '')) return up.map((r) => ({ id: r.dst, dispatch: true, closed: r.closed, receiver: receiver ? receivers.derived(receivers.typeOf(id), receiver) : receivers.typeOf(id) }))
       return subject ? [...requests, ...(membersOf.get(id) ?? []).map((m) => ({ id: m, dispatch: false })), ...up.flatMap((r) => (membersOf.get(r.dst) ?? []).map((m) => ({ id: m, dispatch: true, closed: r.closed })))] : []
     }
     const states = new Map<string, State>()
     // A state is kept only when no state of its node is as strong; breadth first, the kept one is the shortest of its mode.
+    const receiverCount = new Map<string, number>()
     const add = (s: State, into: State[]) => {
-      const node = stateOf(s.node, s.closed)
+      // shortcut: past MAX_RECEIVERS receiver types a member is walked for any receiver, so a base method many classes call does not multiply the walk.
+      if (s.receiver && (receiverCount.get(s.node) ?? 0) >= MAX_RECEIVERS) s = { ...s, receiver: undefined }
+      const node = stateOf(s.node, s.closed, s.receiver)
       for (let m = 0; m <= s.mode; m++) if (states.has(`${s.node}\u0000${m}`) || states.has(`${node}\u0000${m}`)) return
       states.set(`${node}\u0000${s.mode}`, s)
+      if (s.receiver) receiverCount.set(s.node, (receiverCount.get(s.node) ?? 0) + 1)
       into.push(s)
-      for (const p of peers(s.node, s.depth === 0)) add({ node: p.id, closed: p.closed, mode: p.dispatch ? Math.max(s.mode, 1) : s.mode, depth: s.depth, next: s, peer: true, via: p.dispatch ? p.id : s.via }, into)
+      for (const p of peers(s.node, s.depth === 0, s.receiver)) add({ node: p.id, closed: p.closed, receiver: p.receiver, mode: p.dispatch ? Math.max(s.mode, 1) : s.mode, depth: s.depth, next: s, peer: true, via: p.dispatch ? p.id : s.via }, into)
     }
     let frontier: State[] = []
     for (const id of roots) add({ node: id, mode: 0, depth: 0 }, frontier)
@@ -124,7 +130,7 @@ export function testReach(db: Database.Database, snapshotId: string, subjects: s
       const nodes = [...at.keys()].sort(byKey((n) => nodeKey(db, n))), next: State[] = []
       for (let i = 0; i < nodes.length; i += 500) {
         const chunk = nodes.slice(i, i + 500)
-        const rows = db.prepare(`select e.src, e.dst, e.type, e.assertion_id, ${inferredSql()} as inferred, ${closedSql()} as closed, ${nonVirtualSql()} as non_virtual${keyCols(db)} from edge e join assertion a on a.id = e.assertion_id where e.dst in (${chunk.map(() => '?').join(',')}) and e.type in (${types.map(() => '?').join(',')}) and e.resolution in ('resolved', 'resolved_external')`).all(...chunk, ...types) as Array<{ src: string; dst: string; type: string; assertion_id: string; inferred: number; closed?: string | null; non_virtual?: string | null }>
+        const rows = db.prepare(`select e.src, e.dst, e.type, e.assertion_id, ${inferredSql()} as inferred, ${closedSql()} as closed, ${nonVirtualSql()} as non_virtual, ${RECEIVER_SQL}${keyCols(db)} from edge e join assertion a on a.id = e.assertion_id where e.dst in (${chunk.map(() => '?').join(',')}) and e.type in (${types.map(() => '?').join(',')}) and e.resolution in ('resolved', 'resolved_external')`).all(...chunk, ...types) as Array<{ src: string; dst: string; type: string; assertion_id: string; inferred: number; closed?: string | null; non_virtual?: string | null; receiver?: string | null; receiver_type?: string | null }>
         // A candidate call names its caller through assertion_candidate; it is a call only while following (FR205).
         if (follow) rows.push(...candidatesTo(db, chunk, types).map((c) => ({ ...c, inferred: 1 })))
         // A caller that already has a state of mode 0 takes no other state, so its edge only shows whether an inferred edge was met; it is not sorted.
@@ -137,7 +143,11 @@ export function testReach(db: Database.Database, snapshotId: string, subjects: s
           if (!from.length) continue
           if (r.inferred) sawInferred = true
           if (observedOnly && r.inferred) continue
-          for (const s of from) add({ node: r.src, mode: r.type === 'references' ? 2 : s.mode, depth, next: s, assertion: r.assertion_id, via: s.via }, next)
+          for (const s of from) {
+            // A call on an object of another type than the one the member was reached through, or from a member such an object cannot run, reaches nothing (#875).
+            const receiver = receivers.before(r.src, s.receiver, r)
+            if (receiver !== false) add({ node: r.src, receiver, mode: r.type === 'references' ? 2 : s.mode, depth, next: s, assertion: r.assertion_id, via: s.via }, next)
+          }
           // Checked per row, so a hub with thousands of callers cannot overshoot the budget within one level (FR210).
           if (states.size > budget) break
         }
