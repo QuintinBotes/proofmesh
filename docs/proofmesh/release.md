@@ -1,6 +1,6 @@
 # Release tooling
 
-Everything here runs locally and publishes nothing: no remote, no registry, no image push. Publication is a separate, person-made decision behind the gate in section D12 of the plan.
+Everything here runs locally and publishes nothing: no remote, no registry, no image push. Publication is a separate, person-made decision behind the gate in section D12 of the plan; `RELEASING.md` at the root is the maintainer's checklist for publishing to npm by hand.
 
 ## Packages
 

@@ -96,7 +96,8 @@ describe('A13 the Claude Code plugin: skill, MCP registration, commands, and hoo
 })
 
 describe('#133 a plugin installed without the proofmesh CLI says so and how to install it', () => {
-  const INSTALL = 'git clone https://github.com/QuintinBotes/proofmesh && cd proofmesh && pnpm install --frozen-lockfile && pnpm build && cd packages/proofmesh && npm link'
+  const CLONE = 'git clone https://github.com/QuintinBotes/proofmesh && cd proofmesh && pnpm install --frozen-lockfile && pnpm build && cd packages/proofmesh && npm link'
+  const INSTALL = `npm i -g proofmesh (until the first release is on npm, build it from a clone: ${CLONE})`
   const NO_CLI = () => ({ PATH: `${tmpDir('pm-empty-')}:/usr/bin:/bin`, PROOFMESH_HOOK_STATE: tmpDir('pm-plugin-state-') })
 
   it('FR660 with no proofmesh on PATH, the SessionStart hook prints one line, exit 0, that names the missing CLI and the install command, to the person and to Claude', () => {
@@ -111,9 +112,9 @@ describe('#133 a plugin installed without the proofmesh CLI says so and how to i
     expect(hook('edited', { cwd: tmpDir('pm-plugin-cwd-'), tool_input: { file_path: '/x/y.ts' } }, NO_CLI())).toBeNull()
   })
 
-  it("FR661 the plugin README's first paragraph gives that install command, not a spec id", () => {
+  it("FR661 FR10021 the plugin README's first paragraph gives the npm install command, not a spec id", () => {
     const first = fs.readFileSync(path.join(PLUGIN, 'README.md'), 'utf8').split('\n\n')[1]
-    expect(first).toContain(INSTALL)
+    expect(first).toContain('`npm i -g proofmesh`')
     expect(first).not.toMatch(/\(A\d+\)/)
   })
 })
@@ -146,11 +147,18 @@ describe('FR873 the SessionStart hook names the last index job that failed (#167
   }, 60000)
 })
 
-describe('#141 the root README installs the CLI onto PATH, where Claude Code and the plugin can run it', () => {
+describe('#141 #891 the root README installs the CLI from npm; CONTRIBUTING links a clone onto PATH, where Claude Code and the plugin can run it', () => {
   const ROOT_DIR = path.join(import.meta.dirname, '..', '..', '..')
-  const install = fs.readFileSync(path.join(ROOT_DIR, 'README.md'), 'utf8').split('\n## Install\n')[1]!.split('\n## ')[0]!
+  const install = fs.readFileSync(path.join(ROOT_DIR, 'CONTRIBUTING.md'), 'utf8').split('\n## Set up\n')[1]!.split('\n## ')[0]!
 
-  it('FR690 the Install section links the CLI with npm link from packages/proofmesh, after pnpm install and pnpm build, and defines no alias', () => {
+  it('FR10021 the README Install section installs from npm and points to CONTRIBUTING.md for a clone', () => {
+    const readme = fs.readFileSync(path.join(ROOT_DIR, 'README.md'), 'utf8').split('\n## Install\n')[1]!.split('\n## ')[0]!
+    expect(readme).toContain('npm i -g proofmesh')
+    expect(readme).toContain('CONTRIBUTING.md')
+    expect(readme).not.toContain('git clone')
+  })
+
+  it('FR690 the Set up section of CONTRIBUTING.md links the CLI with npm link from packages/proofmesh, after pnpm install and pnpm build, and defines no alias', () => {
     expect(install).not.toMatch(/\balias proofmesh\b/)
     const at = (s: string) => install.indexOf(s)
     expect(at('pnpm install --frozen-lockfile')).toBeGreaterThan(-1)
@@ -158,7 +166,7 @@ describe('#141 the root README installs the CLI onto PATH, where Claude Code and
     expect(at('cd packages/proofmesh && npm link')).toBeGreaterThan(at('pnpm build'))
   })
 
-  it("FR691 after the Install section's npm link line, a shell that never saw an alias finds proofmesh on PATH and runs it", () => {
+  it("FR691 after the Set up section's npm link line, a shell that never saw an alias finds proofmesh on PATH and runs it", () => {
     const line = install.split('\n').find((l) => l.includes('npm link'))!.replace(/\s+#.*$/, '')
     const prefix = tmpDir('pm-npm-prefix-')
     // A private npm prefix, offline: the test links into a temporary folder, never the machine's global one, and fetches nothing.

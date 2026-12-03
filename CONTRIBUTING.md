@@ -11,8 +11,11 @@ Every commit is signed off (`git commit -s`), which adds `Signed-off-by: Your Na
 Requirements: Node.js 22.14 or later with pnpm 10 (`corepack enable`), the .NET 10 SDK for the C# adapter, and git.
 
 ```
+git clone https://github.com/QuintinBotes/proofmesh && cd proofmesh
+corepack enable                                  # provides pnpm
 pnpm install --frozen-lockfile
-pnpm build
+pnpm build                                       # builds the C# adapter too when dotnet is on PATH
+cd packages/proofmesh && npm link && cd ../..    # puts this build's `proofmesh` on PATH
 pnpm exec playwright install chromium   # once, for the browser tests
 pnpm verify
 ```
