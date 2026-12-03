@@ -117,6 +117,22 @@ public static class NoExecutionLoader
 {
     private static readonly string[] Symbols = ["NET", "NETCOREAPP", "NET10_0", "NET5_0_OR_GREATER", "NET6_0_OR_GREATER", "NET7_0_OR_GREATER", "NET8_0_OR_GREATER", "NET9_0_OR_GREATER", "NET10_0_OR_GREATER", "DEBUG", "TRACE"];
     private static readonly CSharpParseOptions Parse = new(LanguageVersion.Preview, DocumentationMode.None, SourceCodeKind.Regular, Symbols);
+    /// <summary>
+    /// The parse options with every symbol a project or props file in the workspace sets literally in DefineConstants (a value written with an MSBuild
+    /// property is skipped). A file is parsed once whichever project compiles it, so the symbols are the union over the projects: code under an #if
+    /// that any project enables is read, and a region no project enables is reported as not read (#855).
+    /// shortcut: one parse per file, so a file linked into projects that define different symbols reads as if all of them were defined.
+    /// </summary>
+    private static CSharpParseOptions ParseWith(CapturedWorkspace ws)
+    {
+        var defined = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var (path, text) in ws.ConfigText)
+            if (path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".props", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".targets", StringComparison.OrdinalIgnoreCase))
+                foreach (Match m in Regex.Matches(text, @"<DefineConstants\b[^>]*>([^<]*)</DefineConstants>"))
+                    foreach (var symbol in m.Groups[1].Value.Split([';', ',', ' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+                        if (Regex.IsMatch(symbol, @"^[A-Za-z_][A-Za-z0-9_]*$")) defined.Add(symbol);
+        return defined.Count == 0 ? Parse : Parse.WithPreprocessorSymbols(Symbols.Concat(defined));
+    }
     /// <summary>The global usings the SDK would generate: the implicit ones when enabled, less those a Using item removes, plus the Using items.</summary>
     public static string GlobalUsings(StaticProject p)
     {
@@ -142,6 +158,7 @@ public static class NoExecutionLoader
             try { projects.Add(StaticProject.Read(ws.Root, path, ws.ConfigText)); }
             catch (System.Xml.XmlException ex) { diagnostics.Add(new Diagnostic("warning", $"project file is not well-formed XML: {ex.Message}", path)); }
         }
+        var parse = ParseWith(ws);
         var core = MetadataFrom(Toolchain.PackDirectory("Microsoft.NETCore.App.Ref"));
         var aspnet = MetadataFrom(Toolchain.PackDirectory("Microsoft.AspNetCore.App.Ref"));
         if (core.Count == 0) diagnostics.Add(new Diagnostic("warning", "Microsoft.NETCore.App.Ref 10.x was not found; framework calls stay unresolved"));
@@ -232,7 +249,7 @@ public static class NoExecutionLoader
                 // shortcut: PrivateAssets="all" packages flow here too; honour it if a wrongly bound type ever shows up in a parity check.
                 if (dep is not null && Build(dep) is { } built) { refs.Add(built.Compilation.ToMetadataReference()); refs.AddRange(built.Compilation.References); dependenciesMissing |= built.DependenciesMissing; lacking.UnionWith(built.MissingPackages ?? []); }
             }
-            var trees = members[p.Path].Select(f => Tree(ws, f, index, treeByPath, treeLoaded)).ToList();
+            var trees = members[p.Path].Select(f => Tree(ws, f, index, treeByPath, parse, treeLoaded)).ToList();
             var all = new List<SyntaxTree>(trees);
             if (GlobalUsings(p) is { Length: > 0 } usings) all.Add(CSharpSyntaxTree.ParseText(usings, Parse));
             // One assembly per name, as a build's conflict resolution leaves: the reference packs come first, then the project's own
@@ -247,7 +264,7 @@ public static class NoExecutionLoader
         if (unevaluated.Count > 0) diagnostics.Add(new Diagnostic("warning", $"{unevaluated.Count} package references are written with MSBuild properties ({string.Join(", ", unevaluated.Order(StringComparer.OrdinalIgnoreCase).Take(3))}{(unevaluated.Count > 3 ? ", …" : "")}) that the static reader cannot evaluate; they are recorded as unevaluated inputs, and one whose id is unknown adds no references"));
         if (loose.Count > 0)
         {
-            var trees = loose.Select(f => Tree(ws, f, index, treeByPath, treeLoaded)).ToList();
+            var trees = loose.Select(f => Tree(ws, f, index, treeByPath, parse, treeLoaded)).ToList();
             result.Add(new LoadedProject("(loose files)", "", "", CSharpCompilation.Create("loose", trees, core, Options), trees, null, DependenciesMissing: false));
         }
         return result;
@@ -261,11 +278,11 @@ public static class NoExecutionLoader
     private static List<MetadataReference> MetadataFrom(string? dir) =>
         dir is null ? [] : System.IO.Directory.GetFiles(dir, "*.dll").Select(d => (MetadataReference)MetadataReference.CreateFromFile(d)).ToList();
 
-    private static SyntaxTree Tree(CapturedWorkspace ws, string rel, DeclarationIndex index, Dictionary<string, SyntaxTree> treeByPath, Action? treeLoaded)
+    private static SyntaxTree Tree(CapturedWorkspace ws, string rel, DeclarationIndex index, Dictionary<string, SyntaxTree> treeByPath, CSharpParseOptions parse, Action? treeLoaded)
     {
         if (treeByPath.TryGetValue(rel, out var existing)) return existing;
         var bytes = File.ReadAllBytes(System.IO.Path.Combine(ws.Root, rel));
-        var tree = CSharpSyntaxTree.ParseText(SourceText.From(bytes, bytes.Length, Encoding.UTF8, canBeEmbedded: false), Parse, System.IO.Path.Combine(ws.Root, rel));
+        var tree = CSharpSyntaxTree.ParseText(SourceText.From(bytes, bytes.Length, Encoding.UTF8, canBeEmbedded: false), parse, System.IO.Path.Combine(ws.Root, rel));
         index.AddTree(tree, rel, bytes, fingerprint: true);
         treeByPath[rel] = tree;
         treeLoaded?.Invoke();
