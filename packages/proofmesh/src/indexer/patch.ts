@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type Database from 'better-sqlite3'
-import { canonicalJson } from '../core/hash.js'
+import { canonicalJson, derivedId } from '../core/hash.js'
 import type { DocRef } from './doc-comments.js'
 
 /** A patch found unsound after analysis: the index starts again and builds whole. */
@@ -58,10 +58,10 @@ export function planPatch(prev: Database.Database, a: {
   hashes: Map<string, string>
   docs: Record<string, string>
   envFiles: Record<string, string>
-  runs: Array<{ id: string; sources: string[]; keys: Map<string, string>; rekey?: (hashes: Map<string, string>) => Map<string, string> }>
+  runs: Array<{ id: string; sources: string[]; keys: Map<string, string>; alone?: (path: string) => string; rekey?: (hashes: Map<string, string>) => Map<string, string> }>
   cached: (key: string) => boolean
   hasGoDigests?: boolean
-}): { adapter: string; files: Set<string>; meta: Map<string, string>; same: Map<string, string>; go: boolean; shared: Set<string>; added: string[]; removed: string[] } | string {
+}): { adapter: string; files: Set<string>; meta: Map<string, string>; same: Map<string, string>; go: boolean; shared: Set<string>; fellBack: Set<string>; added: string[]; removed: string[] } | string {
   const meta = new Map(prev.prepare('select key, value from meta').raw().all() as Array<[string, string]>)
   const bare = (identity: Record<string, unknown>) => canonicalJson({ ...identity, manifest_hash: null })
   const was = JSON.parse(meta.get('identity') ?? '{}') as Record<string, unknown>
@@ -77,7 +77,13 @@ export function planPatch(prev: Database.Database, a: {
   }
   // The tables a patch writes are the ones its copy was sealed with.
   if (meta.has('format_version') && meta.get('format_version') !== a.identity.format_version) return 'its format version differs'
-  for (const key of ['partial', 'fallbacks', 'body_hash_missing']) if (meta.has(key)) return `it records ${key}`
+  for (const key of ['partial', 'body_hash_missing']) if (meta.has(key)) return `it records ${key}`
+  // A fallback decided by the file's inputs is recorded with its key (#841). One the adapter's death or budget caused, or an adapter that was not there, is not, so the snapshot is not patched.
+  const fell = JSON.parse(meta.get('fallback_facts') ?? '[]') as Array<{ adapter: string; path: string; input: string; alone?: string }>
+  const fallbacks = meta.has('fallbacks') ? (JSON.parse(meta.get('fallbacks')!) as { handoffs: Array<{ files: number; kind: string }> }).handoffs : []
+  if (fallbacks.some((h) => h.kind !== 'failed') || fallbacks.reduce((n, h) => n + h.files, 0) !== fell.length) return 'it records fallbacks'
+  const fellWith = new Map(fell.map((r) => [`${r.adapter}\n${r.path}`, r]))
+  const fellBack = new Set<string>()
   const rows = prev.prepare('select path, content_hash, capabilities from file order by rowid').all() as Array<{ path: string; content_hash: string | null; capabilities: string }>
   const [had, has] = [new Set(rows.map((r) => r.path)), new Set(a.paths)]
   const added = a.paths.filter((x) => !had.has(x)), gone = rows.filter((r) => !has.has(r.path))
@@ -107,6 +113,13 @@ export function planPatch(prev: Database.Database, a: {
       const key = run.keys.get(p)!
       const prior = replayed.get(`${run.id}\n${p}`)
       if (prior === key && a.cached(key)) continue
+      if (fellWith.has(`${run.id}\n${p}`)) {
+        // The file falls back again: the syntax tier's rows it was sealed with are the ones a clean index writes.
+        const was = fellWith.get(`${run.id}\n${p}`)!
+        if (was.input !== key && (was.alone === undefined || was.alone !== run.alone?.(p))) return `${p} fell back and its inputs changed`
+        fellBack.add(p)
+        continue
+      }
       if (failedWith.get(`${run.id}\n${p}`) === key && a.cached(key)) { stillFailed.add(p); continue }
       if (a.hasGoDigests && goSource(run.id, p)) { goFiles.add(p); continue }
       if (adapter && adapter !== run.id) return `${run.id} analyses ${p} again`
@@ -153,7 +166,7 @@ export function planPatch(prev: Database.Database, a: {
       }
     }
   }
-  return { adapter: adapter ?? 'syntax', files: goFiles.size ? goFiles : files, meta, same, go: goFiles.size > 0, shared, added, removed: [...removed, ...goRemoved] }
+  return { adapter: adapter ?? 'syntax', files: goFiles.size ? goFiles : files, meta, same, go: goFiles.size > 0, shared, fellBack, added, removed: [...removed, ...goRemoved] }
 }
 
 /** Rebinding can change an untouched caller even when its new target is outside the edited file. */
@@ -205,4 +218,29 @@ export function mergeDisambiguated(old: Array<[string, string]>, fresh: Array<[s
   const ranked = [...kept, ...fresh].map((e, i) => ({ e, n: indexOf(e[0]), i }))
   if (ranked.slice(0, kept.length).some((r, i, all) => r.n < 0 || (i > 0 && r.n < all[i - 1]!.n))) throw new NotPatchable('the disambiguated keys are not in file order')
   return ranked.sort((a, b) => a.n - b.n || a.i - b.i).map((r) => r.e)
+}
+
+/**
+ * Paths with the same bytes share their evidence objects (an id is derived from the bytes, the span and the extractor), and the row names one
+ * of those paths: the first that writes it. A clean index writes the adapter's evidence in source order and the documentation comments' in path order,
+ * so after a patch rewrote some of those paths each shared row is given to the path a clean index would give it to (#842).
+ * `members` holds the paths each hash has, `scan` the paths whose rows are looked at; `check` is set once the patch has dropped what nothing cites, when every row must name a path that has its bytes. Returns the rows it gave to another path.
+ */
+export function reownShared(db: Database.Database, o: { members: Map<string, string[]>; scan: string[]; order: Map<string, number>; producer: string; fileId: (path: string) => string; hashOf: (path: string) => string | undefined; check: boolean }): string[] {
+  const pathOf = new Map(o.scan.map((p) => [o.fileId(p), p]))
+  const rows = db.prepare('select id, file_id, object_hash, start_byte, end_byte, extractor from evidence where file_id in (select value from json_each(?))').all(JSON.stringify([...pathOf.keys()])) as Array<{ id: string; file_id: string; object_hash: string; start_byte: number; end_byte: number; extractor: string }>
+  const set = db.prepare('update evidence set file_id = ? where id = ?')
+  const moved: string[] = []
+  for (const r of rows) {
+    let owner = r.file_id
+    const here = o.members.get(r.object_hash) ?? []
+    // A span a path cites by its own path (a local binding) is never shared; one nobody else has the bytes of has no other path to go to.
+    if (here.some((p) => o.fileId(p) !== owner) && r.id === derivedId('ev', 24, r.object_hash, r.start_byte, r.end_byte, r.extractor)) {
+      const first = r.extractor === o.producer ? here.filter((p) => o.order.has(p)).sort((a, b) => o.order.get(a)! - o.order.get(b)!)[0] : r.extractor === 'doc-comments' ? [...here].sort()[0] : undefined
+      if (first === undefined) throw new NotPatchable(`evidence of ${r.extractor} is shared between paths`)
+      if (o.fileId(first) !== owner) { set.run(owner = o.fileId(first), r.id); moved.push(r.id) }
+    }
+    if (o.check && o.hashOf(pathOf.get(owner) ?? '') !== r.object_hash) throw new NotPatchable('evidence is left with a path that no longer has its bytes')
+  }
+  return moved
 }
