@@ -2364,3 +2364,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9222: MUST seal, after an edit of a docstring or of a function body in a re-analysed file, the snapshot a clean index of the same tree seals.
 - FR9223: MUST say in the debug log of a patch how many doc links it left as they were and how many it wrote again.
 - FR9224: MUST give each of FR9220 to FR9223 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9310: MUST print the members of a union in a TypeScript signature in a fixed order that does not depend on the other files of the program (#687): a file that does not change keeps its signatures when another file of the program does, and members of equal rank are ordered by their printed text.
+- FR9311: MUST print numeric literal members first, by value, then the other members, then `null` and `undefined` last, at every level of a type (an array's element type, a parameter, a return type).
+- FR9312: MUST print the members of an intersection in the same fixed order, nested in a union or a type literal too.
+- FR9313: MUST give each of FR9310 to FR9312 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
