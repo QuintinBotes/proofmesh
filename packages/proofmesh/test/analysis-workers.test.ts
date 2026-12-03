@@ -37,11 +37,16 @@ describe('#624 analysis workers', () => {
   it('FR8302: a helper that dies on its first request gives its chunk back, and the index seals the same snapshot', () => {
     // Only the adapter the index itself drives is asked for the workspace; a process that never was is a helper, and it exits on its first analyze.
     // The adapter that is driven sleeps before each analyze so a helper that has loaded meanwhile is handed a chunk.
+    // The wrapper only looks at the chunks: a 'data' listener of its own would start the stream flowing while the adapter is still loading, and the requests that arrive meanwhile would be lost (a slow Linux runner hung here).
     const script = `let driven = false
-process.stdin.on('data', (d) => {
-  if (d.includes('"method":"workspace"')) driven = true
-  if (d.includes('"method":"analyze"')) { if (!driven) process.exit(3); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500) }
-})
+const emit = process.stdin.emit
+process.stdin.emit = function (event, d, ...rest) {
+  if (event === 'data') {
+    if (d.includes('"method":"workspace"')) driven = true
+    if (d.includes('"method":"analyze"')) { if (!driven) process.exit(3); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500) }
+  }
+  return emit.call(this, event, d, ...rest)
+}
 await import(${JSON.stringify(typescriptAdapterPath())})
 `
     const wrapped = (workers: string) => { const wrapper = path.join(tmpDir(), 'adapter.mjs'); fs.writeFileSync(wrapper, script); return build({ PROOFMESH_ANALYSIS_WORKERS: workers, PROOFMESH_TS_ADAPTER: wrapper, ...SPLIT }) }
@@ -58,11 +63,14 @@ await import(${JSON.stringify(typescriptAdapterPath())})
     fs.writeFileSync(wrapper, `import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 let held = false
-process.stdin.on('data', (d) => {
-  if (held || !d.includes('"method":"initialize"')) return
-  held = true
-  fs.writeFileSync(${JSON.stringify(seen)}, execFileSync('ps', ['-A', '-o', 'command=']).toString())
-})
+const emit = process.stdin.emit
+process.stdin.emit = function (event, d, ...rest) {
+  if (event === 'data' && !held && d.includes('"method":"initialize"')) {
+    held = true
+    fs.writeFileSync(${JSON.stringify(seen)}, execFileSync('ps', ['-A', '-o', 'command=']).toString())
+  }
+  return emit.call(this, event, d, ...rest)
+}
 await import(${JSON.stringify(typescriptAdapterPath())})
 `)
     expect(build({ PROOFMESH_TS_ADAPTER: wrapper }).out.status).toBe(0)

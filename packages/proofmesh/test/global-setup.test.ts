@@ -30,6 +30,7 @@ describe('FR1660 vitest started in packages/proofmesh gives a test the repositor
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(GIT_CONFIG_|VITEST)/.test(k)))
     const r = spawnSync(process.execPath, [path.join(ROOT, 'node_modules', 'vitest', 'vitest.mjs'), 'run', 'test/global-setup.test.ts', '-t', 'gets git with'], { cwd: path.join(ROOT, 'packages', 'proofmesh'), encoding: 'utf8', env })
     expect(r.status, r.stdout + r.stderr).toBe(0)
-    expect(r.stdout).toMatch(/Tests +1 passed \| 2 skipped \(3\)/)
+    // CI sets FORCE_COLOR, so the child colours its summary.
+    expect(r.stdout.replace(/\x1b\[[0-9;]*m/g, '')).toMatch(/Tests +1 passed \| 2 skipped \(3\)/)
   }, 300000)
 })

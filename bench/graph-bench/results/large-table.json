@@ -7,6 +7,245 @@
   },
   "rows": [
     {
+      "name": "vscode",
+      "ref": "1.149.0",
+      "language": "typescript",
+      "want": "precise",
+      "budget_min": 35,
+      "outcome": "finished",
+      "cold_s": 1380.524,
+      "tiers": {
+        "TypeScript": {
+          "precise": 16735
+        },
+        "CSS": {
+          "none": 580
+        },
+        "JavaScript": {
+          "precise": 135
+        },
+        "Rust": {
+          "syntax": 123
+        },
+        "Shell": {
+          "syntax": 83
+        },
+        "PowerShell": {
+          "none": 30
+        },
+        "Batchfile": {
+          "none": 24
+        },
+        "Inno": {
+          "none": 19
+        },
+        "C++": {
+          "syntax": 17
+        },
+        "Python": {
+          "precise": 9
+        },
+        "C#": {
+          "precise": 6
+        },
+        "Scheme": {
+          "none": 5
+        },
+        "Less": {
+          "none": 4
+        },
+        "SCSS": {
+          "none": 4
+        },
+        "Go": {
+          "syntax": 3
+        },
+        "PHP": {
+          "syntax": 3
+        },
+        "CoffeeScript": {
+          "none": 2
+        },
+        "Dockerfile": {
+          "syntax": 2
+        },
+        "Java": {
+          "syntax": 2
+        },
+        "Ruby": {
+          "syntax": 2
+        },
+        "C": {
+          "syntax": 1
+        },
+        "Clojure": {
+          "none": 1
+        },
+        "Cuda": {
+          "none": 1
+        },
+        "Dart": {
+          "syntax": 1
+        },
+        "F#": {
+          "none": 1
+        },
+        "Groovy": {
+          "none": 1
+        },
+        "HLSL": {
+          "none": 1
+        },
+        "Julia": {
+          "none": 1
+        },
+        "Lua": {
+          "syntax": 1
+        },
+        "Makefile": {
+          "none": 1
+        },
+        "Objective-C": {
+          "syntax": 1
+        },
+        "R": {
+          "none": 1
+        },
+        "Raku": {
+          "none": 1
+        },
+        "SQL": {
+          "syntax": 1
+        },
+        "Swift": {
+          "syntax": 1
+        },
+        "fish": {
+          "none": 1
+        },
+        "Handlebars": {
+          "none": 2
+        },
+        "Pug": {
+          "none": 2
+        },
+        "HTML+Razor": {
+          "none": 1
+        },
+        "JSON": {
+          "none": 1021
+        },
+        "YAML": {
+          "none": 840
+        },
+        "Jest": {
+          "none": 348
+        },
+        "SVG": {
+          "none": 216
+        },
+        "Ignore": {
+          "none": 131
+        },
+        "HTML": {
+          "none": 118
+        },
+        "Jupyter": {
+          "syntax": 74
+        },
+        "Diff": {
+          "none": 52
+        },
+        "XML": {
+          "none": 37
+        },
+        "TOML": {
+          "none": 14
+        },
+        "Git": {
+          "none": 5
+        },
+        "CODEOWNERS": {
+          "none": 2
+        },
+        "TeX": {
+          "none": 2
+        },
+        "desktop": {
+          "none": 2
+        },
+        "BibTeX": {
+          "none": 1
+        },
+        "Dotenv": {
+          "none": 1
+        },
+        "EditorConfig": {
+          "none": 1
+        },
+        "INI": {
+          "none": 1
+        },
+        "Mermaid": {
+          "none": 1
+        },
+        "Pic": {
+          "none": 1
+        },
+        "other": {
+          "none": 1166
+        }
+      },
+      "load": [
+        33.22021484375,
+        34.1171875,
+        4.48681640625
+      ],
+      "contended": true,
+      "files": 22002,
+      "adapter_peak_mb": {
+        "typescript": 12800,
+        "csharp": 144,
+        "python": 709,
+        "build": 118,
+        "syntax": 609
+      },
+      "process_tree_peak_mb": 13237,
+      "counts": {
+        "discovered": 22002,
+        "indexed": 17470,
+        "excluded": 43,
+        "unsupported": 4489,
+        "failed": 0
+      },
+      "fallbacks": [],
+      "failed_files": [],
+      "memory": []
+    },
+    {
+      "name": "roslyn",
+      "ref": "eef62713f4ac1bd0a07310e85c23cf45135ea71b",
+      "language": "csharp",
+      "want": "precise",
+      "budget_min": 45,
+      "outcome": "index exited 1: proofmesh: ADAPTER_UNSUPPORTED: adapter syntax-fallback analyze timed out: no message from the adapter for 60000 ms (stopped with SIGKILL) while analysing src/Compilers/CSharp/Test/Semantic/Semantics/OperatorTests.cs and 19 more of its batch",
+      "cold_s": null,
+      "tiers": {},
+      "load": [
+        4.244140625,
+        52.9365234375,
+        40.31005859375
+      ],
+      "contended": true,
+      "files": 35505,
+      "adapter_peak_mb": {},
+      "process_tree_peak_mb": 9365,
+      "counts": null,
+      "fallbacks": [],
+      "failed_files": [],
+      "memory": []
+    },
+    {
       "name": "kubernetes",
       "ref": "v1.37.3",
       "language": "go",

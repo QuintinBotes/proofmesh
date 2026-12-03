@@ -40,3 +40,7 @@ At most 20 changed symbols are shown, then a count. An edited file no adapter re
 Pressing a dependent's row, or its `open` button, copies its `file:line`. On Desktop, the location also opens that dependent in Change review when this repository has a Git commit at session start and a running Observatory. Open `proofmesh view` in the same browser first. The link uses the most recently started live view for this data directory, including a custom port, and reuses its browser session. In a session with nothing to draw on (`claude -p`, the Agent SDK), `/pm-impact` prints the same list as text. Like `/pm-status`, it answers at once and starts no model turn.
 
 Run the module's tests with `pnpm test:plugin` (`claude plugin test packages/proofmesh-plugin`).
+
+## Troubleshooting
+
+When the MCP server does not start, an answer says `SNAPSHOT_UNAVAILABLE` or a language is read by the syntax tier only, see [docs/proofmesh/troubleshooting.md](../../docs/proofmesh/troubleshooting.md).

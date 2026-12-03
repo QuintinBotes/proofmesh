@@ -25,6 +25,7 @@ import { type Measuring, METRICS_VERSION, startMetrics } from './metrics.js'
 import { fillTerms, TERMS_VERSION } from './terms.js'
 import { adapterBudget, AdapterBudgetError, AdapterProcess, AdapterProtocolError, PROTOCOL_VERSION } from './adapter-host.js'
 import { assemble, FactCache, fileKeys, replayFacts, splitByFile, type FileFacts, type ReplayFact } from './fact-cache.js'
+import { effectiveScope } from './scope.js'
 import { analysisConfig, checkoutCommit, discoverAsync, gitInfoAsync, type Discovered } from './discovery.js'
 import { CONTRACT_NAME, registryFor, type AdapterSpec, type Registry } from './languages.js'
 import { dependencyFingerprint } from './dependency-fingerprint.js'
@@ -41,7 +42,8 @@ import { moduleCycles } from './module-cycles.js'
 import { CLIENT_ADAPTERS, clientsFor } from './clients.js'
 import { DOC_LINKS_VERSION, isDoc, resolveMentions, scanDoc, staleMentions, type Mention, type Stale } from './doc-links.js'
 import { DOC_COMMENTS_VERSION, fillDocComments, type DocRef } from './doc-comments.js'
-import { envFile, envRows, ENV_VARS_VERSION, envCandidate, isEnvDefiner, redactValues, READ_LANGUAGES, type EnvRow } from './env-vars.js'
+import { envFile, envRows, ENV_VARS_VERSION, envCandidate, isEnvDefiner, READ_LANGUAGES, type EnvRow } from './env-vars.js'
+import { capturedBytes, SECRETS_VERSION } from './secrets.js'
 
 export type IndexResult = {
   snapshotId: string
@@ -79,7 +81,7 @@ type Producer = { id: string; version: string; mode: Mode }
 type Relationship = { rel: Rel; producer: Producer; qualified?: boolean }
 const SEAMS = [FFI_PRODUCER, 'seams-http', 'seams-schema'], MENTIONS = ['doc-links', 'doc-comments']
 /** The versions of this build's analysis that a snapshot's identity names; an imported snapshot must name the same (FR1082). */
-export const analysisVersions = () => ({ format_version: FORMAT_VERSION, format_ddl: sha256(readSql(`snapshot-format/${FORMAT_VERSION}.sql`)), ownership: OWNERSHIP_VERSION, resolution: RESOLUTION_VERSION, seams: SEAMS_VERSION, schema_seams: SCHEMA_SEAMS_VERSION, ffi_seams: FFI_SEAMS_VERSION, raw_ddl: RAW_DDL_VERSION, doc_links: DOC_LINKS_VERSION, doc_comments: DOC_COMMENTS_VERSION, env_vars: ENV_VARS_VERSION, metrics: METRICS_VERSION, terms: TERMS_VERSION, site_key: 'span' })
+export const analysisVersions = () => ({ format_version: FORMAT_VERSION, format_ddl: sha256(readSql(`snapshot-format/${FORMAT_VERSION}.sql`)), ownership: OWNERSHIP_VERSION, resolution: RESOLUTION_VERSION, seams: SEAMS_VERSION, schema_seams: SCHEMA_SEAMS_VERSION, ffi_seams: FFI_SEAMS_VERSION, raw_ddl: RAW_DDL_VERSION, doc_links: DOC_LINKS_VERSION, doc_comments: DOC_COMMENTS_VERSION, env_vars: ENV_VARS_VERSION, secrets: SECRETS_VERSION, metrics: METRICS_VERSION, terms: TERMS_VERSION, site_key: 'span' })
 
 /** Import kinds, strongest first: a file that imports another both for its values and for its types depends on it at run time. */
 const IMPORT_KINDS = ['static', 're_export', 'type_only']
@@ -248,6 +250,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     progress({ phase: 'discover', done: 0, total: 0 })
     // A checked-out commit holds tracked files only, and git never ignores a tracked file (A19).
     // The walk lets the event loop run, so a signal, the heartbeat and a cancel are seen during it, and it reports the files found (FR370, FR371).
+    // The scope that applies to this tree is part of the snapshot's identity: a change to it is a different snapshot (#886).
+    const scope = effectiveScope(root, registry.scope)
     const discovered = await discoverAsync(root, registry, checkout ? () => false : undefined, { onFound: (done) => progress({ phase: 'discover', done, total: 0 }), signal: lock.signal })
 
     // The snapshot's git facts are read while the files are captured and the adapters load; after discovery, which bounds its own git child (FR372).
@@ -303,12 +307,15 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     const docs: Array<{ path: string; hash: string; generated?: true }> = []
     // Files no adapter reads that define environment variables: only their names are kept, in a copy with every other byte blanked (FR2263).
     const envFiles: Array<{ path: string; hash: string; defs: NonNullable<ReturnType<typeof envFile>>['defs'] }> = []
+    // Files with a credential overwritten in their captured copy, and how many spans each rule took; never a value (FR9400 to FR9408).
+    const redacted: Record<string, Record<string, number>> = {}
+    const capture = (d: Discovered) => { const c = capturedBytes(d.path, d.language, fs.readFileSync(path.join(root, d.path))); if (Object.keys(c.rules).length) redacted[d.path] = c.rules; return c.bytes }
     for (const [i, d] of discovered.entries()) {
       if (i && i % 1000 === 0) progress({ phase: 'capture', done: i, total: discovered.length })
-      if (isDoc(d)) docs.push({ path: d.path, hash: store.put(fs.readFileSync(path.join(root, d.path)), 'later'), ...(d.generated ? { generated: d.generated } : {}) })
+      if (isDoc(d)) docs.push({ path: d.path, hash: store.put(capture(d), 'later'), ...(d.generated ? { generated: d.generated } : {}) })
       else if (isEnvDefiner(d) || (d.status === 'capture' && d.language === 'deploy' && envCandidate(d.path))) { const e = envFile(d.path, fs.readFileSync(path.join(root, d.path))); if (e) envFiles.push({ path: d.path, hash: store.put(e.blob, 'later'), defs: e.defs }) }
       if (d.status !== 'capture') continue
-      const bytes = d.language === 'deploy' ? redactValues(d.path, fs.readFileSync(path.join(root, d.path))) : fs.readFileSync(path.join(root, d.path))
+      const bytes = capture(d)
       if (d.role !== 'registry' && !isUtf8(bytes)) notUtf8.add(d.path)
       captured.push({ ...d, hash: store.put(bytes, 'later') })
     }
@@ -328,7 +335,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     // FR-004 (#31): the packages the adapters would read are fingerprinted without them (lockfile plus each direct dependency's installed version),
     // so an index whose every input equals the current snapshot's answers `unchanged` before any adapter starts. A changed fingerprint is a full build.
     const dependencies = dependencyFingerprint(root, repo.root)
-    const earlyKey = sha256(canonicalJson({ repository: repo.id, manifest, dependencies, node: process.version, mode: requestedMode, versions: analysisVersions(), config: { ...analysisConfig(), generated_policy: GENERATED_POLICY },
+    const earlyKey = sha256(canonicalJson({ repository: repo.id, manifest, dependencies, node: process.version, mode: requestedMode, versions: analysisVersions(), config: { ...analysisConfig(scope), generated_policy: GENERATED_POLICY },
       adapters: runs.map((r) => ({ id: r.spec.id, entry: r.spec.sha256 ?? (() => { try { return sha256File(r.spec.entry()!) } catch { return 'not_started' } })(), config: { ...r.config, ...r.spec.config?.() }, budget: r.budgetMb, files: [...r.sources, ...r.configs].map((c) => [c.path, hashOf.get(c.path)]) })) }))
     const head = catalog.currentSnapshot(repo.id)
     const headMeta = head?.state === 'published' && !catalog.imported(head.id) ? (k: string) => metaValue(catalog, head, k) : undefined
@@ -404,7 +411,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     // Raising a budget must index again: a file the old budget failed is not the answer under the new one. Facts do not change with it.
     const budgets = Object.fromEntries(runs.map((r) => [r.spec.id, r.budgetMb!]))
     // site_key: an assertion is keyed by its site's span, not its start byte (#134), so a snapshot written the old way is not reused.
-    const identity = { replay_version: 1, navigation_storage: 'referenced', repository_id: repo.id, manifest_hash: manifest, config_hash: sha256(canonicalJson({ ...analysisConfig(), generated_policy: GENERATED_POLICY, adapters: configs, adapter_memory_mb: budgets })), analysis_mode: analysisMode, adapters, ...analysisVersions() }
+    const identity = { replay_version: 1, navigation_storage: 'referenced', repository_id: repo.id, manifest_hash: manifest, config_hash: sha256(canonicalJson({ ...analysisConfig(scope), generated_policy: GENERATED_POLICY, adapters: configs, adapter_memory_mb: budgets })), analysis_mode: analysisMode, adapters, ...analysisVersions() }
     // The fallbacks a published snapshot recorded. One made while analysing (an adapter died) is not a function of the inputs, so it is never the answer to a later index:
     // the identity takes a `retry` number past each such snapshot, and the adapter is asked again.
     const recorded = (id: string): Array<{ adapter: string; files: number; reason: string; kind: string }> => {
@@ -507,7 +514,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         db.prepare("insert into resume_meta (key, value) values ('writer', ?)").run(writerBuild())
         const git = await gitFacts
         const insertMeta = db.prepare('insert into meta (key, value) values (?, ?)')
-        for (const [k, v] of Object.entries({ format_version: FORMAT_VERSION, snapshot_id: snapshotId, repository_id: repo.id, identity: identityJson, analysis_mode: analysisMode, adapters: canonicalJson(adapters), git: canonicalJson(git), analysis_config: canonicalJson(analysisConfig()), generated_policy: canonicalJson(GENERATED_POLICY), early_key: earlyKey, dependencies })) insertMeta.run(k, v)
+        for (const [k, v] of Object.entries({ format_version: FORMAT_VERSION, snapshot_id: snapshotId, repository_id: repo.id, identity: identityJson, analysis_mode: analysisMode, adapters: canonicalJson(adapters), git: canonicalJson(git), analysis_config: canonicalJson(analysisConfig(scope)), generated_policy: canonicalJson(GENERATED_POLICY), early_key: earlyKey, dependencies })) insertMeta.run(k, v)
         const insertFile = db.prepare('insert into file (id, path, content_hash, size, language, disposition, disposition_detail, capabilities) values (?, ?, ?, ?, ?, ?, ?, ?)')
         const updateDiscovery = patch && db.prepare(`update file set size = @size, language = @language,
           disposition = iif(@capture, disposition, @status), disposition_detail = iif(@capture, disposition_detail, @detail),
@@ -1003,6 +1010,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         try { stale = staleMentions(prev, db, mentions.unmatched, Object.fromEntries(docs.map((d) => [d.path, d.hash]))) } finally { prev?.close() }
       }
       db.prepare("insert into meta (key, value) values ('doc_links', ?)").run(canonicalJson({ docs: Object.fromEntries(docs.map((d) => [d.path, d.hash])), stale }))
+      if (Object.keys(redacted).length) db.prepare("insert into meta (key, value) values ('secrets_redacted', ?)").run(canonicalJson(redacted))
       if (unreadable.length) db.prepare("insert into meta (key, value) values ('body_hash_missing', ?)").run(canonicalJson({ count: unreadable.length, paths: unreadable.slice(0, 20) }))
       if (patch) for (const table of ['term', 'term_file']) db.prepare(`delete from ${table} where file_id in (select value from json_each(?))`).run(JSON.stringify(pFileIds))
       fillTerms(db, store, patchedFiles, writeProgress('search terms'))

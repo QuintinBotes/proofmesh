@@ -16,6 +16,7 @@ import { runScip } from '../scip/run.js'
 import { readSarif } from '../sarif/read.js'
 import { runAdvisories } from './advisories.js'
 import { gitOptions, sameRepository } from '../indexer/discovery.js'
+import { NO_SCOPE, normalizeScope } from '../indexer/scope.js'
 import { runWorkspaceLink } from './workspace-link.js'
 import { runServices } from './services.js'
 import { runDocs } from './docs.js'
@@ -67,6 +68,7 @@ Usage: proofmesh [--data-dir DIR] <command>
   repo add <path> [--name N]        register a repository
   repo list                         registered repositories: id, name, root, trust
   repo config <repo> --adapter <id> --memory-mb <n>   set the memory budget of an adapter for this repository (default half of this machine's memory, 8 to 32 GB)
+  repo config <repo> [--include <glob>]... [--exclude <glob>]... | --clear   index only the paths that match an include and no exclude (globs from the repository root; * ? ** only); the scope is part of snapshot identity, and .proofmesh/config holds the same lists for a team
   repo move <repo> <new-path>       re-root a registered repository at another working tree of the same git repository
   repo trust <repo> --build-evaluation   allow build logic to run for this repository: C# build evaluation while indexing, and scip run indexers
   repo untrust <repo>               revoke that trust
@@ -121,7 +123,7 @@ Usage: proofmesh [--data-dir DIR] <command>
   snapshot pin <id> | snapshot unpin <id>
   snapshot export <repository> [--snapshot <id>] --out <file> [--include-source]   write a snapshot built here, with a manifest of its commit, adapters and file hashes, and optional source
   snapshot import <repository> <file>   start from a snapshot built elsewhere for the same commit: verified against its hashes, the adapters here and the working tree, refused when anything does not match, and never over a snapshot the repository has
-  mcp-config [--client claude-code|codex] [--scope project|user] [--write .mcp.json]   print the client registration
+  mcp-config [--client claude-code|codex|cursor|vscode|gemini] [--scope project|user] [--write [<file>]]   print the client registration; --write adds it to the client's project file, keeping its other servers
   index <repository-id or path> [--rev <commit-ish>] [--no-wait] [--allow-partial] [--timings]   capture, analyse, seal, and publish a snapshot; --timings prints the milliseconds each stage took; --rev indexes a commit without touching the working tree; one index per repository at a time: a second waits, or with --no-wait exits INDEX_IN_PROGRESS; progress on stderr
   watch <repository> [--interval S] [--quiet-ms MS] [--poll]   keep the snapshot current; --poll ignores file notifications
   cquery add|deps|status <repository>   import and query a configured Bazel graph
@@ -551,8 +553,25 @@ export async function main(argv: string[]): Promise<number> {
           }
         }
         if (rest[0] === 'config' && rest[1]) {
-          const opts = rest.slice(2), adapter = take(opts, '--adapter'), memory = take(opts, '--memory-mb')
-          if (!adapter || !memory || !/^[1-9]\d*$/.test(memory)) throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh repo config <repository> --adapter <id> --memory-mb <whole number of MB>')
+          const opts = rest.slice(2)
+          // --include and --exclude repeat, one glob each; --clear removes the stored scope (#886).
+          const all = (flag: string) => { const out: string[] = []; for (let v = take(opts, flag); v !== undefined; v = take(opts, flag)) out.push(v); return out }
+          const include = all('--include'), exclude = all('--exclude'), clear = has(opts, '--clear')
+          if (include.length || exclude.length || clear) {
+            if (opts.length || (clear && (include.length || exclude.length))) throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh repo config <repository> [--include <glob>]... [--exclude <glob>]... | --clear')
+            const scope = clear ? NO_SCOPE : normalizeScope({ include, exclude }, 'repo config')
+            const catalog = Catalog.open(dataDir)
+            try {
+              const repo = catalog.resolveRepository(rest[1])
+              catalog.setScope(repo.id, scope)
+              console.log(clear ? `scope of ${repo.name} cleared; the next index reads every path again (or the scope in .proofmesh/config, if the tree has one)` : `scope of ${repo.name}: ${[scope.include.length ? `include ${scope.include.join(', ')}` : '', scope.exclude.length ? `exclude ${scope.exclude.join(', ')}` : ''].filter(Boolean).join('; ')}; the next index rebuilds with it`)
+              return 0
+            } finally {
+              catalog.close()
+            }
+          }
+          const adapter = take(opts, '--adapter'), memory = take(opts, '--memory-mb')
+          if (!adapter || !memory || !/^[1-9]\d*$/.test(memory)) throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh repo config <repository> --adapter <id> --memory-mb <whole number of MB> | [--include <glob>]... [--exclude <glob>]... | --clear')
           const catalog = Catalog.open(dataDir)
           try {
             const repo = catalog.resolveRepository(rest[1])
@@ -775,6 +794,8 @@ export async function main(argv: string[]): Promise<number> {
           const census = (env.data.languages ?? []) as CensusRow[]
           console.log(`languages ${census.length}${census.length ? '' : ' (this snapshot predates the census; index again)'}`)
           for (const r of census) { const w = weakestCapability(r); console.log(`  ${r.language}${r.extension ? ` ${r.extension}` : ''}: ${r.files} file${r.files === 1 ? '' : 's'}, tier ${r.tier}, weakest ${w.capability}=${w.level}${r.remedy ? `, remedy: ${r.remedy}` : ''}`) }
+          const redacted = env.data.redacted_secrets as { files: number; by_rule: Record<string, number> } | undefined
+          if (redacted) console.log(`redacted credentials in ${redacted.files} file${redacted.files === 1 ? '' : 's'}: ${Object.entries(redacted.by_rule).map(([k, v]) => `${k} ${v}`).join(', ')}`)
           console.log(`unresolved ${env.unresolved.count}${Object.keys(env.unresolved.by_reason).length ? ` (${Object.entries(env.unresolved.by_reason).map(([k, v]) => `${k} ${v}`).join(', ')})` : ''}`)
           // The rules discovery applied, and what each adapter read from outside the repository (FR004).
           const catalog = Catalog.open(dataDir)
@@ -782,7 +803,7 @@ export async function main(argv: string[]): Promise<number> {
             const db = openSnapshot(catalog, catalog.snapshot(env.snapshot!.id)!)
             const meta = Object.fromEntries((db.prepare("select key, value from meta where key in ('analysis_config', 'adapters')").all() as Array<{ key: string; value: string }>).map((m) => [m.key, JSON.parse(m.value)]))
             db.close()
-            console.log(meta.analysis_config ? `analysis ${Object.entries(meta.analysis_config as Record<string, unknown>).map(([k, v]) => `${k} ${[v].flat().join(' ')}`).join('; ')}` : 'analysis configuration not recorded in this snapshot; index again to record it')
+            console.log(meta.analysis_config ? `analysis ${Object.entries(meta.analysis_config as Record<string, unknown>).map(([k, v]) => `${k} ${v && typeof v === 'object' && !Array.isArray(v) ? JSON.stringify(v) : [v].flat().join(' ')}`).join('; ')}` : 'analysis configuration not recorded in this snapshot; index again to record it')
             for (const a of meta.adapters as Array<{ id: string; version: string; analysis_mode: string; external_inputs: string[] }>) {
               const missing = a.external_inputs.filter((i) => i.endsWith(' missing')).length
               console.log(`adapter ${a.id} ${a.version} ${a.analysis_mode}: ${a.external_inputs.length - missing} external inputs read, ${missing} missing`)

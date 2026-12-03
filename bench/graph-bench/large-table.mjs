@@ -11,14 +11,14 @@ import { fileURLToPath } from 'node:url'
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.join(HERE, '../..')
 
-// budgetMin is the cold index a repository is held to on an 18-core machine, in minutes. PROVISIONAL until the first uncontended run:
-// the C# figure scales the measured 188 s for 29,000 synthetic files to roslyn's size; the others are rough syntax-tier allowances.
+// budgetMin is the cold index a repository is held to on an 18-core machine, in minutes: vscode is 1.5 times its 23.0 min run on 3 Dec 2026 (#901);
+// roslyn's 45 is still the provisional scaling of the 188 s measured for 29,000 synthetic files; Go and Rust are held to their SCIP-tier runs.
 // want is the tier the repository must reach: precise for the languages with an adapter, scip for Go and Rust, whose precise tier is an imported
 // SCIP index (#896, #897): `scip` names the indexer, the pinned container it runs in and its pinned release assets (the sha256 GitHub records
 // for each archive; rust-analyzer comes from the image's own rustup, so the image digest pins it). Nothing but the container and the downloads
 // of those pins touch the network; the indexer itself runs with --network none, on a read-only mount of the clone.
 export const REPOS = {
-  vscode: { url: 'https://github.com/microsoft/vscode.git', ref: '1.149.0', language: 'typescript', want: 'precise', budgetMin: 30 },
+  vscode: { url: 'https://github.com/microsoft/vscode.git', ref: '1.149.0', language: 'typescript', want: 'precise', budgetMin: 35 },
   roslyn: { url: 'https://github.com/dotnet/roslyn.git', ref: 'eef62713f4ac1bd0a07310e85c23cf45135ea71b', language: 'csharp', want: 'precise', budgetMin: 45 },
   // kubernetes requires go 1.26.0 (go.mod), which the corpus's older golang image refuses under GOTOOLCHAIN=local, so it has its own pinned image.
   kubernetes: {

@@ -19,7 +19,7 @@ Each answer names its snapshot's commit and says what it could not see. Use text
 
 ## Install
 
-You need Node.js 22.13+ and pnpm 10. For the C# precise tier you also need the .NET 10 SDK. The CLI is not on a package registry yet, so install it from a clone:
+Proofmesh runs on macOS and Linux (CI runs on Linux). Windows is not supported for now: it is untested, and the index host relies on POSIX process groups and `ps` for memory sampling (#890). You need Node.js 22.13+ and pnpm 10. For the C# precise tier you also need the .NET 10 SDK. The CLI is not on a package registry yet, so install it from a clone:
 
 ```sh
 git clone https://github.com/QuintinBotes/proofmesh && cd proofmesh
@@ -60,6 +60,7 @@ proofmesh index <repository>           # re-index each repository (proofmesh rep
 ## More
 
 - `docs/proofmesh/`: architecture, MCP tools (`mcp.md`), languages, operations (`operations.md`), observations, adapter authoring, release process
+- `docs/proofmesh/troubleshooting.md`: what an error code, a census reason or a build failure means, and the command that fixes it
 - `packages/proofmesh-plugin/README.md`: the Claude Code plugin
 - CONTRIBUTING.md, SECURITY.md, ROADMAP.md
 - License: Apache-2.0 (LICENSE, NOTICE, THIRD_PARTY_NOTICES.md)

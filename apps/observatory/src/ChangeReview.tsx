@@ -6,6 +6,7 @@ import { gate, hopText, ruleTitle, ruleWords, MARK_WORDS, markAt, markCounts, ma
 import type { GalaxyData } from './galaxyData'
 import { terrainOf, type Terrain, type View } from './terrainModel'
 import { visible } from './visible'
+import { OpenInEditor } from './editor'
 import { plural } from './plural'
 
 export type Review = { range: Range; depth: number; data: Completeness; limitations: string[]; head: GalaxyData; base: GalaxyData | null; terrain: Terrain; rows: Row[]; marks: Mark[]; unplaced: number }
@@ -179,7 +180,7 @@ export function ChangePanel({ row, tests, onClose }: { row: Row; tests: Reach[] 
           <ol className="change-chain">{d.chain.map((_, i) => <li key={i}>{visible(hopText(d.chain, i, d.relation))}</li>)}</ol>
           {row.changed.change === 'deleted' && <p className="dim" role="note">From the base snapshot: {visible(row.changed.name)} is gone in head, so this call no longer resolves there.</p>}
         </section>
-      ) : <p className="dim">{row.changed.change} at {visible(`${row.changed.path}:${row.changed.line}`)}; {plural(row.changed.dependents.length, 'dependent')}.</p>}
+      ) : <p className="dim">{row.changed.change} at {visible(`${row.changed.path}:${row.changed.line}`)}; {plural(row.changed.dependents.length, 'dependent')}. <OpenInEditor path={row.changed.path} line={row.changed.line} /></p>}
       <section aria-label="Tests">
         <h3>Tests</h3>
         {d?.status === 'changed' && <p className="dim">Changed in this diff, so the gate needs no test of it.</p>}
@@ -190,7 +191,7 @@ export function ChangePanel({ row, tests, onClose }: { row: Row; tests: Reach[] 
             <ul className="change-tests">
               {tests.map((t, i) => (
                 <li key={i} data-executing={executing(t)}>
-                  <b>{visible(`${t.name} ${t.path}:${t.line}`)}</b> <span className="evidence">{t.evidence} depth={t.depth}</span>
+                  <b>{visible(`${t.name} ${t.path}:${t.line}`)}</b> <span className="evidence">{t.evidence} depth={t.depth}</span> <OpenInEditor path={t.path} line={t.line} />
                   {!executing(t) && x.status === 'neither' && <span className="dim"> runs none of it, so it stays neither</span>}
                   {t.chain.length > 0 && <ol className="change-chain">{t.chain.map((h, j) => <li key={j}>{visible(`${h.name} ${h.path}:${h.line}`)}</li>)}</ol>}
                 </li>

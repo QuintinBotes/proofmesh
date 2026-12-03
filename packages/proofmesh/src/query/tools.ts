@@ -23,7 +23,8 @@ import { staticPropertyReads } from './static-reads.js'
 import { externalUsage, type UsageGroup } from './external-usage.js'
 import { findQuerySource, WEIGHED } from './query-source.js'
 import { EvidenceStore } from '../evidence/store.js'
-import { hubsOf, partialLimitations, snapshotSummary, UNRESOLVED_REASONS } from './summary.js'
+import { hubsOf, partialLimitations, snapshotScope, snapshotSummary, UNRESOLVED_REASONS } from './summary.js'
+import { scopeLimitation } from '../indexer/scope.js'
 import type { ModuleCycle } from '../indexer/module-cycles.js'
 import { overview } from './overview.js'
 import { getEcosystem } from './ecosystem.js'
@@ -112,6 +113,19 @@ export const CAPABILITY: Record<ToolName, ListQueriesData['tools'][number]['capa
   get_property_reads: 'read', get_external_usage: 'read', find_query_source: 'read', compare_snapshots: 'read', list_queries: 'read',
   get_ecosystem: 'read', prepare_verification: 'management', get_verification: 'read', impact_completeness: 'management', get_symbols_at: 'read', get_definitions_at: 'read', get_session_trail: 'read', find_stale_mentions: 'read',
   find_unused: 'read', find_cycles: 'read', find_entry_points: 'read', find_hubs: 'read', get_context_map: 'read', plan_rename: 'read', plan_move: 'read', search_structure: 'read', search_concepts: 'read', get_symbol_card: 'read', query_graph: 'read', get_findings: 'read', get_cochanges: 'read', find_duplicates: 'read', find_clusters: 'read', export_graph: 'read', check_boundaries: 'read', get_advisories: 'read', get_orm_loads: 'read', find_hotspots: 'read', get_history: 'read', find_practice: 'read', get_query_observations: 'read', check_conformance: 'read', query_set: 'read', find_rules: 'read',
+}
+
+/**
+ * The MCP annotations every listed tool carries (#888). A query tool reads a sealed snapshot: `readOnlyHint`, never destructive, closed-world.
+ * `freshness: "strict"` may start an index job, but that writes only Proofmesh's own data directory, as every call writes its query record,
+ * and never the repository, so the hint stays true (docs/proofmesh/mcp.md). A management tool starts or stores something and is not read-only;
+ * none deletes or overwrites a person's work, and all but prepare_verification (its binding id carries the time) are idempotent.
+ */
+export function annotationsOf(name: string): { readOnlyHint: boolean; destructiveHint: false; openWorldHint: false; idempotentHint?: boolean } {
+  const managed = Object.hasOwn(CAPABILITY, name) && CAPABILITY[name as ToolName] === 'management'
+  return managed
+    ? { readOnlyHint: false, destructiveHint: false, idempotentHint: name !== 'prepare_verification', openWorldHint: false }
+    : { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
 }
 
 /**
@@ -493,11 +507,17 @@ function envelope(ctx: Ctx, tool: ToolName, requested: Limits | undefined, r: Pa
   ].filter((x): x is string => !!x)
   // A snapshot published with files missing says so in every answer, compact and lean included (FR343).
   const partialNote = partialLimitations(db, ctx.snapshot.id)
+  // A scoped snapshot says what it left out in every answer, compact and lean included, so "none" is never read as covering it (#886).
+  const scope = snapshotScope(db)
+  const scopeNote = scope ? [scopeLimitation(scope)] : []
   // An imported snapshot says so in every answer, compact and lean included, with its origin and the files that were stale on import (FR1084).
   const imported = ctx.catalog.imported(ctx.snapshot.id)
   const importNote = imported ? [importedLimitation(ctx.snapshot.id, imported)] : []
   const editNote = ctx.edit ? [`Unsaved edit revision ${ctx.edit.revision} of ${ctx.edit.base_snapshot_id}. Scope: captured TypeScript and JavaScript project sources and configuration; installed packages and other language tiers are outside this view.`] : []
-  const limitations = [...editNote, ...importNote, ...partialNote, ...clampNotes, ...(r.limitations ?? []), ...(ctx.compact ? [] : standing)]
+  // Text the snapshot captured with a credential overwritten says so, in any answer that carries it (FR9403).
+  const rules = [...new Set([...JSON.stringify(r.data ?? null).matchAll(/\[redacted(?::([a-z-]+))?\]/g)].map((m) => m[1] ?? 'a span too short to name its rule'))]
+  const redactedNote = rules.length ? [`Source text in this answer has credential-shaped spans replaced, byte for byte, by [redacted:<rule>] and * (${rules.join(', ')}): the snapshot captured the redacted copy, so ranges, lines and hashes are those of that copy, and the value itself is in no answer.`] : []
+  const limitations = [...editNote, ...importNote, ...partialNote, ...scopeNote, ...clampNotes, ...(r.limitations ?? []), ...redactedNote, ...(ctx.compact ? [] : standing)]
   const order = ['max_rows', 'max_depth', 'max_bytes', 'timeout'] as const
   const env: Envelope = {
     schema_version: ENVELOPE_VERSION,
@@ -1002,6 +1022,7 @@ function tracePaths(ctx: Ctx, input: Record<string, unknown>, ws: Workspace | nu
   const runtime = input.include_observed === true && types.includes('calls') ? callGraph(ctx, ws) : null
   const crossing = new Map<string, { basis: Basis }>()
   const edges = {
+    receivers: sqlite.receivers,
     outEdges: (nodes: string[], ty: string[], rs: string[]) => {
       const here = nodes.filter((n) => !sideOf(n))
       const out = sqlite.outEdges(withFiles(here), ty, rs).map((e) => ({ ...e, src: one(e.src), dst: one(e.dst) }))
@@ -1152,7 +1173,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
   workspace_status(ctx, input) {
     // Keep per-file replay bindings out of status reads on large snapshots.
     const metadata = ctx.db.prepare(`select key, value from meta where key in
-      ('adapters', 'analysis_config', 'census', 'doc_links', 'env_vars', 'ffi_seams', 'generated_policy', 'git', 'module_cycles')`).all() as Array<{ key: string; value: string }>
+      ('adapters', 'analysis_config', 'census', 'doc_links', 'env_vars', 'ffi_seams', 'generated_policy', 'git', 'module_cycles', 'secrets_redacted')`).all() as Array<{ key: string; value: string }>
     const meta = Object.fromEntries(metadata.map(m => [m.key, m.value]))
     // File rows only when asked: on a large repository they would spend the row budget on unsupported files before anything useful.
     const ask = input.files as { disposition?: string[]; path_prefix?: string } | undefined
@@ -1188,6 +1209,9 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const facts = meta.env_vars ? [...envFacts(ctx.db).values()] : []
     const envVars = meta.env_vars ? { variables: facts.length, undefined_in_repository: facts.filter((f) => f.undefined_in_repository).length, unread: facts.filter((f) => f.unread).length,
       dynamic_reads: (ctx.db.prepare("select count(*) as n from assertion where type = 'reads_env' and resolution = 'unresolved'").get() as { n: number }).n, incomplete_files: (JSON.parse(meta.env_vars) as { incomplete: string[] }).incomplete.slice(0, ctx.limits.max_rows) } : undefined
+    // Files whose captured copy has a credential overwritten, counted by rule; the snapshot holds no value (FR9404).
+    const byFile = meta.secrets_redacted ? Object.values(JSON.parse(meta.secrets_redacted) as Record<string, Record<string, number>>) : []
+    const redacted = byFile.length ? { files: byFile.length, by_rule: Object.fromEntries([...new Set(byFile.flatMap(Object.keys))].sort().map((k) => [k, byFile.filter((f) => f[k]).length])) } : undefined
     return {
       data: {
         repository: { id: ctx.repo.id, name: ctx.repo.name, git: JSON.parse(meta.git ?? '{"available":false}') },
@@ -1214,6 +1238,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         ffi_seams: (meta.ffi_seams ? JSON.parse(meta.ffi_seams) : {}) as Record<string, number>,
         doc_mentions: docMentions,
         ...(envVars ? { env_vars: envVars } : {}),
+        ...(redacted ? { redacted_secrets: redacted } : {}),
         hubs: input.include_generated === true ? hubsOf(ctx.db, true) : snapshotSummary(ctx.db, ctx.snapshot.id).hubs,
         module_cycles: cycles,
         jobs: ctx.catalog.openJobs(ctx.repo.id),
@@ -2246,6 +2271,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(fallback.files ? [`The syntax tier read ${fallback.files} file${fallback.files === 1 ? '' : 's'} of this snapshot because an adapter could not analyse them (${fallback.reasons.join(', ')}), and it resolves no call or import, so a symbol in a language it read is listed possibly_used, never unused: this list is not evidence of non-use. Make the adapter available (for a memory budget, \`proofmesh repo config <repository> --adapter <id> --memory-mb <MB>\`) and index again.`] : []),
       'A symbol is unused when no resolved relationship from another symbol uses it (a call, reference, import, inheritance or injection). A use by reflection, configuration, a string or a call that did not resolve is not seen, so read possibly_used and the unresolved calls before deleting anything.',
       ...(refs ? [refs] : []),
+      ...(snapshotScope(ctx.db) ? ['This snapshot is scoped: callers, importers and references in paths outside the scope were not read, so a symbol listed unused here may be used there.'] : []),
       ...(rows.some((r) => r.group === 'possibly_used' && r.path.endsWith('.rb') && r.kind === 'class') ? ['Ruby classes are never listed as unused: the syntax tier does not resolve constants or autoloading, so a use of a class is not seen; search for the constant before deleting.'] : []),
       ...(totals.reachable_only_by.public_export ? ['public_export: exported (export, or an export list) from a file that a package.json main, module, types or exports names, or that such a file re-exports; a file re-exported by name counts whole.'] : []),
       ...(input.include_tests === true ? [] : ['Test code was not checked; a symbol only test code uses is listed under reachable_only_by test.']),
