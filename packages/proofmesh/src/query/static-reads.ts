@@ -59,9 +59,10 @@ const RECEIVER = '\u0001'
 const splitReceiver = (state: string): { base: string; receiver?: string } => { const i = state.indexOf(RECEIVER); return i < 0 ? { base: state } : { base: state.slice(0, i), receiver: state.slice(i + 1) } }
 const withReceiver = (base: string, receiver: string | undefined) => (receiver ? `${base}${RECEIVER}${receiver}` : base)
 
-/** The type that declares a member (by qualified name) and the types a type derives from, for what a receiver can run. */
+/** The type that declares a member (by qualified name, in the member's file) and the types a type derives from, for what a receiver can run. */
 function receiverTypes(db: Database.Database) {
-  const typeOfMember = db.prepare("select t.id from symbol m join symbol t on t.qualified_name = substr(m.qualified_name, 1, length(m.qualified_name) - length(m.name) - 1) where m.id = ? and t.kind in ('class', 'struct', 'interface') limit 1")
+  // The type is looked up in the member's own file, which the file index serves; a partial type declared elsewhere is unknown, so nothing is pruned for it.
+  const typeOfMember = db.prepare("select t.id from symbol m join symbol t on t.file_id = m.file_id and t.qualified_name = substr(m.qualified_name, 1, length(m.qualified_name) - length(m.name) - 1) where m.id = ? and t.kind in ('class', 'struct', 'interface') limit 1")
   const bases = db.prepare("select dst as id from edge where src = ? and type in ('inherits', 'implements') and resolution = 'resolved'")
   const typeCache = new Map<string, string | undefined>(), ancestorCache = new Map<string, Set<string>>()
   const typeOf = (member: string) => {
