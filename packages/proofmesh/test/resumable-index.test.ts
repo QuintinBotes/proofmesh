@@ -20,7 +20,8 @@ function setup(limit?: number) {
   const calls = () => (fs.existsSync(path.join(adapter, 'calls.log')) ? fs.readFileSync(path.join(adapter, 'calls.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[]).flat() : [])
   const reset = () => fs.rmSync(path.join(adapter, 'calls.log'), { force: true })
   const dieAt = (where: string) => fs.writeFileSync(path.join(adapter, 'die-at'), where)
-  return { d, repo, limitTo, index, calls, reset, dieAt }
+  const links = () => fs.writeFileSync(path.join(adapter, 'links'), '')
+  return { d, repo, limitTo, index, calls, reset, dieAt, links }
 }
 const facts = (d: string) => (new Database(path.join(d, 'cache', 'facts.db'), { readonly: true }).prepare('select count(*) as n from fact').get() as { n: number }).n
 const current = (d: string) => { const c = Catalog.open(d); try { return c.currentSnapshot(c.repositories()[0]!.id) } finally { c.close() } }
@@ -206,5 +207,27 @@ describe('FR347 to FR349 partial snapshots reach every failure of an adapter and
     const failed = s.index()
     expect(failed.status).toBe(1)
     expect(failed.stderr).toContain('0 of 6 batches were kept; index again to resume')
+  })
+})
+
+describe('FR9020 and FR9021 the facts an adapter delivered can name the files it failed', () => {
+  // #843: f0 calls f5's function and the workspace names it from f5; the adapter dies before f5, so f5's symbols are never delivered.
+  // FR9027 is the traceability entry and changelog line of FR9020 to FR9026.
+  it('FR9020: a resolved call to a symbol of a file the adapter failed is published as unresolved:not_indexed, not an internal error', () => {
+    const s = setup(3)
+    s.links()
+    const r = s.index('--allow-partial')
+    expect(r.stderr).not.toContain('unknown symbol')
+    expect(r.status).toBe(0)
+    withSnapshot(s.d, (db) => {
+      expect(db.prepare("select a.resolution, a.reason, a.target_id from assertion a join symbol s on s.id = a.source_id where a.type = 'calls' and s.qualified_name = 'f0.fake:f'").all()).toEqual([{ resolution: 'unresolved', reason: 'not_indexed', target_id: null }])
+    })
+  })
+
+  it('FR9021: a fact whose source is a symbol of a file the adapter failed is left out', () => {
+    const s = setup(3)
+    s.links()
+    expect(s.index('--allow-partial').status).toBe(0)
+    withSnapshot(s.d, (db) => expect(db.prepare("select count(*) n from assertion where type = 'references'").get()).toEqual({ n: 0 }))
   })
 })
