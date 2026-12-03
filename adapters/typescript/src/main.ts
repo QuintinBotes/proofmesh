@@ -11,7 +11,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.34'
+const VERSION = '0.2.35'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -1664,20 +1664,43 @@ const joinPath = (a: string, b: string) => `${a.replace(/\/+$/, '')}/${b.replace
 /** An endpoint's qualified name as the C# rules write it: the verb, then the path without outer slashes, each `:param` written `{param}`. */
 const endpointName = (verb: string, route: string) => `${verb} ${route.replace(/:(\w+)(?:\([^)]*\))?(\??)/g, '{$1$2}').replace(/^\/+|\/+$/g, '') || '/'}`
 
-/** The variable holding an Express application or router that an expression names, followed through imports and default exports. */
-function expressReceiver(e: TS.Expression): { key: string; kind: 'app' | 'router' } | undefined {
+/** The variable holding an Express application or router that an expression names, followed through imports, default exports and `module.exports` (#962). */
+function expressReceiver(e: TS.Expression, seen = new Set<TS.Node>()): { key: string; kind: 'app' | 'router' } | undefined {
   if (!ts.isIdentifier(e)) return undefined
   const sym = aliased(checker.getSymbolAtLocation(e)), decl = sym?.valueDeclaration ?? sym?.declarations?.[0]
-  if (decl && ts.isExportAssignment(decl)) return expressReceiver(decl.expression)
+  if (!decl || seen.has(decl)) return undefined
+  seen.add(decl)
+  if (ts.isExportAssignment(decl)) return expressReceiver(decl.expression, seen)
+  // `const app = require('./app')` reaches the `module.exports = x` of that module: x names the receiver, or is one.
+  if (ts.isBinaryExpression(decl) && decl.operatorToken.kind === ts.SyntaxKind.EqualsToken && decl.left.getText() === 'module.exports') return ts.isIdentifier(decl.right) ? expressReceiver(decl.right, seen) : valueReceiver(decl.right, keyOf(decl.right))
+  return ts.isVariableDeclaration(decl) && decl.initializer ? valueReceiver(decl.initializer, keyOf(decl)) : undefined
+}
+
+/** Whether a value is a new Express application or router (or Hono application), under the key of what holds it. */
+function valueReceiver(init: TS.Expression, key: string): { key: string; kind: 'app' | 'router' } | undefined {
   // `new Hono()` from hono is an application whose routes read as Express's do.
-  if (decl && ts.isVariableDeclaration(decl) && decl.initializer && ts.isNewExpression(decl.initializer)) {
-    const hono = importedCallee(decl.initializer.expression)
-    return hono?.module === 'hono' && hono.name === 'Hono' ? { key: keyOf(decl), kind: 'app' } : undefined
+  if (ts.isNewExpression(init)) {
+    const hono = importedCallee(init.expression)
+    return hono?.module === 'hono' && hono.name === 'Hono' ? { key, kind: 'app' } : undefined
   }
-  if (!decl || !ts.isVariableDeclaration(decl) || !decl.initializer || !ts.isCallExpression(decl.initializer)) return undefined
-  const callee = importedCallee(decl.initializer.expression)
+  if (!ts.isCallExpression(init)) return undefined
+  const callee = importedCallee(init.expression)
   const kind = callee?.module !== 'express' ? undefined : callee.name === 'default' ? 'app' : callee.name === 'Router' ? 'router' : undefined
-  return kind && { key: keyOf(decl), kind }
+  return kind && { key, kind }
+}
+
+/**
+ * Why a route call on a value another module hands over could not be read (#962): the receiver is bound to the export of a workspace module
+ * that mentions `express`, yet that export is no `express()` or `Router()` the rules follow (a factory's result, a member). Undefined for any other receiver, such as a database client.
+ */
+// shortcut: "mentions express" is a text test of the module; a module that wraps express in another package is not recognised.
+function unreadReceiver(e: TS.Expression): string | undefined {
+  const sym = ts.isIdentifier(e) ? checker.getSymbolAtLocation(e) : undefined
+  if (!sym || !(sym.flags & ts.SymbolFlags.Alias)) return undefined
+  const from = aliased(sym)?.declarations?.[0]?.getSourceFile()
+  return from && from !== e.getSourceFile() && inWorkspace(from.fileName) && /['"]express['"]/.test(from.text)
+    ? `\`${(e as TS.Identifier).text}\` comes from ${rel(from.fileName)}, whose export is not an express() application or Router() the rules can read`
+    : undefined
 }
 
 /** The code an Express route runs: its last handler, named or inline (an inline one becomes a function symbol, as A5 makes function-valued variables), else the code that registers it. */
@@ -1697,7 +1720,7 @@ function expressHandler(call: TS.CallExpression, file: string): string {
 }
 
 /** A route as written: its site, verb, paths (undefined when not literal), the receiver whose mounts prefix it, and the code it runs. */
-type RouteSite = { file: string; site: TS.Node; verb: string; paths: string[] | undefined; receiver?: string; handler: string; rule: 'express_route' | 'nestjs_route' }
+type RouteSite = { file: string; site: TS.Node; verb: string; paths: string[] | undefined; receiver?: string; handler: string; rule: 'express_route' | 'nestjs_route'; unread?: string }
 
 /** NestJS: each verb decorator on a method of a `@Controller` class, under each of the controller's paths. */
 function nestRoutes(cls: TS.ClassDeclaration, file: string): RouteSite[] {
@@ -1722,7 +1745,7 @@ function nestRoutes(cls: TS.ClassDeclaration, file: string): RouteSite[] {
  * under every chain of `use(prefix, router)` mounts up to an application. NestJS: the verb decorators of a `@Controller` class's methods.
  * A path or mount prefix that is not a string literal, or a router no application mounts, leaves the handler's exposes unresolved.
  */
-// shortcut: `app.route(path).get(...)`, receivers that are parameters or properties, an app or router another file hands over with `module.exports`, and NestJS's global
+// shortcut: `app.route(path).get(...)`, receivers that are parameters or properties, an app or router another file hands over other than as `module.exports = x`, and NestJS's global
 // prefix and RouterModule are not modelled; add them when a repository relies on them.
 function indexRoutes(progress: () => void): void {
   const routes: RouteSite[] = [], receivers = new Map<string, 'app' | 'router'>()
@@ -1734,8 +1757,10 @@ function indexRoutes(progress: () => void): void {
     // Only a route site that is one (a NestJS controller, a call on an Express value) is read by every file's analysis; the rest (a `db.get(sql, args)`, a TypeORM entity) read symbols only (#479).
     if (ts.isClassDeclaration(node)) { const found = nestRoutes(node, file); if (found.length) globalSites.get(file)!.push(node.pos); routes.push(...found); continue }
     const access = node.expression as TS.PropertyAccessExpression, recv = expressReceiver(access.expression), args = node.arguments
-    if (!recv) continue
+    const unread = !recv && access.name.text !== 'use' && access.name.text !== 'route' && (literalPaths(args[0]!) !== undefined || !!(checker.getTypeAtLocation(args[0]!).flags & ts.TypeFlags.StringLike)) ? unreadReceiver(access.expression) : undefined
+    if (!recv && !unread) continue
     globalSites.get(file)!.push(node.pos)
+    if (!recv) { routes.push({ file, site: node, verb: EXPRESS_VERBS.get(access.name.text)!, paths: undefined, handler: expressHandler(node, file), rule: 'express_route', unread }); continue }
     receivers.set(recv.key, recv.kind)
     if (access.name.text === 'route') {
       const child = expressReceiver(args[1]!)
@@ -1765,6 +1790,7 @@ function indexRoutes(progress: () => void): void {
     const sf = r.site.getSourceFile(), site = { path: r.file, range: range(sf, r.site.getStart(sf), r.site.getEnd()) }
     const facts = routeFacts.get(r.file) ?? routeFacts.set(r.file, []).get(r.file)!
     const unresolved = (why: string) => facts.push({ type: 'exposes', origin: 'framework_adapter', source: { symbol: r.handler }, site, resolution: 'unresolved', reason: 'outside_capability', detail: { rule: r.rule, why } })
+    if (r.unread) { unresolved(r.unread); continue }
     if (!r.paths) { unresolved('the route path is not a string literal'); continue }
     const prefixes = r.receiver ? prefixesOf(r.receiver, new Set([r.receiver])) : ['']
     if (!prefixes.length) unresolved('no application mounts the router where the rules can read it')

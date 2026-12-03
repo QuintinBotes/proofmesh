@@ -2360,6 +2360,9 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     ]
     // No endpoint although ASP.NET Core actions were seen and left unrouted: say why, so an empty answer is not read as none exist.
     if (!totals.endpoint && (ctx.db.prepare("select count(*) as n from assertion where type = 'exposes' and resolution = 'unresolved'").get() as { n: number }).n) limitations.push('No endpoint was recorded, but some controller actions were found whose route is not known (conventional routing with no constant MapControllerRoute template, a route that is not a constant, or a route token the rules do not model); see get_relationships on an action for the reason.')
+    // A route call the rules could not read is no endpoint, so the answer names where (#962).
+    const unread = ctx.db.prepare("select id, json_extract(detail, '$.why') as why from assertion where type = 'exposes' and resolution = 'unresolved' and json_extract(detail, '$.rule') = 'express_route' and json_extract(detail, '$.why') is not null order by site_path, id limit 4").all() as Array<{ id: string; why: string }>
+    if (unread.length) limitations.push(`Some Express route calls were not read as endpoints: ${unread.slice(0, 3).map((u) => { const site = siteOf(ctx.db, u.id); return `${site.path}:${site.start_line} (${u.why})` }).join('; ')}${unread.length > 3 ? '; more' : ''}.`)
     if (search) limitations.push('Static reachability on this snapshot through resolved calls, registered handlers, jobs and possible dispatch. Unresolved sites and search limits can hide other roots. Each witness lists its call sites in order.')
     const entries = rows.slice(ctx.page.offset, end)
     const witnesses = (entries: typeof rows) => search ? [...new Set((entries as typeof search.hits).flatMap((r) => r.witnesses.flat().flatMap((h) => h.evidence_ids)))] : []

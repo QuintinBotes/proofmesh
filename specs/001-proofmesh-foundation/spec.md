@@ -2661,3 +2661,12 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9980: MUST name in the `#if` limitation of an answer (conditional code no define enables was not read) only files of C# or Razor, and none of another language: a shell, YAML or PHP file that lists symbols only in part is not blamed on C# `#if` regions.
 - FR9981: MUST carry no such limitation in a snapshot with no C# or Razor file that lists symbols only in part, whatever other files are partial.
 - FR9982: MUST give each of FR9980 and FR9981 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10010: MUST follow `const app = require('./app')` to the `module.exports = x` of the module it names, where x is `express()`, `Router()` (or `new Hono()`), or a variable holding one, so a route registered on `app` in the requiring file is an endpoint (rule `express_route`) exposing its handler, and a router required and mounted with `use(prefix, router)` is mounted (#962).
+- FR10011: MUST name the endpoint under the application's mounts exactly as a route registered where the application is created, and MUST NOT create a second endpoint or handler for it.
+- FR10012: MUST follow a `module.exports` chain no further than the one module: a cycle of requires binds nothing.
+- FR10013: MUST record a route call (a verb and a path) on a value bound to the export of a workspace module that mentions `express`, when the rules cannot read that export as an `express()` or `Router()` (a factory's result, a member), as an unresolved `exposes` (reason `outside_capability`, rule `express_route`) whose `why` names the value and the module (#962).
+- FR10014: MUST NOT do so for a value from a module that does not mention `express`, such as a database client whose `get(sql, cb)` looks like a route.
+- FR10015: MUST say in `find_entry_points`, whenever an unresolved `exposes` of rule `express_route` carries a reason, that some Express route calls were not read as endpoints, naming up to three sites as `path:line (reason)`.
+- FR10016: MUST say in the languages doc that only `module.exports = x` is followed, and that an app or router handed over any other way (`exports.app`, a destructured member) is an unresolved route with its reason.
+- FR10017: MUST report the TypeScript adapter as version 0.2.35 or later.
+- FR10018: MUST give each of FR10010 to FR10017 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
