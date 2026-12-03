@@ -377,24 +377,61 @@ function dependencies(file: string, f: FileFacts, dirs: Set<string>): { files: s
   return { files: [...out].sort(), dirs: [...seen].sort() }
 }
 
-const ASSIGNS_ATTRIBUTE = /\b(?:self|cls)\.\w+[^\n(]*=(?!=)/
+/** Decorators that never make Pyright read the body they wrap. */
+const SAFE_DECORATOR = /^(?:[\w.]+\.)?(?:property|cached_property|staticmethod|classmethod|abstractmethod|overload|override|wraps\(.*\)|\w+\.(?:setter|getter|deleter))$/s
+/** A comment Pyright reads: a type comment, or a `# pyright:` line that sets how strictly it infers. */
+const READ_COMMENT = /^#\s*(?:type|pyright)\s*:/
 /**
- * A file as an importer can observe it: its text without comments and without the body of a function that has a written return type
- * and assigns no attribute of self or cls, since neither can change what an importer resolves or infers.
- * shortcut: a body that is not left out (no return annotation, or an attribute assigned in it) counts whole, so an edit in one
- * re-analyses every importer; Pyright infers an unannotated return type, and an attribute's type, from such bodies.
+ * Whether Pyright can read nothing of a function's body for an importer: it has a written return type, only safe decorators, no
+ * `global`, `nonlocal` or `setattr`, and, as a method that is not static, assigns no attribute through its first parameter or a name
+ * bound to it (whatever the parameter is called), since Pyright infers a member's type from such assignments. In doubt it says no.
+ */
+function bodyHidden(n: Node, body: Node): boolean {
+  if (!n.childForFieldName('return_type') || /\b(?:global|nonlocal|setattr)\b/.test(body.text)) return false
+  const wrapper = n.parent?.type === 'decorated_definition' ? n.parent : undefined
+  const decorators = (wrapper?.namedChildren ?? []).filter((d) => d.type === 'decorator').map((d) => d.text.replace(/^@\s*/, ''))
+  if (!decorators.every((d) => SAFE_DECORATOR.test(d))) return false
+  if ((wrapper ?? n).parent?.parent?.type !== 'class_definition' || decorators.some((d) => /^(?:[\w.]+\.)?staticmethod$/.test(d))) return true
+  const first = n.childForFieldName('parameters')?.namedChildren[0]
+  const self = first?.type === 'identifier' ? first : first && ['typed_parameter', 'default_parameter', 'typed_default_parameter'].includes(first.type) ? (first.childForFieldName('name') ?? first.namedChildren[0]) : undefined
+  if (self?.type !== 'identifier') return false
+  const names = new Set([self.text])
+  const assignments = body.descendantsOfType(['assignment', 'augmented_assignment', 'for_statement', 'for_in_clause', 'as_pattern', 'named_expression'])
+  // A name bound to the parameter (`me = self`, `(me := self)`) is the parameter too, however many hops.
+  for (let grew = true; grew;) {
+    grew = false
+    for (const a of assignments) {
+      const walrus = a.type === 'named_expression'
+      const [l, r] = [a.childForFieldName(walrus ? 'name' : 'left'), a.childForFieldName(walrus ? 'value' : 'right')]
+      if ((walrus || a.type === 'assignment') && l?.type === 'identifier' && r?.type === 'identifier' && names.has(r.text) && !names.has(l.text)) { names.add(l.text); grew = true }
+    }
+  }
+  return !assignments.some((a) => {
+    const target = a.type === 'as_pattern' ? a.childForFieldName('alias') : a.childForFieldName('left')
+    return !!target && [target, ...target.descendantsOfType('attribute')].some((t) => t.type === 'attribute' && names.has(t.childForFieldName('object')?.text ?? ''))
+  })
+}
+/**
+ * A file as an importer can observe it (#867): its syntax tree, each node bracketed with its type and each token with its text, so no
+ * other comment, blank line, indentation width or position counts, nor the body of a function Pyright reads nothing of (bodyHidden).
+ * shortcut: any other body counts token for token, so an edit in one re-analyses every importer; Pyright infers an unannotated return
+ * type, and an attribute's or a global's type, from such bodies.
  */
 function outline(f: FileFacts): string {
-  const skip: Array<[number, number]> = []
-  for (const n of f.tree.rootNode.descendantsOfType(['comment', 'function_definition'])) {
-    if (n.type === 'comment') { skip.push([n.startIndex, n.endIndex]); continue }
+  const bare = new Set<number>()
+  for (const n of f.tree.rootNode.descendantsOfType('function_definition')) {
     const body = n.childForFieldName('body')
-    if (body && n.childForFieldName('return_type') && !ASSIGNS_ATTRIBUTE.test(body.text)) skip.push([body.startIndex, body.endIndex])
+    if (body && bodyHidden(n, body)) bare.add(body.startIndex)
   }
-  skip.sort((a, b) => a[0] - b[0])
-  let out = '', at = 0
-  for (const [a, b] of skip) { if (a < at) continue; out += f.text.slice(at, a); at = b }
-  return out + f.text.slice(at)
+  const out: string[] = [], c = f.tree.rootNode.walk()
+  for (;;) {
+    const type = c.nodeType
+    if (type === 'comment') { if (READ_COMMENT.test(c.nodeText)) out.push(c.nodeText) }
+    else if (c.currentFieldName === 'body' && bare.has(c.startIndex)) out.push('...')
+    else if (c.gotoFirstChild()) { out.push(`(${type}`); continue }
+    else out.push(c.nodeText)
+    while (!c.gotoNextSibling()) { if (!c.gotoParent()) { c.delete(); return out.join('\0') } out.push(')') }
+  }
 }
 
 /** Units (A16): one per file, keyed by its own text and a digest of the outlines of every file it imports, directly or not (the import

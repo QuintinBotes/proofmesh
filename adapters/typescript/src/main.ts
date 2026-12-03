@@ -736,7 +736,41 @@ function isFunctionLike(e: TS.Expression | undefined): boolean {
 const hasModifier = (n: TS.Node, kind: TS.SyntaxKind) => ts.canHaveModifiers(n) && !!ts.getModifiers(n)?.some((m) => m.kind === kind)
 
 /** The checker prints `import("<absolute path>")` for a type of another module; the workspace is a staging directory that differs per index, so the path is printed relative to it (#475). */
-const printSignature = (name: string, sig: TS.Signature) => `${name}${checker.signatureToString(sig)}`.replaceAll(`import("${workspace}${path.sep}`, 'import("')
+const printSignature = (name: string, sig: TS.Signature) => `${name}${canonicalSignature(sig)}`.replaceAll(`import("${workspace}${path.sep}`, 'import("')
+
+const typePrinter = ts.createPrinter({ removeComments: true, omitTrailingSemicolon: true } as TS.PrinterOptions)
+const printed = (n: TS.Node) => typePrinter.printNode(ts.EmitHint.Unspecified, n, undefined as unknown as TS.SourceFile)
+const isNumericLiteral = (n: TS.TypeNode) => ts.isLiteralTypeNode(n) && (ts.isNumericLiteral(n.literal) || (ts.isPrefixUnaryExpression(n.literal) && ts.isNumericLiteral(n.literal.operand)))
+/** Numeric literals first (by value), then every other member by text, then null and undefined last, as TypeScript users write them. */
+const memberRank = (n: TS.TypeNode) => isNumericLiteral(n) ? 0 : n.kind === ts.SyntaxKind.UndefinedKeyword ? 3 : ts.isLiteralTypeNode(n) && n.literal.kind === ts.SyntaxKind.NullKeyword ? 2 : 1
+function compareMembers(a: { node: TS.TypeNode; text: string }, b: { node: TS.TypeNode; text: string }): number {
+  const rank = memberRank(a.node) - memberRank(b.node)
+  if (rank) return rank
+  if (memberRank(a.node) === 0 && Number(a.text) !== Number(b.text)) return Number(a.text) - Number(b.text)
+  return a.text < b.text ? -1 : a.text > b.text ? 1 : 0
+}
+
+/**
+ * The checker prints union and intersection members in the order their types were created over the whole program, so an unchanged file's
+ * signature changed when another file did (#687). Members are printed in a fixed order instead (memberRank, then value or text),
+ * nested types first, so the order is canonical at every level.
+ */
+function canonicalSignature(sig: TS.Signature): string {
+  // The flags signatureToString passes: IgnoreErrors and WriteTypeParametersInQualifiedName.
+  const decl = checker.signatureToSignatureDeclaration(sig, ts.SyntaxKind.CallSignature, undefined, (70221824 | 512) as TS.NodeBuilderFlags)
+  if (!decl) return checker.signatureToString(sig)
+  const [canonical] = ts.transform(decl, [(context) => {
+    const visit = (node: TS.Node): TS.Node => {
+      const n = ts.visitEachChild(node, visit, context)
+      if (!ts.isUnionTypeNode(n) && !ts.isIntersectionTypeNode(n)) return n
+      const types = context.factory.createNodeArray(n.types.map((t) => ({ node: t, text: printed(t) })).sort(compareMembers).map((m) => m.node))
+      return ts.isUnionTypeNode(n) ? context.factory.updateUnionTypeNode(n, types) : context.factory.updateIntersectionTypeNode(n, types)
+    }
+    return (root) => visit(root) as TS.SignatureDeclaration
+  }]).transformed
+  // The single-line writer signatureToString uses prints each line break as one space.
+  return printed(canonical!).replace(/\n\s*/g, ' ').replace(/;$/, '')
+}
 
 function signatureOf(name: string, node: TS.SignatureDeclaration | undefined): string | null {
   if (!node) return null
