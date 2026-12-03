@@ -1208,6 +1208,20 @@ function entryWitnesses(ctx: Ctx, roots: EntryPoint[], target: string, alternati
   return { hits, stops: [...stops], unresolved: { scope: 'query' as const, items: boundaries, count, by_reason: byReason } }
 }
 
+/**
+ * The note for Kubernetes manifests read only in part (`{{ }}` or invalid YAML): a workload or service in them may be missing, so it is on every answer
+ * that could hold one, with the files whose path or text matches the query first and the total count (FR9925, FR10080 to FR10082, #972).
+ */
+function unreadManifestNote(ctx: Ctx, lowerText: string): string | undefined {
+  const files = ctx.db.prepare("select path, content_hash as hash from file where disposition_detail glob 'templated*' or disposition_detail glob 'invalid_yaml*' or disposition_detail glob 'nesting_limit*' order by path").all() as Array<{ path: string; hash: string | null }>
+  if (!files.length) return undefined
+  const named = files.filter((f) => lowerText && f.path.toLowerCase().includes(lowerText))
+  // shortcut: file text is read for at most 200 files outside the path matches, so a match past them is listed by path order; raise it if a large chart repository needs more.
+  const rest = files.filter((f) => !named.includes(f)), texted = lowerText ? rest.slice(0, 200).filter((f) => f.hash && ctx.store.read(f.hash)?.toString('utf8').toLowerCase().includes(lowerText)) : []
+  const listed = [...named, ...texted, ...rest.filter((f) => !texted.includes(f))].slice(0, 3).map((f) => f.path)
+  return `Kubernetes manifests written with {{ }} or not valid YAML are read only in part (${listed.join(', ')}${files.length > listed.length ? `, and ${files.length - listed.length} more` : ''}): a workload or service in them may be missing from this answer.`
+}
+
 const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Partial> = {
   workspace_status(ctx, input) {
     // Keep per-file replay bindings out of status reads on large snapshots.
@@ -1337,8 +1351,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     // A path prefix that names no indexed file says so, so an empty answer is not read as "no such symbol" (FR015).
     const noPath = prefix !== undefined && !ctx.db.prepare("select 1 from file where disposition = 'indexed' and path like ? escape '\\' limit 1").get(`${escape(prefix)}%`)
     // A manifest written with `{{ }}` or not valid YAML may hold a workload or service that was not read, so a miss is not "none in this repository" (FR9925).
-    const unreadManifests = !kinds || kinds.includes('workload') || kinds.includes('service') ? (ctx.db.prepare("select path from file where disposition_detail glob 'templated*' or disposition_detail glob 'invalid_yaml*' or disposition_detail glob 'nesting_limit*' order by path limit 4").pluck().all() as string[]) : []
-    return { data: { symbols }, stop_reasons: rows.length > ctx.limits.max_rows ? ['max_rows'] : [], more: rows.length > ctx.limits.max_rows, shrink: 'symbols', lean: (data) => (data.symbols as typeof symbols).map((sym) => `${symbolRow(sym, input.include_ids === true)}${'summary' in sym ? ` doc=${quote(sym.summary as string)}` : ''}${env.has(sym.id) ? ` ${envTags(env.get(sym.id)!).join(' ')}` : ''}${'conditional' in sym ? ` conditional=${quote(sym.conditional as string)}` : ''}`), limitations: [...(cond.size ? [`${cond.size === 1 ? 'A workload or service here is' : `${cond.size} workloads or services here are`} written inside a Helm template block ({{ if }}, {{ with }} or {{ range }}) and exist only when the chart renders it; each row's conditional= names the block.`] : []), ...(input.include_tests === false ? [TEST_FILTER_NOTE] : []), ...(unreadManifests.length && (kinds || !symbols.length) ? [`Kubernetes manifests written with {{ }} or not valid YAML are read only in part (${unreadManifests.slice(0, 3).join(", ")}${unreadManifests.length > 3 ? ", ..." : ""}): a workload or service in them may be missing from this answer.`] : []), ...(noPath ? [`No indexed file is under path_prefix ${prefix}; the search covered nothing.`] : [])] }
+    const unreadManifests = !kinds || kinds.includes('workload') || kinds.includes('service') ? unreadManifestNote(ctx, lower) : undefined
+    return { data: { symbols }, stop_reasons: rows.length > ctx.limits.max_rows ? ['max_rows'] : [], more: rows.length > ctx.limits.max_rows, shrink: 'symbols', lean: (data) => (data.symbols as typeof symbols).map((sym) => `${symbolRow(sym, input.include_ids === true)}${'summary' in sym ? ` doc=${quote(sym.summary as string)}` : ''}${env.has(sym.id) ? ` ${envTags(env.get(sym.id)!).join(' ')}` : ''}${'conditional' in sym ? ` conditional=${quote(sym.conditional as string)}` : ''}`), limitations: [...(cond.size ? [`${cond.size === 1 ? 'A workload or service here is' : `${cond.size} workloads or services here are`} written inside a Helm template block ({{ if }}, {{ with }} or {{ range }}) and exist only when the chart renders it; each row's conditional= names the block.`] : []), ...(input.include_tests === false ? [TEST_FILTER_NOTE] : []), ...(unreadManifests ? [unreadManifests] : []), ...(noPath ? [`No indexed file is under path_prefix ${prefix}; the search covered nothing.`] : [])] }
   },
 
   analyze_impact(ctx, input) {

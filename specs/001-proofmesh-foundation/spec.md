@@ -2679,3 +2679,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10022: MUST give each published `package.json` its repository, homepage, issue tracker, `engines.node` `>=22.14` and public `publishConfig`, and the CLI `os` darwin and linux.
 - FR10023: MUST describe in `RELEASING.md` how a maintainer packs, dry-runs, smoke-installs and publishes by hand; nothing in CI publishes.
 - FR10024: MUST give each of FR10020 to FR10023 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10080: MUST read a Helm Deployment whose list item is only an action with keys under it (`- {{ toYaml $c | nindent 8 }}` followed by `labelSelector:` indented deeper), which renders to a mapping: the item is read as a bare `-` the keys belong to, so the workload is recorded (with `detail.conditional` under a block) instead of the whole document being unread.
+- FR10081: MUST say, in every `find_symbols` answer that could hold a workload or service (no `kinds`, or `kinds` naming `workload` or `service`), that manifests written with `{{ }}` or not valid YAML are read only in part, whether or not the answer has rows.
+- FR10082: MUST list in that note the partly read files whose path or text matches the query first, then the others in path order, at most three, and give the rest as `and N more`.
+- FR10083: MUST give each of FR10080 to FR10082 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
