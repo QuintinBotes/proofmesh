@@ -535,7 +535,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
 
       const fileResults = new Map<string, { status: string; detail?: string; capabilities: Record<string, string> }>()
       const writer = new FactWriter(db, store, repo.id, fileId, hashOf, configPaths, !!patch)
-      const pending: Array<{ rel: Rel; producer: Producer }> = []
+      let pending: Array<{ rel: Rel; producer: Producer }> = []
+      // The adapters that failed a file: their other facts can name a symbol of it that was never delivered.
+      const lossy = new Set<string>()
       // Every symbol the adapters declared, for the pass that binds names (FR171).
       const declared: Sym[] = []
       // The endpoints, with their ranges, for the pass that links HTTP clients to handlers (FR255).
@@ -572,6 +574,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       }
       /** A failed file of a fallback adapter has no facts of its own: the syntax tier reads it instead. */
       const demote = (run: AdapterRun, r: AnalyzeResponse): AnalyzeResponse => {
+        if (r.file_results.some((f) => f.status === 'failed')) lossy.add(run.manifest!.id)
         const failed = new Set(canFallBack(run.spec) ? r.file_results.filter((f) => f.status === 'failed').map((f) => f.path) : [])
         if (!failed.size) return r
         for (const f of r.file_results) if (failed.has(f.path)) handOff(run, f.path, f.detail === DIED ? undefined : f.detail, f.detail === DIED ? r.diagnostics[0]?.message ?? 'died' : f.detail ?? 'failed', f.detail === DIED || f.detail === 'memory_budget')
@@ -809,6 +812,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       if (!patch) progress({ phase: 'write', done: 0, total: pending.length })
       // The names the language's rules can bind are bound before anything is written, from the whole workspace's facts (FR171).
       const readCaptured = (p: string) => { const h = hashOf.get(p); return h ? store.read(h) : undefined }
+      // A patch registers the re-analysed files' symbols only when it rewrites them, below: they are delivered, not lost (#841 with #843).
+      if (lossy.size) pending = writer.withoutLost(pending, lossy, new Set(patched.producer ? patched.symbols.map((s) => `${patched.producer!.id}:${s.local_id}`) : []))
       const bound = vendoredGoImports(constrain(declared, pending, readCaptured), discovered, (p) => fs.readFileSync(path.join(root, p), 'utf8'))
       // A call across a foreign-function interface is bound to the other side by its mechanism's naming rule (FR460); the other seam passes read the rows as the adapters wrote them.
       const ffi = linkFfi(declared, bound, readCaptured, { id: FFI_PRODUCER, version: FFI_SEAMS_VERSION, mode: analysisMode })
@@ -1504,6 +1509,23 @@ class FactWriter {
       this.stmt.fts!.run(rowid, id, s.name, s.qualified_name)
       this.localToSymbol.set(key, id)
     }
+  }
+
+  /**
+   * An adapter that died on a file, or failed it, never delivered its symbols, but the facts it gave for other files and the workspace can
+   * name them (#843). A fact from such a symbol is left out; one resolved to it is unresolved:not_indexed, and it is no candidate.
+   */
+  withoutLost(items: Array<{ rel: Rel; producer: Producer }>, lossy: Set<string>, delivered: Set<string>): Array<{ rel: Rel; producer: Producer }> {
+    return items.flatMap((item) => {
+      const { rel: r, producer: p } = item
+      if (!lossy.has(p.id)) return [item]
+      const lost = (local: string | undefined) => !!local && !this.localToSymbol.has(`${p.id}:${local}`) && !delivered.has(`${p.id}:${local}`)
+      if (lost(r.source?.symbol)) return []
+      const candidates = r.candidates?.filter((c) => !lost(c))
+      const gone = r.resolution === 'resolved' ? lost(r.target?.symbol) : !!r.candidates?.length && !candidates!.length
+      if (gone) { const { target: _, candidates: __, ...rest } = r; return [{ rel: { ...rest, resolution: 'unresolved', reason: 'not_indexed' }, producer: p }] }
+      return [candidates?.length === r.candidates?.length ? item : { rel: { ...r, candidates }, producer: p }]
+    })
   }
 
   /** Set while the relationships of a cross-adapter pass are written. */
