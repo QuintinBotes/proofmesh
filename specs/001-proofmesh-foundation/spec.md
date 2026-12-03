@@ -2295,3 +2295,5 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR8975: MUST give each of FR8970 to FR8974 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9010: MUST keep the Observatory's conclusion busy (`aria-busy` true) while a view that needs every area (the Diff overlay on the Terrain, claims, search matches, the palette) is still reading them, until they are read or the read failed, so a view that waits for a settled conclusion sees the overlay (#838).
 - FR9011: MUST give FR9010 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9000: MUST NOT list an implementer's private constant or field as a dependent of the interface in `analyze_impact` when the implementation is registered in the container: a type reached through `registered_as`, like one reached through `implements`, is a dependent on its own, not through every member (#826).
+- FR9001: MUST give FR9000 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

@@ -4947,6 +4947,12 @@
     "FR8975": [
       "packages/proofmesh/test/csharp.records-833.test.ts"
     ],
+    "FR9000": [
+      "packages/proofmesh/test/csharp.impact-registered-826.test.ts"
+    ],
+    "FR9001": [
+      "packages/proofmesh/test/csharp.impact-registered-826.test.ts"
+    ],
     "FR8770": [
       "packages/proofmesh/test/write-checks-624.test.ts"
     ],
