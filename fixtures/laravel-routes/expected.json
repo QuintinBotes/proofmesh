@@ -1,0 +1,27 @@
+{
+ "rule": "laravel_route",
+ "exposes": [
+  { "file": "routes/api.php", "line": 8, "source": "GET api/orders/{id}", "target": "App.Http.Controllers.OrderController.show" },
+  { "file": "routes/api.php", "line": 10, "source": "POST api/v1/orders", "target": "App.Http.Controllers.OrderController.store" },
+  { "file": "routes/api.php", "line": 11, "source": "GET api/v1/ping", "target": "routes/api.php:Route::get('/ping')" },
+  { "file": "routes/api.php", "line": 15, "source": "GET api/invoices", "target": "App.Http.Controllers.InvoiceController.index" },
+  { "file": "routes/api.php", "line": 15, "source": "POST api/invoices", "target": "App.Http.Controllers.InvoiceController.store" },
+  { "file": "routes/api.php", "line": 15, "source": "GET api/invoices/{invoice}", "target": "App.Http.Controllers.InvoiceController.show" },
+  { "file": "routes/api.php", "line": 15, "source": "PUT api/invoices/{invoice}", "target": "App.Http.Controllers.InvoiceController.update" },
+  { "file": "routes/api.php", "line": 15, "source": "PATCH api/invoices/{invoice}", "target": "App.Http.Controllers.InvoiceController.update" },
+  { "file": "routes/api.php", "line": 15, "source": "DELETE api/invoices/{invoice}", "target": "App.Http.Controllers.InvoiceController.destroy" },
+  { "file": "routes/api.php", "line": 16, "source": "GET api/invoices/{invoice}/lines", "target": "App.Http.Controllers.InvoiceController.index" },
+  { "file": "routes/api.php", "line": 18, "source": "GET api/orders", "target": "App.Http.Controllers.OrderController.index" },
+  { "file": "routes/api.php", "line": 19, "source": "PUT api/orders/{id}", "target": "App.Http.Controllers.OrderController.update" },
+  { "file": "routes/api.php", "line": 21, "source": "GET api/legacy/{id}", "target": "App.Http.Controllers.OrderController.show" },
+  { "file": "routes/api.php", "line": 22, "source": "GET api/hook", "target": "App.Http.Controllers.InvoiceController.__invoke" },
+  { "file": "routes/api.php", "line": 22, "source": "POST api/hook", "target": "App.Http.Controllers.InvoiceController.__invoke" },
+  { "file": "routes/api.php", "line": 24, "source": "GET api/admin/orders/{id}", "target": "App.Http.Controllers.Admin.OrderController.show" },
+  { "file": "routes/api.php", "line": 26, "source": "GET api/dynamic", "target": null, "resolution": "unresolved", "reason": "outside_capability", "why": "the route handler is not a closure, [Controller::class, method] or Controller@method literal" },
+  { "file": "routes/api.php", "line": 27, "source": "GET api/ghost", "target": null, "resolution": "unresolved", "reason": "not_indexed", "why": "no declaration of GhostController#show in the repository" },
+  { "file": "routes/web.php", "line": 6, "source": "GET /", "target": "routes/web.php:Route::get('/')" },
+  { "file": "routes/web.php", "line": 7, "source": "GET orders/{order}", "target": "App.Http.Controllers.OrderController.show" },
+  { "file": "routes/web.php", "line": 8, "source": "GET orders", "target": "App.Http.Controllers.OrderController.index" },
+  { "file": "routes/web.php", "line": 8, "source": "DELETE orders/{order}", "target": "App.Http.Controllers.OrderController.destroy" }
+ ]
+}
