@@ -5297,6 +5297,18 @@
     ],
     "FR9319": [
       "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
+    ],
+    "FR9730": [
+      "packages/proofmesh/test/syntax-large-file-895.test.ts"
+    ],
+    "FR9731": [
+      "packages/proofmesh/test/syntax-large-file-895.test.ts"
+    ],
+    "FR9732": [
+      "packages/proofmesh/test/syntax-large-file-895.test.ts"
+    ],
+    "FR9733": [
+      "packages/proofmesh/test/syntax-large-file-895.test.ts"
     ]
   },
   "manual": {

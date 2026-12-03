@@ -2387,3 +2387,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9317: MUST give each of FR9314 to FR9316 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9318: MUST give a patched snapshot's evidence row the kind a cold index gives it: the first write of the index decides it, not the row the patch copied from the previous snapshot (#874).
 - FR9319: MUST give FR9318 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9730: MUST read a C# file of thousands of members and calls in the syntax tier in time close to linear in its size (#895): each definition's extent, and each type body's fields and properties, are read once per file, not once per call, so a class of 3,000 methods and 15,000 calls takes seconds where it took minutes.
+- FR9731: MUST, in the syntax tier, send a `log` notification once each file of an `analyze` batch is done, so the core's silence timeout measures one file, not the batch.
+- FR9732: MUST stop a syntax-tier parse that passes its step limit (100,000 of tree-sitter's progress steps, about 20 times what the largest file discovery admits needs) and fail that file alone, with `detail: parse_step_limit` and a diagnostic that says why, while the other files of the batch are read.
+- FR9733: MUST give each of FR9730 to FR9732 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
