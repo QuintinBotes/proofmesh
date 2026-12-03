@@ -115,7 +115,7 @@ export function analyzeImpact(db: Database.Database, snapshotId: string, subject
     const seen = new Set<string>()
     /** The assertion that first reached each node. */
     const via = new Map<string, string>()
-    // A type that only names the reached node (a parameter of its primary constructor, or a constructor parameter the container injects, or an implementer of an interface, whose members that implement it have edges of their own) is a dependent on its own, not through every member (#718, #754, #790).
+    // A type that only names the reached node (a parameter of its primary constructor, or a constructor parameter the container injects, or an implementer of an interface, registered in the container or not, whose members that implement it have edges of their own) is a dependent on its own, not through every member (#718, #754, #790, #826).
     const reach = (id: string, depth: number, into: string[], assertion?: string, members = true) => {
       // A node already reached at this depth by dispatch alone takes the edge's label, so overrides is not hidden by which came first.
       if (assertion && (!depthOf.has(id) || (depthOf.get(id) === depth && !via.has(id)))) via.set(id, assertion)
@@ -155,7 +155,7 @@ export function analyzeImpact(db: Database.Database, snapshotId: string, subject
         for (const r of fresh) {
           if (!followed(r)) continue
           if (r.inferred) sawInferred = true
-          if (!(observedOnly && r.inferred)) reach(r.src, depth, next, r.assertion_id, !['references', 'injects', 'implements'].includes(r.type!))
+          if (!(observedOnly && r.inferred)) reach(r.src, depth, next, r.assertion_id, !['references', 'injects', 'implements', 'registered_as'].includes(r.type!))
           // Checked per row, so a hub with thousands of callers cannot overshoot the budget within one level (FR210).
           if (depthOf.size > budget) break
         }
