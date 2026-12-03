@@ -5918,6 +5918,15 @@
     "FR9884": [
       "packages/proofmesh/test/yaml-nesting-limit-941.test.ts"
     ],
+    "FR9980": [
+      "packages/proofmesh/test/if-note-csharp-only-954.test.ts"
+    ],
+    "FR9981": [
+      "packages/proofmesh/test/if-note-csharp-only-954.test.ts"
+    ],
+    "FR9982": [
+      "packages/proofmesh/test/if-note-csharp-only-954.test.ts"
+    ],
     "FR9770": [
       "packages/proofmesh/test/snapshot-transfer.test.ts"
     ],
