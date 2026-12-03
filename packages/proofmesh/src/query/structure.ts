@@ -159,14 +159,38 @@ export function findCycles(db: Database.Database, o: { pathPrefix?: string; incl
 // ---------- entry points ----------
 export type EntryPoint = { reason: 'not_imported' | 'endpoint' | 'job' | 'main' | 'bin' | 'exports' | 'deploy'; path: string; line: number; name: string | null; kind: string | null; id: string | null; manifest?: string; target?: string }
 
+/** Files of languages whose files use each other inside a package with no import: Java and Kotlin by package, Go by package directory. */
+const PACKAGE_FILES = /\.(?:java|kts?|go)$/
+
+/**
+ * The files of those languages that another file under the prefix uses without an import: a resolved or candidate call, reference, inheritance
+ * or injection that names a symbol in them, or a Go package import, which names every file of the package (an ambiguous row).
+ */
+function usedAcrossFiles(db: Database.Database, inPrefix: (p: string) => boolean): Set<string> {
+  const types = USE_TYPES.map((t) => `'${t}'`).join(', '), ext = "(fb.path like '%.java' or fb.path like '%.kt' or fb.path like '%.kts' or fb.path like '%.go')"
+  const rows = [
+    ...db.prepare(`select distinct fa.path as "from", fb.path as "to" from edge e left join symbol s on s.id = e.src join file fa on fa.id = coalesce(s.file_id, e.src) left join symbol t on t.id = e.dst join file fb on fb.id = coalesce(t.file_id, e.dst)
+      where e.resolution = 'resolved' and e.type in (${types}) and fa.id <> fb.id and ${ext}`).all(),
+    ...db.prepare(`select distinct fa.path as "from", fb.path as "to" from assertion a join file fa on fa.id = (case a.source_kind when 'file' then a.source_id else (select file_id from symbol where id = a.source_id) end)
+      join assertion_candidate c on c.assertion_id = a.id join symbol m on m.id = c.symbol_id join file fb on fb.id = m.file_id
+      where a.type in (${types}) and a.resolution in ('candidate', 'ambiguous') and fa.id <> fb.id and ${ext}`).all(),
+  ] as Array<{ from: string; to: string }>
+  return new Set(rows.filter((r) => inPrefix(r.from)).map((r) => r.to))
+}
+
 /** Modules nothing in scope imports, then framework entry points (endpoints, jobs), the entries package manifests name and the modules deploy files run. */
 export function findEntryPoints(db: Database.Database, store: EvidenceStore, o: { pathPrefix?: string; includeTests: boolean; includeGenerated: boolean; isTest: (p: string) => boolean }): EntryPoint[] {
   const inPrefix = (p: string) => !o.pathPrefix || p.startsWith(o.pathPrefix)
   const imported = new Set(importEdges(db).filter((e) => inPrefix(e.from)).map((e) => e.to))
-  const modules = (db.prepare(`select f.path from file f join symbol s on s.file_id = f.id and s.kind = 'module' where f.disposition = 'indexed' and ${UNDER}${notGenerated(o.includeGenerated)} group by f.id order by f.path`).all(o.pathPrefix ?? '') as Array<{ path: string }>)
+  const unimported = (db.prepare(`select f.path from file f join symbol s on s.file_id = f.id and s.kind = 'module' where f.disposition = 'indexed' and ${UNDER}${notGenerated(o.includeGenerated)} group by f.id order by f.path`).all(o.pathPrefix ?? '') as Array<{ path: string }>)
     .filter((f) => !imported.has(f.path) && (o.includeTests || !o.isTest(f.path)))
-    .map((f): EntryPoint => ({ reason: 'not_imported', path: f.path, line: 1, name: null, kind: 'module', id: null }))
-  const framework = (db.prepare(`select s.id, s.kind, s.name, s.qualified_name, f.path, s.start_line as line from symbol s join file f on f.id = s.file_id where s.kind in ('endpoint', 'job') and ${UNDER}${notGenerated(o.includeGenerated)} order by s.kind, f.path, s.start_line, s.qualified_name, s.id`).all(o.pathPrefix ?? '') as Array<{ id: string; kind: 'endpoint' | 'job'; name: string; qualified_name: string; path: string; line: number }>)
+  // A file of a package is used by another file of it with no import (Java, Kotlin, Go): it is used when another file's resolved or candidate use names a symbol in it (#950).
+  const used = unimported.some((f) => PACKAGE_FILES.test(f.path)) ? usedAcrossFiles(db, inPrefix) : new Set<string>()
+  const modules = unimported.filter((f) => !used.has(f.path)).map((f): EntryPoint => ({ reason: 'not_imported', path: f.path, line: 1, name: null, kind: 'module', id: null }))
+  // An endpoint symbol that exists only as the target of an outbound call (a fetch, an HTTP client) is a client, not a route the code serves (#952).
+  const framework = (db.prepare(`select s.id, s.kind, s.name, s.qualified_name, f.path, s.start_line as line from symbol s join file f on f.id = s.file_id where s.kind in ('endpoint', 'job') and ${UNDER}${notGenerated(o.includeGenerated)}
+    and not (s.kind = 'endpoint' and exists (select 1 from assertion c where c.type = 'dispatches_to' and c.target_id = s.id and json_extract(c.detail, '$.direction') = 'outbound') and not exists (select 1 from assertion x where x.source_id = s.id))
+    order by s.kind, f.path, s.start_line, s.qualified_name, s.id`).all(o.pathPrefix ?? '') as Array<{ id: string; kind: 'endpoint' | 'job'; name: string; qualified_name: string; path: string; line: number }>)
     .map((s): EntryPoint => ({ reason: s.kind, path: s.path, line: s.line, name: s.qualified_name, kind: s.kind, id: s.id }))
   const manifests = manifestEntries(db, store).filter((m) => inPrefix(m.file ?? m.manifest))
     .map((m): EntryPoint => ({ reason: m.kind, path: m.file ?? m.manifest, line: m.file ? 1 : m.line, name: m.file ? null : m.target, kind: null, id: null, manifest: m.manifest, target: m.target }))

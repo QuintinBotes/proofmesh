@@ -11,7 +11,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.33'
+const VERSION = '0.2.34'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -1148,8 +1148,18 @@ function resourceFacts(n: TS.NewExpression, source: string, p: string, sf: TS.So
 // shortcut: a name re-exported through a local module is not followed; resolve the alias when a repository does that.
 function importedCallee(callee: TS.Expression): { module: string; name: string } | undefined {
   const root = ts.isPropertyAccessExpression(callee) ? callee.expression : callee
+  // CommonJS (#953): `require('m')()`, `require('m').f()`, `const m = require('m')` then `m()` or `m.f()`, `const { f } = require('m')` then `f()`.
+  const required = (e: TS.Expression | undefined) => (e && ts.isCallExpression(e) && ts.isIdentifier(e.expression) && e.expression.text === 'require' && e.arguments.length === 1 && ts.isStringLiteralLike(e.arguments[0]!) ? e.arguments[0].text : undefined)
+  const direct = required(root)
+  if (direct !== undefined) return { module: direct, name: root === callee ? 'default' : (callee as TS.PropertyAccessExpression).name.text }
   const decl = ts.isIdentifier(root) ? checker.getSymbolAtLocation(root)?.declarations?.[0] : undefined
   if (!decl) return undefined
+  const cjs = ts.isVariableDeclaration(decl) && ts.isIdentifier(decl.name) ? required(decl.initializer) : ts.isBindingElement(decl) && ts.isIdentifier(decl.name) && ts.isObjectBindingPattern(decl.parent) && !decl.dotDotDotToken ? required(decl.parent.parent.initializer) : undefined
+  if (cjs !== undefined) {
+    const bound = ts.isBindingElement(decl) ? (decl.propertyName && ts.isIdentifier(decl.propertyName) ? decl.propertyName.text : ts.isIdentifier(decl.name) && !decl.propertyName ? decl.name.text : undefined) : 'default'
+    const name = root === callee ? bound : bound === 'default' ? (callee as TS.PropertyAccessExpression).name.text : undefined
+    return name ? { module: cjs, name } : undefined
+  }
   const imported = ts.isImportSpecifier(decl) ? (decl.propertyName ?? decl.name).text : ts.isImportClause(decl) ? 'default' : undefined
   const name = root === callee ? imported : ts.isNamespaceImport(decl) || imported === 'default' ? (callee as TS.PropertyAccessExpression).name.text : undefined
   let imp: TS.Node = decl
@@ -1712,7 +1722,7 @@ function nestRoutes(cls: TS.ClassDeclaration, file: string): RouteSite[] {
  * under every chain of `use(prefix, router)` mounts up to an application. NestJS: the verb decorators of a `@Controller` class's methods.
  * A path or mount prefix that is not a string literal, or a router no application mounts, leaves the handler's exposes unresolved.
  */
-// shortcut: `app.route(path).get(...)`, receivers that are parameters or properties, CommonJS `require('express')`, and NestJS's global
+// shortcut: `app.route(path).get(...)`, receivers that are parameters or properties, an app or router another file hands over with `module.exports`, and NestJS's global
 // prefix and RouterModule are not modelled; add them when a repository relies on them.
 function indexRoutes(progress: () => void): void {
   const routes: RouteSite[] = [], receivers = new Map<string, 'app' | 'router'>()
