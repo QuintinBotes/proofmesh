@@ -13,7 +13,7 @@ import { loadIndexes, type RoutedDocument } from './load.js'
 // 0.3.0: a Go composite literal is a call site (FR530), so facts an older version cached are not reused.
 // 0.4.0: a Rust `use` imports every file of the names it holds, and an `impl Trait for Type` is an implementation (FR6800, FR6802).
 // 0.5.0: a Ruby superclass or `include` is an inheritance, read from the occurrence of the constant it names (FR7002).
-const VERSION = '0.5.0'
+const VERSION = '0.6.0'
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Definition = { local_id: string; path: string; qualified: string; kind?: string; range: Range; named: Range; occurrence: ScipOccurrence; info?: ScipSymbol }
 
@@ -178,7 +178,10 @@ async function initialize(params: { workspace: string; repository_root?: string;
       // The narrowest declaration of that name which holds the name's own span. A type is never a constructor: a Java class with no constructor of its
       // own has the default one, which the syntax tier declares at the class's name, the same span.
       const last = parsed.descriptors.filter((x) => x.suffix !== '[' && x.suffix !== '(').at(-1)!, name = last.name
-      const decl = (parsedBy.get(p) ?? []).filter((x) => x.kind !== 'module' && x.name === name && !(x.kind === 'constructor' && last.suffix === '#') && x.range.start_byte <= named.start_byte && named.end_byte <= x.range.end_byte)
+      // A member of a type is never the type itself: a Go struct field `Resource` inside `type Resource struct` lies in the type's span and shares its name,
+      // and would otherwise take the type's declaration, so two symbols got one key (#896).
+      const member = last.suffix !== '#' && parsed.descriptors.filter((x) => x.suffix !== '[' && x.suffix !== '(').at(-2)?.suffix === '#'
+      const decl = (parsedBy.get(p) ?? []).filter((x) => x.kind !== 'module' && x.name === name && !(x.kind === 'constructor' && last.suffix === '#') && !(member && TYPE_KINDS.has(x.kind)) && x.range.start_byte <= named.start_byte && named.end_byte <= x.range.end_byte)
         .sort((a, b) => (a.range.end_byte - a.range.start_byte) - (b.range.end_byte - b.range.start_byte))[0]
       if (decl) r = decl.range
       else if (!o.enclosing && !narrow.get(p)) narrow.set(p, 'declaration_not_found')
