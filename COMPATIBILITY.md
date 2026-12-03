@@ -9,7 +9,7 @@
 | Bundle format | 0.1 | `schemas/bundle-format/`. A bundle names its format in `manifest.json`. `proofmesh bundle check` verifies bundles of this format and refuses another format rather than guessing; a format change is announced one minor release ahead, so a bundle kept as a record can still be checked with the release that wrote it. |
 | Snapshot export format | 0.2 | `schemas/snapshot-export/`. Export writes 0.2 with per-file facts when available and optional source. Import reads 0.1 and 0.2 when the snapshot format, analysis versions, commit and adapters match. A clone importing 0.1 rebuilds its fact cache on its first local index. |
 | Catalog | 0035 | `schemas/catalog/`. Forward-only migrations, 0001 to the version shown, applied on open; a catalog newer than the CLI refuses to open. Back it up before upgrading (`proofmesh backup`). |
-| Node.js | 22.13 or later | The active LTS line. |
+| Node.js | 22.14 or later | The active LTS line. Node 22.13 is not supported: better-sqlite3 crashes with a segmentation fault when it opens a database there (#899). |
 | .NET | 10 | Only the C# adapter needs it. |
 
 `list_queries` returns the contract versions above as `contract`, the manifest a client can check before it relies on a schema. A test fails when this table and the code disagree.

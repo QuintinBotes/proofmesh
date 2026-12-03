@@ -51,6 +51,7 @@ import { exportSnapshot, importSnapshot } from '../meshstore/transfer.js'
 import { runGc } from './gc.js'
 import { runTrail } from './trail.js'
 import { runGraphExport } from './graph-export.js'
+import { versionText, warnIfStale } from './build-info.js'
 import { runMcpConfig } from './mcp-config.js'
 import { registerBoundaries, runBoundaryCheck } from './boundaries.js'
 import { runConventions } from './conventions.js'
@@ -112,7 +113,7 @@ Usage: proofmesh [--data-dir DIR] <command>
   verification run <vr_id> [--container IMAGE]   the host-side launcher: run an approved recipe in a disposable copy of the snapshot
   notes add <dir> | notes sync | notes list | notes accept <id>   curated memory notes
   bundle export <repository> --out <dir.pmb> [--query <json>]... [--include-source]   portable evidence bundle; source only with consent
-  export <repository> --format graphml|csv --out PATH [--path-prefix PATH] [--snapshot ID]   stream snapshot symbols and relationships
+  export <repository> --format graphml|csv --out PATH (graphml: a file; csv: a new directory, not a .csv name) [--path-prefix PATH] [--snapshot ID]   stream snapshot symbols and relationships
   export <repository> --format entities|utopia --out PATH [--workspace NAME] [--since EXPORT|SNAPSHOT] [--include-names]   incremental JSON Lines of stable-keyed entities and contract links for an organisational knowledge graph; counts only unless .proofmesh/export.yaml (or --include-names) lets names and paths out
   export <repository> --query JSON --format mermaid|dot|mermaid-sequence [--max-nodes N]   print a query diagram
   bundle check <dir.pmb>            verify a bundle offline, with no data directory
@@ -158,6 +159,7 @@ export async function main(argv: string[]): Promise<number> {
   const dataDirFlag = take(args, '--data-dir')
   const dataDir = resolveDataDir(dataDirFlag)
   const [cmd, ...rest] = args
+  if (cmd && cmd !== 'mcp' && cmd !== 'version' && cmd !== '--version' && cmd !== '-v') warnIfStale()
   try {
     switch (cmd) {
       case 'init': {
@@ -905,7 +907,7 @@ export async function main(argv: string[]): Promise<number> {
       case 'version':
       case '--version':
       case '-v':
-        console.log(VERSION)
+        console.log(versionText(VERSION))
         return 0
       case undefined:
       case 'help':

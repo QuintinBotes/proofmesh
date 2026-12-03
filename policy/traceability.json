@@ -5620,6 +5620,21 @@
     ],
     "FR9714": [
       "packages/proofmesh/test/troubleshooting-892.test.ts"
+    ],
+    "FR9790": [
+      "packages/proofmesh/test/version-build-906.test.ts"
+    ],
+    "FR9791": [
+      "packages/proofmesh/test/version-build-906.test.ts"
+    ],
+    "FR9792": [
+      "packages/proofmesh/test/export-graph.test.ts"
+    ],
+    "FR9793": [
+      "packages/proofmesh/test/version-build-906.test.ts"
+    ],
+    "FR9794": [
+      "packages/proofmesh/test/version-build-906.test.ts"
     ]
   },
   "manual": {

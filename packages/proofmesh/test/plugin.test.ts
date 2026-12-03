@@ -167,7 +167,7 @@ describe('#141 the root README installs the CLI onto PATH, where Claude Code and
     const clean = { PATH: `${path.join(prefix, 'bin')}:${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: tmpDir('pm-home-') }
     const found = spawnSync('/bin/sh', ['-c', 'command -v proofmesh && proofmesh --version'], { encoding: 'utf8', env: clean })
     expect(found.status, found.stderr).toBe(0)
-    expect(found.stdout.trim().split('\n')).toEqual([path.join(prefix, 'bin', 'proofmesh'), JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'packages', 'proofmesh', 'package.json'), 'utf8')).version])
+    expect(found.stdout.trim().split('\n').slice(0, 2)).toEqual([path.join(prefix, 'bin', 'proofmesh'), JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'packages', 'proofmesh', 'package.json'), 'utf8')).version])
   }, 120000)
 })
 
