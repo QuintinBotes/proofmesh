@@ -812,7 +812,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       if (!patch) progress({ phase: 'write', done: 0, total: pending.length })
       // The names the language's rules can bind are bound before anything is written, from the whole workspace's facts (FR171).
       const readCaptured = (p: string) => { const h = hashOf.get(p); return h ? store.read(h) : undefined }
-      if (lossy.size) pending = writer.withoutLost(pending, lossy)
+      // A patch registers the re-analysed files' symbols only when it rewrites them, below: they are delivered, not lost (#841 with #843).
+      if (lossy.size) pending = writer.withoutLost(pending, lossy, new Set(patched.producer ? patched.symbols.map((s) => `${patched.producer!.id}:${s.local_id}`) : []))
       const bound = vendoredGoImports(constrain(declared, pending, readCaptured), discovered, (p) => fs.readFileSync(path.join(root, p), 'utf8'))
       // A call across a foreign-function interface is bound to the other side by its mechanism's naming rule (FR460); the other seam passes read the rows as the adapters wrote them.
       const ffi = linkFfi(declared, bound, readCaptured, { id: FFI_PRODUCER, version: FFI_SEAMS_VERSION, mode: analysisMode })
@@ -1514,11 +1515,11 @@ class FactWriter {
    * An adapter that died on a file, or failed it, never delivered its symbols, but the facts it gave for other files and the workspace can
    * name them (#843). A fact from such a symbol is left out; one resolved to it is unresolved:not_indexed, and it is no candidate.
    */
-  withoutLost(items: Array<{ rel: Rel; producer: Producer }>, lossy: Set<string>): Array<{ rel: Rel; producer: Producer }> {
+  withoutLost(items: Array<{ rel: Rel; producer: Producer }>, lossy: Set<string>, delivered: Set<string>): Array<{ rel: Rel; producer: Producer }> {
     return items.flatMap((item) => {
       const { rel: r, producer: p } = item
       if (!lossy.has(p.id)) return [item]
-      const lost = (local: string | undefined) => !!local && !this.localToSymbol.has(`${p.id}:${local}`)
+      const lost = (local: string | undefined) => !!local && !this.localToSymbol.has(`${p.id}:${local}`) && !delivered.has(`${p.id}:${local}`)
       if (lost(r.source?.symbol)) return []
       const candidates = r.candidates?.filter((c) => !lost(c))
       const gone = r.resolution === 'resolved' ? lost(r.target?.symbol) : !!r.candidates?.length && !candidates!.length

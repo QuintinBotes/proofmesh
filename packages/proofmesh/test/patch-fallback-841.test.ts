@@ -35,6 +35,19 @@ describe('#841 a C# file that is not a compile item of its project', () => {
     expect((await reindexed(repo, dataDir, { 'App/Use.cs': files['App/Use.cs']!.replace('(1, 1)', '(2, 2)') })).patched).toBe(true)
   }, 240000)
 
+  // #843 with #844: an adapter that failed a file has its other facts checked for symbols it never delivered; a re-analysed file's are delivered.
+  it('FR9061 a file whose `using` names a namespace patches beside it, and each snapshot equals a clean index', async () => {
+    const { repo, dataDir } = await indexedRepo({
+      ...files,
+      'App/App.csproj': project.replace('<Compile Include="Use.cs" />', '<Compile Include="Use.cs" /><Compile Include="Lib.cs" /><Compile Include="Imp.cs" /><Compile Include="Probe.cs" />'),
+      'App/Lib.cs': 'namespace App.Lib;\npublic static class Box { public static int Get() => 1; }\n',
+      'App/Imp.cs': 'using App.Lib;\nnamespace App;\npublic class Imp { public int Run() => Box.Get() + Calc.Add(1, 2); }\n',
+    })
+    expect((await reindexed(repo, dataDir, { 'App/Imp.cs': 'using App.Lib;\nnamespace App;\npublic class Imp { public int Run() => Box.Get() + Calc.Add(2, 1); }\n' })).patched).toBe(true)
+    expect((await reindexed(repo, dataDir, { 'App/Lib.cs': 'namespace App.Lib;\npublic static class Box { public static int Get() => 2; }\n' })).patched).toBe(true)
+    await reindexed(repo, dataDir, { 'App/Probe.cs': 'namespace App.Lib;\npublic static class Probe { public static int Value => 1; }\n' })
+  }, 240000)
+
   it('FR9062 builds whole when the file itself changes', async () => {
     const { repo, dataDir } = await indexedRepo(files)
     const edit = await reindexed(repo, dataDir, { 'App/Extra.cs': files['App/Extra.cs']!.replace('=> 1;', '=> 2;') })
