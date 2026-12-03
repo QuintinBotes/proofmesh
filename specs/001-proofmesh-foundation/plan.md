@@ -109,7 +109,7 @@ Versions are pinned at implementation time and recorded in `research.md` with th
 
 | Concern | Choice | License | Notes |
 |---|---|---|---|
-| Core runtime | Node.js LTS, ESM, TypeScript strict | MIT, Apache-2.0 | Engines `>=22.13`; CI on the active LTS releases |
+| Core runtime | Node.js LTS, ESM, TypeScript strict | MIT, Apache-2.0 | Engines `>=22.14`; CI on the active LTS releases |
 | Package management | pnpm workspaces | MIT | Matches the maintainer's other TypeScript projects |
 | SQLite binding | better-sqlite3 (bundles SQLite) | MIT; SQLite public domain | Verify FTS5, JSON, STRICT tables in the bundled build; readiness checks them |
 | Schemas | JSON Schema 2020-12 in `schemas/`, validated with Ajv | MIT | Language neutral, so the .NET adapter shares them; TypeScript types generated and drift-checked |

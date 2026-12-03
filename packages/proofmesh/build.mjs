@@ -2,14 +2,20 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { execFileSync } from 'node:child_process'
 import { build } from 'esbuild'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const dist = path.join(here, 'dist')
 fs.rmSync(dist, { recursive: true, force: true })
+// The commit and dirty flag `proofmesh --version` reports; absent outside a git checkout (#906).
+const git = (...a) => execFileSync('git', ['-C', here, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+let buildInfo
+try { buildInfo = JSON.stringify(JSON.stringify({ commit: git('rev-parse', 'HEAD').trim(), dirty: git('status', '--porcelain', '--untracked-files=no').trim() !== '' })) } catch { /* not a checkout */ }
 await build({
   entryPoints: [path.join(here, 'src/cli/main.ts')], outfile: path.join(dist, 'cli.mjs'), bundle: true, platform: 'node', format: 'esm', target: 'node22',
   external: ['jsonc-parser', 'better-sqlite3', '@proofmesh/adapter-typescript'], logLevel: 'warning',
+  define: buildInfo ? { __PROOFMESH_BUILD__: buildInfo } : {},
   banner: { js: "import { createRequire as __pmCreateRequire } from 'node:module'; const require = __pmCreateRequire(import.meta.url);" },
 })
 // The SCIP adapter runs as its own process, like every adapter (A24).

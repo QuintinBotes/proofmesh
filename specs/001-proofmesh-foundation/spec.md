@@ -2536,3 +2536,8 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9712: MUST list every reason `snapshot built whole: <reason>` can give in that guide, and fail a test when the fixed words of one are missing.
 - FR9713: MUST cover the Node, pnpm and dotnet install failures and a plugin without the CLI in that guide, and link it from `README.md` and the plugin's README.
 - FR9714: MUST give each of FR9710 to FR9713 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9790: `proofmesh --version` (also `-v`) MUST print one line, the package version with the build commit as semver build metadata (`0.1.0+abc1234`, `.dirty` appended for a build with uncommitted changes, the bare version outside a git checkout), and `proofmesh version` MUST print that line, then the full commit and the store, snapshot-export, link and bundle format versions the build writes (#906).
+- FR9791: A command run from a clone whose `dist` was built from a commit whose `packages` or `schemas` differ from `HEAD` MUST warn once on stderr, naming both commits, only when stderr is a terminal (or `PROOFMESH_STALE_CHECK=1`) and never for `mcp` or `trail`, and MUST stay silent when only other files changed or git cannot tell (#906).
+- FR9792: `export --format csv` MUST refuse an `--out` ending in `.csv` with a message that suggests a directory name and creates nothing, and `--help` MUST say that csv writes a directory (#907).
+- FR9793: The Node.js floor MUST be 22.14 in every `engines.node` and in every document that states it, because better-sqlite3 13 crashes when it opens a database on 22.13 (#899).
+- FR9794: MUST give each of FR9790 to FR9793 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
