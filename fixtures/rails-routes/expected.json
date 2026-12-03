@@ -1,0 +1,27 @@
+{
+ "rule": "rails_route",
+ "exposes": [
+  { "line": 2, "source": "GET /", "target": "app/controllers/home_controller:HomeController.index" },
+  { "line": 3, "source": "GET orders", "target": "app/controllers/orders_controller:OrdersController.index" },
+  { "line": 3, "source": "GET orders/{id}", "target": "app/controllers/orders_controller:OrdersController.show" },
+  { "line": 5, "source": "POST orders/{id}/ship", "target": "app/controllers/orders_controller:OrdersController.ship" },
+  { "line": 7, "source": "GET orders/search", "target": "app/controllers/orders_controller:OrdersController.search" },
+  { "line": 8, "source": "GET orders/{order_id}/items", "target": "app/controllers/items_controller:ItemsController.index" },
+  { "line": 8, "source": "POST orders/{order_id}/items", "target": "app/controllers/items_controller:ItemsController.create" },
+  { "line": 8, "source": "GET orders/{order_id}/items/{id}", "target": "app/controllers/items_controller:ItemsController.show" },
+  { "line": 8, "source": "PATCH orders/{order_id}/items/{id}", "target": "app/controllers/items_controller:ItemsController.update" },
+  { "line": 8, "source": "PUT orders/{order_id}/items/{id}", "target": "app/controllers/items_controller:ItemsController.update" },
+  { "line": 10, "source": "GET profile", "target": "app/controllers/profiles_controller:ProfilesController.show" },
+  { "line": 10, "source": "PATCH profile", "target": "app/controllers/profiles_controller:ProfilesController.update" },
+  { "line": 10, "source": "PUT profile", "target": "app/controllers/profiles_controller:ProfilesController.update" },
+  { "line": 12, "source": "GET admin/reports/{id}", "target": "app/controllers/admin/reports_controller:Admin.ReportsController.show" },
+  { "line": 13, "source": "GET admin/users", "target": "app/controllers/admin/users_controller:UsersController.index" },
+  { "line": 16, "source": "GET api/v1/ping", "target": "app/controllers/api/status_controller:Api.StatusController.ping" },
+  { "line": 18, "source": "GET legacy", "target": "app/controllers/orders_controller:OrdersController.index" },
+  { "line": 18, "source": "POST legacy", "target": "app/controllers/orders_controller:OrdersController.index" },
+  { "line": 19, "source": "config/routes", "target": null, "resolution": "unresolved", "reason": "outside_capability", "why": "the route has no literal controller#action target (a redirect, a Rack app or a computed name)" },
+  { "line": 20, "source": "config/routes", "target": null, "resolution": "unresolved", "reason": "outside_capability", "why": "the route has no literal controller#action target (a redirect, a Rack app or a computed name)" },
+  { "line": 21, "source": "config/routes", "target": null, "resolution": "unresolved", "reason": "outside_capability", "why": "draw of another routes file is not followed" },
+  { "line": 22, "source": "GET ghosts", "target": null, "resolution": "unresolved", "reason": "not_indexed", "why": "no declaration of GhostsController#index in the repository" }
+ ]
+}

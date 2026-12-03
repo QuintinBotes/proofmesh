@@ -184,7 +184,7 @@ describe('FR510 to FR516 FR966 the parity benchmark scores every tool on one tru
     // FR1101: that HOME is removed when the step ends, and the HOME it was given is left as it was.
     expect(fs.existsSync(m.home)).toBe(false)
     expect(fs.readFileSync(stale, 'utf8')).toBe('{}')
-    expect(fs.statSync(stale).mtimeMs).toBe(old.getTime())
+    expect(fs.statSync(stale).mtimeMs).toBeCloseTo(old.getTime(), 0) // Linux keeps nanoseconds, so the float is not exact
     // FR1110: captures in source order, and no name holds the path of the copy.
     expect(m.order).toEqual([10, 20, 30])
     expect(m.chat).toEqual(['src/globals.ts'])
