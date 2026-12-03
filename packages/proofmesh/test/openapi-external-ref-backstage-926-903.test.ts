@@ -120,7 +120,7 @@ describe('FR9802 FR9803 FR9804 FR9805 a Backstage catalog file yields entities, 
       const symbols = db.prepare("select kind, qualified_name, signature, start_line from symbol where kind in ('service', 'team', 'resource') order by start_line").all() as Array<{ kind: string; qualified_name: string; signature: string; start_line: number }>
       expect(symbols.map((s) => [s.kind, s.qualified_name, s.signature, s.start_line])).toEqual([
         ['service', 'component:default/settlement', 'kind: Component; type: service; lifecycle: production; location: url:https://git.x.test/acme/settlement/tree/main/', 1],
-        ['service', 'api:default/settlement-v1', 'kind: API; type: openapi; lifecycle: production; location: settlement', 6],
+        ['service', 'api:default/settlement-v1', 'kind: API; type: openapi; lifecycle: production; location: settlement; title: Settlement.v1', 6],
         ['team', 'group:default/team-settlement', 'kind: Group; type: team', 11],
         ['resource', 'resource:default/db', 'kind: Resource; type: database', 16],
         ['service', 'api:default/remote-v1', 'kind: API; type: openapi; location: settlement', 21],
