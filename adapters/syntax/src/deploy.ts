@@ -281,7 +281,9 @@ export function deployFacts(paths: string[], ctx: DeployContext): { symbols: Fac
   const yaml = (doc: Doc): DocNode | undefined => { try { return parseYaml(doc.text) } catch (e) { ctx.fail(doc.path, e); return undefined } }
   const rel = (type: string, source: string, doc: Doc, start: number, end: number, target: Fact, rule: string, detail: Record<string, string> = {}) => out.relationships.push({ type, origin: 'configuration_adapter', source: { symbol: source }, site: { path: doc.path, range: doc.range(start, end) }, ...target, detail: { ...detail, ...why(rule) } })
   const external = (module: string, name: string): Fact => ({ resolution: 'resolved_external', target: { external: { module, name } } })
-  const sig = (parts: Array<[string, string[]]>) => parts.filter(([, v]) => v.length).map(([k, v]) => `${k}: ${v.join(', ')}`).join('; ') || null
+  // FR10090: a value holding `;`, a quote, a backslash or a line break is written as a JSON string, so `; ` and `key: ` inside a value never read as a field; plain values are unchanged.
+  const quote = (v: string) => (/[;"\\\n\r]/.test(v) ? JSON.stringify(v) : v)
+  const sig = (parts: Array<[string, string[]]>) => parts.filter(([, v]) => v.length).map(([k, v]) => `${k}: ${v.map(quote).join(', ')}`).join('; ') || null
 
   const images = new Map<string, Image>()
   for (const doc of docs) if (DOCKERFILE.test(doc.path)) { const image = dockerfile(doc, ctx, out); if (image) images.set(doc.path, image) }

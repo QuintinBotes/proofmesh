@@ -2697,6 +2697,10 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10081: MUST say, in every `find_symbols` answer that could hold a workload or service (no `kinds`, or `kinds` naming `workload` or `service`), that manifests written with `{{ }}` or not valid YAML are read only in part, whether or not the answer has rows.
 - FR10082: MUST list in that note the partly read files whose path or text matches the query first, then the others in path order, at most three, and give the rest as `and N more`.
 - FR10083: MUST give each of FR10080 to FR10082 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10090: MUST write a value of a build-adapter signature field that holds `;`, a double quote, a backslash or a line break as a JSON string (`lifecycle: "production; title: Payments"`), so that `; ` and `key: ` inside a value never read as a field (#963).
+- FR10091: MUST leave a value without those characters as written (`title: Payments, the System`), so a signature that was unambiguous does not change.
+- FR10092: MUST make a signature readable back: split at `; ` outside a JSON string, a key up to its first `: `, a value starting with `"` decoded as JSON; an entity without a title still reads as having none.
+- FR10093: MUST report the build adapter at 0.3.10 or later, and give each of FR10090 to FR10092 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10050: MUST list in the `pii` block of a `get_table_reach` table only columns of the entity mapped to the table, of the types inheriting it (table-per-hierarchy), and of the base classes of those, for the members they pass down (#969).
 - FR10051: MUST NOT list a member of a sibling subclass (another subclass of a base class of the mapped entity) as a column of the table, and so not the endpoints that read only that member; a table whose entity has no personal data has no `pii` block.
 - FR10052: MUST keep listing a personal-data member the mapped entity inherits from its own base class, and the personal-data columns of a table whose entity declares them.
