@@ -1,0 +1,6 @@
+@page
+@model Shop.Web.Pages.IndexModel
+@inject Shop.Web.Services.IOrderService Orders
+<h1>Total @Model.Total</h1>
+<p>Orders: @await Orders.CountAsync()</p>
+<p>@Model.Greeting()</p>
