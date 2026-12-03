@@ -5279,6 +5279,30 @@
     ],
     "FR9313": [
       "packages/proofmesh/test/typescript-canonical-types-687.test.ts"
+    ],
+    "FR9570": [
+      "packages/proofmesh/test/csharp.this-receiver-875.test.ts"
+    ],
+    "FR9571": [
+      "packages/proofmesh/test/csharp.this-receiver-875.test.ts"
+    ],
+    "FR9572": [
+      "packages/proofmesh/test/csharp.this-receiver-875.test.ts"
+    ],
+    "FR9573": [
+      "packages/proofmesh/test/csharp.this-receiver-875.test.ts"
+    ],
+    "FR9574": [
+      "packages/proofmesh/test/csharp.this-receiver-875.test.ts"
+    ],
+    "FR9575": [
+      "packages/proofmesh/test/csharp.this-receiver-875.test.ts"
+    ],
+    "FR9576": [
+      "packages/proofmesh/test/csharp.this-receiver-875.test.ts"
+    ],
+    "FR9577": [
+      "packages/proofmesh/test/csharp.this-receiver-875.test.ts"
     ]
   },
   "manual": {

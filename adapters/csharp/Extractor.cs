@@ -257,11 +257,15 @@ public static class Extractor
             ? new Dictionary<string, string>(detail ?? []) { ["non_virtual"] = "true" }
             : detail;
 
-    /// <summary>A call of an instance method on `this`, written `X()`, `this.X()` or `base.X()`, runs on the caller's own object, so a member it reaches by dispatch is an override of that object's type (#869).</summary>
-    private static Dictionary<string, string>? ThisDetail(ExpressionSyntax node, ISymbol member, Dictionary<string, string>? detail) =>
-        node is InvocationExpressionSyntax { Expression: IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax or BaseExpressionSyntax } } && member is IMethodSymbol { IsStatic: false, MethodKind: MethodKind.Ordinary }
-            ? new Dictionary<string, string>(detail ?? []) { ["receiver"] = "this" }
+    /// <summary>A call of an instance method on `this`, written `X()`, `this.X()` or `base.X()`, runs on the caller's own object, so a member it reaches by dispatch is an override of that object's type (#869). A call on another object whose type is a class derived from the one that declares the member says that type (`receiver_type`, its qualified name, #875).</summary>
+    private static Dictionary<string, string>? ThisDetail(SemanticModel model, ExpressionSyntax node, ISymbol member, DeclarationIndex index, Dictionary<string, string>? detail)
+    {
+        if (node is not InvocationExpressionSyntax { Expression: var callee } || member is not IMethodSymbol { IsStatic: false, MethodKind: MethodKind.Ordinary }) return detail;
+        if (callee is IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax or BaseExpressionSyntax }) return new Dictionary<string, string>(detail ?? []) { ["receiver"] = "this" };
+        return callee is MemberAccessExpressionSyntax { Expression: var receiver } && model.GetTypeInfo(receiver).Type is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct, IsGenericType: false } type && !SymbolEqualityComparer.Default.Equals(type, member.ContainingType) && index.LocalIdOf(type) is not null
+            ? new Dictionary<string, string>(detail ?? []) { ["receiver_type"] = DeclarationIndex.Qualified(type) }
             : detail;
+    }
 
     private sealed record Resolved(string Resolution, FactRef? Target = null, string? Reason = null, IReadOnlyList<string>? Candidates = null, Dictionary<string, string>? Detail = null);
 
@@ -276,7 +280,7 @@ public static class Extractor
     {
         var info = model.GetSymbolInfo(node);
         if (info.Symbol is { } sym)
-            return index.LocalIdOf(sym) is { } local ? new Resolved("resolved", FactRef.Sym(local), Detail: ThisDetail(node, sym, NonVirtualDetail(node, sym, ClosedDetail([DispatchedThrough(model, node, sym)])))) : new Resolved("resolved_external", External(sym));
+            return index.LocalIdOf(sym) is { } local ? new Resolved("resolved", FactRef.Sym(local), Detail: ThisDetail(model, node, sym, index, NonVirtualDetail(node, sym, ClosedDetail([DispatchedThrough(model, node, sym)])))) : new Resolved("resolved_external", External(sym));
         var candidates = info.CandidateSymbols.Select(index.LocalIdOf).OfType<string>().Distinct().Order(StringComparer.Ordinal).ToList();
         var why = new Dictionary<string, string> { ["why"] = $"the call does not bind: {info.CandidateReason}" };
         if (candidates.Count == 1 && info.CandidateSymbols.Length == 1) return new Resolved("candidate", Reason: "outside_capability", Candidates: candidates, Detail: why);
