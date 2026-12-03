@@ -2465,8 +2465,11 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9615: MUST place the facts of an inline template at the name or tag in the component's file, and those of an HTML template at its `templateUrl`, naming the template file and its line in the fact's detail (#882).
 - FR9616: MUST give a method called only from a template an inbound `calls` from its component, and `find_unused` lists neither it nor a component a template renders (#882).
 - FR9617: MUST re-analyse a component when its `templateUrl` file changes, so a warm index equals a cold index of the same tree (#882).
-- FR9618: MUST capture a file named `*.component.html` with the TypeScript adapter's inputs so the adapter reads it from the workspace (#882).
+- FR9618: MUST capture any `.html` file with the TypeScript adapter's inputs so the adapter reads it from the workspace (#882).
 - FR9619: MUST give each of FR9610 to FR9618 an entry in `policy/traceability.json` and a line in `CHANGELOG.md` (#882).
+- FR9620: MUST read any `.html` file a `templateUrl` names (`app.html` as much as `app.component.html`), and when a template cannot be read (the file is missing from the workspace, or `template` is not a string literal) record an unresolved `references` from the component, rule `angular_template`, whose `why` gives the reason (#882).
+- FR9621: MUST make only a file under the directory `pages/api/` an API route: `pages/api.ts`, a React page at `/api`, is no endpoint (#876).
+- FR9622: MUST report the TypeScript adapter as version 0.2.31 or later.
 - FR9700: MUST show an "Open in editor" link beside the file and line of an evidence row (the evidence panel, a change review row and a claims row) only when an editor is set in Observatory settings; with none set, which is the default, no link is shown (#893).
 - FR9701: MUST build the link from the chosen editor's URL scheme and the registered root of the repository: `vscode://file/<abs>:<line>`, `cursor://file/<abs>:<line>`, `zed://file/<abs>:<line>` or `idea://open?file=<abs>&line=<line>`.
 - FR9702: MUST keep the choice in this browser only, and treat a browser that blocks storage as having none chosen.

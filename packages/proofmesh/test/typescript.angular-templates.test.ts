@@ -67,11 +67,77 @@ describe('FR9617 an edit to a templateUrl file re-analyses its component, from a
   }, 300000)
 })
 
+describe('FR9620 a templateUrl names any HTML file, and one that cannot be read is a limitation', () => {
+  const index = (d: string, repo: string) => { const r = cli(['--data-dir', d, 'index', repo]); expect(r.status, r.stderr).toBe(0) }
+  const repoWith = (component: string, html?: string) => {
+    const repo = tmpDir('pm-ng-')
+    fs.mkdirSync(path.join(repo, 'src'), { recursive: true })
+    fs.writeFileSync(path.join(repo, 'package.json'), '{ "name": "ng", "private": true, "dependencies": { "@angular/core": "18.0.0" } }')
+    fs.writeFileSync(path.join(repo, 'tsconfig.json'), '{ "compilerOptions": { "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "experimentalDecorators": true }, "include": ["src"] }')
+    fs.writeFileSync(path.join(repo, 'src', 'app.ts'), `import { Component } from '@angular/core'\n\n${component}\nexport class App {\n  save() {}\n}\n`)
+    if (html !== undefined) fs.writeFileSync(path.join(repo, 'src', 'app.html'), html)
+    const d = tmpDir()
+    for (const args of [['init'], ['repo', 'add', repo]]) expect(cli(['--data-dir', d, ...args]).status).toBe(0)
+    index(d, repo)
+    return d
+  }
+  const facts = (d: string) => withSnapshot(d, (db) => db.prepare("select a.type, a.resolution, a.reason, a.detail, t.qualified_name as dst from assertion a left join symbol t on t.id = a.target_id where a.detail like '%angular_template%' order by 1, 4").all() as Array<{ type: string; resolution: string; reason: string | null; detail: string; dst: string | null }>)
+
+  it('FR9620 a template named app.html (not *.component.html) is read: its save() is a call of the component', () => {
+    const d = repoWith("@Component({ selector: 'app-root', templateUrl: './app.html' })", '<button (click)="save()">Save</button>\n')
+    expect(facts(d).map((f) => [f.type, f.resolution, f.dst?.split('.').pop()])).toEqual([['calls', 'resolved', 'save']])
+  }, 180000)
+
+  it('FR9620 a templateUrl file that is missing is an unresolved fact naming the reason, not silence', () => {
+    const d = repoWith("@Component({ selector: 'app-root', templateUrl: './gone.html' })")
+    const got = facts(d)
+    expect(got.map((f) => [f.type, f.resolution, f.reason])).toEqual([['references', 'unresolved', 'outside_capability']])
+    expect(JSON.parse(got[0]!.detail)).toMatchObject({ rule: 'angular_template', why: expect.stringContaining('src/gone.html') })
+  }, 180000)
+})
+
+describe('FR9620 a template edit changes the patched snapshot as a cold index', () => {
+  it('FR9620 editing app.html (not *.component.html) re-analyses its component: the patched snapshot equals a cold index of the same tree', () => {
+    const repo = tmpDir('pm-ng-')
+    fs.mkdirSync(path.join(repo, 'src'), { recursive: true })
+    fs.writeFileSync(path.join(repo, 'package.json'), '{ "name": "ng", "private": true, "dependencies": { "@angular/core": "18.0.0" } }')
+    fs.writeFileSync(path.join(repo, 'tsconfig.json'), '{ "compilerOptions": { "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "experimentalDecorators": true }, "include": ["src"] }')
+    fs.writeFileSync(path.join(repo, 'src', 'app.ts'), "import { Component } from '@angular/core'\n\n@Component({ selector: 'app-root', templateUrl: './app.html' })\nexport class App {\n  save() {}\n  total() {}\n}\n")
+    const html = path.join(repo, 'src', 'app.html')
+    fs.writeFileSync(html, '<button (click)="save()">Save</button>\n')
+    const fresh = () => { const d = tmpDir(); for (const args of [['init'], ['repo', 'add', repo]]) expect(cli(['--data-dir', d, ...args]).status).toBe(0); return d }
+    const calls = (d: string) => withSnapshot(d, (db) => (db.prepare("select t.qualified_name from assertion a join symbol t on t.id = a.target_id where a.type = 'calls' and a.detail like '%angular_template%' order by 1").all() as Array<{ qualified_name: string }>).map((r) => r.qualified_name.split('.').pop()))
+    const dump = (d: string, id: string) => { const r = cli(['--data-dir', d, 'debug', 'dump', '--normalized', id]); expect(r.status, r.stderr).toBe(0); return r.stdout }
+    const index = (d: string) => { const r = cli(['--data-dir', d, 'index', repo]); expect(r.status, r.stderr).toBe(0); return /snapshot (snap_\w+) (?:published|unchanged)/.exec(r.stdout)![1]! }
+    const d = fresh()
+    index(d)
+    expect(calls(d)).toEqual(['save'])
+    fs.writeFileSync(html, '<button (click)="total()">Total</button>\n')
+    const warm = dump(d, index(d))
+    expect(calls(d)).toEqual(['total'])
+    const cold = fresh()
+    expect(warm).toBe(dump(cold, index(cold)))
+  }, 300000)
+
+  it('FR9620 a templateUrl outside the workspace is an unresolved reference naming it, not silence', () => {
+    const repo = tmpDir('pm-ng-')
+    fs.mkdirSync(path.join(repo, 'src'), { recursive: true })
+    fs.writeFileSync(path.join(repo, 'package.json'), '{ "name": "ng", "private": true, "dependencies": { "@angular/core": "18.0.0" } }')
+    fs.writeFileSync(path.join(repo, 'tsconfig.json'), '{ "compilerOptions": { "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "experimentalDecorators": true }, "include": ["src"] }')
+    fs.writeFileSync(path.join(repo, 'src', 'app.ts'), "import { Component } from '@angular/core'\n\n@Component({ selector: 'app-root', templateUrl: '../../outside.html' })\nexport class App {\n  save() {}\n}\n")
+    const d = tmpDir()
+    for (const args of [['init'], ['repo', 'add', repo], ['index', repo]]) { const r = cli(['--data-dir', d, ...args]); expect(r.status, r.stderr).toBe(0) }
+    const rows = withSnapshot(d, (db) => db.prepare("select a.type, a.resolution, a.reason, a.detail from assertion a where a.detail like '%angular_template%'").all() as Array<{ type: string; resolution: string; reason: string; detail: string }>)
+    expect(rows.map((r) => [r.type, r.resolution, r.reason])).toEqual([['references', 'unresolved', 'outside_capability']])
+    expect(JSON.parse(rows[0]!.detail).why).toContain('outside.html')
+  }, 180000)
+})
+
 describe('FR9619 each requirement of #882 is traced and specified', () => {
   it('FR9619 FR9610 to FR9618 each have a traceability entry naming a test and a MUST line in the specification', () => {
     const items = JSON.parse(fs.readFileSync(path.join(ROOT, 'policy', 'traceability.json'), 'utf8')).items as Record<string, string[]>
     const spec = fs.readFileSync(path.join(ROOT, 'specs', '001-proofmesh-foundation', 'spec.md'), 'utf8')
-    for (let n = 9610; n <= 9619; n++) {
+    for (let n = 9610; n <= 9620; n++) {
       expect(items[`FR${n}`]?.length, `FR${n}`).toBeGreaterThan(0)
       expect(spec, `FR${n}`).toMatch(new RegExp(`^- FR${n}: MUST `, 'm'))
     }

@@ -11,7 +11,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.30'
+const VERSION = '0.2.31'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
@@ -1750,7 +1750,8 @@ function indexNextRoutes(progress: () => void): void {
     const m = /^(?:(.*?)\/)?(src\/)?(app|pages)\/(.*?)([^/]+)\.(?:[cm]?[jt]s|[jt]sx)$/.exec(p)
     if (!m || /\.d\.[cm]?ts$/.test(p)) continue
     const [, root = '', , kind, dirs = '', stem = ''] = m
-    if (!isNextRoot(root) || (kind === 'app' ? stem !== 'route' : !/^api(\/|$)/.test(dirs + stem))) continue
+    // The lazy root capture also swallows a `src` directory (`src/app/...` at the package root gives root 'src'), so try the root without it too.
+    if (!(isNextRoot(root) || (/(^|\/)src$/.test(root) && isNextRoot(root.replace(/\/?src$/, '')))) || (kind === 'app' ? stem !== 'route' : !dirs.startsWith('api/'))) continue
     const sf = projectOf.get(p)!.program.getSourceFile(path.join(workspace, p))
     if (!sf) continue
     use(projectOf.get(p)!)
@@ -1844,7 +1845,13 @@ function indexAngular(progress: () => void): void {
       text = inWorkspace(abs) ? ts.sys.readFile(abs) : undefined
     }
     const from = declLocal.get(keyOf(d.node))
-    if (text === undefined || !from) continue
+    if (!from) continue
+    if (text === undefined) {
+      // A template the adapter cannot read is a limitation with its reason, never a silent gap (FR9620).
+      const named = template ?? url
+      if (named) (routeFacts.get(file) ?? routeFacts.set(file, []).get(file)!).push({ type: 'references', origin: 'framework_adapter', source: { symbol: from }, site: { path: file, range: range(sf, named.getStart(sf), named.getEnd()) }, resolution: 'unresolved', reason: 'outside_capability', detail: { rule: 'angular_template', why: htmlPath ? `the template file ${htmlPath} is not in the captured workspace or cannot be read` : 'the template is not a string literal, so it is not read' } })
+      continue
+    }
     const { uses, locals } = readAngularTemplate(text)
     const declaring = declaredBy.get(d.node)
     const scope = [d.node, ...(declaring?.length ? declaring.flatMap((m) => [...ngList(m, 'declarations'), ...ngList(m, 'imports').flatMap((c) => ngExported(c))]) : ngList(d, 'imports').flatMap((c) => ngExported(c)))].filter((c) => ngDecl(c)?.kind === 'Component')

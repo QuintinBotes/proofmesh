@@ -76,6 +76,35 @@ describe('FR9607 a page file added or removed beside a route file changes its en
   }, 300000)
 })
 
+describe('FR9621 only a file under pages/api/ is an API route', () => {
+  it('FR9621 FR9622 pages/api.ts, a React page at /api, yields no endpoint, and the TypeScript adapter is at least 0.2.31', () => {
+    const repo = tmpDir('pm-next-')
+    fs.mkdirSync(path.join(repo, 'pages'), { recursive: true })
+    fs.writeFileSync(path.join(repo, 'package.json'), '{ "name": "web", "private": true, "dependencies": { "next": "14.2.0", "react": "18.3.1" } }')
+    fs.writeFileSync(path.join(repo, 'tsconfig.json'), '{ "compilerOptions": { "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "jsx": "preserve" }, "include": ["pages"] }')
+    fs.writeFileSync(path.join(repo, 'pages', 'api.ts'), 'export default function Api() {\n  return null\n}\n')
+    const d = tmpDir()
+    for (const args of [['init'], ['repo', 'add', repo], ['index', repo]]) { const r = cli(['--data-dir', d, ...args]); expect(r.status, r.stderr).toBe(0) }
+    withSnapshot(d, (db) => expect(db.prepare("select qualified_name from symbol where kind = 'endpoint'").all()).toEqual([]))
+    const version = /^const VERSION = '([\d.]+)'/m.exec(fs.readFileSync(path.join(ROOT, 'adapters', 'typescript', 'src', 'main.ts'), 'utf8'))![1]!.split('.').map(Number)
+    expect(version[0]! * 1e6 + version[1]! * 1e3 + version[2]!).toBeGreaterThanOrEqual(2031)
+  }, 180000)
+})
+
+describe('FR9623 a src/ directory at the package root is the Next.js layout too', () => {
+  it('FR9623 src/app/**/route.ts and src/pages/api/** beside a root package.json are endpoints', () => {
+    const repo = tmpDir('pm-next-')
+    for (const dir of ['src/app/api/x', 'src/pages/api']) fs.mkdirSync(path.join(repo, dir), { recursive: true })
+    fs.writeFileSync(path.join(repo, 'package.json'), '{ "name": "web", "private": true, "dependencies": { "next": "14.2.0", "react": "18.3.1" } }')
+    fs.writeFileSync(path.join(repo, 'tsconfig.json'), '{ "compilerOptions": { "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "jsx": "preserve" }, "include": ["src"] }')
+    fs.writeFileSync(path.join(repo, 'src/app/api/x/route.ts'), 'export function GET() {\n  return new Response("x")\n}\n')
+    fs.writeFileSync(path.join(repo, 'src/pages/api/health.ts'), 'export default function handler() {\n  return null\n}\n')
+    const d = tmpDir()
+    for (const args of [['init'], ['repo', 'add', repo], ['index', repo]]) { const r = cli(['--data-dir', d, ...args]); expect(r.status, r.stderr).toBe(0) }
+    withSnapshot(d, (db) => expect((db.prepare("select qualified_name from symbol where kind = 'endpoint' order by 1").all() as Array<{ qualified_name: string }>).map((r) => r.qualified_name.split(':').pop())).toEqual(['ANY api/health', 'GET api/x']))
+  }, 180000)
+})
+
 describe('FR9609 each requirement of #876 is traced and specified', () => {
   it('FR9609 FR9600 to FR9608 each have a traceability entry naming a test and a MUST line in the specification', () => {
     const items = JSON.parse(fs.readFileSync(path.join(ROOT, 'policy', 'traceability.json'), 'utf8')).items as Record<string, string[]>

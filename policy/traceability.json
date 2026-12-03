@@ -5539,6 +5539,15 @@
     "FR9619": [
       "packages/proofmesh/test/typescript.angular-templates.test.ts"
     ],
+    "FR9620": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
+    ],
+    "FR9621": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9622": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
     "FR9700": [
       "e2e/open-in-editor.spec.ts"
     ],
