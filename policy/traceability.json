@@ -5933,6 +5933,27 @@
     "FR9884": [
       "packages/proofmesh/test/yaml-nesting-limit-941.test.ts"
     ],
+    "FR9900": [
+      "packages/proofmesh/test/csharp-razor-plain-sdk-945.test.ts"
+    ],
+    "FR9901": [
+      "packages/proofmesh/test/csharp-razor-plain-sdk-945.test.ts"
+    ],
+    "FR9902": [
+      "packages/proofmesh/test/csharp-razor-plain-sdk-945.test.ts"
+    ],
+    "FR9910": [
+      "packages/proofmesh/test/csharp-orm-patch-955.test.ts"
+    ],
+    "FR9911": [
+      "packages/proofmesh/test/csharp-orm-patch-955.test.ts"
+    ],
+    "FR9912": [
+      "packages/proofmesh/test/csharp-orm-patch-955.test.ts"
+    ],
+    "FR9913": [
+      "packages/proofmesh/test/csharp-orm-patch-955.test.ts"
+    ],
     "FR9920": [
       "packages/proofmesh/test/routes-templated-946-947-948.test.ts"
     ],
