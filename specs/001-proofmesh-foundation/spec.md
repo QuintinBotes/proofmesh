@@ -2368,3 +2368,23 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9311: MUST print numeric literal members first, by value, then the other members, then `null` and `undefined` last, at every level of a type (an array's element type, a parameter, a return type).
 - FR9312: MUST print the members of an intersection in the same fixed order, nested in a union or a type literal too.
 - FR9313: MUST give each of FR9310 to FR9312 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9430: MUST read a mapping annotation on a method of a Java class annotated `@RestController` or `@Controller` as an endpoint `VERB path` that `exposes` the method (#877): rule `spring_route`, origin `syntax`, resolved and read as inferred; `@GetMapping`, `@PostMapping`, `@PutMapping`, `@DeleteMapping` and `@PatchMapping` name their verbs, and a class that is no controller, and an interface, read none.
+- FR9431: MUST join the class-level `@RequestMapping` prefix to each path of a method's mapping, make each path of an array an endpoint, and give a mapping without a path the prefix itself.
+- FR9432: MUST make `@RequestMapping` an endpoint for each request method its `method` lists (`RequestMethod.POST` or a list), and an endpoint of verb `ANY` when it lists none.
+- FR9433: MUST write a Spring path parameter as the link rule reads it: `{id:\d+}` is `{id}`, `{*rest}` is `{*rest}`, and a `**` segment is `{*}`; outer and doubled slashes are dropped.
+- FR9434: MUST read a Spring path that is a string literal, a constant of the same file (`NAME` or `Owner.NAME`) or a `+` of those, and leave any other path as an unresolved `exposes` from the method, `outside_capability`, with its reason in `detail.why`.
+- FR9435: MUST read no Spring route in a file that does not mention `org.springframework`.
+- FR9436: MUST read the same mappings in Kotlin: the annotation's arguments by name or position, a `[...]`, `arrayOf` or `listOf` list, a `const val` of the file or of a companion, and a template string as no literal.
+- FR9437: MUST give each of FR9430 to FR9436 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9450: MUST read a `net/http` `Handle` or `HandleFunc` of a literal pattern as an endpoint that `exposes` its handler (#878): rule `go_route`, origin `syntax`, read as inferred; a Go 1.22 `METHOD /path` pattern names its verb, a pattern without one is `ANY`, a host is dropped, `{name...}` is `{*name}` and `{$}` is nothing, and `http.HandlerFunc(h)` is `h`.
+- FR9451: MUST read gin's verb methods, `Any` and `Handle(method, path, h)`, writing `:id` as `{id}` and `*path` as `{*path}`, and join the prefix of each `Group` the router is reached through by the variables of the same function, a constant prefix too.
+- FR9452: MUST read chi's verb methods, `Method(verb, path, h)`, `Route(prefix, func(r chi.Router))` nested to any depth, `Group(func)` and `With(...)`, writing `{id:[0-9]+}` as `{id}`.
+- FR9453: MUST read echo's verb methods, `Any` and `Add(method, path, h)`, `:id` as `{id}`, `/*` as `{*}`, and join each `Group` prefix.
+- FR9454: MUST bind the handler of a Go route by constrained name matching, as a call is bound (a function of the package whatever file declares it, an imported package's function, a method value on a receiver whose type the file declares): the `exposes` is resolved with `detail.inferred` `name_match` and `detail.bound_by` the rule that found it, and one the rules cannot bind stays unresolved with the handler's name; an inline `func` is a function symbol named after its registration, `mux.HandleFunc("GET /x")`, and its calls are its own.
+- FR9455: MUST leave a Go pattern that is not a string literal or a constant of the same file as an unresolved `exposes` from the function that registers it, with its reason, and read a router that is a parameter as mounted at the root with `detail.router` saying so.
+- FR9456: MUST read no route from a call that is not one (a client's `Get("key", h)`, a call with no handler, gorilla's `HandleFunc(...).Methods(...)`) and none in a Go file that imports none of `net/http`, chi, gin and echo.
+- FR9457: MUST give each of FR9450 to FR9456 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9460: MUST link a client in another repository of a workspace to the Spring and Go endpoints by the `http_route` rule, as it links to any endpoint (#877, #878).
+- FR9461: MUST list each Spring and Go endpoint in `find_entry_points`.
+- FR9462: MUST read a Go handler a route exposes as reached by the framework in `find_unused`, not as unused.
+- FR9463: MUST give each of FR9460 to FR9462 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

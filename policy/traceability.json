@@ -5240,6 +5240,66 @@
     ],
     "FR9313": [
       "packages/proofmesh/test/typescript-canonical-types-687.test.ts"
+    ],
+    "FR9430": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9431": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9432": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9433": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9434": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9435": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9436": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9437": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9450": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9451": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9452": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9453": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9454": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9455": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9456": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9457": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9460": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9461": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9462": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
+    ],
+    "FR9463": [
+      "packages/proofmesh/test/http-routes-877-878.test.ts"
     ]
   },
   "manual": {
