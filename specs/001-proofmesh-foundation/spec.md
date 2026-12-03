@@ -2387,3 +2387,11 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9317: MUST give each of FR9314 to FR9316 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9318: MUST give a patched snapshot's evidence row the kind a cold index gives it: the first write of the index decides it, not the row the patch copied from the previous snapshot (#874).
 - FR9319: MUST give FR9318 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9760: MUST hold kubernetes and rust-analyzer in the giant-repository table to the scip tier, each with a pinned indexer (scip-go v0.2.9; the image's own rust-analyzer 2026-11-09), a container image pinned by digest and a time cap (#896, #897).
+- FR9761: MUST say `met` for such a row when the imported SCIP index reached the language's files, and otherwise name the indexer and why no index was imported (unavailable, failed, or covering no file).
+- FR9762: MUST print in the table row the indexer and version, the time to produce the index (outside the cold time), its size and the import time (inside it), or the reason the indexer is unavailable.
+- FR9763: MUST report an indexer that cannot run (no container runtime, no image, no download) as unavailable in the row, never as a failure of the table run.
+- FR9764: MUST give each of FR9760 to FR9763 and FR9767 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9765: MUST give a SCIP definition that is a member of a type (a field or method) a declaration of its own, never the declaration of its enclosing type, even when the member has the type's name (a Go `type Resource struct { Resource string }`), so the two symbols get two keys and the index imports (#896).
+- FR9766: MUST give FR9765 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9767: MUST read the tiers of each language from `proofmesh status --json`, which lists every tier a language's files are read at, so a language with an imported SCIP index and files outside it shows both counts.

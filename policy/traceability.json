@@ -5295,6 +5295,30 @@
     "FR9318": [
       "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
     ],
+    "FR9760": [
+      "packages/proofmesh/test/large-table-scip-896-897.test.ts"
+    ],
+    "FR9761": [
+      "packages/proofmesh/test/large-table-scip-896-897.test.ts"
+    ],
+    "FR9762": [
+      "packages/proofmesh/test/large-table-scip-896-897.test.ts"
+    ],
+    "FR9763": [
+      "packages/proofmesh/test/large-table-scip-896-897.test.ts"
+    ],
+    "FR9764": [
+      "packages/proofmesh/test/large-table-scip-896-897.test.ts"
+    ],
+    "FR9765": [
+      "packages/proofmesh/test/scip-member-named-as-type-896.test.ts"
+    ],
+    "FR9766": [
+      "packages/proofmesh/test/scip-member-named-as-type-896.test.ts"
+    ],
+    "FR9767": [
+      "packages/proofmesh/test/large-table-scip-896-897.test.ts"
+    ],
     "FR9319": [
       "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
     ]

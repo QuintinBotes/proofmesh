@@ -23,7 +23,7 @@ const STATUS = `languages 3
 describe('the giant-repository table (#628)', () => {
   it('FR8850: names the four repositories, each pinned and held to a tier and a budget', () => {
     expect(Object.keys(REPOS)).toEqual(['vscode', 'roslyn', 'kubernetes', 'rust-analyzer'])
-    for (const r of Object.values(REPOS) as Array<{ ref: string, budgetMin: number, want: string }>) expect(r.ref && r.budgetMin > 0 && ['precise', 'syntax'].includes(r.want)).toBeTruthy()
+    for (const r of Object.values(REPOS) as Array<{ ref: string, budgetMin: number, want: string }>) expect(r.ref && r.budgetMin > 0 && ['precise', 'syntax', 'scip'].includes(r.want)).toBeTruthy()
   })
 
   it('FR8851: reads cold figures from the index output: counts, failures, fallbacks, adapter peaks and the process tree peak', () => {
