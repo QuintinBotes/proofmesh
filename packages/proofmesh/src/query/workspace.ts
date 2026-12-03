@@ -7,6 +7,8 @@ import { openSnapshot } from '../meshstore/snapshot.js'
 import { openLinkFile, PACKAGE_SYMBOL_TYPES } from '../links/index.js'
 import type { Basis } from './basis.js'
 import { analyzeImpact, type Impact } from './impact.js'
+import { unresolvedCallNames, type UnusedRow } from './structure.js'
+import { isTestPath } from './tests.js'
 
 export type Repository = { id: string; name: string; commit: string | null }
 /** Each workspace's link file and each member's side of it: the snapshot it was built from, its commit, and whether that is still current. */
@@ -24,8 +26,10 @@ export type Workspace = {
   /** This repository's id. */
   self: string
   header: WorkspaceHeader[]; limitations: string[]
+  /** The members each workspace lists that its latest link file holds no side for, so nothing of theirs is linked: one line each workspace. */
+  unlinked: string[]
   /** The sites linked to `ids`: this repository's symbols, or with `target` the symbols of that member, as its side of the link file names them. */
-  inbound: (ids: string[], types: readonly string[], target?: string) => Inbound[]
+  inbound: (ids: string[], types: readonly string[], target?: string, routes?: boolean) => Inbound[]
   /** The resolved links out of the given symbols of a member's side (this repository's when its side is this snapshot). */
   outbound: (repositoryId: string, snapshotId: string, ids: string[], types: readonly string[]) => Outbound[]
   member: (repositoryId: string, snapshotId?: string) => Side
@@ -42,7 +46,7 @@ const mismatch = (from: string, to: string, d: Record<string, string>) => `versi
 
 /** Opens every workspace that holds this repository, at its latest link file, for the time of `fn`; every file is opened read-only. */
 export function withWorkspace<T>(catalog: Catalog, repo: { id: string; name: string }, snapshot: SnapshotRow, db: Database.Database, fn: (ws: Workspace) => T): T {
-  const opened: Opened[] = [], header: WorkspaceHeader[] = [], limitations: string[] = []
+  const opened: Opened[] = [], header: WorkspaceHeader[] = [], limitations: string[] = [], unlinked: string[] = []
   const toClose: Database.Database[] = []
   try {
     const names = catalog.workspaces().filter((w) => w.members.includes(repo.id)).map((w) => w.name).sort()
@@ -62,14 +66,17 @@ export function withWorkspace<T>(catalog: Catalog, repo: { id: string; name: str
       }
       const own = members.get(repo.id)
       if (!own) continue
+      const missing = (catalog.workspaces().find((w) => w.name === name)?.members ?? []).filter((id) => !members.has(id)).map((id) => catalog.repository(id).name)
+      if (missing.length) unlinked.push(`${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} in workspace ${name} but not in its link file, so nothing of ${missing.length === 1 ? 'it' : 'theirs'} is linked; run "proofmesh workspace link ${name}".`)
       header.push({ name, link_file_id: record.id, members: [...members.values()].map(({ db: _db, ...m }) => ({ ...m, current: catalog.currentSnapshot(m.id)?.id === m.snapshot_id })) })
       // Stale sides are each named: a member whose current snapshot is newer than the one the link file was built from.
       const stale = [...members.values()].filter((m) => catalog.currentSnapshot(m.id)?.id !== m.snapshot_id).map((m) => m.name)
       if (stale.length) limitations.push(`Link file ${record.id} of workspace ${name} was built from older snapshots of ${stale.join(', ')}; run "proofmesh workspace link ${name}" for rows from their current ones.${own.snapshot_id !== snapshot.id ? ' This snapshot\'s symbols are matched to it by stable key.' : ''}`)
       opened.push({ name, links, own: { snapshot_id: own.snapshot_id, db: own.db }, members })
     }
-    const inbound = (ids: string[], types: readonly string[], target?: string): Inbound[] => {
-      const wanted = types.filter((t) => PACKAGE_SYMBOL_TYPES.includes(t))
+    const inbound = (ids: string[], types: readonly string[], target?: string, routes = false): Inbound[] => {
+      // `routes` also reads the http_route links a member's HTTP client makes to an endpoint (calls_endpoint), which no other caller asks for.
+      const wanted = types.filter((t) => PACKAGE_SYMBOL_TYPES.includes(t) || (routes && t === 'calls_endpoint'))
       if (!ids.length || !wanted.length) return []
       const out = new Map<string, Inbound>()
       const to = target ?? repo.id
@@ -89,8 +96,8 @@ export function withWorkspace<T>(catalog: Catalog, repo: { id: string; name: str
         // In chunks: an impact walk can reach more symbols than one statement takes parameters.
         for (let i = 0; i < targets.length; i += 500) {
           const chunk = targets.slice(i, i + 500)
-          rows.push(...(o.links.prepare(`select l.*, l.target_symbol_id as target from link l where l.rule = 'package_symbol' and l.type in (${marks(wanted.length)}) and l.resolution = 'resolved' and l.target_repository_id = ? and l.target_symbol_id in (${marks(chunk.length)})
-            union all select l.*, c.target_symbol_id as target from link_candidate c join link l on l.id = c.link_id where l.rule = 'package_symbol' and l.type in (${marks(wanted.length)}) and c.target_repository_id = ? and c.target_symbol_id in (${marks(chunk.length)})`)
+          rows.push(...(o.links.prepare(`select l.*, l.target_symbol_id as target from link l where l.rule in ('package_symbol', 'http_route') and l.type in (${marks(wanted.length)}) and l.resolution = 'resolved' and l.target_repository_id = ? and l.target_symbol_id in (${marks(chunk.length)})
+            union all select l.*, c.target_symbol_id as target from link_candidate c join link l on l.id = c.link_id where l.rule in ('package_symbol', 'http_route') and l.type in (${marks(wanted.length)}) and c.target_repository_id = ? and c.target_symbol_id in (${marks(chunk.length)})`)
             .all(...wanted, to, ...chunk, ...wanted, to, ...chunk) as typeof rows))
         }
         for (const l of rows) {
@@ -101,7 +108,7 @@ export function withWorkspace<T>(catalog: Catalog, repo: { id: string; name: str
           const s = side.db.prepare('select s.id, s.kind, s.name, s.qualified_name, s.stable_key as key, f.path, s.start_line from symbol s join file f on f.id = s.file_id where s.id = ?').get(l.source_symbol_id) as Inbound['source'] | undefined
           if (!a || !s) continue
           const ev = side.db.prepare('select e.id, f.path, e.start_line, e.end_line from assertion_evidence ae join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id where ae.assertion_id = ? order by f.path, e.start_byte').all(l.source_assertion_id) as Array<{ id: string; path: string; start_line: number; end_line: number }>
-          const detail = Object.fromEntries(Object.entries({ rule: 'package_symbol', ...(l.detail ? (JSON.parse(l.detail) as Record<string, unknown>) : {}) }).filter(([, v]) => v !== null).map(([k, v]) => [k, String(v)]))
+          const detail = Object.fromEntries(Object.entries({ rule: l.type === 'calls_endpoint' ? 'http_route' : 'package_symbol', ...(l.detail ? (JSON.parse(l.detail) as Record<string, unknown>) : {}) }).filter(([, v]) => v !== null).map(([k, v]) => [k, String(v)]))
           const candidate = l.resolution !== 'resolved'
           out.set(site, {
             repository: { id: side.id, name: side.name, commit: side.commit }, snapshot_id: side.snapshot_id, into: into.name, link_id: l.id, type: l.type, assertion_id: l.source_assertion_id, origin: a.origin, resolution: candidate ? 'candidate' : 'resolved',
@@ -148,7 +155,7 @@ export function withWorkspace<T>(catalog: Catalog, repo: { id: string; name: str
       }
       return sides.get(id)!
     }
-    return fn({ self: repo.id, header, limitations, inbound, outbound, member, sideOf })
+    return fn({ self: repo.id, header, limitations, unlinked, inbound, outbound, member, sideOf })
   } finally {
     for (const d of toClose) d.close()
   }
@@ -218,4 +225,30 @@ export function workspaceDependents(ws: Workspace, reached: Map<string, number>,
     hop = next
   }
   return { dependents: [...found.values()], stopped, notes, groups: all }
+}
+
+/**
+ * #884: find_unused across a linked workspace. A symbol another member uses through a resolved package or route link is used and leaves the list; one only that member's
+ * tests use is reachable_only_by test; one it reaches through a candidate link, or by an unresolved call that names it, is possibly_used with the count of such sites; a
+ * public export no member reaches stays reachable_only_by public_export, never unused: an application outside the workspace may use it.
+ */
+export function unusedAcross(ws: Workspace, rows: UnusedRow[], includeTests: boolean): { rows: UnusedRow[]; read: Array<Repository & { snapshot_id: string }> } {
+  const read = [...new Map(ws.header.flatMap((h) => h.members).filter((m) => m.id !== ws.self).map((m) => [m.id, m])).values()]
+  const hits = new Map<string, Inbound[]>()
+  for (const r of ws.inbound(rows.map((u) => u.id), [...PACKAGE_SYMBOL_TYPES, 'calls_endpoint'], undefined, true)) (hits.get(r.target) ?? hits.set(r.target, []).get(r.target)!).push(r)
+  const names = read.map((m) => unresolvedCallNames(ws.member(m.id, m.snapshot_id).db))
+  const out: UnusedRow[] = []
+  for (const row of rows) {
+    const { by, ...r } = row
+    const mine = hits.get(r.id) ?? [], resolved = mine.filter((h) => h.resolution === 'resolved')
+    if (resolved.some((h) => includeTests || !isTestPath(h.site.path))) continue
+    if (resolved.length) { out.push({ ...r, group: 'reachable_only_by', by: 'test' }); continue }
+    if (by === 'test' || by === 'framework') { out.push(row); continue }
+    const candidates = new Set(mine.map((h) => h.assertion_id)).size, sites = candidates + names.reduce((n, m) => n + (m.get(r.name) ?? 0), 0)
+    if (sites) out.push({ ...r, group: 'possibly_used', sites: (r.sites ?? 0) + sites, ...(r.inferred || candidates ? { inferred: true } : {}) })
+    else out.push(row)
+  }
+  const rank = (u: UnusedRow) => (u.group === 'unused' ? 0 : u.group === 'reachable_only_by' ? 1 : 2)
+  const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+  return { rows: out.sort((a, b) => rank(a) - rank(b) || order(a.path, b.path) || a.line - b.line || order(a.qualified_name, b.qualified_name)), read }
 }

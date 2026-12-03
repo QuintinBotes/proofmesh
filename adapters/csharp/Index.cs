@@ -10,7 +10,10 @@ namespace Proofmesh.Adapter.CSharp;
 /// <summary>Every indexed file and declaration: paths, byte ranges, and the local IDs relationships point at.</summary>
 public sealed class DeclarationIndex
 {
-    private sealed record FileEntry(string Path, int Bom, int[] ByteAt, int LineCount, string? CompilationInput);
+    private sealed record FileEntry(string Path, int Bom, int[] ByteAt, int LineCount, string? CompilationInput, RazorEntry? Razor = null);
+
+    /// <summary>A .razor or .cshtml file read as generated C# (#881): the generated tree's characters stand for the file's, and a range is cited in the file's bytes and lines.</summary>
+    private sealed record RazorEntry(RazorTree Tree, int[] OrigByte, int[] OrigLine);
 
     private readonly Dictionary<SyntaxTree, FileEntry> files = [];
     private readonly Dictionary<ISymbol, string> bySymbol = new(SymbolEqualityComparer.Default);
@@ -64,6 +67,49 @@ public sealed class DeclarationIndex
         }
         files[tree] = new FileEntry(path, bom, map, Math.Max(1, lines), input);
     }
+
+    /// <summary>Adds the tree a .razor or .cshtml file generates (#881): ranges of its declarations and facts are those of the file's own text.</summary>
+    public void AddRazorTree(SyntaxTree tree, string path, byte[] bytes, string text, RazorTree razor)
+    {
+        var bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+        var origByte = new int[text.Length + 1];
+        var origLine = new int[text.Length + 1];
+        var b = bom;
+        var line = 1;
+        for (var i = 0; i < text.Length; i++)
+        {
+            origByte[i] = b;
+            origLine[i] = line;
+            var c = text[i];
+            if (c == '\n') line++;
+            if (c < 0x80) b += 1;
+            else if (c < 0x800) b += 2;
+            else if (char.IsHighSurrogate(c) && i + 1 < text.Length) { b += 4; origByte[i + 1] = b - 4; origLine[i + 1] = line; i++; }
+            else b += 3;
+        }
+        origByte[text.Length] = b;
+        origLine[text.Length] = line;
+        var byteAt = razor.Map.Select(k => origByte[k]).ToArray();
+        var root = (CompilationUnitSyntax)tree.GetRoot();
+        var input = Convert.ToHexStringLower(root.ContainsDiagnostics ? SHA256.HashData(bytes) : Surface(root));
+        files[tree] = new FileEntry(path, bom, byteAt, Math.Max(1, text.EndsWith('\n') ? line - 1 : line), input, new RazorEntry(razor, origByte, origLine));
+    }
+
+    public RazorTree? RazorOf(SyntaxTree tree) => files.TryGetValue(tree, out var f) ? f.Razor?.Tree : null;
+
+    /// <summary>The range of text a .razor file itself holds, by the indexes of its characters.</summary>
+    internal FactRange RazorRange(SyntaxTree tree, int start, int end)
+    {
+        var r = files[tree].Razor!;
+        var last = r.OrigByte.Length - 1;
+        end = Math.Clamp(end, 0, last);
+        start = Math.Clamp(start, 0, end);
+        if (start == end && start > 0) start--;
+        return new FactRange(r.OrigByte[start], r.OrigByte[end], r.OrigLine[start], r.OrigLine[end]);
+    }
+
+    /// <summary>Whether a span of a generated tree is text the file did not write itself: a `using` an imports file lends it.</summary>
+    internal bool IsInherited(SyntaxTree tree, TextSpan span) => files[tree].Razor?.Tree.Inherited.Any(i => span.Start < i.Start + i.Length && i.Start < span.End) == true;
 
     /// <summary>
     /// What the facts of other files can depend on: every token and directive outside the bodies a binder never enters from another file.
@@ -125,10 +171,11 @@ public sealed class DeclarationIndex
     /// type's name, so adding, editing or removing such a tree changes no other file's facts but the imports of a `using` that names its
     /// namespace, which a unit of the using file's own keys (#844).
     /// </summary>
-    internal static HashSet<SyntaxTree> Unnamed(IReadOnlyList<SyntaxTree> trees, IReadOnlySet<SyntaxTree> candidates)
+    internal HashSet<SyntaxTree> Unnamed(IReadOnlyList<SyntaxTree> trees, IReadOnlySet<SyntaxTree> candidates)
     {
+        // A .razor file names a component by its tag, which is no C# token (#881).
         var read = trees.AsParallel().AsOrdered().Select(t => (Tree: t, Root: (CompilationUnitSyntax)t.GetRoot())).Select(t => (t.Tree, t.Root,
-            Names: t.Root.DescendantTokens().Where(k => k.IsKind(SyntaxKind.IdentifierToken)).Select(k => k.ValueText).ToHashSet(),
+            Names: t.Root.DescendantTokens().Where(k => k.IsKind(SyntaxKind.IdentifierToken)).Select(k => k.ValueText).Concat(RazorOf(t.Tree)?.Tags.Select(g => g.Name.Split('.')[^1]) ?? []).ToHashSet(),
             Namespaces: t.Root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).OfType<BaseNamespaceDeclarationSyntax>().SelectMany(n => Prefixes(NamespaceOf(n))).ToHashSet())).ToList();
         // Each key, with the one tree that writes it, or null when several do.
         Dictionary<string, SyntaxTree?> names = [], namespaces = [];
@@ -165,6 +212,17 @@ public sealed class DeclarationIndex
     public FactRange RangeOf(SyntaxTree tree, TextSpan span)
     {
         var f = files[tree];
+        if (f.Razor is { } razor)
+        {
+            var (from, to) = (razor.Tree.Map[span.Start], razor.Tree.Map[span.End]);
+            // Text the generator added stands for a place, not for characters: a fact about it (the base class a component has) is cited at the character there.
+            if (f.ByteAt[span.End] <= f.ByteAt[span.Start] && razor.OrigByte.Length > 1)
+            {
+                var at = Math.Min(from, razor.OrigByte.Length - 2);
+                return new FactRange(razor.OrigByte[at], razor.OrigByte[at + 1], razor.OrigLine[at], razor.OrigLine[at]);
+            }
+            return new FactRange(f.ByteAt[span.Start], Math.Max(f.ByteAt[span.Start], f.ByteAt[span.End]), razor.OrigLine[from], Math.Max(razor.OrigLine[from], Math.Min(razor.OrigLine[to], f.LineCount)));
+        }
         var lines = tree.GetLineSpan(span);
         return new FactRange(f.ByteAt[span.Start], f.ByteAt[span.End], lines.StartLinePosition.Line + 1, lines.EndLinePosition.Line + 1);
     }
@@ -288,7 +346,8 @@ public sealed class DeclarationIndex
                 PropertyDeclarationSyntax or IndexerDeclarationSyntax => ("property", true),
                 _ => ("", false),
             };
-            if (declared) Register(model, tree, node, kind, node, list, path);
+            // The method that holds a .razor file's markup is not one the file declares (#881).
+            if (declared && !(f.Razor is not null && node is MethodDeclarationSyntax { Identifier.ValueText: "__Render" })) Register(model, tree, node, kind, node, list, path);
             else if (node is FieldDeclarationSyntax field)
                 foreach (var v in field.Declaration.Variables) Register(model, tree, v, "field", field, list, path);
         }
