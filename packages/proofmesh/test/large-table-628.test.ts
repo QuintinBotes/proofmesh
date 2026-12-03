@@ -23,7 +23,7 @@ const STATUS = `languages 3
 describe('the giant-repository table (#628)', () => {
   it('FR8850: names the four repositories, each pinned and held to a tier and a budget', () => {
     expect(Object.keys(REPOS)).toEqual(['vscode', 'roslyn', 'kubernetes', 'rust-analyzer'])
-    for (const r of Object.values(REPOS) as Array<{ ref: string, budgetMin: number, want: string }>) expect(r.ref && r.budgetMin > 0 && ['precise', 'syntax'].includes(r.want)).toBeTruthy()
+    for (const r of Object.values(REPOS) as Array<{ ref: string, budgetMin: number, want: string }>) expect(r.ref && r.budgetMin > 0 && ['precise', 'syntax', 'scip'].includes(r.want)).toBeTruthy()
   })
 
   it('FR8851: reads cold figures from the index output: counts, failures, fallbacks, adapter peaks and the process tree peak', () => {
@@ -45,6 +45,9 @@ describe('the giant-repository table (#628)', () => {
     expect(verdict({ ...base, cold_s: 1900 })).toContain('over the 30 min budget')
     expect(verdict({ ...base, tiers: { typescript: { precise: 60, syntax: 10 } } })).toContain('10 of 70 typescript files at the syntax tier')
     expect(verdict({ ...base, counts: { failed: 4 } })).toContain('4 files failed')
+    // The census names C# `C#`: a roslyn row reads it, and a language missing from the census never passes (FR9768).
+    expect(verdict({ ...base, language: 'csharp', tiers: { 'C#': { precise: 5, syntax: 5 } } })).toContain('5 of 10 csharp files at the syntax tier')
+    expect(verdict({ ...base, tiers: {} })).toContain('no typescript files in the census')
     expect(verdict({ ...base, outcome: 'still indexing after 60 min, stopped' })).toBe('missed: still indexing after 60 min, stopped')
     const go = { ...base, language: 'go', want: 'syntax', tiers: { go: { syntax: 9 } } }
     expect(verdict(go)).toBe('syntax tier, in budget: go at the syntax tier, no SCIP index imported')

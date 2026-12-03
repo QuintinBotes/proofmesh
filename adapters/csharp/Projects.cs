@@ -10,6 +10,8 @@ public sealed class StaticProject
     public required string Directory { get; init; }
     public required string AssemblyName { get; init; }
     public required bool Web { get; init; }
+    /// <summary>Whether the SDK compiles .razor and .cshtml files (Web, Razor, BlazorWebAssembly).</summary>
+    public required bool RazorSdk { get; init; }
     public required bool ImplicitUsings { get; init; }
     public required bool DefaultCompileItems { get; init; }
     public List<string> ProjectReferences { get; } = [];
@@ -38,6 +40,7 @@ public sealed class StaticProject
             Path = relPath, Directory = dir,
             AssemblyName = Prop("AssemblyName") ?? System.IO.Path.GetFileNameWithoutExtension(relPath),
             Web = sdk.Contains("Microsoft.NET.Sdk.Web", StringComparison.OrdinalIgnoreCase),
+            RazorSdk = new[] { "Microsoft.NET.Sdk.Web", "Microsoft.NET.Sdk.Razor", "Microsoft.NET.Sdk.BlazorWebAssembly" }.Any(s => sdk.Contains(s, StringComparison.OrdinalIgnoreCase)),
             ImplicitUsings = string.Equals(Get("ImplicitUsings"), "enable", StringComparison.OrdinalIgnoreCase) || string.Equals(Get("ImplicitUsings"), "true", StringComparison.OrdinalIgnoreCase),
             DefaultCompileItems = !string.Equals(Get("EnableDefaultCompileItems"), "false", StringComparison.OrdinalIgnoreCase),
         };

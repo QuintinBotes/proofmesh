@@ -99,11 +99,12 @@ public static class Extractor
             if (!closed.Contains("")) detail["closed"] = string.Join('|', closed);
             rels.Add(new FactRelationship("references", "semantic_resolver", FactRef.Sym(owner), site, external is null ? "resolved" : "resolved_external", external ?? FactRef.Sym(target), Detail: detail, Sites: more.Count > 0 ? more : null));
         }
+        if (index.RazorOf(tree) is { } razor) unresolved += RazorFacts(model, tree, index, razor, unbound, rels);
         // C# has no per-type import: a `using` names a namespace, and a type in the same namespace needs none. A file that uses a type or
         // member declared in another file imports that file, in the same namespace or not, cited at its first use.
         var imported = new HashSet<string>();
         foreach (var r in rels.ToList())
-            if (r.Resolution == "resolved" && r.Detail?.ContainsKey("inferred") != true && r.Type is "calls" or "references" or "inherits" or "implements" or "overrides" && r.Target?.Symbol is { } t
+            if (r.Resolution == "resolved" && r.Detail?.ContainsKey("inferred") != true && r.Type is "calls" or "references" or "inherits" or "implements" or "overrides" or "renders" or "injects" && r.Target?.Symbol is { } t
                 && index.PathOfId(t) is { } to && to != path && imported.Add(to))
                 rels.Add(new FactRelationship("imports", "semantic_resolver", FactRef.OfFile(path), r.Site, "resolved", FactRef.OfFile(to)));
         foreach (var (directive, to) in UsingImports(model, index))
@@ -116,10 +117,55 @@ public static class Extractor
         return new FileFacts(rels, unresolved);
     }
 
+    /// <summary>
+    /// What a .razor file says beyond its C# (#881): a capitalised tag renders the component of that name, as it binds from inside the file's class (so its
+    /// `@using` lines count), and an `@inject` injects the type it names. A component or type of the repository is a resolved fact; one that binds nowhere
+    /// is unresolved, since the file may render something the analysis could not load; one from a framework or package is not recorded. Returns the unresolved count.
+    /// </summary>
+    private static int RazorFacts(SemanticModel model, SyntaxTree tree, DeclarationIndex index, RazorTree razor, string unbound, List<FactRelationship> rels)
+    {
+        var path = index.PathOf(tree)!;
+        var unresolved = 0;
+        var root = tree.GetRoot();
+        var owner = root.DescendantNodes().OfType<ClassDeclarationSyntax>().FirstOrDefault() is { } declaration && model.GetDeclaredSymbol(declaration) is { } symbol ? index.LocalIdOf(symbol) : null;
+        if (owner is null) return 0;
+        foreach (var tag in razor.Tags)
+        {
+            var site = new FactSite(path, index.RazorRange(tree, tag.Start, tag.End));
+            var found = tag.Name.Contains('.')
+                ? model.GetSpeculativeSymbolInfo(razor.ClassBody, SyntaxFactory.ParseTypeName(tag.Name), SpeculativeBindingOption.BindAsTypeOrNamespace).Symbol as INamedTypeSymbol
+                : model.LookupNamespacesAndTypes(razor.ClassBody, null, tag.Name).OfType<INamedTypeSymbol>().FirstOrDefault();
+            if (found is null)
+            {
+                unresolved++;
+                rels.Add(new FactRelationship("renders", "framework_adapter", FactRef.Sym(owner), site, "unresolved", Reason: unbound, Detail: new Dictionary<string, string> { ["rule"] = "razor_component", ["name"] = tag.Name }));
+            }
+            else if (index.LocalIdOf(found) is { } target && target != owner)
+                rels.Add(new FactRelationship("renders", "framework_adapter", FactRef.Sym(owner), site, "resolved", FactRef.Sym(target), Detail: new Dictionary<string, string> { ["rule"] = "razor_component" }));
+        }
+        // What the reading could not follow stays a boundary at the construct, so the file's partial syntax says where and why (#881).
+        foreach (var (why, at) in razor.Gaps)
+            rels.Add(new FactRelationship("references", "framework_adapter", FactRef.Sym(owner), new FactSite(path, index.RazorRange(tree, at, at + 1)), "unresolved", Reason: "outside_capability", Detail: new Dictionary<string, string> { ["rule"] = "razor_gap", ["why"] = why }));
+        foreach (var (start, length) in razor.Injects)
+        {
+            if (root.FindNode(new Microsoft.CodeAnalysis.Text.TextSpan(start, length)).AncestorsAndSelf().OfType<PropertyDeclarationSyntax>().FirstOrDefault() is not { } property) continue;
+            var site = new FactSite(path, index.RangeOf(tree, property.Type.Span));
+            var type = model.GetTypeInfo(property.Type).Type;
+            if (type is null or { TypeKind: TypeKind.Error })
+            {
+                unresolved++;
+                rels.Add(new FactRelationship("injects", "framework_adapter", FactRef.Sym(owner), site, "unresolved", Reason: unbound, Detail: new Dictionary<string, string> { ["rule"] = "razor_inject", ["name"] = property.Type.ToString() }));
+            }
+            else if (index.LocalIdOf(type) is { } target && target != owner)
+                rels.Add(new FactRelationship("injects", "framework_adapter", FactRef.Sym(owner), site, "resolved", FactRef.Sym(target), Detail: new Dictionary<string, string> { ["rule"] = "razor_inject" }));
+        }
+        return unresolved;
+    }
+
     /// <summary>A `using` names a namespace, and every file declaring a type in it (or in a namespace named earlier in the dotted name) is imported, in this order.</summary>
     internal static IEnumerable<(UsingDirectiveSyntax Directive, string Path)> UsingImports(SemanticModel model, DeclarationIndex index) =>
         from directive in model.SyntaxTree.GetRoot().DescendantNodes().OfType<UsingDirectiveSyntax>()
-        where directive.Alias is null && directive.StaticKeyword.IsKind(SyntaxKind.None) && directive.Name is not null
+        where directive.Alias is null && directive.StaticKeyword.IsKind(SyntaxKind.None) && directive.Name is not null && !index.IsInherited(model.SyntaxTree, directive.Span)
         from part in directive.Name!.DescendantNodesAndSelf().OfType<NameSyntax>()
         let ns = model.GetSymbolInfo(part).Symbol as INamespaceSymbol
         where ns is not null
