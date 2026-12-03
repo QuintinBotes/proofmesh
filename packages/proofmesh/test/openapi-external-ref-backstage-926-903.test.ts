@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { indexedRepo, rows, withSnapshot } from './helpers.js'
 
-// #926 and #903: expectations are hand-written from the two synthetic repositories below. FR9780 to FR9786 are the spec entries.
+// #926 and #903: expectations are hand-written from the two synthetic repositories below. FR9800 to FR9806 are the spec entries.
 const OPENAPI = `openapi: 3.0.3
 info:
   title: Ledger.v1
@@ -63,10 +63,43 @@ kind: User
 metadata: {name: someone}
 spec: {}
 `
+const DATA_REFS = `openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              example: {"$ref": "./not-a-ref.json"}
+              examples:
+                inline:
+                  value: {"$ref": "./also-data.json"}
+                shared:
+                  $ref: "./examples.yaml#/shared"
+              schema:
+                type: object
+                properties:
+                  example:
+                    $ref: "./props.yaml#/Example"
+                  note: {type: string, example: "see https://x.test"}
+`
+const DUPLICATE = `apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata: {name: web}
+spec: {type: service, owner: team-a, dependsOn: ["resource:default/db"]}
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata: {name: db}
+spec: {type: database}
+`
 const REPO = { 'settlement/catalog-info.yaml': CATALOG, 'settlement/openapi.yaml': OPENAPI }
 
-describe('FR9780 FR9781 an OpenAPI $ref to another document is recorded as unresolved and never followed', () => {
-  it('FR9780 FR9781 the remote and relative-file refs are rows at their lines from their operations; the same-document ref is not', async () => {
+describe('FR9800 FR9801 an OpenAPI $ref to another document is recorded as unresolved and never followed', () => {
+  it('FR9800 FR9801 the remote and relative-file refs are rows at their lines from their operations; the same-document ref is not', async () => {
     const { dataDir } = await indexedRepo({ 'api/openapi.yaml': OPENAPI })
     withSnapshot(dataDir, (db) => {
       const refs = rows(db, 'references').filter((r) => r.detail?.rule === 'openapi_external_ref')
@@ -80,8 +113,8 @@ describe('FR9780 FR9781 an OpenAPI $ref to another document is recorded as unres
   }, 240000)
 })
 
-describe('FR9782 FR9783 FR9784 FR9785 a Backstage catalog file yields entities, owners and relations', () => {
-  it('FR9782 each entity of a multi-document stream is a symbol of its kind, with its location', async () => {
+describe('FR9802 FR9803 FR9804 FR9805 a Backstage catalog file yields entities, owners and relations', () => {
+  it('FR9802 each entity of a multi-document stream is a symbol of its kind, with its location', async () => {
     const { dataDir } = await indexedRepo(REPO)
     withSnapshot(dataDir, (db) => {
       const symbols = db.prepare("select kind, qualified_name, signature, start_line from symbol where kind in ('service', 'team', 'resource') order by start_line").all() as Array<{ kind: string; qualified_name: string; signature: string; start_line: number }>
@@ -95,7 +128,7 @@ describe('FR9782 FR9783 FR9784 FR9785 a Backstage catalog file yields entities, 
     })
   }, 240000)
 
-  it('FR9783 FR9785 owner and relations resolve by entity ref, case-folded and namespaced; an undeclared one is a named backstage external', async () => {
+  it('FR9803 FR9805 owner and relations resolve by entity ref, case-folded and namespaced; an undeclared one is a named backstage external', async () => {
     const { dataDir } = await indexedRepo(REPO)
     withSnapshot(dataDir, (db) => {
       const edges = rows(db, 'owned_by', 'references', 'depends_on').filter((r) => r.detail?.rule === 'backstage_relation')
@@ -112,7 +145,7 @@ describe('FR9782 FR9783 FR9784 FR9785 a Backstage catalog file yields entities, 
     })
   }, 240000)
 
-  it('FR9784 a local definition links the API to its file, a remote one is recorded unresolved and never fetched', async () => {
+  it('FR9804 a local definition links the API to its file, a remote one is recorded unresolved and never fetched', async () => {
     const { dataDir } = await indexedRepo(REPO)
     withSnapshot(dataDir, (db) => {
       const defs = db.prepare("select s.qualified_name as src, a.resolution, a.reason, a.target_kind, f.path as target from assertion a join symbol s on s.id = a.source_id left join file f on f.id = a.target_id and a.target_kind = 'file' where json_extract(a.detail, '$.rule') = 'backstage_definition' order by s.qualified_name").all() as Array<Record<string, unknown>>
@@ -122,6 +155,24 @@ describe('FR9782 FR9783 FR9784 FR9785 a Backstage catalog file yields entities, 
       ])
       const caps = JSON.parse(db.prepare("select capabilities from file where path = 'settlement/catalog-info.yaml'").pluck().get() as string)
       expect(caps.symbols).toBe('partial')
+    })
+  }, 240000)
+
+  it('FR9800 a $ref inside an example, an examples array or an Example Object value is data, a property named example and an examples member Reference are not', async () => {
+    const { dataDir } = await indexedRepo({ 'api/openapi.yaml': DATA_REFS })
+    withSnapshot(dataDir, (db) => {
+      const refs = rows(db, 'references').filter((r) => r.detail?.rule === 'openapi_external_ref')
+      expect(refs.map((r) => [r.detail!.ref, r.line])).toEqual([['./examples.yaml#/shared', 16], ['./props.yaml#/Example', 21]])
+    })
+  }, 240000)
+
+  it('FR9803 a ref that two catalog files declare is ambiguous between both, never the one read last', async () => {
+    const { dataDir } = await indexedRepo({ 'a/catalog-info.yaml': DUPLICATE, 'b/catalog-info.yaml': DUPLICATE.replace('name: web', 'name: other') })
+    withSnapshot(dataDir, (db) => {
+      const dep = db.prepare("select a.id, a.resolution, a.reason from assertion a join symbol s on s.id = a.source_id where a.type = 'depends_on' and s.qualified_name = 'component:default/web'").get() as { id: string; resolution: string; reason: string }
+      expect([dep.resolution, dep.reason]).toEqual(['ambiguous', 'ambiguous'])
+      const candidates = db.prepare('select f.path from assertion_candidate c join symbol s on s.id = c.symbol_id join file f on f.id = s.file_id where c.assertion_id = ? order by f.path').pluck().all(dep.id)
+      expect(candidates).toEqual(['a/catalog-info.yaml', 'b/catalog-info.yaml'])
     })
   }, 240000)
 })

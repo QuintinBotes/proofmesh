@@ -56,14 +56,25 @@ const member = (n: DocNode | undefined, key: string) => (n?.kind === 'object' ? 
 /** The path component of a server URL or `basePath`, without a trailing slash: `https://example.com/v1/` is `/v1`, a bare host is empty. */
 const basePathOf = (url: string) => (/^[a-z][a-z0-9+.-]*:\/\/[^/]*(\/.*)?$/i.exec(url)?.[1] ?? (url.startsWith('/') ? url : '')).replace(/[?#].*$/, '').replace(/\/+$/, '')
 
-/** Every `$ref` whose value is not a same-document fragment (`#/...`): a remote URL or a relative file, which are recorded and never followed (FR9780). */
+/** Keys whose members are names the author chose (a schema property called `example`), so only their values are read as OpenAPI. */
+const NAME_MAPS = new Set(['properties', 'patternProperties', 'definitions', 'schemas', 'responses', 'parameters', 'headers', 'paths', 'requestBodies', 'securitySchemes', 'links', 'callbacks', 'content', 'encoding', 'variables', 'mapping', 'pathItems'])
+
+/**
+ * Every `$ref` whose value is not a same-document fragment (`#/...`): a remote URL or a relative file, which are recorded and never followed (FR9800).
+ * An `example`, an `examples` array and the `value` of an Example Object are data, so a `$ref` string inside them is not a reference (a Reference Object
+ * that is an `examples` member is).
+ */
 export function externalRefs(root: DocNode): Array<{ ref: string; start: number; end: number }> {
   const out: Array<{ ref: string; start: number; end: number }> = []
-  const walk = (n: DocNode) => {
-    if (n.kind === 'array') n.items!.forEach(walk)
+  const add = (m: { key: string; start: number; value: DocNode }) => { if (m.key === '$ref' && m.value.kind === 'string' && !m.value.value!.startsWith('#')) out.push({ ref: m.value.value!, start: m.start, end: m.value.end }); return m.key === '$ref' }
+  const walk = (n: DocNode, names = false) => {
+    if (n.kind === 'array') n.items!.forEach((i) => walk(i))
     else if (n.kind === 'object') for (const m of n.members!) {
-      if (m.key === '$ref' && m.value.kind === 'string' && !m.value.value!.startsWith('#')) out.push({ ref: m.value.value!, start: m.start, end: m.value.end })
-      else walk(m.value)
+      if (names) walk(m.value)
+      else if (add(m)) continue
+      else if (m.key === 'example') continue
+      else if (m.key === 'examples') { if (m.value.kind === 'object') for (const e of m.value.members!) if (e.value.kind === 'object') e.value.members!.forEach(add) }
+      else walk(m.value, NAME_MAPS.has(m.key))
     }
   }
   walk(root)

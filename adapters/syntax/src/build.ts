@@ -14,7 +14,7 @@ import { graphqlDocument, protoContracts } from './contracts.js'
 import { deployFacts } from './deploy.js'
 import { ParseError, catalogLookup, parseXml, readBuildScript, readCatalog, readPom, readSettings, type Catalog, type GradleDep, type Pom, type XNode } from './jvm.js'
 
-const VERSION = '0.3.2'
+const VERSION = '0.3.3'
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 type Fact = Record<string, unknown>
 type Manifest = { path: string; dir: string; text: string; at: Uint32Array; lines: number[] }
@@ -342,7 +342,7 @@ function compute(): { symbols: Fact[]; relationships: Fact[] } {
           seen.add(id)
           symbols.push({ local_id: id, path: file, kind: 'endpoint', name: e.name.split(' ')[1], qualified_name: e.name, range: rangeOf(m, e.start, e.end), signature: e.operationId ? `operationId: ${e.operationId}` : null })
         }
-        // A remote or relative-file $ref is never fetched or read (FR9780): each is an unresolved row at its line, from the operation it sits in, and the file reports partial.
+        // A remote or relative-file $ref is never fetched or read (FR9800): each is an unresolved row at its line, from the operation it sits in, and the file reports partial.
         const refs = found ? externalRefs(tree) : []
         for (const r of refs) {
           const owner = found!.endpoints.find((e) => e.start <= r.start && r.end <= e.end)

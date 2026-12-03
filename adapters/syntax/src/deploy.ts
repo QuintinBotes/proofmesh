@@ -25,7 +25,7 @@ const DOCKERFILE = /(^|\/)(Dockerfile(\.[^/]+)?|[^/]+\.dockerfile)$/
 const COMPOSE = /(^|\/)(compose|docker-compose[^/]*)\.ya?ml$/
 const WORKFLOW = /^\.github\/workflows\/[^/]+\.ya?ml$/
 const GITLAB = /(^|\/)\.gitlab-ci\.yml$/
-// Backstage catalog entities (FR9790): the kinds read, and the symbol kind each is recorded as.
+// Backstage catalog entities (FR9802): the kinds read, and the symbol kind each is recorded as.
 const BACKSTAGE_KINDS: Record<string, string> = { Component: 'service', API: 'service', System: 'service', Resource: 'resource', Group: 'team' }
 const K8S_WORKLOADS = new Set(['Deployment', 'StatefulSet', 'DaemonSet', 'Job', 'CronJob'])
 
@@ -357,9 +357,10 @@ export function deployFacts(paths: string[], ctx: DeployContext): { symbols: Fac
     }
   }
 
-  // Backstage (FR9790 to FR9795): each entity is a symbol; spec.owner is owned_by, providesApis, consumesApis and dependsOn are edges, and an API's
+  // Backstage (FR9802 to FR9805): each entity is a symbol; spec.owner is owned_by, providesApis, consumesApis and dependsOn are edges, and an API's
   // definition file is linked. A reference to an entity no file here declares names it as a backstage external, never a guess; nothing is fetched.
-  const byRef = new Map(entities.map((e) => [e.ref, e]))
+  const byRef = new Map<string, Entity[]>()
+  for (const e of entities) byRef.set(e.ref, [...(byRef.get(e.ref) ?? []), e])
   for (const e of entities) {
     const meta = at(e.root, 'metadata'), spec = at(e.root, 'spec')
     const annotation = lit(at(meta, 'annotations', 'backstage.io/source-location'))
@@ -371,8 +372,9 @@ export function deployFacts(paths: string[], ctx: DeployContext): { symbols: Fac
     const edge = (type: string, relation: string, start: number, end: number, text: string | undefined, defaultKind: string) => {
       const ref = text === undefined ? undefined : refOf(text, defaultKind)
       if (!ref) return
-      const hit = byRef.get(ref)
-      rel(type, e.id, e.doc, start, end, hit ? { resolution: 'resolved', target: { symbol: hit.id } } : external('backstage', ref), 'backstage_relation', { relation, ref })
+      // Two files that declare one ref leave it ambiguous between both, never the one read last.
+      const hits = byRef.get(ref) ?? []
+      rel(type, e.id, e.doc, start, end, hits.length > 1 ? { resolution: 'ambiguous', candidates: hits.map((h) => h.id) } : hits[0] ? { resolution: 'resolved', target: { symbol: hits[0].id } } : external('backstage', ref), 'backstage_relation', { relation, ref })
     }
     const owner = member(spec, 'owner')
     if (owner) edge('owned_by', 'owner', owner.start, owner.value.end, lit(owner.value), 'group')
