@@ -21,7 +21,8 @@ type BufferInput = { snapshot_id: string; path: string; base_hash: string; conte
 
 export function editorListing(name: Control) {
   const inputSchema = loadSchema(`mcp/${name}.json`) as { type: 'object'; description: string }
-  return { name, description: inputSchema.description, inputSchema }
+  // Both change only this connection's in-memory edit view (apply_edit replaces a buffer, discard_edit drops it): idempotent, and no one's saved work is lost.
+  return { name, description: inputSchema.description, inputSchema, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } }
 }
 
 function materialize(dataDir: string, root: string, args: BufferInput): string {
