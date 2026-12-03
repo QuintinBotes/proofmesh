@@ -3,7 +3,7 @@
 A bundle is a directory (`<name>.pmb/`) a person exports from one published snapshot and checks anywhere, with no Proofmesh service or data directory (FR032).
 
 ```
-proofmesh bundle export <repository> --out answers.pmb --query '{"tool":"find_symbols","input":{"text":"invoiceTotal"}}' [--include-source]
+proofmesh bundle export <repository> --out answers.pmb --query '{"tool":"find_symbols","input":{"text":"invoiceTotal"}}' [--include-source] [--writer NAME]
 proofmesh bundle check answers.pmb
 ```
 

@@ -35,7 +35,7 @@ sh bench/parity/run.sh          # then read bench/parity/out/parity.md
   The first run builds the fixture in a directory of its own and renames it into place, so runs that start together
   with no fixture use one whole copy. A `PARITY_FIXTURE` that exists without a `PROVENANCE` note is refused, not
   replaced.
-- Needs Node 22.13+, git, `sqlite3` and `/usr/bin/time`. Comparators are looked up on `PATH`, after
+- Needs Node 22.14+, git, `sqlite3` and `/usr/bin/time`. Comparators are looked up on `PATH`, after
   `$PARITY_TOOLS/bin` and `$PARITY_TOOLS/npm/node_modules/.bin` (default `~/.local/share/proofmesh-parity`, where
   `install.sh` puts them). A comparator that is missing, at another version or failing reads `not run: <reason>` in
   its column; the other columns are still filled and the command exits 0.

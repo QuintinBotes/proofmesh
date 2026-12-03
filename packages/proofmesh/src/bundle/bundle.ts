@@ -2,7 +2,7 @@
 // so `proofmesh bundle check` verifies it with nothing but the directory. Source bytes go in only when the person says so.
 import fs from 'node:fs'
 import path from 'node:path'
-import { canonicalJson, sha256 } from '../core/hash.js'
+import { canonicalJson, derivedId, sha256 } from '../core/hash.js'
 import { ProofmeshError } from '../core/errors.js'
 import { BUNDLE_FORMAT_VERSION, check } from '../core/schemas.js'
 import { Catalog, noSnapshot } from '../meshstore/catalog.js'
@@ -14,6 +14,9 @@ import { queryHash } from '../query/cursor.js'
 export type Query = { tool: string; input: Record<string, unknown> }
 type EvidenceRow = { id: string; path: string; start_line: number; end_line: number; start_byte: number; end_byte: number; object_hash: string }
 
+// The answer's random query id is replaced by one derived from the snapshot and the query, so exporting the same queries again writes the same bytes (FR9772).
+const withDerivedId = <T extends { query_id: string }>(env: T, snapshotId: string, q: Query): T => ({ ...env, query_id: derivedId('q', 16, snapshotId, q.tool, queryHash(q.tool, q.input)) })
+
 export function exportBundle(dataDir: string, repositoryIdOrPath: string, out: string, queries: Query[], includeSource: boolean, writer: string): { dir: string; manifest: Record<string, unknown>; redacted: number } {
   if (fs.existsSync(out)) throw new ProofmeshError('INVALID_ARGUMENT', `${out} already exists`)
   const catalog = Catalog.open(dataDir)
@@ -21,7 +24,7 @@ export function exportBundle(dataDir: string, repositoryIdOrPath: string, out: s
     const repo = catalog.repository(repositoryIdOrPath)
     const snapshot = catalog.currentSnapshot(repo.id)
     if (!snapshot) throw noSnapshot(catalog, repo.id)
-    const envelopes = (queries.length ? queries : [{ tool: 'workspace_status', input: {} }]).map((q) => ({ q, env: runTool(dataDir, q.tool, { ...q.input, repository_id: repo.id, snapshot_id: snapshot.id }) }))
+    const envelopes = (queries.length ? queries : [{ tool: 'workspace_status', input: {} }]).map((q) => ({ q, env: withDerivedId(runTool(dataDir, q.tool, { ...q.input, repository_id: repo.id, snapshot_id: snapshot.id }), snapshot.id, q) }))
     const ids = [...new Set(envelopes.flatMap((e) => e.env.evidence_ids))].sort()
     const db = openSnapshot(catalog, snapshot), store = new EvidenceStore(dataDir)
     try {
@@ -46,7 +49,7 @@ export function exportBundle(dataDir: string, repositoryIdOrPath: string, out: s
         return { ...e, slice_sha256: sha256(slice), file }
       })
       const body = {
-        schema_version: BUNDLE_FORMAT_VERSION, bundle_id: `pmb_${sha256(`${snapshot.id}\n${queryEntries.map((q) => q.sha256).join('\n')}`).slice(0, 24)}`, created_at: new Date().toISOString(), writer,
+        schema_version: BUNDLE_FORMAT_VERSION, bundle_id: `pmb_${sha256(`${snapshot.id}\n${queryEntries.map((q) => q.sha256).join('\n')}`).slice(0, 24)}`, created_at: snapshot.published_at ?? snapshot.created_at, writer,
         snapshot: { id: snapshot.id, repository_id: snapshot.repository_id, analysis_mode: snapshot.analysis_mode, identity_hash: snapshot.identity_hash },
         queries: queryEntries, evidence,
       }

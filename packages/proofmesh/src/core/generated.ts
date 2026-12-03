@@ -2883,7 +2883,7 @@ possibly_used: number
 }
 
 /**
- * Code nothing in the repository uses (FR940): symbols under path_prefix with no resolved use (call, reference, import, inheritance, injection) from another symbol, each with its path:line. Symbols only test code, a framework registration (route, job, handler, DI), or a package's public exports reach are listed apart under reachable_only_by; symbols an inferred edge or an unresolved call by their name could reach are listed under possibly_used with the count of such sites. Lean over MCP: unused rows first, tagged unused, reachable_only_by=<why> or possibly_used sites=<n>. A missing use is evidence only as far as the snapshot resolves calls: read the limitations.
+ * Code nothing in the repository uses (FR940): symbols under path_prefix with no resolved use (call, reference, import, inheritance, injection) from another symbol, each with its path:line. Symbols only test code, a framework registration (route, job, handler, DI), or a package's public exports reach are listed apart under reachable_only_by; symbols an inferred edge or an unresolved call by their name could reach are listed under possibly_used with the count of such sites. Lean over MCP: unused rows first, tagged unused, reachable_only_by=<why> or possibly_used sites=<n>. With include_workspace, uses in the other members of a linked workspace count. A missing use is evidence only as far as the snapshot resolves calls: read the limitations.
  */
 export interface FindUnusedInput {
 /**
@@ -2934,6 +2934,10 @@ include_generated?: boolean
  * Default false: symbols in test code are not checked, and a symbol only test code uses is listed under reachable_only_by test. True checks test code too and counts its uses.
  */
 include_tests?: boolean
+/**
+ * true counts the other repositories of this repository's workspaces as users, from the workspace's sealed link file (#884): a symbol one of them uses through a package or route link is left out, one only its tests use is reachable_only_by test, one a candidate link or an unresolved call by its name could reach is possibly_used with the count, and a public export none of them reaches is unused. A limitation names the members read, any whose snapshot is older than the link file, and any not in it. Files (kind module) are judged on this repository alone. Default false: this repository alone, as before.
+ */
+include_workspace?: boolean
 }
 
 export interface GetAdvisoriesData {
@@ -5176,7 +5180,7 @@ envelope?: ("full" | "compact")
 export interface GetRelationshipsData {
 relationships: {
 assertion_id: string
-type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from")
+type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "defines_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from")
 direction: ("in" | "out")
 resolution: ("resolved" | "resolved_external" | "candidate" | "ambiguous" | "unresolved")
 origin: ("syntax" | "semantic_resolver" | "configuration_adapter" | "framework_adapter" | "contract_match" | "runtime_observation" | "documentation" | "human_assertion" | "model_hypothesis")
@@ -5201,6 +5205,19 @@ generated?: boolean
  * The stable_key of the symbol on the far side (FR280): the key every tool takes as `key`, unique in the snapshot and the same in every tier. Absent when the id is no symbol, such as a file.
  */
 key?: string
+/**
+ * A library member's declared signatures, one per overload, with the XML documentation summary of each, read from the installed library by the adapter (#885); at most 8, each text at most 400 characters.
+ * 
+ * @maxItems 8
+ */
+declarations?: {
+signature: string
+doc?: string
+}[]
+/**
+ * How many overloads the member has, when more than the declarations listed.
+ */
+declaration_count?: number
 }
 site: {
 path: string
@@ -5396,7 +5413,7 @@ direction?: ("in" | "out" | "both")
 /**
  * @minItems 1
  */
-types?: [("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from"), ...(("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from"))[]]
+types?: [("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "defines_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from"), ...(("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "defines_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from"))[]]
 /**
  * @minItems 1
  */
@@ -5552,8 +5569,10 @@ max_depth?: number
 envelope?: ("full" | "compact" | "lean")
 }
 
-export interface GetSymbolData {
-symbol: {
+export type GetSymbolData = ({
+[k: string]: unknown
+} & {
+symbol?: {
 id: string
 kind: ("function" | "class" | "method" | "interface" | "type_alias" | "variable" | "module" | "struct" | "enum" | "property" | "field" | "constructor" | "namespace" | "project" | "package" | "endpoint" | "table" | "message" | "channel" | "job" | "feature_flag" | "config_key" | "env_var" | "team" | "service" | "resource" | "output" | "module_call" | "image" | "workload")
 name: string
@@ -5713,7 +5732,29 @@ evidence_id: string
 generated?: boolean
 }
 }[]
+/**
+ * The answer for an external symbol id (ext_): a member of a library the repository calls, with what its adapter read of the installed library's declarations (#885).
+ */
+external?: {
+id: string
+module: string
+name: string
+qualified_name: string
+/**
+ * A library member's declared signatures, one per overload, with the XML documentation summary of each, read from the installed library by the adapter (#885); at most 8, each text at most 400 characters.
+ * 
+ * @maxItems 8
+ */
+declarations?: {
+signature: string
+doc?: string
+}[]
+/**
+ * How many overloads the member has, when more than the declarations listed.
+ */
+declaration_count?: number
 }
+})
 
 /**
  * A symbol by ID, or a file's module symbol by path, with its declaration evidence and documentation.
@@ -5873,7 +5914,7 @@ generated?: boolean
 incoming: ({
 rows: {
 assertion_id: string
-type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from")
+type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "defines_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from")
 direction: ("in" | "out")
 resolution: ("resolved" | "resolved_external" | "candidate" | "ambiguous" | "unresolved")
 origin: ("syntax" | "semantic_resolver" | "configuration_adapter" | "framework_adapter" | "contract_match" | "runtime_observation" | "documentation" | "human_assertion" | "model_hypothesis")
@@ -5898,6 +5939,19 @@ generated?: boolean
  * The stable_key of the symbol on the far side (FR280): the key every tool takes as `key`, unique in the snapshot and the same in every tier. Absent when the id is no symbol, such as a file.
  */
 key?: string
+/**
+ * A library member's declared signatures, one per overload, with the XML documentation summary of each, read from the installed library by the adapter (#885); at most 8, each text at most 400 characters.
+ * 
+ * @maxItems 8
+ */
+declarations?: {
+signature: string
+doc?: string
+}[]
+/**
+ * How many overloads the member has, when more than the declarations listed.
+ */
+declaration_count?: number
 }
 site: {
 path: string
@@ -5980,7 +6034,7 @@ next_offset: (number | null)
 outgoing: ({
 rows: {
 assertion_id: string
-type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from")
+type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "defines_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from")
 direction: ("in" | "out")
 resolution: ("resolved" | "resolved_external" | "candidate" | "ambiguous" | "unresolved")
 origin: ("syntax" | "semantic_resolver" | "configuration_adapter" | "framework_adapter" | "contract_match" | "runtime_observation" | "documentation" | "human_assertion" | "model_hypothesis")
@@ -6005,6 +6059,19 @@ generated?: boolean
  * The stable_key of the symbol on the far side (FR280): the key every tool takes as `key`, unique in the snapshot and the same in every tier. Absent when the id is no symbol, such as a file.
  */
 key?: string
+/**
+ * A library member's declared signatures, one per overload, with the XML documentation summary of each, read from the installed library by the adapter (#885); at most 8, each text at most 400 characters.
+ * 
+ * @maxItems 8
+ */
+declarations?: {
+signature: string
+doc?: string
+}[]
+/**
+ * How many overloads the member has, when more than the declarations listed.
+ */
+declaration_count?: number
 }
 site: {
 path: string
@@ -6123,7 +6190,7 @@ key?: string
  * 
  * @minItems 1
  */
-types?: [("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from"), ...(("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from"))[]]
+types?: [("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "defines_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from"), ...(("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "reads_env" | "defines_env" | "defines_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "mentions" | "builds_from"))[]]
 /**
  * Only this side, to page it with offset; both sides when absent.
  */
@@ -7143,6 +7210,10 @@ bundle_format: string
  * schemas/snapshot-export/<version>.schema.json, the manifest of a file proofmesh snapshot export writes.
  */
 snapshot_export: string
+/**
+ * schemas/fact-export/<version>.schema.json, one line of the JSON Lines file proofmesh export --format facts writes.
+ */
+fact_export: string
 /**
  * The newest schemas/catalog/NNNN.sql migration.
  */
@@ -9046,6 +9117,16 @@ dynamic_reads: number
 incomplete_files: string[]
 }
 /**
+ * Configuration keys, present when the snapshot has a file or variable that defines any (#883: appsettings*.json keys, and variables of the form A__B for a key): config_key symbols, how many are read but defined nowhere in the repository or defined but never read (by a read of the key or of a section above it), and the first of each by name, at most max_rows.
+ */
+config_keys?: {
+keys: number
+undefined_in_repository: number
+unread: number
+first_undefined: string[]
+first_unread: string[]
+}
+/**
  * Markdown docs' mentions of code (FR820 to FR824): inline code and links resolved to one symbol or file, mentions of several symbols left ambiguous, and stale mentions whose code was renamed, moved or deleted since a snapshot that resolved them, which find_stale_mentions lists. All zero for a snapshot sealed before format 0.12.
  */
 doc_mentions: {
@@ -9154,7 +9235,7 @@ overloads?: Range[]
 }
 }[]
 relationships: {
-type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "builds_from")
+type: ("calls" | "imports" | "contains" | "inherits" | "implements" | "overrides" | "references" | "injects" | "registered_as" | "exposes" | "maps_to" | "runs" | "dispatches_to" | "handles" | "publishes" | "consumes" | "sends_to" | "listens_on" | "evaluates_flag" | "reads_config" | "depends_on" | "depends_on_package" | "owned_by" | "calls_service" | "renders" | "uses_hook" | "provides_context" | "uses_context" | "defines_config" | "builds_from")
 origin: ("syntax" | "semantic_resolver" | "configuration_adapter" | "framework_adapter" | "contract_match" | "runtime_observation" | "documentation" | "human_assertion" | "model_hypothesis")
 source: {
 symbol?: string
@@ -9162,6 +9243,19 @@ file?: string
 external?: {
 module: string
 name: string
+/**
+ * The declared signature and XML documentation summary of each overload of the library member, at most 8 sorted by signature, each text at most 400 characters; the same for every reference to the member.
+ * 
+ * @maxItems 8
+ */
+declarations?: {
+signature: string
+doc?: string
+}[]
+/**
+ * How many overloads the member has, when more than the declarations listed.
+ */
+declaration_count?: number
 }
 }
 site: {
@@ -9189,6 +9283,19 @@ file?: string
 external?: {
 module: string
 name: string
+/**
+ * The declared signature and XML documentation summary of each overload of the library member, at most 8 sorted by signature, each text at most 400 characters; the same for every reference to the member.
+ * 
+ * @maxItems 8
+ */
+declarations?: {
+signature: string
+doc?: string
+}[]
+/**
+ * How many overloads the member has, when more than the declarations listed.
+ */
+declaration_count?: number
 }
 }
 reason?: ("dynamic_element_access" | "untyped_receiver" | "unknown_name" | "chained_callee" | "import_unresolved" | "dynamic_specifier" | "not_indexed" | "dependency_missing" | "configuration_error" | "outside_capability")

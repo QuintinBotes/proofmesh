@@ -29,6 +29,18 @@ describe('FR032 FR052 evidence bundles are checked offline, and carry source onl
     expect(checkBundle(out).failed).toContain('queries/1.json is missing')
   })
 
+  it('FR9772 two exports of one snapshot are byte-identical, and the manifest time is the snapshot\'s own', async () => {
+    const { dataDir, repoId } = await indexedDataDir()
+    const dirs = ['one', 'two'].map(n => path.join(tmpDir('pm-bundle-'), n + '.pmb'))
+    for (const out of dirs) expect(cli(['--data-dir', dataDir, 'bundle', 'export', repoId, '--out', out, '--query', query(dataDir), '--include-source']).status).toBe(0)
+    const files = fs.readdirSync(dirs[0]!, { recursive: true, encoding: 'utf8' }).filter(f => fs.statSync(path.join(dirs[0]!, f)).isFile())
+    expect(files).toContain('manifest.json')
+    for (const f of files) expect(fs.readFileSync(path.join(dirs[1]!, f), "utf8"), f).toBe(fs.readFileSync(path.join(dirs[0]!, f), "utf8"))
+    const manifest = JSON.parse(fs.readFileSync(path.join(dirs[0]!, 'manifest.json'), 'utf8'))
+    expect(manifest.writer).toBe('proofmesh')
+    expect(manifest.created_at).toMatch(/^\d{4}-\d\d-\d\dT/)
+  })
+
   it('without consent no source byte leaves the data directory, and the checker says what it could not verify', async () => {
     const { dataDir, repoId } = await indexedDataDir()
     const out = path.join(tmpDir('pm-bundle-'), 'hashes.pmb')

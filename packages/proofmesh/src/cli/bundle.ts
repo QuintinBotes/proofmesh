@@ -1,14 +1,13 @@
-import os from 'node:os'
 import path from 'node:path'
 import { ProofmeshError } from '../core/errors.js'
 import { checkBundle, exportBundle, type Query } from '../bundle/bundle.js'
 
-const USAGE = 'usage: proofmesh bundle export <repository> --out <dir.pmb> [--query <json>]... [--include-source] | bundle check <dir.pmb>'
+const USAGE = 'usage: proofmesh bundle export <repository> --out <dir.pmb> [--query <json>]... [--include-source] [--writer NAME] | bundle check <dir.pmb>'
 
 export function runBundle(dataDir: string, rest: string[], take: (args: string[], flag: string) => string | undefined, has: (args: string[], flag: string) => boolean): number {
   const opts = [...rest]
   if (opts[0] === 'export' && opts[1]) {
-    const out = take(opts, '--out'), includeSource = has(opts, '--include-source')
+    const out = take(opts, '--out'), includeSource = has(opts, '--include-source'), writer = take(opts, '--writer')
     if (!out) throw new ProofmeshError('INVALID_ARGUMENT', USAGE)
     const queries: Query[] = []
     for (let q = take(opts, '--query'); q; q = take(opts, '--query')) {
@@ -17,7 +16,7 @@ export function runBundle(dataDir: string, rest: string[], take: (args: string[]
       if (typeof parsed.tool !== 'string' || typeof parsed.input !== 'object' || parsed.input === null) throw new ProofmeshError('INVALID_ARGUMENT', '--query takes JSON {"tool": ..., "input": {...}}')
       queries.push(parsed)
     }
-    const { manifest, redacted } = exportBundle(dataDir, opts[1], path.resolve(out), queries, includeSource, `proofmesh by ${os.userInfo().username}`)
+    const { manifest, redacted } = exportBundle(dataDir, opts[1], path.resolve(out), queries, includeSource, writer ?? 'proofmesh')
     const evidence = manifest.evidence as unknown[]
     console.log(`bundle ${manifest.bundle_id} written to ${path.resolve(out)}: ${(manifest.queries as unknown[]).length} queries, ${evidence.length} evidence items${includeSource ? ` with source, as you consented${redacted ? `; ${redacted} of them had credential-shaped spans redacted when the snapshot captured them, so no such value is in the bundle` : ''}` : ', hashes only (add --include-source to include the source bytes)'}`)
     console.log(`check it anywhere with: proofmesh bundle check ${path.resolve(out)}`)

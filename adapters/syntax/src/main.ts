@@ -21,9 +21,10 @@ import { luaBindings } from './lua.js'
 import { goLiteralInitializer, goMethodResult } from './go-scope.js'
 import { zigCalls } from './zig.js'
 import { elixirCall } from './elixir.js'
+import { routeFacts } from './http-routes.js'
 import { webRouteFacts } from './web-routes.js'
 
-const VERSION = '0.8.0'
+const VERSION = '0.8.3'
 const SYNTAX_LANGUAGES = Object.keys(manifest).filter((l) => l !== 'hcl')
 // Tags kinds this tier keeps; variables, fields and properties are mostly locals and parameters, so they are left out. Proofmesh's
 // own queries name a property declared in a type's body `member`, and a database table or view `table`.
@@ -158,11 +159,22 @@ function notebookNamespace(file: string, cell: NotebookCell) {
 
 const errors = (tree: Tree) => { let n = 0; const c = tree.walk(); for (let more = true; more;) { if (c.currentNode.isError || c.currentNode.isMissing) n++; more = c.gotoFirstChild() || c.gotoNextSibling(); while (!more && c.gotoParent()) more = c.gotoNextSibling() } c.delete(); return n }
 
+/** A parse stops after this many of the progress steps tree-sitter reports (one per 100 parser operations; a MiB of C#, the largest file discovery
+ * admits, takes about 5,000), so a file the grammar cannot get through fails alone with this reason, and on every machine alike (#895). */
+const MAX_PARSE_STEPS = Number(process.env.PROOFMESH_TEST_SYNTAX_PARSE_STEPS) || 100_000
+const PARSE_LIMIT = 'parse_step_limit'
+function boundedParse(reader: Parser, text: string): Tree {
+  let steps = 0
+  const tree = reader.parse(text, null, { progressCallback: () => ++steps > MAX_PARSE_STEPS })
+  if (!tree) throw Object.assign(new Error(`the parse passed ${MAX_PARSE_STEPS} steps and was stopped: the file is too large or too deeply nested for the syntax tier`), { detail: PARSE_LIMIT })
+  return tree
+}
+
 /** The Kotlin grammar wants a `;` between a class member and the `}` that closes the body on the same line, and without one it loses the rest of the file (#813). The parse is repeated with the last blank before each such `}` made a `;`, the same length so every offset is the file's, and kept when it has fewer errors. shortcut: a `}` with no blank before it is not repaired, when one turns up add the `;` and map offsets back. */
 function parseRepaired(reader: Parser, grammar: string, text: string): Tree {
-  const tree = reader.parse(text)!
+  const tree = boundedParse(reader, text)
   if (grammar !== 'kotlin' || !tree.rootNode.hasError) return tree
-  const repaired = reader.parse(text.replace(/([^\s{;])([ \t]*)[ \t](?=\})/g, '$1$2;'))!
+  const repaired = boundedParse(reader, text.replace(/([^\s{;])([ \t]*)[ \t](?=\})/g, '$1$2;'))
   const better = errors(repaired) < errors(tree)
   ;(better ? tree : repaired).delete()
   return better ? repaired : tree
@@ -311,10 +323,12 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
   // Scala and PHP start from the package or namespace the source declares instead (FR146).
   const within = (inner: Node, outer: Node) => outer.startIndex <= inner.startIndex && inner.endIndex <= outer.endIndex && outer !== inner
   const packages = PACKAGE_NODES[lang] ? packagesOf(lang, tree.rootNode) : null
+  // A package declaration is a definition in some grammars: it is the package, not a member of the ones around it. Spans are read once, as for `enclosing` (#895).
+  const outers = [...defs, ...scopes].filter((o) => !PACKAGE_NODES[lang]?.includes(o.node.type)).map((o) => ({ o, from: o.node.startIndex, to: o.node.endIndex }))
   const members = symbols.slice(1).filter((s) => s.kind !== 'table').map((s) => {
     const d = defs.find((x) => x.id === s.local_id)!
-    // A package declaration is a definition in some grammars: it is the package, not a member of the ones around it.
-    const chain = [...defs, ...scopes].filter((o) => within(d.node, o.node) && !PACKAGE_NODES[lang]?.includes(o.node.type)).sort((a, b) => a.node.startIndex - b.node.startIndex).map((o) => o.qualified)
+    const from = d.node.startIndex, to = d.node.endIndex
+    const chain = outers.filter((x) => x.o !== d && x.from <= from && to <= x.to).sort((a, b) => a.from - b.from).map((x) => x.o.qualified)
     const parts = [...chain, d.qualified]
     const own = packages?.find((p) => p.node.startIndex <= d.node.startIndex && d.node.endIndex <= p.node.endIndex && !!PACKAGE_NODES[lang]?.includes(d.node.type))
     s.qualified_name = !packages ? `${module}:${parts.join('.')}` : own ? [...packageParts(lang, packages.filter((p) => p !== own), own.node), own.name].join('.') : [...packageParts(lang, packages, d.node), ...parts].join('.')
@@ -345,7 +359,22 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
   for (const s of symbols) { const r = roles.get(s.local_id as string); if (r) s.roles = r }
   // A C or C++ definition is tagged at its declarator, and the body it holds hangs from the function_definition above.
   const extent = (d: (typeof defs)[number]) => { let p = d.node.parent; while (p && /^(pointer|reference|parenthesized)_declarator$/.test(p.type)) p = p.parent; return (lang === 'c' || lang === 'cpp' || lang === 'objc') && d.node.type === 'function_declarator' && p?.type === 'function_definition' ? p : d.node }
-  const enclosing = (n: Node) => defs.filter((d) => within(n, extent(d)) || (d.body && within(n, d.body)) || d.node === n).sort((a, b) => b.node.startIndex - a.node.startIndex)[0]?.id ?? moduleId
+  // Each definition's extent is read once: a node's `parent` walks down from the root, so asking it per call and definition was cubic in a large file (#895).
+  const spansOf = () => defs.map((d) => { const e = extent(d); return { id: d.id, start: d.node.startIndex, from: e.startIndex, to: e.endIndex, ...(d.body ? { bodyFrom: d.body.startIndex, bodyTo: d.body.endIndex } : {}) } })
+  let spans = spansOf()
+  // The innermost: the latest-starting definition that holds the node, the first declared on a tie.
+  const enclosing = (n: Node) => {
+    const s = n.startIndex, e = n.endIndex
+    let best: (typeof spans)[number] | undefined
+    for (const d of spans) if (((d.from <= s && e <= d.to) || (d.bodyFrom !== undefined && d.bodyFrom <= s && e <= d.bodyTo!)) && (!best || d.start > best.start)) best = d
+    return best?.id ?? moduleId
+  }
+  // HTTP routes (#877, #878): Spring's mappings and Go's registrations are endpoints that expose their handlers; an inline Go handler is a function symbol, so its calls are its own.
+  const routes = routeFacts(lang, tree.rootNode, text, { file, module, range, symbolIds: new Set(symbols.map((s) => s.local_id as string)), enclosing })
+  symbols.push(...routes.symbols)
+  defs.push(...routes.defs)
+  // The spans are read again with the route definitions in, so a call in an inline handler is the handler's, not the function that registers it.
+  spans = spansOf()
   const relationships: Array<Record<string, unknown>> = calls.map((c) => ({ type: 'calls', origin: 'syntax', source: { symbol: enclosing(c.node) }, site: { path: file, range: c.site }, resolution: 'unresolved', reason: 'outside_capability', detail: { callee: c.name, ...c.facts, callee_start: String(c.at.start_byte), callee_end: String(c.at.end_byte) } }))
   for (const v of goTypeReferences) relationships.push({
     type: 'references', origin: 'syntax', source: { symbol: v.id }, site: { path: file, range: range(v.node) },
@@ -398,6 +427,7 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
     const declared = symbols.find((s) => s.kind === 'table' && key(s) === t.parts.join('.').toLowerCase())
     relationships.push({ type: 'references', origin: 'syntax', source: { symbol: enclosing(t.name) }, site: { path: file, range: range(t.name) }, ...(declared ? { resolution: 'candidate', candidates: [declared.local_id] } : { resolution: 'unresolved', reason: 'outside_capability' }), detail: { name: t.parts.join('.') } })
   }
+  relationships.push(...routes.relationships)
   // Schema facts (#609): columns, indexes, keys, triggers and the ordered changes a DDL or migration file makes; a table the grammar missed is declared here.
   if (lang === 'sql' && !cell) {
     const migration = migrationOf(file)
@@ -421,7 +451,7 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
   }
   // Imports and references are partial wherever the language names any: this tier resolves neither.
   const named = (capture: string, found: number) => (!query.captureNames.includes(capture) ? 'unsupported' : found ? 'partial' : 'complete')
-  return { symbols, relationships, result: { path: file, status: 'ok', capabilities: { text: 'complete', syntax, symbols: 'partial', imports: query.captureNames.includes('import') ? 'partial' : 'unsupported', references: lua || goTypeReferences.length ? 'partial' : named('reference.table', references.length), resolved_calls: 'unsupported' } } }
+  return { symbols, relationships, result: { path: file, status: 'ok', capabilities: { text: 'complete', syntax, symbols: 'partial', imports: query.captureNames.includes('import') ? 'partial' : 'unsupported', references: lua || goTypeReferences.length ? 'partial' : named('reference.table', references.length), resolved_calls: 'unsupported', ...(routes.relationships.length ? { framework: 'partial' } : {}) } } }
 }
 
 readline.createInterface({ input: process.stdin }).on('line', async (line) => {
@@ -446,9 +476,12 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
           const r = await analyse(p, req.method === 'analyze_calls')
           out.symbols.push(...r.symbols); out.relationships.push(...r.relationships); out.file_results.push(r.result)
         } catch (e) {
-          out.file_results.push({ path: p, status: 'failed', ...(languageOf.get(p) === 'jupyter' ? { detail: (e as Error).message } : {}), capabilities: { text: 'complete', syntax: 'failed' } })
+          const detail = languageOf.get(p) === 'jupyter' ? (e as Error).message : (e as { detail?: string }).detail
+          out.file_results.push({ path: p, status: 'failed', ...(detail ? { detail } : {}), capabilities: { text: 'complete', syntax: 'failed' } })
           out.diagnostics.push({ level: 'error', message: `could not parse ${p}: ${(e as Error).message}` })
         }
+        // Progress: the core's timeout measures silence, so a batch of large files is timed one file at a time (#895).
+        send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `analysed ${p}` } })
       }
       reply(out)
     } else if (req.method === 'shutdown') {

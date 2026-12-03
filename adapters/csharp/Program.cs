@@ -14,8 +14,8 @@ var sendLock = new object();
 void Send(object message) { var bytes = JsonSerializer.SerializeToUtf8Bytes(message, json); lock (sendLock) { stdout.Write(bytes); stdout.WriteByte((byte)'\n'); stdout.Flush(); } }
 
 // The core times out an adapter that stays silent. One step, such as binding a large project on a loaded machine, can take
-// longer than that window, so while a request runs a timer repeats the latest progress every ten seconds. A crashed or
-// deadlocked process stops writing and is still caught.
+// longer than that window, so while a request runs a heartbeat thread repeats the latest progress every ten seconds. Its own
+// thread, not the pool, so workers blocked on a lock cannot hold it back (#922). A crashed or wholly hung process stops writing and is still caught.
 var current = new WorkState();
 void Progress(string message) => current.Message = message;
 string? initStage = null;
@@ -28,12 +28,12 @@ void InitializeProgress(string stage, int done, int total)
     lastInitReport = Stopwatch.GetTimestamp();
     Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = "initializing", initialize = new { stage, done, total } } });
 }
-using var heartbeat = new Timer(_ =>
+Heartbeat.Start(TimeSpan.FromSeconds(10), () =>
 {
     if (current.Busy) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"working: {current.Message}" } });
-}, null, 10000, 10000);
+});
 
-const string AdapterVersion = "0.1.15";
+const string AdapterVersion = "0.1.19";
 CapturedWorkspace? workspace = null;
 string mode = "no_execution";
 var extensionPaths = new List<string>();
@@ -157,17 +157,20 @@ async Task<AnalyzeResult> AnalyzeAsync(IReadOnlyList<string> paths)
         var path = paths[i];
         if (all[i] is not { } facts)
         {
-            result.FileResults.Add(new FileResult(path, "failed", new Dictionary<string, string>(), "not_in_any_project"));
+            // The Razor source generator is not run, so a build-evaluated compilation holds no tree to read a .razor file from (#881).
+            result.FileResults.Add(new FileResult(path, "failed", new Dictionary<string, string>(), Razor.IsRazor(path) && mode == "trusted_build" ? "razor_not_read_in_trusted_build" : "not_in_any_project"));
             continue;
         }
+        var gaps = index.RazorOf(treeByPath[path])?.Gaps.Select(g => g.Why).Distinct().ToList();
         result.Symbols.AddRange(index.SymbolsByPath.GetValueOrDefault(path) ?? []);
         result.Relationships.AddRange(facts.Relationships);
         result.FileResults.Add(new FileResult(path, "ok", new Dictionary<string, string>
         {
             // A region no define enables is skipped by the parser, so what it declares is not in the snapshot: the file's symbols are partial (#855).
-            ["text"] = "complete", ["syntax"] = "complete", ["symbols"] = InactiveCode(treeByPath[path]) ? "partial" : "complete", ["imports"] = "complete",
+            // A .razor construct the generator-free reading does not follow leaves the file's syntax partial, and the file says which (#881).
+            ["text"] = "complete", ["syntax"] = gaps is { Count: > 0 } ? "partial" : "complete", ["symbols"] = InactiveCode(treeByPath[path]) ? "partial" : "complete", ["imports"] = "complete",
             ["references"] = "partial", ["resolved_calls"] = facts.Unresolved > 0 ? "partial" : "complete", ["framework"] = "partial",
-        }));
+        }, gaps is { Count: > 0 } ? $"razor: {string.Join("; ", gaps)}" : null));
     }
     return result;
 }
@@ -199,7 +202,7 @@ object[]? Units(bool fingerprints)
     // A file no other file can read is left out of its project's unit and keyed by its own content and the project's unit, so adding it re-analyses only it (#800).
     // A file linked into several projects is never left out.
     var unnamed = fingerprints
-        ? DeclarationIndex.Unnamed(projectOf.Keys.ToList(), projects!.SelectMany(p => p.Trees.Distinct()).GroupBy(t => t).Where(g => g.Count() == 1 && index.PathOf(g.Key) is not null).Select(g => g.Key).ToHashSet())
+        ? index.Unnamed(projectOf.Keys.ToList(), projects!.SelectMany(p => p.Trees.Distinct()).GroupBy(t => t).Where(g => g.Count() == 1 && index.PathOf(g.Key) is not null).Select(g => g.Key).ToHashSet())
         : [];
     var units = projects!.Select(p => (object)new
     {
@@ -237,7 +240,7 @@ while (await stdin.ReadLineAsync() is { } line)
                 var files = p["files"]!.AsArray().Select(f => (Path: f!["path"]!.GetValue<string>(), Language: f["language"]!.GetValue<string>())).ToList();
                 var root = p["workspace"]!.GetValue<string>();
                 var configText = files.Where(f => f.Language == "csharp-config").ToDictionary(f => f.Path, f => File.ReadAllText(Path.Combine(root, f.Path)));
-                workspace = new CapturedWorkspace(root, files.Where(f => f.Language == "csharp").Select(f => f.Path).ToList(), configText);
+                workspace = new CapturedWorkspace(root, files.Where(f => f.Language is "csharp" or "razor").Select(f => f.Path).ToList(), configText);
                 extensionPaths = p["config"]?["extensions"]?.AsArray().Select(x => x!.GetValue<string>()).ToList() ?? [];
                 conventions = p["config"]?["conventions"]?.DeepClone();
                 clients = p["config"]?["clients"]?.DeepClone();
@@ -251,7 +254,7 @@ while (await stdin.ReadLineAsync() is { } line)
                 foreach (var ext in extensionPaths) toolchain[$"extension:{Path.GetFileName(ext)}"] = File.Exists(ext) ? Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(ext)))[..16] : "missing";
                 Send(new { jsonrpc = "2.0", id, result = new
                 {
-                    adapter = new { id = "csharp", version = AdapterVersion, protocol_version = "1.3", languages = new[] { "csharp" }, toolchain },
+                    adapter = new { id = "csharp", version = AdapterVersion, protocol_version = "1.3", languages = new[] { "csharp", "razor" }, toolchain },
                     capabilities = new Dictionary<string, bool> { ["syntax"] = true, ["symbols"] = true, ["imports"] = true, ["resolved_calls"] = true, ["references"] = true, ["framework"] = true },
                     external_inputs = externalInputs.ToArray(),
                     analysis_mode = mode,
