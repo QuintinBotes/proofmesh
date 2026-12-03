@@ -49,7 +49,7 @@ describe('FR9130 FR9131 FR9132 FR9133 C# code under #if is read where a project 
   })
 
   it('FR9133 the C# adapter is version 0.1.13 or later', () => {
-    const patch = Number(/const string AdapterVersion = "0\.1\.(\d+)";/.exec(fs.readFileSync(`${ROOT}/adapters/csharp/Program.cs`, 'utf8'))?.[1])
-    expect(patch).toBeGreaterThanOrEqual(13)
+    const v = /const string AdapterVersion = "([\d.]+)";/.exec(fs.readFileSync(`${ROOT}/adapters/csharp/Program.cs`, 'utf8'))![1]!.split('.').map(Number)
+    expect(v[0]! * 1e6 + v[1]! * 1e3 + v[2]!).toBeGreaterThanOrEqual(1013)
   })
 })
