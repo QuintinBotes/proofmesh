@@ -5110,6 +5110,36 @@
     ],
     "FR8991": [
       "packages/proofmesh/test/snapshot-patch.test.ts"
+    ],
+    "FR9120": [
+      "packages/proofmesh/test/yaml-long-scalar-854.test.ts"
+    ],
+    "FR9121": [
+      "packages/proofmesh/test/yaml-long-scalar-854.test.ts"
+    ],
+    "FR9122": [
+      "packages/proofmesh/test/yaml-long-scalar-854.test.ts"
+    ],
+    "FR9123": [
+      "packages/proofmesh/test/yaml-long-scalar-854.test.ts"
+    ],
+    "FR9124": [
+      "packages/proofmesh/test/yaml-long-scalar-854.test.ts"
+    ],
+    "FR9130": [
+      "packages/proofmesh/test/csharp-conditional-855.test.ts"
+    ],
+    "FR9131": [
+      "packages/proofmesh/test/csharp-conditional-855.test.ts"
+    ],
+    "FR9132": [
+      "packages/proofmesh/test/csharp-conditional-855.test.ts"
+    ],
+    "FR9133": [
+      "packages/proofmesh/test/csharp-conditional-855.test.ts"
+    ],
+    "FR9134": [
+      "packages/proofmesh/test/csharp-conditional-855.test.ts"
     ]
   },
   "manual": {

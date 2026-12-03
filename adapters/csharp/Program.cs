@@ -33,7 +33,7 @@ using var heartbeat = new Timer(_ =>
     if (current.Busy) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"working: {current.Message}" } });
 }, null, 10000, 10000);
 
-const string AdapterVersion = "0.1.12";
+const string AdapterVersion = "0.1.13";
 CapturedWorkspace? workspace = null;
 string mode = "no_execution";
 var extensionPaths = new List<string>();
@@ -134,6 +134,10 @@ static void Bind(SemanticModel model)
         if (node is Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax or Microsoft.CodeAnalysis.CSharp.Syntax.BaseObjectCreationExpressionSyntax) model.GetSymbolInfo(node);
 }
 
+// A tree with text a conditional directive turned off: the parser skips it, so the declarations in it are not read.
+static bool InactiveCode(SyntaxTree tree) =>
+    tree.GetRoot() is { ContainsDirectives: true } root && root.DescendantTrivia(descendIntoTrivia: false).Any(t => t.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.DisabledTextTrivia));
+
 async Task<AnalyzeResult> AnalyzeAsync(IReadOnlyList<string> paths)
 {
     await EnsureLoadedAsync();
@@ -160,7 +164,8 @@ async Task<AnalyzeResult> AnalyzeAsync(IReadOnlyList<string> paths)
         result.Relationships.AddRange(facts.Relationships);
         result.FileResults.Add(new FileResult(path, "ok", new Dictionary<string, string>
         {
-            ["text"] = "complete", ["syntax"] = "complete", ["symbols"] = "complete", ["imports"] = "complete",
+            // A region no define enables is skipped by the parser, so what it declares is not in the snapshot: the file's symbols are partial (#855).
+            ["text"] = "complete", ["syntax"] = "complete", ["symbols"] = InactiveCode(treeByPath[path]) ? "partial" : "complete", ["imports"] = "complete",
             ["references"] = "partial", ["resolved_calls"] = facts.Unresolved > 0 ? "partial" : "complete", ["framework"] = "partial",
         }));
     }
