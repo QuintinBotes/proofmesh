@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "get_overview.input.schema.json",
   "title": "get_overview input",
-  "description": "Graph of areas: the children of a directory (subdirectories, files) or of a file (its symbols), each with symbol count, and the resolved relationships between them. Single-child chains collapse; text filters to children with a matching symbol.",
+  "description": "Graph of areas: the children of a directory (subdirectories, files) or of a file (its symbols), each with symbol count, and the resolved relationships between them.",
   "type": "object",
   "additionalProperties": false,
   "properties": {

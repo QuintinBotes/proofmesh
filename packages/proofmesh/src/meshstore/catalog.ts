@@ -8,6 +8,7 @@ import { hardenDatabase } from '../core/busy.js'
 import { liveLocks, lockHolder, ownerOf } from './index-lock.js'
 import { schemasDir } from '../core/paths.js'
 import { readSql } from '../core/schemas.js'
+import type { Scope } from '../indexer/scope.js'
 import type { Finding, Unattached } from '../sarif/read.js'
 import type { End, ResolvedCall } from '../observations/calls.js'
 import type { QueryImport } from '../observations/queries.js'
@@ -23,6 +24,8 @@ export type SnapshotRow = {
   pinned: 0 | 1
 }
 
+/** The adapter_config row that holds a repository's scope; no adapter has an id that starts with #. */
+const SCOPE_KEY = '#scope'
 const now = () => new Date().toISOString()
 /** One breaker or retry component of a metrics import (#593): calls through it, how often it fired, and whether a breaker was seen open. */
 export type ResilienceInput = { repository_id: string; kind: 'breaker' | 'retry'; component: string; label: string; service: string | null; calls: number; fired: number; opened: boolean }
@@ -283,6 +286,18 @@ export class Catalog {
     const config = row ? (JSON.parse(row.config) as Record<string, unknown>) : {}
     const installed = this.extensions(adapterId).map((e) => e.path)
     return installed.length ? { ...config, extensions: [...((config.extensions as string[] | undefined) ?? []), ...installed] } : config
+  }
+
+  /** The include and exclude globs a person stored for a repository (#886); empty when none. They share the adapter_config table under a name no adapter has. */
+  scope(repositoryId: string): Scope {
+    const s = this.adapterConfig(repositoryId, SCOPE_KEY) as Partial<Scope>
+    return { include: s.include ?? [], exclude: s.exclude ?? [] }
+  }
+
+  /** Stores a repository's scope, or removes it with an empty one. */
+  setScope(repositoryId: string, scope: Scope): void {
+    if (!scope.include.length && !scope.exclude.length) this.db.prepare('delete from adapter_config where repository_id = ? and adapter_id = ?').run(repositoryId, SCOPE_KEY)
+    else this.setAdapterConfig(repositoryId, SCOPE_KEY, scope)
   }
 
   /** Installing an extension is trusting its code (D13, A14); only the CLI calls this. */
