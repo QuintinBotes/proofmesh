@@ -5161,6 +5161,37 @@
     ],
     "FR9134": [
       "packages/proofmesh/test/csharp-conditional-855.test.ts"
+    ],
+    "FR9180": [
+      "packages/proofmesh/test/patch-add-delete-860.test.ts"
+    ],
+    "FR9181": [
+      "packages/proofmesh/test/patch-add-delete-860.test.ts"
+    ],
+    "FR9182": [
+      "packages/proofmesh/test/patch-add-delete-860.test.ts"
+    ],
+    "FR9183": [
+      "packages/proofmesh/test/patch-add-delete-860.test.ts"
+    ],
+    "FR9184": [
+      "packages/proofmesh/test/patch-add-delete-860.test.ts"
+    ],
+    "FR9185": [
+      "packages/proofmesh/test/patch-add-delete-860.test.ts"
+    ],
+    "FR9186": [
+      "packages/proofmesh/test/patch-add-delete-860.test.ts"
+    ],
+    "FR9190": [
+      "packages/proofmesh/test/patch-add-delete-860.test.ts",
+      "packages/proofmesh/test/pyright-servers.test.ts"
+    ],
+    "FR9191": [
+      "packages/proofmesh/test/patch-add-delete-860.test.ts"
+    ],
+    "FR9192": [
+      "packages/proofmesh/test/patch-add-delete-860.test.ts"
     ]
   },
   "manual": {

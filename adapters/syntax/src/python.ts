@@ -1075,9 +1075,9 @@ const SESSION_FILES = Number(process.env.PROOFMESH_PYRIGHT_TEST_SESSION_FILES) |
 /**
  * How many Pyright servers the files are shared over, a function of the repository alone so that the same commit gives the same rows on any
  * machine: one per SERVER_EVERY Python files, at most MAX_SERVERS, or the number PROOFMESH_PYRIGHT_SERVERS (`pyright_servers` at initialize) names.
- * Only the adapter's memory budget lowers it (a server is about SERVER_MB, and no more than half the budget may be servers); the number in use
- * is then in the toolchain, so a snapshot made with another number has another identity. The cores never decide it: they set `concurrency`, how many
- * servers work at once, which changes no assignment.
+ * Only the adapter's memory budget lowers it (a server is about SERVER_MB, and no more than half the budget may be servers). The number is not in
+ * the toolchain (#861): a file's facts are the same on whichever server and session it is dealt to (FR9153), so a file crossing a multiple of
+ * SERVER_EVERY re-keys nothing. The cores never decide it: they set `concurrency`, how many servers work at once, which changes no assignment.
  */
 const SERVER_MB = 1500, SERVER_EVERY = 150, MAX_SERVERS = 8
 function serverCount(files: number, asked: unknown): number {
@@ -1331,7 +1331,7 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
       for (let i = 0; i < servers; i++) sessions.push(new Session())
       await Promise.all(sessions.map((x) => x.start()))
       reply({
-        adapter: { id: 'python', version: VERSION, protocol_version: '1.3', languages: ['python'], toolchain: { ...toolchain(['python']), pyright: PYRIGHT_OFF ? 'off' : pyrightVersion, pyright_unannotated: unannotated, ...(sessions.length > 1 ? { pyright_servers: String(sessions.length) } : {}) } },
+        adapter: { id: 'python', version: VERSION, protocol_version: '1.3', languages: ['python'], toolchain: { ...toolchain(['python']), pyright: PYRIGHT_OFF ? 'off' : pyrightVersion, pyright_unannotated: unannotated } },
         capabilities: { symbols: true, imports: true, resolved_calls: !PYRIGHT_OFF }, external_inputs: distributions.map((d) => `pypi:${d.replace(/-(?=[^-]*$)/, '/')}`), units: await units(),
       })
     } else if (req.method === 'workspace') {

@@ -81,20 +81,10 @@ describe('#740 an added or deleted file patches the snapshot', () => {
     expect(step(repo, d, () => remove(repo, 'pkg/b.go'))).toEqual(PATCHED)
   }, 600_000)
 
-  it('FR7974 a file that fails, and Python and C# files build whole, and say why', () => {
+  it('FR7974 a file that fails builds whole, and says why (Python and C# files patch since #860: patch-add-delete-860.test.ts)', () => {
     const ts = repoOf({}, 'ts-invoicing')
     expect(step(ts.repo, ts.d, () => write(ts.repo, 'packages/format/src/blob.ts', Buffer.from([0xff, 0xfe, 0x00, 0x41])))).toEqual({ patched: false, why: 'the files differ: packages/format/src/blob.ts is added and no patching adapter analyses it' })
     expect(step(ts.repo, ts.d, () => write(ts.repo, 'packages/format/src/home.ts', 'export const home = process.env.HOME ?? "";\n'))).toEqual(PATCHED)
     expect(step(ts.repo, ts.d, () => { remove(ts.repo, 'packages/format/src/home.ts'); write(ts.repo, 'packages/format/src/away.ts', 'export const away = 1;\n') })).toEqual(PATCHED)
-    const py = repoOf({ 'app/a.py': 'def a():\n    return 1\n', 'app/c.py': 'def c():\n    return a()\n' })
-    expect(step(py.repo, py.d, () => write(py.repo, 'app/b.py', 'def b():\n    return 2\n')).patched).toBe(false)
-    expect(step(py.repo, py.d, () => remove(py.repo, 'app/a.py'))).toEqual({ patched: false, why: 'the files differ: 0 added, 1 removed (app/a.py)' })
-    const cs = repoOf({
-      'Lib/Lib.csproj': '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>',
-      'Lib/A.cs': 'namespace Demo; public class A { public int Run() => 1; }\n',
-      'Lib/C.cs': 'namespace Demo; public class C { public int Run() => new A().Run(); }\n',
-    })
-    expect(step(cs.repo, cs.d, () => write(cs.repo, 'Lib/B.cs', 'namespace Demo; public class B { public int Run() => 2; }\n')).patched).toBe(false)
-    expect(step(cs.repo, cs.d, () => { remove(cs.repo, 'Lib/A.cs'); write(cs.repo, 'Lib/C.cs', 'namespace Demo; public class C { public int Run() => 3; }\n') })).toEqual({ patched: false, why: 'the files differ: 0 added, 1 removed (Lib/A.cs)' })
   }, 600_000)
 })
