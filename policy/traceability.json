@@ -5476,6 +5476,33 @@
     "FR9318": [
       "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
     ],
+    "FR9760": [
+      "packages/proofmesh/test/large-table-scip-896-897.test.ts"
+    ],
+    "FR9761": [
+      "packages/proofmesh/test/large-table-scip-896-897.test.ts"
+    ],
+    "FR9762": [
+      "packages/proofmesh/test/large-table-scip-896-897.test.ts"
+    ],
+    "FR9763": [
+      "packages/proofmesh/test/large-table-scip-896-897.test.ts"
+    ],
+    "FR9764": [
+      "packages/proofmesh/test/large-table-scip-896-897.test.ts"
+    ],
+    "FR9765": [
+      "packages/proofmesh/test/scip-member-named-as-type-896.test.ts"
+    ],
+    "FR9766": [
+      "packages/proofmesh/test/scip-member-named-as-type-896.test.ts"
+    ],
+    "FR9767": [
+      "packages/proofmesh/test/large-table-scip-896-897.test.ts"
+    ],
+    "FR9768": [
+      "packages/proofmesh/test/large-table-628.test.ts"
+    ],
     "FR9319": [
       "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
     ],
@@ -5534,6 +5561,30 @@
     ],
     "FR9655": [
       "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR9680": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9681": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9682": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9683": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9684": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9685": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9686": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
+    ],
+    "FR9687": [
+      "packages/proofmesh/test/find-unused-workspace.test.ts"
     ],
     "FR9700": [
       "e2e/open-in-editor.spec.ts"

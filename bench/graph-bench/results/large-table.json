@@ -1,0 +1,490 @@
+{
+  "machine": {
+    "cpu": "Apple M5 Max",
+    "cores": 18,
+    "memory_gb": 64,
+    "platform": "darwin 27.2.0"
+  },
+  "rows": [
+    {
+      "name": "vscode",
+      "ref": "1.149.0",
+      "language": "typescript",
+      "want": "precise",
+      "budget_min": 35,
+      "outcome": "finished",
+      "cold_s": 1380.524,
+      "tiers": {
+        "TypeScript": {
+          "precise": 16735
+        },
+        "CSS": {
+          "none": 580
+        },
+        "JavaScript": {
+          "precise": 135
+        },
+        "Rust": {
+          "syntax": 123
+        },
+        "Shell": {
+          "syntax": 83
+        },
+        "PowerShell": {
+          "none": 30
+        },
+        "Batchfile": {
+          "none": 24
+        },
+        "Inno": {
+          "none": 19
+        },
+        "C++": {
+          "syntax": 17
+        },
+        "Python": {
+          "precise": 9
+        },
+        "C#": {
+          "precise": 6
+        },
+        "Scheme": {
+          "none": 5
+        },
+        "Less": {
+          "none": 4
+        },
+        "SCSS": {
+          "none": 4
+        },
+        "Go": {
+          "syntax": 3
+        },
+        "PHP": {
+          "syntax": 3
+        },
+        "CoffeeScript": {
+          "none": 2
+        },
+        "Dockerfile": {
+          "syntax": 2
+        },
+        "Java": {
+          "syntax": 2
+        },
+        "Ruby": {
+          "syntax": 2
+        },
+        "C": {
+          "syntax": 1
+        },
+        "Clojure": {
+          "none": 1
+        },
+        "Cuda": {
+          "none": 1
+        },
+        "Dart": {
+          "syntax": 1
+        },
+        "F#": {
+          "none": 1
+        },
+        "Groovy": {
+          "none": 1
+        },
+        "HLSL": {
+          "none": 1
+        },
+        "Julia": {
+          "none": 1
+        },
+        "Lua": {
+          "syntax": 1
+        },
+        "Makefile": {
+          "none": 1
+        },
+        "Objective-C": {
+          "syntax": 1
+        },
+        "R": {
+          "none": 1
+        },
+        "Raku": {
+          "none": 1
+        },
+        "SQL": {
+          "syntax": 1
+        },
+        "Swift": {
+          "syntax": 1
+        },
+        "fish": {
+          "none": 1
+        },
+        "Handlebars": {
+          "none": 2
+        },
+        "Pug": {
+          "none": 2
+        },
+        "HTML+Razor": {
+          "none": 1
+        },
+        "JSON": {
+          "none": 1021
+        },
+        "YAML": {
+          "none": 840
+        },
+        "Jest": {
+          "none": 348
+        },
+        "SVG": {
+          "none": 216
+        },
+        "Ignore": {
+          "none": 131
+        },
+        "HTML": {
+          "none": 118
+        },
+        "Jupyter": {
+          "syntax": 74
+        },
+        "Diff": {
+          "none": 52
+        },
+        "XML": {
+          "none": 37
+        },
+        "TOML": {
+          "none": 14
+        },
+        "Git": {
+          "none": 5
+        },
+        "CODEOWNERS": {
+          "none": 2
+        },
+        "TeX": {
+          "none": 2
+        },
+        "desktop": {
+          "none": 2
+        },
+        "BibTeX": {
+          "none": 1
+        },
+        "Dotenv": {
+          "none": 1
+        },
+        "EditorConfig": {
+          "none": 1
+        },
+        "INI": {
+          "none": 1
+        },
+        "Mermaid": {
+          "none": 1
+        },
+        "Pic": {
+          "none": 1
+        },
+        "other": {
+          "none": 1166
+        }
+      },
+      "load": [
+        33.22021484375,
+        34.1171875,
+        4.48681640625
+      ],
+      "contended": true,
+      "files": 22002,
+      "adapter_peak_mb": {
+        "typescript": 12800,
+        "csharp": 144,
+        "python": 709,
+        "build": 118,
+        "syntax": 609
+      },
+      "process_tree_peak_mb": 13237,
+      "counts": {
+        "discovered": 22002,
+        "indexed": 17470,
+        "excluded": 43,
+        "unsupported": 4489,
+        "failed": 0
+      },
+      "fallbacks": [],
+      "failed_files": [],
+      "memory": []
+    },
+    {
+      "name": "roslyn",
+      "ref": "eef62713f4ac1bd0a07310e85c23cf45135ea71b",
+      "language": "csharp",
+      "want": "precise",
+      "budget_min": 45,
+      "outcome": "index exited 1: proofmesh: ADAPTER_UNSUPPORTED: adapter syntax-fallback analyze timed out: no message from the adapter for 60000 ms (stopped with SIGKILL) while analysing src/Compilers/CSharp/Test/Semantic/Semantics/OperatorTests.cs and 19 more of its batch",
+      "cold_s": null,
+      "tiers": {},
+      "load": [
+        4.244140625,
+        52.9365234375,
+        40.31005859375
+      ],
+      "contended": true,
+      "files": 35505,
+      "adapter_peak_mb": {},
+      "process_tree_peak_mb": 9365,
+      "counts": null,
+      "fallbacks": [],
+      "failed_files": [],
+      "memory": []
+    },
+    {
+      "name": "kubernetes",
+      "ref": "v1.37.3",
+      "language": "go",
+      "want": "scip",
+      "budget_min": 15,
+      "outcome": "finished",
+      "cold_s": 948.62,
+      "tiers": {
+        "Go": {
+          "syntax": 7991,
+          "scip": 5391
+        },
+        "Shell": {
+          "syntax": 311
+        },
+        "Makefile": {
+          "syntax": 24,
+          "none": 1
+        },
+        "Dockerfile": {
+          "syntax": 41
+        },
+        "Python": {
+          "precise": 7
+        },
+        "C": {
+          "syntax": 3
+        },
+        "PowerShell": {
+          "none": 6
+        },
+        "sed": {
+          "none": 4
+        },
+        "YAML": {
+          "syntax": 6260,
+          "none": 116
+        },
+        "JSON": {
+          "none": 1152,
+          "precise": 76
+        },
+        "Protocol Buffer": {
+          "precise": 100
+        },
+        "Ignore List": {
+          "none": 17
+        },
+        "Go Checksums": {
+          "none": 40
+        },
+        "Go Module": {
+          "precise": 39
+        },
+        "Git Attributes": {
+          "none": 6
+        },
+        "Go Template": {
+          "none": 1
+        },
+        "Go Workspace": {
+          "precise": 6
+        },
+        "SVG": {
+          "none": 4
+        },
+        "Graphviz (DOT)": {
+          "none": 3
+        },
+        "CSV": {
+          "none": 2
+        },
+        "HTML": {
+          "none": 1
+        },
+        "Markdown": {
+          "none": 286
+        },
+        "Text": {
+          "none": 236
+        },
+        "Gettext Catalog": {
+          "none": 13
+        },
+        "unknown": {
+          "none": 2636
+        },
+        "other": {
+          "none": 1010
+        }
+      },
+      "load": [
+        16.1640625,
+        82.203125,
+        9.5166015625
+      ],
+      "contended": true,
+      "files": 31266,
+      "scip": {
+        "tool": "scip-go",
+        "version": "v0.2.9",
+        "status": "ok",
+        "file": "/var/folders/5c/q01zh09n3wg6xp9b79fjtdn00000gn/T/large-kubernetes-CZOlg9/scip-out/index.scip",
+        "bytes": 326979702,
+        "gen_s": 135.372,
+        "prepare_s": 0.059,
+        "import_s": 3.307
+      },
+      "adapter_peak_mb": {
+        "python": 736,
+        "build": 311,
+        "syntax": 216,
+        "scip": 897
+      },
+      "process_tree_peak_mb": 5640,
+      "counts": {
+        "discovered": 31266,
+        "indexed": 20249,
+        "excluded": 5483,
+        "unsupported": 5534,
+        "failed": 0
+      },
+      "fallbacks": [],
+      "failed_files": [],
+      "memory": []
+    },
+    {
+      "name": "rust-analyzer",
+      "ref": "2026-11-30",
+      "language": "rust",
+      "want": "scip",
+      "budget_min": 10,
+      "outcome": "finished",
+      "cold_s": 45.814,
+      "tiers": {
+        "Rust": {
+          "scip": 944,
+          "syntax": 571
+        },
+        "TypeScript": {
+          "precise": 30
+        },
+        "Dockerfile": {
+          "syntax": 1
+        },
+        "JavaScript": {
+          "precise": 1
+        },
+        "Python": {
+          "precise": 1
+        },
+        "Shell": {
+          "syntax": 1
+        },
+        "TOML": {
+          "precise": 50,
+          "none": 11
+        },
+        "HTML": {
+          "none": 36
+        },
+        "JSON": {
+          "none": 13,
+          "precise": 3
+        },
+        "YAML": {
+          "syntax": 10,
+          "none": 5
+        },
+        "Ignore List": {
+          "none": 7
+        },
+        "JSON with Comments": {
+          "precise": 1,
+          "none": 1
+        },
+        "SVG": {
+          "none": 2
+        },
+        "EditorConfig": {
+          "none": 1
+        },
+        "Git Attributes": {
+          "none": 1
+        },
+        "Git Revision List": {
+          "none": 1
+        },
+        "Text": {
+          "none": 94
+        },
+        "Markdown": {
+          "none": 51
+        },
+        "AsciiDoc": {
+          "none": 1
+        },
+        "unknown": {
+          "none": 556
+        },
+        "binary": {
+          "none": 2
+        }
+      },
+      "load": [
+        9.1376953125,
+        9.1376953125,
+        6.4287109375
+      ],
+      "contended": false,
+      "files": 2397,
+      "scip": {
+        "tool": "rust-analyzer",
+        "version": "2026-11-09",
+        "status": "ok",
+        "file": "/var/folders/5c/q01zh09n3wg6xp9b79fjtdn00000gn/T/large-rust-analyzer-OTtiu0/scip-out/index.scip",
+        "bytes": 50258233,
+        "gen_s": 45.424,
+        "prepare_s": 8.973,
+        "import_s": 0.514
+      },
+      "adapter_peak_mb": {
+        "typescript": 265,
+        "python": 301,
+        "build": 87,
+        "syntax": 171,
+        "scip": 887
+      },
+      "process_tree_peak_mb": 1012,
+      "counts": {
+        "discovered": 2397,
+        "indexed": 1613,
+        "excluded": 2,
+        "unsupported": 782,
+        "failed": 0
+      },
+      "fallbacks": [],
+      "failed_files": [],
+      "memory": []
+    }
+  ]
+}
