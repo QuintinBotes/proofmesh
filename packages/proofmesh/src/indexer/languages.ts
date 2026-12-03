@@ -71,7 +71,8 @@ export const BUILT_IN: AdapterSpec[] = [
     // Vue and Svelte components are TypeScript or JavaScript in a container: their script blocks join the project (FR2280).
     id: 'typescript', languages: new Set(['typescript', 'javascript', 'vue', 'svelte', 'astro']), extensions: TS, fallback: true,
     // Prisma schemas name the tables Prisma Client code queries (A36); the syntax tier still analyses them as sources.
-    isConfig: (name) => /^(tsconfig|jsconfig)(\..+)?\.json$/.test(name) || name === 'package.json' || /\.prisma$/i.test(name),
+    // An Angular component's template is read from the workspace beside its component, so it is captured with the adapter's configuration (#882).
+    isConfig: (name) => /^(tsconfig|jsconfig)(\..+)?\.json$/.test(name) || name === 'package.json' || /\.prisma$/i.test(name) || /\.component\.html$/i.test(name),
     entry: () => process.env.PROOFMESH_TS_ADAPTER ?? createRequire(import.meta.url).resolve('@proofmesh/adapter-typescript'),
     unavailable: () => 'adapter_unavailable:typescript',
   },

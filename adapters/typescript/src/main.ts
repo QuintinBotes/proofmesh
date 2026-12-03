@@ -7,10 +7,11 @@ import readline from 'node:readline'
 import type * as TS from 'typescript'
 import { graphqlDocument } from '../../syntax/src/contracts.js'
 import { declaredFacts, type ClientRule } from './declared-clients.js'
+import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.29'
+const VERSION = '0.2.30'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
@@ -392,6 +393,8 @@ function buildProjects(): void {
   }
   lap('declarations')
   indexRoutes(declarationProgress)
+  indexNextRoutes(declarationProgress)
+  indexAngular(declarationProgress)
   indexResolvers(declarationProgress)
   lap('routes and resolvers')
   const digest = createHash('sha256').update(JSON.stringify(files.map((f) => f.path).sort()))
@@ -1698,7 +1701,7 @@ function indexRoutes(progress: () => void): void {
     if (!parents.length) return receivers.get(key) === 'app' ? [''] : []
     return parents.flatMap((m) => (seen.has(m.parent) ? [] : !m.prefixes ? [null] : prefixesOf(m.parent, new Set([...seen, m.parent])).flatMap((outer) => (outer === null ? [null] : m.prefixes!.map((p) => joinPath(outer, p))))))
   }
-  const declared = new Set<string>()
+  const declared = declaredEndpoints
   for (const r of routes) {
     progress()
     const sf = r.site.getSourceFile(), site = { path: r.file, range: range(sf, r.site.getStart(sf), r.site.getEnd()) }
@@ -1712,6 +1715,164 @@ function indexRoutes(progress: () => void): void {
       const id = `fw#endpoint#${name}`
       if (!declared.has(id)) { declared.add(id); symbolsByFile.get(r.file)!.push({ local_id: id, path: r.file, kind: 'endpoint', name, qualified_name: name, range: site.range, signature: null }) }
       facts.push({ type: 'exposes', origin: 'framework_adapter', source: { symbol: id }, site, resolution: 'resolved', target: { symbol: r.handler }, detail: { rule: r.rule } })
+    }
+  }
+}
+
+/** Endpoints already declared by a file, so one several files name is declared by the first (smallest) path. */
+const declaredEndpoints = new Set<string>()
+/** A Next.js route file's verdict by path, in its unit's id: whether a sibling `page` file exists changes its facts though neither file's text does (FR9600). */
+const nextKeys = new Map<string, string>()
+const NEXT_VERBS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])
+const nextRoots = new Map<string, boolean>()
+/** Whether a directory is a Next.js application's root: its package.json depends on `next`. */
+function isNextRoot(dir: string): boolean {
+  if (!nextRoots.has(dir)) {
+    const json = files.some((f) => f.path === (dir ? `${dir}/package.json` : 'package.json')) ? readJson(path.join(workspace, dir, 'package.json')) : undefined
+    nextRoots.set(dir, !!json && ['dependencies', 'devDependencies', 'peerDependencies'].some((k) => json[k] && typeof json[k] === 'object' && 'next' in json[k]))
+  }
+  return nextRoots.get(dir)!
+}
+/** A route segment as an endpoint name writes it: `[id]` is `{id}`, `[...rest]` and `[[...rest]]` are catch-alls `{*rest}` and `{*rest?}`; a route group `(g)` is no segment. */
+const nextSegment = (s: string) => (/^\(.*\)$/.test(s) ? '' : s.replace(/^\[\[\.\.\.(.+)\]\]$/, '{*$1?}').replace(/^\[\.\.\.(.+)\]$/, '{*$1}').replace(/^\[(.+)\]$/, '{$1}'))
+
+/**
+ * Next.js server routes (#876, FR9600 to FR9607), declared by where the file is: in an application (a package that depends on `next`), the
+ * exported `GET`, `POST`, ... of an App Router `app/**\/route.ts` and the default export of a Pages Router `pages/api/**`. Each endpoint
+ * (`GET api/orders/{id}`, or `ANY api/health` for a pages handler) exposes the code that handles it, rule nextjs_route. A `route` file beside a
+ * `page` file, or under a private (`_x`) or parallel-route (`@x`) folder, is no endpoint, and its exports say why.
+ */
+// shortcut: intercepting routes `(.)x`, `basePath`, `i18n` locales, `pageExtensions` and `rewrites` in next.config are not read; add them when a repository relies on them.
+function indexNextRoutes(progress: () => void): void {
+  const listed = new Set(files.map((f) => f.path))
+  for (const p of [...projectOf.keys()].sort()) {
+    progress()
+    const m = /^(?:(.*?)\/)?(src\/)?(app|pages)\/(.*?)([^/]+)\.(?:[cm]?[jt]s|[jt]sx)$/.exec(p)
+    if (!m || /\.d\.[cm]?ts$/.test(p)) continue
+    const [, root = '', , kind, dirs = '', stem = ''] = m
+    if (!isNextRoot(root) || (kind === 'app' ? stem !== 'route' : !/^api(\/|$)/.test(dirs + stem))) continue
+    const sf = projectOf.get(p)!.program.getSourceFile(path.join(workspace, p))
+    if (!sf) continue
+    use(projectOf.get(p)!)
+    const segments = (dirs.split('/').filter(Boolean)).concat(kind === 'pages' && stem !== 'index' ? [stem] : [])
+    const name = (verb: string) => endpointName(verb, segments.map(nextSegment).filter(Boolean).join('/'))
+    const why = kind === 'app'
+      ? segments.some((s) => /^[_@]/.test(s)) ? 'the route is under a private (_) or parallel-route (@) folder, which the app router ignores'
+        : segments.some((s) => /^\(\.{1,3}\)/.test(s)) ? 'the route is under an intercepting route, which handles navigations and is no endpoint'
+          : ['tsx', 'ts', 'jsx', 'js'].some((e) => listed.has(`${path.posix.dirname(p)}/page.${e}`)) ? 'a page file at the same segment already serves it: a route handler cannot share one' : undefined
+      : /\.(test|spec)\.\w+$/.test(p) ? 'a test file under pages is not an API route' : undefined
+    const modSym = checker.getSymbolAtLocation(sf)
+    const exported = modSym ? checker.getExportsOfModule(modSym).filter((s) => (kind === 'app' ? NEXT_VERBS.has(s.name) : s.name === 'default')) : []
+    nextKeys.set(p, `${exported.map((s) => s.name).sort().join(',')}:${why ?? ''}`)
+    for (const exp of exported) {
+      const verb = kind === 'app' ? exp.name : 'ANY', target = aliased(exp), decl = exp.declarations?.[0] ?? target?.declarations?.[0]
+      if (!decl) continue
+      const handlerDecl = target?.valueDeclaration ?? target?.declarations?.[0]
+      const handler = (handlerDecl && (declLocal.get(keyOf(handlerDecl)) ?? (ts.isVariableDeclaration(handlerDecl) && handlerDecl.initializer ? declLocal.get(keyOf(handlerDecl.initializer)) : undefined))) ?? declLocal.get(keyOf(sf))!
+      const named = ts.getNameOfDeclaration(decl), at = ts.isExportAssignment(decl) || !named ? [decl.getStart(sf), Math.min(decl.getEnd(), decl.getStart(sf) + 'export default'.length)] : [named.getStart(sf), named.getEnd()]
+      const site = { path: p, range: range(sf, at[0]!, at[1]!) }, facts = routeFacts.get(p) ?? routeFacts.set(p, []).get(p)!
+      if (why) { facts.push({ type: 'exposes', origin: 'framework_adapter', source: { symbol: handler }, site, resolution: 'unresolved', reason: 'outside_capability', detail: { rule: 'nextjs_route', why } }); continue }
+      const endpoint = name(verb), id = `fw#endpoint#${endpoint}`
+      if (!declaredEndpoints.has(id)) { declaredEndpoints.add(id); symbolsByFile.get(p)!.push({ local_id: id, path: p, kind: 'endpoint', name: endpoint, qualified_name: endpoint, range: site.range, signature: null }) }
+      facts.push({ type: 'exposes', origin: 'framework_adapter', source: { symbol: id }, site, resolution: 'resolved', target: { symbol: handler }, detail: { rule: 'nextjs_route' } })
+    }
+  }
+}
+
+type NgDecl = { node: TS.ClassDeclaration; kind: 'Component' | 'NgModule'; args: TS.Expression | undefined }
+const ngDecl = (node: TS.Node): NgDecl | undefined => {
+  if (!ts.isClassDeclaration(node)) return undefined
+  for (const d of ts.getDecorators(node) ?? []) {
+    const c = importedDecorator(d, '@angular/core')
+    if (c?.name === 'Component' || c?.name === 'NgModule') return { node, kind: c.name, args: c.call.arguments[0] }
+  }
+  return undefined
+}
+/** The classes an array property of a decorator's object (`imports`, `declarations`, `exports`) names; what resolves to no class of the workspace is left out. */
+function ngList(decl: NgDecl, key: string): TS.ClassDeclaration[] {
+  const list = unwrap(stringProp(decl.args, key)?.value)
+  return !list || !ts.isArrayLiteralExpression(list) ? [] : list.elements.flatMap((e) => {
+    const sym = ts.isIdentifier(e) ? aliased(checker.getSymbolAtLocation(e)) : undefined
+    const cls = sym?.declarations?.find(ts.isClassDeclaration)
+    return cls && ngDecl(cls) ? [cls] : []
+  })
+}
+/** The components a class puts in scope: itself when it is one, what a module exports when it is not. */
+function ngExported(cls: TS.ClassDeclaration, seen = new Set<TS.Node>()): TS.ClassDeclaration[] {
+  const d = ngDecl(cls)
+  if (!d || seen.has(cls)) return []
+  seen.add(cls)
+  return d.kind === 'Component' ? [cls] : ngList(d, 'exports').flatMap((c) => ngExported(c, seen))
+}
+/** The element selectors of a component: `app-row`, not `[appRow]` or `.row`. */
+function ngSelectors(cls: TS.ClassDeclaration): string[] {
+  const selector = stringProp(ngDecl(cls)!.args, 'selector')?.value
+  return selector && ts.isStringLiteralLike(selector) ? selector.text.split(',').map((x) => x.trim().toLowerCase()).filter((x) => /^[a-z][\w-]*$/.test(x)) : []
+}
+
+/**
+ * Angular component templates (#882, FR9610 to FR9619): the `template` string or the `templateUrl` file of a `@Component`, read by offset.
+ * A call of a method of the component in an expression (`(click)="save()"`, `{{ total() }}`) is a `calls` from the component, a read of
+ * any other member a `references`, and an element whose name is the `selector` of a component in scope (the declaring module's declarations
+ * and what its imports export, or a standalone component's `imports`) is a `renders` of it; an element with a dash no component in scope
+ * claims is an unresolved `renders` with its name. Rule angular_template, at the tag or name in an inline template, and at the `templateUrl`
+ * of the component's file for an HTML file, which is no source of this adapter (its line is `detail.template_line`).
+ */
+// shortcut: only element selectors, no attribute or class ones; `svc.load()` through a member's own members and a name a template binds that also names a member are not followed; a decorated Angular class is a global input, so an edit to one re-analyses every unit.
+function indexAngular(progress: () => void): void {
+  const decls: NgDecl[] = []
+  for (const node of routeSites) {
+    const d = ngDecl(node)
+    if (d) { decls.push(d); globalSites.get(rel(node.getSourceFile().fileName))!.push(node.pos) }
+  }
+  const declaredBy = new Map<TS.ClassDeclaration, NgDecl[]>()
+  for (const m of decls.filter((d) => d.kind === 'NgModule')) {
+    use(projectOf.get(rel(m.node.getSourceFile().fileName))!)
+    for (const c of ngList(m, 'declarations')) declaredBy.set(c, [...(declaredBy.get(c) ?? []), m])
+  }
+  for (const d of decls) {
+    progress()
+    if (d.kind !== 'Component' || !d.node.name) continue
+    const sf = d.node.getSourceFile(), file = rel(sf.fileName)
+    use(projectOf.get(file)!)
+    const template = stringProp(d.args, 'template')?.value, url = stringProp(d.args, 'templateUrl')?.value
+    let text: string | undefined, base = 0, htmlPath: string | undefined
+    if (template && (ts.isStringLiteral(template) || ts.isNoSubstitutionTemplateLiteral(template))) { text = sf.text.slice(template.getStart(sf) + 1, template.getEnd() - 1); base = template.getStart(sf) + 1 }
+    else if (url && ts.isStringLiteralLike(url)) {
+      const abs = path.resolve(path.dirname(sf.fileName), url.text)
+      htmlPath = rel(abs)
+      text = inWorkspace(abs) ? ts.sys.readFile(abs) : undefined
+    }
+    const from = declLocal.get(keyOf(d.node))
+    if (text === undefined || !from) continue
+    const { uses, locals } = readAngularTemplate(text)
+    const declaring = declaredBy.get(d.node)
+    const scope = [d.node, ...(declaring?.length ? declaring.flatMap((m) => [...ngList(m, 'declarations'), ...ngList(m, 'imports').flatMap((c) => ngExported(c))]) : ngList(d, 'imports').flatMap((c) => ngExported(c)))].filter((c) => ngDecl(c)?.kind === 'Component')
+    const type = checker.getDeclaredTypeOfSymbol(checker.getSymbolAtLocation(d.node.name)!)
+    const at = (start: number, end: number) => ({ path: file, range: htmlPath === undefined ? range(sf, base + start, base + end) : range(sf, url!.getStart(sf), url!.getEnd()) })
+    const where = (start: number) => (htmlPath === undefined ? {} : { template: htmlPath, template_line: String(text!.slice(0, start).split('\n').length) })
+    const facts = routeFacts.get(file) ?? routeFacts.set(file, []).get(file)!
+    for (const u of uses) {
+      if ('tag' in u) {
+        if (!u.tag.includes('-') || /^(ng-|router-outlet$)/i.test(u.tag)) continue
+        const found = [...new Set(scope.filter((c) => ngSelectors(c).includes(u.tag.toLowerCase())).map((c) => declLocal.get(keyOf(c))).filter((x): x is string => !!x))].sort()
+        const detail = { rule: 'angular_template', ...where(u.start) }
+        facts.push({ type: 'renders', origin: 'framework_adapter', source: { symbol: from }, site: at(u.start, u.end), ...(found.length === 1 ? { resolution: 'resolved', target: { symbol: found[0] } } : found.length ? { resolution: 'ambiguous', reason: 'outside_capability', candidates: found } : { resolution: 'unresolved', reason: 'unknown_name' }), detail: found.length ? detail : { ...detail, name: u.tag, why: 'no component in scope has this selector' } })
+        continue
+      }
+      const expr = ts.createSourceFile('template.ts', u.expr, ts.ScriptTarget.Latest, true)
+      const walk = (n: TS.Node): void => {
+        const parent = n.parent as { name?: TS.Node; label?: TS.Node } | undefined
+        if (ts.isIdentifier(n) && parent && ((parent.name !== n || ts.isShorthandPropertyAssignment(n.parent)) && parent.label !== n) && !locals.has(n.text)) {
+          const decl = checker.getPropertyOfType(type, n.text)?.valueDeclaration, target = decl && declLocal.get(keyOf(decl))
+          if (decl && target && target !== from) {
+            const called = ts.isCallExpression(n.parent) && n.parent.expression === n && ts.isMethodDeclaration(decl), start = u.start + n.getStart(expr)
+            facts.push({ type: called ? 'calls' : 'references', origin: 'framework_adapter', source: { symbol: from }, site: at(start, u.start + n.getEnd()), resolution: 'resolved', target: { symbol: target }, detail: { rule: 'angular_template', ...(called ? {} : { use: 'value' }), ...where(start) } })
+          }
+        }
+        ts.forEachChild(n, walk)
+      }
+      walk(expr)
     }
   }
 }
@@ -2294,7 +2455,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
         capabilities: { syntax: true, symbols: true, imports: true, resolved_calls: true, references: true, framework: false },
         external_inputs: externalInputs,
         // One unit per file, keyed by the outlines it can read: an edit inside a body reanalyses that file alone, an outline change the files importing it (#31).
-        units: [...projectOf.keys()].sort().map((p) => ({ id: unitKeys.has(p) ? `${p} closure:${unitKeys.get(p)}` : `${p} outline:${outlineDigest}`, files: [p] })),
+        units: [...projectOf.keys()].sort().map((p) => ({ id: `${unitKeys.has(p) ? `${p} closure:${unitKeys.get(p)}` : `${p} outline:${outlineDigest}`}${nextKeys.has(p) ? ` next:${nextKeys.get(p)}` : ''}`, files: [p] })),
       } })
     } else if (req.method === 'workspace') {
       // Every fact this adapter produces belongs to one analysed file.

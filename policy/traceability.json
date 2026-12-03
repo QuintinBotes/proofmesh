@@ -5297,6 +5297,66 @@
     ],
     "FR9319": [
       "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
+    ],
+    "FR9600": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9601": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9602": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9603": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9604": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9605": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9606": [
+      "packages/proofmesh/test/links.test.ts"
+    ],
+    "FR9607": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9608": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9609": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9610": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
+    ],
+    "FR9611": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
+    ],
+    "FR9612": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
+    ],
+    "FR9613": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
+    ],
+    "FR9614": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
+    ],
+    "FR9615": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
+    ],
+    "FR9616": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
+    ],
+    "FR9617": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
+    ],
+    "FR9618": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
+    ],
+    "FR9619": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
     ]
   },
   "manual": {

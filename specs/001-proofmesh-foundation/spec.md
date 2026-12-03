@@ -2387,3 +2387,23 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9317: MUST give each of FR9314 to FR9316 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9318: MUST give a patched snapshot's evidence row the kind a cold index gives it: the first write of the index decides it, not the row the patch copied from the previous snapshot (#874).
 - FR9319: MUST give FR9318 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9600: MUST make each of `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD` and `OPTIONS` that a Next.js App Router `route.ts` (or `.js`, `.tsx`, `.jsx`) exports an `endpoint` symbol named by its verb and path, in an application (a package whose `package.json` depends on `next`, under its `app` or `src/app`), however it is exported: a function, a constant, or an alias (`export { handler as GET }`) (#876).
+- FR9601: MUST write that path from the file's directories: `[id]` as `{id}`, `[...slug]` as `{*slug}`, `[[...slug]]` as `{*slug?}`, a route group `(group)` dropped, and a route outside an application none (#876).
+- FR9602: MUST make the default export of a Pages Router `pages/api/**` file (under `pages` or `src/pages`) an `ANY` endpoint at its path with `index` dropped and `[id]` written `{id}` (#876).
+- FR9603: MUST have each such endpoint `expose` the function, constant or default-exported function that handles it, rule `nextjs_route` and basis inferred, at the export's own line; an export that is no verb makes none (#876).
+- FR9604: MUST make a `route` file beside a `page` file of the same segment, or under a private (`_x`) or parallel-route (`@x`) folder, no endpoint, and say why in an unresolved `exposes` of its handler (#876).
+- FR9605: MUST resolve a `fetch` of the endpoint's path from a file of the same repository through the `http_route` rule to its handler, with the confidence the rule gives a parameter matched by position (#876).
+- FR9606: MUST match a client in another repository of a workspace to such an endpoint through `http_route` as it matches an Express or NestJS one (#876).
+- FR9607: MUST give a snapshot patched from a warm index after a `page` file is added or removed beside a route file the endpoints a cold index of the same tree gives (#876).
+- FR9608: MUST read a Next.js application's root by its `package.json` alone: a `route.ts` under an `app` directory with no such package above it is no endpoint (#876).
+- FR9609: MUST give each of FR9600 to FR9608 an entry in `policy/traceability.json` and a line in `CHANGELOG.md` (#876).
+- FR9610: MUST read the `templateUrl` file and the inline `template` of an Angular `@Component` and record a call of one of the component's methods in a template expression (`(click)="save()"`, `{{ total() }}`, a pipe's argument, an `@if` or `@for` block) as a `calls` from the component, rule `angular_template`, basis inferred (#882).
+- FR9611: MUST record a read of any other member of the component in a template expression as a `references` from the component, and leave a name the template itself binds (`#ref`, `let x`, `as x`, `@for (x of ...)`, `@let x`) to no member (#882).
+- FR9612: MUST record an element whose name is the `selector` of a component in scope as a `renders` of that component: in scope are the declarations and the imported modules' exports of the `NgModule` that declares the component, or a standalone component's `imports` (#882).
+- FR9613: MUST record an element with a dash that no component in scope claims (and is no `ng-` element or `router-outlet`) as an unresolved `renders` that names it (#882).
+- FR9614: MUST read an inline `template` string the same way as a `templateUrl` file (#882).
+- FR9615: MUST place the facts of an inline template at the name or tag in the component's file, and those of an HTML template at its `templateUrl`, naming the template file and its line in the fact's detail (#882).
+- FR9616: MUST give a method called only from a template an inbound `calls` from its component, and `find_unused` lists neither it nor a component a template renders (#882).
+- FR9617: MUST re-analyse a component when its `templateUrl` file changes, so a warm index equals a cold index of the same tree (#882).
+- FR9618: MUST capture a file named `*.component.html` with the TypeScript adapter's inputs so the adapter reads it from the workspace (#882).
+- FR9619: MUST give each of FR9610 to FR9618 an entry in `policy/traceability.json` and a line in `CHANGELOG.md` (#882).
