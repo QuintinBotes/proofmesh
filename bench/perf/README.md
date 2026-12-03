@@ -34,7 +34,7 @@ disk are not load-sensitive, but a busy machine gets no verdict at all so the ga
 `budgets.json` holds the budgets and the `measurement` that set them (date, machine, load, medians). Budgets change only in a pull
 request that shows a new measurement: run the gate with `--out`, copy the medians and `load1_max` into `measurement`, and set each
 budget to the median. A budget is for the machine in `measurement`; on other hardware, take a new baseline first. The first
-baseline was taken at a load of 52 to 69 on 18 CPUs, so the time budgets are loose until one from a quiet machine replaces it.
+baseline was taken at a load of 52 to 69 on 18 CPUs; the current one, from 2026-12-03, at a load of 7.3 to 7.8, with the medians in `measurement`.
 
 ## Why it is not in `pnpm verify`
 

@@ -1,12 +1,32 @@
 {
-  "corpus": { "fixtures": ["ts-invoicing", "cs-orders", "py-shop", "syntax-tier"], "copies": 8 },
-  "budgets": { "cold_ms": 27300, "edit_ms": 9700, "peak_mb": 890, "cold_disk_mb": 3.45, "edit_disk_mb": 0.61 },
+  "corpus": {
+    "fixtures": [
+      "ts-invoicing",
+      "cs-orders",
+      "py-shop",
+      "syntax-tier"
+    ],
+    "copies": 8
+  },
+  "budgets": {
+    "cold_ms": 3483,
+    "edit_ms": 1066,
+    "peak_mb": 915,
+    "cold_disk_mb": 3.56,
+    "edit_disk_mb": 0.55
+  },
   "measurement": {
-    "date": "2026-12-01",
+    "date": "2026-12-03",
     "machine": "darwin arm64, 18 CPUs, Node 26.13.1",
-    "load1": 69.17,
+    "load1": 7.8,
     "runs": 3,
-    "medians": { "cold_ms": 27307, "edit_ms": 9655, "peak_mb": 887, "cold_disk_mb": 3.449, "edit_disk_mb": 0.605 },
-    "note": "First baseline, taken on a machine at 1-minute load 52 to 69 on 18 CPUs (cold runs 21.2, 27.3 and 41.0 s) because it never fell below 36. The budgets are therefore loose for time; tighten them with a measurement from a quiet machine, in a pull request that shows it."
+    "medians": {
+      "cold_ms": 3483,
+      "edit_ms": 1066,
+      "peak_mb": 915,
+      "cold_disk_mb": 3.558,
+      "edit_disk_mb": 0.55
+    },
+    "note": "Second baseline, on main 75319ada at a 1-minute load of 7.3 to 7.8 on 18 CPUs (other work on the machine, none of it Proofmesh). Replaces the first, loose baseline taken at load 52 to 69."
   }
 }
