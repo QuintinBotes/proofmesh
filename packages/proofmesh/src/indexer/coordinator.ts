@@ -29,7 +29,7 @@ import { analysisConfig, checkoutCommit, discoverAsync, gitInfoAsync, type Disco
 import { CONTRACT_NAME, registryFor, type AdapterSpec, type Registry } from './languages.js'
 import { dependencyFingerprint } from './dependency-fingerprint.js'
 import { buildCensus } from './census.js'
-import { changedGoSites, dropUncited, goSource, mergeDisambiguated, NotPatchable, planPatch, readSide, writeSide, type PatchSide } from './patch.js'
+import { changedGoSites, dropUncited, goSource, mergeDisambiguated, NotPatchable, planPatch, readSide, reownShared, writeSide, type PatchSide } from './patch.js'
 import { GENERATED_POLICY } from './generated-vendored.js'
 import { vendoredGoImports } from './vendored-imports.js'
 import { constrain, RESOLUTION_VERSION, type Sym } from './constrained/index.js'
@@ -74,7 +74,7 @@ export type IndexResult = {
 type Mode = 'no_execution' | 'trusted_build'
 type Captured = Discovered & { hash: string }
 type Rel = AnalyzeResponse['relationships'][number]
-type AdapterRun = { spec: AdapterSpec; sources: Discovered[]; configs: Discovered[]; process?: AdapterProcess; /** Set once the adapter has answered every batch and been asked to leave. */ closing?: Promise<void>; manifest?: InitializeResponse['adapter']; inputs?: string[]; mode: Mode; units?: InitializeResponse['units']; keys?: Map<string, string>; rekey?: (hashes: Map<string, string>) => Map<string, string>; entrySha256?: string; budgetMb?: number; budgetSource?: 'setting' | 'machine'; config?: Record<string, unknown>; unstartable?: AdapterBudgetError; /** The failure an adapter died with: files it has no cached facts for are not asked of it again. */ dead?: AdapterProtocolError; cap?: number; streak?: number; /** Why a fallback adapter could not start or answer workspace: it is not asked again, and its files go to the syntax tier. */ initFailure?: AdapterProtocolError; /** Extra processes of the same adapter that analyse a share of the files, once their project has loaded (`ready` says whether it did). */ helpers?: Array<{ proc: AdapterProcess; ready: Promise<boolean>; dead?: boolean; closing?: Promise<void> }> }
+type AdapterRun = { spec: AdapterSpec; sources: Discovered[]; configs: Discovered[]; process?: AdapterProcess; /** Set once the adapter has answered every batch and been asked to leave. */ closing?: Promise<void>; manifest?: InitializeResponse['adapter']; inputs?: string[]; mode: Mode; units?: InitializeResponse['units']; keys?: Map<string, string>; /** The key a file has when no other source is read with it: what a fallback decided by the file's own inputs is recorded with (#841). */ alone?: (path: string) => string; rekey?: (hashes: Map<string, string>) => Map<string, string>; entrySha256?: string; budgetMb?: number; budgetSource?: 'setting' | 'machine'; config?: Record<string, unknown>; unstartable?: AdapterBudgetError; /** The failure an adapter died with: files it has no cached facts for are not asked of it again. */ dead?: AdapterProtocolError; cap?: number; streak?: number; /** Why a fallback adapter could not start or answer workspace: it is not asked again, and its files go to the syntax tier. */ initFailure?: AdapterProtocolError; /** Extra processes of the same adapter that analyse a share of the files, once their project has loaded (`ready` says whether it did). */ helpers?: Array<{ proc: AdapterProcess; ready: Promise<boolean>; dead?: boolean; closing?: Promise<void> }> }
 type Producer = { id: string; version: string; mode: Mode }
 type Relationship = { rel: Rel; producer: Producer; qualified?: boolean }
 const SEAMS = [FFI_PRODUCER, 'seams-http', 'seams-schema'], MENTIONS = ['doc-links', 'doc-comments']
@@ -449,6 +449,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         externalInputs: run.inputs ?? [], configs: run.configs.map(c => ({ path: c.path, hash: hashOf.get(c.path)! })),
         sources: run.sources.map(s => s.path), units: run.units, hashOf: (p: string) => hashOf.get(p) }
       run.keys = fileKeys({ ...inputs, repository: repo.id })
+      run.alone = (p) => fileKeys({ ...inputs, repository: repo.id, sources: [p] }).get(p)!
       if (run.spec.id === 'csharp' && run.units?.some((u) => u.fingerprint !== undefined)) {
         run.rekey = (hashes) => fileKeys({ ...inputs, repository: repo.id, hashOf: (p) => hashes.get(p) })
       }
@@ -463,7 +464,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     const resume = resumable(stagingFile)
     // Eligible TypeScript and Go edits patch a copy of the repository's newest snapshot (#31, #511).
     // The copy is the repository's one whole sealed snapshot, which is the current one unless a revert made an older one current again.
-    let patch: { base: SnapshotRow; adapter: string; files: Set<string>; meta: Map<string, string>; same: Map<string, string>; side: PatchSide; go: boolean; shared: Set<string>; added: string[]; removed: string[] } | undefined
+    let patch: { base: SnapshotRow; adapter: string; files: Set<string>; meta: Map<string, string>; same: Map<string, string>; side: PatchSide; go: boolean; shared: Set<string>; fellBack: Set<string>; added: string[]; removed: string[] } | undefined
     const hasGo = runs.some((r) => r.sources.some((s) => goSource(r.spec.id, s.path)))
     const earlier = [...(previous ? [previous] : []), ...catalog.publishedSnapshots(repo.id)]
     const skip = resume ? 'an interrupted index is resumed' : lock.whole ? lock.why ?? 'the patch was given up' : retry ? 'an earlier index of these inputs failed' : headMeta && headMeta('dependencies') !== dependencies ? 'the installed dependencies changed' : undefined
@@ -480,7 +481,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         const plan = prev && planPatch(prev, {
           identity, paths: discovered.map((d) => d.path), hashes: new Map(captured.map((c) => [c.path, c.hash])),
           docs: Object.fromEntries(docs.map((d) => [d.path, d.hash])), envFiles: Object.fromEntries(envFiles.map((e) => [e.path, e.hash])),
-          runs: runs.map((r) => ({ id: r.spec.id, sources: r.sources.map((s) => s.path), keys: r.keys!, rekey: r.rekey })), cached: (key) => cache!.has(key), hasGoDigests: !!side?.relationships,
+          runs: runs.map((r) => ({ id: r.spec.id, sources: r.sources.map((s) => s.path), keys: r.keys!, alone: r.alone, rekey: r.rekey })), cached: (key) => cache!.has(key), hasGoDigests: !!side?.relationships,
         })
         if (typeof plan === 'string') { builtWhole = plan; log('debug', 'snapshot not patched', { reason: plan }) }
         else if (plan) { patch = { base, ...plan, side: side! }; builtWhole = undefined; log('debug', 'patching snapshot', { from: base.id, files: plan.files.size }) }
@@ -553,8 +554,14 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       // Files a fallback adapter could not analyse are read by the syntax tier in a run of its own, after every other adapter, so one process sees them all (FR311, FR313).
       const byPath = new Map(captured.map((c, i) => [c.path, { c, i }]))
       let late: AdapterRun | undefined
-      const handOff = (run: AdapterRun, file: string, detail: string | undefined, reason: string) => {
-        if (patch) throw new NotPatchable(`adapter ${run.spec.id} failed ${file}`)
+      // The files a patch saw fall back again: each must, or the copy's syntax-tier rows are not what a clean index writes.
+      const fellAgain = new Set<string>()
+      const fellFacts: Array<{ adapter: string; path: string; input: string; alone?: string; content: string }> = []
+      const handOff = (run: AdapterRun, file: string, detail: string | undefined, reason: string, lost: boolean) => {
+        if (patch && !patch.fellBack.has(file)) throw new NotPatchable(`adapter ${run.spec.id} failed ${file}`)
+        fellAgain.add(file)
+        // A fallback the adapter's death or budget caused is not a function of the inputs; any other is, while its key is the same. A file in no project fails alone by its own key: no other file's edit changes that.
+        if (!lost) fellFacts.push({ adapter: run.spec.id, path: file, input: run.keys!.get(file)!, ...(detail === 'not_in_any_project' ? { alone: run.alone!(file) } : {}), content: hashOf.get(file)! })
         const entry = byPath.get(file)!
         entry.c.adapter = 'syntax'
         entry.c.detail = `adapter_failed:${run.spec.id}${detail ? `:${detail}` : ''}`
@@ -567,7 +574,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const demote = (run: AdapterRun, r: AnalyzeResponse): AnalyzeResponse => {
         const failed = new Set(canFallBack(run.spec) ? r.file_results.filter((f) => f.status === 'failed').map((f) => f.path) : [])
         if (!failed.size) return r
-        for (const f of r.file_results) if (failed.has(f.path)) handOff(run, f.path, f.detail === DIED ? undefined : f.detail, f.detail === DIED ? r.diagnostics[0]?.message ?? 'died' : f.detail ?? 'failed')
+        for (const f of r.file_results) if (failed.has(f.path)) handOff(run, f.path, f.detail === DIED ? undefined : f.detail, f.detail === DIED ? r.diagnostics[0]?.message ?? 'died' : f.detail ?? 'failed', f.detail === DIED || f.detail === 'memory_budget')
         return { symbols: r.symbols.filter((x) => !failed.has(x.path)), relationships: r.relationships.filter((x) => !failed.has(x.site.path)), file_results: r.file_results.filter((f) => !failed.has(f.path)), diagnostics: r.diagnostics }
       }
       const batchSize = BATCH()
@@ -817,23 +824,35 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       let relationships: Record<string, string> | undefined
       let staleIds: string[] = []
       let envWas = new Set<string>()
+      let reownAfter: ((check: boolean) => string[]) | undefined
+      // Evidence a patch gave to another path: the sites of the assertions citing it are filled again.
+      const movedEvidence: string[] = []
       if (patch) {
-        if (memoryRestarts.length || partial.size || late || runs.some((r) => r.dead || r.unstartable || r.initFailure) || patched.results.length !== patch.files.size - patch.removed.length || patched.results.some((f) => f.status !== 'ok')) throw new NotPatchable('an adapter did not analyse every file')
+        if (memoryRestarts.length || partial.size || fellAgain.size !== patch.fellBack.size || runs.some((r) => r.dead || r.unstartable || r.initFailure) || patched.results.length !== patch.files.size - patch.removed.length || patched.results.some((f) => f.status !== 'ok')) throw new NotPatchable('an adapter did not analyse every file')
         const producer = patched.producer!, files = patch.files
         log('debug', 'patch writes the files whose facts changed', { files: files.size })
         const list = (xs: Iterable<string>) => JSON.stringify([...xs])
         // The environment-variable rows are written again whole after everything else, as a clean index writes them (#797): the files that had any are scanned again with the re-analysed ones.
         envWas = new Set(db.prepare("select distinct f.path from evidence e join file f on f.id = e.file_id where e.extractor = 'env-vars'").pluck().all() as string[])
+        // Paths with the same bytes share their evidence: the rows of a rewritten path that another path still cites go to that path before the patch writes (#842).
+        const wasHash = new Map(db.prepare('select path, content_hash from file where content_hash is not null').raw().all() as Array<[string, string]>)
+        const groups = (hashes: Map<string, string>) => { const m = new Map<string, string[]>(); for (const [p, h] of hashes) m.set(h, [...(m.get(h) ?? []), p]); return m }
+        const [byOld, byNew] = [groups(wasHash), groups(hashOf)]
+        const touchedHashes = new Set([...files].flatMap((f) => [wasHash.get(f), hashOf.get(f)]).filter((h): h is string => h !== undefined))
+        const reowning = (groupOf: Map<string, string[]>, keep: (p: string) => boolean, check: boolean): string[] => reownShared(db, {
+          members: new Map([...touchedHashes].map((h) => [h, (groupOf.get(h) ?? []).filter(keep)])), scan: [...new Set([...touchedHashes].flatMap((h) => [...(byOld.get(h) ?? []), ...(byNew.get(h) ?? [])]))],
+          order: new Map(runs.find((r) => r.spec.id === producer.id)!.sources.map((x, i) => [x.path, i])), producer: producer.id, fileId, hashOf: (p) => hashOf.get(p), check })
         db.transaction(() => {
           writer.clearEnvVars()
           // The sources of the patching adapter in the order a clean index writes them, which places an added file's rows.
           const order = runs.find((r) => r.spec.id === producer.id)!.sources.map((x) => x.path)
+          if (touchedHashes.size && !patch!.go) { movedEvidence.push(...reowning(byOld, (p) => !files.has(p), false)); reownAfter = (check) => reowning(byNew, () => true, check) }
           if (patch!.go) writer.replaceGoSymbols(patched.symbols, producer, pFileIds, order)
           const old = patch!.go ? [] : writer.patchSymbols(patched.symbols, producer, pFileIds, order)
           const pSymbols = patch!.go ? new Set<string>() : new Set(writer.idsOf(patched.symbols))
           if (hasGo) relationships = writer.relationshipDigests(linked)
           const sites = patch!.go ? changedGoSites(patch!.side.relationships!, relationships!, rewritten) : new Set<string>()
-          if ([...files, ...sites].some((file) => patch!.shared.has(file))) throw new NotPatchable('a rewritten file shares its evidence with another path')
+          if (patch!.go && [...files, ...sites].some((file) => patch!.shared.has(file))) throw new NotPatchable('a rewritten file shares its evidence with another path')
           for (const site of sites) if (!files.has(site)) evidenceFiles.push(fileId(site))
           const passes = list([...SEAMS, ...MENTIONS, ...rewritten])
           const stalePasses = 'select id from assertion where adapter in (select value from json_each(@passes))'
@@ -943,7 +962,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         db.transaction(() => writer.envVars(env.rows, { id: 'env-vars', version: ENV_VARS_VERSION, mode: 'no_execution' }))()
         db.prepare("insert into meta (key, value) values ('env_vars', ?)").run(canonicalJson({ files: Object.fromEntries(envFiles.map((e) => [e.path, e.hash])), incomplete: env.incomplete }))
       }
-      fillSites(db, writeProgress('relationship sites'), patch ? writer.written : undefined)
+      if (reownAfter) movedEvidence.push(...db.transaction(() => reownAfter!(false))())
+      const citing = movedEvidence.length ? db.prepare('select distinct assertion_id from assertion_evidence where evidence_id in (select value from json_each(?))').pluck().all(JSON.stringify(movedEvidence)) as string[] : []
+      fillSites(db, writeProgress('relationship sites'), patch ? [...writer.written, ...citing] : undefined)
       // Teams written again are hashed again, in the ownership file.
       const hashed = patchedFiles && new Set([...patchedFiles, ...(reown && ownersFile ? [fileId(ownersFile)] : []), ...(db.prepare("select distinct file_id from symbol where kind = 'env_var'").pluck().all() as string[])])
       const unreadable = fillBodyHashes(db, store, hashed, writeProgress('body hashes'))
@@ -967,7 +988,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const disambiguated = patch ? mergeDisambiguated((JSON.parse(patch.meta.get('key_disambiguated') ?? '{"keys":[]}') as { keys: Array<[string, string]> }).keys, writer.disambiguated, patch.files, runs.flatMap((r) => r.sources.map((x) => x.path))) : writer.disambiguated
       if (disambiguated.length) db.prepare("insert into meta (key, value) values ('key_disambiguated', ?)").run(canonicalJson({ count: disambiguated.length, truncated: false, keys: disambiguated }))
       if (patch) writeProgress('uncited evidence')()
-      if (patch) db.transaction(() => dropUncited(db, evidenceFiles, [...SEAMS, ...MENTIONS, ...rewritten, ...(reown ? ['codeowners'] : [])]))()
+      if (patch) db.transaction(() => { dropUncited(db, evidenceFiles, [...SEAMS, ...MENTIONS, ...rewritten, ...(reown ? ['codeowners'] : [])]); reownAfter?.(true) })()
       // A removed file's rows are gone once nothing cites them; one still cited would name a file the snapshot does not hold.
       if (patch?.removed.length && db.prepare('select 1 from evidence where file_id in (select value from json_each(@f)) union all select 1 from symbol where file_id in (select value from json_each(@f)) limit 1').get({ f: JSON.stringify(patch.removed.map(fileId)) })) throw new NotPatchable('a row still cites a removed file')
       // Build modules a syntax-tier edge ties into a cycle, in an ecosystem whose builds forbid one (FR178).
@@ -999,6 +1020,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const counts = countDispositions((db.prepare('select disposition from file').all() as Array<{ disposition: string }>).map((r) => r.disposition))
       // A file the syntax tier read for a fallback adapter that could not: what the adapter's job reports, kept with the snapshot (FR313).
       const fallbacks = [...handoffs].map(([adapter, h]) => said({ adapter, ...h }))
+      if (fellFacts.length) db.prepare("insert into meta (key, value) values ('fallback_facts', ?)").run(canonicalJson(fellFacts))
       if (handoffs.size) db.prepare("insert into meta (key, value) values ('fallbacks', ?)").run(canonicalJson({ handoffs: [...handoffs].map(([adapter, h]) => ({ adapter, ...h })), ...(late ? { syntax: late.manifest } : {}) }))
       const missing = [...partial.values()].reduce((n, p) => n + p.paths.length, 0)
       const partialResult: IndexResult['partial'] = partial.size ? { adapters: [...partial.keys()].sort(), missing, files: runs.filter((r) => partial.has(r.spec.id)).reduce((n, r) => n + r.sources.length, 0) } : undefined

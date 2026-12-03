@@ -229,11 +229,11 @@ describe('FR7863 a C# body edit patches the snapshot', () => {
     expect(signature.stdout).not.toContain('reused the facts')
   }, 120000)
 
-  it('builds whole when the edited file had the bytes of another file', async () => {
+  it('patches when the edited file had the bytes of another file (#842), to the snapshot a clean index seals', async () => {
     const twin = 'public static class Twin { public static int Run() { return System.Math.Abs(1); } }\n'
     const { repo, dataDir } = await indexedRepo({ 'A/A.csproj': project(), 'A/Twin.cs': twin, 'B/B.csproj': project(), 'B/Twin.cs': twin, 'B/Other.cs': 'public class Other { public int Run() => Twin.Run(); }\n' })
     const edited = await reindexed(repo, dataDir, 'A/Twin.cs', twin.replace('Abs(1)', 'Abs(100)'))
     expect(edited.stdout).toContain('reused the facts of 2 of 3 files')
-    expect(edited.patched).toBe(false)
+    expect(edited.patched).toBe(true)
   }, 60000)
 })

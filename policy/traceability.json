@@ -4947,6 +4947,39 @@
     "FR9001": [
       "packages/proofmesh/test/csharp.impact-registered-826.test.ts"
     ],
+    "FR9060": [
+      "packages/proofmesh/test/patch-fallback-841.test.ts"
+    ],
+    "FR9061": [
+      "packages/proofmesh/test/patch-fallback-841.test.ts"
+    ],
+    "FR9062": [
+      "packages/proofmesh/test/patch-fallback-841.test.ts"
+    ],
+    "FR9063": [
+      "packages/proofmesh/test/patch-fallback-841.test.ts"
+    ],
+    "FR9064": [
+      "packages/proofmesh/test/patch-fallback-841.test.ts"
+    ],
+    "FR9065": [
+      "packages/proofmesh/test/patch-fallback-841.test.ts"
+    ],
+    "FR9070": [
+      "packages/proofmesh/test/patch-shared-evidence-842.test.ts"
+    ],
+    "FR9071": [
+      "packages/proofmesh/test/patch-shared-evidence-842.test.ts"
+    ],
+    "FR9072": [
+      "packages/proofmesh/test/patch-shared-evidence-842.test.ts"
+    ],
+    "FR9073": [
+      "packages/proofmesh/test/patch-shared-evidence-842.test.ts"
+    ],
+    "FR9074": [
+      "packages/proofmesh/test/patch-shared-evidence-842.test.ts"
+    ],
     "FR8770": [
       "packages/proofmesh/test/write-checks-624.test.ts"
     ],

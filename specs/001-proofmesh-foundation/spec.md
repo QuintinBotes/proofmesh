@@ -2295,3 +2295,14 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR8975: MUST give each of FR8970 to FR8974 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR9000: MUST NOT list an implementer's private constant or field as a dependent of the interface in `analyze_impact` when the implementation is registered in the container: a type reached through `registered_as`, like one reached through `implements`, is a dependent on its own, not through every member (#826).
 - FR9001: MUST give FR9000 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9060: MUST patch a snapshot whose meta records fallbacks when each of them was decided by its file's own inputs (#841): a file an adapter fails by its content or by the project it is in, such as a C# file that no compile item of its project includes (`not_in_any_project`), stays in the syntax tier with the facts it had, and an edit elsewhere is patched instead of building the snapshot whole. Each such file is recorded in the snapshot meta (`fallback_facts`) with its key, and the key of a file in no project is its own bytes and the adapter's, not those of the other files.
+- FR9061: MUST seal a patched snapshot that equals a clean index of the same tree (normalized dump) when a file fell back, and again when it is patched from that patched snapshot.
+- FR9062: MUST build the snapshot whole, saying which file, when a file that fell back has other inputs than it was recorded with.
+- FR9063: MUST NOT patch from a snapshot whose fallbacks the adapter's death or its memory budget caused, or an unavailable adapter: those are not a function of the inputs.
+- FR9064: MUST patch an edit elsewhere when a TypeScript file fell back for its content, with a snapshot equal to a clean index.
+- FR9065: MUST give each of FR9060 to FR9064 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9070: MUST patch the snapshot when a re-analysed file shares its bytes, and so its evidence, with another path (#842), instead of building it whole: the other path keeps its rows and evidence, and the re-analysed path gets its own.
+- FR9071: MUST give a shared evidence row to the path a clean index gives it to, the first that has the bytes (source order for an adapter's evidence, path order for documentation comments), and fill again the site of each assertion that cites a row that changed hands, so a patched C# snapshot equals a clean index (normalized dump) after each of several edits of identical files.
+- FR9072: MUST do the same for TypeScript edits that make a file a copy of a later one, take a copy back its bytes, or move bytes between paths, each patched snapshot equal to a clean index.
+- FR9073: MUST do the same when a file is added or removed in the same patch as an edit of a path with shared bytes.
+- FR9074: MUST give each of FR9070 to FR9073 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
