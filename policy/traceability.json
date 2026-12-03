@@ -6207,6 +6207,18 @@
     ],
     "FR10055": [
       "packages/proofmesh/test/pii-sibling-969.test.ts"
+    ],
+    "FR10040": [
+      "packages/proofmesh/test/class-literal-968.test.ts"
+    ],
+    "FR10041": [
+      "packages/proofmesh/test/class-literal-968.test.ts"
+    ],
+    "FR10042": [
+      "packages/proofmesh/test/class-literal-968.test.ts"
+    ],
+    "FR10043": [
+      "packages/proofmesh/test/class-literal-968.test.ts"
     ]
   },
   "manual": {
