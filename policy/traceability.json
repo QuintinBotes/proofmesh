@@ -5594,6 +5594,30 @@
     "FR9318": [
       "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
     ],
+    "FR9830": [
+      "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
+    ],
+    "FR9831": [
+      "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
+    ],
+    "FR9832": [
+      "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
+    ],
+    "FR9833": [
+      "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
+    ],
+    "FR9834": [
+      "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
+    ],
+    "FR9835": [
+      "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
+    ],
+    "FR9836": [
+      "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
+    ],
+    "FR9837": [
+      "packages/proofmesh/test/deploy-manifests-924-925-927.test.ts"
+    ],
     "FR9760": [
       "packages/proofmesh/test/large-table-scip-896-897.test.ts"
     ],
@@ -5898,6 +5922,78 @@
     ],
     "FR9794": [
       "packages/proofmesh/test/version-build-906.test.ts"
+    ],
+    "FR9600": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9601": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9602": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9603": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9604": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9605": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9606": [
+      "packages/proofmesh/test/links.test.ts"
+    ],
+    "FR9607": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9608": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9609": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9610": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
+    ],
+    "FR9611": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
+    ],
+    "FR9612": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
+    ],
+    "FR9613": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
+    ],
+    "FR9614": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
+    ],
+    "FR9615": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
+    ],
+    "FR9616": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
+    ],
+    "FR9617": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
+    ],
+    "FR9618": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
+    ],
+    "FR9619": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
+    ],
+    "FR9620": [
+      "packages/proofmesh/test/typescript.angular-templates.test.ts"
+    ],
+    "FR9621": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9622": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
+    ],
+    "FR9623": [
+      "packages/proofmesh/test/typescript.nextjs-routes.test.ts"
     ]
   },
   "manual": {

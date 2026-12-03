@@ -1,0 +1,8 @@
+<app-badge></app-badge><app-chip></app-chip>
+<app-order-row></app-order-row>
+@if (show()) {
+  <button (click)="refresh()">refresh</button>
+}
+@for (r of rows; track r.id) {
+  <p>{{ r.id }}</p>
+}
