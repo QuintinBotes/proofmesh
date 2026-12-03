@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "fact-export/0.1.schema.json",
+  "title": "Proofmesh fact export 0.1",
+  "description": "One line of the JSON Lines file `proofmesh export <repository> --format facts` writes (FR9773). The first line is a `header`; every other line is an `assertion` with all of its evidence rows and, for a candidate or ambiguous one, its ranked candidates. Changes are additive: a field may be added, none is removed or changes meaning within 0.x, so a reader ignores fields it does not know. Each line is valid JSON on its own, and the file is the same bytes for the same snapshot.",
+  "oneOf": [{ "$ref": "#/$defs/header" }, { "$ref": "#/$defs/assertion" }],
+  "$defs": {
+    "header": {
+      "type": "object", "additionalProperties": true, "required": ["record", "schema_version", "snapshot", "commit"],
+      "properties": {
+        "record": { "const": "header" },
+        "schema_version": { "const": "0.1" },
+        "snapshot": { "type": "string", "description": "The snapshot id the rows were read from." },
+        "commit": { "type": ["string", "null"], "description": "The git commit the snapshot was built from, or null when it records none." }
+      }
+    },
+    "evidence": {
+      "type": "object", "additionalProperties": true,
+      "required": ["path", "start_line", "end_line", "start_byte", "end_byte", "object_hash", "source_kind", "extractor", "extractor_version", "analysis_mode"],
+      "properties": {
+        "path": { "type": "string", "description": "Repository-relative POSIX path of the file." },
+        "start_line": { "type": "integer", "minimum": 1 },
+        "end_line": { "type": "integer", "minimum": 1 },
+        "start_byte": { "type": "integer", "minimum": 0, "description": "Byte offsets into the file's bytes; end_byte is exclusive." },
+        "end_byte": { "type": "integer", "minimum": 1 },
+        "object_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "sha256 of the file's bytes the range was read from." },
+        "source_kind": { "type": "string", "description": "declaration, call_site, import_statement, reference_site or configuration." },
+        "extractor": { "type": "string" },
+        "extractor_version": { "type": "string" },
+        "analysis_mode": { "enum": ["no_execution", "trusted_build"] }
+      }
+    },
+    "assertion": {
+      "type": "object", "additionalProperties": true,
+      "required": ["record", "id", "type", "origin", "resolution", "basis", "reason", "adapter", "adapter_version", "analysis_mode", "source", "target", "evidence", "candidates"],
+      "properties": {
+        "record": { "const": "assertion" },
+        "id": { "type": "string" },
+        "type": { "type": "string", "description": "The relationship type, such as calls, imports or references." },
+        "origin": { "type": "string", "description": "What produced the fact: syntax, semantic_resolver, configuration_adapter, framework_adapter, contract_match, runtime_observation, documentation, human_assertion or model_hypothesis." },
+        "resolution": { "enum": ["resolved", "resolved_external", "candidate", "ambiguous", "unresolved"] },
+        "basis": { "enum": ["observed", "inferred", null], "description": "inferred when the row rests on a convention or a name match; null for an unresolved row." },
+        "reason": { "type": ["string", "null"], "description": "Why a row is not resolved, or the boundary it records." },
+        "adapter": { "type": "string" },
+        "adapter_version": { "type": "string" },
+        "analysis_mode": { "enum": ["no_execution", "trusted_build"] },
+        "source": { "type": "string", "description": "The identity of the source endpoint, as in the CSV export's `source` column." },
+        "target": { "type": "string", "description": "The identity of the target endpoint; for an unresolved row, the boundary the assertion records." },
+        "evidence": { "type": "array", "items": { "$ref": "#/$defs/evidence" }, "description": "Every evidence row of the assertion, ordered by path, start_byte, then id." },
+        "candidates": {
+          "type": "array", "description": "The ranked candidate declarations of a candidate or ambiguous row; empty otherwise.",
+          "items": { "type": "object", "additionalProperties": true, "required": ["stable_key", "rank", "reason"], "properties": { "stable_key": { "type": "string" }, "rank": { "type": "integer" }, "reason": { "type": "string" } } }
+        }
+      }
+    }
+  }
+}
