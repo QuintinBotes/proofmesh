@@ -51,9 +51,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm test --shard=${{ matrix.shard }}/4
+      - run: pnpm test --shard=${{ matrix.shard }}/4 --reporter=verbose --reporter=hanging-process
         timeout-minutes: 16
-      - run: ps -eo pid,etime,args | cut -c1-220 | head -60
+      - run: ps -eo pid,ppid,etime,args | grep -v ' \[' | cut -c1-240 | tail -60
         if: failure()
   csharp:
     runs-on: ubuntu-latest

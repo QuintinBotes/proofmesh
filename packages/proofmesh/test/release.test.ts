@@ -17,15 +17,21 @@ const locked = (dir: string): Record<string, string> => {
 }
 
 describe('NFR013 FR070 FR073 NFR007 D12 AC33 release tooling builds, attests, signs and exports locally, publishes nothing, and exports no legacy path', () => {
-  // Skipped on CI only (#918): a fresh runner has no pnpm metadata cache for the offline install.
-  it.skipIf(!!process.env.CI)('packs installable tarballs: an offline install runs the CLI and indexes TypeScript and C# with the bundled adapters', () => {
+  it('packs installable tarballs: an offline install runs the CLI and indexes TypeScript and C# with the bundled adapters', () => {
     ok(run('pack.mjs'))
     const manifest = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8'))
     expect(manifest.tarballs.map((t: { file: string }) => t.file)).toEqual(['proofmesh-0.1.0.tgz', 'proofmesh-adapter-syntax-0.1.0.tgz', 'proofmesh-adapter-typescript-0.1.0.tgz'])
     for (const t of manifest.tarballs) expect(sha(path.join(out, t.file))).toBe(t.sha256)
     const home = tmpDir('pm-release-install-')
     fs.writeFileSync(path.join(home, 'package.json'), JSON.stringify({ name: 't', private: true, pnpm: { overrides: { ...locked('packages/proofmesh'), ...locked('adapters/syntax'), ...locked('adapters/typescript'), '@proofmesh/adapter-syntax': `file:${out}/proofmesh-adapter-syntax-0.1.0.tgz`, '@proofmesh/adapter-typescript': `file:${out}/proofmesh-adapter-typescript-0.1.0.tgz` } } }))
-    const add = spawnSync('pnpm', ['add', '--offline', path.join(out, 'proofmesh-0.1.0.tgz')], { cwd: home, encoding: 'utf8' })
+    const install = (...flags: string[]) => spawnSync('pnpm', ['add', ...flags, path.join(out, 'proofmesh-0.1.0.tgz')], { cwd: home, encoding: 'utf8' })
+    let add = install('--offline')
+    // A machine that has never resolved these packages (a fresh CI runner) has no metadata cache for them: fill it with one online install, then do the offline one that the test is about (#918).
+    if (add.status !== 0 && /ERR_PNPM_NO_OFFLINE_META/.test(add.stdout + add.stderr)) {
+      expect(install().status).toBe(0)
+      fs.rmSync(path.join(home, 'node_modules'), { recursive: true, force: true }); fs.rmSync(path.join(home, 'pnpm-lock.yaml'), { force: true })
+      add = install('--offline')
+    }
     expect(add.status, add.stderr + add.stdout).toBe(0)
     const bin = path.join(home, 'node_modules', '.bin', 'proofmesh'), data = path.join(home, 'data')
     const cli = (...args: string[]) => { const r = spawnSync(bin, ['--data-dir', data, ...args], { cwd: home, encoding: 'utf8' }); expect(r.status, r.stderr).toBe(0); return r.stdout }
@@ -69,8 +75,7 @@ describe('NFR013 FR070 FR073 NFR007 D12 AC33 release tooling builds, attests, si
     expect(fs.readdirSync(ROOT).some((f) => /\.(pem|key)$/.test(f) || f === 'allowed_signers')).toBe(false)
   }, 60000)
 
-  // Skipped on CI only (#918): the notices list fsevents, which is installed only on macOS, so the check differs on Linux.
-  it.skipIf(!!process.env.CI)('FR069 keeps the third-party notices current and the open-source files present, with the Apache-2.0 text as the licence', () => {
+  it('FR069 keeps the third-party notices current and the open-source files present, with the Apache-2.0 text as the licence', () => {
     ok(run('notices.mjs', ['--check']))
     const oss = ROOT
     for (const f of ['LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'README.md', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'GOVERNANCE.md', 'MAINTAINERS.md', 'SECURITY.md', 'THREAT_MODEL.md', 'COMPATIBILITY.md', 'ROADMAP.md', 'CHANGELOG.md']) expect(fs.existsSync(path.join(oss, f)), f).toBe(true)
