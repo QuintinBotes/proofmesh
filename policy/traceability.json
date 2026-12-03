@@ -5503,6 +5503,27 @@
     "FR9768": [
       "packages/proofmesh/test/large-table-628.test.ts"
     ],
+    "FR9780": [
+      "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
+    ],
+    "FR9781": [
+      "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
+    ],
+    "FR9782": [
+      "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
+    ],
+    "FR9783": [
+      "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
+    ],
+    "FR9784": [
+      "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
+    ],
+    "FR9785": [
+      "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
+    ],
+    "FR9786": [
+      "packages/proofmesh/test/openapi-external-ref-backstage-926-903.test.ts"
+    ],
     "FR9319": [
       "packages/proofmesh/test/patch-evidence-kind-874.test.ts"
     ],

@@ -56,6 +56,20 @@ const member = (n: DocNode | undefined, key: string) => (n?.kind === 'object' ? 
 /** The path component of a server URL or `basePath`, without a trailing slash: `https://example.com/v1/` is `/v1`, a bare host is empty. */
 const basePathOf = (url: string) => (/^[a-z][a-z0-9+.-]*:\/\/[^/]*(\/.*)?$/i.exec(url)?.[1] ?? (url.startsWith('/') ? url : '')).replace(/[?#].*$/, '').replace(/\/+$/, '')
 
+/** Every `$ref` whose value is not a same-document fragment (`#/...`): a remote URL or a relative file, which are recorded and never followed (FR9780). */
+export function externalRefs(root: DocNode): Array<{ ref: string; start: number; end: number }> {
+  const out: Array<{ ref: string; start: number; end: number }> = []
+  const walk = (n: DocNode) => {
+    if (n.kind === 'array') n.items!.forEach(walk)
+    else if (n.kind === 'object') for (const m of n.members!) {
+      if (m.key === '$ref' && m.value.kind === 'string' && !m.value.value!.startsWith('#')) out.push({ ref: m.value.value!, start: m.start, end: m.value.end })
+      else walk(m.value)
+    }
+  }
+  walk(root)
+  return out
+}
+
 /**
  * The endpoints a parsed document declares, or undefined when it is no OpenAPI or Swagger document (a JSON or YAML file that merely has such a name).
  * The path of each is joined to the document's base path (Swagger `basePath`, the path of an OpenAPI server URL; one endpoint per distinct base when
