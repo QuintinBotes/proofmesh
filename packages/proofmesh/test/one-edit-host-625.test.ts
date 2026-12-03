@@ -106,11 +106,11 @@ describe('#625 one-edit index: host stages', () => {
     again.close(); cache.close()
   })
 
-  it('FR8824 FR8825: an index starts the adapters the current snapshot used before discovery and uses them; one it does not use is stopped; the host and adapters keep compiled code in the data directory', () => {
+  it('FR8824 FR8825: an index starts the adapters the current snapshot used before discovery and uses them; one it does not use is stopped; the host and adapters keep compiled code in the compile cache directory', () => {
     const repo = copyFixture(), d = tmpDir(), log = path.join(d, 'starts.log'), wrapper = path.join(d, 'ts-adapter.mjs')
     const real = createRequire(path.join(ROOT, 'packages', 'proofmesh', 'package.json')).resolve('@proofmesh/adapter-typescript')
     fs.writeFileSync(wrapper, `import fs from 'node:fs'\nfs.appendFileSync(${JSON.stringify(log)}, process.pid + ' ' + (process.env.NODE_COMPILE_CACHE ?? '') + '\\n')\nawait import(${JSON.stringify(new URL(`file://${real}`).href)})\n`)
-    const env = { PROOFMESH_TS_ADAPTER: wrapper, PROOFMESH_LOG_LEVEL: 'debug' }
+    const compiled = path.join(d, 'compiled'), env = { PROOFMESH_TS_ADAPTER: wrapper, PROOFMESH_LOG_LEVEL: 'debug', PROOFMESH_COMPILE_CACHE: compiled }
     const early = (stderr: string) => (stderr.match(/"msg":"adapter started before discovery"[^\n]*"adapter":"(\w+)"/g) ?? []).map((l) => /"adapter":"(\w+)"/.exec(l)![1]).sort()
     for (const args of [['init'], ['repo', 'add', repo]]) expect(cli(['--data-dir', d, ...args]).status).toBe(0)
     const starts = () => fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => l.split(' '))
@@ -130,7 +130,6 @@ describe('#625 one-edit index: host stages', () => {
     // An index that answers unchanged before any adapter is asked stops the one it started, often before it has logged its start; none is left running.
     expect(starts().length).toBeLessThanOrEqual(3)
     for (const [pid] of starts()) expect(() => process.kill(Number(pid), 0)).toThrow()
-    const compiled = path.join(d, 'compile-cache')
     expect(starts().every(([, dir]) => dir === compiled)).toBe(true)
     expect(fs.readdirSync(compiled).length).toBeGreaterThan(0)
   })

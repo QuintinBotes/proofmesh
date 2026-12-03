@@ -2273,7 +2273,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR8822: MUST read the git facts of the working tree a snapshot records without blocking the index (`gitInfoAsync`), with the same answer as `gitInfo`.
 - FR8823: MUST read, check and parse the cached facts of the files whose content the current snapshot already had while the adapters load; a fact read ahead is the one `get` returns, taken once; at most 128 MB of fact text is read ahead; an object that fails its hash is not read ahead.
 - FR8824: MUST start the adapters the current snapshot used before discovery and use them for the index; one the index does not use is stopped, and none is left running.
-- FR8825: MUST run the index host and its Node adapters with V8's compile cache in `<data dir>/compile-cache` (left out of a backup), unless `NODE_COMPILE_CACHE` names another directory.
+- FR8825: MUST run the index host and its Node adapters with V8's compile cache in the directory FR9090 names, unless `NODE_COMPILE_CACHE` names another directory.
 - FR8826: MUST give each of FR8820 to FR8825, FR8827 and FR8828 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR8827: MUST link a workspace file to its evidence object only while the object has no write permission and the index does not run as root, and copy it otherwise, so an adapter that writes to a workspace file cannot change an evidence object.
 - FR8828: MUST read a sealed snapshot through before a patch only when it is at most 512 MB; a larger one is patched reading only the pages its statements touch.
@@ -2316,3 +2316,8 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR9072: MUST do the same for TypeScript edits that make a file a copy of a later one, take a copy back its bytes, or move bytes between paths, each patched snapshot equal to a clean index.
 - FR9073: MUST do the same when a file is added or removed in the same patch as an edit of a path with shared bytes.
 - FR9074: MUST give each of FR9070 to FR9073 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR9090: MUST keep V8's compile cache for the index host and its Node adapters in the user's cache directory, never in the data directory: `$XDG_CACHE_HOME/proofmesh` (`~/.cache/proofmesh` without it), `~/Library/Caches/proofmesh` on macOS, `%LOCALAPPDATA%/proofmesh` on Windows, in a subdirectory named `compile-cache-<node version>-<proofmesh version>`.
+- FR9091: MUST use the directory `PROOFMESH_COMPILE_CACHE` names instead, and keep no compile cache when it is empty or `off`.
+- FR9092: MUST run without a compile cache, and without a message, when the cache directory cannot be created or written.
+- FR9093: MUST leave the data directory of an index holding no `compile-cache`, so `cold_disk_mb` in `pnpm bench:perf` counts only index data.
+- FR9094: MUST give each of FR9090 to FR9093 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

@@ -6,7 +6,7 @@ import os from 'node:os'
 import { pathToFileURL } from 'node:url'
 import path from 'node:path'
 import { asProofmeshError, ProofmeshError, storedMessage } from '../core/errors.js'
-import { resolveDataDir } from '../core/paths.js'
+import { compileCacheDir, resolveDataDir } from '../core/paths.js'
 import { Catalog, initDataDir, lastIndexFailure, LEASE_OWNER, noSnapshot, type IndexJob } from '../meshstore/catalog.js'
 import { snapshotFile } from '../meshstore/snapshot.js'
 import { activeViewPort, announceViewPort } from './view-port.js'
@@ -607,8 +607,8 @@ export async function main(argv: string[]): Promise<number> {
         // The host holds every relationship until the write, so it runs under the machine rule's heap; a host that dies of heap exhaustion fails its job by name.
         if (needsHeap()) {
           jobs.close()
-          // The index host and its adapters are processes that each load megabytes of JavaScript: V8 keeps what it compiled in the data directory, beside the snapshots and not counted with them, so the next start is sooner (#625).
-          process.env.NODE_COMPILE_CACHE ??= path.join(dataDir, 'compile-cache')
+          // The index host and its adapters are processes that each load megabytes of JavaScript: V8 keeps what it compiled in the user's cache directory, not the data directory, so the next start is sooner (#625, #848).
+          if (!process.env.NODE_COMPILE_CACHE) { const cache = compileCacheDir(VERSION); if (cache) process.env.NODE_COMPILE_CACHE = cache }
           // A host that died of heap exhaustion or a signal, or exited before it recorded its outcome, left its row open; this process says how it ended (FR840).
           const failOpenJob = (error: string) => {
             const again = Catalog.open(dataDir)
