@@ -462,7 +462,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     catalog.beginStaging(snapshotId, repo.id, sha256(identityJson), analysisMode)
     const stagingFile = path.join(stagingDir(dataDir, snapshotId), 'snapshot.db')
     const resume = resumable(stagingFile)
-    // Eligible TypeScript and Go edits patch a copy of the repository's newest snapshot (#31, #511).
+    // Eligible TypeScript, Python, C# and Go edits patch a copy of the repository's newest snapshot (#31, #511).
     // The copy is the repository's one whole sealed snapshot, which is the current one unless a revert made an older one current again.
     let patch: { base: SnapshotRow; adapter: string; files: Set<string>; meta: Map<string, string>; same: Map<string, string>; side: PatchSide; go: boolean; shared: Set<string>; fellBack: Set<string>; added: string[]; removed: string[] } | undefined
     const hasGo = runs.some((r) => r.sources.some((s) => goSource(r.spec.id, s.path)))
@@ -481,7 +481,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         const plan = prev && planPatch(prev, {
           identity, paths: discovered.map((d) => d.path), hashes: new Map(captured.map((c) => [c.path, c.hash])),
           docs: Object.fromEntries(docs.map((d) => [d.path, d.hash])), envFiles: Object.fromEntries(envFiles.map((e) => [e.path, e.hash])),
-          runs: runs.map((r) => ({ id: r.spec.id, sources: r.sources.map((s) => s.path), keys: r.keys!, alone: r.alone, rekey: r.rekey })), cached: (key) => cache!.has(key), hasGoDigests: !!side?.relationships,
+          runs: runs.map((r) => ({ id: r.spec.id, sources: r.sources.map((s) => s.path), keys: r.keys!, alone: r.alone, rekey: r.rekey, constrained: r.spec.id === 'python' && r.manifest?.toolchain?.pyright === 'off' })), cached: (key) => cache!.has(key), hasGoDigests: !!side?.relationships,
         })
         if (typeof plan === 'string') { builtWhole = plan; log('debug', 'snapshot not patched', { reason: plan }) }
         else if (plan) { patch = { base, ...plan, side: side! }; builtWhole = undefined; log('debug', 'patching snapshot', { from: base.id, files: plan.files.size }) }
@@ -551,6 +551,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const workspaceDigests: Record<string, string> = {}
       // The same without the relationships; and the adapters whose workspace relationships an added or removed file changed, written again whole (#740).
       const workspaceShapes: Record<string, string> = {}
+      // And without the `contains` relationships, which are all an added or removed file changes of the patching adapter's own workspace (#860).
+      const workspaceUncontained: Record<string, string> = {}
       const rewritten = new Set<string>()
       const patched: { symbols: AnalyzeResponse['symbols']; results: AnalyzeResponse['file_results']; producer?: Producer } = { symbols: [], results: [] }
       // Files a fallback adapter could not analyse are read by the syntax tier in a run of its own, after every other adapter, so one process sees them all (FR311, FR313).
@@ -641,6 +643,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           const facts = placeless(ws)
           workspaceDigests[run.spec.id] = sha256(canonicalJson(facts))
           workspaceShapes[run.spec.id] = sha256(canonicalJson({ symbols: facts.symbols, file_results: facts.file_results }))
+          workspaceUncontained[run.spec.id] = sha256(canonicalJson({ ...facts, relationships: facts.relationships.filter((r) => r.type !== 'contains') }))
           // A patch keeps the workspace facts the copy holds, so they must be the ones it was sealed with, but for their places in the
           // re-analysed files: the patching adapter's symbols there are rewritten with the files' own, and every relationship sited there is (#829).
           if (patch) {
@@ -648,8 +651,11 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
             if (wsFailed || run.unstartable || (mine.length && (patch.go || run.spec.id !== patch.adapter)) || ws.file_results.some((f) => patch!.files.has(f.path))) throw new NotPatchable(`the workspace facts of ${run.spec.id} changed`)
             // A project names each file it contains, so an added or removed file changes the relationships of another adapter's workspace, never its symbols.
             if (patch.side.workspace[run.spec.id] !== workspaceDigests[run.spec.id]) {
-              if (!patch.added.length && !patch.removed.length || run.spec.id === patch.adapter || patch.side.shapes?.[run.spec.id] !== workspaceShapes[run.spec.id]) throw new NotPatchable(`the workspace facts of ${run.spec.id} changed`)
-              rewritten.add(run.spec.id)
+              if (!patch.added.length && !patch.removed.length) throw new NotPatchable(`the workspace facts of ${run.spec.id} changed`)
+              // The patching adapter's projects (C#) contain the added file's module, which is written with it, and no longer the removed file's, which goes with it: the rest must be as sealed.
+              if (run.spec.id === patch.adapter) { if (patch.side.uncontained?.[run.spec.id] !== workspaceUncontained[run.spec.id]) throw new NotPatchable(`the workspace facts of ${run.spec.id} changed`) }
+              else if (patch.side.shapes?.[run.spec.id] !== workspaceShapes[run.spec.id]) throw new NotPatchable(`the workspace facts of ${run.spec.id} changed`)
+              else rewritten.add(run.spec.id)
             }
             writer.mapSymbols(ws.symbols.filter((x) => !patch!.files.has(x.path)), producer)
             // A clean index writes the workspace symbols before the files' own, so they lead the re-analysed files' symbols.
@@ -1048,7 +1054,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       progress({ phase: 'seal', stage: 'patch record', done: 0, total: 0 })
       fs.rmSync(stagingDir(dataDir, snapshotId), { recursive: true, force: true })
       // What the next index needs to patch this snapshot; a snapshot without it is built whole.
-      try { writeSide(dataDir, { v: 1, snapshot: snapshotId, workspace: workspaceDigests, shapes: workspaceShapes, doc_refs: Object.fromEntries(refsByFile), relationships }) } catch (e) { log('warning', 'patch record not written; the next index builds whole', { error: String(e) }) }
+      try { writeSide(dataDir, { v: 1, snapshot: snapshotId, workspace: workspaceDigests, shapes: workspaceShapes, uncontained: workspaceUncontained, doc_refs: Object.fromEntries(refsByFile), relationships }) } catch (e) { log('warning', 'patch record not written; the next index builds whole', { error: String(e) }) }
       progress({ phase: 'seal', stage: 'cache prune', done: 0, total: 0 })
       for (const run of runs) cache.prune(repo.id, run.spec.id, run.keys!.values())
       return settle({ snapshotId, status: 'published', analysisMode, counts, reuse: lock.reuse ?? reuse, ...(builtWhole && !patch ? { built_whole: builtWhole.replace(/\s+/g, ' ') } : {}), ...(patch ? { patched: true as const } : {}), commit: checkout?.git.commit, adapterPeakRssKb: await peaks(), adapterPhaseMs: phases(), adapterBudgets, ...(memoryRestarts.length ? { memoryRestarts } : {}), ...(fallbacks.length ? { fallbacks } : {}), ...(batches.done ? { resumed: batches } : {}), ...(partialResult ? { partial: partialResult } : {}) })

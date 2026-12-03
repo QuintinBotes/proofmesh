@@ -14,7 +14,7 @@ export class NotPatchable extends Error {
 }
 
 /** What a patch needs of a snapshot that the snapshot does not hold, kept beside it in the cache and never part of it. */
-export type PatchSide = { v: 1; snapshot: string; workspace: Record<string, string>; doc_refs: Record<string, DocRef[]>; relationships?: Record<string, string>; /** Each workspace digest without its relationships (#740). */ shapes?: Record<string, string> }
+export type PatchSide = { v: 1; snapshot: string; workspace: Record<string, string>; doc_refs: Record<string, DocRef[]>; relationships?: Record<string, string>; /** Each workspace digest without its relationships (#740). */ shapes?: Record<string, string>; /** And without its `contains` relationships (#860). */ uncontained?: Record<string, string> }
 const sideFile = (dataDir: string, id: string) => path.join(dataDir, 'cache', 'patch', `${id}.json`)
 
 export function readSide(dataDir: string, id: string): PatchSide | undefined {
@@ -39,15 +39,15 @@ export function writeSide(dataDir: string, side: PatchSide): void {
   }
 }
 
-/** TypeScript's patch uses symbol reachability because constrained resolution does not read its facts. */
-export const PATCHED_ADAPTER = 'typescript'
+/** The adapters a patch rewrites by symbol reachability, which holds because constrained resolution does not read their facts (Python only with Pyright on). */
+const PATCHING = new Set(['typescript', 'python', 'csharp'])
 export const goSource = (adapter: string, file: string): boolean => adapter === 'syntax' && file.endsWith('.go')
 
 /**
  * The files to re-analyse and rewrite when the snapshot `prev` can be patched into this index's, or why it cannot. It can when its
- * identity differs only in the manifest, the files it shares with this index are in the same order, and only Go, C# or TypeScript sources changed or need
+ * identity differs only in the manifest, the files it shares with this index are in the same order, and only Go, C#, Python or TypeScript sources changed or need
  * analysing again: a file whose content or cache key differs from the one `prev` replayed, or whose facts are no longer cached. A file
- * added or removed (#740) is a TypeScript or Go source the patching adapter analyses or analysed: `added` and `removed` name them, and a
+ * added or removed (#740, #860) is a source the patching adapter analyses or analysed: `added` and `removed` name them, and a
  * removed one is in `files` as a re-analysed file that declares nothing.
  * `same` holds, for each of those files whose content `prev` holds, the facts object it replayed: a file whose new facts are that
  * object again is written as `prev` holds it, as if replayed, however many files are analysed again.
@@ -58,7 +58,7 @@ export function planPatch(prev: Database.Database, a: {
   hashes: Map<string, string>
   docs: Record<string, string>
   envFiles: Record<string, string>
-  runs: Array<{ id: string; sources: string[]; keys: Map<string, string>; alone?: (path: string) => string; rekey?: (hashes: Map<string, string>) => Map<string, string> }>
+  runs: Array<{ id: string; sources: string[]; keys: Map<string, string>; alone?: (path: string) => string; rekey?: (hashes: Map<string, string>) => Map<string, string>; /** Constrained resolution reads its facts (Python with Pyright off), so it is never patched. */ constrained?: boolean }>
   cached: (key: string) => boolean
   hasGoDigests?: boolean
 }): { adapter: string; files: Set<string>; meta: Map<string, string>; same: Map<string, string>; go: boolean; shared: Set<string>; fellBack: Set<string>; added: string[]; removed: string[] } | string {
@@ -91,9 +91,13 @@ export function planPatch(prev: Database.Database, a: {
   if (rows.filter((r) => has.has(r.path)).some((r, i) => r.path !== kept[i])) return 'the files differ: in another order'
   // A removed file the patching adapter analysed is patched out as a re-analysed file that declares nothing (#740).
   const removed = new Set<string>(), goRemoved = new Set<string>()
+  // The patching adapter is the one that analysed the removed files, and the one that analyses the re-analysed files.
+  let adapter: string | undefined
+  const constrained = new Set(a.runs.filter((r) => r.constrained).map((r) => r.id))
   for (const r of gone) {
     const tier = r.content_hash === null ? undefined : (JSON.parse(r.capabilities) as { tier?: string }).tier
-    if (tier === `precise:${PATCHED_ADAPTER}`) removed.add(r.path)
+    const by = tier?.startsWith('precise:') ? tier.slice('precise:'.length) : undefined
+    if (by && PATCHING.has(by) && !constrained.has(by) && (adapter ?? by) === by) { removed.add(r.path); adapter = by }
     else if (tier === 'syntax' && a.hasGoDigests && r.path.endsWith('.go')) goRemoved.add(r.path)
     else return `the files differ: ${added.length} added${added[0] ? ` (${added[0]})` : ''}, ${gone.length} removed (${r.path})`
   }
@@ -106,7 +110,6 @@ export function planPatch(prev: Database.Database, a: {
   const failedWith = new Map((JSON.parse(meta.get('failed_facts') ?? '[]') as Array<{ adapter: string; path: string; input: string }>).map((r) => [`${r.adapter}\n${r.path}`, r.input]))
   const stillFailed = new Set<string>()
   const files = new Set<string>(), goFiles = new Set<string>()
-  let adapter: string | undefined
   for (const run of a.runs) {
     let priorKeys: Map<string, string> | undefined
     for (const p of run.sources) {
@@ -123,11 +126,12 @@ export function planPatch(prev: Database.Database, a: {
       if (failedWith.get(`${run.id}\n${p}`) === key && a.cached(key)) { stillFailed.add(p); continue }
       if (a.hasGoDigests && goSource(run.id, p)) { goFiles.add(p); continue }
       if (adapter && adapter !== run.id) return `${run.id} analyses ${p} again`
-      // For C#, a patch can change a file's own evidence while every compilation input stays the same.
-      if (run.id === 'csharp' && run.rekey) {
-        priorKeys ??= run.rekey(content)
+      if (!PATCHING.has(run.id) || run.constrained || (run.id === 'csharp' && !run.rekey)) return `${run.id} analyses ${p} again`
+      // For C#, an edit patches when it changes only the file's own evidence, every compilation input staying the same; an added or removed file re-analyses the files its key rule names (#860).
+      if (run.id === 'csharp' && !added.length && !gone.length) {
+        priorKeys ??= run.rekey!(content)
         if (prior === undefined || prior === key || prior !== priorKeys.get(p)) return `csharp compilation inputs changed or facts are missing for ${p}`
-      } else if (run.id !== PATCHED_ADAPTER) return `${run.id} analyses ${p} again`
+      }
       adapter = run.id
       files.add(p)
     }
@@ -143,10 +147,6 @@ export function planPatch(prev: Database.Database, a: {
     if (now !== undefined && now !== r.content_hash && !files.has(r.path) && !goFiles.has(r.path)) return `${r.path} changed`
   }
   for (const p of added) if (!files.has(p) && !goFiles.has(p)) return `the files differ: ${p} is added and no patching adapter analyses it`
-  if (removed.size) {
-    if (adapter && adapter !== PATCHED_ADAPTER) return `${adapter} analyses files again and a ${PATCHED_ADAPTER} file is removed`
-    adapter = PATCHED_ADAPTER
-  }
   for (const p of removed) files.add(p)
   for (const p of goRemoved) goFiles.add(p)
   if (goFiles.size && files.size) return 'Go and another adapter both analyse files again'

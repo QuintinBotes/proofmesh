@@ -69,13 +69,12 @@ describe('FR7800 FR7801 FR7802 a Python repository is spread over several Pyrigh
     expect(calls.filter((c) => c.site.path === stall!.find((f) => f !== stuck[0])).length).toBeGreaterThan(0)
   }, 240000)
 
-  it('FR7804 FR7805 FR7806 the same number of servers gives byte-identical rows however many run at once, and another number is another toolchain', async () => {
+  it('FR7804 FR7805 FR7806 FR9190 the same number of servers gives byte-identical rows however many run at once, and the number is not in the toolchain', async () => {
     const wide = await run(3, { concurrency: 3 }), narrow = await run(3, { concurrency: 1 }), two = await run(2), one = await run(1)
     expect(JSON.stringify(narrow.asked)).toBe(JSON.stringify(wide.asked))
-    expect(wide.toolchain.pyright_servers).toBe('3')
-    expect(two.toolchain.pyright_servers).toBe('2')
-    // One server is the toolchain of a small repository, as before.
-    expect(one.toolchain.pyright_servers).toBeUndefined()
-    expect(JSON.stringify(wide.toolchain)).not.toBe(JSON.stringify(two.toolchain))
+    // #861: a file's facts do not depend on the number, so crossing a multiple of 150 files re-keys nothing.
+    expect(wide.rows).toEqual(two.rows)
+    for (const t of [wide, two, one]) expect(t.toolchain.pyright_servers).toBeUndefined()
+    expect(JSON.stringify(wide.toolchain)).toBe(JSON.stringify(one.toolchain))
   }, 240000)
 })
