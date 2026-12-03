@@ -80,14 +80,20 @@ export type PiiColumn = PiiTag & {
 /**
  * The entities whose members are columns of a table: the mapped entities, the types inheriting them (table-per-hierarchy), then the base classes of all of
  * those, for the members they pass down. A base class is never walked back down to its other subclasses: a sibling's members are not this table's (#969).
+ * The walk down stops at a subclass mapped to another table (table-per-type, or its own table), and so below it: its members are that table's.
  */
 function entitiesOf(db: Database.Database, table: Table): Array<{ id: string; qualified_name: string }> {
   const ids = table.symbols.map((s) => s.id)
   const out = db.prepare(`select distinct s.id, s.qualified_name from edge e join symbol s on s.id = e.src where e.type = 'maps_to' and e.resolution = 'resolved' and e.dst in (${ids.map(() => '?').join(',')})`).all(...ids) as Array<{ id: string; qualified_name: string }>
   const seen = new Set(out.map((e) => e.id))
   const step = (col: 'src' | 'dst') => db.prepare(`select s.id, s.qualified_name from edge e join symbol s on s.id = e.${col} where e.type = 'inherits' and e.resolution = 'resolved' and e.${col === 'src' ? 'dst' : 'src'} = ?`)
-  for (const next of [step('src'), step('dst')]) {
-    for (let i = 0; i < out.length; i++) for (const r of next.all(out[i]!.id) as Array<{ id: string; qualified_name: string }>) if (!seen.has(r.id)) { seen.add(r.id); out.push(r) }
+  const elsewhere = db.prepare("select e.dst from edge e where e.type = 'maps_to' and e.resolution = 'resolved' and e.src = ?").pluck()
+  const own = new Set(ids)
+  for (const [next, down] of [[step('src'), true], [step('dst'), false]] as const) {
+    for (let i = 0; i < out.length; i++) for (const r of next.all(out[i]!.id) as Array<{ id: string; qualified_name: string }>) {
+      if (seen.has(r.id) || (down && (elsewhere.all(r.id) as string[]).some((t) => !own.has(t)))) continue
+      seen.add(r.id); out.push(r)
+    }
   }
   return out
 }

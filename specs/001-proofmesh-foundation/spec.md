@@ -2683,4 +2683,5 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10051: MUST NOT list a member of a sibling subclass (another subclass of a base class of the mapped entity) as a column of the table, and so not the endpoints that read only that member; a table whose entity has no personal data has no `pii` block.
 - FR10052: MUST keep listing a personal-data member the mapped entity inherits from its own base class, and the personal-data columns of a table whose entity declares them.
 - FR10053: MUST, when `max_bytes` cuts a `get_table_reach` answer, cut `pii.endpoints` before `pii.columns`, so `pii.columns` is whole whenever any `pii.endpoints` is kept.
-- FR10054: MUST give each of FR10050 to FR10053 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10054: MUST stop the walk down from a mapped entity at a subclass that is itself mapped to another table (table-per-type, or a subclass with its own table), so neither it nor any type below it contributes columns to the parent's table, while it keeps the columns it inherits from its base classes (#969).
+- FR10055: MUST give each of FR10050 to FR10054 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

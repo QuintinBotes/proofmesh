@@ -3,7 +3,7 @@ import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { copyTrackedFixture, indexedDataDir, tool } from './helpers.js'
 
-// FR10050 to FR10054 are traced to this file in policy/traceability.json (FR10054 is the entries themselves). #969: a table's pii lists the members of the
+// FR10050 to FR10055 are traced to this file in policy/traceability.json (FR10055 is the entries themselves). #969: a table's pii lists the members of the
 // entity mapped to it and of its own base classes, never those of a sibling subclass of the same base. The repository is fixtures/cs-pii plus one file.
 type Table = { qualified_name: string; pii?: { columns: Array<{ column: string; property?: { qualified_name: string } }>; endpoints: unknown[] } }
 let d: string
@@ -24,6 +24,16 @@ public class Ledger : DbContext
     public DbSet<Employee> Employees { get; set; } = null!;
 }
 `)
+  fs.writeFileSync(path.join(repo, 'src/Shop.Data/Tpt.cs'), `using Microsoft.EntityFrameworkCore;
+namespace App.Tpt;
+public class Person { public int Id { get; set; } public string Email { get; set; } = ""; }
+public class Contractor : Person { public string PhoneNumber { get; set; } = ""; }
+public class Ledger2 : DbContext
+{
+    public DbSet<Person> People { get; set; } = null!;
+    public DbSet<Contractor> Contractors { get; set; } = null!;
+}
+`)
   ;({ dataDir: d } = await indexedDataDir(repo))
 }, 240000)
 
@@ -39,6 +49,13 @@ describe('FR10050 FR10051 FR10052 a table lists the personal data of its own ent
   })
   it('FR10052 a member inherited from the entity own base class is listed, and a sibling subclass of that base is not', () => {
     expect(props(ask('Employees'))).toEqual(['App.Person.Email'])
+  })
+})
+
+describe('FR10054 the walk down stops at a subclass mapped to its own table (#969)', () => {
+  it('FR10054 People does not list the columns of Contractor, mapped to Contractors; Contractors lists its own and those inherited from Person', () => {
+    expect(props(ask('People'))).toEqual(['App.Tpt.Person.Email'])
+    expect(props(ask('Contractors'))).toEqual(['App.Tpt.Contractor.PhoneNumber', 'App.Tpt.Person.Email'])
   })
 })
 
