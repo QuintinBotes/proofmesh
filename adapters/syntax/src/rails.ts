@@ -11,26 +11,26 @@ export function railsFile(file: string): { kind: 'migration'; version: string } 
   return /(?:^|\/)db\/(?:\w+_)?schema\.rb$/.test(file) ? { kind: 'schema' } : undefined
 }
 
-const strip = (t: string) => t.replace(/^:/, '')
+export const strip = (t: string) => t.replace(/^:/, '')
 /** A symbol or a string without interpolation: `:orders`, `"orders"`. */
-function name(n: Node | undefined): string | undefined {
+export function name(n: Node | undefined): string | undefined {
   if (!n) return undefined
   if (n.type === 'simple_symbol') return strip(n.text)
   if (n.type === 'string' && !n.namedChildren.some((c) => c.type === 'interpolation')) return n.namedChildren.filter((c) => c.type === 'string_content').map((c) => c.text).join('')
   return undefined
 }
-const names = (n: Node | undefined): string[] | undefined => {
+export const names = (n: Node | undefined): string[] | undefined => {
   if (n?.type === 'array') { const all = n.namedChildren.map(name); return all.every((x) => x !== undefined) ? (all as string[]) : undefined }
   const one = name(n)
   return one === undefined ? undefined : [one]
 }
-type Args = { positional: Node[]; options: Map<string, Node> }
+export type Args = { positional: Node[]; options: Map<string, Node> }
 const optionKey = (k: Node) => k.text.replace(/^:/, '').replace(/:$/, '').replace(/^["']|["']$/g, '')
 /** The `key: value` pairs among `nodes`, by key. */
 const pairs = (nodes: Node[]) => new Map(nodes.filter((p) => p.type === 'pair' && p.childForFieldName('key')).map((p) => [optionKey(p.childForFieldName('key')!), p.childForFieldName('value')!] as const))
 /** The pairs of a hash node (`foreign_key: { to_table: :users }`). */
 const hashOf = (n: Node | undefined) => (n?.type === 'hash' ? pairs(n.namedChildren) : new Map<string, Node>())
-function argsOf(call: Node): Args {
+export function argsOf(call: Node): Args {
   const all = (call.childForFieldName('arguments')?.namedChildren ?? []).filter((a) => a.type !== 'comment')
   return { positional: all.filter((a) => a.type !== 'pair' && a.type !== 'hash'), options: pairs([...all, ...all.filter((a) => a.type === 'hash').flatMap((h) => h.namedChildren)]) }
 }
@@ -39,8 +39,8 @@ const on = (n: Node | undefined) => n?.type === 'true'
 const span = (n: Node): [number, number] => [n.startIndex, n.endIndex]
 
 /** Rails' inflector for the common cases only: `owner` is `owners`, `category` is `categories`; an irregular or custom inflection is missed. */
-const plural = (s: string) => (/[^aeiou]y$/.test(s) ? `${s.slice(0, -1)}ies` : /(s|x|z|ch|sh)$/.test(s) ? `${s}es` : `${s}s`)
-const singular = (s: string) => (/ies$/.test(s) ? `${s.slice(0, -3)}y` : /(ss|us)$/.test(s) ? s : /(sses|xes|zes|ches|shes)$/.test(s) ? s.slice(0, -2) : s.replace(/s$/, ''))
+export const plural = (s: string) => (/[^aeiou]y$/.test(s) ? `${s.slice(0, -1)}ies` : /(s|x|z|ch|sh)$/.test(s) ? `${s}es` : `${s}s`)
+export const singular = (s: string) => (/ies$/.test(s) ? `${s.slice(0, -3)}y` : /(ss|us)$/.test(s) ? s : /(sses|xes|zes|ches|shes)$/.test(s) ? s.slice(0, -2) : s.replace(/s$/, ''))
 
 /** Column types Rails knows, as the DDL a PostgreSQL adapter writes for them. */
 const TYPES: Record<string, string> = {
