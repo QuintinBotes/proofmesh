@@ -193,6 +193,20 @@ const placeless = (ws: AnalyzeResponse) => ({
   file_results: ws.file_results,
 })
 
+/**
+ * An ORM site (#612, #801): a `references` row from a method to the entity it loads or writes. Its facts live in the method's own file, which a
+ * patch rewrites, and the query layer reads them from the rows; only the sites of files that did not change must be as they were (#955).
+ */
+const ORM_RULES = new Set(['efcore_site', 'linq2db_site'])
+const isOrmSite = (r: AnalyzeResponse['relationships'][number]): boolean => r.type === 'references' && ORM_RULES.has((r.detail as { rule?: string } | undefined)?.rule ?? '')
+/** The workspace facts but for ORM sites, and the sites of each file, one hash a file. */
+const ormSplit = (ws: AnalyzeResponse): { core: string; sites: Record<string, string> } => {
+  const by = new Map<string, ReturnType<typeof placeless>['relationships']>()
+  for (const r of placeless({ ...ws, symbols: [], file_results: [], relationships: ws.relationships.filter(isOrmSite) }).relationships) by.set(r.site, [...(by.get(r.site) ?? []), r])
+  const facts = placeless({ ...ws, relationships: ws.relationships.filter((r) => !isOrmSite(r)) })
+  return { core: sha256(canonicalJson(facts)), sites: Object.fromEntries([...by].map(([p, rs]) => [p, sha256(canonicalJson(rs)).slice(0, 16)])) }
+}
+
 /** write is relationship resolution; initialize and analyze name the adapter. */
 export type Progress = { phase: 'discover' | 'capture' | 'prepare' | 'initialize' | 'analyze' | 'write' | 'check' | 'seal'; stage?: string; adapter?: string; /** The languages the adapter analyses, during its own phases. */ language?: string; done: number; total: number; plan?: { mode: 'incremental' | 'full'; analyse: number; reuse: number; budget_mb: number; budget_source: 'setting' | 'machine' } }
 
@@ -564,6 +578,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       // And without the `contains` relationships, which are all an added or removed file changes of the patching adapter's own workspace (#860).
       const workspaceUncontained: Record<string, string> = {}
       const rewritten = new Set<string>()
+      // The same without the ORM sites, which a patch compares file by file (#955).
+      const workspaceCore: Record<string, string> = {}
+      const workspaceSites: Record<string, Record<string, string>> = {}
       const patched: { symbols: AnalyzeResponse['symbols']; results: AnalyzeResponse['file_results']; producer?: Producer } = { symbols: [], results: [] }
       // Files a fallback adapter could not analyse are read by the syntax tier in a run of its own, after every other adapter, so one process sees them all (FR311, FR313).
       const byPath = new Map(captured.map((c, i) => [c.path, { c, i }]))
@@ -654,13 +671,20 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           workspaceDigests[run.spec.id] = sha256(canonicalJson(facts))
           workspaceShapes[run.spec.id] = sha256(canonicalJson({ symbols: facts.symbols, file_results: facts.file_results }))
           workspaceUncontained[run.spec.id] = sha256(canonicalJson({ ...facts, relationships: facts.relationships.filter((r) => r.type !== 'contains') }))
+          const orm = ormSplit(ws)
+          workspaceCore[run.spec.id] = orm.core
+          if (Object.keys(orm.sites).length) workspaceSites[run.spec.id] = orm.sites
           // A patch keeps the workspace facts the copy holds, so they must be the ones it was sealed with, but for their places in the
           // re-analysed files: the patching adapter's symbols there are rewritten with the files' own, and every relationship sited there is (#829).
           if (patch) {
             const mine = ws.symbols.filter((x) => patch!.files.has(x.path))
             if (wsFailed || run.unstartable || (mine.length && (patch.go || run.spec.id !== patch.adapter)) || ws.file_results.some((f) => patch!.files.has(f.path))) throw new NotPatchable(`the workspace facts of ${run.spec.id} changed`)
             // A project names each file it contains, so an added or removed file changes the relationships of another adapter's workspace, never its symbols.
-            if (patch.side.workspace[run.spec.id] !== workspaceDigests[run.spec.id]) {
+            // A body edit that adds, drops or changes an ORM site in a re-analysed file changes nothing else of the workspace (#955).
+            const was = patch.side.sites?.[run.spec.id] ?? {}, now = workspaceSites[run.spec.id] ?? {}
+            const sitesMoved = run.spec.id === patch.adapter && !patch.added.length && !patch.removed.length && patch.side.core?.[run.spec.id] === orm.core
+              && [...new Set([...Object.keys(was), ...Object.keys(now)])].every((f) => patch!.files.has(f) || was[f] === now[f])
+            if (patch.side.workspace[run.spec.id] !== workspaceDigests[run.spec.id] && !sitesMoved) {
               if (!patch.added.length && !patch.removed.length) throw new NotPatchable(`the workspace facts of ${run.spec.id} changed`)
               // The patching adapter's projects (C#) contain the added file's module, which is written with it, and no longer the removed file's, which goes with it: the rest must be as sealed.
               if (run.spec.id === patch.adapter) { if (patch.side.uncontained?.[run.spec.id] !== workspaceUncontained[run.spec.id]) throw new NotPatchable(`the workspace facts of ${run.spec.id} changed`) }
@@ -1077,7 +1101,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       progress({ phase: 'seal', stage: 'patch record', done: 0, total: 0 })
       fs.rmSync(stagingDir(dataDir, snapshotId), { recursive: true, force: true })
       // What the next index needs to patch this snapshot; a snapshot without it is built whole.
-      try { writeSide(dataDir, { v: 1, snapshot: snapshotId, workspace: workspaceDigests, shapes: workspaceShapes, uncontained: workspaceUncontained, doc_refs: Object.fromEntries(refsByFile), relationships }) } catch (e) { log('warning', 'patch record not written; the next index builds whole', { error: String(e) }) }
+      try { writeSide(dataDir, { v: 1, snapshot: snapshotId, workspace: workspaceDigests, shapes: workspaceShapes, uncontained: workspaceUncontained, core: workspaceCore, sites: workspaceSites, doc_refs: Object.fromEntries(refsByFile), relationships }) } catch (e) { log('warning', 'patch record not written; the next index builds whole', { error: String(e) }) }
       progress({ phase: 'seal', stage: 'cache prune', done: 0, total: 0 })
       for (const run of runs) cache.prune(repo.id, run.spec.id, run.keys!.values())
       return settle({ snapshotId, status: 'published', analysisMode, counts, reuse: lock.reuse ?? reuse, ...(builtWhole && !patch ? { built_whole: builtWhole.replace(/\s+/g, ' ') } : {}), ...(patch ? { patched: true as const } : {}), commit: checkout?.git.commit, adapterPeakRssKb: await peaks(), adapterPhaseMs: phases(), adapterBudgets, ...(memoryRestarts.length ? { memoryRestarts } : {}), ...(fallbacks.length ? { fallbacks } : {}), ...(batches.done ? { resumed: batches } : {}), ...(partialResult ? { partial: partialResult } : {}) })

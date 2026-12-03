@@ -65,7 +65,7 @@ Every tool and CLI failure carries one of these codes and a message. `details` n
 
 ## "snapshot built whole: <reason>"
 
-`proofmesh index` patches the repository's newest snapshot when only a few files changed. When it cannot, it builds the snapshot whole and prints one line: `snapshot built whole: <reason>`. A whole build is correct and only slower; the reason says what blocked the patch.
+`proofmesh index` patches the repository's newest snapshot when only a few files changed. When it cannot, it builds the snapshot whole and prints one line: `snapshot built whole: <reason>`. A whole build is correct and only slower; the reason says what blocked the patch. A C# body edit that adds or changes an Entity Framework site patches (#955); one that changes any other workspace fact of the adapter (a registration's lifetime, an endpoint's route, a table mapping) builds whole.
 
 | Reason | Meaning |
 | --- | --- |
