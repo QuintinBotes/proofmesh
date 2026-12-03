@@ -5,6 +5,7 @@ import type { GalaxyData } from './galaxyData'
 import { Terrain } from './views'
 import type { Terrain as Model, View } from './terrainModel'
 import { visible } from './visible'
+import { OpenInEditor } from './editor'
 import './claims.css'
 
 type Layer = { name: string; outcome: string; detail: string }
@@ -162,7 +163,7 @@ export function ClaimsView({ onError, galaxy, terrain, snapshotId, map, onWebGlF
             <section aria-label="Dependents never looked at">
               <h4>{gap.never.length} of {gap.total} dependents of the session's change never looked at</h4>
               {!trail.data.changed.length && <p className="dim">The session changed nothing Proofmesh can see: no edit the plugin recorded and no diff (compare_snapshots) among its queries.</p>}
-              <ul className="missed">{gap.never.map((d) => <li key={d.id}>{visible(member(d.qualified_name))} <span className="dim">{visible(d.path)}:{d.line}</span></li>)}</ul>
+              <ul className="missed">{gap.never.map((d) => <li key={d.id}>{visible(member(d.qualified_name))} <span className="dim">{visible(d.path)}:{d.line}</span> <OpenInEditor path={d.path} line={d.line} /></li>)}</ul>
               <p className="dim">Read on {trail.snapshot.id}. {trail.limitations.filter((l) => /not in |snapshots|stopped/.test(l)).join(' ')}</p>
             </section>
           )}

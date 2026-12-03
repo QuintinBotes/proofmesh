@@ -17,6 +17,7 @@ import { defaultSelection, evidenceFor, LINK_WORDS, pairs, RELATION_COLOURS, REL
 import { FRAMEWORK_TYPES, glyph, toScene, type TraceEnvelope } from './scene'
 import { DependencyMatrix } from './DependencyMatrix'
 import { visible } from './visible'
+import { EditorContext, EditorSetting, OpenInEditor, editorUrl, loadEditor, saveEditor, type Editor } from './editor'
 import { GraphView, SnapshotTerrain, Terrain } from './views'
 import { VirtualTable } from './virtual'
 import { share } from './share'
@@ -134,6 +135,11 @@ export function App() {
   useEffect(() => { ecosystemRef.current = ecosystem; setSelected(ecosystem ? defaultSelection(ecosystem) : null) }, [ecosystem])
   // The repository drilled into from the ecosystem view; every other view then shows only it (A11).
   const [drilled, setDrilled] = useState<string | null>(null)
+  // The editor a path:line opens in (off until chosen, kept in this browser) and the registered roots its absolute paths come from (#893).
+  const [editor, setEditor] = useState<Editor | null>(loadEditor)
+  const [roots, setRoots] = useState<Record<string, string>>({})
+  useEffect(() => { if (editor && !Object.keys(roots).length) callTool('list_repositories').then((r) => setRoots(Object.fromEntries((r.data?.repositories ?? []).map((x: { id: string; root: string }) => [x.id, x.root])))).catch(() => {}) }, [editor, roots, status?.data?.repository?.id])
+  const editorHref = useCallback((p: string, line: number) => editorUrl(editor, roots[status?.data?.repository?.id], p, line), [editor, roots, status])
   const [galaxy, setGalaxy] = useState<GalaxyData | null>(null)
   const [galaxyArea, setGalaxyArea] = useState<number | null>(null)
   // The galaxy is read by area (#424): `loads` counts the runs of areas that have arrived, and `whole` is the galaxy once every area has.
@@ -639,6 +645,7 @@ export function App() {
   // Several repositories and none chosen: the only thing to act on is the list, so the controls, the map's switch and the map's legend are not shown (#746).
   const picking = !!choices && !status && mode === 'terrain'
   return (
+    <EditorContext.Provider value={editorHref}>
     <div className="app" data-drawer={drawer ? 'open' : 'closed'} data-picking={picking || undefined}>
       <header className="top">
         <div className="brand"><span className="mark" aria-hidden="true">◎</span> PROOFMESH <span className="dim">OBSERVATORY</span></div>
@@ -649,6 +656,7 @@ export function App() {
           onChange={(e) => search(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') search(query) }} />
         <button type="button" className="mobile-only find-btn" onClick={() => setPalette(true)}>Find</button>
         <button type="button" className="mobile-only controls-btn" aria-expanded={drawer} onClick={() => setDrawer((d) => !d)}>Controls</button>
+        <EditorSetting value={editor} onChange={(e) => { setEditor(e); saveEditor(e) }} />
         {status && (
           <div className="crumbs">
             <b>{visible(status.data.repository.name)}</b><span className="crumb-rest"> · {new Date(status.snapshot.published_at).toLocaleDateString()} · {status.snapshot.analysis_mode === 'no_execution' ? 'no execution' : 'trusted build'}</span>
@@ -990,7 +998,7 @@ export function App() {
         <aside className="right" aria-label="Evidence" tabIndex={-1} ref={evidencePanel}>
           <button type="button" className="close" aria-label="Close evidence" onClick={() => setEvidence(null)}>×</button>
           <h2 className="ev-title">{visible(evidence.title)}</h2>
-          <dl className="stats">{evidence.facts.map(([k, v]) => [<dt key={`${k}t`}>{k}</dt>, <dd key={`${k}d`}>{visible(v)}</dd>])}</dl>
+          <dl className="stats">{evidence.facts.map(([k, v]) => [<dt key={`${k}t`}>{k}</dt>, <dd key={`${k}d`}>{visible(v)}{k === 'file' && (() => { const at = /^(.*):(\d+)/.exec(v); return at ? <> <OpenInEditor path={at[1]!} line={Number(at[2])} /></> : null })()}</dd>])}</dl>
           <p className={`integrity ${evidence.integrity}`}>integrity: {evidence.integrity === 'verified' ? '✓ verified' : evidence.integrity}</p>
           <pre className="source" data-testid="evidence-text">{evidence.text === null ? 'Source unavailable: the evidence object failed its integrity check or is missing.'
             : evidence.highlight ? <>{visible(evidence.text.slice(0, evidence.highlight[0]))}<mark data-testid="cited">{visible(evidence.text.slice(...evidence.highlight))}</mark>{visible(evidence.text.slice(evidence.highlight[1]))}</>
@@ -1018,5 +1026,6 @@ export function App() {
         onSymbol={(i) => { focusEvidence.current = true; void openPoint(i) }} onFile={openFile} />}
       <footer className="bottom" aria-live="polite" aria-busy={loading || reading} data-answered={answered} data-testid="conclusion">{loading ? 'Loading…' : mode === 'diff' && diffSource === 'commits' && review ? `Change review ${sideText(review.data.base)}..${sideText(review.data.head)}: ${summaryText(review.data.totals)}. Gate ${gate(review.data.totals).text}.` : mode === 'terrain' ? (galaxy && terrain ? (query.trim().length === 1 ? 'Type at least two characters to search.' : query.trim().length >= 2 ? (all ? `“${query.trim()}”: showing the ${plural(galaxyMatches.length, 'matching symbol')}; click one to explore it.` : 'Loading names…') : galaxyArea !== null ? `${galaxy.areas[galaxyArea]!.name}: ${plural(galaxy.areas[galaxyArea]!.count, 'symbol')}. Click a point to explore it.` : terrainSummary(galaxy, terrain.pairs, drawnPairs.length)) : '') : scene ? scene.conclusion : ''}</footer>
     </div>
+    </EditorContext.Provider>
   )
 }
