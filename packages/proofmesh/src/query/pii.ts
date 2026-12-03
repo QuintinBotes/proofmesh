@@ -77,14 +77,18 @@ export type PiiColumn = PiiTag & {
   column_symbol?: Where & { id: string }
 }
 
-/** The mapped entities of a table, the types they inherit and the types inheriting them (table-per-hierarchy), with their qualified names. */
+/**
+ * The entities whose members are columns of a table: the mapped entities, the types inheriting them (table-per-hierarchy), then the base classes of all of
+ * those, for the members they pass down. A base class is never walked back down to its other subclasses: a sibling's members are not this table's (#969).
+ */
 function entitiesOf(db: Database.Database, table: Table): Array<{ id: string; qualified_name: string }> {
   const ids = table.symbols.map((s) => s.id)
   const out = db.prepare(`select distinct s.id, s.qualified_name from edge e join symbol s on s.id = e.src where e.type = 'maps_to' and e.resolution = 'resolved' and e.dst in (${ids.map(() => '?').join(',')})`).all(...ids) as Array<{ id: string; qualified_name: string }>
   const seen = new Set(out.map((e) => e.id))
   const step = (col: 'src' | 'dst') => db.prepare(`select s.id, s.qualified_name from edge e join symbol s on s.id = e.${col} where e.type = 'inherits' and e.resolution = 'resolved' and e.${col === 'src' ? 'dst' : 'src'} = ?`)
-  const [subs, bases] = [step('src'), step('dst')]
-  for (let i = 0; i < out.length; i++) for (const r of [...subs.all(out[i]!.id), ...bases.all(out[i]!.id)] as Array<{ id: string; qualified_name: string }>) if (!seen.has(r.id)) { seen.add(r.id); out.push(r) }
+  for (const next of [step('src'), step('dst')]) {
+    for (let i = 0; i < out.length; i++) for (const r of next.all(out[i]!.id) as Array<{ id: string; qualified_name: string }>) if (!seen.has(r.id)) { seen.add(r.id); out.push(r) }
+  }
   return out
 }
 

@@ -2229,7 +2229,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR8532: MUST check the deadline (`limits.timeout_ms`) in the candidate loop of `find_unused` and in its module pass, return the rows decided so far, set `completion.timed_out` with the stop reason `timeout`, and add a limitation naming `timeout_ms` and the number of candidates checked (#798).
 - FR8533: MUST NOT change the answer of `find_unused` that finishes within its timeout (FR8532).
 - FR8534: MUST list as `possibly_used`, never `unused`, an interface inside `declare global` (it adds members the environment reads) and one with another declaration under FR8530 when neither has a user.
-- FR8535: MUST, when `max_bytes` cuts a `get_table_reach` answer, cut the `pii` columns and endpoints, the access scans, the property reads, the entities, the symbols and the schema timeline before the reach rows and accessors, so the reach rows stay while any other block is left to cut, with the stop reason `max_bytes`.
+- FR8535: MUST, when `max_bytes` cuts a `get_table_reach` answer, cut the `pii` endpoints and columns (the endpoints first, FR10053), the access scans, the property reads, the entities, the symbols and the schema timeline before the reach rows and accessors, so the reach rows stay while any other block is left to cut, with the stop reason `max_bytes`.
 - FR8536: MUST return the reach rows of a table under the default limits however many tagged columns it has.
 - FR8537: MUST give each of FR8530 to FR8536 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR8670: MUST say in `detail.non_virtual` of a resolved `calls` fact whose callee is a virtual, abstract or overriding method named through `base.` in C# (#804); a call on any other receiver carries no such mark.
@@ -2679,3 +2679,8 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10022: MUST give each published `package.json` its repository, homepage, issue tracker, `engines.node` `>=22.14` and public `publishConfig`, and the CLI `os` darwin and linux.
 - FR10023: MUST describe in `RELEASING.md` how a maintainer packs, dry-runs, smoke-installs and publishes by hand; nothing in CI publishes.
 - FR10024: MUST give each of FR10020 to FR10023 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10050: MUST list in the `pii` block of a `get_table_reach` table only columns of the entity mapped to the table, of the types inheriting it (table-per-hierarchy), and of the base classes of those, for the members they pass down (#969).
+- FR10051: MUST NOT list a member of a sibling subclass (another subclass of a base class of the mapped entity) as a column of the table, and so not the endpoints that read only that member; a table whose entity has no personal data has no `pii` block.
+- FR10052: MUST keep listing a personal-data member the mapped entity inherits from its own base class, and the personal-data columns of a table whose entity declares them.
+- FR10053: MUST, when `max_bytes` cuts a `get_table_reach` answer, cut `pii.endpoints` before `pii.columns`, so `pii.columns` is whole whenever any `pii.endpoints` is kept.
+- FR10054: MUST give each of FR10050 to FR10053 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
