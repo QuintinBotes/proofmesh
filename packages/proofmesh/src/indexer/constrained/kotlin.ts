@@ -222,6 +222,11 @@ export function resolveKotlin(m: Model, rels: Rel[], added: Rel[] = []): Map<Rel
       if (name) settle(rel, typeNamed(from, name, site))
       continue
     }
+    // `X::class` names a type; a lowercase name is a value whose class the tier cannot know (#968).
+    if (rel.type === 'references' && rel.detail?.form === 'class_literal' && rel.detail.name) {
+      if (/^\p{Lu}/u.test(rel.detail.name.split('.').at(-1)!)) settle(rel, typeNamed(from, rel.detail.name, site))
+      continue
+    }
     const callee = rel.detail?.callee, b = m.read(from.path)
     if (rel.type !== 'calls' || !callee || !b) continue
     const form = kotlinForm(b.subarray(rel.site.range.start_byte, rel.site.range.end_byte).toString('utf8'), callee)
