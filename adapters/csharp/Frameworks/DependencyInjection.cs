@@ -37,6 +37,29 @@ public sealed class DependencyInjection : IExtractor
                 if (Lifetimes.TryGetValue(InvocationName(invocation), out var lifetime)
                     && model.GetOperation(invocation) is IInvocationOperation { TargetMethod: var method } operation && InNamespace(method, "Microsoft.Extensions.DependencyInjection"))
                     Register(context, model, invocation, operation, lifetime);
+            foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>())
+                if (declaration.AttributeLists.Count > 0) RegisterExports(context, model, declaration);
+        }
+    }
+
+    /// <summary>
+    /// MEF: an Export-named attribute (Export, ExportLanguageService, ...) registers the class as the first typeof it names, and a bare
+    /// [Export] as itself. Matched by name, since the MEF assembly is rarely referenced; the typeof binds either way.
+    /// </summary>
+    private static void RegisterExports(ExtractionContext context, SemanticModel model, ClassDeclarationSyntax declaration)
+    {
+        if (model.GetDeclaredSymbol(declaration) is not INamedTypeSymbol { IsAbstract: false } type || context.LocalIdOf(type) is not { } typeId) return;
+        foreach (var attribute in declaration.AttributeLists.SelectMany(l => l.Attributes))
+        {
+            var name = attribute.Name is QualifiedNameSyntax q ? q.Right.Identifier.Text : attribute.Name is SimpleNameSyntax s ? s.Identifier.Text : "";
+            if (name.EndsWith("Attribute", StringComparison.Ordinal)) name = name[..^9];
+            if (!name.StartsWith("Export", StringComparison.Ordinal) || name.StartsWith("ExportMetadata", StringComparison.Ordinal)) continue;
+            var arguments = attribute.ArgumentList?.Arguments ?? default;
+            ITypeSymbol? service = arguments.Select(a => a.Expression).OfType<TypeOfExpressionSyntax>().Select(t => model.GetTypeInfo(t.Type).Type).FirstOrDefault()
+                ?? (name == "Export" && arguments.Count == 0 ? type : null);
+            if (service is null || context.LocalIdOf(service) is not { } serviceId) continue;
+            context.RegisterService(serviceId, type);
+            context.Relate("registered_as", typeId, attribute, serviceId, Rule("Export"));
         }
     }
 
@@ -71,10 +94,18 @@ public sealed class DependencyInjection : IExtractor
     {
         if (registry is null) return;
         foreach (var (id, (context, type)) in registry.Constructed)
-            foreach (var constructor in type.InstanceConstructors.Where(c => !c.IsImplicitlyDeclared))
+            // A MEF class's imports are the parameters of its [ImportingConstructor] constructor alone.
+            foreach (var constructor in Importing(type) ?? type.InstanceConstructors.Where(c => !c.IsImplicitlyDeclared))
                 foreach (var parameter in constructor.Parameters)
                     if (context.LocalIdOf(parameter.Type) is { } service && registry.Services.Contains(service) && parameter.DeclaringSyntaxReferences is [var syntax, ..])
                         context.Relate("injects", id, syntax.GetSyntax(), service, Rule("constructor"));
+    }
+
+    private static IEnumerable<IMethodSymbol>? Importing(INamedTypeSymbol type)
+    {
+        var marked = type.InstanceConstructors.Where(c => c.DeclaringSyntaxReferences.Any(r => r.GetSyntax() is ConstructorDeclarationSyntax d
+            && d.AttributeLists.SelectMany(l => l.Attributes).Any(a => a.Name.ToString().Contains("ImportingConstructor")))).ToList();
+        return marked.Count > 0 ? marked : null;
     }
 
     /// <summary>The concrete class an instance argument has, or that every return of a factory lambda has; else null.</summary>
