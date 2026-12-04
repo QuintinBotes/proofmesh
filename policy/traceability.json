@@ -6285,6 +6285,30 @@
     ],
     "FR10043": [
       "packages/proofmesh/test/class-literal-968.test.ts"
+    ],
+    "FR10140": [
+      "packages/proofmesh/test/typescript-store-687.test.ts"
+    ],
+    "FR10141": [
+      "packages/proofmesh/test/typescript-store-687.test.ts"
+    ],
+    "FR10142": [
+      "packages/proofmesh/test/typescript-store-687.test.ts"
+    ],
+    "FR10143": [
+      "packages/proofmesh/test/typescript-store-687.test.ts"
+    ],
+    "FR10144": [
+      "packages/proofmesh/test/typescript-store-687.test.ts"
+    ],
+    "FR10145": [
+      "packages/proofmesh/test/typescript-store-687.test.ts"
+    ],
+    "FR10146": [
+      "packages/proofmesh/test/typescript-store-687.test.ts"
+    ],
+    "FR10147": [
+      "packages/proofmesh/test/typescript-store-687.test.ts"
     ]
   },
   "manual": {

@@ -88,7 +88,7 @@ With `--keep-current`, the repository's current snapshot stays the one it was be
 
 ## Backup and restore (FR050)
 
-`proofmesh backup <dir>` copies the catalog through SQLite's online backup API, so it is consistent while a server or watcher runs, then every sealed snapshot, link file, evidence object and token, and writes `backup-manifest.json` with a sha256 per file. Staging files and temporary objects are not backed up.
+`proofmesh backup <dir>` copies the catalog through SQLite's online backup API, so it is consistent while a server or watcher runs, then every sealed snapshot, link file, evidence object and token, and writes `backup-manifest.json` with a sha256 per file. Staging files and temporary objects are not backed up, nor `staging/store`, where each adapter keeps work between indexes of a repository (the TypeScript adapter keeps its declaration pass there, #687): it only saves time, so deleting it changes no fact and the next index rebuilds it.
 
 `proofmesh restore <dir> --into <data-dir>` verifies every hash first and copies nothing if one fails; the target must be empty. The restored directory is a full data directory: queries answer from it at once.
 

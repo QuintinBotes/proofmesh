@@ -11,7 +11,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.35'
+const VERSION = '0.2.36'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -384,14 +384,32 @@ function buildProjects(): void {
   externalInputs = packageInputs(() => progress('Reading TypeScript package inputs'))
   for (const f of files.filter((f) => /\.prisma$/i.test(f.path)).sort((a, b) => (a.path < b.path ? -1 : 1))) readPrismaSchema(fs.readFileSync(path.join(workspace, f.path), 'utf8'))
   lap('package inputs')
+  const indexed = [...projectOf].sort((a, b) => (a[0] < b[0] ? -1 : 1)).flatMap(([p, project]) => {
+    const sf = project.program.getSourceFile(path.join(workspace, p))
+    return sf ? [{ p, project, sf }] : []
+  })
+  for (const { p, project, sf } of indexed) { use(project); globalSites.set(p, syntacticSites(sf)) }
+  const sites = () => [...globalSites.values()].reduce((n, s) => n + s.length, 0), before = sites()
+  // With a store, what the checker can read for each file's declarations is worked out from the outlines first (declarationKey).
+  const store = storeDir ? readStore() : undefined
+  let units = store ? closureParts(lap, progress, outlineProgress) : undefined
+  const kept: Record<string, unknown[]> = {}
   // In path order, not program order, so the file that declares a table or an endpoint several files name is the smallest path, whatever
   // programs the files fall in: the owner then depends on which files name it, not on the rest of the workspace (#687).
-  for (const [p, project] of [...projectOf].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+  for (const { p, project, sf } of indexed) {
     declarationProgress()
-    const sf = project.program.getSourceFile(path.join(workspace, p))
-    if (!sf) continue
     use(project)
-    indexDeclarations(sf)
+    if (!store || !units) { indexDeclarations(sf); continue }
+    const key = declarationKey(p, sf, project, units), answers = store[key]
+    tape = { answers: answers ?? [], at: 0, replay: !!answers }
+    try {
+      indexDeclarations(sf)
+      if (tape.at !== tape.answers.length && tape.replay) throw new StoreMismatch('a stored declaration answer is left over')
+    } catch (e) {
+      // Only a store changed outside the adapter disagrees with the file it was kept for: it is removed, so the next index reads none.
+      if (e instanceof StoreMismatch) fs.rmSync(path.join(storeDir, STORE_FILE), { force: true })
+      throw e
+    } finally { kept[key] = tape.answers; tape = undefined }
   }
   lap('declarations')
   indexRoutes(declarationProgress)
@@ -399,6 +417,22 @@ function buildProjects(): void {
   indexAngular(declarationProgress)
   indexResolvers(declarationProgress)
   lap('routes and resolvers')
+  // A route found makes its file's outline and scope read more, so the outlines are read again, now with every route site.
+  // shortcut: every outline is read again when one file gains a route site; read only those files' outlines again if that costs too much.
+  if (!units || sites() !== before) units = closureParts(lap, progress, outlineProgress)
+  unitKeys.clear()
+  for (const [p, part] of units.parts ?? []) {
+    use(projectOf.get(p)!)
+    unitKeys.set(p, createHash('sha256').update(units.global).update(`${has('pulumi')}${has('prisma')}`).update(JSON.stringify(symbolsByFile.get(p) ?? [])).update(part).digest('hex'))
+  }
+  if (store && (Object.keys(kept).length !== Object.keys(store).length || Object.keys(kept).some((k) => !Object.hasOwn(store, k)))) writeStore(kept)
+}
+
+/**
+ * What each analysed file can read of the workspace (#31): its imports' outlines, as unitKeys reads them, and the outlines of every file
+ * whose declarations any file can see without an import (`global`). No parts where this TypeScript does not say which modules a file imports.
+ */
+function closureParts(lap: (name: string) => void, progress: (message: string) => void, outlineProgress: () => void): { global: string; parts?: Map<string, string> } {
   const digest = createHash('sha256').update(JSON.stringify(files.map((f) => f.path).sort()))
   // A file listed here is one importTarget resolves to; one the compiler reads but this index does not hold is `not_indexed` (#735).
   const listed = new Set(files.map((f) => f.path))
@@ -427,14 +461,13 @@ function buildProjects(): void {
   })
   outlineDigest = digest.digest('hex')
   lap('outlines')
-  unitKeys.clear()
-  if (!bounded) return
+  if (!bounded) return { global: '' }
   // Each file's unit is keyed by what it can read of the workspace files it imports, directly or through others, and by the outlines of
   // every file whose declarations any file can see without an import (FR1122). Of an imported file that is its outline less the top-level
   // declarations no name the importer can reach spells: an appended export, or a parameter added to a function, re-analyses the files
   // that name it, directly or through a declaration they name, and no other importer (#31). A file imported whole (`import * as`, `import()`,
   // `require`) gives all of its declarations, and so does each file it re-exports with `export *`.
-  const globalDigest = global.digest('hex')
+  const globalDigest = global.digest('hex'), parts = new Map<string, string>()
   const order = [...outlines.keys()], number = new Map(order.map((f, i) => [f, i]))
   const fileChunks: number[][] = [], chunkFile: number[] = [], chunkHash: string[] = [], chunkTokens: number[][] = [], chunksNamed = new Map<number, number[]>()
   order.forEach((sf, i) => {
@@ -509,12 +542,10 @@ function buildProjects(): void {
         base.digest = digest.digest('hex')
       }
     }
-    use(project)
-    const head = createHash('sha256').update(globalDigest).update(`${has('pulumi')}${has('prisma')}`).update(JSON.stringify(symbolsByFile.get(p) ?? []))
     if (base.digest === undefined) {
       // shortcut: past MAX_CLOSURE files the key is every outline the file reaches, so a signature edit re-analyses every file that reaches it, not only those naming it; work out the names incrementally if that costs too much.
       reach ??= reachDigests(order.length, cycle, (i) => edges[i]!.map(([d]) => d), (i) => `${shapes.get(order[i]!)!.rest}${listedAt[i]}${fileChunks[i]!.map((c) => chunkHash[c]).join('')}`)
-      unitKeys.set(p, head.update(`reach:${reach[cycle[number.get(root)!]!]}`).digest('hex'))
+      parts.set(p, `reach:${reach[cycle[number.get(root)!]!]}`)
       continue
     }
     // The declarations of the closure only this file's own text names: added to the cycle's, then taken out again.
@@ -525,9 +556,10 @@ function buildProjects(): void {
     const own = extra.sort((a, b) => a - b).map((c) => chunkHash[c]).join('')
     for (const t of added) demanded[t] = 0
     for (const c of extra) included[c] = 0
-    unitKeys.set(p, head.update(base.digest).update(own).digest('hex'))
+    parts.set(p, `${base.digest}${own}`)
   }
   lap('cache units')
+  return { global: globalDigest, parts }
 }
 
 /** Strongly connected components of a graph of n nodes: nodes on one cycle share a number (Tarjan's algorithm, without recursion). */
@@ -831,6 +863,66 @@ function signatureOf(name: string, node: TS.SignatureDeclaration | undefined): s
   return sig ? printSignature(name, sig) : null
 }
 
+/**
+ * What indexDeclarations asks the checker, in the order it asks, kept between indexes in the host's store directory (#687). Every other
+ * input it reads is the file's syntax and state the index rebuilds, so with the same answers it builds the same declarations; the answers
+ * are keyed by everything the checker can read for them (declarationKey). Without a store the checker answers and nothing is kept.
+ */
+let tape: { answers: unknown[]; at: number; replay: boolean } | undefined
+class StoreMismatch extends Error {}
+function ask<T>(live: () => T): T {
+  if (!tape) return live()
+  if (!tape.replay) { const a = live(); tape.answers.push(a ?? null); return a }
+  if (tape.at >= tape.answers.length) throw new StoreMismatch('a stored declaration answer is missing')
+  return tape.answers[tape.at++] as T
+}
+
+/** The directory the host keeps for this adapter and repository between indexes (protocol 1.7); empty when it gives none. */
+let storeDir = ''
+const STORE_FILE = 'typescript-declarations.json'
+/** Answers are kept for this adapter's own code and this TypeScript: another build of either may ask other questions. */
+const storeVersion = () => `${createHash('sha256').update(fs.readFileSync(new URL(import.meta.url))).digest('hex')} ${ts.version}`
+function readStore(): Record<string, unknown[]> {
+  try {
+    const s = JSON.parse(fs.readFileSync(path.join(storeDir, STORE_FILE), 'utf8'))
+    return s?.version === storeVersion() && s.answers && typeof s.answers === 'object' ? s.answers : {}
+  } catch { return {} }
+}
+/** Written whole and renamed into place, so an index running beside this one reads either store, never a part of one. */
+function writeStore(answers: Record<string, unknown[]>): void {
+  try {
+    fs.mkdirSync(storeDir, { recursive: true })
+    const tmp = path.join(storeDir, `${STORE_FILE}.${process.pid}.tmp`)
+    fs.writeFileSync(tmp, JSON.stringify({ version: storeVersion(), answers }))
+    fs.renameSync(tmp, path.join(storeDir, STORE_FILE))
+  } catch { /* the store only saves time: an index without it reads the checker */ }
+}
+const programDigests = new Map<Project, string>(), textDigests = new WeakMap<TS.SourceFile, string>()
+/** A program's options and the text of every file it reads outside the workspace (libraries, installed packages), by absolute path. */
+function programDigest(project: Project): string {
+  let d = programDigests.get(project)
+  if (d === undefined) {
+    const h = createHash('sha256').update(optionsKey(project.program.getCompilerOptions()))
+    for (const sf of project.program.getSourceFiles()) {
+      if (inWorkspace(sf.fileName)) continue
+      const t = textDigests.get(sf) ?? createHash('sha256').update(sf.text).digest('hex')
+      textDigests.set(sf, t)
+      h.update(`\0${sf.fileName}\0${t}`)
+    }
+    programDigests.set(project, d = h.digest('hex'))
+  }
+  return d
+}
+/**
+ * Everything the checker can read to answer indexDeclarations for a file: its own text, what it can read of the files it imports and of
+ * those every file sees (closureParts, as its unit key reads them), whether its program holds Pulumi or Prisma, and its program's options
+ * and files outside the workspace. Signatures print independently of what was checked before (#873), so this is all they depend on.
+ */
+function declarationKey(p: string, sf: TS.SourceFile, project: Project, units: { global: string; parts?: Map<string, string> }): string {
+  const part = units.parts?.get(p) ?? `outline:${outlineDigest}`
+  return createHash('sha256').update(JSON.stringify([p, sf.text, sfcs.get(sf.fileName)?.text ?? null, units.global, part, has('pulumi'), has('prisma'), programDigest(project)])).digest('hex')
+}
+
 function indexDeclarations(sf: TS.SourceFile): void {
   const p = rel(sf.fileName), base = noExt(p), out: Array<Record<string, unknown>> = []
   const qualifiedNames = new Map<TS.Node, string>()
@@ -871,16 +963,20 @@ function indexDeclarations(sf: TS.SourceFile): void {
    * properties included, is a `property` symbol.
    */
   const members = (list: readonly (TS.ClassElement | TS.TypeElement | TS.ObjectLiteralElementLike)[], owner: string) => {
-    const byName = new Map<string | TS.Symbol, Array<{ node: TS.Node; name: string; signature: () => string | null }>>()
+    const byName = new Map<string | object, Array<{ node: TS.Node; name: string; signature: () => string | null }>>()
+    // The checker's symbols, as the store keeps them: the n-th distinct symbol of this list, one object each.
+    const symbols: Array<TS.Symbol | undefined> = [], same: object[] = []
     for (const m of list) {
       const name = m.name?.getText(sf)
       const typed = ts.isPropertySignature(m) || (ts.isPropertyDeclaration(m) && !m.initializer)
-      const callable = typed && m.name ? checker.getNonNullableType(checker.getTypeAtLocation(m.name)).getCallSignatures()[0] : undefined
-      const signature = ts.isMethodDeclaration(m) || ts.isMethodSignature(m) || ts.isAccessor(m) ? () => signatureOf(name!, m)
-        : (ts.isPropertyDeclaration(m) || ts.isPropertyAssignment(m)) && isFunctionLike(m.initializer) ? () => signatureOf(name!, m.initializer as TS.ArrowFunction)
-          : callable ? () => printSignature(name!, callable) : undefined
+      let callable: TS.Signature | undefined
+      const isCallable = typed && m.name && ask(() => !!(callable = checker.getNonNullableType(checker.getTypeAtLocation(m.name!)).getCallSignatures()[0]))
+      const signature = ts.isMethodDeclaration(m) || ts.isMethodSignature(m) || ts.isAccessor(m) ? () => ask(() => signatureOf(name!, m))
+        : (ts.isPropertyDeclaration(m) || ts.isPropertyAssignment(m)) && isFunctionLike(m.initializer) ? () => ask(() => signatureOf(name!, m.initializer as TS.ArrowFunction))
+          : isCallable ? () => ask(() => printSignature(name!, callable!)) : undefined
       // A type literal may spell overloads differently, e.g. receive() and ["receive"]().
-      const aliasMember = ts.isMethodSignature(m) && ts.isTypeLiteralNode(m.parent) ? checker.getSymbolAtLocation(m.name) : undefined
+      const at = ts.isMethodSignature(m) && ts.isTypeLiteralNode(m.parent) ? ask(() => { const s = checker.getSymbolAtLocation(m.name); return s ? (symbols.includes(s) ? symbols.indexOf(s) : symbols.push(s) - 1) : -1 }) : -1
+      const aliasMember = at >= 0 ? (same[at] ??= {}) : undefined
       const key = aliasMember ?? `${hasModifier(m, ts.SyntaxKind.StaticKeyword) ? 'static ' : ''}${name}`
       if (name && signature) byName.set(key, [...(byName.get(key) ?? []), { node: m, name, signature }])
       // A class or interface property holding no function is a property symbol, so its reads and writes have a target.
@@ -928,18 +1024,18 @@ function indexDeclarations(sf: TS.SourceFile): void {
         const { main, signatures } = functions.get(s.name.text)!
         if (!s.body && s !== main) continue
         const group = s === main ? (main.body ? [...signatures, main] : signatures) : []
-        add(s, 'function', s.name.text, `${base}:${prefix}${s.name.text}`, signatureOf(s.name.text, s), { signatures: group })
+        add(s, 'function', s.name.text, `${base}:${prefix}${s.name.text}`, ask(() => signatureOf(s.name!.text, s)), { signatures: group })
       } else if (ts.isClassDeclaration(s) && s.name) {
         const qualified = `${base}:${prefix}${s.name.text}`
         const cls = add(s, 'class', s.name.text, qualified, null)
         const constructors = s.members.filter(ts.isConstructorDeclaration)
         const main = constructors.find(c => c.body) ?? constructors[0]
         if (main) {
-          const local = add(main, 'constructor', 'constructor', `${qualified}.constructor`, signatureOf('constructor', main), { signatures: constructors })
+          const local = add(main, 'constructor', 'constructor', `${qualified}.constructor`, ask(() => signatureOf('constructor', main)), { signatures: constructors })
           constructorOf.set(cls, local)
         }
         for (const d of ts.getDecorators(s) ?? []) {
-          const orm = importedDecorator(d, 'typeorm'), t = orm?.name === 'Entity' ? entityTable(orm.call, s.name.text) : null
+          const decorator = ask(() => importedDecorator(d, 'typeorm')?.name ?? null), orm = decorator === null ? undefined : { name: decorator, call: d.expression as TS.CallExpression }, t = orm?.name === 'Entity' ? entityTable(orm.call, s.name.text) : null
           if (!t || declaredTables.has(t.qualified)) continue
           declaredTables.add(t.qualified)
           out.push({ local_id: `fw#table#${t.qualified}`, path: p, kind: 'table', name: t.name, qualified_name: t.qualified, range: range(sf, orm!.call.getStart(sf), orm!.call.getEnd()), signature: null })
@@ -960,7 +1056,7 @@ function indexDeclarations(sf: TS.SourceFile): void {
         for (const d of s.declarationList.declarations) {
           if (!ts.isIdentifier(d.name)) continue
           const fn = isFunctionLike(d.initializer)
-          add(d, fn ? 'function' : 'variable', d.name.text, `${base}:${prefix}${d.name.text}`, fn ? signatureOf(d.name.text, d.initializer as TS.ArrowFunction) : null, { start: s.getStart(sf), end: s.end })
+          add(d, fn ? 'function' : 'variable', d.name.text, `${base}:${prefix}${d.name.text}`, fn ? ask(() => signatureOf((d.name as TS.Identifier).text, d.initializer as TS.ArrowFunction)) : null, { start: s.getStart(sf), end: s.end })
           if (d.type && d.initializer && ts.isObjectLiteralExpression(d.initializer) && s.declarationList.flags & ts.NodeFlags.Const) members(d.initializer.properties, `${base}:${prefix}${d.name.text}`)
         }
       } else if (ts.isModuleDeclaration(s) && s.body && ts.isModuleBlock(s.body) && ts.isIdentifier(s.name)) {
@@ -980,8 +1076,6 @@ function indexDeclarations(sf: TS.SourceFile): void {
   const options = sfc && optionsOf(sf)
   const methods = options && stringProp(options, 'methods')?.value
   if (methods && ts.isObjectLiteralExpression(methods)) members(methods.properties, `${base}:${path.posix.basename(base)}`)
-  const sites: number[] = []
-  globalSites.set(p, sites)
   const localCounts = new Map<string, number>()
   const indexLocal = (fn: TS.FunctionDeclaration, name: TS.Identifier) => {
     const scopes: string[] = []
@@ -1058,7 +1152,7 @@ function indexDeclarations(sf: TS.SourceFile): void {
     if (ts.isPropertySignature(n) && ts.isTypeLiteralNode(n.parent)) indexInlineProperty(n)
     if (ts.isFunctionDeclaration(n) && n.name && !declLocal.has(keyOf(n))) indexLocal(n, n.name)
     registerNavigation(n)
-    const r = ts.isNewExpression(n) ? pulumiResource(n) : undefined
+    const r = ts.isNewExpression(n) && has('pulumi') ? ask(() => pulumiResource(n) ?? null) : undefined
     if (r) {
       const local = unique(`${p}#resource#${r.token}::${r.name}`)
       resourceLocal.set(keyOf(n), local)
@@ -1066,9 +1160,8 @@ function indexDeclarations(sf: TS.SourceFile): void {
     }
     if (isRouteSite(n)) routeSites.push(n)
     if (ts.isPropertyAssignment(n) && GRAPHQL_ROOTS.has(keyName(n.name, sf)) && ts.isObjectLiteralExpression(n.initializer)) resolverRoots.push(n)
-    const access = prismaAccess(n), table = access && prismaTables.get(access.accessor)
-    // Where a library is in the program, every node its check types counts, found or not: typing it can change how later signatures print.
-    if ((ts.isPropertyAssignment(n) && GRAPHQL_ROOTS.has(keyName(n.name, sf))) || (ts.isNewExpression(n) && has('pulumi')) || (prismaShape(n) && has('prisma'))) sites.push(n.pos)
+    const accessor = prismaShape(n) && has('prisma') ? ask(() => prismaAccess(n)?.accessor ?? null) : null
+    const access = accessor === null ? undefined : { site: (n as TS.CallExpression).expression as TS.PropertyAccessExpression, accessor }, table = access && prismaTables.get(access.accessor)
     if (table && !declaredTables.has(table.qualified)) {
       declaredTables.add(table.qualified)
       out.push({ local_id: `fw#table#${table.qualified}`, path: p, kind: 'table', name: table.name, qualified_name: table.qualified, range: range(sf, access.site.getStart(sf), access.site.getEnd()), signature: null })
@@ -1093,6 +1186,21 @@ function has(library: 'pulumi' | 'prisma'): boolean {
     libraries.set(program!, { pulumi: files.some((f) => packageOf(f.fileName) === '@pulumi/pulumi'), prisma: files.some((f) => f.text.includes('@prisma/client')) })
   }
   return libraries.get(program!)![library]
+}
+
+/**
+ * The nodes of a file that indexDeclarations types where the program holds a library, found or not (typing one can change how later
+ * signatures print), and GraphQL resolver roots: what globalSites holds before routes are read. Syntax only, so outlines can be read first.
+ */
+function syntacticSites(sf: TS.SourceFile): number[] {
+  const sites: number[] = [], pulumi = has('pulumi'), prisma = has('prisma')
+  if (!pulumi && !prisma && ![...GRAPHQL_ROOTS].some((r) => sf.text.includes(r))) return sites
+  const visit = (n: TS.Node): void => {
+    if ((ts.isPropertyAssignment(n) && GRAPHQL_ROOTS.has(keyName(n.name, sf))) || (ts.isNewExpression(n) && pulumi) || (prismaShape(n) && prisma)) sites.push(n.pos)
+    ts.forEachChild(n, visit)
+  }
+  visit(sf)
+  return sites
 }
 /** A Pulumi resource: a class deriving from @pulumi/pulumi's CustomResource or ComponentResource, named as its URN names it, type then name. */
 function pulumiResource(n: TS.NewExpression): { token: string; name: string } | undefined {
@@ -1275,12 +1383,22 @@ function literalFacts(d: TS.VariableDeclaration, p: string, sf: TS.SourceFile): 
 }
 
 /**
+ * A symbol's declarations, a synthetic one's (a union's property, an instantiated member) in path and position order: the checker lists
+ * those in the order it made the member types, which depends on what it checked before, so a stored or partial index read another (#687).
+ */
+function declarationsOf(sym: TS.Symbol | undefined): readonly TS.Declaration[] | undefined {
+  if (!sym?.declarations || !(sym.flags & ts.SymbolFlags.Transient) || sym.declarations.length < 2) return sym?.declarations
+  const at = (d: TS.Node) => rel(d.getSourceFile().fileName)
+  return [...sym.declarations].sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : a.pos - b.pos))
+}
+
+/**
  * The repository function, method or variable a shorthand destructuring binds (`const { escape } = driver` binds `Driver.escape`):
  * the local is that member under its own name, so the language service renames both together.
  */
 function boundMember(decl: TS.Node | undefined): string | undefined {
   if (!decl || !ts.isBindingElement(decl) || decl.propertyName || !ts.isIdentifier(decl.name) || !ts.isObjectBindingPattern(decl.parent)) return undefined
-  for (const d of checker.getTypeAtLocation(decl.parent).getProperty(decl.name.text)?.declarations ?? []) {
+  for (const d of declarationsOf(checker.getTypeAtLocation(decl.parent).getProperty(decl.name.text)) ?? []) {
     const local = declLocal.get(keyOf(d))
     if (local && /^(variable|function|method)#/.test(local.slice(rel(d.getSourceFile().fileName).length + 1))) return local
   }
@@ -1323,7 +1441,7 @@ function referenceOf(id: TS.Identifier): { target: string; use: string; access?:
       sym.declarations.some(d => ts.isPropertySignature(d) && ts.isTypeLiteralNode(d.parent))) return undefined
   const member = use === 'value' ? boundMember(sym?.valueDeclaration) : undefined
   if (member) return { target: member, use }
-  const decls = use === 'value' || use === 'create' || use === 'typeof' ? [sym?.valueDeclaration] : sym?.declarations ?? []
+  const decls = use === 'value' || use === 'create' || use === 'typeof' ? [sym?.valueDeclaration] : declarationsOf(sym) ?? []
   const decl = decls.find((d) => !!d && (ts.isClassDeclaration(d) || ts.isInterfaceDeclaration(d) || ts.isEnumDeclaration(d) || ts.isTypeAliasDeclaration(d)))
   const target = decl && declLocal.get(keyOf(decl))
   if (target) return { target, use }
@@ -1331,7 +1449,7 @@ function referenceOf(id: TS.Identifier): { target: string; use: string; access?:
   if ((use !== 'value' && use !== 'typeof') || ((ts.isJsxOpeningLikeElement(at) || ts.isJsxClosingElement(at)) && at.tagName === n)) return undefined
   // `const gw = require('./gw')` is an alias of the module, which has no variable declaration: the alias variable is what is used.
   const required = (checker.getSymbolAtLocation(id)?.declarations ?? []).filter((d) => ts.isVariableDeclaration(d) && d.initializer && ts.isCallExpression(d.initializer) && ts.isIdentifier(d.initializer.expression) && d.initializer.expression.text === 'require')
-  for (const d of [...(sym?.declarations ?? []), ...required]) {
+  for (const d of [...(declarationsOf(sym) ?? []), ...required]) {
     const local = declLocal.get(keyOf(d))
     const kind = local && /^(variable|function|method|property)#/.exec(local.slice(rel(d.getSourceFile().fileName).length + 1))?.[1]
     // A property is used through `x.name`; a parameter property's bare name in its constructor is the parameter.
@@ -2540,10 +2658,11 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       clientRules = Array.isArray(req.params.config?.clients) ? req.params.config.clients : []
       repoRoot = capturedOnly ? '' : req.params.repository_root ?? ''
       files = req.params.files
+      storeDir = typeof req.params.store_directory === 'string' ? req.params.store_directory : ''
       // Built now, not at the first analyze, so the manifest lists exactly the packages the analysis reads.
       buildProjects()
       send({ jsonrpc: '2.0', id: req.id, result: {
-        adapter: { id: 'typescript', version: VERSION, protocol_version: '1.6', languages: ['typescript', 'javascript'], toolchain: { typescript: ts.version } },
+        adapter: { id: 'typescript', version: VERSION, protocol_version: '1.7', languages: ['typescript', 'javascript'], toolchain: { typescript: ts.version } },
         capabilities: { syntax: true, symbols: true, imports: true, resolved_calls: true, references: true, framework: false },
         external_inputs: externalInputs,
         // One unit per file, keyed by the outlines it can read: an edit inside a body reanalyses that file alone, an outline change the files importing it (#31).

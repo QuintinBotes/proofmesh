@@ -9414,6 +9414,10 @@ config?: {
  * The repository's own directory, read-only. An adapter reads only its declared external inputs under it, such as installed packages in node_modules, and never sources: those come from the captured workspace.
  */
 repository_root?: string
+/**
+ * Protocol 1.7: a directory this adapter may keep files in between indexes of this repository, to save work on the next index. It may be empty or removed at any time; an adapter must produce the same facts with or without what it holds.
+ */
+store_directory?: string
 }
 
 export interface InitializeResponse {

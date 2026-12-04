@@ -372,6 +372,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       protocol_version: PROTOCOL_VERSION, workspace, repository_root: repo.root, analysis_mode: requestedMode,
       files: [...run.sources, ...run.configs].map((c) => ({ path: c.path, content_hash: hashOf.get(c.path)!, language: c.language! })),
       config: { ...run.config, ...run.spec.config?.() },
+      // Kept with the staging workspace, out of backups: what an adapter keeps there only saves it work, and never changes a fact (#687).
+      store_directory: path.join(dataDir, 'staging', 'store', repo.id, run.spec.id),
     })
     /** Extra adapter processes that analyse a share of the files (see analysisWorkers), each loading the same project; one that cannot is left out. */
     const startHelpers = (run: AdapterRun, files: number) => {
