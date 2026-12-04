@@ -44,13 +44,14 @@ public sealed class StaticProject
             ImplicitUsings = string.Equals(Get("ImplicitUsings"), "enable", StringComparison.OrdinalIgnoreCase) || string.Equals(Get("ImplicitUsings"), "true", StringComparison.OrdinalIgnoreCase),
             DefaultCompileItems = !string.Equals(Get("EnableDefaultCompileItems"), "false", StringComparison.OrdinalIgnoreCase),
         };
+        var rawProjectReferences = new List<string>();
         foreach (var e in root.Descendants())
         {
             var include = ((string?)e.Attribute("Include"))?.Replace('\\', '/');
             switch (e.Name.LocalName)
             {
                 case "ProjectReference" when include is not null:
-                    p.ProjectReferences.Add(Normalize(System.IO.Path.Combine(dir, include)));
+                    rawProjectReferences.Add(include);
                     break;
                 // Under central package management a project pins its own version with VersionOverride.
                 case "PackageReference" when include is not null:
@@ -84,6 +85,14 @@ public sealed class StaticProject
                     try { ReadProperties(XDocument.Parse(text).Root!, p.Properties, overwrite: false); } catch (System.Xml.XmlException) { }
             if (d.Length == 0) break;
         }
+        // $(SolutionDir) is where the nearest solution file above the project lives (nopCommerce plugins reference Nop.Web through it) (#993).
+        for (var d = dir; p.Properties.ContainsKey("SolutionDir") is false; d = System.IO.Path.GetDirectoryName(d)?.Replace('\\', '/') ?? "")
+        {
+            if (textByPath.Keys.Any(k => (k.EndsWith(".sln", StringComparison.OrdinalIgnoreCase) || k.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase)) && (System.IO.Path.GetDirectoryName(k)?.Replace('\\', '/') ?? "") == d)) p.Properties["SolutionDir"] = System.IO.Path.GetRelativePath(dir.Length == 0 ? "." : dir, d.Length == 0 ? "." : d).Replace('\\', '/') + "/"; // relative to the project, as references are joined to its directory
+            if (d.Length == 0) break;
+        }
+        foreach (var include in rawProjectReferences)
+            if (p.Expand(include) is { } expanded) p.ProjectReferences.Add(Normalize(System.IO.Path.Combine(dir, expanded)));
         return p;
     }
 
