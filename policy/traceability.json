@@ -6220,6 +6220,27 @@
     "FR10034": [
       "packages/proofmesh/test/csharp.mediatr-handle-967.test.ts"
     ],
+    "FR10300": [
+      "packages/proofmesh/test/method-dispatch-note-994.test.ts"
+    ],
+    "FR10301": [
+      "packages/proofmesh/test/method-dispatch-note-994.test.ts"
+    ],
+    "FR10302": [
+      "packages/proofmesh/test/method-dispatch-note-994.test.ts"
+    ],
+    "FR10290": [
+      "packages/proofmesh/test/csharp.nop-events-routes-993.test.ts"
+    ],
+    "FR10291": [
+      "packages/proofmesh/test/csharp.nop-events-routes-993.test.ts"
+    ],
+    "FR10292": [
+      "packages/proofmesh/test/csharp.nop-events-routes-993.test.ts"
+    ],
+    "FR10293": [
+      "packages/proofmesh/test/csharp.nop-events-routes-993.test.ts"
+    ],
     "FR10024": [
       "packages/proofmesh/test/release.test.ts"
     ],
@@ -6298,8 +6319,68 @@
     "FR10123": [
       "packages/proofmesh/test/write-check-stages-624.test.ts"
     ],
+    "FR10330": [
+      "packages/proofmesh/test/jpa-modelattribute-993.test.ts"
+    ],
+    "FR10331": [
+      "packages/proofmesh/test/jpa-modelattribute-993.test.ts"
+    ],
+    "FR10332": [
+      "packages/proofmesh/test/jpa-modelattribute-993.test.ts"
+    ],
+    "FR10333": [
+      "packages/proofmesh/test/jpa-modelattribute-993.test.ts"
+    ],
+    "FR10334": [
+      "packages/proofmesh/test/jpa-modelattribute-993.test.ts"
+    ],
+    "FR10335": [
+      "packages/proofmesh/test/jpa-modelattribute-993.test.ts"
+    ],
+    "FR10320": [
+      "packages/proofmesh/test/sidekiq-laravel-993.test.ts"
+    ],
+    "FR10321": [
+      "packages/proofmesh/test/sidekiq-laravel-993.test.ts"
+    ],
+    "FR10322": [
+      "packages/proofmesh/test/sidekiq-laravel-993.test.ts"
+    ],
+    "FR10323": [
+      "packages/proofmesh/test/sidekiq-laravel-993.test.ts"
+    ],
+    "FR10324": [
+      "packages/proofmesh/test/sidekiq-laravel-993.test.ts"
+    ],
     "FR10185": [
       "packages/proofmesh/test/edit-host-625-startup.test.ts"
+    ],
+    "FR10350": [
+      "packages/proofmesh/test/rust-impls-994.test.ts"
+    ],
+    "FR10351": [
+      "packages/proofmesh/test/rust-impls-994.test.ts"
+    ],
+    "FR10352": [
+      "packages/proofmesh/test/rust-impls-994.test.ts"
+    ],
+    "FR10240": [
+      "packages/proofmesh/test/typescript-prisma-workspace-client-990.test.ts"
+    ],
+    "FR10241": [
+      "packages/proofmesh/test/typescript-prisma-workspace-client-990.test.ts"
+    ],
+    "FR10235": [
+      "packages/proofmesh/test/typescript-nest-controller-object-991.test.ts"
+    ],
+    "FR10236": [
+      "packages/proofmesh/test/typescript-nest-controller-object-991.test.ts"
+    ],
+    "FR10260": [
+      "packages/proofmesh/test/relationships-direction-992.test.ts"
+    ],
+    "FR10261": [
+      "packages/proofmesh/test/relationships-direction-992.test.ts"
     ],
     "FR10230": [
       "packages/proofmesh/test/typescript-lazy-default-987.test.ts"

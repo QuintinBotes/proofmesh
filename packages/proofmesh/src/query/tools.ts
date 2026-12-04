@@ -822,6 +822,15 @@ const impactRows = (ctx: Ctx, dependents: Array<Impact['dependents'][number] & {
 })
 
 type Boundaries = { items: Boundary[]; count: number; by_reason: Record<string, number> }
+/** The symbol whose implementers an answer about this one may miss: a method of an interface stands for the interface (#994), anything else for itself. */
+// shortcut: only interface members, not abstract or virtual members of a class; extend it if an unbound subclass of one is reported missing.
+function interfaceOf(db: Database.Database, id: string): string {
+  const m = db.prepare("select kind, qualified_name from symbol where id = ?").get(id) as { kind: string; qualified_name: string } | undefined
+  if (m?.kind !== 'method' || !m.qualified_name.includes('.')) return id
+  const parent = db.prepare("select id from symbol where kind = 'interface' and qualified_name = ?").get(m.qualified_name.slice(0, m.qualified_name.lastIndexOf('.'))) as { id: string } | undefined
+  return parent?.id ?? id
+}
+
 const NO_BOUNDARIES: Boundaries & { name_matched: number } = { items: [], count: 0, by_reason: {}, name_matched: 0 }
 
 /** The parameters a signature lists, counting only top-level commas, so `Map<string, int> m` is one; null without a parameter list. */
@@ -2916,8 +2925,16 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const dynamicReads = env ? (ctx.db.prepare("select count(*) as n from assertion where type = 'reads_env' and resolution = 'unresolved'").get() as { n: number }).n : 0
     // A subclass or implementer the resolver could not bind (a module it has no declared dependency on this one) is no row here, and says so.
     const unboundHeritage = direction !== 'out' && !isFile && !isExternal && types.some((t) => t === 'implements' || t === 'inherits')
-      ? (ctx.db.prepare(`select count(*) as n from assertion a join symbol s on s.id = ? where a.type in ('implements', 'inherits') and a.resolution = 'unresolved' and (json_extract(a.detail, '$.name') = s.name or json_extract(a.detail, '$.name') like '%.' || s.name)`).get(subject) as { n: number }).n : 0
+      ? (ctx.db.prepare(`select count(*) as n from assertion a join symbol s on s.id = ? where a.type in ('implements', 'inherits') and a.resolution = 'unresolved' and (json_extract(a.detail, '$.name') = s.name or json_extract(a.detail, '$.name') like '%.' || s.name)`).get(interfaceOf(ctx.db, subject)) as { n: number }).n : 0
+    // A one-directional edge (a route exposes its action) asked in the direction it does not point is no answer: say where the rows are (#992).
+    const otherWay = !isExternal && (direction === 'out' ? totals.out === 0 : direction === 'in' ? totals.in === 0 : false)
+      ? (ctx.db.prepare(`select count(*) as n from assertion where ${direction === 'out' ? 'target_id' : 'source_id'} in (${sp}) and type in (${tp}) and resolution in (${rp})`).get(...ids, ...types, ...resolutions) as { n: number }).n : 0
+    // The syntax tier reads no macro expansion, so a Rust trait's implementers written by `macro_rules!` are never rows.
+    const rustTrait = direction !== 'out' && !isFile && !isExternal && types.includes('implements')
+      && !!ctx.db.prepare("select 1 from symbol s join file f on f.id = s.file_id where s.id = ? and s.kind = 'interface' and f.path like '%.rs'").get(subject)
     const limitations = [
+      ...(otherWay ? [direction === 'out' ? `No ${types.join(' or ')} row leaves this symbol, but ${otherWay} arrive${otherWay === 1 ? 's' : ''} at it (a route exposes its action, not the reverse); pass direction in or both to list ${otherWay === 1 ? 'it' : 'them'}.` : `No ${types.join(' or ')} row arrives at this symbol, but ${otherWay} leave${otherWay === 1 ? 's' : ''} it; pass direction out or both to list ${otherWay === 1 ? 'it' : 'them'}.`] : []),
+      ...(rustTrait ? ['Impls of this trait that a macro_rules! invocation generates are not read, so the implementers listed may be incomplete.'] : []),
       ...(unboundHeritage ? [`${unboundHeritage} unresolved implements or inherits site${unboundHeritage === 1 ? ' names' : 's name'} this symbol's name but could not be bound to it (often a module with no declared dependency on this one), so the implementers and subclasses listed may be incomplete.`] : []),
       ...(env ? [`${envVar!.name} is read at ${env.reads} site${env.reads === 1 ? '' : 's'} by ${env.readers} symbol${env.readers === 1 ? '' : 's'} and defined at ${env.defined} place${env.defined === 1 ? '' : 's'} in the repository${env.undefined_in_repository ? '; it is undefined_in_repository, so it must come from the environment the code runs in' : ''}${env.unread ? '; it is unread by any literal-name read in code' : ''}.`] : []),
       ...(config ? [`${config.name} is read at ${config.reads} site${config.reads === 1 ? '' : 's'} by ${config.readers} symbol${config.readers === 1 ? '' : 's'} and defined at ${config.defined} place${config.defined === 1 ? '' : 's'} in the repository${config.undefined_in_repository ? '; it is undefined_in_repository, so it must come from configuration the repository does not hold (user secrets, the host, a vault)' : ''}${config.unread ? '; no read in code names it or its section' : ''}.`] : []),

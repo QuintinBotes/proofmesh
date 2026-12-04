@@ -105,11 +105,16 @@ function springRoutes(root: Node, lang: string, c: RouteContext, out: Routes): v
     if (!classMapping.some((a) => a.name === 'RestController' || a.name === 'Controller')) continue
     const prefixes = paths(classMapping.find((a) => a.name === 'RequestMapping'), consts)
     const body = cls.namedChildren.find((n) => n.type === 'class_body')
-    for (const m of named(body).filter((n) => n.type === (lang === 'java' ? 'method_declaration' : 'function_declaration'))) {
+    const methods = named(body).filter((n) => n.type === (lang === 'java' ? 'method_declaration' : 'function_declaration'))
+    const isHandler = (m: Node) => annotations(m, lang).some((a) => a.name in VERB_ANNOTATIONS || a.name === 'RequestMapping')
+    // A `@ModelAttribute` method of the controller runs before each of its handlers (#993): each handler calls it, so a change to it reaches every endpoint of the controller.
+    const modelAttributes = methods.filter((m) => !isHandler(m) && annotations(m, lang).some((a) => a.name === 'ModelAttribute') && c.symbolIds.has(`${c.file}#${m.startIndex}`))
+    for (const m of methods) {
       const mapping = annotations(m, lang).find((a) => a.name in VERB_ANNOTATIONS || a.name === 'RequestMapping')
       const handler = `${c.file}#${m.startIndex}`
       if (!mapping || !c.symbolIds.has(handler)) continue
       const site = { path: c.file, range: c.range(mapping.node) }
+      for (const a of modelAttributes) out.relationships.push({ type: 'calls', origin: 'syntax', source: { symbol: handler }, site, resolution: 'resolved', target: { symbol: `${c.file}#${a.startIndex}` }, detail: { rule: 'spring_model_attribute', inferred: 'model_attribute_annotation' } })
       const methodPaths = paths(mapping, consts)
       let verbs: string[] | null = mapping.name === 'RequestMapping' ? ['ANY'] : [VERB_ANNOTATIONS[mapping.name]!]
       const listed = mapping.args.find((a) => a.key === 'method')?.value
@@ -122,6 +127,25 @@ function springRoutes(root: Node, lang: string, c: RouteContext, out: Routes): v
         out.relationships.push({ type: 'exposes', origin: 'syntax', source: { symbol: id }, site, resolution: 'resolved', target: { symbol: handler }, detail: { rule: 'spring_route', inferred } })
       }
     }
+  }
+}
+
+/**
+ * JPA entities (#993): a class annotated `@Entity` and `@Table(name = "vets")` maps to the table `vets` (the schema argument is not read). A class with `@Entity` and no
+ * literal table name takes its table from the persistence provider's naming strategy (Hibernate's default and Spring Boot's differ), which is not read: the `maps_to`
+ * stays unresolved with that reason and no table is guessed.
+ */
+function jpaEntities(root: Node, lang: string, c: RouteContext, out: Routes): void {
+  const consts = constants(root, lang), declared = new Set<string>()
+  for (const cls of root.descendantsOfType('class_declaration')) {
+    const marks = annotations(cls, lang), entity = marks.find((a) => a.name === 'Entity'), table = marks.find((a) => a.name === 'Table'), id = `${c.file}#${cls.startIndex}`
+    if (!entity || !c.symbolIds.has(id)) continue
+    const site = { path: c.file, range: c.range((table ?? entity).node) }
+    const written = table?.args.find((x) => x.key === 'name')?.value, name = written ? stringOf(written, consts) : undefined
+    if (!name) { out.relationships.push({ type: 'maps_to', origin: 'syntax', source: { symbol: id }, site, resolution: 'unresolved', reason: 'outside_capability', detail: { rule: 'jpa_table', why: written ? 'the @Table name is not a string literal or a constant of the file' : 'the entity has no @Table name: its table comes from the naming strategy, which is not read' } }); continue }
+    const tableId = `${c.file}#table#${name}`
+    if (!declared.has(tableId)) { declared.add(tableId); out.symbols.push({ local_id: tableId, path: c.file, kind: 'table', name, qualified_name: name, range: site.range, signature: null }) }
+    out.relationships.push({ type: 'maps_to', origin: 'syntax', source: { symbol: id }, site, resolution: 'resolved', target: { symbol: tableId }, detail: { rule: 'jpa_table' } })
   }
 }
 
@@ -257,6 +281,7 @@ function goRoutes(root: Node, c: RouteContext, out: Routes): void {
 export function routeFacts(lang: string, root: Node, text: string, c: RouteContext): Routes {
   const out: Routes = { symbols: [], relationships: [], defs: [] }
   if ((lang === 'java' || lang === 'kotlin') && text.includes('org.springframework')) springRoutes(root, lang, c, out)
-  else if (lang === 'go') goRoutes(root, c, out)
+  if ((lang === 'java' || lang === 'kotlin') && /\b(jakarta|javax)\.persistence\b/.test(text)) jpaEntities(root, lang, c, out)
+  if (lang === 'go') goRoutes(root, c, out)
   return out
 }
