@@ -473,7 +473,7 @@ To inspect a finding from `proofmesh sarif add`, call `get_findings` with its `p
 
 ### Duplicate declarations
 
-In the extra tool profile, `find_duplicates` lists groups with the same sealed, normalised declaration hash. The default minimum is 30 tokens. Pass `subject_id` or `key` for the other members of a symbol's group, or `path` for all groups represented in a file. Results carry stable keys, declaration lines, a test marker, group size and caller overlap. `include_generated`, `include_tests`, `kinds` and `path_prefix` control membership. `proofmesh duplicates <repository> [--min-tokens N] [--json]` lists these groups from the CLI. In `impact_completeness`, request `include_duplicates: true` to see unchanged twins from the base snapshot alongside the affected dependents.
+In the extra tool profile, `find_duplicates` lists groups with the same sealed, normalised declaration hash. The default minimum is 30 tokens. Pass `subject_id` or `key` for the other members of a symbol's group, or `path` for all groups represented in a file. Results carry stable keys, declaration lines, a test marker, group size and caller overlap. `include_generated`, `include_tests`, `kinds` and `path_prefix` control membership. Each group lists at most `max_rows` members, and `members` keeps the full count; a limitation names each cut group. With `subject_id` or `key` the cursor pages that group's members, otherwise it continues the groups. `proofmesh duplicates <repository> [--min-tokens N] [--json]` lists these groups from the CLI. In `impact_completeness`, request `include_duplicates: true` to see unchanged twins from the base snapshot alongside the affected dependents.
 
 ### File communities
 
