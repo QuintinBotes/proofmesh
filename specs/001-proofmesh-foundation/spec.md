@@ -2759,6 +2759,10 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10268: MUST give each of FR10265 to FR10267 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10230: MUST treat a literal `import('./x')` as a use of the class or function it hands on: the default export of `./x` for a bare `import()` or `.then((m) => m.default)`, export `X` for `.then((m) => m.X)`; the declaration gains a `references` row from the code holding the call (Angular `loadComponent` and `loadChildren` pages are not unused).
 - FR10231: MUST give FR10230 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10710: MUST list in `get_session_trail`, for a changed symbol, the dependents `analyze_impact` lists for it, including those reached only by a direct `references` edge such as a barrel re-export, each in `searched_only` or `never_seen` unless the session opened its file.
+- FR10711: MUST follow `references` in full for a changed interface or type alias, as `analyze_impact` does.
+- FR10712: MUST compute those dependents with `analyze_impact`'s own walk, so the two never differ.
+- FR10713: MUST give each of FR10710 to FR10712 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10260: MUST, when get_relationships is asked for one direction and has no row of the asked types in it while rows of those types exist in the other (a route exposes its action, so `exposes` out of an action is empty), say in its limitations that the rows are in the other direction and name it, instead of answering with no row and no note (#992).
 - FR10261: MUST give each of FR10260 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10235: MUST give the methods of a NestJS class declared `@Controller({ path, version })` the same endpoints as `@Controller(path)`: `path` a string or an array of strings prefixes every route, and an object without `path` adds no prefix; `version` is ignored.

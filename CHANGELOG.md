@@ -3,6 +3,7 @@
 All notable changes are listed here. The format follows Keep a Changelog; versions follow semantic versioning.
 
 ## Unreleased
+- `get_session_trail` lists the dependents `analyze_impact` lists, including those reached only by a direct `references` edge (Closes #1053; FR10710 to FR10713): a barrel that re-exports a changed function was missing from `searched_only` and `never_seen` since #1000; the trail now uses `analyze_impact`'s own walk.
 - A TypeScript barrel re-export counts as a reference (Refs #994; FR10353 to FR10355): `export { prettifyError } from "../core/index.js"` is a `references` edge from the barrel to the function, so it is no longer read as unreferenced. The TypeScript adapter is 0.2.37.
 - Hono `app.route(prefix, makeRoutes())` prefixes the routes of the sub-app a function returns (Closes #1006; FR10380, FR10381): the mount was read only for a variable, so the routes read `GET /` and `GET count` instead of `GET widgets` and `GET widgets/count`. The TypeScript adapter is 0.2.38.
 - A SQLModel `table=True` model is a table (Closes #1007; FR10400 to FR10402): a class that derives from `sqlmodel.SQLModel` and is declared `table=True` maps to `__tablename__`, else its lower-cased class name, so `select(Model)`, `session.get(Model, ...)` and `session.exec(select(Model)...)` are loads of it; a SQLModel class without `table=True` is a schema and maps to nothing. The Python adapter is 0.3.8.

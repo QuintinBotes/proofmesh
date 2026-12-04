@@ -2075,7 +2075,9 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     type Row = { id: string; kind: string; name: string; qualified_name: string; path: string; line: number; depth: number }
     let stopped = false
     const changed = symbols.map((s) => {
-      const { dependents, reached_by, stopped_by } = analyzeImpact(ctx.db, ctx.snapshot.id, [s.id], IMPACT_TYPES, ctx.limits.max_depth, ctx.limits.max_rows)
+      // As analyze_impact does (#1000): a type follows references, any other subject also lists its direct referrers (#1053).
+      const typeOnly = isTypeSubject(ctx.db, s.id)
+      const { dependents, reached_by, stopped_by } = analyzeImpact(ctx.db, ctx.snapshot.id, [s.id], typeOnly ? [...IMPACT_TYPES, 'references'] : IMPACT_TYPES, ctx.limits.max_depth, ctx.limits.max_rows, undefined, false, undefined, !typeOnly)
       stopped ||= stopped_by !== null
       // The site of the use that reaches the change, as an impact row gives it; a peer reached through dispatch has its declaration.
       const row = (d: Impact['dependents'][number]): Row => {
