@@ -2772,6 +2772,11 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10491: MUST give FR10490 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10520: MUST, when get_relationships is asked inbound and the subject has inbound edges of `dispatches_to`, `handles` or `consumes` that the asked types leave out, say in its limitations how many there are and the `types` value that lists them, instead of answering with no row and no note (#1018; a handler is reached by `dispatches_to`, not `calls`).
 - FR10521: MUST give each of FR10520 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10492: MUST follow an Express router returned by a workspace function (`createRouter()`, also `const router = await createRouter()`) to the router it returns, so the routes defined on it are endpoints under every mount that names the call or the variable.
+- FR10493: MUST read `httpRouter.use(router)` (Backstage's `coreServices.httpRouter`) as a mount under `/api/<pluginId>` when the enclosing `createBackendPlugin({ pluginId: 'x' })` names the id as a string literal.
+- FR10494: MUST leave that mount unprefixed when the plugin id is not a string literal.
+- FR10495: MUST follow a factory's router for `app.use(prefix, await createRouter())` on an Express application, and report the TypeScript adapter at 0.2.39 or later.
+- FR10496: MUST give each of FR10492 to FR10495 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10220: MUST write the files of the commit named by `index --rev` from its blobs byte for byte, so no `.gitattributes` conversion (`eol`, `text`, `ident`, filter drivers) and no `core.autocrlf` changes the bytes a snapshot hashes, sizes or addresses.
 - FR10221: MUST read the blobs with one `git cat-file --batch` process as a stream, writing each file as it arrives, so memory stays bounded by one blob however many files and bytes the commit holds.
 - FR10222: MUST write a mode 120000 entry as a symbolic link whose target is the blob's content, a mode 100755 entry as an executable file, and a gitlink as an empty directory, and keep LFS pointer files as the pointers they are in the commit.

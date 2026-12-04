@@ -6406,6 +6406,21 @@
     "FR10231": [
       "packages/proofmesh/test/typescript-lazy-default-987.test.ts"
     ],
+    "FR10492": [
+      "packages/proofmesh/test/backstage-router-factory-1015.test.ts"
+    ],
+    "FR10493": [
+      "packages/proofmesh/test/backstage-router-factory-1015.test.ts"
+    ],
+    "FR10494": [
+      "packages/proofmesh/test/backstage-router-factory-1015.test.ts"
+    ],
+    "FR10495": [
+      "packages/proofmesh/test/backstage-router-factory-1015.test.ts"
+    ],
+    "FR10496": [
+      "packages/proofmesh/test/backstage-router-factory-1015.test.ts"
+    ],
     "FR10450": [
       "packages/proofmesh/test/go-combo-1012.test.ts"
     ],
