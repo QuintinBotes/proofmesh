@@ -52,9 +52,10 @@ describe('#1013 Go implements', () => {
 
   it('FR10460 an asserted pair is an implements row, with a value or a pointer receiver and either assertion form', () => {
     const edges = withSnapshot(dataDir, (db) => rows(db, 'implements').map((r) => `${r.from} -> ${r.candidates.map((c) => c.split('@')[0]).join(',')}`).sort())
-    expect(edges).toEqual(['storage/local:LocalStorage -> storage/storage:ObjectStorage', 'storage/other:Odd -> storage/storage:Wide'])
-    expect(names('storage/storage:ObjectStorage', 'in')).toEqual(['storage/local:LocalStorage'])
-    expect(names('storage/storage:Wide', 'in')).toEqual(['storage/other:Odd'])
+    // The other types have the interfaces' method names too, so each pair is also an inferred method-set row (FR10650); the asserted pairs are not doubled.
+    expect(edges).toEqual(['storage/local:LocalStorage -> storage/storage:ObjectStorage', 'storage/local:LocalStorage -> storage/storage:Wide', 'storage/other:Odd -> storage/storage:ObjectStorage', 'storage/other:Odd -> storage/storage:Wide', 'storage/other:Other -> storage/storage:ObjectStorage', 'storage/other:Other -> storage/storage:Wide'])
+    expect(names('storage/storage:ObjectStorage', 'in')).toEqual(['storage/local:LocalStorage', 'storage/other:Odd', 'storage/other:Other'])
+    expect(names('storage/storage:Wide', 'in')).toEqual(['storage/local:LocalStorage', 'storage/other:Odd', 'storage/other:Other'])
   }, 240000)
 
   it('FR10461 every Go implements answer carries the note, empty or not', () => {

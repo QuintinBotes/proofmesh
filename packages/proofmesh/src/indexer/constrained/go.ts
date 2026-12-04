@@ -4,7 +4,7 @@
 // are no packages; a local variable hides a package or a function of the same name. A call on a receiver whose type the tier cannot
 // know binds to nothing.
 import path from 'node:path'
-import { bind, undeclared, unresolved, type Model, type Project, type Rel, type Sym } from './common.js'
+import { bind, lineOf, undeclared, unresolved, type Model, type Project, type Rel, type Sym } from './common.js'
 
 type Pkg = { key: string; project?: Project; dir: string; name: string; files: string[] }
 type Import = { path: string; alias?: string; pkg?: Pkg; project?: Project; state: 'package' | 'undeclared' | 'missing' | 'internal' | 'external' }
@@ -36,7 +36,22 @@ function plausibleNames(importPath: string): string[] {
   return [...new Set([base, base.replace(/^go-/, ''), base.replace(/-go$/, ''), base.split(/[-.]/).at(-1) ?? base, base.replace(/[-.]/g, '_')])]
 }
 
-export function resolveGo(m: Model, rels: Rel[]): Map<Rel, Rel> {
+/** The method names an interface declaration lists; undefined when it embeds or constrains a type, whose method set is then more than it lists. */
+function interfaceMethods(src: string): string[] | undefined {
+  const open = src.indexOf('{'), close = src.lastIndexOf('}')
+  if (open < 0 || close < open) return undefined
+  const names: string[] = []
+  let depth = 0, element = ''
+  const flush = () => { const n = /^([\p{L}_][\p{L}\p{N}_]*)\s*\(/u.exec(element.trim()); const empty = !element.trim(); element = ''; if (n) names.push(n[1]!); return empty || !!n }
+  for (const ch of src.slice(open + 1, close).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ')) {
+    if ('([{'.includes(ch)) depth++
+    else if (')]}'.includes(ch)) depth--
+    if (depth === 0 && (ch === '\n' || ch === ';')) { if (!flush()) return undefined } else element += ch
+  }
+  return flush() && names.length ? names : undefined
+}
+
+export function resolveGo(m: Model, rels: Rel[], added: Rel[] = []): Map<Rel, Rel> {
   const out = new Map<Rel, Rel>()
   const mine = rels.filter((r) => r.site.path.endsWith('.go') && !ignoredDir(dirOf(r.site.path)))
   if (!mine.length) return out
@@ -275,5 +290,57 @@ export function resolveGo(m: Model, rels: Rel[]): Map<Rel, Rel> {
     const { candidates, ...rest } = bound
     out.set(rel, { ...rest, resolution: 'resolved', target: { symbol: candidates![0]! }, detail: { ...bound.detail, rule: 'go_route', bound_by: bound.detail?.rule ?? '', inferred: 'name_match' } })
   }
+  methodSets(m, pkgOf, out, added)
   return out
+}
+
+/**
+ * A struct whose methods, of a value or a pointer receiver, include every method name of an interface in the repository gets an `implements` candidate to it
+ * (#1013). Go's own rule also compares signatures and promotes the methods of embedded types, which this does not, so the row is a name match. The names of
+ * each struct's methods are indexed once, and an interface looks only at the structs that have its rarest method. An interface that embeds or constrains a
+ * type is not read, and neither is one whose only method is so common (`String`, `Error`) that every other type would match it. Another package's
+ * unexported methods cannot satisfy an interface, so a pair across packages needs exported ones.
+ */
+const COMMON_SINGLE = 40
+function methodSets(m: Model, pkgOf: Map<string, Pkg>, out: Map<Rel, Rel>, added: Rel[]) {
+  const key = (p: Pkg, t: string) => `${p.key}\u0000${t}`
+  const methodsOf = new Map<string, Set<string>>(), structs = new Map<string, Sym[]>(), interfaces: Sym[] = []
+  for (const s of m.symbols) {
+    const pkg = pkgOf.get(s.path)
+    if (!pkg || !s.path.endsWith('.go')) continue
+    if (s.kind === 'interface') interfaces.push(s)
+    else if (s.kind === 'struct') { const k = key(pkg, s.name), list = structs.get(k); if (list) list.push(s); else structs.set(k, [s]) }
+    else if (s.kind === 'method') {
+      const [owner] = s.qualified_name.slice(s.qualified_name.indexOf(':') + 1).split('.')
+      const k = key(pkg, owner!), set = methodsOf.get(k)
+      if (set) set.add(s.name); else methodsOf.set(k, new Set([s.name]))
+    }
+  }
+  if (!interfaces.length) return
+  const byMethod = new Map<string, string[]>()
+  for (const [k, names] of methodsOf) if (structs.has(k)) for (const n of names) { const list = byMethod.get(n); if (list) list.push(k); else byMethod.set(n, [k]) }
+  // A pair an assertion already records is not recorded twice.
+  const asserted = new Set<string>()
+  for (const [rel, bound] of out) if (rel.type === 'implements') for (const c of bound.candidates ?? []) asserted.add(`${rel.source.symbol}|${c}`)
+  const lines = new Map<string, (at: number) => number>()
+  for (const i of interfaces.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.start - b.start))) {
+    const buf = m.read(i.path), names = buf ? interfaceMethods(buf.subarray(i.start, Math.min(i.end, buf.length)).toString('utf8')) : undefined
+    if (!names) continue
+    const wanted = [...new Set(names)], ipkg = pkgOf.get(i.path)!
+    const rarest = wanted.map((n) => byMethod.get(n) ?? []).reduce((a, b) => (b.length < a.length ? b : a))
+    if (wanted.length === 1 && rarest.length > COMMON_SINGLE) continue
+    const reach = wanted.every((n) => exported(n))
+    for (const k of rarest) {
+      const have = methodsOf.get(k)!
+      if (!wanted.every((n) => have.has(n))) continue
+      for (const t of structs.get(k)!) {
+        if ((pkgOf.get(t.path) !== ipkg && !reach) || t === i || asserted.has(`${t.local_id}|${i.local_id}`)) continue
+        // The row's site is the interface's first line, so that each pair is its own piece of evidence: one struct's rows to two interfaces share no site.
+        let line = lines.get(i.path)
+        if (!line) { line = lineOf(buf!); lines.set(i.path, line) }
+        const end = Math.min(i.end, buf!.indexOf(10, i.start) < 0 ? i.end : buf!.indexOf(10, i.start))
+        added.push(bind({ type: 'implements', origin: 'syntax', source: { symbol: t.local_id }, site: { path: i.path, range: { start_byte: i.start, end_byte: end, start_line: line(i.start), end_line: line(i.start) } }, resolution: 'unresolved', detail: { name: i.name } }, [i], 'go_method_set'))
+      }
+    }
+  }
 }

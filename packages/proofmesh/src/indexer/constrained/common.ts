@@ -109,7 +109,7 @@ const alike = (base: string, over: string) => {
 }
 
 /** The line of a byte offset of a file. */
-const lineOf = (buf: Buffer) => {
+export const lineOf = (buf: Buffer) => {
   const starts = [0]
   for (let i = buf.indexOf(10); i >= 0; i = buf.indexOf(10, i + 1)) starts.push(i + 1)
   return (at: number) => { let lo = 0, hi = starts.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid]! <= at) lo = mid; else hi = mid - 1 } return lo + 1 }
