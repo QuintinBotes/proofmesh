@@ -195,15 +195,18 @@ function goRoutes(root: Node, c: RouteContext, out: Routes): void {
     const parts = callOf(call)
     if (!parts) continue
     const { field, args } = parts
+    // chi-style `m.Combo(path).Get(h).Post(mw, h2)`: each verb of the chain is a route on the Combo's path and router, its last argument the handler (#1012).
+    let combo: ReturnType<typeof callOf>
+    for (let o = parts.fn.childForFieldName('operand'), p = callOf(o); p && !combo; o = p.fn.childForFieldName('operand'), p = callOf(o)) if (p.field === 'Combo' && p.args.length === 1) combo = p
     const upper = field.toUpperCase(), isVerb = (field === upper || field === field[0]!.toUpperCase() + field.slice(1).toLowerCase()) && VERBS.has(upper)
     // The verb and the pattern argument: gin's `Handle("GET", p, h)`, chi's `Method("GET", p, h)` and echo's `Add("GET", p, h)` name the verb first.
     const verbFirst = args.length >= 3 && ((field === 'Handle' && kit) || ((field === 'Method' || field === 'MethodFunc' || field === 'Add') && kit))
-    const shape = isVerb && kit && args.length >= 2 ? { verb: upper, at: 0 } : field === 'Any' && kit && args.length >= 2 ? { verb: 'ANY', at: 0 } : verbFirst ? { verb: undefined, at: 1 } : (field === 'Handle' || field === 'HandleFunc') && (http || kit) && args.length >= 2 ? { verb: 'ANY', at: 0 } : undefined
+    const shape = combo ? (isVerb && args.length >= 1 ? { verb: upper, at: 0 } : undefined) : isVerb && kit && args.length >= 2 ? { verb: upper, at: 0 } : field === 'Any' && kit && args.length >= 2 ? { verb: 'ANY', at: 0 } : verbFirst ? { verb: undefined, at: 1 } : (field === 'Handle' || field === 'HandleFunc') && (http || kit) && args.length >= 2 ? { verb: 'ANY', at: 0 } : undefined
     // Gorilla's `r.HandleFunc(p, h).Methods("GET")` names its verb after the call, which is not read.
     if (!shape || (call.parent?.type === 'selector_expression' && call.parent.childForFieldName('operand')?.id === call.id && /^(Methods|Headers|Queries|Schemes|Host)$/.test(call.parent.childForFieldName('field')?.text ?? ''))) continue
     const site = { path: c.file, range: c.range(call) }
-    const router = routerOf(parts.fn.childForFieldName('operand'), call)
-    let pattern = stringOf(args[shape.at], consts), verb = shape.verb
+    const router = routerOf((combo ?? parts).fn.childForFieldName('operand'), call), pathArg = combo ? combo.args[0] : args[shape.at]
+    let pattern = stringOf(pathArg, consts), verb = shape.verb
     if (verbFirst) { const v = stringOf(args[0], consts)?.toUpperCase(); verb = v !== undefined && VERBS.has(v) ? v : undefined; if (verb === undefined && pattern !== undefined) continue }
     else if ((field === 'Handle' || field === 'HandleFunc') && pattern !== undefined) {
       // A Go 1.22 pattern is `[METHOD ][HOST]/[PATH]`.
@@ -212,11 +215,11 @@ function goRoutes(root: Node, c: RouteContext, out: Routes): void {
       pattern = m[2]!.startsWith('/') || !m[2]!.includes('/') ? m[2]! : m[2]!.slice(m[2]!.indexOf('/'))
     }
     // Only a call on a router the rules know may have a path that is no literal; any other receiver must show a route.
-    if (!router && !(pattern !== undefined && pattern.startsWith('/'))) continue
-    if (!router && /^(Get|Post|Put|Delete|Patch|Head|Options|Connect|Trace)$/.test(field) && !(args.at(-1)?.type === 'func_literal' || /^(identifier|selector_expression)$/.test(args.at(-1)!.type))) continue
+    if (!router && !combo && !(pattern !== undefined && pattern.startsWith('/'))) continue
+    if (!router && !combo && /^(Get|Post|Put|Delete|Patch|Head|Options|Connect|Trace)$/.test(field) && !(args.at(-1)?.type === 'func_literal' || /^(identifier|selector_expression)$/.test(args.at(-1)!.type))) continue
     let base: Router = router ?? { prefix: '', inferred: UNKNOWN }
     // `m.Group("/user", func() { m.Post(...) })`: a closure with no parameter registers on the router it captured, under the group's prefix (FR9921).
-    const receiver = parts.fn.childForFieldName('operand')?.text, groups: Node[] = []
+    const receiver = (combo ?? parts).fn.childForFieldName('operand')?.text, groups: Node[] = []
     for (let n: Node | null = call.parent; n; n = n.parent) {
       const owner = n.type === 'func_literal' && !named(n.childForFieldName('parameters')).length ? callOf(n.parent?.parent) : undefined
       if (owner && (owner.field === 'Group' || owner.field === 'Route') && owner.args.slice(1).some((a) => a.id === n.id) && owner.fn.childForFieldName('operand')?.text === receiver) groups.unshift(owner.args[0]!)
@@ -235,7 +238,7 @@ function goRoutes(root: Node, c: RouteContext, out: Routes): void {
     if (wrapped && wrapped.fn.text === 'http.HandlerFunc' && wrapped.args.length === 1) handler = wrapped.args[0]!
     if (handler.type === 'func_literal') {
       // An inline handler becomes a function symbol named after its registration, as Express's does.
-      const label = `${parts.fn.text}(${args[verbFirst ? 1 : 0]!.text})`, qualified = `${c.module}:${label}`
+      const label = combo ? `${combo.fn.text}(${pathArg!.text}).${field}` : `${parts.fn.text}(${args[verbFirst ? 1 : 0]!.text})`, qualified = `${c.module}:${label}`
       let local = `${c.file}#function#${qualified}`
       for (let n = 2; used.has(local); n++) local = `${c.file}#function#${qualified}~${n}`
       used.add(local)

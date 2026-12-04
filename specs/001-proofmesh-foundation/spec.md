@@ -2741,3 +2741,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10222: MUST write a mode 120000 entry as a symbolic link whose target is the blob's content, a mode 100755 entry as an executable file, and a gitlink as an empty directory, and keep LFS pointer files as the pointers they are in the commit.
 - FR10223: MUST refuse, with a `ProofmeshError`, a path in the commit that is absolute or leaves the tree directory, and report a bad revision with the same error as before.
 - FR10224: MUST give each of FR10220 to FR10223 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10450: MUST read a Go `m.Combo(path)` chain as one route per verb: each `.Get`, `.Post`, `.Put`, `.Patch` and `.Delete` of the chain is an endpoint at the enclosing `Group` prefix and the Combo's path (`m.Group("/milestones", func() { m.Combo("").Get(list).Post(create) })` is `GET milestones` and `POST milestones`), also when the router is a parameter of unknown type (#1012).
+- FR10451: MUST bind a Combo verb's route to the verb call's last argument as its handler, middleware before it being ignored.
+- FR10452: MUST report the syntax adapter at version 0.8.7 or later, its Go routes having changed.
+- FR10453: MUST give each of FR10450 to FR10452 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

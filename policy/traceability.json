@@ -6307,6 +6307,18 @@
     "FR10231": [
       "packages/proofmesh/test/typescript-lazy-default-987.test.ts"
     ],
+    "FR10450": [
+      "packages/proofmesh/test/go-combo-1012.test.ts"
+    ],
+    "FR10451": [
+      "packages/proofmesh/test/go-combo-1012.test.ts"
+    ],
+    "FR10452": [
+      "packages/proofmesh/test/go-combo-1012.test.ts"
+    ],
+    "FR10453": [
+      "packages/proofmesh/test/go-combo-1012.test.ts"
+    ],
     "FR10050": [
       "packages/proofmesh/test/pii-sibling-969.test.ts"
     ],
