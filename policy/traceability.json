@@ -6355,6 +6355,21 @@
     "FR10185": [
       "packages/proofmesh/test/edit-host-625-startup.test.ts"
     ],
+    "FR10610": [
+      "packages/proofmesh/test/unindexed-vb-1034.test.ts"
+    ],
+    "FR10611": [
+      "packages/proofmesh/test/unindexed-vb-1034.test.ts"
+    ],
+    "FR10612": [
+      "packages/proofmesh/test/unindexed-vb-1034.test.ts"
+    ],
+    "FR10613": [
+      "packages/proofmesh/test/unindexed-vb-1034.test.ts"
+    ],
+    "FR10614": [
+      "packages/proofmesh/test/unindexed-vb-1034.test.ts"
+    ],
     "FR10350": [
       "packages/proofmesh/test/rust-impls-994.test.ts"
     ],
