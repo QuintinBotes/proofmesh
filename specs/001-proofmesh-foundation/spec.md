@@ -2902,6 +2902,12 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10654: MUST NOT match an interface whose only method is one that more than 40 structs have (`String`, `Error`), which would give a row to nearly every type.
 - FR10655: MUST say in the note of every Go `implements` answer that method-set rows are inferred, that embedding and constraint interfaces and a very common single method are not matched, and that any other implementation is not resolved; and MUST report the constrained rules at version 28 or later, their binding having changed.
 - FR10656: MUST give each of FR10650 to FR10655 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10900: MUST read an interface that embeds another interface by name, the one of its package or an exported one of an imported package, as the union of the method names of both when matching Go structs for `implements` (FR10650), so that a plugin interface embedding a base interface is matched; an embed that cannot be named, a constraint, a union or a cycle still leaves the interface unread, and the constrained rules are at version 30 or later (#1091).
+- FR10901: MUST record a Go import whose path names a package of the importing module, by its go.mod path and directory, with the rule `go_import_path` as an observed row though it lists the files of the package as candidates, so `check --observed-only` and every answer that labels the basis of a row read it as observed (#1097).
+- FR10902: MUST NOT count an inferred `implements` row, a name match of method names, as a violation of an architecture rule (#1090).
+- FR10903: MUST report a Go package import as one violation per import line whose target names the package directory, and not one per file of the package (#1101).
+- FR10904: MUST report that import under `check --observed-only`, as an observed violation.
+- FR10905: MUST give each of FR10900 to FR10904 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10640: MUST record a function decorated with Django's `@receiver(signal, ...)` as a `handles` row from the function to the signal, the declaration of the repository's signal (a module-level `name = Signal()` is a variable symbol), a row that is resolved.
 - FR10641: MUST give a receiver of a list or tuple of signals (`@receiver([a, b])`) one `handles` row per signal.
 - FR10642: MUST give a receiver whose signal the repository does not declare an unresolved `handles` row (`not_indexed`, saying which signal), and an undecorated function none.
