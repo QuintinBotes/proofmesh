@@ -6457,6 +6457,21 @@
     "FR10603": [
       "packages/proofmesh/test/excluded-importers-1032.test.ts"
     ],
+    "FR10700": [
+      "packages/proofmesh/test/excluded-symbols-1041.test.ts"
+    ],
+    "FR10701": [
+      "packages/proofmesh/test/excluded-symbols-1041.test.ts"
+    ],
+    "FR10702": [
+      "packages/proofmesh/test/excluded-symbols-1041.test.ts"
+    ],
+    "FR10703": [
+      "packages/proofmesh/test/excluded-symbols-1041.test.ts"
+    ],
+    "FR10704": [
+      "packages/proofmesh/test/excluded-symbols-1041.test.ts"
+    ],
     "FR10350": [
       "packages/proofmesh/test/rust-impls-994.test.ts"
     ],
