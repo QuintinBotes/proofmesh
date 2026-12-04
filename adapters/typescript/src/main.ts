@@ -11,7 +11,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.37'
+const VERSION = '0.2.38'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -1784,6 +1784,16 @@ const endpointName = (verb: string, route: string) => `${verb} ${route.replace(/
 
 /** The variable holding an Express application or router that an expression names, followed through imports, default exports and `module.exports` (#962). */
 function expressReceiver(e: TS.Expression, seen = new Set<TS.Node>()): { key: string; kind: 'app' | 'router' } | undefined {
+  // A call of a workspace function (`app.route('/p', makeRoutes())`) names what that function returns (#1006).
+  if (ts.isCallExpression(e) && ts.isIdentifier(e.expression)) {
+    const sym = aliased(checker.getSymbolAtLocation(e.expression)), fn = sym?.valueDeclaration
+    if (!fn || seen.has(fn)) return undefined
+    seen.add(fn)
+    const body = ts.isFunctionDeclaration(fn) ? fn.body : ts.isVariableDeclaration(fn) && fn.initializer && isFunctionLike(fn.initializer) ? (fn.initializer as TS.ArrowFunction).body : undefined
+    // shortcut: only the function's top-level `return x` (or an arrow's expression body) is read, not returns nested in branches.
+    const returned = body && (ts.isBlock(body) ? body.statements.find(ts.isReturnStatement)?.expression : body)
+    return returned && ts.isIdentifier(returned) ? expressReceiver(returned, seen) : undefined
+  }
   if (!ts.isIdentifier(e)) return undefined
   const sym = aliased(checker.getSymbolAtLocation(e)), decl = sym?.valueDeclaration ?? sym?.declarations?.[0]
   if (!decl || seen.has(decl)) return undefined

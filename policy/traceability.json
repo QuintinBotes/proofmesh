@@ -6283,6 +6283,12 @@
     "FR10183": [
       "packages/proofmesh/test/edit-host-625-startup.test.ts"
     ],
+    "FR10380": [
+      "packages/proofmesh/test/hono-route-call-1006.test.ts"
+    ],
+    "FR10381": [
+      "packages/proofmesh/test/hono-route-call-1006.test.ts"
+    ],
     "FR10184": [
       "packages/proofmesh/test/edit-host-625-startup.test.ts"
     ],
