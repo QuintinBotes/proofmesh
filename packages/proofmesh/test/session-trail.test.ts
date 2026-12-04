@@ -56,7 +56,7 @@ describe('#114 the session trail: what a session read, and the dependents of its
     expect(fresh().trail_recording).toBe(false)
   }, 120000)
 
-  it('FR612 FR613 scenarios 2 and 4, SC-002: get_session_trail returns the five entries in order and the unopened dependents, exactly analyze_impact minus what was opened', async () => {
+  it('FR612 FR613 FR10710 FR10711 FR10712 FR10713 scenarios 2 and 4, SC-002: get_session_trail returns the five entries in order and the unopened dependents, exactly analyze_impact minus what was opened', async () => {
     const { repo, dataDir, repoId, formatAmount } = await setup()
     expect(cli(['--data-dir', dataDir, 'trail', 'on', repoId]).status).toBe(0)
     expect(record(dataDir, scenario(repoId, formatAmount)).stdout).toMatch(/^recorded 5 entries/)

@@ -85,8 +85,8 @@ describe('FR083 FR084 FR085 FR086 FR087 TypeScript heritage edge cases (fixtures
     expect(rows('src/edges:Free', 'implements', 'out')).toEqual([])
   })
 
-  it('FR086 a re-export is not a reference', () => {
-    expect(rows('src/shape:Shape', 'references').filter((r) => r.includes('src/edges.ts'))).toEqual(['unit src/edges.ts:10', 'Box src/edges.ts:16'])
+  it('FR086 FR10353 a re-export from another file is a reference of the module that re-exports it, an import is not', () => {
+    expect(rows('src/shape:Shape', 'references').filter((r) => r.includes('src/edges.ts'))).toEqual(['src/edges src/edges.ts:2', 'unit src/edges.ts:10', 'Box src/edges.ts:16'])
   })
 
   it('FR087 dispatch reaches an override through this, an override of an interface member through its base, and a typed constant\'s literal member; not a structural match', () => {
