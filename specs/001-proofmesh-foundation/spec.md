@@ -2804,6 +2804,12 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10694: MUST NOT relate again a call that a mediator or bus rule already dispatches, nor a call a declared HTTP client covers.
 - FR10695: MUST use the handler a recognised rule already knows for Q (a class named `*Handler`) when it is the one class.
 - FR10696: MUST give each of FR10690 to FR10695 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10740: MUST, for C#, read as the handler of Q a non-abstract class that derives from an abstract generic base which implements the handler interface, and whose own `Handle` overrides the base's.
+- FR10741: MUST NOT read as a handler a class whose `Handle`, `HandleAsync` or `Execute*` method also takes a delegate parameter (a pipeline behaviour that wraps the handler), so a behaviour for Q does not make Q ambiguous.
+- FR10742: MUST relate a call made inside a lambda, an async lambda or a local function the same way as a call in a method body.
+- FR10743: MUST relate a call that passes the request as a variable of type Q, not only as `new Q(...)`.
+- FR10744: MUST keep FR10693 for these shapes: a Q with two handlers, once behaviours are set aside, gets no dispatch.
+- FR10745: MUST give each of FR10740 to FR10744 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10492: MUST follow an Express router returned by a workspace function (`createRouter()`, also `const router = await createRouter()`) to the router it returns, so the routes defined on it are endpoints under every mount that names the call or the variable.
 - FR10493: MUST read `httpRouter.use(router)` (Backstage's `coreServices.httpRouter`) as a mount under `/api/<pluginId>` when the enclosing `createBackendPlugin({ pluginId: 'x' })` names the id as a string literal.
 - FR10494: MUST leave that mount unprefixed when the plugin id is not a string literal.
