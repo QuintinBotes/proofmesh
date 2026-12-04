@@ -2738,3 +2738,8 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10266: MUST NOT follow those reference edges past depth 1 unless the caller names `references` in types, so a widely used type does not make the answer as large as the repository.
 - FR10267: MUST say, when some dependents were reached only by a reference edge, how many there are, that they are listed at depth 1 and not followed further, and that adding references to types follows them at every depth; an answer with none says nothing new.
 - FR10268: MUST give each of FR10265 to FR10267 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10220: MUST write the files of the commit named by `index --rev` from its blobs byte for byte, so no `.gitattributes` conversion (`eol`, `text`, `ident`, filter drivers) and no `core.autocrlf` changes the bytes a snapshot hashes, sizes or addresses.
+- FR10221: MUST read the blobs with one `git cat-file --batch` process as a stream, writing each file as it arrives, so memory stays bounded by one blob however many files and bytes the commit holds.
+- FR10222: MUST write a mode 120000 entry as a symbolic link whose target is the blob's content, a mode 100755 entry as an executable file, and a gitlink as an empty directory, and keep LFS pointer files as the pointers they are in the commit.
+- FR10223: MUST refuse, with a `ProofmeshError`, a path in the commit that is absolute or leaves the tree directory, and report a bad revision with the same error as before.
+- FR10224: MUST give each of FR10220 to FR10223 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
