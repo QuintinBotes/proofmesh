@@ -6301,6 +6301,15 @@
     "FR10185": [
       "packages/proofmesh/test/edit-host-625-startup.test.ts"
     ],
+    "FR10350": [
+      "packages/proofmesh/test/rust-impls-994.test.ts"
+    ],
+    "FR10351": [
+      "packages/proofmesh/test/rust-impls-994.test.ts"
+    ],
+    "FR10352": [
+      "packages/proofmesh/test/rust-impls-994.test.ts"
+    ],
     "FR10050": [
       "packages/proofmesh/test/pii-sibling-969.test.ts"
     ],
