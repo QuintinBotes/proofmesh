@@ -18,6 +18,8 @@ export type Impact = {
   reached_by: Map<string, string>
   /** The candidate sites naming code the walk reached: those it could follow, and those it never does for their cap (FR202, FR209). */
   sites: { followable: number; capped: number }
+  /** With directReferences, how many dependents were reached only by a reference edge at depth 1 (#989); absent when none. */
+  referenced?: number
 }
 
 const NODE_BUDGET = 50000
@@ -75,7 +77,7 @@ export const upEdges = (db: Database.Database, ids: string[], types: readonly st
  * types, breadth first and bounded. Grouped by project (from project containment), area, and owning team. With imports among
  * the types a file and its module symbol are one node (FR090, FR091), reported once as the file, with the import that reached it.
  */
-export function analyzeImpact(db: Database.Database, snapshotId: string, subjects: string[], types: readonly string[], maxDepth: number, maxRows: number, keep: (d: Impact['dependents'][number]) => boolean = () => true, candidates = false, budget = NODE_BUDGET): Impact {
+export function analyzeImpact(db: Database.Database, snapshotId: string, subjects: string[], types: readonly string[], maxDepth: number, maxRows: number, keep: (d: Impact['dependents'][number]) => boolean = () => true, candidates = false, budget = NODE_BUDGET, directReferences = false): Impact {
   // A change reaches code through dispatch as well as direct references: a type through its members and the members of
   // the interfaces it implements, a member through the member it overrides or implements. Those peers share the reached node's depth.
   const { membersOf, kindOf } = structure(db, snapshotId)
@@ -120,6 +122,7 @@ export function analyzeImpact(db: Database.Database, snapshotId: string, subject
     const via = new Map<string, string>()
     // A type that only names the reached node (a parameter of its primary constructor, or a constructor parameter the container injects, or an implementer of an interface, registered in the container or not, whose members that implement it have edges of their own, or an Angular component whose template calls or renders it) is a dependent on its own, not through every member (#718, #754, #790, #826, #951).
     const receiverCount = new Map<string, number>()
+    const refOnly = new Set<string>()
     const reach = (from: string, depth: number, into: string[], assertion?: string, members = true) => {
       const id = idOf(from)
       // A node already reached at this depth by dispatch alone takes the edge's label, so overrides is not hidden by which came first.
@@ -153,7 +156,9 @@ export function analyzeImpact(db: Database.Database, snapshotId: string, subject
       for (let i = 0; i < nodes.length; i += 500) {
         const chunk = nodes.slice(i, i + 500)
         // An external subject is reached only through calls that resolved to it; nothing else points at an external.
-        const rows = db.prepare(`select e.src, e.dst, e.type, e.assertion_id, ${inferredSql()} as inferred, ${closedSql()} as closed, ${nonVirtualSql()} as non_virtual, json_extract(a.detail, '$.rule') as rule, ${RECEIVER_SQL}${keyCols(db)} from edge e join assertion a on a.id = e.assertion_id where e.dst in (${chunk.map(() => '?').join(',')}) and e.type in (${types.map(() => '?').join(',')}) and e.resolution in ('resolved', 'resolved_external')`).all(...chunk, ...types) as Array<{ src: string; dst?: string; type?: string; assertion_id: string; inferred: number; closed?: string | null; non_virtual?: string | null; rule?: string | null; receiver?: string | null; receiver_type?: string | null }>
+        // Code that only references the subject or its members (a type, a property read; no call) is a dependent at depth 1 (#989), not followed further: a type's references are too many to walk to every depth.
+        const levelTypes = directReferences && depth === 1 && !types.includes('references') ? [...types, 'references'] : types
+        const rows = db.prepare(`select e.src, e.dst, e.type, e.assertion_id, ${inferredSql()} as inferred, ${closedSql()} as closed, ${nonVirtualSql()} as non_virtual, json_extract(a.detail, '$.rule') as rule, ${RECEIVER_SQL}${keyCols(db)} from edge e join assertion a on a.id = e.assertion_id where e.dst in (${chunk.map(() => '?').join(',')}) and e.type in (${levelTypes.map(() => '?').join(',')}) and e.resolution in ('resolved', 'resolved_external')`).all(...chunk, ...levelTypes) as Array<{ src: string; dst?: string; type?: string; assertion_id: string; inferred: number; closed?: string | null; non_virtual?: string | null; rule?: string | null; receiver?: string | null; receiver_type?: string | null }>
         // A candidate site names its callers through assertion_candidate; it is an edge only while following (FR202).
         if (candidates) rows.push(...candidatesTo(db, chunk, types).map((c) => ({ src: c.src, assertion_id: c.assertion_id, inferred: 1 })))
         // A call that is not virtual (`base.X()`) does not reach the members that override what it names, so it does not make its caller depend on a sibling reached upward.
@@ -174,6 +179,7 @@ export function analyzeImpact(db: Database.Database, snapshotId: string, subject
         for (const r of fresh) {
           if (!followed(r)) continue
           if (r.inferred) sawInferred = true
+          if (r.type === 'references' && levelTypes !== types && !(observedOnly && r.inferred)) for (const c of callers(r)) if (!depthOf.has(idOf(c))) refOnly.add(idOf(c))
           if (!(observedOnly && r.inferred)) for (const c of new Set(callers(r))) reach(c, depth, next, r.assertion_id, !['references', 'injects', 'implements', 'registered_as'].includes(r.type!) && r.rule !== 'angular_template')
           // Checked per row, so a hub with thousands of callers cannot overshoot the budget within one level (FR210).
           if (depthOf.size > budget) break
@@ -183,7 +189,7 @@ export function analyzeImpact(db: Database.Database, snapshotId: string, subject
       if (depthOf.size > budget) { stopped = 'node_budget'; break }
       frontier = next
     }
-    return { depthOf, via, subjectSet, stopped, sawInferred }
+    return { depthOf, via, subjectSet, stopped, sawInferred, refOnly }
   }
   // Every node is reached by its shortest chain; one an all-observed chain also reaches is observed, at the depth of its shortest observed
   // chain (FR184). Only a walk that met an inferred edge can differ, so the second walk runs only then.
@@ -218,6 +224,7 @@ export function analyzeImpact(db: Database.Database, snapshotId: string, subject
   const projects = found.map((id) => projectOf(id) ?? '(no project)')
   const byDepth: Record<string, number> = {}
   for (const id of found) byDepth[String(depthOf.get(id))] = (byDepth[String(depthOf.get(id))] ?? 0) + 1
+  const referenced = found.filter((id) => all.refOnly.has(id) && depthOf.get(id) === 1).length
   const ordered = found.sort((a, b) => depthOf.get(a)! - depthOf.get(b)! || cmp(info.get(a)!.qualified_name, info.get(b)!.qualified_name) || cmp(nodeKey(db, a), nodeKey(db, b)) || cmp(a, b))
   return {
     dependents: ordered.slice(0, maxRows).map((id) => { const s = info.get(id)!; return { id, kind: s.kind, name: s.name, qualified_name: s.qualified_name, path: s.path, project: projectOf(id), depth: depthOf.get(id)!, basis: basisOf(id), ...(s.kind === 'file' && via.has(id) ? { site: siteOf(db, via.get(id)!) } : {}) } }),
@@ -228,6 +235,7 @@ export function analyzeImpact(db: Database.Database, snapshotId: string, subject
     stopped_by: stopped,
     subject_members: [...subjectSet].filter((id) => !subjects.includes(id) && kindOf.has(id)).length,
     reached_by: via,
+    ...(referenced ? { referenced } : {}),
     sites: sitesNaming(db, [...depthOf.keys()], types),
   }
 }

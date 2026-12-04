@@ -71,7 +71,7 @@ import { DEFAULT_THRESHOLDS, historyHeader, historyNotes, leanPartner, partners,
 import { readHistory, type Window } from '../indexer/history.js'
 import { historyNotes as subjectHistoryNotes, historyRows, subjectHistory, type Include } from './symbol-history.js'
 import { fileHotspots, hotspotHistory, hotspotNotes, MAX_FILES_PER_COMMIT, symbolChurn, symbolHotspots, type FileHotspot, type SymbolHotspot } from './hotspots.js'
-import { findCycles, findEntryPoints, findHubs, findUnused, type CycleEdge, type EntryPoint, type Hub, type UnusedRow } from './structure.js'
+import { findCycles, findEntryPoints, findHubs, findUnused, recordsReferences, type CycleEdge, type EntryPoint, type Hub, type UnusedRow } from './structure.js'
 import { contextMap } from './context-map.js'
 import { stepKind, subjectsOf } from './subjects.js'
 import { generatedNavigation } from '../producer/generates.js'
@@ -194,6 +194,13 @@ type Ctx = { boundaryPolicy?: Policy; diagram?: DiagramContext; edit?: Envelope[
 /** Lean leaves out the standing notes, so a lean answer that asks for references says what the snapshot records of them. */
 /** An interface or a type alias: code uses it by naming it as a type, which is a reference and never a call. */
 const isTypeSubject = (db: Database.Database, id: string): boolean => !!db.prepare("select 1 from symbol where id = ? and kind in ('interface', 'type_alias')").get(id)
+/** A C# method a message bus can run by convention (Handle, HandleAsync or Consume on a *Handler class) that no dispatch reaches (#1009). */
+const conventionalHandlerNote = (db: Database.Database, ids: string[]): string[] => {
+  const sp = ids.map(() => '?').join(',')
+  const hit = db.prepare(`select 1 from symbol s join file f on f.id = s.file_id where s.id in (${sp}) and f.path like '%.cs' and s.kind in ('method', 'function') and s.name in ('Handle', 'HandleAsync', 'Consume') and s.qualified_name like '%Handler.%'`).get(...ids)
+  if (!hit || db.prepare(`select 1 from assertion where target_id in (${sp}) and type = 'dispatches_to' and resolution = 'resolved'`).get(...ids)) return []
+  return ['This looks like a handler a message bus runs by convention (a Handle, HandleAsync or Consume method on a *Handler class): conventional dispatch is modelled only through a recognised bus (an IMessageBus, IBus or similar, InvokeAsync, SendAsync or PublishAsync with a new message), so callers through any other bus are not shown.']
+}
 const leanReferencesNote = (ctx: Ctx, types: readonly string[]): string[] => {
   const note = ctx.lean && types.includes('references') ? referencesNote(snapshotSummary(ctx.db, ctx.snapshot.id).capabilities.references) : null
   return note ? [note] : []
@@ -1388,7 +1395,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const types = (input.types as string[] | undefined) ?? [...IMPACT_TYPES, ...(env ? ['reads_env'] : []), ...(files ? ['imports'] : []), ...(typeOnly ? ['references'] : [])]
     const follow = resolveFollow(ctx.db, input.include_inferred, subjects)
     const across = input.include_workspace === true
-    const { reached_by, sites, ...r } = analyzeImpact(ctx.db, ctx.snapshot.id, subjects, types, ctx.limits.max_depth, across || input.include_observed === true ? Number.MAX_SAFE_INTEGER : ctx.limits.max_rows, undefined, follow.on)
+    const { reached_by, sites, referenced, ...r } = analyzeImpact(ctx.db, ctx.snapshot.id, subjects, types, ctx.limits.max_depth, across || input.include_observed === true ? Number.MAX_SAFE_INTEGER : ctx.limits.max_rows, undefined, follow.on, undefined, !types.includes('references') && !files && !env)
     // FR903: dependents in the other members of this repository's workspaces, through the packages it builds, after the local walk.
     const ws = across ? withWorkspace(ctx.catalog, ctx.repo, ctx.snapshot, ctx.db, (w) => {
       const reached = new Map<string, number>(), { membersOf } = structure(ctx.db, ctx.snapshot.id)
@@ -1419,6 +1426,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(ctx.lean ? [] : ['Potential impact, not a safety proof: only resolved relationships of the listed types are followed.']),
       ...(calls.count ? [`${calls.count} unresolved call site${calls.count === 1 ? '' : 's'} in this snapshot ${calls.count === 1 ? 'has an unknown target and' : 'have unknown targets and'} could also reach these symbols.`] : []),
       ...(r.stopped_by ? [`The search stopped at the ${r.stopped_by === 'max_depth' ? 'depth limit' : 'node budget'}; more code may be affected.`] : []),
+      ...(referenced ? [`${referenced} dependent${referenced === 1 ? ' only references' : 's only reference'} the subject or its members (a type, a property read; no call): listed at depth 1 and not followed further; add references to types to follow them at every depth.`] : []),
       ...inferredNotes(follow, sites, subjects.length),
       ...(!types.includes('imports') && subjects.some((id) => id.startsWith('file_') || fileAlias(ctx.db, id) !== undefined) ? ['A file is reached only through imports; add imports to types for the files that depend on it.'] : []),
       ...leanReferencesNote(ctx, types),
@@ -2355,6 +2363,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(fallback.files ? [`The syntax tier read ${fallback.files} file${fallback.files === 1 ? '' : 's'} of this snapshot because an adapter could not analyse them (${fallback.reasons.join(', ')}), and it resolves no call or import, so a symbol in a language it read is listed possibly_used, never unused: this list is not evidence of non-use. Make the adapter available (for a memory budget, \`proofmesh repo config <repository> --adapter <id> --memory-mb <MB>\`) and index again.`] : []),
       'A symbol is unused when no resolved relationship from another symbol uses it (a call, reference, import, inheritance or injection). A use by reflection, configuration, a string or a call that did not resolve is not seen, so read possibly_used and the unresolved calls before deleting anything.',
       ...(refs ? [refs] : []),
+      ...(rows.some((r) => r.group === 'possibly_used' && r.sites && !recordsReferences(r.path, r.kind)) ? ['A symbol whose language records no reference to its kind (Go, Java, PHP and others) is possibly_used while its name appears elsewhere in the repository (sites counts those mentions), and unused only when nothing else names it.'] : []),
       ...(snapshotScope(ctx.db) ? ['This snapshot is scoped: callers, importers and references in paths outside the scope were not read, so a symbol listed unused here may be used there.'] : []),
       ...(rows.some((r) => r.group === 'possibly_used' && r.path.endsWith('.rb') && r.kind === 'class') ? ['Ruby classes are never listed as unused: the syntax tier does not resolve constants or autoloading, so a use of a class is not seen; search for the constant before deleting.'] : []),
       ...(across ? [across.read.length ? `include_workspace read ${across.read.map(repoTag).join(', ')} from the sealed link file: a symbol one of them uses through a resolved link is not listed, and a public export none of them reaches stays reachable_only_by public_export, because no member uses it but an application outside the workspace may. Their calls that did not resolve and name a symbol count as possibly_used sites. Only symbols are checked across members: a file (kind module) is judged on this repository alone.` : 'include_workspace read no other member, so nothing was added to this repository alone.', ...across.limitations, ...across.unlinked] : []),
@@ -2936,7 +2945,15 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     // The syntax tier reads no macro expansion, so a Rust trait's implementers written by `macro_rules!` are never rows.
     const rustTrait = direction !== 'out' && !isFile && !isExternal && types.includes('implements')
       && !!ctx.db.prepare("select 1 from symbol s join file f on f.id = s.file_id where s.id = ? and s.kind = 'interface' and f.path like '%.rs'").get(subject)
+    // Inbound edges that act like calls (a handler is reached by dispatches_to, not calls) but were not asked for are no row here: say how many and how to list them (#1018).
+    const callLike = ['dispatches_to', 'handles', 'consumes'].filter((t) => !types.includes(t))
+    const callLikeIn = direction !== 'out' && !isFile && !isExternal && callLike.length
+      ? (ctx.db.prepare(`select count(*) as n from assertion where target_id in (${sp}) and type in (${callLike.map(() => '?').join(',')}) and resolution in (${rp})`).get(...ids, ...callLike, ...resolutions) as { n: number }).n : 0
+    // Go satisfies an interface by having its methods, so only a `var _ I = &T{}` assertion is recorded (#1013): every Go implements answer says the rest is not resolved.
+    const goImplements = !isFile && !isExternal && types.includes('implements') && !!ctx.db.prepare("select 1 from symbol s join file f on f.id = s.file_id where s.id = ? and f.path like '%.go'").get(subject)
     const limitations = [
+      ...(goImplements ? ['Go implements rows come only from a `var _ I = &T{}`, `T{}` or `(*T)(nil)` assertion naming the pair: a type that satisfies an interface by having its methods, with no such assertion, is not resolved, so the implementers and interfaces listed may be incomplete (and none listed is no evidence of none).'] : []),
+      ...(callLikeIn ? [`${callLikeIn} more inbound ${callLike.join(', ')} edge${callLikeIn === 1 ? '' : 's'} reach${callLikeIn === 1 ? 'es' : ''} this symbol but ${callLikeIn === 1 ? 'is' : 'are'} not in the types asked (${types.join(', ')}); pass types [${[...types, ...callLike].map((t) => `"${t}"`).join(', ')}] to list ${callLikeIn === 1 ? 'it' : 'them'}.`] : []),
       ...(otherWay ? [direction === 'out' ? `No ${types.join(' or ')} row leaves this symbol, but ${otherWay} arrive${otherWay === 1 ? 's' : ''} at it (a route exposes its action, not the reverse); pass direction in or both to list ${otherWay === 1 ? 'it' : 'them'}.` : `No ${types.join(' or ')} row arrives at this symbol, but ${otherWay} leave${otherWay === 1 ? 's' : ''} it; pass direction out or both to list ${otherWay === 1 ? 'it' : 'them'}.`] : []),
       ...(unreadVb ? [`${unreadVb} Visual Basic (.vb) file${unreadVb === 1 ? ' is' : 's are'} not indexed; implementers, subclasses, callers and users there are not listed.`] : []),
       ...(rustTrait ? ['Impls of this trait that a macro_rules! invocation generates are not read, so the implementers listed may be incomplete.'] : []),
@@ -2953,6 +2970,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(input.include_tests === false ? [`Rows whose other side is test code were left out: ${TEST_RECOGNISED}.`] : []),
       ...(observed.length ? [absenceNote, ...(observed.length > ctx.limits.max_rows ? [`Showing ${ctx.limits.max_rows} of ${observed.length} observed calls.`] : [])] : []),
       ...leanReferencesNote(ctx, types),
+      ...(direction !== 'out' && !isFile && !isExternal ? conventionalHandlerNote(ctx.db, ids) : []),
       ...(ws ? [...ws.limitations, ...mismatchNotes(ws.rows), ...(ws.rows.length ? ['Rows from other repositories carry their repository and commit; their ids and evidence ids are of that repository\'s snapshot.'] : [])] : []),
     ]
     return {

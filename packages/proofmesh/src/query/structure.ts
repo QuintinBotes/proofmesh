@@ -5,6 +5,7 @@ import type Database from 'better-sqlite3'
 import type { EvidenceStore } from '../evidence/store.js'
 import { excludeGeneratedSql } from './generated-policy.js'
 import { isTestPath, rolesSql } from './tests.js'
+import { tokenTerms } from '../indexer/terms.js'
 import { hasMetrics, METRICS, type Metric } from '../indexer/metrics.js'
 
 /** Relationship types by which one symbol uses another. `contains` and `overrides` are structure, not use. */
@@ -206,6 +207,59 @@ export function findEntryPoints(db: Database.Database, store: EvidenceStore, o: 
 // ---------- unused ----------
 export type UnusedRow = { id: string; kind: string; name: string; qualified_name: string; path: string; line: number; group: 'unused' | 'reachable_only_by' | 'possibly_used'; by?: 'test' | 'framework' | 'public_export'; sites?: number; inferred?: boolean }
 
+const TS_FAMILY = /\.(?:[cm]?[jt]sx?|vue|svelte)$/
+/** Markup that names code (XAML, Razor, ASP.NET) which no adapter reads references from, so a name in it is a possible use even of a C# or TypeScript symbol (#988). */
+const BINDING_MARKUP = /\.(?:xaml|axaml|cshtml|razor|aspx|ascx)$/i
+/** Whether the adapter of this file records the references a symbol of this kind has (C# uses of declarations, TypeScript uses of types and values, Python uses of classes and functions): where it does not, no reference is no evidence of no use. */
+export const recordsReferences = (file: string, kind: string) => file.endsWith('.cs') || TS_FAMILY.test(file) || (file.endsWith('.py') && (kind === 'class' || kind === 'function'))
+
+/**
+ * An unused symbol whose language records no reference to it is possibly_used when its name is mentioned beyond its own declarations (#988): in any
+ * file for a language with no reference recording, in markup that binds code by name for one that has it. The count is the mentions, as sites.
+ * A cut at the deadline leaves the rest possibly_used.
+ */
+function mentionedElsewhere(db: Database.Database, store: EvidenceStore, pending: UnusedRow[], deadline?: number) {
+  const names = new Map<string, UnusedRow[]>()
+  for (const r of pending) names.set(r.name, [...(names.get(r.name) ?? []), r])
+  const counts = new Map<string, { any: number; markup: number }>([...names.keys()].map((n) => [n, { any: 0, markup: 0 }]))
+  const needAll = pending.some((r) => !recordsReferences(r.path, r.kind))
+  let cut = false
+  if (db.prepare("select 1 from sqlite_master where name = 'term'").get()) {
+    // The term index holds each file's words by line: a name's joined term (`amqpUri` is `amqpuri`) counts its occurrences with one indexed read.
+    // shortcut: terms are lower-cased and unseparated, so `AmqpUri` and `amqp_uri` count too, which only moves a row toward possibly_used; a name with no term (one letter, a stop word) counts as no mention.
+    const lookup = db.prepare('select f.path, t.lines from term t join file f on f.id = t.file_id where t.term = ?')
+    for (const [name, c] of counts) {
+      if (deadline !== undefined && Date.now() > deadline) { cut = true; break }
+      const terms = tokenTerms(name), term = terms.at(-1)
+      if (!term) continue
+      for (const r of lookup.iterate(term) as Iterable<{ path: string; lines: string }>) {
+        const n = r.lines.split(' ').filter((l) => l !== '0').length
+        const markup = BINDING_MARKUP.test(r.path)
+        if (markup || needAll) { c.any += n; if (markup) c.markup += n }
+      }
+    }
+  } else {
+    // A snapshot sealed before the term index (format 0.13): read the captured text.
+    const files = db.prepare("select path, content_hash from file where disposition = 'indexed' and content_hash is not null").all() as Array<{ path: string; content_hash: string }>
+    for (const f of files) {
+      if (deadline !== undefined && Date.now() > deadline) { cut = true; break }
+      const markup = BINDING_MARKUP.test(f.path)
+      if (!markup && !needAll) continue
+      const content = store.read(f.content_hash)
+      if (!content || content.length > 2_000_000) continue
+      for (const m of content.toString('utf8').matchAll(/[A-Za-z_$][\w$]*/g)) { const c = counts.get(m[0]); if (c) { c.any++; if (markup) c.markup++ } }
+    }
+  }
+  const declared = db.prepare('select count(*) as n from symbol where name = ?')
+  for (const [name, rs] of names) {
+    const c = counts.get(name)!, own = (declared.get(name) as { n: number }).n
+    for (const r of rs) {
+      const sites = recordsReferences(r.path, r.kind) ? c.markup : Math.max(0, c.any - own)
+      if (cut || sites) { r.group = 'possibly_used'; if (sites) r.sites = sites }
+    }
+  }
+}
+
 /**
  * Symbols under a prefix that nothing in the repository uses through a resolved relationship. One that only test code, a framework
  * registration or a package's public exports reach is listed under reachable_only_by; one an inferred edge or an unresolved call by its
@@ -266,7 +320,7 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
     const inside = new Set([id, ...(memberIds.all(id) as Array<{ id: string }>).map((m) => m.id)])
     return [...inside].flatMap(usersOf).filter((u) => !inside.has(u.src))
   }
-  const rows: UnusedRow[] = []
+  const rows: UnusedRow[] = [], pending: UnusedRow[] = []
   let stopped = false, seen = 0
   for (const { start_byte: _b, evidence_id, ...c } of candidates) {
     // The rows listed so far are each decided alone, so a cut at the deadline leaves them correct (#798).
@@ -289,9 +343,11 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
       if (c.kind === 'class' && c.path.endsWith('.rb')) { rows.push({ ...c, group: 'possibly_used' }); continue }
       if (twins.length || scope.startsWith('global.')) { rows.push({ ...c, group: 'possibly_used' }); continue }
       const inferred = (candidateSites.get(c.id) as { n: number }).n, named = byName.get(c.name) ?? 0
-      rows.push(inferred + named ? { ...c, group: 'possibly_used', sites: inferred + named, ...(inferred ? { inferred: true } : {}) } : { ...c, group: 'unused' })
+      if (inferred + named) rows.push({ ...c, group: 'possibly_used', sites: inferred + named, ...(inferred ? { inferred: true } : {}) })
+      else { const row: UnusedRow = { ...c, group: 'unused' }; rows.push(row); pending.push(row) }
     }
   }
+  if (pending.length) mentionedElsewhere(db, store, pending, o.deadline)
   const modules = o.kinds.includes('module') && !stopped ? unusedModules(db, o, pub) : { rows: [], checked: 0, stopped: false }
   rows.push(...modules.rows)
   stopped ||= modules.stopped

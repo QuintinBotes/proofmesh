@@ -11,7 +11,7 @@ import { sha256 } from '../core/hash.js'
 import { hostingType } from '../links/index.js'
 
 /** Part of snapshot identity: a change to the read or definition rules indexes again. */
-export const ENV_VARS_VERSION = '3'
+export const ENV_VARS_VERSION = '4'
 
 /** A name, or a dynamic read's expression, and its char offset in the text it was found in. */
 type At = { name: string; at: number; dynamic?: true; /** The bytes of the text the name stands for, when it is not the name itself. */ len?: number }
@@ -23,12 +23,14 @@ const NAME = /^[A-Za-z_]\w*$/
 const DOTENV = /^\.env(\..+)?$/
 const COMPOSE = /^(docker-)?compose(\.[\w.-]+)?\.ya?ml$/i
 const WORKFLOW = /(^|\/)\.github\/workflows\/[^/]+\.ya?ml$/
+/** Marathon and DCOS app definitions: JSON under a `marathon` or `dcos` directory, or named for one, whose `env` objects name variables (#994). */
+const MARATHON = /(^|\/)(?:(?:dcos|marathon)[^/]*\/(?:.*\/)?[^/]+|marathon[^/]*)\.json$/i
 const DOCKERFILE = /^(Dockerfile|Containerfile)(\..+)?$|\.(dockerfile|containerfile)$/i
 /** `appsettings.json` and its environment variants (`appsettings.Production.json`): the environment is the second group (#883). */
 const APPSETTINGS = /^appsettings(?:\.([^.]+))?\.json$/i
 
 /** Whether a file no adapter reads may define variables, by its name; whether it does decides if it is captured. */
-export const envCandidate = (p: string) => DOTENV.test(base(p)) || APPSETTINGS.test(base(p)) || DOCKERFILE.test(base(p)) || /\.ya?ml$/i.test(p)
+export const envCandidate = (p: string) => DOTENV.test(base(p)) || APPSETTINGS.test(base(p)) || DOCKERFILE.test(base(p)) || /\.ya?ml$/i.test(p) || MARATHON.test(p)
 /** A discovered file no adapter reads that may define variables: the indexer and the freshness check read the same ones. */
 export const isEnvDefiner = (d: { path: string; status: string; detail: string | null }) => d.status === 'unsupported' && !!d.detail?.startsWith('no_adapter:') && envCandidate(d.path)
 
@@ -152,7 +154,7 @@ function dockerfile(text: string): At[] {
 /** Compose `environment` (a map, or a list of `NAME=value`), workflow `env` maps, and Kubernetes `env` lists of `name`. */
 function yamlNames(p: string, text: string): At[] {
   if (!/env/.test(text)) return []
-  const compose = COMPOSE.test(base(p)), workflow = WORKFLOW.test(p), out: At[] = []
+  const compose = COMPOSE.test(base(p)), workflow = WORKFLOW.test(p), marathon = MARATHON.test(p), out: At[] = []
   const at = (n: unknown, name: string) => {
     if (!isScalar(n) || !n.range || !NAME.test(name)) return
     out.push({ name, at: n.range[0] + (n.type === Scalar.QUOTE_DOUBLE || n.type === Scalar.QUOTE_SINGLE ? 1 : 0) })
@@ -169,12 +171,41 @@ function yamlNames(p: string, text: string): At[] {
       if (isMap(v)) for (const it of v.items) at(it.key, String((it.key as Scalar).value))
       else if (isSeq(v)) for (const it of v.items) if (isScalar(it)) at(it, String(it.value).split('=')[0]!)
     })
-    else if (workflow) walk(root, (k, v) => { if (k === 'env' && isMap(v)) for (const it of v.items) at(it.key, String((it.key as Scalar).value)) })
+    else if (workflow || marathon) walk(root, (k, v) => { if (k === 'env' && isMap(v)) for (const it of v.items) at(it.key, String((it.key as Scalar).value)) })
     else if (isMap(root) && root.has('apiVersion') && root.has('kind')) walk(root, (k, v) => {
       if (k === 'env' && isSeq(v)) for (const it of v.items) if (isMap(it)) { const n = it.get('name', true); if (isScalar(n)) at(n, String(n.value)) }
     })
   }
   return out
+}
+
+/**
+ * The reads of a workflow's variables: a `run:` script's `$NAME` or `${NAME}`, and a `${{ env.NAME }}` anywhere in a step, for a name the
+ * workflow, its job or that step sets with `env:` (#994). A name nothing in scope sets is left out.
+ */
+function workflowReads(text: string): At[] {
+  if (!/env/.test(text)) return []
+  const out = new Map<number, At>()
+  const keys = (m: unknown) => (isMap(m) ? m.items.flatMap((it) => (isScalar(it.key) ? [String(it.key.value)] : [])) : [])
+  const raw = (n: unknown) => { const r = (n as { range?: [number, number, number] | null } | null | undefined)?.range; return r ? { from: r[0], text: text.slice(r[0], r[1]) } : undefined }
+  for (const doc of parseAllDocuments(text)) {
+    if (doc.errors.length || !isMap(doc.contents)) continue
+    const top = keys(doc.contents.get('env', true)), jobs = doc.contents.get('jobs', true)
+    if (!isMap(jobs)) continue
+    for (const job of jobs.items) {
+      const steps = isMap(job.value) ? job.value.get('steps', true) : undefined
+      if (!isSeq(steps)) continue
+      const inJob = [...top, ...keys((job.value as { get(k: string, b: boolean): unknown }).get('env', true))]
+      for (const step of steps.items) {
+        if (!isMap(step)) continue
+        const scope = new Set([...inJob, ...keys(step.get('env', true))])
+        const whole = raw(step), run = raw(step.get('run', true))
+        if (whole) for (const m of whole.text.matchAll(/\$\{\{\s*env\.([A-Za-z_]\w*)/g)) if (scope.has(m[1]!)) out.set(whole.from + m.index! + m[0].length - m[1]!.length, { name: m[1]!, at: whole.from + m.index! + m[0].length - m[1]!.length })
+        if (run) for (const m of run.text.matchAll(/\$\{?([A-Za-z_]\w*)/g)) if (scope.has(m[1]!)) out.set(run.from + m.index! + m[0].length - m[1]!.length, { name: m[1]!, at: run.from + m.index! + m[0].length - m[1]!.length })
+      }
+    }
+  }
+  return [...out.values()]
 }
 
 /** The index of the bracket closing the one at `open`, past nested brackets and quoted strings; the end of the text when none does. */
@@ -219,8 +250,9 @@ export function blockNames(block: string): At[] {
 /** What a file no adapter reads defines, by its kind. */
 export function definitions(p: string, text: string): Array<At & { site: Site; form: string }> {
   const b = base(p)
+  if (WORKFLOW.test(p)) return [...sitesOf(p, text, yamlNames(p, text)).map((s) => ({ ...s, form: 'workflow' })), ...sitesOf(p, text, workflowReads(text)).map((s) => ({ ...s, form: 'workflow_read' }))]
   const [form, found] = APPSETTINGS.test(b) ? ['appsettings', appsettingsKeys(text)] : DOTENV.test(b) ? ['dotenv', dotenv(text)] : DOCKERFILE.test(b) ? ['dockerfile', dockerfile(text)]
-    : [COMPOSE.test(b) ? 'compose' : WORKFLOW.test(p) ? 'workflow' : 'kubernetes', yamlNames(p, text)]
+    : [COMPOSE.test(b) ? 'compose' : MARATHON.test(p) ? 'marathon' : 'kubernetes', yamlNames(p, text)]
   return sitesOf(p, text, found).map((s) => ({ ...s, form }))
 }
 
@@ -385,6 +417,7 @@ export function envRows(db: Database.Database, sources: Source[], definers: Arra
   }
   for (const d of definers) for (const x of d.defs) {
     const source = { kind: 'file' as const, id: files.get(d.path)!.id }
+    if (x.form === 'workflow_read') { rows.push({ type: 'reads_env', name: x.name, source, site: x.site, origin: 'syntax', detail: { form: 'workflow' } }); continue }
     // A key of appsettings.json is a configuration key, not a variable (#883); `appsettings.Production.json` defines it for Production.
     if (x.form === 'appsettings') rows.push({ type: 'defines_config', name: x.name, source, site: x.site, origin: 'configuration_adapter', detail: { form: x.form, ...(APPSETTINGS.exec(base(d.path))?.[1] ? { environment: APPSETTINGS.exec(base(d.path))![1]! } : {}) } })
     else rows.push({ type: 'defines_env', name: x.name, source, site: x.site, origin: 'configuration_adapter', detail: { form: x.form } })

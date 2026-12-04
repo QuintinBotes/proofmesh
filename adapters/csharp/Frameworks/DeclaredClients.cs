@@ -32,6 +32,9 @@ public sealed class DeclaredClients(JsonNode config) : IExtractor
         _ => new Value(node.GetValue<string>(), null, null, null, false, false, null, null),
     };
 
+    /// <summary>Whether a declared rule already claims calls to this method, so no other rule may read the call site again.</summary>
+    internal bool Covers(IMethodSymbol method) => rules.Any(r => (r.Method is null || r.Method == method.Name) && (r.Type is null || Supertypes(method.ContainingType).Any(t => Conventions.Matches(t, r.Type))));
+
     public void Extract(ExtractionContext context)
     {
         foreach (var tree in context.VisitTrees())
