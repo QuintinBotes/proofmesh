@@ -2810,6 +2810,12 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10743: MUST relate a call that passes the request as a variable of type Q, not only as `new Q(...)`.
 - FR10744: MUST keep FR10693 for these shapes: a Q with two handlers, once behaviours are set aside, gets no dispatch.
 - FR10745: MUST give each of FR10740 to FR10744 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10750: MUST, for C#, when a recognised bus rule registered a handler whose abstract base declares Handle, relate a dispatch to that handler's own override of Handle as well as to the base's declaration.
+- FR10751: MUST give the override inbound `dispatches_to` rows from every caller the dispatch reaches, so the handler's Handle shows its callers.
+- FR10752: MUST reach that override from a call that passes the request to an extension method over an executor interface, as for a direct call.
+- FR10753: MUST list those callers in the impact of the override.
+- FR10754: MUST keep the base's declaration as a dispatch target, so existing answers about the base are unchanged.
+- FR10755: MUST give each of FR10750 to FR10754 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10492: MUST follow an Express router returned by a workspace function (`createRouter()`, also `const router = await createRouter()`) to the router it returns, so the routes defined on it are endpoints under every mount that names the call or the variable.
 - FR10493: MUST read `httpRouter.use(router)` (Backstage's `coreServices.httpRouter`) as a mount under `/api/<pluginId>` when the enclosing `createBackendPlugin({ pluginId: 'x' })` names the id as a string literal.
 - FR10494: MUST leave that mount unprefixed when the plugin id is not a string literal.
