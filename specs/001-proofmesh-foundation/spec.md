@@ -2693,6 +2693,9 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10033: MUST report the C# adapter as version 0.1.21 or later.
 - FR10035: MUST NOT count a client's `dispatches_to` that a contract match (`origin` `contract_match`, such as `http_route`) or an outbound call made as running its target in `find_tests`, so a test of a client is not listed for the server handler it is linked to.
 - FR10034: MUST give each of FR10030 to FR10033 and FR10035 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10300: MUST, for an inbound `get_relationships` answer on a method of an interface whose types include `implements` or `inherits`, carry the limitation the interface-level answer carries when an implementer or subclass of that interface could not be bound (#994).
+- FR10301: MUST NOT carry that limitation on a method of an interface that has no such unbound site.
+- FR10302: MUST give each of FR10300 and FR10301 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10080: MUST read a Helm Deployment whose list item is only an action with keys under it (`- {{ toYaml $c | nindent 8 }}` followed by `labelSelector:` indented deeper), which renders to a mapping: the item is read as a bare `-` the keys belong to, so the workload is recorded (with `detail.conditional` under a block) instead of the whole document being unread.
 - FR10081: MUST say, in every `find_symbols` answer that could hold a workload or service (no `kinds`, or `kinds` naming `workload` or `service`), that manifests written with `{{ }}` or not valid YAML are read only in part, whether or not the answer has rows.
 - FR10082: MUST list in that note the partly read files whose path or text matches the query first, then the others in path order, at most three, and give the rest as `and N more`.

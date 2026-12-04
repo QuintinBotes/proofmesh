@@ -822,6 +822,15 @@ const impactRows = (ctx: Ctx, dependents: Array<Impact['dependents'][number] & {
 })
 
 type Boundaries = { items: Boundary[]; count: number; by_reason: Record<string, number> }
+/** The symbol whose implementers an answer about this one may miss: a method of an interface stands for the interface (#994), anything else for itself. */
+// shortcut: only interface members, not abstract or virtual members of a class; extend it if an unbound subclass of one is reported missing.
+function interfaceOf(db: Database.Database, id: string): string {
+  const m = db.prepare("select kind, qualified_name from symbol where id = ?").get(id) as { kind: string; qualified_name: string } | undefined
+  if (m?.kind !== 'method' || !m.qualified_name.includes('.')) return id
+  const parent = db.prepare("select id from symbol where kind = 'interface' and qualified_name = ?").get(m.qualified_name.slice(0, m.qualified_name.lastIndexOf('.'))) as { id: string } | undefined
+  return parent?.id ?? id
+}
+
 const NO_BOUNDARIES: Boundaries & { name_matched: number } = { items: [], count: 0, by_reason: {}, name_matched: 0 }
 
 /** The parameters a signature lists, counting only top-level commas, so `Map<string, int> m` is one; null without a parameter list. */
@@ -2916,7 +2925,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const dynamicReads = env ? (ctx.db.prepare("select count(*) as n from assertion where type = 'reads_env' and resolution = 'unresolved'").get() as { n: number }).n : 0
     // A subclass or implementer the resolver could not bind (a module it has no declared dependency on this one) is no row here, and says so.
     const unboundHeritage = direction !== 'out' && !isFile && !isExternal && types.some((t) => t === 'implements' || t === 'inherits')
-      ? (ctx.db.prepare(`select count(*) as n from assertion a join symbol s on s.id = ? where a.type in ('implements', 'inherits') and a.resolution = 'unresolved' and (json_extract(a.detail, '$.name') = s.name or json_extract(a.detail, '$.name') like '%.' || s.name)`).get(subject) as { n: number }).n : 0
+      ? (ctx.db.prepare(`select count(*) as n from assertion a join symbol s on s.id = ? where a.type in ('implements', 'inherits') and a.resolution = 'unresolved' and (json_extract(a.detail, '$.name') = s.name or json_extract(a.detail, '$.name') like '%.' || s.name)`).get(interfaceOf(ctx.db, subject)) as { n: number }).n : 0
     const limitations = [
       ...(unboundHeritage ? [`${unboundHeritage} unresolved implements or inherits site${unboundHeritage === 1 ? ' names' : 's name'} this symbol's name but could not be bound to it (often a module with no declared dependency on this one), so the implementers and subclasses listed may be incomplete.`] : []),
       ...(env ? [`${envVar!.name} is read at ${env.reads} site${env.reads === 1 ? '' : 's'} by ${env.readers} symbol${env.readers === 1 ? '' : 's'} and defined at ${env.defined} place${env.defined === 1 ? '' : 's'} in the repository${env.undefined_in_repository ? '; it is undefined_in_repository, so it must come from the environment the code runs in' : ''}${env.unread ? '; it is unread by any literal-name read in code' : ''}.`] : []),
