@@ -2809,6 +2809,20 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10612: MUST leave that note out of an outbound answer and of an answer on a symbol that is not declared in C# or Razor.
 - FR10613: MUST count `.vb` files by extension without regard to case, and word the note as a `# ` limitation line, singular for one file and plural otherwise.
 - FR10614: MUST give each of FR10610 to FR10613 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10620: MUST, for `registerSingleton(IFoo, Foo, ...)` where `IFoo` is made by `createDecorator<IFoo>('id')`, give `Foo` a resolved `registered_as` to `IFoo` (the interface of that name when there is one, else the identifier), rule `vscode_singleton`.
+- FR10621: MUST give an unresolved `registered_as` (reason `outside_capability`) for such a call whose implementation is not a class name, and MUST read no `registerSingleton` whose first argument is not made by `createDecorator`.
+- FR10622: MUST, for `registerAction2(C)` or `registerAction2(class extends Action2 { ... })` whose constructor calls `super({ id })` with a string the type checker knows (a literal, a `static readonly` or a `const`), give a command endpoint `x.y` a resolved `exposes` to the class's `run`, rule `vscode_action2`.
+- FR10623: MUST make the `run` method of an inline class expression a function symbol named by its class, so FR10622 has a target for it.
+- FR10624: MUST give an unresolved `exposes` (reason `outside_capability`) to `run` for a `registerAction2` class whose constructor id is not a string the rules can read.
+- FR10625: MUST raise the TypeScript adapter version to 0.2.39 for these facts.
+- FR10626: MUST give each of FR10620 to FR10625 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10660: MUST read `registerSingleton(IFoo, new SyncDescriptor(Foo, ...))` as it does `registerSingleton(IFoo, Foo)`, giving `Foo` a `registered_as` to `IFoo`.
+- FR10661: MUST find a `registerAction2` command id set by `super({ id })` in an ancestor class's constructor, nearest constructor first, including a shorthand `{ id }` whose type is a string literal.
+- FR10662: MUST resolve the `run` of a `registerAction2` class to the nearest `run` with a body up its `extends` chain, so an inherited `run` is the exposed handler.
+- FR10663: MUST give an inline class's own `run` a function symbol only when the class declares it itself.
+- FR10664: MUST add a limitation to a `registered_as` answer for a TypeScript class that has no `registered_as` row when the repository has `vscode_singleton` rows, saying a registration written in another form is not read.
+- FR10665: MUST NOT add that limitation to a class that has a `registered_as` row or to a repository with no `vscode_singleton` row.
+- FR10666: MUST raise the TypeScript adapter version to 0.2.42 and give each of FR10660 to FR10665 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10380: MUST mount a sub-application given to Hono's `app.route(prefix, sub)` under the prefix when `sub` is a call of a workspace function (declaration or arrow) whose return is a variable holding a Hono application, as it does for `sub` a variable, so `GET widgets` and `GET widgets/count` are named, not `GET /` and `GET count`.
 - FR10381: MUST give each of FR10380 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10400: MUST read a class that derives from `sqlmodel.SQLModel` (directly or through other classes) and is declared `table=True` as a table mapping: its table is `__tablename__` when set, else the lower-cased class name, as SQLModel names it (rule `sqlmodel_convention`). A SQLModel class without `table=True` is a schema, not a table. The Python adapter's version is raised for it.
