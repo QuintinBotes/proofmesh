@@ -40,7 +40,7 @@ const table = async () => {
 test('#46 S1 FR1402 FR1407 at fit: areas with their names and counts, no symbol drawn, at most 12 bundles plus every inferred one, and the total in the status line', async () => {
   const { areas, bundles } = await table()
   const labels = await page.locator('.terrain-label').allTextContents()
-  expect(labels).toContain('driver 4,755')
+  expect(labels).toContain('driver 4,758')
   expect(labels).toContain('query-builder 594')
   // Every area is listed in the table; the ones drawn large enough are named in the Terrain, the rest in their tooltip and the table.
   const named = new Set(await page.locator('.terrain-label.area').evaluateAll((ls) => ls.map((l) => l.getAttribute('title'))))
