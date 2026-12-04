@@ -6298,6 +6298,24 @@
     "FR10123": [
       "packages/proofmesh/test/write-check-stages-624.test.ts"
     ],
+    "FR10330": [
+      "packages/proofmesh/test/jpa-modelattribute-993.test.ts"
+    ],
+    "FR10331": [
+      "packages/proofmesh/test/jpa-modelattribute-993.test.ts"
+    ],
+    "FR10332": [
+      "packages/proofmesh/test/jpa-modelattribute-993.test.ts"
+    ],
+    "FR10333": [
+      "packages/proofmesh/test/jpa-modelattribute-993.test.ts"
+    ],
+    "FR10334": [
+      "packages/proofmesh/test/jpa-modelattribute-993.test.ts"
+    ],
+    "FR10335": [
+      "packages/proofmesh/test/jpa-modelattribute-993.test.ts"
+    ],
     "FR10320": [
       "packages/proofmesh/test/sidekiq-laravel-993.test.ts"
     ],
