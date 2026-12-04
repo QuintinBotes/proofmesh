@@ -6811,6 +6811,15 @@
     "FR10804": [
       "packages/proofmesh/test/write-overlap-624.test.ts"
     ],
+    "FR10920": [
+      "packages/proofmesh/test/boundaries-scale-1096.test.ts"
+    ],
+    "FR10921": [
+      "packages/proofmesh/test/boundaries-scale-1096.test.ts"
+    ],
+    "FR10922": [
+      "packages/proofmesh/test/boundaries-scale-1096.test.ts"
+    ],
     "FR10680": [
       "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
     ],

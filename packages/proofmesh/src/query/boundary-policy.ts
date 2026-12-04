@@ -147,14 +147,16 @@ export function boundaryAreas(policy: Policy, db: Database.Database) {
   return (from: string, to: string, test = false, typeOnly = false) => {
     const a = areaOf(from), b = to.startsWith('package:') ? null : areaOf(to)
     if (generated.has(from) || generated.has(to)) return []
-    const testing = test || isTestPath(from) || isTestPath(to)
-    return policy.rules.filter(r => {
-      if ((testing && !r.include_tests) || (typeOnly && r.ignore_type_only)) return false
+    const broken = policy.rules.filter(r => {
       if (r.may_use) return to === r.may_use && !(a && r.only!.includes(a.name))
       if (!a || a.name !== r.from) return false
       if (r.deny_siblings) return b?.name === a.name && b.sibling !== a.sibling
       if (r.allow_only) return !b || !r.allow_only.includes(b.name)
       return !!b && r.deny!.includes(b.name)
     })
+    // The test path patterns run only for the few edges that break a rule; checks call this once per edge (#1096).
+    if (!broken.length) return broken
+    const testing = test || isTestPath(from) || isTestPath(to)
+    return broken.filter(r => !(testing && !r.include_tests) && !(typeOnly && r.ignore_type_only))
   }
 }

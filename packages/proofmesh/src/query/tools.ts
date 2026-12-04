@@ -2775,11 +2775,12 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
   },
 
   check_boundaries(ctx, input) {
-    const data = checkBoundaries(ctx.db, ctx.boundaryPolicy, { from: input.from as string | undefined, to: input.to as string | undefined,
-      observedOnly: input.observed_only === true, offset: ctx.page.offset, limit: ctx.limits.max_rows, deadline: ctx.started + ctx.limits.timeout_ms })
+    const { stopped, ...data } = checkBoundaries(ctx.db, ctx.boundaryPolicy, { from: input.from as string | undefined, to: input.to as string | undefined,
+      observedOnly: input.observed_only === true, offset: ctx.page.offset, limit: ctx.limits.max_rows, deadline: ctx.started + ctx.limits.timeout_ms, partial: true })
     const more = ctx.page.offset + data.violations.length < data.total
     return { data: { ...data }, total: data.total, more, shrink: 'violations', stop_reasons: more ? ['max_rows'] : [],
-      limitations: data.status === 'no_rules' ? [noRules] : data.inferred_omitted ? [`${data.inferred_omitted} inferred violations omitted.`] : [],
+      limitations: [...(data.status === 'no_rules' ? [noRules] : data.inferred_omitted ? [`${data.inferred_omitted} inferred violations omitted.`] : []),
+        ...(stopped ? [`The check stopped at timeout_ms ${ctx.limits.timeout_ms}; the violations and total are those found before it, so more may exist. Raise timeout_ms for a complete check.`] : [])],
       lean: d => data.status === 'checked' ? (d.violations as Violation[]).map(violationText) :
         [data.status, ...data.rules.map(r => `${quote(r.name)} ${quote(ctx.boundaryPolicy!.source)}:${r.line}`)] }
   },
