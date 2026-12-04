@@ -85,8 +85,8 @@ describe('#114 the session trail: what a session read, and the dependents of its
       // invoiceTotal is in packages/billing, which the Grep searched; handleInvoice is nowhere in the trail.
       expect(changed!.searched_only.map((d) => [d.name, d.path, d.line])).toEqual([['invoiceTotal', 'packages/billing/src/invoice.ts', 9]])
       expect(changed!.never_seen.map((d) => [d.name, d.path, d.line])).toEqual([['handleInvoice', 'packages/api/src/handler.ts', 5]])
-      // SC-002: the unopened dependents are analyze_impact's dependents less those whose file the session opened.
-      const impact = (tool(dataDir, 'analyze_impact', { subject_ids: [changedId] }).data.dependents as Array<{ id: string; path: string }>)
+      // SC-002: the unopened dependents are analyze_impact's dependents less those whose file the session opened, and less the depth-1 references-only rows #1000 lists (here the format barrel's re-export, #994), which the trail does not follow.
+      const impact = (tool(dataDir, 'analyze_impact', { subject_ids: [changedId] }).data.dependents as Array<{ id: string; path: string; relationship: string }>).filter((d) => d.relationship !== 'references')
       const opened = new Set(env.data.entries.filter((e) => e.kind === 'opened').map((e) => e.path))
       expect([...changed!.searched_only, ...changed!.never_seen].map((d) => d.id).sort()).toEqual(impact.filter((d) => !opened.has(d.path)).map((d) => d.id).sort())
       expect(env.limitations.length).toBeGreaterThan(0)
