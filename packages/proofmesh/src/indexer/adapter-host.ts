@@ -8,6 +8,10 @@ import { log } from '../core/log.js'
 import { machineMemoryMb, NODE_GC_FLAGS } from './memory.js'
 import type { AnalyzeResponse, InitializeRequest, InitializeResponse, LogNotification } from '../core/generated.js'
 
+/** When output was last read from any adapter process: work that waits for a reply yields while a reply is arriving (#624). */
+let lastRead = 0
+export const adapterLastRead = (): number => lastRead
+
 /** `stored` is the message without the adapter's stderr: stderr can hold source text or environment values, so only the live error carries it. */
 export class AdapterProtocolError extends Error {
   constructor(message: string, readonly stored: string = message) { super(message) }
@@ -182,6 +186,7 @@ export class AdapterProcess {
     const decoder = new StringDecoder('utf8')
     let partial = '', lineBytes = 0
     child.stdout!.on('data', (chunk: Buffer) => {
+      lastRead = performance.now()
       // The cap counts raw bytes of the unfinished line, before decoding and splitting: multi-byte text and a newline inside this chunk cannot hide a long line.
       const firstNewline = chunk.indexOf(10)
       const longest = firstNewline < 0 ? lineBytes + chunk.length : lineBytes + firstNewline

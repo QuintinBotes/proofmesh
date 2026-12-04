@@ -6784,6 +6784,21 @@
     "FR10776": [
       "packages/proofmesh/test/federation-literals-1061.test.ts"
     ],
+    "FR10800": [
+      "packages/proofmesh/test/write-overlap-624.test.ts"
+    ],
+    "FR10801": [
+      "packages/proofmesh/test/write-overlap-624.test.ts"
+    ],
+    "FR10802": [
+      "packages/proofmesh/test/write-overlap-624.test.ts"
+    ],
+    "FR10803": [
+      "packages/proofmesh/test/write-overlap-624.test.ts"
+    ],
+    "FR10804": [
+      "packages/proofmesh/test/write-overlap-624.test.ts"
+    ],
     "FR10680": [
       "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
     ],
