@@ -6835,6 +6835,15 @@
     "FR10804": [
       "packages/proofmesh/test/write-overlap-624.test.ts"
     ],
+    "FR10923": [
+      "packages/proofmesh/test/status-size-1095.test.ts"
+    ],
+    "FR10924": [
+      "packages/proofmesh/test/status-size-1095.test.ts"
+    ],
+    "FR10925": [
+      "packages/proofmesh/test/status-size-1095.test.ts"
+    ],
     "FR10815": [
       "packages/proofmesh/test/patch-evidence-kind-1065.test.ts"
     ],
