@@ -18,6 +18,8 @@ await build({
   define: buildInfo ? { __PROOFMESH_BUILD__: buildInfo } : {},
   banner: { js: "import { createRequire as __pmCreateRequire } from 'node:module'; const require = __pmCreateRequire(import.meta.url);" },
 })
+// What the launcher runs before it loads the CLI bundle: V8's compile cache for the bundle itself (#625).
+await build({ entryPoints: [path.join(here, 'src/cli/compile-cache.ts')], outfile: path.join(dist, 'compile-cache.mjs'), bundle: true, platform: 'node', format: 'esm', target: 'node22', logLevel: 'warning' })
 // The SCIP adapter runs as its own process, like every adapter (A24).
 await build({ entryPoints: [path.join(here, 'src/scip/adapter.ts')], outfile: path.join(dist, 'scip-adapter.mjs'), bundle: true, platform: 'node', format: 'esm', target: 'node22', logLevel: 'warning' })
 // The Galaxy layout on its own, so the Observatory benchmark lays out a synthetic galaxy exactly as the server does (#44).
