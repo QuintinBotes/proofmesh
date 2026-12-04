@@ -82,7 +82,7 @@ describe('FR900 FR901 FR902 FR903 FR904 calls from a registered application into
   it('FR901 FR903 scenario 2: the impact of Point, with include_workspace, reaches distance (which takes a Point) in lib and the subclass in app at depth 1, and the callers of both at depth 2 and 3', () => {
     const { d, appId, libId } = workspace()
     const point = find(d, libId, 'src/point:Point')
-    expect(tool(d, 'analyze_impact', { repository_id: libId, subject_ids: [point] }).data.dependents.map((x: { qualified_name: string }) => x.qualified_name)).toEqual(['src/index:distance'])
+    expect((tool(d, 'analyze_impact', { repository_id: libId, subject_ids: [point] }).data.dependents as Array<{ qualified_name: string }>).map((x) => x.qualified_name)).toEqual(['src/index:distance'])
     const env = tool(d, 'analyze_impact', { repository_id: libId, subject_ids: [point], include_workspace: true })
     // Each row carries its line and relationship (FR860) as a local row does, read from the other repository's snapshot.
     const deps = (env.data.dependents as Array<{ qualified_name: string; depth: number; basis: string; line: number; relationship: string; site?: unknown; repository?: { id: string } }>).map((x) => [x.qualified_name, x.depth, x.basis, x.line, x.relationship, x.site, x.repository?.id])
