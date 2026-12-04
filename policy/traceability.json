@@ -6283,6 +6283,21 @@
     "FR10123": [
       "packages/proofmesh/test/write-check-stages-624.test.ts"
     ],
+    "FR10320": [
+      "packages/proofmesh/test/sidekiq-laravel-993.test.ts"
+    ],
+    "FR10321": [
+      "packages/proofmesh/test/sidekiq-laravel-993.test.ts"
+    ],
+    "FR10322": [
+      "packages/proofmesh/test/sidekiq-laravel-993.test.ts"
+    ],
+    "FR10323": [
+      "packages/proofmesh/test/sidekiq-laravel-993.test.ts"
+    ],
+    "FR10324": [
+      "packages/proofmesh/test/sidekiq-laravel-993.test.ts"
+    ],
     "FR10185": [
       "packages/proofmesh/test/edit-host-625-startup.test.ts"
     ],
