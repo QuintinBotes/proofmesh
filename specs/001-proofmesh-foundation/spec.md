@@ -2937,3 +2937,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10781: MUST decide on every index, in path order, which file declares each table the indexed and the replayed files name, so a table moves to the next smallest path that names it when its owner stops naming it, the new owner replayed, as a cold index moves it.
 - FR10782: MUST seal on a one-edit index of a TypeScript repository whose other files are replayed (Express, NestJS and Next.js routes, Prisma and TypeORM tables, Vue and Svelte components, Angular, heritage, a GraphQL resolver map) what a cold index of the same tree seals.
 - FR10783: MUST give each of FR10780 to FR10782 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10820: MUST settle which adapter reads each discovered file, and so whether a configuration file whose adapter has no sources (an `.html` file in a repository with no TypeScript) or whose adapter is not installed is unsupported, in one place the indexer and the freshness check both call.
+- FR10821: MUST give a working tree whose files no adapter reads (such as `.html` under `eol=crlf`) the manifest the index just sealed for it, so `status --fresh` says the snapshot matches the working tree right after indexing.
+- FR10822: MUST list as changed only files that differ from the snapshot: a file no adapter reads is never listed as added when it was not edited.
+- FR10823: MUST give each of FR10820 to FR10822 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
