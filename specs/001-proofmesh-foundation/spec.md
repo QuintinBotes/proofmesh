@@ -2741,3 +2741,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10222: MUST write a mode 120000 entry as a symbolic link whose target is the blob's content, a mode 100755 entry as an executable file, and a gitlink as an empty directory, and keep LFS pointer files as the pointers they are in the commit.
 - FR10223: MUST refuse, with a `ProofmeshError`, a path in the commit that is absolute or leaves the tree directory, and report a bad revision with the same error as before.
 - FR10224: MUST give each of FR10220 to FR10223 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10359: MUST read the keys of every `env` object in a JSON file under a `marathon` or `dcos` directory, or named `marathon*.json`, as `defines_env` rows (form `marathon`), keeping no value.
+- FR10360: MUST read a GitHub Actions step's `run:` script (`$NAME`, `${NAME}`) and any `${{ env.NAME }}` in the step as `reads_env` rows from the workflow file, for a name the workflow, the step's job or the step itself sets with `env:`, and no name nothing in scope sets.
+- FR10361: MUST keep the bytes of a name a workflow step reads in the captured copy of the file and nothing else, as it does for a name a workflow defines.
+- FR10362: MUST give each of FR10359 to FR10361 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
