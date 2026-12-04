@@ -2676,7 +2676,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     // A package imported but not installed binds no call, so it has no rows; name it and its import sites (#1076).
     const missing = r.totals.call_sites === 0 && input.module ? (ctx.db.prepare("select count(distinct a.source_id) as n from assertion a where a.type = 'imports' and a.resolution = 'unresolved' and a.source_kind = 'file' and (json_extract(a.detail, '$.package_specifier') = ? or json_extract(a.detail, '$.package_specifier') like ? || '/%')").get(String(input.module), String(input.module)) as { n: number }).n : 0
     const limitations = [
-      ...(missing ? [`${input.module} is imported by ${missing} file${missing === 1 ? '' : 's'} but not installed (unresolved: dependency_missing), so its calls did not resolve and no rows are listed; install it and index again.`] : []),
+      ...(missing ? [`${input.module} is imported by ${missing} file${missing === 1 ? '' : 's'} but not installed (unresolved: dependency_missing), so its calls did not resolve; the rows marked unresolved list them by imported name. Install it and index again.`] : []),
       'Only calls that resolved to code outside the repository count: a call that did not bind, or a member reached through reflection or configuration, is not in these numbers.',
       ...(input.fold_generics !== false ? ['Closed generic instantiations are counted under their open definition, written with <…>.'] : []),
       ...(r.totals.call_sites === 0 ? ['No resolved external call matches; check the module or name prefix with find_symbols or a sample site.'] : []),

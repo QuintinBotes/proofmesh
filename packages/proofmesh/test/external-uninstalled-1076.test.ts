@@ -10,6 +10,8 @@ describe('FR10854 to FR10858 get_external_usage names a package that is imported
     })
     const text = tool(dataDir, 'get_external_usage', { module: 'fancy-query' }).limitations.join('\n')
     expect(text).toContain('fancy-query is imported by 2 files but not installed')
+    const rows = tool(dataDir, 'get_external_usage', { module: 'fancy-query' }).data.groups as Array<Record<string, unknown>>
+    expect(rows.map((r) => [r.module, r.key, r.call_sites, r.resolution, r.reason]).sort()).toEqual([['fancy-query', 'FancyClient', 1, 'unresolved', 'dependency_missing'], ['fancy-query', 'useFancyQuery', 1, 'unresolved', 'dependency_missing']])
     expect(tool(dataDir, 'get_external_usage', { module: 'nothing-here' }).limitations.join('\n')).not.toContain('not installed')
   }, 180000)
 })

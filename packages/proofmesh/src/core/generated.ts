@@ -3737,6 +3737,11 @@ groups: {
  */
 key: string
 module: string
+/**
+ * Present on a row of calls into a package that is imported but not installed (#1076).
+ */
+resolution?: "unresolved"
+reason?: "dependency_missing"
 call_sites: number
 files: number
 projects: number
