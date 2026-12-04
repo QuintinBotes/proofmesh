@@ -6394,6 +6394,12 @@
     "FR10231": [
       "packages/proofmesh/test/typescript-lazy-default-987.test.ts"
     ],
+    "FR10490": [
+      "packages/proofmesh/test/gradle-plugin-configurations-1014.test.ts"
+    ],
+    "FR10491": [
+      "packages/proofmesh/test/gradle-plugin-configurations-1014.test.ts"
+    ],
     "FR10400": [
       "packages/proofmesh/test/python-sqlmodel-tables-1007.test.ts"
     ],
