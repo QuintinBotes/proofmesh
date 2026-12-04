@@ -22,7 +22,7 @@ Initialization counters restart at zero for each stage. The C# adapter reports s
 
 ## Versions (A22)
 
-The core sends protocol 1.6 and accepts any adapter that answers `1.x`. Each minor version has added optional facts. Version 1.1 added symbol `roles`, 1.2 added symbol `detail`, 1.3 added further relationship `sites`, 1.4 added file-level `local_bindings`, 1.5 added overload navigation, and 1.6 added cross-file navigation. Adapters can omit any of these fields. Accept unfamiliar fields from the core. If an adapter answers with a different major version, the core reports both versions and refuses the connection. A breaking change requires protocol 2.0.
+The core sends protocol 1.7 and accepts any adapter that answers `1.x`. Each minor version has added optional facts. Version 1.1 added symbol `roles`, 1.2 added symbol `detail`, 1.3 added further relationship `sites`, 1.4 added file-level `local_bindings`, 1.5 added overload navigation, 1.6 added cross-file navigation, and 1.7 added the optional `store_directory` request field: a directory an adapter may keep files in between indexes of a repository, which may be empty or gone, and which must never change a fact. Adapters can omit any of these fields. Accept unfamiliar fields from the core. If an adapter answers with a different major version, the core reports both versions and refuses the connection. A breaking change requires protocol 2.0.
 
 ## Test roles (protocol 1.1)
 

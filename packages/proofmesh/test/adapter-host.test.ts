@@ -31,7 +31,7 @@ describe('A22 adapter protocol 1: semantic versioning', () => {
   }
 
   it('the core speaks 1.6', () => {
-    expect(PROTOCOL_VERSION).toBe('1.6')
+    expect(PROTOCOL_VERSION).toBe('1.7')
   })
 
   it('an adapter of a newer 1.x minor version is accepted, and the fields this core does not know are dropped, not refused', async () => {
