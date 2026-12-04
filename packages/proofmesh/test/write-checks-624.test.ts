@@ -21,7 +21,7 @@ describe('#624 a cold index checks its rows once and syncs its facts while analy
     return { d, repo }
   }
 
-  it('FR8770 publishes the rows of a clean whole build, and fails one whose row breaks a CHECK constraint at validation, naming it, with no snapshot published', () => {
+  it('FR8770 FR10121 publishes the rows of a clean whole build, and fails one whose row breaks a CHECK constraint at validation, naming it, with no snapshot published', () => {
     const clean = setup()
     const ok = cli(['--data-dir', clean.d, 'index', clean.repo])
     expect(ok.status, ok.stderr).toBe(0)

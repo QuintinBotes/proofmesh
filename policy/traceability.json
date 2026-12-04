@@ -6271,6 +6271,18 @@
     "FR10184": [
       "packages/proofmesh/test/edit-host-625-startup.test.ts"
     ],
+    "FR10120": [
+      "packages/proofmesh/test/write-check-stages-624.test.ts"
+    ],
+    "FR10121": [
+      "packages/proofmesh/test/write-checks-624.test.ts"
+    ],
+    "FR10122": [
+      "packages/proofmesh/test/write-check-stages-624.test.ts"
+    ],
+    "FR10123": [
+      "packages/proofmesh/test/write-check-stages-624.test.ts"
+    ],
     "FR10185": [
       "packages/proofmesh/test/edit-host-625-startup.test.ts"
     ],
