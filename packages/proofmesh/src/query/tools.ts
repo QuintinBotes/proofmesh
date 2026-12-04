@@ -2849,7 +2849,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const indexed = (idx: string) => (hasSites(ctx.db) ? ` indexed by ${idx}` : '')
     const mergeInto = (rows: A[][], dir: 'in' | 'out') => {
       const seen = new Set<string>()
-      return rows.flat().filter((a) => !seen.has(a.id) && seen.add(a.id)).sort(bySite).slice(0, cap).map((a) => ({ ...a, direction: dir }))
+      return rows.flat().filter((a) => !seen.has(a.id) && seen.add(a.id)).sort((x, y) => bySite({ ...x, id: '' }, { ...y, id: '' }) || cmp(nodeKey(ctx.db, x.source_id), nodeKey(ctx.db, y.source_id)) || cmp(x.target_id ? nodeKey(ctx.db, x.target_id) : '', y.target_id ? nodeKey(ctx.db, y.target_id) : '') || cmp(x.id, y.id)).slice(0, cap).map((a) => ({ ...a, direction: dir }))
     }
     if (direction !== 'in') all.push(...mergeInto([...ids.map((id) => ctx.db.prepare(`select a.*, ${siteCols(ctx.db)} from assertion a${indexed('assertion_by_source_site')} where a.source_id = ? and +a.type in (${tp}) and +a.resolution in (${rp})${outFilter}${notTest('a.target_id')} order by ${siteOrder(ctx.db)} limit ?`).all(id, ...types, ...resolutions, cap) as A[]), inherited], 'out'))
     // Inbound: assertions that target the subject, and candidate or ambiguous calls whose candidates name it (A18). A call or reference
