@@ -6394,6 +6394,15 @@
     "FR10231": [
       "packages/proofmesh/test/typescript-lazy-default-987.test.ts"
     ],
+    "FR10400": [
+      "packages/proofmesh/test/python-sqlmodel-tables-1007.test.ts"
+    ],
+    "FR10401": [
+      "packages/proofmesh/test/python-sqlmodel-tables-1007.test.ts"
+    ],
+    "FR10402": [
+      "packages/proofmesh/test/python-sqlmodel-tables-1007.test.ts"
+    ],
     "FR10050": [
       "packages/proofmesh/test/pii-sibling-969.test.ts"
     ],

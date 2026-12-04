@@ -14,7 +14,7 @@ import { alembicFacts } from './alembic.js'
 import { ranger, schemaFacts } from './schema.js'
 import { byteOffsets, lastLine, parser, send, toolchain, type Range } from './common.js'
 
-const VERSION = '0.3.7'
+const VERSION = '0.3.8'
 type Sym = { local_id: string; path: string; kind: string; name: string; qualified_name: string; range: Range; signature: string | null; roles?: string[] }
 type Location = { uri?: string; targetUri?: string; range?: { start: { line: number; character: number } }; targetSelectionRange?: { start: { line: number; character: number } } }
 
@@ -831,6 +831,14 @@ async function djangoTable(file: string, id: string, cls: Node, app: string): Pr
   return { entity: id, file, site: name, rule: 'django_convention', table: `${app}_${name.text.toLowerCase()}`, inferred: 'Django names the table <app_label>_<model>; the app label is taken as the directory that holds the models, and an app config may set another' }
 }
 
+/** A SQLModel class declared `table=True` (#1007) is a table named `__tablename__`, else the lower-cased class name, as SQLModel names it. */
+async function sqlmodelTable(file: string, id: string, cls: Node): Promise<Mapping | undefined> {
+  const flag = cls.childForFieldName('superclasses')?.namedChildren.find((a) => a.type === 'keyword_argument' && a.childForFieldName('name')!.text === 'table')
+  if (flag?.childForFieldName('value')?.text !== 'True' || !(await ancestry(id)).includes('sqlmodel.SQLModel')) return undefined
+  const name = cls.childForFieldName('name')!
+  return { entity: id, file, site: name, rule: 'sqlmodel_convention', table: name.text.toLowerCase() }
+}
+
 /**
  * Every entity-to-table mapping in the repository. A table is one symbol, declared at its first mapping site in path order, and a
  * mapping may sit in another file than that site, so these are workspace facts. A declarative class without `__tablename__` that
@@ -865,7 +873,7 @@ async function tables(): Promise<{ symbols: Sym[]; relationships: unknown[] }> {
       const own = assigned(cls), tablename = own.get('__tablename__'), table = own.get('__table__')
       const m: Mapping | undefined = tablename ? { entity: id, file, site: tablename.parent!, rule: 'tablename', ...literal(tablename) }
         : table ? { entity: id, file, site: table.parent!, rule: 'table_attribute', ...(tableCall(table) ?? await tableNamed(file, table)) }
-        : app ? await djangoTable(file, id, cls, app) : undefined
+        : (await sqlmodelTable(file, id, cls)) ?? (app ? await djangoTable(file, id, cls, app) : undefined)
       if (m) mappings.push(m)
     }
   }

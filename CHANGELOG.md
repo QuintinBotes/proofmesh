@@ -4,6 +4,7 @@ All notable changes are listed here. The format follows Keep a Changelog; versio
 
 ## Unreleased
 - Hono `app.route(prefix, makeRoutes())` prefixes the routes of the sub-app a function returns (Closes #1006; FR10380, FR10381): the mount was read only for a variable, so the routes read `GET /` and `GET count` instead of `GET widgets` and `GET widgets/count`. The TypeScript adapter is 0.2.38.
+- A SQLModel `table=True` model is a table (Closes #1007; FR10400 to FR10402): a class that derives from `sqlmodel.SQLModel` and is declared `table=True` maps to `__tablename__`, else its lower-cased class name, so `select(Model)`, `session.get(Model, ...)` and `session.exec(select(Model)...)` are loads of it; a SQLModel class without `table=True` is a schema and maps to nothing. The Python adapter is 0.3.8.
 - A lazily loaded component is a use (Closes #987; FR10230, FR10231): a literal `import('./x')` references the default export (or `.then((m) => m.X)`'s export X) of the module, so Angular `loadComponent` pages no longer read as unused.
 - `get_relationships` says where the rows are when the asked direction has none (#992; FR10260, FR10261): `exposes` out of a PHP or Ruby action returned no row and no note, because a route exposes its action; the answer now says that rows arrive at it and to pass direction in or both.
 - NestJS `@Controller({ path, version })` yields endpoints (Closes #991; FR10235, FR10236): the object form's `path` (string or array) prefixes the method routes like `@Controller('path')`; `version` is ignored.
