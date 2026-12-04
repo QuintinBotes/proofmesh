@@ -3,6 +3,7 @@
 All notable changes are listed here. The format follows Keep a Changelog; versions follow semantic versioning.
 
 ## Unreleased
+- An importers answer names the files excluded for size (Closes #1032; FR10600 to FR10603): `get_relationships` on a file with `imports` inbound now carries a `# ` limitation counting the files over the size cap, excluded from the index, in a language the file shares an adapter with, since their imports cannot be checked; it is left out when there are none.
 - A lazily loaded component is a use (Closes #987; FR10230, FR10231): a literal `import('./x')` references the default export (or `.then((m) => m.X)`'s export X) of the module, so Angular `loadComponent` pages no longer read as unused.
 - `get_relationships` says where the rows are when the asked direction has none (#992; FR10260, FR10261): `exposes` out of a PHP or Ruby action returned no row and no note, because a route exposes its action; the answer now says that rows arrive at it and to pass direction in or both.
 - NestJS `@Controller({ path, version })` yields endpoints (Closes #991; FR10235, FR10236): the object form's `path` (string or array) prefixes the method routes like `@Controller('path')`; `version` is ignored.

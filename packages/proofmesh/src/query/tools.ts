@@ -83,7 +83,7 @@ import { importersOf, MAX_FILE_BYTES, MAX_SOURCE_BYTES, reachSet, searchStructur
 import { loadSchema } from '../core/schemas.js'
 import { changes, workingTree } from '../indexer/freshness.js'
 import { diagramPoint, projectAnswer, renderDiagram, type DiagramTool, type DiagramFormat, type DiagramHop } from './diagram.js'
-import { registryFor } from '../indexer/languages.js'
+import { BUILT_IN_REGISTRY, registryFor } from '../indexer/languages.js'
 import { prepare, requireEnabled } from '../verification/prepare.js'
 import { verifyRecord, type RunRecord } from '../verification/binding.js'
 import { spawn } from 'node:child_process'
@@ -2926,6 +2926,12 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     // A subclass or implementer the resolver could not bind (a module it has no declared dependency on this one) is no row here, and says so.
     const unboundHeritage = direction !== 'out' && !isFile && !isExternal && types.some((t) => t === 'implements' || t === 'inherits')
       ? (ctx.db.prepare(`select count(*) as n from assertion a join symbol s on s.id = ? where a.type in ('implements', 'inherits') and a.resolution = 'unresolved' and (json_extract(a.detail, '$.name') = s.name or json_extract(a.detail, '$.name') like '%.' || s.name)`).get(interfaceOf(ctx.db, subject)) as { n: number }).n : 0
+    // A file over the size cap is never read, so its imports are no rows: say how many such files of the subject's language could import it (#1032).
+    const unreadImporters = direction !== 'out' && isFile && types.includes('imports') ? (() => {
+      const owner = (p: string) => BUILT_IN_REGISTRY.owner(p.slice(p.lastIndexOf('.')))?.id
+      const mine = owner((ctx.db.prepare('select path from file where id = ?').get(subject) as { path: string }).path)
+      return mine ? (ctx.db.prepare("select path from file where disposition_detail glob 'max_file_bytes:*'").all() as Array<{ path: string }>).filter((f) => owner(f.path) === mine).length : 0
+    })() : 0
     // A one-directional edge (a route exposes its action) asked in the direction it does not point is no answer: say where the rows are (#992).
     const otherWay = !isExternal && (direction === 'out' ? totals.out === 0 : direction === 'in' ? totals.in === 0 : false)
       ? (ctx.db.prepare(`select count(*) as n from assertion where ${direction === 'out' ? 'target_id' : 'source_id'} in (${sp}) and type in (${tp}) and resolution in (${rp})`).get(...ids, ...types, ...resolutions) as { n: number }).n : 0
@@ -2934,6 +2940,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       && !!ctx.db.prepare("select 1 from symbol s join file f on f.id = s.file_id where s.id = ? and s.kind = 'interface' and f.path like '%.rs'").get(subject)
     const limitations = [
       ...(otherWay ? [direction === 'out' ? `No ${types.join(' or ')} row leaves this symbol, but ${otherWay} arrive${otherWay === 1 ? 's' : ''} at it (a route exposes its action, not the reverse); pass direction in or both to list ${otherWay === 1 ? 'it' : 'them'}.` : `No ${types.join(' or ')} row arrives at this symbol, but ${otherWay} leave${otherWay === 1 ? 's' : ''} it; pass direction out or both to list ${otherWay === 1 ? 'it' : 'them'}.`] : []),
+      ...(unreadImporters ? [`${unreadImporters} file${unreadImporters === 1 ? '' : 's'} over the size cap ${unreadImporters === 1 ? 'is' : 'are'} excluded from the index and cannot be checked; ${unreadImporters === 1 ? 'it' : 'they'} may import this file.`] : []),
       ...(rustTrait ? ['Impls of this trait that a macro_rules! invocation generates are not read, so the implementers listed may be incomplete.'] : []),
       ...(unboundHeritage ? [`${unboundHeritage} unresolved implements or inherits site${unboundHeritage === 1 ? ' names' : 's name'} this symbol's name but could not be bound to it (often a module with no declared dependency on this one), so the implementers and subclasses listed may be incomplete.`] : []),
       ...(env ? [`${envVar!.name} is read at ${env.reads} site${env.reads === 1 ? '' : 's'} by ${env.readers} symbol${env.readers === 1 ? '' : 's'} and defined at ${env.defined} place${env.defined === 1 ? '' : 's'} in the repository${env.undefined_in_repository ? '; it is undefined_in_repository, so it must come from the environment the code runs in' : ''}${env.unread ? '; it is unread by any literal-name read in code' : ''}.`] : []),
