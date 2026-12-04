@@ -2937,3 +2937,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10781: MUST decide on every index, in path order, which file declares each table the indexed and the replayed files name, so a table moves to the next smallest path that names it when its owner stops naming it, the new owner replayed, as a cold index moves it.
 - FR10782: MUST seal on a one-edit index of a TypeScript repository whose other files are replayed (Express, NestJS and Next.js routes, Prisma and TypeORM tables, Vue and Svelte components, Angular, heritage, a GraphQL resolver map) what a cold index of the same tree seals.
 - FR10783: MUST give each of FR10780 to FR10782 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10824: MUST, when one group of identical declarations lists more members than the response cap (`limits.max_rows`), still return the groups that fit: the large group cut to its first `max_rows` members, with `members` giving its full count, and the other groups after it, never an empty answer for it.
+- FR10825: MUST name each group so cut in a limitation (its hash, the members listed and its member count) and set the `max_rows` stop reason; a query by `subject_id` or `key` pages that group's members by cursor.
+- FR10826: MUST give the CLI `duplicates` and `find_duplicates` the same groups for a snapshot, the CLI listing every member.
+- FR10827: MUST give each of FR10824 to FR10826 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

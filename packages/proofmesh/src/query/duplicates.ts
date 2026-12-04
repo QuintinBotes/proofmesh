@@ -33,8 +33,11 @@ function hasImplementation(store: EvidenceStore, span: Body) {
   return /(?:=>|=\s*(?:async\s+)?function\b)/.test(text)
 }
 
-/** Group on the full sealed digest. Only groups on the requested page need caller and member lookups. */
-export function duplicateGroups(db: Database.Database, store: EvidenceStore, input: Record<string, unknown>, offset: number, limit: number) {
+/**
+ * Group on the full sealed digest. Only groups on the requested page need caller and member lookups. A group lists at most `memberLimit`
+ * members (`members` still counts them all), and each group so cut is added to `cuts`. A symbol query pages its one group's members by `offset` (#1073).
+ */
+export function duplicateGroups(db: Database.Database, store: EvidenceStore, input: Record<string, unknown>, offset: number, limit: number, memberLimit = limit, cuts?: Array<{ hash: string; members: number; shown: number }>) {
   const empty = { groups: [] as Group[], total_groups: 0, too_small: 0 }
   if (!hasBodyHash(db)) return { ...empty, status: 'no_body_hash' }
   const kinds = (input.kinds ?? DEFAULT_KINDS) as string[], min = Number(input.min_tokens ?? 30)
@@ -59,10 +62,13 @@ export function duplicateGroups(db: Database.Database, store: EvidenceStore, inp
   const members = db.prepare(`select ${MEMBER}, ${test} as test ${where} and s.body_hash = ? order by f.path, s.start_line, s.id`)
   const overlap = db.prepare(`select 1 from assertion where type = 'calls' and resolution = 'resolved' and target_id in (select value from json_each(?))
     group by source_id having count(distinct target_id) > 1 limit 1`)
-  const groups = grouped.slice(offset, offset + limit).map((g) => {
+  const bySymbol = typeof input.subject_id === 'string'
+  const groups = (bySymbol ? grouped : grouped.slice(offset, offset + limit)).map((g) => {
     const rows = members.all(...args, g.hash) as Array<Omit<Member, 'test'> & { test: number }>
+    const others = rows.filter((s) => s.id !== input.subject_id), from = bySymbol ? offset : 0, symbols = others.slice(from, from + memberLimit)
+    if (symbols.length < others.length - from) cuts?.push({ hash: g.hash.slice(0, 12), members: others.length, shown: from + symbols.length })
     return { members: g.members, tokens: g.tokens, hash: g.hash.slice(0, 12), callers_overlap: !!overlap.get(JSON.stringify(rows.map((s) => s.id))),
-      symbols: rows.filter((s) => s.id !== input.subject_id).map((s) => ({ ...s, test: !!s.test })) }
+      symbols: symbols.map((s) => ({ ...s, test: !!s.test })) }
   })
   return { groups, total_groups: grouped.length, too_small: tooSmall, status: scope && !grouped.length ? 'unique' : 'ok' }
 }

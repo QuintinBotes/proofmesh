@@ -1982,10 +1982,13 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     if (input.subject_id && input.path) throw new ProofmeshError('INVALID_ARGUMENT', 'give subject_id or path')
     if (input.subject_id && !ctx.db.prepare('select 1 from symbol where id = ?').get(input.subject_id)) throw new ProofmeshError('NOT_FOUND', 'subject symbol is absent from the snapshot')
     const path = input.path === undefined ? undefined : fileAt(ctx, String(input.path)).path
-    const data = duplicateGroups(ctx.db, ctx.store, { ...input, path }, ctx.page.offset, ctx.limits.max_rows)
-    const more = ctx.page.offset + data.groups.length < data.total_groups
-    return { data, total: data.total_groups, shrink: 'groups', more, stop_reasons: more ? ['max_rows'] : [],
-      limitations: [data.status === 'no_body_hash' ? 'Snapshot has no body hashes. Index the repository again.' : 'Exact normalised declarations only.', ...(data.status === 'unique' ? ['unique: no qualifying twins.'] : [])],
+    const cuts: Array<{ hash: string; members: number; shown: number }> = []
+    const data = duplicateGroups(ctx.db, ctx.store, { ...input, path }, ctx.page.offset, ctx.limits.max_rows, ctx.limits.max_rows, cuts)
+    // A symbol query's one group pages by its members, so its cursor continues that group; otherwise the cursor continues the groups.
+    const more = input.subject_id ? cuts.length > 0 : ctx.page.offset + data.groups.length < data.total_groups
+    return { data, total: data.total_groups, shrink: 'groups', keep: 1, more, ...(input.subject_id ? { next_offset: cuts.length ? ctx.page.offset + data.groups[0]!.symbols.length : null } : {}), stop_reasons: more || cuts.length ? ['max_rows'] : [],
+      limitations: [data.status === 'no_body_hash' ? 'Snapshot has no body hashes. Index the repository again.' : 'Exact normalised declarations only.', ...(data.status === 'unique' ? ['unique: no qualifying twins.'] : []),
+        ...cuts.map((c) => `Group ${c.hash} lists ${c.shown} of its ${c.members} members, the first ${ctx.limits.max_rows}; ${input.subject_id ? 'the cursor continues its members' : 'give subject_id or key of one of its members to page the rest'}.`)],
       lean: (d) => (d.groups as typeof data.groups).flatMap((g) => [`${g.hash} members=${g.members} tokens=${g.tokens} callers_overlap=${g.callers_overlap}`, ...g.symbols.map((s) => leanRow(s.name, s.path, s.line, [s.kind, `key=${quote(s.key)}`, ...(s.test ? ['test'] : [])]))]) }
   },
 
