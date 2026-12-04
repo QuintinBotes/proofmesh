@@ -6796,6 +6796,30 @@
     "FR10783": [
       "packages/proofmesh/test/typescript-store-writes-687.test.ts"
     ],
+    "FR10824": [
+      "packages/proofmesh/test/duplicates-cap-1073.test.ts"
+    ],
+    "FR10825": [
+      "packages/proofmesh/test/duplicates-cap-1073.test.ts"
+    ],
+    "FR10826": [
+      "packages/proofmesh/test/duplicates-cap-1073.test.ts"
+    ],
+    "FR10827": [
+      "packages/proofmesh/test/duplicates-cap-1073.test.ts"
+    ],
+    "FR10820": [
+      "packages/proofmesh/test/crlf-fresh-1070.test.ts"
+    ],
+    "FR10821": [
+      "packages/proofmesh/test/crlf-fresh-1070.test.ts"
+    ],
+    "FR10822": [
+      "packages/proofmesh/test/crlf-fresh-1070.test.ts"
+    ],
+    "FR10823": [
+      "packages/proofmesh/test/crlf-fresh-1070.test.ts"
+    ],
     "FR10800": [
       "packages/proofmesh/test/write-overlap-624.test.ts"
     ],
@@ -6810,6 +6834,64 @@
     ],
     "FR10804": [
       "packages/proofmesh/test/write-overlap-624.test.ts"
+    ],
+    "FR10815": [
+      "packages/proofmesh/test/patch-evidence-kind-1065.test.ts"
+    ],
+    "FR10816": [
+      "packages/proofmesh/test/patch-evidence-kind-1065.test.ts"
+    ],
+    "FR10817": [
+      "packages/proofmesh/test/patch-evidence-kind-1065.test.ts",
+      "packages/proofmesh/test/typescript-store-writes-687.test.ts"
+    ],
+    "FR10818": [
+      "packages/proofmesh/test/patch-evidence-kind-1065.test.ts"
+    ],
+    "FR10835": [
+      "packages/proofmesh/test/unused-endpoint-classes-1072.test.ts"
+    ],
+    "FR10836": [
+      "packages/proofmesh/test/unused-endpoint-classes-1072.test.ts"
+    ],
+    "FR10837": [
+      "packages/proofmesh/test/unused-endpoint-classes-1072.test.ts"
+    ],
+    "FR10838": [
+      "packages/proofmesh/test/unused-endpoint-classes-1072.test.ts"
+    ],
+    "FR10839": [
+      "packages/proofmesh/test/unused-endpoint-classes-1072.test.ts"
+    ],
+    "FR10830": [
+      "packages/proofmesh/test/claim-rollup-1071.test.ts"
+    ],
+    "FR10831": [
+      "packages/proofmesh/test/claim-rollup-1071.test.ts"
+    ],
+    "FR10832": [
+      "packages/proofmesh/test/claim-rollup-1071.test.ts"
+    ],
+    "FR10833": [
+      "packages/proofmesh/test/claim-rollup-1071.test.ts"
+    ],
+    "FR10834": [
+      "packages/proofmesh/test/claim-rollup-1071.test.ts"
+    ],
+    "FR10810": [
+      "packages/proofmesh/test/typescript-canonical-types-1066.test.ts"
+    ],
+    "FR10811": [
+      "packages/proofmesh/test/typescript-canonical-types-1066.test.ts"
+    ],
+    "FR10812": [
+      "packages/proofmesh/test/typescript-canonical-types-1066.test.ts"
+    ],
+    "FR10813": [
+      "packages/proofmesh/test/typescript-canonical-types-1066.test.ts"
+    ],
+    "FR10814": [
+      "packages/proofmesh/test/typescript-canonical-types-1066.test.ts"
     ],
     "FR10680": [
       "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
@@ -6970,5 +7052,44 @@
     "FR7405": "A maintainer indexes a shallow clone of kubernetes (about a million call sites) into a scratch data directory, starts proofmesh mcp and times find_symbols, get_symbol and get_relationships (inbound) for Scheduler, Kubelet and Framework three times each, then times the same calls from a fresh process each; the p95 of each is under 300 ms. The pull request that closes #705 records the table, the machine and its load.",
     "FR2307": "A maintainer indexes the TypeORM parity fixture (bench/parity/fixture.sh builds it at commit 3d55188c), copies the sealed snapshot, drops the five metric columns from the copy, vacuums both and compares their sizes: the growth stays within 1% (bench/parity/README.md records the run).",
     "FR10023": "A maintainer follows RELEASING.md for a release: packs from the tag, dry-runs and smoke-installs each tarball, and publishes from their own npm login; .github/workflows has no publish step."
-  }
+  },
+  "FR10854": [
+    "packages/proofmesh/test/external-uninstalled-1076.test.ts"
+  ],
+  "FR10855": [
+    "packages/proofmesh/test/external-uninstalled-1076.test.ts"
+  ],
+  "FR10856": [
+    "packages/proofmesh/test/external-uninstalled-1076.test.ts"
+  ],
+  "FR10857": [
+    "packages/proofmesh/test/external-uninstalled-1076.test.ts"
+  ],
+  "FR10858": [
+    "packages/proofmesh/test/external-uninstalled-1076.test.ts"
+  ],
+  "FR10859": [
+    "packages/proofmesh/test/external-uninstalled-1076.test.ts"
+  ],
+  "FR10860": [
+    "packages/proofmesh/test/external-uninstalled-1076.test.ts"
+  ],
+  "FR10861": [
+    "packages/proofmesh/test/external-uninstalled-1076.test.ts"
+  ],
+  "FR10862": [
+    "packages/proofmesh/test/external-uninstalled-1076.test.ts"
+  ],
+  "FR10850": [
+    "packages/proofmesh/test/storybook-entry-1077.test.ts"
+  ],
+  "FR10851": [
+    "packages/proofmesh/test/storybook-entry-1077.test.ts"
+  ],
+  "FR10852": [
+    "packages/proofmesh/test/storybook-entry-1077.test.ts"
+  ],
+  "FR10853": [
+    "packages/proofmesh/test/storybook-entry-1077.test.ts"
+  ]
 }

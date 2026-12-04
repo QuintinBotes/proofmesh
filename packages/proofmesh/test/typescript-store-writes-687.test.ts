@@ -43,8 +43,8 @@ describe('#687 the TypeScript adapter replays each unchanged file\'s part of its
     const kept = replayable(warm)
     expect(kept.entries).toBeGreaterThan(1)
     expect(kept.writes).toBe(kept.entries)
-    // The first and last file in path order. #1065: on main too, an edit of ts-angular's last file patches an evidence kind a cold index does not give.
-    for (const file of sources(repo).filter((_, i, all) => i === 0 || (i === all.length - 1 && fixture !== 'ts-angular'))) step(warm, repo, () => fs.appendFileSync(path.join(repo, file), '\nexport function storeEdited(): number { return 1 }\n'))
+    // The first and last file in path order (FR10817: ts-angular's last re-analyses a component a reused file's evidence also cites, #1065).
+    for (const file of sources(repo).filter((_, i, all) => i === 0 || i === all.length - 1)) step(warm, repo, () => fs.appendFileSync(path.join(repo, file), '\nexport function storeEdited(): number { return 1 }\n'))
   }, 600_000)
 
   it('FR10781 a table moves to the next smallest path that names it when its owner stops naming it, the new owner replayed', () => {

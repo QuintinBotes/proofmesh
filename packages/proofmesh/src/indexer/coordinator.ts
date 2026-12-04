@@ -19,7 +19,7 @@ import { fillAggregates } from '../query/overview.js'
 import { readSql, warmAdapterSchemas } from '../core/schemas.js'
 import { effectiveCodeowners, ownerRule, OWNERSHIP_VERSION, parseCodeowners, type OwnerRule } from './ownership.js'
 import { EvidenceStore } from '../evidence/store.js'
-import { manifestHash, unstable } from './freshness.js'
+import { assignRuns, manifestHash, unstable } from './freshness.js'
 import { bodyHasher, fillBodyHashes } from './body-hash.js'
 import { type Measuring, METRICS_VERSION, startMetrics } from './metrics.js'
 import { fileTermWriter, fillTerms, TERMS_VERSION } from './terms.js'
@@ -271,37 +271,15 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
 
     // The snapshot's git facts are read while the files are captured and the adapters load; after discovery, which bounds its own git child (FR372).
     const gitFacts = checkout ? Promise.resolve(checkout.git) : gitInfoAsync(repo.root)
-    // One adapter per file: the first in registry order that claims its language, unless a SCIP index takes it (A27).
-    const owner = (language: string) => registry!.specs.find((s) => s.languages.has(language))
-    // A fallback adapter that is not there leaves its files to the syntax tier, each saying why (FR311).
-    const syntaxSpec = registry.specs.find((s) => s.id === 'syntax')
-    const canFallBack = (spec: AdapterSpec) => !!spec.fallback && !!syntaxSpec?.entry()
-    const handedUp = new Set<string>()
-    // Per adapter: the files the syntax tier read for it, and why. `unavailable` ones are known now and are part of identity; `failed` ones happen during analysis.
-    const handoffs = new Map<string, { files: number; reason: string; kind: 'unavailable' | 'failed' }>()
+    // Which adapter reads which file, and so each file's status, is settled in one place the freshness check shares (#1070).
+    const { runs: assigned, owner, canFallBack, syntaxSpec, handoffs } = assignRuns(discovered, registry)
     // A fallback as the job result and the CLI line give it: an unavailable adapter also says what is missing and where it was looked for (FR385).
     // The snapshot meta and the file rows keep the bare reason, which is the same on every machine.
     const said = ({ adapter, files, reason, kind }: { adapter: string; files: number; reason: string; kind: string }) => {
       const missing = kind === 'unavailable' ? registry!.specs.find((s) => s.id === adapter)?.missing?.() : undefined
       return { adapter, files, reason: missing ? `${reason} (${missing})` : reason }
     }
-    for (const d of discovered) {
-      const spec = d.status === 'capture' && d.role === 'source' && !d.adapter && d.language ? owner(d.language) : undefined
-      if (spec && canFallBack(spec) && !spec.entry()) { d.adapter = 'syntax'; d.detail = spec.unavailable(); handedUp.add(spec.id); handoffs.set(spec.id, { files: (handoffs.get(spec.id)?.files ?? 0) + 1, reason: spec.unavailable(), kind: 'unavailable' }) }
-    }
-    runs = registry.specs.map((spec) => ({
-      spec, mode: 'no_execution' as Mode,
-      sources: discovered.filter((d) => d.status === 'capture' && d.role === 'source' && (d.adapter ? d.adapter === spec.id : owner(d.language!) === spec)),
-      // Its configuration files, and any other adapter's sources it reads as configuration.
-      configs: discovered.filter((d) => d.status === 'capture' && (d.role === 'config' ? d.language === `${spec.id}-config` : d.role === 'source' && spec.isConfig(path.posix.basename(d.path)))),
-    }))
-    for (const run of runs) {
-      const unavailable = (run.sources.length > 0 || handedUp.has(run.spec.id)) && !run.spec.entry(), own = run.configs.filter((c) => c.role === 'config')
-      for (const d of unavailable ? [...run.sources, ...own] : run.sources.length ? [] : own) {
-        d.status = 'unsupported'
-        d.detail = unavailable ? run.spec.unavailable() : `no_adapter_run:${run.spec.id}`
-      }
-    }
+    runs = assigned.map((r) => ({ ...r, mode: 'no_execution' as Mode }))
     runs = runs.filter((r) => r.sources.length && r.spec.entry())
     // The budget is a setting of the host, not an input of the adapter's facts, so it stays out of the configuration the adapter and the cache keys see.
     for (const run of runs) {
@@ -1010,6 +988,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
             (patch!.go ? i.producer.id === 'syntax' && (files.has(i.rel.site.path) || sites.has(i.rel.site.path))
               : files.has(i.rel.site.path) || writer.names(i, pSymbols, files)))
 
+          writer.cleanKinds(linked, touched)
           writer.relationships(touched, writeProgress)
         })()
       } else {
@@ -1186,6 +1165,8 @@ function countDispositions(dispositions: string[]): IndexResult['counts'] {
 class FactWriter {
   private localToSymbol = new Map<string, string>()
   private seenEvidence = new Set<string>()
+  /** In a patch, the kind a clean index gives the evidence the rewritten relationships cite, by siteKey (#1065). */
+  private cleanKind = new Map<string, string>()
   private seenAssertion = new Set<string>()
   private seenExternal = new Set<string>()
   /** Every stable key written so far, so no two symbols of a snapshot share one (FR147). */
@@ -1816,6 +1797,43 @@ class FactWriter {
     }
   }
 
+  /** The evidence a relationship's site names, but for its content: a row's id is that of its file, range and producer. */
+  private siteKey(path: string, range: { start_byte: number; end_byte: number }, p: Producer): string {
+    return `${path}\n${range.start_byte}\n${range.end_byte}\n${p.id}`
+  }
+
+  /** The kind of a relationship's site evidence, or undefined when it is not written: a `contains` of a file with no module symbol. */
+  private siteKind(r: Rel): string | undefined {
+    if (r.type === 'contains' && r.target?.file && !this.stmt.moduleOf!.get(this.fileId(r.target.file))) return undefined
+    return r.type === 'calls' ? 'call_site' : r.type === 'imports' ? 'import_statement' : this.configPaths.has(r.site.path) ? 'configuration' : 'reference_site'
+  }
+
+  /**
+   * A patch writes only the relationships that name what it re-analyses, but one it keeps from the copy can cite the same evidence, and
+   * in a clean index the first relationship of all to cite it decides its kind: a reused Angular file's template call is a call_site even
+   * where a re-analysed component's reference cites the same range (#1065, as #874 for symbols). A symbol or navigation declaration the
+   * copy keeps is written before any relationship, so evidence it cites keeps the copy's kind.
+   */
+  cleanKinds(all: Array<{ rel: Rel; producer: Producer }>, touched: Array<{ rel: Rel; producer: Producer }>): void {
+    if (!touched.length) return
+    const paths = new Set(touched.map((i) => i.rel.site.path))
+    for (const { rel: r, producer: p } of all) {
+      if (!paths.has(r.site.path)) continue
+      const kind = this.siteKind(r)
+      if (!kind) continue
+      for (const range of [r.site.range, ...(r.sites ?? [])]) {
+        const key = this.siteKey(r.site.path, range, p)
+        if (!this.cleanKind.has(key)) this.cleanKind.set(key, kind)
+      }
+    }
+    const navigation = new Set(this.db.prepare('select evidence_id from navigation_declaration').pluck().all() as string[])
+    const copied = this.db.prepare('select source_kind as kind, exists (select 1 from symbol s where s.file_id = e.file_id and s.evidence_id = e.id) as symbol from evidence e where e.id = ?')
+    for (const { rel: r, producer: p } of touched) for (const range of [r.site.range, ...(r.sites ?? [])]) {
+      const id = this.evidenceId(r.site.path, range, p), row = copied.get(id) as { kind: string; symbol: number } | undefined
+      if (row && (row.symbol || navigation.has(id))) this.cleanKind.set(this.siteKey(r.site.path, range, p), row.kind)
+    }
+  }
+
   relationships(items: Array<{ rel: Rel; producer: Producer; qualified?: boolean }>, progress: (stage: string) => (done: number, total: number) => void): void {
     const imports = new Map<string, { source: string; target: string | null; targetKind: string | null; resolution: string; reason: string | null; group: string; kind: string; detail?: Record<string, unknown>; evidence: string[]; site?: [string, number]; origin: string; p: Producer }>()
     // Each assertion is written with its site, its first evidence by path then byte, so `fillSites` need not look it up (#624); one given evidence after it was written is looked up again.
@@ -1831,8 +1849,8 @@ class FactWriter {
       // A `contains` that targets a file means that file's module symbol, which another adapter declared; a file with none is not contained (FR125).
       const module = r.type === 'contains' && r.target?.file ? (this.stmt.moduleOf!.get(this.fileId(r.target.file)) as { id: string } | undefined)?.id : undefined
       if (r.type === 'contains' && r.target?.file && !module) continue
-      const kind = r.type === 'calls' ? 'call_site' : r.type === 'imports' ? 'import_statement' : this.configPaths.has(r.site.path) ? 'configuration' : 'reference_site'
-      const ev = this.evidence(r.site.path, r.site.range, kind, p)
+      const kind = this.siteKind(r)!
+      const ev = this.evidence(r.site.path, r.site.range, this.cleanKind.get(this.siteKey(r.site.path, r.site.range, p)) ?? kind, p)
       const source = this.ref(p, r.source)
       if (!source.id) throw new AdapterProtocolError(`a ${r.type} relationship must name its source`)
       const resolved = r.resolution === 'resolved' || r.resolution === 'resolved_external'
@@ -1881,7 +1899,7 @@ class FactWriter {
       } else if (r.sites?.length) resite.add(id)
       this.stmt.assertionEvidence!.run(id, ev)
       // Further sites of the same relationship (protocol 1.3) are more evidence of it: every use, not only the first, has a line.
-      for (const range of r.sites ?? []) this.stmt.assertionEvidence!.run(id, this.evidence(r.site.path, range, kind, p))
+      for (const range of r.sites ?? []) this.stmt.assertionEvidence!.run(id, this.evidence(r.site.path, range, this.cleanKind.get(this.siteKey(r.site.path, range, p)) ?? kind, p))
     }
     this.qualified = false
     relationships(written, items.length)

@@ -1982,10 +1982,13 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     if (input.subject_id && input.path) throw new ProofmeshError('INVALID_ARGUMENT', 'give subject_id or path')
     if (input.subject_id && !ctx.db.prepare('select 1 from symbol where id = ?').get(input.subject_id)) throw new ProofmeshError('NOT_FOUND', 'subject symbol is absent from the snapshot')
     const path = input.path === undefined ? undefined : fileAt(ctx, String(input.path)).path
-    const data = duplicateGroups(ctx.db, ctx.store, { ...input, path }, ctx.page.offset, ctx.limits.max_rows)
-    const more = ctx.page.offset + data.groups.length < data.total_groups
-    return { data, total: data.total_groups, shrink: 'groups', more, stop_reasons: more ? ['max_rows'] : [],
-      limitations: [data.status === 'no_body_hash' ? 'Snapshot has no body hashes. Index the repository again.' : 'Exact normalised declarations only.', ...(data.status === 'unique' ? ['unique: no qualifying twins.'] : [])],
+    const cuts: Array<{ hash: string; members: number; shown: number }> = []
+    const data = duplicateGroups(ctx.db, ctx.store, { ...input, path }, ctx.page.offset, ctx.limits.max_rows, ctx.limits.max_rows, cuts)
+    // A symbol query's one group pages by its members, so its cursor continues that group; otherwise the cursor continues the groups.
+    const more = input.subject_id ? cuts.length > 0 : ctx.page.offset + data.groups.length < data.total_groups
+    return { data, total: data.total_groups, shrink: 'groups', keep: 1, more, ...(input.subject_id ? { next_offset: cuts.length ? ctx.page.offset + data.groups[0]!.symbols.length : null } : {}), stop_reasons: more || cuts.length ? ['max_rows'] : [],
+      limitations: [data.status === 'no_body_hash' ? 'Snapshot has no body hashes. Index the repository again.' : 'Exact normalised declarations only.', ...(data.status === 'unique' ? ['unique: no qualifying twins.'] : []),
+        ...cuts.map((c) => `Group ${c.hash} lists ${c.shown} of its ${c.members} members, the first ${ctx.limits.max_rows}; ${input.subject_id ? 'the cursor continues its members' : 'give subject_id or key of one of its members to page the rest'}.`)],
       lean: (d) => (d.groups as typeof data.groups).flatMap((g) => [`${g.hash} members=${g.members} tokens=${g.tokens} callers_overlap=${g.callers_overlap}`, ...g.symbols.map((s) => leanRow(s.name, s.path, s.line, [s.kind, `key=${quote(s.key)}`, ...(s.test ? ['test'] : [])]))]) }
   },
 
@@ -2407,11 +2410,12 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const search = input.target_id ? entryWitnesses(ctx, roots, String(input.target_id), input.alternative === true) : undefined
     const rows = search?.hits ?? roots
     const end = ctx.page.offset + ctx.limits.max_rows
-    const totals = { not_imported: 0, endpoint: 0, job: 0, main: 0, bin: 0, exports: 0, deploy: 0 }
+    const totals = { not_imported: 0, endpoint: 0, job: 0, main: 0, bin: 0, exports: 0, deploy: 0, storybook: 0 }
     for (const e of rows) totals[e.reason]++
     const limitations = [
       'A module is not_imported when no file under the prefix imports it through a resolved import (static, dynamic or re-export): an entry point, a script, or a file nothing uses. A file loaded by path at run time (a worker, a preload, a config) is listed too.',
       ...(rows.some((e) => e.reason === 'not_imported' && /\.(?:java|kts?|go)$/.test(e.path)) ? ['Java, Kotlin and Go files of one package use each other with no import, so one of them is listed as not_imported only when no other file under the prefix has a resolved or candidate call, reference, inheritance or package import that names it; a use through an unresolved call is not seen.'] : []),
+      ...(totals.storybook ? ['A storybook entry is a story file (*.story.* or *.stories.*): Storybook loads it by convention, so no file imports it.'] : []),
       'Framework entry points are the endpoints and jobs the snapshot records, an endpoint that is only the target of an outbound call (a fetch or HTTP client) left out as a client; package entries come from package.json main, module, types, exports and bin, mapped to the indexed file they name (a .js path to its .ts source), else shown at the manifest as not_indexed. A deploy entry is a module a Dockerfile, Compose service, Kubernetes workload or CI job runs, inferred from the command its deploy file writes.',
       ...generatedNote(ctx, 'entry points', input),
     ]
@@ -2673,7 +2677,10 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
   },
   get_external_usage(ctx, input) {
     const r = externalUsage(ctx.db, { module: input.module as string | undefined, prefix: input.name_prefix as string | undefined, groupBy: (input.group_by as UsageGroup | undefined) ?? 'member', fold: input.fold_generics !== false, includeTests: input.include_tests !== false, pathPrefix: input.path_prefix as string | undefined })
+    // A package imported but not installed binds no call, so it has no rows; name it and its import sites (#1076).
+    const missing = r.totals.call_sites === 0 && input.module ? (ctx.db.prepare("select count(distinct a.source_id) as n from assertion a where a.type = 'imports' and a.resolution = 'unresolved' and a.source_kind = 'file' and (json_extract(a.detail, '$.package_specifier') = ? or json_extract(a.detail, '$.package_specifier') like ? || '/%')").get(String(input.module), String(input.module)) as { n: number }).n : 0
     const limitations = [
+      ...(missing ? [`${input.module} is imported by ${missing} file${missing === 1 ? '' : 's'} but not installed (unresolved: dependency_missing), so its calls did not resolve; the rows marked unresolved list them by imported name. Install it and index again.`] : []),
       'Only calls that resolved to code outside the repository count: a call that did not bind, or a member reached through reflection or configuration, is not in these numbers.',
       ...(input.fold_generics !== false ? ['Closed generic instantiations are counted under their open definition, written with <…>.'] : []),
       ...(r.totals.call_sites === 0 ? ['No resolved external call matches; check the module or name prefix with find_symbols or a sample site.'] : []),

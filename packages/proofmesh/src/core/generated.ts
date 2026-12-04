@@ -1476,7 +1476,7 @@ min_tokens?: number
 
 export interface FindEntryPointsData {
 entries: {
-reason: ("not_imported" | "endpoint" | "job" | "main" | "bin" | "exports" | "deploy")
+reason: ("not_imported" | "endpoint" | "job" | "main" | "bin" | "exports" | "deploy" | "storybook")
 path: string
 line: number
 name: (string | null)
@@ -1514,6 +1514,7 @@ main: number
 bin: number
 exports: number
 deploy: number
+storybook: number
 }
 }
 
@@ -3737,6 +3738,11 @@ groups: {
  */
 key: string
 module: string
+/**
+ * Present on a row of calls into a package that is imported but not installed (#1076).
+ */
+resolution?: "unresolved"
+reason?: "dependency_missing"
 call_sites: number
 files: number
 projects: number
