@@ -25,7 +25,7 @@ import { elixirCall } from './elixir.js'
 import { routeFacts } from './http-routes.js'
 import { webRouteFacts, type RouteDeps } from './web-routes.js'
 
-const VERSION = '0.8.8'
+const VERSION = '0.8.9'
 const SYNTAX_LANGUAGES = Object.keys(manifest).filter((l) => l !== 'hcl')
 // Tags kinds this tier keeps; variables, fields and properties are mostly locals and parameters, so they are left out. Proofmesh's
 // own queries name a property declared in a type's body `member`, and a database table or view `table`.

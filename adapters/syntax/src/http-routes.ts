@@ -152,7 +152,7 @@ function jpaEntities(root: Node, lang: string, c: RouteContext, out: Routes): vo
 // ---- Go ----
 
 const VERBS = new Set(['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS', 'CONNECT', 'TRACE'])
-const ROUTER_TYPE = /\b(chi\.(Router|Mux)|gin\.(Engine|RouterGroup|IRouter|IRoutes)|echo\.(Echo|Group)|http\.ServeMux)\b/
+const ROUTER_TYPE = /\b(chi\.(Router|Mux)|gin\.(Engine|RouterGroup|IRouter|IRoutes)|echo\.(Echo|Group)|http\.ServeMux|(routing\.)?RouteRegister)\b/
 const CONSTRUCTORS = /^(Default|New|NewRouter|NewMux|NewServeMux)$/
 type Router = { prefix: string | null; inferred?: string; why?: string }
 const PARAMETER = 'the router is a parameter: where it is mounted is not read'
@@ -181,7 +181,7 @@ function goInit(name: string, at: Node): { rhs: Node | undefined; at: Node } | {
 function goRoutes(root: Node, c: RouteContext, out: Routes): void {
   const imports = root.descendantsOfType('import_spec').map((s) => literalOf(s.childForFieldName('path')!) ?? '')
   const has = (prefix: string) => imports.some((p) => p === prefix || p.startsWith(`${prefix}/`))
-  const http = has('net/http'), kit = has('github.com/go-chi/chi') || has('github.com/gin-gonic/gin') || has('github.com/labstack/echo')
+  const http = has('net/http'), kit = has('github.com/go-chi/chi') || has('github.com/gin-gonic/gin') || has('github.com/labstack/echo') || /\bRouteRegister\b/.test(root.text)
   if (!http && !kit) return
   const consts = constants(root, 'go'), declared = new Set<string>(), used = new Set<string>()
   const callOf = (n: Node | null | undefined) => (n?.type === 'call_expression' && n.childForFieldName('function')?.type === 'selector_expression' ? { fn: n.childForFieldName('function')!, field: n.childForFieldName('function')!.childForFieldName('field')!.text, args: named(n.childForFieldName('arguments')) } : undefined)
@@ -259,7 +259,8 @@ function goRoutes(root: Node, c: RouteContext, out: Routes): void {
     const detail = { rule: 'go_route', inferred: 'route_call', ...(base.inferred ? { router: base.inferred } : {}) }
     let handler = args.at(-1)!
     const wrapped = callOf(handler)
-    if (wrapped && wrapped.fn.text === 'http.HandlerFunc' && wrapped.args.length === 1) handler = wrapped.args[0]!
+    // Grafana's `routing.Wrap(h)` and net/http's `http.HandlerFunc(h)` return their one argument as the handler.
+    if (wrapped && (wrapped.fn.text === 'http.HandlerFunc' || /^(\w+\.)?Wrap$/.test(wrapped.fn.text)) && wrapped.args.length === 1) handler = wrapped.args[0]!
     if (handler.type === 'func_literal') {
       // An inline handler becomes a function symbol named after its registration, as Express's does.
       const label = combo ? `${combo.fn.text}(${pathArg!.text}).${field}` : `${parts.fn.text}(${args[verbFirst ? 1 : 0]!.text})`, qualified = `${c.module}:${label}`

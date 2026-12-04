@@ -6811,6 +6811,21 @@
     "FR10804": [
       "packages/proofmesh/test/write-overlap-624.test.ts"
     ],
+    "FR10960": [
+      "packages/proofmesh/test/go-routeregister-1094.test.ts"
+    ],
+    "FR10961": [
+      "packages/proofmesh/test/go-routeregister-1094.test.ts"
+    ],
+    "FR10962": [
+      "packages/proofmesh/test/go-routeregister-1094.test.ts"
+    ],
+    "FR10963": [
+      "packages/proofmesh/test/go-routeregister-1094.test.ts"
+    ],
+    "FR10964": [
+      "packages/proofmesh/test/go-routeregister-1094.test.ts"
+    ],
     "FR10680": [
       "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
     ],
