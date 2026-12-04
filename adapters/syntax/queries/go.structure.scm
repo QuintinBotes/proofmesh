@@ -12,3 +12,5 @@
 ; A package variable is visible throughout its package. Capture each name even if it shares a var spec.
 (source_file (var_declaration (var_spec name: (identifier) @name @definition.go_package_variable)))
 (source_file (var_declaration (var_spec_list (var_spec name: (identifier) @name @definition.go_package_variable))))
+; `var _ I = &T{}`, `var _ I = T{}` and `var _ I = (*T)(nil)` assert that T implements I; the compiler holds the pair, so each is an `implements` row from T (#1013).
+(var_spec name: (identifier) @_blank type: [(type_identifier) (qualified_type)] @implements value: (expression_list [(unary_expression operator: "&" operand: (composite_literal type: (type_identifier) @owner)) (composite_literal type: (type_identifier) @owner) (call_expression function: (parenthesized_expression (unary_expression operator: "*" operand: (identifier) @owner)) arguments: (argument_list (nil)))]) (#eq? @_blank "_"))

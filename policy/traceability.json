@@ -6436,6 +6436,18 @@
     "FR10231": [
       "packages/proofmesh/test/typescript-lazy-default-987.test.ts"
     ],
+    "FR10460": [
+      "packages/proofmesh/test/go-implements-1013.test.ts"
+    ],
+    "FR10461": [
+      "packages/proofmesh/test/go-implements-1013.test.ts"
+    ],
+    "FR10462": [
+      "packages/proofmesh/test/go-implements-1013.test.ts"
+    ],
+    "FR10463": [
+      "packages/proofmesh/test/go-implements-1013.test.ts"
+    ],
     "FR10492": [
       "packages/proofmesh/test/backstage-router-factory-1015.test.ts"
     ],

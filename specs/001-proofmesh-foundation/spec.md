@@ -2813,3 +2813,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10356: MUST give the same HTTP verb and path, declared in minimal API route groups that name different API versions (`HasApiVersion` or `MapToApiVersion`), different endpoints: the first keeps `<verb> <path>`, a later one is named `<verb> <path> (v<versions>)`, each exposing its own handler.
 - FR10357: MUST keep one endpoint for a route whose group names several versions, and a route no group versions keeps its name.
 - FR10358: MUST give each of FR10356 and FR10357 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10460: MUST record a Go `var _ I = &T{}`, `var _ I = T{}` or `var _ I = (*T)(nil)` as an `implements` row from `T` (the type this file declares, else the file's module with `detail.for`) to the interface `I` the name binds to in the package or an imported one, a candidate read as inferred; the assertion is the compiler's proof of the pair, so the methods are not compared (#1013).
+- FR10461: MUST say on every `get_relationships` answer for a Go symbol that asks for `implements`, empty or not, that a type satisfying an interface by its methods alone, with no assertion, is not resolved.
+- FR10462: MUST report the syntax adapter at version 0.8.8 or later, its Go heritage having changed.
+- FR10463: MUST give each of FR10460 to FR10462 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
