@@ -3,6 +3,7 @@
 All notable changes are listed here. The format follows Keep a Changelog; versions follow semantic versioning.
 
 ## Unreleased
+- An inbound symbol answer names the files excluded for size (Closes #1041; FR10700 to FR10704): `get_relationships` with `implements`, `inherits`, `calls` or `references` inbound on a symbol now carries the `# ` limitation counting same-language files over the size cap, as the importers answer does (#1032); it is left out when there are none.
 - An importers answer names the files excluded for size (Closes #1032; FR10600 to FR10603): `get_relationships` on a file with `imports` inbound now carries a `# ` limitation counting the files over the size cap, excluded from the index, in a language the file shares an adapter with, since their imports cannot be checked; it is left out when there are none.
 - Hono `app.route(prefix, makeRoutes())` prefixes the routes of the sub-app a function returns (Closes #1006; FR10380, FR10381): the mount was read only for a variable, so the routes read `GET /` and `GET count` instead of `GET widgets` and `GET widgets/count`. The TypeScript adapter is 0.2.38.
 - A SQLModel `table=True` model is a table (Closes #1007; FR10400 to FR10402): a class that derives from `sqlmodel.SQLModel` and is declared `table=True` maps to `__tablename__`, else its lower-cased class name, so `select(Model)`, `session.get(Model, ...)` and `session.exec(select(Model)...)` are loads of it; a SQLModel class without `table=True` is a schema and maps to nothing. The Python adapter is 0.3.8.

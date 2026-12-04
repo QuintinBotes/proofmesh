@@ -2797,6 +2797,11 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10601: MUST leave that note out when no such file exists, counting only excluded files whose extension an adapter shared with the subject reads, so a large file of another language is not counted.
 - FR10602: MUST word the note as a `# ` limitation line in the lean answer, singular for one file and plural otherwise.
 - FR10603: MUST give each of FR10600 to FR10602 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10700: MUST say, in an inbound `get_relationships` answer for a symbol asking `implements`, `inherits`, `calls` or `references`, how many files excluded from the index for size (`max_file_bytes`) are in a language the symbol's file shares an adapter with, since an excluded file is never read and its edges are no rows.
+- FR10701: MUST leave that note out when no such file exists, and for an outbound answer.
+- FR10702: MUST word the note as a `# ` limitation line, singular for one file and plural otherwise, saying the files may implement or use the symbol.
+- FR10703: MUST count the files with the helper the importers answer (FR10600) uses, so the two notes agree on which files are excluded.
+- FR10704: MUST give each of FR10700 to FR10703 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10380: MUST mount a sub-application given to Hono's `app.route(prefix, sub)` under the prefix when `sub` is a call of a workspace function (declaration or arrow) whose return is a variable holding a Hono application, as it does for `sub` a variable, so `GET widgets` and `GET widgets/count` are named, not `GET /` and `GET count`.
 - FR10381: MUST give each of FR10380 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10400: MUST read a class that derives from `sqlmodel.SQLModel` (directly or through other classes) and is declared `table=True` as a table mapping: its table is `__tablename__` when set, else the lower-cased class name, as SQLModel names it (rule `sqlmodel_convention`). A SQLModel class without `table=True` is a schema, not a table. The Python adapter's version is raised for it.
