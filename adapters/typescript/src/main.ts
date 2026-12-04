@@ -11,7 +11,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.43'
+const VERSION = '0.2.44'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -1373,6 +1373,76 @@ function dispatchFacts(list: readonly (TS.ClassElement | TS.ObjectLiteralElement
     }
   }
   return out
+}
+
+/**
+ * Module-federation `shared` entries written as object literals (FR10770 to FR10776): the argument of `new ModuleFederationPlugin({...})`
+ * and the default export or `module.exports` of a `module-federation.config.(ts|js|mjs|cjs)`. A `defines_config` fact per shared
+ * dependency with its `singleton`, `eager` and `import` as written; a spread, identifier, call, computed key or shorthand is `unread`, never a guess.
+ */
+function federationFacts(sf: TS.SourceFile, p: string): { rows: Array<Record<string, unknown>>; unread: string[] } {
+  const rows: Array<Record<string, unknown>> = [], unread: string[] = []
+  const isConfig = /(^|\/)module-federation\.config\.(ts|js|mjs|cjs)$/.test(p)
+  if (!isConfig && !sf.text.includes('ModuleFederationPlugin')) return { rows, unread }
+  const row = (n: TS.Node, name: string, detail: Record<string, string>) => rows.push({ type: 'defines_config', origin: 'configuration_adapter', source: { file: p }, site: { path: p, range: range(sf, n.getStart(sf), n.getEnd()) }, resolution: 'resolved_external', target: { external: { module: 'module-federation', name } }, detail: { form: 'module_federation_shared', ...detail } })
+  const bare = (e: TS.Expression): TS.Expression => (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isNonNullExpression(e) ? bare(e.expression) : e)
+  const keyOf = (n: TS.PropertyName) => ts.isIdentifier(n) || ts.isStringLiteralLike(n) ? n.text : undefined
+  const entry = (prop: TS.ObjectLiteralElementLike) => {
+    const name = ts.isPropertyAssignment(prop) ? keyOf(prop.name) : undefined
+    if (name === undefined || !ts.isPropertyAssignment(prop)) { unread.push('a shared entry is a spread, shorthand, method or computed key'); return }
+    const v = bare(prop.initializer), detail: Record<string, string> = {}
+    if (ts.isObjectLiteralExpression(v)) {
+      for (const s of v.properties) {
+        const k = ts.isPropertyAssignment(s) ? keyOf(s.name) : undefined
+        if (k === undefined || !ts.isPropertyAssignment(s)) { unread.push(`shared.${name} has a spread, shorthand or computed setting`); continue }
+        if (!['singleton', 'eager', 'import'].includes(k)) continue
+        const x = bare(s.initializer)
+        if (ts.isStringLiteralLike(x)) detail[k] = x.text
+        else if (x.kind === ts.SyntaxKind.TrueKeyword || x.kind === ts.SyntaxKind.FalseKeyword || ts.isNumericLiteral(x) || x.kind === ts.SyntaxKind.NullKeyword) detail[k] = x.getText(sf)
+        else unread.push(`shared.${name}.${k} is not a literal`)
+      }
+    } else if (!ts.isStringLiteralLike(v)) { unread.push(`shared.${name} is not a literal`); return }
+    row(prop, name, detail)
+  }
+  const shared = (o: TS.ObjectLiteralExpression) => {
+    for (const prop of o.properties) {
+      if (ts.isSpreadAssignment(prop)) { unread.push('the config spreads another object, which may hold shared'); continue }
+      if (!ts.isPropertyAssignment(prop) && !ts.isShorthandPropertyAssignment(prop)) continue
+      if (ts.isShorthandPropertyAssignment(prop) ? prop.name.text === 'shared' : keyOf(prop.name) === 'shared') {
+        if (!ts.isPropertyAssignment(prop)) { unread.push('shared is a shorthand property'); continue }
+        const v = bare(prop.initializer)
+        if (ts.isObjectLiteralExpression(v)) v.properties.forEach(entry)
+        else if (ts.isArrayLiteralExpression(v)) {
+          for (const it of v.elements) {
+            const x = bare(it)
+            if (ts.isStringLiteralLike(x)) row(it, x.text, {})
+            else if (ts.isObjectLiteralExpression(x)) x.properties.forEach(entry)
+            else unread.push('a shared item is not a string or an object literal')
+          }
+        } else unread.push('shared is not an object or array literal')
+      }
+    }
+  }
+  const config = (e: TS.Expression) => { const x = bare(e); if (ts.isObjectLiteralExpression(x)) shared(x); else unread.push('the module-federation config is not an object literal') }
+  const aliases = new Set(['ModuleFederationPlugin'])
+  for (const st of sf.statements) {
+    if (ts.isImportDeclaration(st) && ts.isStringLiteral(st.moduleSpecifier) && st.moduleSpecifier.text.startsWith('@module-federation/'))
+      for (const s of (st.importClause?.namedBindings && ts.isNamedImports(st.importClause.namedBindings) ? st.importClause.namedBindings.elements : [])) if ((s.propertyName ?? s.name).text === 'ModuleFederationPlugin') aliases.add(s.name.text)
+  }
+  const visit = (n: TS.Node) => {
+    if (ts.isBindingElement(n) && ts.isIdentifier(n.name) && (n.propertyName ?? n.name).getText(sf) === 'ModuleFederationPlugin') aliases.add(n.name.text)
+    if (ts.isNewExpression(n)) {
+      const c = bare(n.expression), name = ts.isIdentifier(c) ? c.text : ts.isPropertyAccessExpression(c) ? c.name.text : undefined
+      if (name && (ts.isIdentifier(c) ? aliases.has(name) : name === 'ModuleFederationPlugin') && n.arguments?.[0]) config(n.arguments[0])
+    }
+    ts.forEachChild(n, visit)
+  }
+  visit(sf) // aliases come from a destructuring that may follow its use in the text, so a second pass would only matter for hoisted code
+  if (isConfig) for (const st of sf.statements) {
+    if (ts.isExportAssignment(st) && !st.isExportEquals) config(st.expression)
+    else if (ts.isExpressionStatement(st) && ts.isBinaryExpression(st.expression) && st.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken && st.expression.left.getText(sf) === 'module.exports') config(st.expression.right)
+  }
+  return { rows, unread }
 }
 
 /** An object literal held by a named module-level constant typed as an interface or class: its members may be dispatched to like a class's. */
@@ -2787,6 +2857,9 @@ function analyze(paths: string[]) {
       }
       ts.forEachChild(node, visit)
     }
+    const federation = federationFacts(sf, p)
+    relationships.push(...federation.rows)
+    for (const why of federation.unread) diagnostics.push({ level: 'warning', message: `${why}: only a literal is read`, path: p })
     visit(sf)
     if (sfc) relationships.push(...templateFacts(sf, sfc, p, (target, start, end) => refer(declLocal.get(keyOf(sf))!, target, start, end, 'value')))
     for (const r of references.values()) relationships.push({ type: 'references', origin: 'semantic_resolver', source: { symbol: r.from }, site: { path: p, range: range(sf, ...r.site) }, ...(r.more.length ? { sites: r.more.map((at) => range(sf, ...at)) } : {}), resolution: 'external' in r.target ? 'resolved_external' : 'resolved', target: r.target, detail: { use: [...r.uses].sort().join(','), ...(r.access ? { access: r.access } : {}) } })
@@ -2796,7 +2869,7 @@ function analyze(paths: string[]) {
     file_results.push({
       path: p, status: 'ok', local_bindings: lexical.result(),
       navigation_declarations: navigationByFile.get(p), navigation_uses: uses,
-      capabilities: { text: 'complete', syntax: 'complete', symbols: 'complete', imports: unresolvedImports ? 'partial' : 'complete', references: 'partial', resolved_calls: unresolvedCalls ? 'partial' : 'complete', framework: sfc || clientEndpoints.length || graphqlUnread ? 'partial' : 'unsupported' },
+      capabilities: { text: 'complete', syntax: 'complete', symbols: 'complete', imports: unresolvedImports ? 'partial' : 'complete', references: 'partial', resolved_calls: unresolvedCalls ? 'partial' : 'complete', framework: sfc || clientEndpoints.length || graphqlUnread || federation.unread.length ? 'partial' : 'unsupported' },
     })
   }
   flush()

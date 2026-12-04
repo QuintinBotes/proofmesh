@@ -14,7 +14,7 @@ import { graphqlDocument, protoContracts } from './contracts.js'
 import { deployFacts } from './deploy.js'
 import { ParseError, catalogLookup, parseXml, readBuildScript, readCatalog, readPom, readSettings, type Catalog, type GradleDep, type Pom, type XNode } from './jvm.js'
 
-const VERSION = '0.3.11'
+const VERSION = '0.3.12'
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 type Fact = Record<string, unknown>
 type Manifest = { path: string; dir: string; text: string; at: Uint32Array; lines: number[] }
@@ -84,6 +84,48 @@ function parseJson(text: string, strictKeys = false, strict = false): JNode {
   skip()
   if (i < text.length) throw new ParseError('content after the document', i)
   return root
+}
+
+/**
+ * Configuration facts (FR10760 to FR10769), literals only: a `defines_config` row from the file, at the key's line and bytes, naming `package.json` and the key
+ * (`federation.name`) or `module-federation` and the shared package. A value no literal gives is a file coverage disposition, never a guess.
+ */
+function configFacts(m: Manifest, root: JNode): { rows: Fact[]; unread: string[] } {
+  const rows: Fact[] = [], unread: string[] = []
+  const at = (n: JNode) => ({ path: m.path, range: rangeOf(m, n.start, n.end) })
+  const row = (module: string, name: string, n: JNode, detail: Record<string, string>) => rows.push({ type: 'defines_config', origin: 'configuration_adapter', source: { file: m.path }, site: at(n), resolution: 'resolved_external', target: { external: { module, name } }, detail })
+  if (root.kind !== 'object') throw new ParseError('the document is not an object', root.start)
+  if (m.path.endsWith('package.json')) {
+    for (const k of root.members!) {
+      row('package.json', k.key, { ...k.value, start: k.start }, { form: 'package_json', depth: '1' })
+      if (k.value.kind === 'object') for (const c of k.value.members!) row('package.json', `${k.key}.${c.key}`, { ...c.value, start: c.start }, { form: 'package_json', depth: '2' })
+    }
+    return { rows, unread }
+  }
+  const shared = member(root, 'shared')
+  if (!shared) return { rows, unread }
+  const entry = (name: string, start: number, v: JNode) => {
+    const detail: Record<string, string> = { form: 'module_federation_shared' }
+    if (v.kind === 'object') {
+      for (const s of v.members!) {
+        if (!['singleton', 'eager', 'import'].includes(s.key)) continue
+        if (s.value.kind === 'string') detail[s.key] = s.value.value!
+        else if (s.value.kind === 'other') detail[s.key] = m.text.slice(s.value.start, s.value.end)
+        else unread.push(`shared.${name}.${s.key} is not a literal`)
+      }
+    } else if (v.kind === 'array') { unread.push(`shared.${name} is an array`); return }
+    row('module-federation', name, { ...v, start }, detail)
+  }
+  const v = shared.value
+  if (v.kind === 'object') for (const e of v.members!) entry(e.key, e.start, e.value)
+  else if (v.kind === 'array') {
+    for (const it of v.items!) {
+      if (it.kind === 'string') row('module-federation', it.value!, it, { form: 'module_federation_shared' })
+      else if (it.kind === 'object') for (const e of it.members!) entry(e.key, e.start, e.value)
+      else unread.push('a shared item is not a string or an object')
+    }
+  } else unread.push('shared is not an object or an array')
+  return { rows, unread }
 }
 
 const member = (n: JNode | undefined, key: string) => n?.kind === 'object' ? n.members!.find((m) => m.key === key) : undefined
@@ -188,6 +230,8 @@ let computed: { symbols: Fact[]; relationships: Fact[] } | undefined
 const diagnostics: Array<{ level: 'warning'; message: string; path: string }> = []
 
 /** The names an API description goes by (FR253): `openapi.yaml`, `swagger.json`, `orders.openapi.yaml`, `orders-swagger.json`. */
+/** A module-federation config in JSON (FR10760 to FR10769): `module-federation.config.json`, `federation.json`. */
+export const FEDERATION_NAME = /^(module-)?federation(\.[\w-]+)*\.json$/i
 export const OPENAPI_NAME = /^((openapi|swagger)([.\-_].+)?|.+[.\-_](openapi|swagger))\.(ya?ml|json)$/i
 /** Schema-first contracts (FR400, FR401): protobuf, and GraphQL SDL. */
 export const CONTRACT_NAME = /\.(proto|graphql|gql)$/i
@@ -358,6 +402,11 @@ function compute(): { symbols: Fact[]; relationships: Fact[] } {
         }
       } else {
         const root = parseJson(m.text, false, base === 'composer.json')
+        if (!ignored && (base === 'package.json' || FEDERATION_NAME.test(base))) {
+          const facts = configFacts(m, root)
+          relationships.push(...facts.rows)
+          for (const why of facts.unread) partial(file, `${why}: only a literal is read`)
+        }
         if (base === 'composer.json') {
           const name = member(root, 'name')
           if (!ignored && name?.value.kind === 'string' && name.value.value) composers.push({ m, root, project: declare({ eco: 'composer', manifest: m, dir: m.dir, name: name.value.value, range: rangeOf(m, name.start, name.value.end) }) })
@@ -365,7 +414,7 @@ function compute(): { symbols: Fact[]; relationships: Fact[] } {
           const name = member(root, 'name')
           if (!ignored && name?.value.kind === 'string' && name.value.value) declare({ eco: 'npm', manifest: m, dir: m.dir, name: name.value.value, range: rangeOf(m, name.start, name.value.end) })
           if (!ignored) npm.set(m.dir, { m, root })
-        } else if (!ignored) tsconfigs.push({ m, root })
+        } else if (!ignored && !FEDERATION_NAME.test(base)) tsconfigs.push({ m, root })
       }
       results.set(file, { ...results.get(file), status: 'ok' })
     } catch (e) { fail(file, e, m, OPENAPI_NAME.test(base) ? 'invalid_openapi' : CONTRACT_NAME.test(base) ? (/\.proto$/i.test(base) ? 'invalid_proto' : 'invalid_graphql') : base.startsWith('go.') ? `invalid_${base.replace('.', '_')}` : base === 'pom.xml' ? 'invalid_xml' : base === 'Cargo.toml' || base === 'pyproject.toml' ? 'invalid_toml' : /^(BUILD|BUILD\.bazel|BUCK)$/.test(base) ? 'invalid_starlark' : /gradle|toml/.test(base) ? 'invalid_gradle' : 'invalid_json') }

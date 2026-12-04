@@ -2911,3 +2911,20 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10721: MUST give FR10720 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`; the sealed snapshot's normalised dump is that of the build before this change.
 - FR10730: MUST run a patched copy's row-link check (the full-text index size and the symbols, files and external symbols every assertion names), which reads whole tables, on a validation thread started where validation starts and awaited before the seal, as a whole build's whole-file checks are (FR10120); a thread that cannot run falls back to the same check in place, and a build without the thread file checks in place (#625).
 - FR10731: MUST give FR10730 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`; the sealed snapshot's normalised dump is that of the build before this change.
+- FR10760: MUST, for each package.json read in full, record one `defines_config` fact per top-level key and per key one level down (`federation`, `federation.name`, `dependencies.react`), from the file, naming module `package.json` and the dotted key.
+- FR10761: MUST cite each such fact at the key's line and bytes, from the key to the end of its value.
+- FR10762: MUST read literals only, evaluate nothing, and skip a package.json under `testdata` or `vendor`.
+- FR10763: MUST give a package.json or federation config that is not valid JSON or not an object a failed coverage disposition and no facts, so that a key is concluded absent only from a file read in full.
+- FR10764: MUST, for a JSON module-federation config (`module-federation.config.json`, `federation.json`), record one `defines_config` fact per `shared` dependency, naming module `module-federation` and the package, at the entry's line and bytes.
+- FR10765: MUST record `singleton`, `eager` and `import` as written in the fact's detail, and omit a setting the entry does not state.
+- FR10766: MUST give the array form of `shared` (`["react"]`, and objects inside the array) entries, those of a plain string with no settings.
+- FR10767: MUST give a string value (`"react": "^18"`) an entry with no settings.
+- FR10768: MUST give a file whose `shared` or setting is not a literal (not an object or array, a setting that is an object or array) a partial coverage disposition and no guessed value.
+- FR10769: MUST give each of FR10760 to FR10768 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10770: MUST, for a `module-federation.config.(ts|js|mjs|cjs)`, record one `defines_config` fact per `shared` dependency of its default export or `module.exports` object literal, in the same shape as a JSON entry (module `module-federation`, form `module_federation_shared`).
+- FR10771: MUST do the same for the object literal argument of `new ModuleFederationPlugin({...})` in any TypeScript or JavaScript file, however the class is named (`require('webpack').container.ModuleFederationPlugin`, a `@module-federation/*` import or an alias of it).
+- FR10772: MUST record `singleton`, `eager` and `import` as written (`true`, `false`, a string), cited at the entry's line and bytes, and omit a setting the entry does not state.
+- FR10773: MUST give the array form of `shared` (`['react']`, and objects inside the array) and a string value (`react: '^18'`) entries with no settings.
+- FR10774: MUST give a file whose `shared`, entry key, setting key or setting value is a spread, identifier, call, computed key or shorthand a partial coverage disposition (the framework capability) and no fact or value guessed for it; nothing is evaluated.
+- FR10775: MUST keep these facts per file, so a one-edit index replays the unchanged files and seals what a clean index of the same tree seals; the TypeScript adapter is 0.2.44.
+- FR10776: MUST give each of FR10770 to FR10775 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

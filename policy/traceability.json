@@ -6733,6 +6733,57 @@
     "FR10755": [
       "packages/proofmesh/test/csharp.typed-executors-1043c.test.ts"
     ],
+    "FR10760": [
+      "packages/proofmesh/test/config-facts-1061.test.ts"
+    ],
+    "FR10761": [
+      "packages/proofmesh/test/config-facts-1061.test.ts"
+    ],
+    "FR10762": [
+      "packages/proofmesh/test/config-facts-1061.test.ts"
+    ],
+    "FR10763": [
+      "packages/proofmesh/test/config-facts-1061.test.ts"
+    ],
+    "FR10764": [
+      "packages/proofmesh/test/config-facts-1061.test.ts"
+    ],
+    "FR10765": [
+      "packages/proofmesh/test/config-facts-1061.test.ts"
+    ],
+    "FR10766": [
+      "packages/proofmesh/test/config-facts-1061.test.ts"
+    ],
+    "FR10767": [
+      "packages/proofmesh/test/config-facts-1061.test.ts"
+    ],
+    "FR10768": [
+      "packages/proofmesh/test/config-facts-1061.test.ts"
+    ],
+    "FR10769": [
+      "packages/proofmesh/test/config-facts-1061.test.ts"
+    ],
+    "FR10770": [
+      "packages/proofmesh/test/federation-literals-1061.test.ts"
+    ],
+    "FR10771": [
+      "packages/proofmesh/test/federation-literals-1061.test.ts"
+    ],
+    "FR10772": [
+      "packages/proofmesh/test/federation-literals-1061.test.ts"
+    ],
+    "FR10773": [
+      "packages/proofmesh/test/federation-literals-1061.test.ts"
+    ],
+    "FR10774": [
+      "packages/proofmesh/test/federation-literals-1061.test.ts"
+    ],
+    "FR10775": [
+      "packages/proofmesh/test/federation-literals-1061.test.ts"
+    ],
+    "FR10776": [
+      "packages/proofmesh/test/federation-literals-1061.test.ts"
+    ],
     "FR10680": [
       "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
     ],
