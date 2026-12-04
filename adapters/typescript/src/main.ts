@@ -11,7 +11,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.41'
+const VERSION = '0.2.42'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -2143,7 +2143,7 @@ const VSCODE_CALLS = new Set(['registerSingleton', 'registerAction2'])
  * Action2 { ... })`, whose constructor calls `super({ id })` with a string the type checker knows, makes the command `id` expose the class's `run`, rule
  * vscode_action2; an id or a `run` it cannot read is an unresolved `exposes`.
  */
-// shortcut: `registerSingleton(IFoo, new SyncDescriptor(Foo))` and an inherited `run` are not read; add them when a repository relies on them.
+// `new SyncDescriptor(Foo, ...)` stands for `Foo`; the id and `run` are the nearest ones up the `extends` chain (FR10660 to FR10663).
 function indexVscode(progress: () => void): void {
   const stringOf = (e: TS.Expression | undefined): string | undefined => {
     if (!e) return undefined
@@ -2163,7 +2163,8 @@ function indexVscode(progress: () => void): void {
     use(projectOf.get(file)!)
     globalSites.get(file)!.push(node.pos)
     const site = { path: file, range: range(sf, node.getStart(sf), node.getEnd()) }, facts = routeFacts.get(file) ?? routeFacts.set(file, []).get(file)!
-    const [first, second] = node.arguments
+    const [first, secondArg] = node.arguments
+    const second = secondArg && ts.isNewExpression(secondArg) && ts.isIdentifier(secondArg.expression) && secondArg.expression.text === 'SyncDescriptor' && secondArg.arguments?.[0] ? secondArg.arguments[0] : secondArg
     if (node.expression.text === 'registerSingleton') {
       if (!first || !second || !ts.isIdentifier(first)) continue
       const service = declsOf(first), made = service.find((d) => ts.isVariableDeclaration(d) && d.initializer && ts.isCallExpression(d.initializer) && ts.isIdentifier(d.initializer.expression) && d.initializer.expression.text === 'createDecorator')
@@ -2178,19 +2179,31 @@ function indexVscode(progress: () => void): void {
     }
     const cls = first && (ts.isClassExpression(first) ? first : ts.isIdentifier(first) ? declsOf(first).find(ts.isClassDeclaration) : undefined)
     if (!cls) continue
-    const ctor = cls.members.find(ts.isConstructorDeclaration)
-    let id: string | undefined
-    const find = (n: TS.Node): void => {
-      if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.SuperKeyword && n.arguments[0] && ts.isObjectLiteralExpression(n.arguments[0])) {
-        const prop = n.arguments[0].properties.find((x): x is TS.PropertyAssignment => ts.isPropertyAssignment(x) && x.name.getText(sf) === 'id')
-        id = stringOf(prop?.initializer)
-      } else ts.forEachChild(n, find)
+    // The class and its ancestors, nearest first (a cycle or an unresolved base ends the chain).
+    const chain: TS.ClassLikeDeclaration[] = []
+    for (let c: TS.ClassLikeDeclaration | undefined = cls; c && !chain.includes(c) && chain.length < 20;) {
+      chain.push(c)
+      const base: TS.Expression | undefined = c.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]?.expression
+      c = base ? declsOf(base).find(ts.isClassDeclaration) : undefined
     }
-    if (ctor) find(ctor)
-    const run = cls.members.find((m): m is TS.MethodDeclaration => ts.isMethodDeclaration(m) && m.name.getText(sf) === 'run')
+    let id: string | undefined
+    for (const c of chain) {
+      const csf = c.getSourceFile()
+      const find = (n: TS.Node): void => {
+        if (id === undefined && ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.SuperKeyword && n.arguments[0] && ts.isObjectLiteralExpression(n.arguments[0])) {
+          const prop = n.arguments[0].properties.find((x) => (ts.isPropertyAssignment(x) || ts.isShorthandPropertyAssignment(x)) && x.name.getText(csf) === 'id')
+          id = prop && (ts.isPropertyAssignment(prop) ? stringOf(prop.initializer) : ts.isShorthandPropertyAssignment(prop) ? stringOf(prop.name) : undefined)
+        } else ts.forEachChild(n, find)
+      }
+      const ctor = c.members.find(ts.isConstructorDeclaration)
+      if (ctor) find(ctor)
+      if (id !== undefined) break
+    }
+    const runOf = (c: TS.ClassLikeDeclaration) => c.members.find((m): m is TS.MethodDeclaration => ts.isMethodDeclaration(m) && !!m.body && m.name.getText(c.getSourceFile()) === 'run')
+    const run = chain.map(runOf).find(Boolean)
     let handler = run && declLocal.get(keyOf(run))
     // A method of an inline class is no symbol yet: it becomes a function named by its class, as an inline route handler does.
-    if (run && !handler) {
+    if (run && !handler && run.parent === cls) {
       const name = `${cls.name?.text ?? 'registerAction2(class)'}.run`, qualified = `${noExt(file)}:${name}`
       handler = unique(`${file}#function#${qualified}`)
       declLocal.set(keyOf(run), handler)
