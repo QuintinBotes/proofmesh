@@ -2738,6 +2738,8 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10231: MUST give FR10230 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10260: MUST, when get_relationships is asked for one direction and has no row of the asked types in it while rows of those types exist in the other (a route exposes its action, so `exposes` out of an action is empty), say in its limitations that the rows are in the other direction and name it, instead of answering with no row and no note (#992).
 - FR10261: MUST give each of FR10260 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10235: MUST give the methods of a NestJS class declared `@Controller({ path, version })` the same endpoints as `@Controller(path)`: `path` a string or an array of strings prefixes every route, and an object without `path` adds no prefix; `version` is ignored.
+- FR10236: MUST give FR10235 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10220: MUST write the files of the commit named by `index --rev` from its blobs byte for byte, so no `.gitattributes` conversion (`eol`, `text`, `ident`, filter drivers) and no `core.autocrlf` changes the bytes a snapshot hashes, sizes or addresses.
 - FR10221: MUST read the blobs with one `git cat-file --batch` process as a stream, writing each file as it arrives, so memory stays bounded by one blob however many files and bytes the commit holds.
 - FR10222: MUST write a mode 120000 entry as a symbolic link whose target is the blob's content, a mode 100755 entry as an executable file, and a gitlink as an empty directory, and keep LFS pointer files as the pointers they are in the commit.
