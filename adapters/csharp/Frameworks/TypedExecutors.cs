@@ -8,7 +8,7 @@ namespace Proofmesh.Adapter.CSharp;
 /// A typed executor (#1043): a call passes an argument of concrete class or struct type Q to a parameter typed as an interface (IQuery of a result, or a marker), and exactly one
 /// class in the repository implements a generic interface whose first type argument is Q and has a Handle, HandleAsync or Execute* method taking a Q. The executor resolves that
 /// handler from the service provider, so the call dispatches to it, as MediatR's does (settled in MediatR's Finish, which this rule's Finish runs before). It needs no knowledge
-/// of the executor's name. A call that a mediator or bus rule already dispatches is not read again; a Q with no handler or with two stays as it was.
+/// of the executor's name. A pipeline behaviour (a Handle that also takes the next delegate) is not a handler (FR10741). A call that a mediator or bus rule already dispatches is not read again; a Q with no handler or with two stays as it was.
 /// </summary>
 public sealed class TypedExecutors(DeclaredClients? declared = null) : IExtractor
 {
@@ -34,7 +34,7 @@ public sealed class TypedExecutors(DeclaredClients? declared = null) : IExtracto
                         {
                             if (context.LocalIdOf(request) is not { } requestId) continue;
                             var method = type.GetMembers().OfType<IMethodSymbol>().FirstOrDefault(m => m.MethodKind == MethodKind.Ordinary && (m.Name is "Handle" or "HandleAsync" || m.Name.StartsWith("Execute", StringComparison.Ordinal))
-                                && m.Parameters.FirstOrDefault()?.Type is { } first && SymbolEqualityComparer.Default.Equals(first, request));
+                                && m.Parameters.FirstOrDefault()?.Type is { } first && SymbolEqualityComparer.Default.Equals(first, request) && !m.Parameters.Any(p => p.Type.TypeKind == TypeKind.Delegate));
                             if (method is null || context.LocalIdOf(method) is not { } methodId) continue;
                             if (!handlers.TryGetValue(requestId, out var known)) handlers[requestId] = known = [];
                             known.Add((classId, methodId));
