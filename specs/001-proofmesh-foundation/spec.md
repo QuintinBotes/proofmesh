@@ -2921,3 +2921,10 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10767: MUST give a string value (`"react": "^18"`) an entry with no settings.
 - FR10768: MUST give a file whose `shared` or setting is not a literal (not an object or array, a setting that is an object or array) a partial coverage disposition and no guessed value.
 - FR10769: MUST give each of FR10760 to FR10768 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10770: MUST, for a `module-federation.config.(ts|js|mjs|cjs)`, record one `defines_config` fact per `shared` dependency of its default export or `module.exports` object literal, in the same shape as a JSON entry (module `module-federation`, form `module_federation_shared`).
+- FR10771: MUST do the same for the object literal argument of `new ModuleFederationPlugin({...})` in any TypeScript or JavaScript file, however the class is named (`require('webpack').container.ModuleFederationPlugin`, a `@module-federation/*` import or an alias of it).
+- FR10772: MUST record `singleton`, `eager` and `import` as written (`true`, `false`, a string), cited at the entry's line and bytes, and omit a setting the entry does not state.
+- FR10773: MUST give the array form of `shared` (`['react']`, and objects inside the array) and a string value (`react: '^18'`) entries with no settings.
+- FR10774: MUST give a file whose `shared`, entry key, setting key or setting value is a spread, identifier, call, computed key or shorthand a partial coverage disposition (the framework capability) and no fact or value guessed for it; nothing is evaluated.
+- FR10775: MUST keep these facts per file, so a one-edit index replays the unchanged files and seals what a clean index of the same tree seals; the TypeScript adapter is 0.2.44.
+- FR10776: MUST give each of FR10770 to FR10775 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

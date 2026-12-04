@@ -6763,6 +6763,27 @@
     "FR10769": [
       "packages/proofmesh/test/config-facts-1061.test.ts"
     ],
+    "FR10770": [
+      "packages/proofmesh/test/federation-literals-1061.test.ts"
+    ],
+    "FR10771": [
+      "packages/proofmesh/test/federation-literals-1061.test.ts"
+    ],
+    "FR10772": [
+      "packages/proofmesh/test/federation-literals-1061.test.ts"
+    ],
+    "FR10773": [
+      "packages/proofmesh/test/federation-literals-1061.test.ts"
+    ],
+    "FR10774": [
+      "packages/proofmesh/test/federation-literals-1061.test.ts"
+    ],
+    "FR10775": [
+      "packages/proofmesh/test/federation-literals-1061.test.ts"
+    ],
+    "FR10776": [
+      "packages/proofmesh/test/federation-literals-1061.test.ts"
+    ],
     "FR10680": [
       "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
     ],
