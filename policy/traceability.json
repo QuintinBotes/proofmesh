@@ -6505,6 +6505,24 @@
     "FR10521": [
       "packages/proofmesh/test/relationships-dispatch-hint-1018.test.ts"
     ],
+    "FR10680": [
+      "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
+    ],
+    "FR10681": [
+      "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
+    ],
+    "FR10682": [
+      "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
+    ],
+    "FR10683": [
+      "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
+    ],
+    "FR10684": [
+      "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
+    ],
+    "FR10685": [
+      "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
+    ],
     "FR10270": [
       "packages/proofmesh/test/unused-no-references-988.test.ts"
     ],

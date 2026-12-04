@@ -2780,6 +2780,12 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10491: MUST give FR10490 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10520: MUST, when get_relationships is asked inbound and the subject has inbound edges of `dispatches_to`, `handles` or `consumes` that the asked types leave out, say in its limitations how many there are and the `types` value that lists them, instead of answering with no row and no note (#1018; a handler is reached by `dispatches_to`, not `calls`).
 - FR10521: MUST give each of FR10520 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10680: MUST, for C#, read a non-abstract class that implements a generic `IConsumer<T>` the repository does not declare (an external message bus's, not nopCommerce's) and has a `Consume` method as handling the message `T` declared in the repository, with an inferred `handles` edge.
+- FR10681: MUST give such a class a `job` the framework runs (a `runs` edge), so it is an entry point and not reported unused.
+- FR10682: MUST give a non-abstract class deriving from a generic base whose name ends in `Definition` and that the repository does not declare (`ConsumerDefinition<TConsumer>`) a `job` the framework runs, as the bus finds it by assembly scanning.
+- FR10683: MUST read these types by name, so a bus package that does not resolve gives the same edges.
+- FR10684: MUST NOT read an `IConsumer` or `*Definition` the repository declares, nor an `IConsumer` with another number of type arguments.
+- FR10685: MUST give each of FR10680 to FR10684 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10492: MUST follow an Express router returned by a workspace function (`createRouter()`, also `const router = await createRouter()`) to the router it returns, so the routes defined on it are endpoints under every mount that names the call or the variable.
 - FR10493: MUST read `httpRouter.use(router)` (Backstage's `coreServices.httpRouter`) as a mount under `/api/<pluginId>` when the enclosing `createBackendPlugin({ pluginId: 'x' })` names the id as a string literal.
 - FR10494: MUST leave that mount unprefixed when the plugin id is not a string literal.
