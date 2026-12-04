@@ -170,6 +170,8 @@ export function resolvePhp(m: Model, rels: Rel[]): Map<Rel, Rel> {
       if (name) settle(rel, resolveClass(file, at, name), (s) => (rel.type === 'implements' ? s.kind === 'interface' : site?.kind === 'interface' ? s.kind === 'interface' : s.kind === 'class'))
       continue
     }
+    // `X::class` names a class, as `new X` does (#988).
+    if (rel.type === 'references' && rel.detail?.form === 'class_literal' && rel.detail.name) { settle(rel, resolveClass(file, at, rel.detail.name)); continue }
     const callee = rel.detail?.callee
     if (rel.type !== 'calls' || !callee) continue
     const qualifier = rel.detail?.qualifier

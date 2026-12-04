@@ -14,7 +14,7 @@ import { alembicFacts } from './alembic.js'
 import { ranger, schemaFacts } from './schema.js'
 import { byteOffsets, lastLine, parser, send, toolchain, type Range } from './common.js'
 
-const VERSION = '0.3.7'
+const VERSION = '0.3.9'
 type Sym = { local_id: string; path: string; kind: string; name: string; qualified_name: string; range: Range; signature: string | null; roles?: string[] }
 type Location = { uri?: string; targetUri?: string; range?: { start: { line: number; character: number } }; targetSelectionRange?: { start: { line: number; character: number } } }
 
@@ -702,6 +702,50 @@ async function overriddenIn(id: string, name: string, seen = new Set<string>()):
   return out
 }
 
+/** The positional arguments a method accepts after self, as a range: `*args` is unbounded, keyword-only parameters are not counted. */
+function arity(fn: Node): { min: number; max: number } {
+  let min = 0, max = 0
+  for (const p of (fn.childForFieldName('parameters')?.namedChildren ?? []).slice(1)) {
+    if (p.type === 'list_splat_pattern') max = Infinity
+    else if (p.type === 'keyword_separator') break
+    else if (p.type === 'identifier' || p.type === 'typed_parameter') { min++; max++ } else if (p.type === 'default_parameter' || p.type === 'typed_default_parameter') max++
+  }
+  return { min, max }
+}
+/** A class that lists `typing.Protocol` (also `Protocol[T]`) among its bases. */
+const isProtocol = (f: FileFacts, cls: Node) => (cls.childForFieldName('superclasses')?.namedChildren ?? []).some((b) => /^(?:typing|typing_extensions)\.Protocol$/.test(dotted(f, b.type === 'subscript' ? b.childForFieldName('value')! : b) ?? ''))
+type Methods = Map<string, { id: string; name: Node }>
+/** Every method a class has, its own and its repository bases' (the nearest declaration of a name wins). */
+async function allMethods(id: string, seen = new Set<string>()): Promise<Methods> {
+  const out: Methods = new Map()
+  if (seen.has(id)) return out
+  seen.add(id)
+  for (const b of await basesOf(id)) if (b.symbol) for (const [n, m] of await allMethods(b.symbol, seen)) out.set(n, m)
+  for (const [n, m] of await methodsOf(id)) out.set(n, m)
+  return out
+}
+let protocolsOf: Promise<Array<{ id: string; methods: Methods }>> | undefined
+/**
+ * Every Protocol in the repository that is only methods (#1008). A Protocol with a property, an annotated attribute or no method is left out:
+ * a class cannot be matched to it by method names alone.
+ */
+function protocols() {
+  return protocolsOf ??= (async () => {
+    const out: Array<{ id: string; methods: Methods }> = []
+    for (const file of [...pythonFiles].sort()) {
+      const f = await readFacts(file)
+      for (const [id, cls] of f.classes) {
+        if (!isProtocol(f, cls)) continue
+        const methods = await methodsOf(id), body = cls.childForFieldName('body')?.namedChildren ?? []
+        // shortcut: a Protocol that names another Protocol as a base is matched on its own methods only; widen when one shows up.
+        const attributes = body.some((c) => c.type === 'decorated_definition' || (c.type === 'expression_statement' && c.namedChildren[0]?.type !== 'string' && c.namedChildren[0]?.type !== 'ellipsis'))
+        if (methods.size && !attributes) out.push({ id, methods })
+      }
+    }
+    return out
+  })()
+}
+
 /** Every base outside the workspace a class derives from, directly or through its workspace bases. */
 async function ancestry(id: string, seen = new Set<string>()): Promise<string[]> {
   if (seen.has(id)) return []
@@ -831,6 +875,14 @@ async function djangoTable(file: string, id: string, cls: Node, app: string): Pr
   return { entity: id, file, site: name, rule: 'django_convention', table: `${app}_${name.text.toLowerCase()}`, inferred: 'Django names the table <app_label>_<model>; the app label is taken as the directory that holds the models, and an app config may set another' }
 }
 
+/** A SQLModel class declared `table=True` (#1007) is a table named `__tablename__`, else the lower-cased class name, as SQLModel names it. */
+async function sqlmodelTable(file: string, id: string, cls: Node): Promise<Mapping | undefined> {
+  const flag = cls.childForFieldName('superclasses')?.namedChildren.find((a) => a.type === 'keyword_argument' && a.childForFieldName('name')!.text === 'table')
+  if (flag?.childForFieldName('value')?.text !== 'True' || !(await ancestry(id)).includes('sqlmodel.SQLModel')) return undefined
+  const name = cls.childForFieldName('name')!
+  return { entity: id, file, site: name, rule: 'sqlmodel_convention', table: name.text.toLowerCase() }
+}
+
 /**
  * Every entity-to-table mapping in the repository. A table is one symbol, declared at its first mapping site in path order, and a
  * mapping may sit in another file than that site, so these are workspace facts. A declarative class without `__tablename__` that
@@ -865,7 +917,7 @@ async function tables(): Promise<{ symbols: Sym[]; relationships: unknown[] }> {
       const own = assigned(cls), tablename = own.get('__tablename__'), table = own.get('__table__')
       const m: Mapping | undefined = tablename ? { entity: id, file, site: tablename.parent!, rule: 'tablename', ...literal(tablename) }
         : table ? { entity: id, file, site: table.parent!, rule: 'table_attribute', ...(tableCall(table) ?? await tableNamed(file, table)) }
-        : app ? await djangoTable(file, id, cls, app) : undefined
+        : (await sqlmodelTable(file, id, cls)) ?? (app ? await djangoTable(file, id, cls, app) : undefined)
       if (m) mappings.push(m)
     }
   }
@@ -949,6 +1001,8 @@ const CONSTRUCTORS = new Map<string, { kind: Container['kind']; prefix?: string 
  *  shortcut: a fixed list of registering names, and a wrapping decorator of the same name on such an object counts too; extend the list for another framework. */
 const REGISTER_NAMES = 'tool|resource|prompt|command|group|on|on_event|event|listener|subscribe|handler|callback|middleware|errorhandler|exception_handler'
 const REGISTERS = new RegExp(`^(${REGISTER_NAMES})$`), REGISTERING_DECORATOR = new RegExp(`^@\\s*[\\w.]+\\.(${REGISTER_NAMES})\\b`)
+/** Flask and FastAPI decorators that register a function with the application, which calls it: error handlers and request hooks (#988). */
+const APP_HOOKS = new Set(['errorhandler', 'app_errorhandler', 'exception_handler', 'before_request', 'after_request', 'teardown_request', 'teardown_appcontext', 'before_app_request', 'after_app_request'])
 const HTTP_VERBS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options'])
 /** An endpoint as the ASP.NET Core rules name it: `<int:id>`, `<id>` and a path converter become `{id:int}`, `{id}` and the catch-all `{*rest}`, slashes single and trimmed. */
 function endpointOf(verb: string, route: string): string {
@@ -1022,16 +1076,21 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
       const right = a?.type === 'assignment' || a?.type === 'augmented_assignment' ? a.childForFieldName('right') : null
       return a?.childForFieldName('left')?.text === 'urlpatterns' && right?.type === 'list' ? right.namedChildren.filter((p) => p.type === 'call' && ['django.urls.path', 'django.urls.re_path'].includes(dotted(f, p.childForFieldName('function')!) ?? '')) : []
     })
-    if (!decorators.length && !registrations.length && !patterns.length) continue
+    // A task named by dotted string in a beat schedule (`CELERY_BEAT_SCHEDULE = {"x": {"task": "pkg.mod.fn"}}`, `conf.beat_schedule`) is run by Celery (#1011).
+    const beats = f.tree.rootNode.descendantsOfType('assignment').filter((a) => /(^|\.)(CELERY_BEAT_SCHEDULE|beat_schedule)$/.test(a.childForFieldName('left')!.text) && a.childForFieldName('right')?.type === 'dictionary')
+      .flatMap((a) => a.childForFieldName('right')!.descendantsOfType('pair').filter((p) => stringLiteral(p.childForFieldName('key')) === 'task' && stringLiteral(p.childForFieldName('value'))))
+    if (!decorators.length && !registrations.length && !patterns.length && !beats.length) continue
     await inOpenFile(file, async () => {
       for (const { def, expr } of decorators) {
         const call = expr.type === 'call' ? expr : null, callee = call ? call.childForFieldName('function')! : expr
         if (dotted(f, callee) === 'celery.shared_task') { jobs.push({ file, site: expr, rule: 'shared_task', fn: fn(def) }); continue }
+        if (/^django\.dispatch(\.dispatcher)?\.receiver$/.test(dotted(f, callee) ?? '')) { jobs.push({ file, site: expr, rule: 'django_receiver', fn: fn(def) }); continue }
         const method = callee.type === 'attribute' ? callee.childForFieldName('attribute')!.text : ''
         const routeish = method === 'task' || method === 'route' || method === 'api_route' || HTTP_VERBS.has(method)
-        if (!routeish && !REGISTERS.test(method)) continue
+        if (!routeish && !REGISTERS.test(method) && !APP_HOOKS.has(method)) continue
         const container = await containerAt(file, callee.childForFieldName('object')!)
         if (container?.kind === 'celery' && method === 'task') { jobs.push({ file, site: expr, rule: 'celery_task', fn: fn(def) }); continue }
+        if (APP_HOOKS.has(method) && container && ['flask', 'blueprint', 'fastapi', 'router'].includes(container.kind)) { jobs.push({ file, site: expr, rule: 'registration_decorator', fn: fn(def) }); continue }
         if (container?.kind === 'registry') { if (REGISTERS.test(method)) jobs.push({ file, site: expr, rule: 'registration_decorator', fn: fn(def) }); continue }
         if (!routeish || !call || method === 'task' || !container || container.kind === 'celery') continue
         // A path that is a name is a route all the same: the module constant's string, else the name in braces. Other expressions stay unread.
@@ -1043,6 +1102,11 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
         const verbs = HTTP_VERBS.has(method) ? [method] : listed.length ? listed : ['GET']
         const why = route === null ? 'the route is not a string literal' : verbs.includes(null) ? 'the methods are not string literals' : undefined
         routes.push({ container, file, site: expr, rule: container.kind === 'flask' || container.kind === 'blueprint' ? 'flask_route' : 'fastapi_route', route: route ?? '', ...(inferred ? { inferred } : {}), targets: verbs.map((v) => ({ verb: (v ?? '').toUpperCase(), handler: fn(def).local_id })), ...(why ? { why } : {}) })
+      }
+      for (const b of beats) {
+        const name = stringLiteral(b.childForFieldName('value'))!, at = name.lastIndexOf('.'), target = at > 0 ? moduleFile(name.slice(0, at)) : null
+        const sym = target ? (await readFacts(target)).symbols.find((s) => s.kind === 'function' && s.qualified_name === `${moduleOf(target!)}:${name.slice(at + 1)}`) : undefined
+        if (sym) jobs.push({ file, site: b, rule: 'celery_beat_schedule', fn: sym })
       }
       for (const call of registrations) {
         const callee = call.childForFieldName('function')!
@@ -1103,7 +1167,7 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
   }
   for (const j of jobs) {
     const site = { path: j.file, range: rangeOf(await readFacts(j.file), j.site) }, id = `fw#job#${j.fn.qualified_name}`
-    declare({ local_id: id, path: j.file, kind: 'job', name: j.fn.name, qualified_name: j.fn.qualified_name, range: site.range, signature: null })
+    declare({ local_id: id, path: j.fn.path, kind: 'job', name: j.fn.name, qualified_name: j.fn.qualified_name, range: j.fn.path === j.file ? site.range : j.fn.range, signature: null })
     relate({ type: 'runs', origin: 'framework_adapter', source: { symbol: id }, site, resolution: 'resolved', target: { symbol: j.fn.local_id }, detail: { rule: j.rule } })
   }
   return { symbols, relationships }
@@ -1295,6 +1359,20 @@ async function analyseWithPyright(file: string) {
   for (const id of f.classes.keys()) {
     for (const [name, m] of await methodsOf(id)) {
       for (const target of new Set(await overriddenIn(id, name))) relationships.push({ type: 'overrides', origin: 'semantic_resolver', source: { symbol: m.id }, site: { path: file, range: rangeOf(f, m.name) }, resolution: 'resolved', target: { symbol: target } })
+    }
+  }
+  // A class that defines every method of a Protocol, with an argument count that accepts its calls, structurally implements it: an inferred implements edge
+  // and an overrides edge per method, so a call through the Protocol reaches the class (#1008). `__init__` is not part of what a Protocol asks of its implementers.
+  for (const [id, cls] of f.classes) {
+    if (isProtocol(f, cls)) continue
+    const own = await allMethods(id)
+    for (const p of await protocols()) {
+      if (p.id === id || (await basesOf(id)).some((b) => b.symbol === p.id)) continue
+      const need = [...p.methods].filter(([n]) => n !== '__init__')
+      if (!need.length || !need.every(([n, pm]) => { const m = own.get(n); if (!m) return false; const a = arity(m.name.parent!), b = arity(pm.name.parent!); return a.min <= b.min && a.max >= b.max })) continue
+      const site = { path: file, range: rangeOf(f, cls.childForFieldName('name')!) }, inferred = 'the class defines every method of the Protocol with an argument count that accepts its calls; Python does not declare structural conformance'
+      relationships.push({ type: 'implements', origin: 'semantic_resolver', source: { symbol: id }, site, resolution: 'resolved', target: { symbol: p.id }, detail: { inferred } })
+      for (const [n, pm] of need) relationships.push({ type: 'overrides', origin: 'semantic_resolver', source: { symbol: own.get(n)!.id }, site: { path: file, range: rangeOf(f, own.get(n)!.name) }, resolution: 'resolved', target: { symbol: pm.id }, detail: { inferred } })
     }
   }
   const resources = await resourcesIn(file)
