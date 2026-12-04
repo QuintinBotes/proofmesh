@@ -12,7 +12,7 @@ import type { AnalyzeResponse, InitializeResponse } from '../core/generated.js'
 import { Catalog, type SnapshotRow } from '../meshstore/catalog.js'
 import { acquireIndexLock, type HeldLock } from '../meshstore/index-lock.js'
 import { changedKeys, trackChanges } from '../meshstore/delta.js'
-import { patchedViolation } from './patch-validate.js'
+import { startValidation, type Validation } from './validate.js'
 import { capturedFileHashes, cloneStagingStore, readThrough, READ_THROUGH_MAX_BYTES, createStagingStore, deferIndexes, faultPoint, FORMAT_VERSION, metaValue, openSnapshot, openStagingStore, restoreIndexes, sealAndPublish, sealedPath, stagingDir } from '../meshstore/snapshot.js'
 import { CAPS, computeSummary } from '../query/summary.js'
 import { fillAggregates } from '../query/overview.js'
@@ -520,6 +520,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     if (patch) trackChanges(db)
     let analysed = false
     let measuring: Measuring | undefined
+    let validation: Validation | undefined
     const reuse = { reused: 0, analysed: 0 }
     try {
       // Memoised: the writer asks for a file's id and size once per fact, millions of times on a large repository.
@@ -1055,7 +1056,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       db.prepare("insert into meta (key, value) values ('ffi_seams', ?)").run(ffiCensus(ffi))
       if (cycles.length) db.prepare("insert into meta (key, value) values ('module_cycles', ?)").run(canonicalJson(cycles))
       progress({ phase: 'check', stage: 'validate', done: 0, total: 0 })
-      validate(db, store, !!patch)
+      validation = startValidation(db, store, !!patch)
       progress({ phase: 'check', stage: 'aggregates', done: 0, total: 0 })
       // Planner statistics are part of the sealed file, so queries on large snapshots choose the selective index.
       db.exec('drop table resume_batch; drop table resume_meta')
@@ -1095,6 +1096,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         .flatMap(r => cache!.snapshotRows(r.spec.id, r.keys!, hashOf).filter(row => { const f = fileResults.get(row.path); return f?.status === 'failed' && f.detail !== DIED && f.detail !== 'memory_budget' && !sealedHashes.has(row.path) }).map(({ adapter, path: p, input, content }) => ({ adapter, path: p, input, content })))
       const failedFacts = [...failedBy, ...[...notUtf8].map((p) => ({ adapter: '', path: p, input: hashOf.get(p)!, content: hashOf.get(p)! }))]
       if (failedFacts.length) db.prepare("insert into meta (key, value) values ('failed_facts', ?)").run(canonicalJson(failedFacts))
+      // The whole-file checks of validate run on their own threads beside the stages since; the seal needs the file to itself.
+      progress({ phase: 'check', stage: 'validation', done: 0, total: 0 })
+      await validation!.finish()
       await Promise.all([durable, factsDurable])
       progress({ phase: 'seal', stage: 'publish', done: 0, total: 0 })
       await sealAndPublish(catalog, db, stagingFile, snapshotId, repo.id, keepCurrent, patch && { base: patch.base.id, keys: changedKeys(db) })
@@ -1111,6 +1115,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         try { const kept = (db.prepare('select count(*) as n from resume_batch where batch >= 0').get() as { n: number }).n; { e.details.batches_kept = kept; e.details.batches_total = runs.reduce((n, r) => n + Math.ceil(r.sources.length / BATCH()), 0) } } catch { /* a checkpoint that cannot be read is not reported */ }
       }
       measuring?.stop()
+      validation?.stop()
       if (db.open) db.close()
       if (e instanceof NotPatchable) { if (analysed) e.reuse = reuse }
       else catalog.markFailed(snapshotId, storedMessage(e))
@@ -1885,38 +1890,4 @@ function fillSites(db: Database.Database, progress: (done: number, total: number
     }
     candidates.run(...(ids ? [JSON.stringify(ids)] : []))
   })()
-}
-
-function validate(db: Database.Database, store: EvidenceStore, patched = false): void {
-  const fail = (what: string) => { throw new ProofmeshError('INTERNAL_ERROR', `snapshot validation failed: ${what}`) }
-  const one = <T>(sql: string) => db.prepare(sql).get() as T
-  if (one<{ n: number }>("select count(*) n from file where disposition = 'pending'").n) fail('files still pending')
-  // A patched copy checks the rows written since it was copied (see patchedViolation): the rest is a sealed snapshot's own, which passed everything
-  // when it was sealed, and the page structure of the copy is that file's, so quick_check's read of every page is left out too.
-  if (patched && db.pragma('ignore_check_constraints', { simple: true })) fail('check constraints ignored while writing')
-  let narrow: string | undefined | null = null
-  // A check that cannot run is the whole check, never a skipped one.
-  if (patched) try { narrow = patchedViolation(db, store) } catch (e) { log('warning', 'patched validation fell back to the whole check', { error: String(e) }) }
-  if (narrow) fail(narrow)
-  if (narrow === null) {
-    // The indexes were built by this process a moment ago, so only the file's page structure and every row's CHECK and NOT NULL constraints are checked: integrity_check
-    // also re-reads every index against its table, at about 0.4 s a snapshot. A whole build wrote its rows unchecked, and quick_check skips the CHECK constraints while they are ignored.
-    db.pragma('ignore_check_constraints = OFF')
-    const integrity = db.pragma('quick_check') as Array<{ quick_check: string }>
-    if (integrity[0]?.quick_check !== 'ok') fail(`quick_check: ${integrity[0]?.quick_check}`)
-    if ((db.pragma('foreign_key_check') as unknown[]).length) fail('foreign_key_check')
-    for (const ev of db.prepare('select distinct object_hash, max(end_byte) end_byte from evidence group by object_hash').iterate() as Iterable<{ object_hash: string; end_byte: number }>) {
-      const size = store.size(ev.object_hash)
-      if (size === undefined || ev.end_byte > size) fail(`evidence object ${ev.object_hash} missing or too short`)
-    }
-    const edges = one<{ n: number }>('select count(*) n from edge').n
-    const resolvedAssertions = one<{ n: number }>("select count(*) n from assertion where resolution in ('resolved','resolved_external')").n
-    const matched = one<{ n: number }>('select count(*) n from edge e join assertion a on a.id = e.assertion_id and a.source_id = e.src and a.target_id = e.dst and a.resolution = e.resolution and a.type = e.type').n
-    if (edges !== resolvedAssertions || matched !== edges) fail('edge and assertion correspondence')
-  }
-  if (one<{ n: number }>('select count(*) n from symbol').n !== one<{ n: number }>('select count(*) n from symbol_fts').n) fail('full-text index size')
-  const danglingSource = one<{ n: number }>("select count(*) n from assertion a where (a.source_kind = 'symbol' and not exists (select 1 from symbol s where s.id = a.source_id)) or (a.source_kind = 'file' and not exists (select 1 from file f where f.id = a.source_id))").n
-  const danglingTarget = one<{ n: number }>("select count(*) n from assertion a where (a.target_kind = 'symbol' and not exists (select 1 from symbol s where s.id = a.target_id)) or (a.target_kind = 'file' and not exists (select 1 from file f where f.id = a.target_id)) or (a.target_kind = 'external' and not exists (select 1 from external_symbol x where x.id = a.target_id))").n
-  if (danglingSource || danglingTarget) fail('assertion references')
-  log('debug', 'snapshot validated', { narrow: narrow === undefined })
 }
