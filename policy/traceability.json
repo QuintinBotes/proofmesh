@@ -6565,6 +6565,18 @@
     "FR10231": [
       "packages/proofmesh/test/typescript-lazy-default-987.test.ts"
     ],
+    "FR10710": [
+      "packages/proofmesh/test/session-trail.test.ts"
+    ],
+    "FR10711": [
+      "packages/proofmesh/test/session-trail.test.ts"
+    ],
+    "FR10712": [
+      "packages/proofmesh/test/session-trail.test.ts"
+    ],
+    "FR10713": [
+      "packages/proofmesh/test/session-trail.test.ts"
+    ],
     "FR10460": [
       "packages/proofmesh/test/go-implements-1013.test.ts"
     ],
@@ -6657,6 +6669,15 @@
     ],
     "FR10402": [
       "packages/proofmesh/test/python-sqlmodel-tables-1007.test.ts"
+    ],
+    "FR10353": [
+      "packages/proofmesh/test/barrel-994.test.ts"
+    ],
+    "FR10354": [
+      "packages/proofmesh/test/barrel-994.test.ts"
+    ],
+    "FR10355": [
+      "packages/proofmesh/test/barrel-994.test.ts"
     ],
     "FR10050": [
       "packages/proofmesh/test/pii-sibling-969.test.ts"

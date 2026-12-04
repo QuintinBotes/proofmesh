@@ -7,7 +7,7 @@
 | symbol | path:line | relation | basis | of |
 | --- | --- | --- | --- | --- |
 | `auditorScore` | `src/roles/auditor.ts:3` | calls | observed | `mean` modified |
-| `index.ts` | `src/index.ts:1` | imports | observed | `mean` modified |
+| `src/index.ts` | `src/index.ts:1` | references | observed | `mean` modified |
 
 <details><summary>1 tested dependent</summary>
 

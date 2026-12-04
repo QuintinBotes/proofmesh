@@ -56,7 +56,7 @@ describe('#114 the session trail: what a session read, and the dependents of its
     expect(fresh().trail_recording).toBe(false)
   }, 120000)
 
-  it('FR612 FR613 scenarios 2 and 4, SC-002: get_session_trail returns the five entries in order and the unopened dependents, exactly analyze_impact minus what was opened', async () => {
+  it('FR612 FR613 FR10710 FR10711 FR10712 FR10713 scenarios 2 and 4, SC-002: get_session_trail returns the five entries in order and the unopened dependents, exactly analyze_impact minus what was opened', async () => {
     const { repo, dataDir, repoId, formatAmount } = await setup()
     expect(cli(['--data-dir', dataDir, 'trail', 'on', repoId]).status).toBe(0)
     expect(record(dataDir, scenario(repoId, formatAmount)).stdout).toMatch(/^recorded 5 entries/)
@@ -84,8 +84,8 @@ describe('#114 the session trail: what a session read, and the dependents of its
       const [changed] = env.data.changed
       // invoiceTotal is in packages/billing, which the Grep searched; handleInvoice is nowhere in the trail.
       expect(changed!.searched_only.map((d) => [d.name, d.path, d.line])).toEqual([['invoiceTotal', 'packages/billing/src/invoice.ts', 9]])
-      expect(changed!.never_seen.map((d) => [d.name, d.path, d.line])).toEqual([['handleInvoice', 'packages/api/src/handler.ts', 5]])
-      // SC-002: the unopened dependents are analyze_impact's dependents less those whose file the session opened.
+      expect(changed!.never_seen.map((d) => [d.name, d.path, d.line])).toEqual([['index.ts', 'packages/format/src/index.ts', 1], ['handleInvoice', 'packages/api/src/handler.ts', 5]])
+      // SC-002: the unopened dependents are analyze_impact's dependents less those whose file the session opened, references-only rows included (#1053).
       const impact = (tool(dataDir, 'analyze_impact', { subject_ids: [changedId] }).data.dependents as Array<{ id: string; path: string }>)
       const opened = new Set(env.data.entries.filter((e) => e.kind === 'opened').map((e) => e.path))
       expect([...changed!.searched_only, ...changed!.never_seen].map((d) => d.id).sort()).toEqual(impact.filter((d) => !opened.has(d.path)).map((d) => d.id).sort())
@@ -93,14 +93,15 @@ describe('#114 the session trail: what a session read, and the dependents of its
 
       // Over MCP it answers in the lean envelope by default, naming the snapshot it used and its limitations.
       const lean = ((await client.callTool({ name: 'get_session_trail', arguments: { session_id: SESSION } })).content as Array<{ text: string }>)[0]!.text
-      expect(lean.split('\n').slice(0, 9)).toEqual([
-        `# get_session_trail · 8 rows · ${snapshot} current`,
+      expect(lean.split('\n').slice(0, 10)).toEqual([
+        `# get_session_trail · 9 rows · ${snapshot} current`,
         '1 searched Grep packages/billing',
         '2 opened Read packages/format/src/currency.ts',
         '3 searched mcp__plugin_proofmesh_proofmesh__find_symbols .',
         '4 changed Edit packages/format/src/currency.ts',
         `5 claimed mcp__plugin_proofmesh_proofmesh__verify_claim ${formatAmount}`,
         'formatAmount packages/format/src/currency.ts:1 changed',
+        'packages/format/src/index.ts:1 never_seen depth=1',
         'handleInvoice packages/api/src/handler.ts:5 never_seen depth=2',
         'invoiceTotal packages/billing/src/invoice.ts:9 searched_only depth=1',
       ])
@@ -122,7 +123,7 @@ describe('#114 the session trail: what a session read, and the dependents of its
     const data = tool(dataDir, 'get_session_trail', { session_id: SESSION }).data as Trail
     expect(data.entries.map((e) => [e.outcome, e.agent_id ?? null])).toEqual([['ok', null], ['failed', null], ['ok', 'a1b2c3']])
     expect(data.changed[0]!.id).toBe(formatAmount)
-    expect(data.changed[0]!.never_seen.map((d) => d.name)).toEqual(['handleInvoice'])
+    expect(data.changed[0]!.never_seen.map((d) => d.name)).toEqual(['index.ts', 'handleInvoice'])
     expect(data.changed[0]!.searched_only).toEqual([])
   }, 120000)
 

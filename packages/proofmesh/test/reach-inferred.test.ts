@@ -78,7 +78,7 @@ describe('FR204 FR201 issue 21 scenario 3: an answer for a subject a precise tie
     const { dataDir: a } = await indexedDataDir(fixtureRepo('ts-invoicing'))
     const f = symbolId(a, 'packages/format/src/currency:formatAmount'), h = symbolId(a, 'packages/api/src/handler:handleInvoice')
     for (const [name, input, pinned] of [
-      ['analyze_impact', { subject_ids: [f] }, '57536f7f2d0db3fc'],
+      ['analyze_impact', { subject_ids: [f] }, 'fd6f44dfebfd8813'],
       ['find_tests', { subject_ids: [f] }, 'f94e846efa6a26c0'],
       ['trace_paths', { source_id: h, target_id: f }, 'c30ae989ea255dc7'],
     ] as const) {
