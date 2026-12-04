@@ -1379,7 +1379,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const types = (input.types as string[] | undefined) ?? [...IMPACT_TYPES, ...(env ? ['reads_env'] : []), ...(files ? ['imports'] : []), ...(typeOnly ? ['references'] : [])]
     const follow = resolveFollow(ctx.db, input.include_inferred, subjects)
     const across = input.include_workspace === true
-    const { reached_by, sites, ...r } = analyzeImpact(ctx.db, ctx.snapshot.id, subjects, types, ctx.limits.max_depth, across || input.include_observed === true ? Number.MAX_SAFE_INTEGER : ctx.limits.max_rows, undefined, follow.on)
+    const { reached_by, sites, referenced, ...r } = analyzeImpact(ctx.db, ctx.snapshot.id, subjects, types, ctx.limits.max_depth, across || input.include_observed === true ? Number.MAX_SAFE_INTEGER : ctx.limits.max_rows, undefined, follow.on, undefined, !types.includes('references') && !files && !env)
     // FR903: dependents in the other members of this repository's workspaces, through the packages it builds, after the local walk.
     const ws = across ? withWorkspace(ctx.catalog, ctx.repo, ctx.snapshot, ctx.db, (w) => {
       const reached = new Map<string, number>(), { membersOf } = structure(ctx.db, ctx.snapshot.id)
@@ -1410,6 +1410,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(ctx.lean ? [] : ['Potential impact, not a safety proof: only resolved relationships of the listed types are followed.']),
       ...(calls.count ? [`${calls.count} unresolved call site${calls.count === 1 ? '' : 's'} in this snapshot ${calls.count === 1 ? 'has an unknown target and' : 'have unknown targets and'} could also reach these symbols.`] : []),
       ...(r.stopped_by ? [`The search stopped at the ${r.stopped_by === 'max_depth' ? 'depth limit' : 'node budget'}; more code may be affected.`] : []),
+      ...(referenced ? [`${referenced} dependent${referenced === 1 ? ' only references' : 's only reference'} the subject or its members (a type, a property read; no call): listed at depth 1 and not followed further; add references to types to follow them at every depth.`] : []),
       ...inferredNotes(follow, sites, subjects.length),
       ...(!types.includes('imports') && subjects.some((id) => id.startsWith('file_') || fileAlias(ctx.db, id) !== undefined) ? ['A file is reached only through imports; add imports to types for the files that depend on it.'] : []),
       ...leanReferencesNote(ctx, types),

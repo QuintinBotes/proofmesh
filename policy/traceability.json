@@ -6286,6 +6286,15 @@
     "FR10185": [
       "packages/proofmesh/test/edit-host-625-startup.test.ts"
     ],
+    "FR10265": [
+      "packages/proofmesh/test/impact-references-989.test.ts"
+    ],
+    "FR10266": [
+      "packages/proofmesh/test/impact-references-989.test.ts"
+    ],
+    "FR10267": [
+      "packages/proofmesh/test/impact-references-989.test.ts"
+    ],
     "FR10050": [
       "packages/proofmesh/test/pii-sibling-969.test.ts"
     ],
