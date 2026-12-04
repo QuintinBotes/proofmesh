@@ -11,7 +11,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.44'
+const VERSION = '0.2.45'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -836,23 +836,84 @@ function compareMembers(a: { node: TS.TypeNode; text: string }, b: { node: TS.Ty
   return a.text < b.text ? -1 : a.text > b.text ? 1 : 0
 }
 
+const memberName = (m: TS.TypeElement) => (m.name as { text?: string } | undefined)?.text
+const compareNames = (a: TS.TypeElement, b: TS.TypeElement) => { const x = memberName(a) ?? '', y = memberName(b) ?? ''; return x < y ? -1 : x > y ? 1 : 0 }
+/** The property names, sorted, of each mapped type a signature can print as a type literal: their order is the order the checker created the key union's literal types in (#1066). */
+function mappedKeys(sig: TS.Signature): Set<string> {
+  const keys = new Set<string>(), seen = new Set<TS.Type>()
+  const visitSignature = (s: TS.Signature) => { for (const p of s.parameters) visit(checker.getTypeOfSymbol(p)); visit(checker.getReturnTypeOfSignature(s)) }
+  const visit = (t: TS.Type): void => {
+    if (seen.has(t)) return
+    seen.add(t)
+    t.aliasTypeArguments?.forEach(visit)
+    if (t.isUnionOrIntersection()) return t.types.forEach(visit)
+    const flags = t.flags & ts.TypeFlags.Object ? (t as TS.ObjectType).objectFlags : 0
+    if (flags & ts.ObjectFlags.Reference) checker.getTypeArguments(t as TS.TypeReference).forEach(visit)
+    // Classes and interfaces print by name; only anonymous and mapped types print their members.
+    if (!(flags & (ts.ObjectFlags.Anonymous | ts.ObjectFlags.Mapped))) return
+    const props = checker.getPropertiesOfType(t)
+    if (flags & ts.ObjectFlags.Mapped) keys.add([...new Set(props.map((p) => p.name))].sort().join('\n'))
+    for (const p of props) visit(checker.getTypeOfSymbol(p))
+    for (const s of [...t.getCallSignatures(), ...t.getConstructSignatures()]) visitSignature(s)
+    for (const i of checker.getIndexInfosOfType(t)) visit(i.type)
+  }
+  visitSignature(sig)
+  return keys
+}
+
+/** TypeScript's default truncation length (defaultMaximumTruncationLength), applied here to the canonical text. */
+const TRUNCATE_AT = 160
+
 /**
  * The checker prints union and intersection members in the order their types were created over the whole program, so an unchanged file's
  * signature changed when another file did (#687). Members are printed in a fixed order instead (memberRank, then value or text),
- * nested types first, so the order is canonical at every level.
+ * nested types first, so the order is canonical at every level. A mapped type's properties come in its key union's order, so they are
+ * sorted by name; and the checker truncates in its own order, so the signature is built whole (up to TypeScript's no-truncation limit)
+ * and truncated after sorting, as the checker would at 160 characters (#1066).
  */
 function canonicalSignature(sig: TS.Signature): string {
-  // The flags signatureToString passes: IgnoreErrors and WriteTypeParametersInQualifiedName.
-  const decl = checker.signatureToSignatureDeclaration(sig, ts.SyntaxKind.CallSignature, undefined, (70221824 | 512) as TS.NodeBuilderFlags)
+  // The flags signatureToString passes: IgnoreErrors and WriteTypeParametersInQualifiedName. The 7th argument is maximumLength.
+  const build = checker.signatureToSignatureDeclaration as (...a: unknown[]) => TS.SignatureDeclaration | undefined
+  const decl = build(sig, ts.SyntaxKind.CallSignature, undefined, 70221824 | 512, undefined, undefined, 1e6)
   if (!decl) return checker.signatureToString(sig)
+  const mapped = mappedKeys(sig)
   const [canonical] = ts.transform(decl, [(context) => {
     const visit = (node: TS.Node): TS.Node => {
       const n = ts.visitEachChild(node, visit, context)
+      if (ts.isTypeLiteralNode(n)) {
+        if (!mapped.has([...new Set(n.members.map(memberName).filter((m) => m !== undefined))].sort().join('\n'))) return n
+        // Index and call signatures, which have no name, stay first in their order.
+        return context.factory.updateTypeLiteralNode(n, context.factory.createNodeArray([...n.members].sort(compareNames)))
+      }
       if (!ts.isUnionTypeNode(n) && !ts.isIntersectionTypeNode(n)) return n
       const types = context.factory.createNodeArray(n.types.map((t) => ({ node: t, text: printed(t) })).sort(compareMembers).map((m) => m.node))
       return ts.isUnionTypeNode(n) ? context.factory.updateUnionTypeNode(n, types) : context.factory.updateIntersectionTypeNode(n, types)
     }
     return (root) => visit(root) as TS.SignatureDeclaration
+  }, (context) => {
+    const f = context.factory
+    let length = 0
+    // Past TRUNCATE_AT characters a type literal prints `{ ...; }` and a long member list its first members, `... n more ...` and its last.
+    const cut = (node: TS.Node): TS.Node => {
+      if (ts.isTypeLiteralNode(node) && length > TRUNCATE_AT) return f.createTypeLiteralNode([f.createPropertySignature(undefined, '...', undefined, undefined)])
+      const list: readonly TS.Node[] | undefined = ts.isUnionTypeNode(node) || ts.isIntersectionTypeNode(node) ? node.types : ts.isTypeLiteralNode(node) ? node.members : undefined
+      if (!list) {
+        if (!ts.forEachChild(node, () => true)) length += ((node as { text?: string }).text ?? ts.tokenToString(node.kind) ?? '').length + 2
+        return ts.visitEachChild(node, cut, context)
+      }
+      const kept: TS.Node[] = []
+      for (let i = 0; i < list.length; i++) {
+        if (length > TRUNCATE_AT && i + 2 < list.length - 1) {
+          const more = `... ${list.length - i - 1} more ...`
+          kept.push(ts.isTypeLiteralNode(node) ? f.createPropertySignature(undefined, more, undefined, undefined) : f.createTypeReferenceNode(more), cut(list.at(-1)!))
+          break
+        }
+        kept.push(cut(list[i]!))
+      }
+      return ts.isTypeLiteralNode(node) ? f.updateTypeLiteralNode(node, f.createNodeArray(kept as TS.TypeElement[]))
+        : ts.isUnionTypeNode(node) ? f.updateUnionTypeNode(node, f.createNodeArray(kept as TS.TypeNode[])) : f.updateIntersectionTypeNode(node as TS.IntersectionTypeNode, f.createNodeArray(kept as TS.TypeNode[]))
+    }
+    return (root) => cut(root) as TS.SignatureDeclaration
   }]).transformed
   // The single-line writer signatureToString uses prints each line break as one space.
   return printed(canonical!).replace(/\n\s*/g, ' ').replace(/;$/, '')

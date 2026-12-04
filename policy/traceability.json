@@ -6784,6 +6784,21 @@
     "FR10776": [
       "packages/proofmesh/test/federation-literals-1061.test.ts"
     ],
+    "FR10810": [
+      "packages/proofmesh/test/typescript-canonical-types-1066.test.ts"
+    ],
+    "FR10811": [
+      "packages/proofmesh/test/typescript-canonical-types-1066.test.ts"
+    ],
+    "FR10812": [
+      "packages/proofmesh/test/typescript-canonical-types-1066.test.ts"
+    ],
+    "FR10813": [
+      "packages/proofmesh/test/typescript-canonical-types-1066.test.ts"
+    ],
+    "FR10814": [
+      "packages/proofmesh/test/typescript-canonical-types-1066.test.ts"
+    ],
     "FR10680": [
       "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
     ],
