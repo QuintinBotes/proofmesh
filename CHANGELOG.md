@@ -3,6 +3,7 @@
 All notable changes are listed here. The format follows Keep a Changelog; versions follow semantic versioning.
 
 ## Unreleased
+- C# MEF exports are registrations (Closes #1035; FR10630 to FR10636): `[Export(typeof(IFoo))]` and any `Export*(typeof(IFoo), ...)` attribute give `Foo registered_as IFoo`, a bare `[Export]` registers the class as itself, and the parameters of an `[ImportingConstructor]` constructor are injected dependencies; C# adapter 0.1.23.
 - A lazily loaded component is a use (Closes #987; FR10230, FR10231): a literal `import('./x')` references the default export (or `.then((m) => m.X)`'s export X) of the module, so Angular `loadComponent` pages no longer read as unused.
 - `get_relationships` says where the rows are when the asked direction has none (#992; FR10260, FR10261): `exposes` out of a PHP or Ruby action returned no row and no note, because a route exposes its action; the answer now says that rows arrive at it and to pass direction in or both.
 - NestJS `@Controller({ path, version })` yields endpoints (Closes #991; FR10235, FR10236): the object form's `path` (string or array) prefixes the method routes like `@Controller('path')`; `version` is ignored.
