@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { execFile, spawnSync } from 'node:child_process'
+import { execFile, spawn, spawnSync } from 'node:child_process'
 import { ProofmeshError } from '../core/errors.js'
 import { BUILT_IN_REGISTRY, type Registry } from './languages.js'
 import { ADAPTER_LANGUAGE_NAMES, adapterLanguageId, detectLanguage, type Kind } from './language-detect.js'
@@ -321,19 +321,82 @@ export async function gitInfoAsync(root: string, rev = 'HEAD'): Promise<GitInfo>
 }
 
 /**
- * Writes the files of a commit into dir/tree from git objects alone, through a private index file and checkout-index with a
- * prefix, so the working tree at root, its HEAD and its index are never touched. LFS pointers stay pointers: smudging may fetch.
+ * Writes the files of a commit into dir/tree byte for byte from its blobs (ls-tree plus one cat-file --batch read as a stream), so no
+ * .gitattributes or core.autocrlf conversion applies and the working tree at root, its HEAD and its index are never touched (#984).
+ * LFS pointers stay pointers, being blobs. A gitlink becomes an empty directory, as checkout-index made it.
  */
-export function checkoutCommit(root: string, rev: string, dir: string): { tree: string; git: GitInfo } {
+export async function checkoutCommit(root: string, rev: string, dir: string): Promise<{ tree: string; git: GitInfo }> {
   const git = rev.startsWith('-') ? undefined : gitInfo(root, rev)
   if (!git?.commit) throw new ProofmeshError('INVALID_ARGUMENT', git && !git.available ? `${root} is not the top of a git working tree, so it has no commits to index` : `${rev} names no commit in ${root}`)
   const tree = path.join(dir, 'tree')
   fs.mkdirSync(tree, { recursive: true })
-  const env = { ...process.env, GIT_INDEX_FILE: path.join(dir, 'index'), GIT_LFS_SKIP_SMUDGE: '1' }
-  for (const args of [['read-tree', git.commit], ['checkout-index', '-a', '-f', `--prefix=${tree}${path.sep}`]]) {
-    const r = spawnSync('git', ['-C', root, ...args], { env, encoding: 'utf8' })
-    if (r.status !== 0) throw new ProofmeshError('INTERNAL_ERROR', `git ${args[0]} of ${git.commit} failed: ${r.stderr.trim()}`)
+  const fail = (what: string, detail: string) => new ProofmeshError('INTERNAL_ERROR', `git ${what} of ${git.commit} failed: ${detail.trim()}`)
+  const listed = spawnSync('git', ['-C', root, 'ls-tree', '-r', '-z', '--full-tree', git.commit], { maxBuffer: 1 << 30 })
+  if (listed.status !== 0) throw fail('ls-tree', String(listed.stderr))
+  const blobs: Array<{ mode: string; oid: string; dest: string }> = []
+  for (const line of listed.stdout.toString('utf8').split('\0')) {
+    const m = /^(\d+) (\w+) ([0-9a-f]+)\t([^]*)$/.exec(line)
+    if (!m) continue
+    const [, mode, type, oid, rel] = m as unknown as [string, string, string, string, string]
+    const dest = path.resolve(tree, rel)
+    if (path.isAbsolute(rel) || !dest.startsWith(tree + path.sep)) throw new ProofmeshError('INTERNAL_ERROR', `${git.commit} holds a path outside its tree: ${rel}`)
+    fs.mkdirSync(type === 'commit' ? dest : path.dirname(dest), { recursive: true })
+    if (type === 'blob') blobs.push({ mode, oid, dest })
   }
+  if (!blobs.length) return { tree, git }
+  const child = spawn('git', ['-C', root, 'cat-file', '--batch'], { stdio: ['pipe', 'pipe', 'pipe'] })
+  let stderr = ''
+  child.stderr.on('data', (d) => { stderr += d })
+  const exited = new Promise<number | null>((resolve) => child.on('close', resolve))
+  child.stdin.on('error', () => { /* a failed child is reported by its exit code */ })
+  // The requests go in beside the answers coming out, with backpressure, so neither pipe fills and waits on the other.
+  void (async () => {
+    for (let i = 0; i < blobs.length; i += 1000) {
+      if (!child.stdin.write(blobs.slice(i, i + 1000).map((b) => b.oid + '\n').join(''))) await new Promise((r) => child.stdin.once('drain', r))
+    }
+    child.stdin.end()
+  })()
+  let pending: Buffer = Buffer.alloc(0)
+  let index = 0
+  let fd = -1
+  let left = 0 // bytes of the current blob still to come, then its trailing newline
+  let link: Buffer[] = []
+  const finish = () => {
+    const b = blobs[index++]!
+    if (b.mode === '120000') { fs.rmSync(b.dest, { force: true }); fs.symlinkSync(Buffer.concat(link).toString('utf8'), b.dest) }
+    else { fs.closeSync(fd); if (b.mode === '100755') fs.chmodSync(b.dest, 0o755) }
+    fd = -1
+    link = []
+  }
+  try {
+    for await (const chunk of child.stdout as AsyncIterable<Buffer>) {
+      pending = pending.length ? Buffer.concat([pending, chunk]) : chunk
+      while (pending.length) {
+        if (left === 0) { // between blobs: a header line
+          const nl = pending.indexOf(10)
+          if (nl < 0) break
+          const header = pending.subarray(0, nl).toString('utf8').split(' ')
+          if (header[1] !== 'blob') throw fail('cat-file', `${blobs[index]?.oid} is ${header[1] ?? 'unreadable'}`)
+          left = Number(header[2]) + 1 // the blob's bytes, then a newline
+          pending = pending.subarray(nl + 1)
+          if (blobs[index]!.mode !== '120000') fd = fs.openSync(blobs[index]!.dest, 'w', 0o644)
+          continue
+        }
+        const take = Math.min(left, pending.length)
+        const body = pending.subarray(0, take === left ? take - 1 : take)
+        if (fd !== -1) fs.writeSync(fd, body); else link.push(Buffer.from(body))
+        left -= take
+        pending = pending.subarray(take)
+        if (left === 0) finish()
+      }
+    }
+  } catch (e) {
+    child.kill()
+    if (fd !== -1) fs.closeSync(fd)
+    throw e
+  }
+  const code = await exited
+  if (code !== 0 || index !== blobs.length) throw fail('cat-file', stderr || `read ${index} of ${blobs.length} blobs`)
   return { tree, git }
 }
 
