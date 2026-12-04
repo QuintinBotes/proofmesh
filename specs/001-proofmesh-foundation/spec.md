@@ -2734,3 +2734,5 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10102: MUST, when `proofmesh index` publishes a whole build, return without laying out the Observatory's Galaxy and Terrain: it prints no terrain line, `--timings` has no `terrain` stage and the data directory's cache holds neither layout (#624; it supersedes the lay-out of FR5801 and the line of FR8343).
 - FR10103: MUST build that layout from the sealed snapshot when `proofmesh serve` starts, or on the first view if it was not, and the layout is the same bytes whenever it is built.
 - FR10104: MUST give each of FR10100 to FR10103 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10230: MUST treat a literal `import('./x')` as a use of the class or function it hands on: the default export of `./x` for a bare `import()` or `.then((m) => m.default)`, export `X` for `.then((m) => m.X)`; the declaration gains a `references` row from the code holding the call (Angular `loadComponent` and `loadChildren` pages are not unused).
+- FR10231: MUST give FR10230 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
