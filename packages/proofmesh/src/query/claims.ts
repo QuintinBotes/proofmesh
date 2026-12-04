@@ -48,10 +48,18 @@ export function verify(db: Database.Database, store: EvidenceStore, p: Propositi
     ;[semantic, detail, assertions] = [u.outcome, u.detail, u.assertions]
     limitations.push(...u.limitations)
   } else if (p.type === 'relationship') {
-    const rows = db.prepare("select id from assertion where source_id = ? and type = ? and target_id = ? and resolution = 'resolved'").all(source, p.relationship, target) as Array<{ id: string }>
-    const open = (db.prepare("select count(*) as n from assertion where source_id = ? and type = ? and resolution in ('unresolved', 'candidate', 'ambiguous')").get(source, p.relationship) as { n: number }).n
+    // A class's calls and references are its members' (#1071): a claim phrased at class level rolls up the members of a source and of a target.
+    const rolls = ROLLUP_TYPES.has(p.relationship)
+    const from = rolls ? withMembers(db, source!) : [source!], to = rolls ? withMembers(db, target!) : [target!]
+    const ins = (ids: string[]) => ids.map(() => '?').join(',')
+    const rows = db.prepare(`select id from assertion where source_id in (${ins(from)}) and type = ? and target_id in (${ins(to)}) and resolution = 'resolved' order by id`).all(...from, p.relationship, ...to) as Array<{ id: string }>
+    const open = (db.prepare(`select count(*) as n from assertion where source_id in (${ins(from)}) and type = ? and resolution in ('unresolved', 'candidate', 'ambiguous')`).get(...from, p.relationship) as { n: number }).n
+    // A call to the interface or base member a target implements or overrides may dispatch to the target.
+    const viaBase = rolls && !rows.length ? (db.prepare(`select count(*) as n from assertion c join assertion b on b.source_id in (${ins(to)}) and b.type in ('implements', 'overrides') and b.resolution = 'resolved' and b.target_id = c.target_id where c.source_id in (${ins(from)}) and c.type = ? and c.resolution = 'resolved'`).get(...to, ...from, p.relationship) as { n: number }).n : 0
+    if (rolls && (from.length > 1 || to.length > 1)) limitations.push('A class or interface subject was checked through its members: a member of the source making the relationship, or one of the target\'s members receiving it, supports the claim.')
     assertions = rows.map((r) => r.id)
     ;[semantic, detail] = rows.length ? ['pass', `${rows.length} resolved ${p.relationship} assertion(s).`]
+      : viaBase ? ['inconclusive', `No resolved ${p.relationship} assertion to the target itself, but ${viaBase} to a member it implements or overrides, which may dispatch to it.`]
       : open ? ['inconclusive', `No resolved ${p.relationship} assertion, but ${open} unresolved site(s) of the source could be it.`]
       : ['fail', `No ${p.relationship} assertion from the source to the target, and none unresolved.`]
   } else {
@@ -80,6 +88,17 @@ export function verify(db: Database.Database, store: EvidenceStore, p: Propositi
   layers.push({ name: 'execution', outcome: 'not_run', detail: 'Approved execution is not available in this version.' })
   const verdict: Verdict = bad.length ? 'invalid' : unavailable.length ? 'inconclusive' : semantic === 'pass' ? 'supported' : semantic === 'fail' ? 'refuted' : 'inconclusive'
   return finish(layers, verdict, { assertions, evidence }, limitations)
+}
+
+const ROLLUP_TYPES = new Set(['calls', 'references'])
+const CONTAINER_KINDS = ['class', 'interface', 'struct', 'record', 'enum', 'trait', 'object']
+
+/** A type's id with the ids of the symbols declared inside it (the same file, within its range); any other symbol stands alone. */
+function withMembers(db: Database.Database, id: string): string[] {
+  const s = db.prepare('select kind from symbol where id = ?').get(id) as { kind: string } | undefined
+  if (!s || !CONTAINER_KINDS.includes(s.kind)) return [id]
+  const inside = db.prepare("select t.id from symbol t join symbol s on s.file_id = t.file_id where s.id = ? and t.id <> s.id and t.kind not in ('module', 'namespace', 'project', 'package') and t.start_byte >= s.start_byte and t.end_byte <= s.end_byte").all(id) as Array<{ id: string }>
+  return [id, ...inside.map((m) => m.id)]
 }
 
 /** One symbol's answer from find_unused (the same evidence and groups), as a claim: unused is supported, a resolved user refutes it, a possible user or a use without a call leaves it open. */

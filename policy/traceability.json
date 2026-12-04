@@ -6811,6 +6811,21 @@
     "FR10804": [
       "packages/proofmesh/test/write-overlap-624.test.ts"
     ],
+    "FR10830": [
+      "packages/proofmesh/test/claim-rollup-1071.test.ts"
+    ],
+    "FR10831": [
+      "packages/proofmesh/test/claim-rollup-1071.test.ts"
+    ],
+    "FR10832": [
+      "packages/proofmesh/test/claim-rollup-1071.test.ts"
+    ],
+    "FR10833": [
+      "packages/proofmesh/test/claim-rollup-1071.test.ts"
+    ],
+    "FR10834": [
+      "packages/proofmesh/test/claim-rollup-1071.test.ts"
+    ],
     "FR10810": [
       "packages/proofmesh/test/typescript-canonical-types-1066.test.ts"
     ],
