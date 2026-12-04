@@ -84,14 +84,14 @@ describe('FR8340 FR8341 FR8342 C# files are bound on every core, and the snapsho
   })
 })
 
-describe('FR8343 the terrain layout after publishing says it is running', () => {
-  it('FR8343 index prints a terrain line on stderr after the last phase', () => {
+describe('FR8343 an index lays out no terrain after publishing, so it has no terrain line to print (FR10102)', () => {
+  it('FR8343 index prints no terrain line on stderr', () => {
     const repo = tmpDir('pm-cs-ter-'), dataDir = tmpDir()
     fs.writeFileSync(path.join(repo, 'a.ts'), 'export const a = 1\n')
     cli(['--data-dir', dataDir, 'init']); cli(['--data-dir', dataDir, 'repo', 'add', repo])
     const r = cli(['--data-dir', dataDir, 'index', repo])
     expect(r.status, r.stderr).toBe(0)
-    expect(r.stderr).toMatch(/^\[\d+s\] terrain: laying out the Observatory view of the published snapshot$/m)
+    expect(r.stderr).not.toContain('terrain')
   }, 120000)
 })
 
