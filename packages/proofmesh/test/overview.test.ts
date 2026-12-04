@@ -19,7 +19,7 @@ describe('FR056 FR019 get_overview: the repository as a graph of areas', () => {
   it('a directory lists its files, a barrel file included, with the imports between them', () => {
     const o = view({ path: 'packages/billing/src' })
     expect(o.children.map((c) => [c.name, c.kind, c.symbols])).toEqual([['invoice.ts', 'file', 3], ['index.ts', 'file', 0]])
-    expect(o.links).toEqual([{ from: 'packages/billing/src/index.ts', to: 'packages/billing/src/invoice.ts', count: 1, by_type: { imports: 1 } }])
+    expect(o.links).toEqual([{ from: 'packages/billing/src/index.ts', to: 'packages/billing/src/invoice.ts', count: 3, by_type: { imports: 1, references: 2 } }])
   })
 
   it('a file lists its symbols', () => {

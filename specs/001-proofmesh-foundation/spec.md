@@ -1344,7 +1344,7 @@ From #39: a fresh clone starts from the snapshot a teammate or CI built for the 
 - FR083: MUST make TypeScript interface members (method signatures, and property signatures holding a function type) symbols of kind `method`, qualified `<module>:<Interface>.<member>` as class members are; one symbol per member name, which every overload of it resolves to.
 - FR084: MUST resolve a TypeScript call through a value typed as an interface or abstract class to that interface or class member, as the TypeScript checker does.
 - FR085: MUST emit TypeScript `implements` (class to interface, from `implements` clauses) and `inherits` (class to class and interface to interface, from `extends` clauses), each cited at the heritage clause's file and line.
-- FR086: MUST emit a TypeScript `references` for every non-declaration use of a repository class, interface, enum or type alias, cited at the use's file and line: type annotations, generics, `implements` and `extends`, `satisfies` and `typeof` count; import and export specifiers do not.
+- FR086: MUST emit a TypeScript `references` for every non-declaration use of a repository class, interface, enum or type alias, cited at the use's file and line: type annotations, generics, `implements` and `extends`, `satisfies` and `typeof` count; import specifiers do not, and an `export { x } from` is one (FR10353).
 - FR087: MUST include by default, in a caller query on a concrete member, the calls that reach it by dispatch: calls resolved to an interface or base member that it implements or overrides through any chain of `implements` and `extends`, each marked `via` the member the call resolved to. Abstract members are not dispatch targets.
 - FR088: MUST make `analyze_impact` and `trace_paths` follow dispatch as caller queries do, or say in their limitations where they do not.
 - FR550: MUST make TypeScript and JavaScript `get` and `set` accessors (of a class, an interface or a typed module-level object literal) symbols of kind `method`, qualified `<module>:<Owner>.<member>` as methods are; a get/set pair of one name, static and instance apart, is one symbol, declared at its first accessor, so its stable key is the plain `<path>#<qualified name>#method` and needs no suffix.
@@ -2759,6 +2759,13 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10268: MUST give each of FR10265 to FR10267 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10230: MUST treat a literal `import('./x')` as a use of the class or function it hands on: the default export of `./x` for a bare `import()` or `.then((m) => m.default)`, export `X` for `.then((m) => m.X)`; the declaration gains a `references` row from the code holding the call (Angular `loadComponent` and `loadChildren` pages are not unused).
 - FR10231: MUST give FR10230 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10710: MUST list in `get_session_trail`, for a changed symbol, the dependents `analyze_impact` lists for it, including those reached only by a direct `references` edge (a type or property use), each in `searched_only` or `never_seen` unless the session opened its file.
+- FR10711: MUST follow `references` in full for a changed interface or type alias, as `analyze_impact` does.
+- FR10712: MUST compute those dependents with `analyze_impact`'s own walk, so the two never differ.
+- FR10713: MUST give each of FR10710 to FR10712 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10714: MUST NOT list as a dependent in `analyze_impact` a module whose only link to the subject is a re-export (`export { x } from './y'`): a re-export is not a use, so changing x cannot break the barrel, only the barrel's importers, which are dependents through their own calls and references.
+- FR10715: MUST apply FR10714 to everything built on the dependents: `get_session_trail`, `find_tests` and `impact_completeness`.
+- FR10716: MUST keep the re-export `references` edge itself, so `get_relationships` still lists it; MUST give each of FR10714 and FR10715 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10260: MUST, when get_relationships is asked for one direction and has no row of the asked types in it while rows of those types exist in the other (a route exposes its action, so `exposes` out of an action is empty), say in its limitations that the rows are in the other direction and name it, instead of answering with no row and no note (#992).
 - FR10261: MUST give each of FR10260 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10235: MUST give the methods of a NestJS class declared `@Controller({ path, version })` the same endpoints as `@Controller(path)`: `path` a string or an array of strings prefixes every route, and an object without `path` adds no prefix; `version` is ignored.
@@ -2807,6 +2814,9 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10222: MUST write a mode 120000 entry as a symbolic link whose target is the blob's content, a mode 100755 entry as an executable file, and a gitlink as an empty directory, and keep LFS pointer files as the pointers they are in the commit.
 - FR10223: MUST refuse, with a `ProofmeshError`, a path in the commit that is absolute or leaves the tree directory, and report a bad revision with the same error as before.
 - FR10224: MUST give each of FR10220 to FR10223 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10353: MUST record `export { x } from './y'` (renamed or not) as a `references` edge from the barrel's module to the declaration x names in the repository, so a function a barrel re-exports is not read as unreferenced.
+- FR10354: MUST report the TypeScript adapter as version 0.2.37 or later.
+- FR10355: MUST give each of FR10353 and FR10354 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10350: MUST bind the trait of a Rust `impl` when the trait is written through a name a nested `use` group brings (`use crate::{ast::{self, HasName}}` then `impl ast::HasName for T`), reading each name of a nested group as its own `use`.
 - FR10351: MUST say, in the `get_relationships` answer for `implements` on a Rust trait, that impls generated by `macro_rules!` invocations are not read, and count an unresolved site naming the trait by a `::` path in the unresolved implements footer as it does a `.` path.
 - FR10352: MUST give each of FR10350 and FR10351 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
@@ -2878,3 +2888,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10642: MUST give a receiver whose signal the repository does not declare an unresolved `handles` row (`not_indexed`, saying which signal), and an undecorated function none.
 - FR10643: MUST report the Python adapter at version 0.3.10 or later, its rows having changed.
 - FR10644: MUST give each of FR10640 to FR10643 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10720: MUST start the index host with a libuv thread pool of 16 threads unless `UV_THREADPOOL_SIZE` is set, which it keeps, so the cached-fact writes of one analysis batch no longer queue behind the fsyncs of the batch before on Node's 4 threads while the adapters wait for the host (#624).
+- FR10721: MUST give FR10720 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`; the sealed snapshot's normalised dump is that of the build before this change.
+- FR10730: MUST run a patched copy's row-link check (the full-text index size and the symbols, files and external symbols every assertion names), which reads whole tables, on a validation thread started where validation starts and awaited before the seal, as a whole build's whole-file checks are (FR10120); a thread that cannot run falls back to the same check in place, and a build without the thread file checks in place (#625).
+- FR10731: MUST give FR10730 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`; the sealed snapshot's normalised dump is that of the build before this change.

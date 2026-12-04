@@ -12,7 +12,7 @@ const WORKER = fileURLToPath(new URL('./validate-worker.mjs', import.meta.url))
 const fail = (what: string): never => { throw new ProofmeshError('INTERNAL_ERROR', `snapshot validation failed: ${what}`) }
 
 /** A whole check on another thread: resolves to its failure, undefined when it passes. A thread that cannot run it leaves the check to the caller's thread. */
-function onThread(file: string, check: 'pages' | 'links', inPlace: () => string | undefined): { done: Promise<string | undefined>; worker: Worker } {
+function onThread(file: string, check: 'pages' | 'links' | 'rows', inPlace: () => string | undefined): { done: Promise<string | undefined>; worker: Worker } {
   const worker = new Worker(WORKER, { workerData: { file, check } })
   const done = new Promise<string | undefined>((resolve, reject) => {
     let answered = false
@@ -42,7 +42,8 @@ export type Validation = {
  * write no table they read, and the caller waits for them with finish() before the seal (#624).
  *
  * A patched copy checks the rows written since it was copied (see patchedViolation): the rest is a sealed snapshot's own, which passed everything
- * when it was sealed, and the page structure of the copy is that file's, so quick_check's read of every page is left out too.
+ * when it was sealed, and the page structure of the copy is that file's, so quick_check's read of every page is left out too. Its row links
+ * (rowLinkCheck) read whole tables, and run on a thread as the whole checks do.
  */
 export function startValidation(db: Database.Database, store: EvidenceStore, patched = false): Validation {
   const none: Validation = { finish: async () => {}, stop: () => {} }
@@ -53,10 +54,23 @@ export function startValidation(db: Database.Database, store: EvidenceStore, pat
   if (patched) try { narrow = patchedViolation(db, store) } catch (e) { log('warning', 'patched validation fell back to the whole check', { error: String(e) }) }
   if (narrow) fail(narrow)
   if (narrow !== null) {
-    const bad = rowLinkCheck(db)
-    if (bad) fail(bad)
-    log('debug', 'snapshot validated', { narrow: true })
-    return none
+    // The row links read whole tables, so a patch checks them on a thread beside the stages that follow too (#625).
+    if (!fs.existsSync(WORKER)) {
+      const bad = rowLinkCheck(db)
+      if (bad) fail(bad)
+      log('debug', 'snapshot validated', { narrow: true })
+      return none
+    }
+    const rows = onThread(db.name, 'rows', () => rowLinkCheck(db))
+    rows.done.catch(() => {})
+    return {
+      finish: async () => {
+        const bad = await rows.done
+        if (bad) fail(bad)
+        log('debug', 'snapshot validated', { narrow: true })
+      },
+      stop: () => { void rows.worker.terminate() },
+    }
   }
   // A whole build wrote its rows unchecked, and quick_check skips the CHECK constraints while they are ignored.
   db.pragma('ignore_check_constraints = OFF')
