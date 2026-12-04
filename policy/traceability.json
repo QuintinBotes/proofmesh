@@ -6472,6 +6472,12 @@
     "FR10704": [
       "packages/proofmesh/test/excluded-symbols-1041.test.ts"
     ],
+    "FR10720": [
+      "packages/proofmesh/test/host-pool-624.test.ts"
+    ],
+    "FR10721": [
+      "packages/proofmesh/test/host-pool-624.test.ts"
+    ],
     "FR10350": [
       "packages/proofmesh/test/rust-impls-994.test.ts"
     ],
