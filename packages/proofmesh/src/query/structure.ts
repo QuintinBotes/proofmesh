@@ -61,12 +61,12 @@ type ImportEdge = { from: string; to: string; line: number; kind: string; inferr
  * Resolved imports between indexed files, and imports bound to one candidate module (inferred), with the import's line; with `kind`, only
  * those of that kind: a C# `using` imports every file of a namespace, millions of edges a caller after re-exports need not read (#845).
  */
-function importEdges(db: Database.Database, only: { kind?: string } = {}): ImportEdge[] {
+function importEdges(db: Database.Database, only: { kind?: string; resolved?: false } = {}): ImportEdge[] {
   const line = '(select e.start_line from assertion_evidence ae join evidence e on e.id = ae.evidence_id where ae.assertion_id = a.id order by e.start_byte limit 1)'
   const kind = "coalesce(json_extract(a.detail, '$.kind'), 'static')"
   const where = only.kind === undefined ? '' : ` and ${kind} = @kind`
   const args = only.kind === undefined ? {} : { kind: only.kind }
-  const resolved = db.prepare(`select fa.path as "from", fb.path as "to", ${line} as line, ${kind} as kind, 0 as inferred
+  const resolved = only.resolved === false ? [] : db.prepare(`select fa.path as "from", fb.path as "to", ${line} as line, ${kind} as kind, 0 as inferred
     from assertion a join file fa on fa.id = a.source_id join file fb on fb.id = a.target_id
     where a.type = 'imports' and a.resolution = 'resolved' and a.source_kind = 'file' and a.target_kind = 'file' and fa.id <> fb.id${where}`).all(args) as ImportEdge[]
   // A syntax-tier import bound to exactly one module is a candidate edge: followed, and marked inferred (#10).
@@ -182,7 +182,10 @@ function usedAcrossFiles(db: Database.Database, inPrefix: (p: string) => boolean
 /** Modules nothing in scope imports, then framework entry points (endpoints, jobs), the entries package manifests name and the modules deploy files run. */
 export function findEntryPoints(db: Database.Database, store: EvidenceStore, o: { pathPrefix?: string; includeTests: boolean; includeGenerated: boolean; isTest: (p: string) => boolean }): EntryPoint[] {
   const inPrefix = (p: string) => !o.pathPrefix || p.startsWith(o.pathPrefix)
-  const imported = new Set(importEdges(db).filter((e) => inPrefix(e.from)).map((e) => e.to))
+  // The files an import in scope reaches, as importEdges finds them but by the edge table and with no line: a C# `using` imports every file of its namespace (#1078).
+  const imported = new Set(db.prepare(`select path from file where id in (select dst from edge where type = 'imports' and resolution = 'resolved' and src <> dst
+    and src in (select f.id from file f where ${UNDER}))`).pluck().all(o.pathPrefix ?? '') as string[])
+  for (const e of importEdges(db, { resolved: false })) if (inPrefix(e.from)) imported.add(e.to)
   const unimported = (db.prepare(`select f.path from file f join symbol s on s.file_id = f.id and s.kind = 'module' where f.disposition = 'indexed' and ${UNDER}${notGenerated(o.includeGenerated)} group by f.id order by f.path`).all(o.pathPrefix ?? '') as Array<{ path: string }>)
     .filter((f) => !imported.has(f.path) && (o.includeTests || !o.isTest(f.path)))
   // A file of a package is used by another file of it with no import (Java, Kotlin, Go): it is used when another file's resolved or candidate use names a symbol in it (#950).

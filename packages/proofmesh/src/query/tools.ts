@@ -2777,11 +2777,17 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
   check_boundaries(ctx, input) {
     const data = checkBoundaries(ctx.db, ctx.boundaryPolicy, { from: input.from as string | undefined, to: input.to as string | undefined,
       observedOnly: input.observed_only === true, offset: ctx.page.offset, limit: ctx.limits.max_rows, deadline: ctx.started + ctx.limits.timeout_ms })
-    const more = ctx.page.offset + data.violations.length < data.total
-    return { data: { ...data }, total: data.total, more, shrink: 'violations', stop_reasons: more ? ['max_rows'] : [],
-      limitations: data.status === 'no_rules' ? [noRules] : data.inferred_omitted ? [`${data.inferred_omitted} inferred violations omitted.`] : [],
+    const { stopped, ...checked } = data
+    const more = stopped || ctx.page.offset + data.violations.length < data.total
+    // Past the time limit the violations listed are a whole prefix of the answer, so a cursor continues after them (#1078).
+    const cut = stopped ? [`The check stopped at timeout_ms ${ctx.limits.timeout_ms} after ${data.violations.length} violations${data.violations.length ? '; they are the first of the answer in its order, and the cursor continues after them' : ', before it listed any'}, so total is a lower bound.`] : []
+    const next = (d: Record<string, unknown>) => { const n = (d.violations as Violation[]).length; return n ? ctx.page.offset + n : null }
+    const result: Partial = { data: checked, total: stopped ? undefined : data.total, more, shrink: 'violations', stop_reasons: stopped ? ['timeout'] : more ? ['max_rows'] : [],
+      ...(stopped ? { next_offset: next(checked), prune: (d) => { result.next_offset = next(d) } } : {}),
+      limitations: [...cut, ...(data.status === 'no_rules' ? [noRules] : data.inferred_omitted ? [`${data.inferred_omitted} inferred violations omitted.`] : [])],
       lean: d => data.status === 'checked' ? (d.violations as Violation[]).map(violationText) :
         [data.status, ...data.rules.map(r => `${quote(r.name)} ${quote(ctx.boundaryPolicy!.source)}:${r.line}`)] }
+    return result
   },
 
   export_graph(ctx, input) {

@@ -413,6 +413,7 @@ class Graph {
   private readonly nodes = new Map<string, GNode | null>()
   private readonly scans = new Map<string, GNode[]>()
   private readonly hops = new Map<string, Array<[GRel, GNode]>>()
+  private readonly touching = new Map<string, Set<string>>()
   private readonly s: Record<string, Database.Statement>
   private steps = 0
   constructor(private readonly db: Database.Database, private readonly deadline: number) {
@@ -436,6 +437,9 @@ class Graph {
         ${inferredSql()} as inferred from assertion a
         left join symbol s on s.id = a.source_id left join file f on f.id = a.source_id left join external_symbol x on x.id = a.source_id
         where a.target_id = ? and a.type in (?, ?) and ${RESOLVED}`),
+      // Every edge row is a resolved relationship; with no resolution test the target side reads edge_by_dst alone.
+      touching: p('select distinct src from edge where type = ?').pluck(), touched: p('select distinct dst from edge where type = ?').pluck(),
+      moduleFiles: p("select file_id from symbol where kind = 'module' and id in (select value from json_each(?))").pluck(),
       site: p('select e.id, f.path, e.start_line from assertion_evidence ae join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id where ae.assertion_id = ? order by f.path, e.start_byte'),
     }
   }
@@ -490,35 +494,51 @@ class Graph {
     }
   }
 
+  /**
+   * The ids with a resolved relationship of one of these types in this direction, a file's own id standing for its module's too: a node with
+   * none starts no match of a pattern whose first hop needs one, so a scan for one need not read it (#1078).
+   */
+  touches(types: string[], dir: RelP['dir']): Set<string> {
+    const key = `${dir}\0${types.join(',')}`
+    let ids = this.touching.get(key)
+    if (!ids) {
+      ids = new Set()
+      for (const side of dir === 'both' ? ['out', 'in'] : [dir]) for (const t of types) for (const id of (side === 'out' ? this.s.touching! : this.s.touched!).iterate(t) as Iterable<string>) ids.add(id)
+      for (const file of this.s.moduleFiles!.all(JSON.stringify([...ids])) as string[]) ids.add(file)
+      this.touching.set(key, ids)
+    }
+    return ids
+  }
+
   /** Candidates for an unbound node: read by the most selective property given, then matched in full by the caller. */
-  *scan(labels: string[], props: Map<string, Val>): Generator<GNode> {
+  *scan(labels: string[], props: Map<string, Val>, only?: { key: string; ids: Set<string> }): Generator<GNode> {
     // Read whole and kept, so a pattern that scans inside another scan (MATCH (a), (b)) neither re-reads nor reuses a busy statement.
-    const key = JSON.stringify([labels, ['id', 'qualified_name', 'path', 'name'].map((k) => props.get(k) ?? null)])
+    const key = JSON.stringify([labels, ['id', 'qualified_name', 'path', 'name'].map((k) => props.get(k) ?? null), only?.key ?? null])
     let nodes = this.scans.get(key)
-    if (!nodes) { nodes = [...this.read(labels, props)]; this.scans.set(key, nodes) }
+    if (!nodes) { nodes = [...this.read(labels, props, only?.ids)]; this.scans.set(key, nodes) }
     for (const n of nodes) { this.tick(); yield n }
   }
 
-  private *read(labels: string[], props: Map<string, Val>): Generator<GNode> {
+  private *read(labels: string[], props: Map<string, Val>, only?: Set<string>): Generator<GNode> {
     const str = (k: string) => { const v = props.get(k); return typeof v === 'string' ? v : undefined }
     const id = str('id')
-    if (id !== undefined) { const n = this.node(id); if (n) yield n; return }
+    if (id !== undefined) { const n = this.node(id); if (n && (!only || n.ids.some((i) => only.has(i)))) yield n; return }
     const any = !labels.length
     if (any || labels.some((l) => l !== 'file' && l !== 'external' && l !== 'module')) {
       const kinds = labels.filter((l) => l !== 'file' && l !== 'external' && l !== 'module')
       const q = str('qualified_name'), path = str('path'), name = str('name')
       const rows = q !== undefined ? this.s.symQname!.all(q) : path !== undefined ? this.s.symPath!.all(path) : name !== undefined ? this.s.symName!.all(name)
         : kinds.length === 1 ? this.s.symKind!.all(kinds[0]) : this.s.symAll!.all()
-      for (const r of rows as SymRow[]) { this.tick(); yield this.cache(r.id, () => this.symbolNode(r))! }
+      for (const r of rows as SymRow[]) { this.tick(); if (!only || only.has(r.id)) yield this.cache(r.id, () => this.symbolNode(r))! }
     }
     // A file has no qualified_name, and an external symbol neither that nor a path: a node named by them is never read from those tables.
     if ((any || labels.includes('file') || labels.includes('module')) && !props.has('qualified_name')) {
       const path = str('path')
-      for (const r of (path !== undefined ? this.s.filePath!.all(path) : this.s.fileAll!.all()) as FileRow[]) { this.tick(); yield this.cache(r.id, () => this.fileNode(r))! }
+      for (const r of (path !== undefined ? this.s.filePath!.all(path) : this.s.fileAll!.all()) as FileRow[]) { this.tick(); if (!only || only.has(r.id)) yield this.cache(r.id, () => this.fileNode(r))! }
     }
     if ((any || labels.includes('external')) && !props.has('qualified_name') && !props.has('path')) {
       const name = str('name')
-      for (const x of (name !== undefined ? this.s.extName!.all(name) : this.s.extAll!.all()) as Array<{ id: string }>) { this.tick(); const n = this.node(x.id); if (n) yield n }
+      for (const x of (name !== undefined ? this.s.extName!.all(name) : this.s.extAll!.all()) as Array<{ id: string }>) { this.tick(); const n = !only || only.has(x.id) ? this.node(x.id) : null; if (n) yield n }
     }
   }
 
@@ -742,7 +762,10 @@ function* matchPattern(run: Run, p: Pattern, b0: Binding, used: Set<string>): Ge
   for (let i = a; i < p.rels.length; i++) steps.push({ rel: i, from: i, to: i + 1, reverse: false })
   for (let i = a - 1; i >= 0; i--) steps.push({ rel: i, from: i + 1, to: i, reverse: true })
   const np = p.nodes[a]!, held = b0.get(np.v)
-  const starts = held instanceof GNode ? [held] : held !== undefined ? [] : run.g.scan(np.labels, propsOf(run, np.props, b0))
+  // A scanned start needs a relationship of the first hop's types: the others would match nothing, and reading each costs a query (#1078).
+  const first = steps[0] && p.rels[steps[0].rel], dir = first && (steps[0]!.reverse ? flip(first.dir) : first.dir)
+  const only = first && dir && !first.varlen && first.types.length ? { key: `${dir}\0${first.types.join(',')}`, ids: run.g.touches(first.types, dir) } : undefined
+  const starts = held instanceof GNode ? [held] : held !== undefined ? [] : run.g.scan(np.labels, propsOf(run, np.props, b0), only)
   for (const n of starts) {
     const b = bindNode(run, np, n, b0)
     if (b) yield* walk(run, p, steps, 0, b, used)

@@ -7,7 +7,7 @@ type Entry = { reason: string; path: string; name: string | null }
 const entries = (dataDir: string) => tool(dataDir, 'find_entry_points', {}).data.entries as Entry[]
 const listed = (dataDir: string, reason: string) => entries(dataDir).filter((e) => e.reason === reason).map((e) => e.path)
 
-describe('FR9940 to FR9943 find_entry_points does not list a used Java or Go file as not_imported (#950)', () => {
+describe('FR9940 to FR9943 FR10872 find_entry_points does not list a used Java or Go file as not_imported (#950)', () => {
   it('FR9940 FR9941 FR9942 FR9943 a Java class a file of its package uses, and every file of a Go package a file imports, are not listed; a file nothing uses is, and the answer says how Java and Go files are told apart', async () => {
     const { dataDir } = await indexedRepo({
       'src/main/java/shop/Repo.java': 'package shop;\nclass Repo { int find() { return 1; } }\n',
