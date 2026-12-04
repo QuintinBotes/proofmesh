@@ -2861,3 +2861,5 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10642: MUST give a receiver whose signal the repository does not declare an unresolved `handles` row (`not_indexed`, saying which signal), and an undecorated function none.
 - FR10643: MUST report the Python adapter at version 0.3.10 or later, its rows having changed.
 - FR10644: MUST give each of FR10640 to FR10643 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10730: MUST run a patched copy's row-link check (the full-text index size and the symbols, files and external symbols every assertion names), which reads whole tables, on a validation thread started where validation starts and awaited before the seal, as a whole build's whole-file checks are (FR10120); a thread that cannot run falls back to the same check in place, and a build without the thread file checks in place (#625).
+- FR10731: MUST give FR10730 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`; the sealed snapshot's normalised dump is that of the build before this change.
