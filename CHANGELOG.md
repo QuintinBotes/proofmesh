@@ -2,6 +2,9 @@
 
 All notable changes are listed here. The format follows Keep a Changelog; versions follow semantic versioning.
 
+## Unreleased
+A cold index of the TypeORM benchmark repository is about 0.8 s faster (#624; FR10100 to FR10104; the 3 s target is not met): the host split the whole unfinished reply line again for every 64 KB chunk of an adapter's megabyte reply (quadratic, about 0.35 s of the TypeScript analysis), it left the adapter idle while it cached and wrote the rows of each 200-file batch before asking for the next (the next batch is now asked first), and it laid out the Observatory's Galaxy and Terrain (0.55 s) before returning; `proofmesh serve` now builds that layout as it starts and the first view builds it otherwise, so `--timings` has no `terrain` stage. Snapshots are byte-identical (same id and normalised dump on the benchmark repository). Quiet-machine medians of three, load 3 on 18 CPUs: `analyze typescript` 2011 ms to 1804 ms, terrain 562 ms to 0, wall 6.37 s to 5.57 s.
+
 ## 0.1.0 - 2026-12-03 (preview)
 A build-adapter signature reads back without ambiguity (#963; FR10090 to FR10093): the build adapter (0.3.10) writes a signature value that holds `;`, a quote, a backslash or a line break as a JSON string, so a Backstage `lifecycle: "production; title: Payments"` no longer reads as a title and a title or location with `; ` is read whole; plain values are unchanged.
 A Go `Group` with arguments after its closure keeps its prefix, and a call inside Go 1.26 `new(expr)` is recorded (#970, #971; FR10060 to FR10067; syntax adapter 0.8.6): `m.Group("/user", func() { m.Post("/login", h) }, reqSignOut)` is `POST user/login` whatever follows the closure, at every nesting level, and `new(Helper())` makes its function a caller of `Helper` (the grammar reads the argument of `new` as a type, so the parse is repeated with that `new` blanked).

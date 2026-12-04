@@ -31,14 +31,14 @@ describe('FR9101 an index writes nothing into the data directory once it has ret
   }, 240000)
 })
 
-describe('FR9102 a patched index lays out no Galaxy; the Observatory builds it on first view', () => {
-  it('the cache holds the first snapshot\'s Galaxy only, and a view of the newest builds its own', async () => {
+describe('FR9102 an index lays out no Galaxy; the Observatory builds it on first view', () => {
+  it('the cache holds no Galaxy after the first index and its patches, and a view builds the newest\'s own', async () => {
     await round(touch, async (d, i) => {
       if (i) return
       const galaxies = () => fs.readdirSync(path.join(d, 'cache')).filter((f) => f.startsWith('galaxy-') && f.endsWith('.bin.gz'))
-      expect(galaxies()).toHaveLength(1)
+      expect(galaxies()).toHaveLength(0)
       galaxyFor(d)
-      expect(galaxies()).toHaveLength(2)
+      expect(galaxies()).toHaveLength(1)
     })
   }, 240000)
 })
