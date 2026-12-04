@@ -2804,6 +2804,11 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10634: MUST read only the `[ImportingConstructor]` constructor of a MEF class that has one, not its other constructors.
 - FR10635: MUST report the C# adapter as 0.1.23 or later.
 - FR10636: MUST give each of FR10630 to FR10635 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10610: MUST say, in an inbound `get_relationships` answer for `implements`, `inherits`, `calls` or `references` on a symbol declared in a C# or Razor file, how many `.vb` files the repository holds, since Visual Basic is read by no adapter and its implementers, subclasses, callers and users are no rows.
+- FR10611: MUST leave that note out when the repository has no `.vb` file.
+- FR10612: MUST leave that note out of an outbound answer and of an answer on a symbol that is not declared in C# or Razor.
+- FR10613: MUST count `.vb` files by extension without regard to case, and word the note as a `# ` limitation line, singular for one file and plural otherwise.
+- FR10614: MUST give each of FR10610 to FR10613 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10380: MUST mount a sub-application given to Hono's `app.route(prefix, sub)` under the prefix when `sub` is a call of a workspace function (declaration or arrow) whose return is a variable holding a Hono application, as it does for `sub` a variable, so `GET widgets` and `GET widgets/count` are named, not `GET /` and `GET count`.
 - FR10381: MUST give each of FR10380 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10400: MUST read a class that derives from `sqlmodel.SQLModel` (directly or through other classes) and is declared `table=True` as a table mapping: its table is `__tablename__` when set, else the lower-cased class name, as SQLModel names it (rule `sqlmodel_convention`). A SQLModel class without `table=True` is a schema, not a table. The Python adapter's version is raised for it.
