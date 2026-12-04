@@ -2734,3 +2734,9 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10102: MUST, when `proofmesh index` publishes a whole build, return without laying out the Observatory's Galaxy and Terrain: it prints no terrain line, `--timings` has no `terrain` stage and the data directory's cache holds neither layout (#624; it supersedes the lay-out of FR5801 and the line of FR8343).
 - FR10103: MUST build that layout from the sealed snapshot when `proofmesh serve` starts, or on the first view if it was not, and the layout is the same bytes whenever it is built.
 - FR10104: MUST give each of FR10100 to FR10103 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10330: MUST read `@Entity` with `@Table(name = "x")` on a Java or Kotlin class (a string literal or a constant of the file; `jakarta.persistence` or `javax.persistence` imported) as a resolved `maps_to` from the class to the table `x`, rule `jpa_table`, so that `get_table_reach` lists the entity under the SQL table of that name; the schema argument is not read.
+- FR10331: MUST leave the `maps_to` of an `@Entity` with no literal `@Table` name unresolved, saying that its table comes from the naming strategy, which is not read.
+- FR10332: MUST NOT derive a table name from a class name.
+- FR10333: MUST read a `@ModelAttribute` method of a Spring controller class (without a mapping annotation of its own) as called by each mapped handler method of that class: a resolved `calls` edge from the handler to it, rule `spring_model_attribute`, inferred.
+- FR10334: MUST give impact analysis on that method the handlers and the endpoints that expose them, through the edges of FR10333; a `@ModelAttribute` method of a `@ControllerAdvice` or a superclass is not read.
+- FR10335: MUST give each of FR10330 to FR10334 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`, and report the syntax adapter at version 0.8.7 or later.
