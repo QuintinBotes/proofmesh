@@ -6796,6 +6796,18 @@
     "FR10783": [
       "packages/proofmesh/test/typescript-store-writes-687.test.ts"
     ],
+    "FR10840": [
+      "packages/proofmesh/test/ts-destructured-exports-1074.test.ts"
+    ],
+    "FR10841": [
+      "packages/proofmesh/test/ts-destructured-exports-1074.test.ts"
+    ],
+    "FR10842": [
+      "packages/proofmesh/test/ts-destructured-exports-1074.test.ts"
+    ],
+    "FR10843": [
+      "packages/proofmesh/test/ts-destructured-exports-1074.test.ts"
+    ],
     "FR10800": [
       "packages/proofmesh/test/write-overlap-624.test.ts"
     ],

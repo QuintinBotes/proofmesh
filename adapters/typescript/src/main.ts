@@ -11,7 +11,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.44'
+const VERSION = '0.2.45'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -1111,7 +1111,17 @@ function indexDeclarations(sf: TS.SourceFile): { out: Array<Record<string, unkno
         while (ts.isParenthesizedTypeNode(type)) type = type.type
         if (ts.isTypeLiteralNode(type)) members(type.members.filter(ts.isMethodSignature), qualified)
       } else if (ts.isVariableStatement(s)) {
+        // A binding pattern's names (renames, nesting and rest included) are variables, each at its own element.
+        const patterned = (n: TS.BindingName): void => {
+          if (ts.isIdentifier(n)) return
+          for (const e of n.elements) {
+            if (ts.isOmittedExpression(e)) continue
+            if (ts.isIdentifier(e.name)) add(e, 'variable', e.name.text, `${base}:${prefix}${e.name.text}`, null, { start: s.getStart(sf), end: s.end })
+            else patterned(e.name)
+          }
+        }
         for (const d of s.declarationList.declarations) {
+          patterned(d.name)
           if (!ts.isIdentifier(d.name)) continue
           const fn = isFunctionLike(d.initializer)
           add(d, fn ? 'function' : 'variable', d.name.text, `${base}:${prefix}${d.name.text}`, fn ? ask(() => signatureOf((d.name as TS.Identifier).text, d.initializer as TS.ArrowFunction)) : null, { start: s.getStart(sf), end: s.end })
