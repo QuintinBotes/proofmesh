@@ -34,7 +34,8 @@ describe('#624 index --timings: a per-stage breakdown of a cold index', () => {
     expect(timed.status).toBe(0)
     const block = (timed.stdout.split('timings in milliseconds\n')[1] ?? '').split(/\nadapter |\nphases /)[0]!
     const stages = Object.fromEntries(block.split('\n').map((l) => l.trim().split(/ (\d+)$/)).filter((p) => p.length > 1).map(([name, ms]) => [name!, Number(ms)]))
-    for (const name of ['discover', 'capture', 'prepare', 'initialize typescript', 'analyze typescript', 'write: relationships', 'check: validate', 'check: analyze', 'seal: publish', 'terrain']) expect(stages, name).toHaveProperty(name)
+    for (const name of ['discover', 'capture', 'prepare', 'initialize typescript', 'analyze typescript', 'write: relationships', 'check: validate', 'check: analyze', 'seal: publish']) expect(stages, name).toHaveProperty(name)
+    expect(stages).not.toHaveProperty('terrain')
     const total = stages.total!
     expect(total).toBeGreaterThan(0)
     expect(Object.entries(stages).filter(([name]) => name !== 'total').reduce((n, [, ms]) => n + ms, 0)).toBe(total)

@@ -187,7 +187,10 @@ export class AdapterProcess {
       const longest = firstNewline < 0 ? lineBytes + chunk.length : lineBytes + firstNewline
       lineBytes = firstNewline < 0 ? lineBytes + chunk.length : chunk.length - chunk.lastIndexOf(10) - 1
       if (longest > this.maxReplyBytes) { partial = ''; stop(`wrote a reply line longer than ${this.maxReplyBytes} bytes (stopped with SIGKILL)`); return }
-      const lines = (partial + decoder.write(chunk)).split('\n')
+      // Only this chunk is split: a reply of megabytes arrives in many chunks, and splitting the whole unfinished line each time was quadratic (#624).
+      const lines = decoder.write(chunk).split('\n')
+      if (lines.length === 1) { partial += lines[0]; return }
+      lines[0] = partial + lines[0]
       partial = lines.pop()!
       for (const line of lines) this.onLine(line.endsWith('\r') ? line.slice(0, -1) : line)
     })
