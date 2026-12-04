@@ -6337,6 +6337,21 @@
     "FR10483": [
       "packages/proofmesh/test/python-django-receiver-celery-beat-1011.test.ts"
     ],
+    "FR10640": [
+      "packages/proofmesh/test/python-django-receiver-handles-1011.test.ts"
+    ],
+    "FR10641": [
+      "packages/proofmesh/test/python-django-receiver-handles-1011.test.ts"
+    ],
+    "FR10642": [
+      "packages/proofmesh/test/python-django-receiver-handles-1011.test.ts"
+    ],
+    "FR10643": [
+      "packages/proofmesh/test/python-django-receiver-handles-1011.test.ts"
+    ],
+    "FR10644": [
+      "packages/proofmesh/test/python-django-receiver-handles-1011.test.ts"
+    ],
     "FR10330": [
       "packages/proofmesh/test/jpa-modelattribute-993.test.ts"
     ],
@@ -6415,6 +6430,48 @@
     "FR10358": [
       "packages/proofmesh/test/csharp.versioned-endpoints-994.test.ts"
     ],
+    "FR10610": [
+      "packages/proofmesh/test/unindexed-vb-1034.test.ts"
+    ],
+    "FR10611": [
+      "packages/proofmesh/test/unindexed-vb-1034.test.ts"
+    ],
+    "FR10612": [
+      "packages/proofmesh/test/unindexed-vb-1034.test.ts"
+    ],
+    "FR10613": [
+      "packages/proofmesh/test/unindexed-vb-1034.test.ts"
+    ],
+    "FR10614": [
+      "packages/proofmesh/test/unindexed-vb-1034.test.ts"
+    ],
+    "FR10600": [
+      "packages/proofmesh/test/excluded-importers-1032.test.ts"
+    ],
+    "FR10601": [
+      "packages/proofmesh/test/excluded-importers-1032.test.ts"
+    ],
+    "FR10602": [
+      "packages/proofmesh/test/excluded-importers-1032.test.ts"
+    ],
+    "FR10603": [
+      "packages/proofmesh/test/excluded-importers-1032.test.ts"
+    ],
+    "FR10700": [
+      "packages/proofmesh/test/excluded-symbols-1041.test.ts"
+    ],
+    "FR10701": [
+      "packages/proofmesh/test/excluded-symbols-1041.test.ts"
+    ],
+    "FR10702": [
+      "packages/proofmesh/test/excluded-symbols-1041.test.ts"
+    ],
+    "FR10703": [
+      "packages/proofmesh/test/excluded-symbols-1041.test.ts"
+    ],
+    "FR10704": [
+      "packages/proofmesh/test/excluded-symbols-1041.test.ts"
+    ],
     "FR10350": [
       "packages/proofmesh/test/rust-impls-994.test.ts"
     ],
@@ -6423,6 +6480,66 @@
     ],
     "FR10352": [
       "packages/proofmesh/test/rust-impls-994.test.ts"
+    ],
+    "FR10620": [
+      "packages/proofmesh/test/vscode-di-1033.test.ts"
+    ],
+    "FR10621": [
+      "packages/proofmesh/test/vscode-di-1033.test.ts"
+    ],
+    "FR10622": [
+      "packages/proofmesh/test/vscode-di-1033.test.ts"
+    ],
+    "FR10623": [
+      "packages/proofmesh/test/vscode-di-1033.test.ts"
+    ],
+    "FR10624": [
+      "packages/proofmesh/test/vscode-di-1033.test.ts"
+    ],
+    "FR10625": [
+      "packages/proofmesh/test/vscode-di-1033.test.ts"
+    ],
+    "FR10626": [
+      "packages/proofmesh/test/vscode-di-1033.test.ts"
+    ],
+    "FR10660": [
+      "packages/proofmesh/test/vscode-di-1033.test.ts"
+    ],
+    "FR10661": [
+      "packages/proofmesh/test/vscode-di-1033.test.ts"
+    ],
+    "FR10662": [
+      "packages/proofmesh/test/vscode-di-1033.test.ts"
+    ],
+    "FR10663": [
+      "packages/proofmesh/test/vscode-di-1033.test.ts"
+    ],
+    "FR10664": [
+      "packages/proofmesh/test/vscode-di-1033.test.ts"
+    ],
+    "FR10665": [
+      "packages/proofmesh/test/vscode-di-1033.test.ts"
+    ],
+    "FR10666": [
+      "packages/proofmesh/test/vscode-di-1033.test.ts"
+    ],
+    "FR10630": [
+      "packages/proofmesh/test/csharp-mef-1035.test.ts"
+    ],
+    "FR10631": [
+      "packages/proofmesh/test/csharp-mef-1035.test.ts"
+    ],
+    "FR10632": [
+      "packages/proofmesh/test/csharp-mef-1035.test.ts"
+    ],
+    "FR10633": [
+      "packages/proofmesh/test/csharp-mef-1035.test.ts"
+    ],
+    "FR10634": [
+      "packages/proofmesh/test/csharp-mef-1035.test.ts"
+    ],
+    "FR10635": [
+      "packages/proofmesh/test/csharp-mef-1035.test.ts"
     ],
     "FR10240": [
       "packages/proofmesh/test/typescript-prisma-workspace-client-990.test.ts"

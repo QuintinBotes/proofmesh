@@ -11,7 +11,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.40'
+const VERSION = '0.2.42'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -416,6 +416,7 @@ function buildProjects(): void {
   indexNextRoutes(declarationProgress)
   indexAngular(declarationProgress)
   indexResolvers(declarationProgress)
+  indexVscode(declarationProgress)
   lap('routes and resolvers')
   // A route found makes its file's outline and scope read more, so the outlines are read again, now with every route site.
   // shortcut: every outline is read again when one file gains a route site; read only those files' outlines again if that costs too much.
@@ -1782,6 +1783,7 @@ const NEST_VERBS = new Map([['Get', 'GET'], ['Post', 'POST'], ['Put', 'PUT'], ['
 /** A call that may register an Express route (a path and a handler) or mount a router, or a class that may be a NestJS controller. */
 function isRouteSite(n: TS.Node): n is TS.CallExpression | TS.ClassDeclaration {
   if (ts.isClassDeclaration(n)) return !!ts.getDecorators(n)?.length
+  if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && VSCODE_CALLS.has(n.expression.text)) return true
   if (!ts.isCallExpression(n) || !ts.isPropertyAccessExpression(n.expression)) return false
   // `app.get('env')` reads a setting: a route has a path and at least one handler.
   // Hono mounts a sub-app with `app.route(prefix, sub)`.
@@ -1915,6 +1917,7 @@ function indexRoutes(progress: () => void): void {
     const file = rel(node.getSourceFile().fileName)
     use(projectOf.get(file)!)
     // Only a route site that is one (a NestJS controller, a call on an Express value) is read by every file's analysis; the rest (a `db.get(sql, args)`, a TypeORM entity) read symbols only (#479).
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) continue // a VS Code registration, read by indexVscode
     if (ts.isClassDeclaration(node)) { const found = nestRoutes(node, file); if (found.length) globalSites.get(file)!.push(node.pos); routes.push(...found); continue }
     const access = node.expression as TS.PropertyAccessExpression, args = node.arguments
     // Backstage's `httpRouter.use(router)` mounts under `/api/<pluginId>` when `createBackendPlugin({ pluginId: 'x' })` names it literally (#1015).
@@ -2129,6 +2132,89 @@ function indexAngular(progress: () => void): void {
       }
       walk(expr)
     }
+  }
+}
+
+const VSCODE_CALLS = new Set(['registerSingleton', 'registerAction2'])
+
+/**
+ * VS Code's wiring (FR10620 to FR10626). `registerSingleton(IFoo, Foo, ...)`, where `IFoo` is made by `createDecorator<IFoo>('foo')`, makes `Foo`
+ * `registered_as` `IFoo` (the interface of that name, else the identifier), rule vscode_singleton. `registerAction2(C)` or `registerAction2(class extends
+ * Action2 { ... })`, whose constructor calls `super({ id })` with a string the type checker knows, makes the command `id` expose the class's `run`, rule
+ * vscode_action2; an id or a `run` it cannot read is an unresolved `exposes`.
+ */
+// `new SyncDescriptor(Foo, ...)` stands for `Foo`; the id and `run` are the nearest ones up the `extends` chain (FR10660 to FR10663).
+function indexVscode(progress: () => void): void {
+  const stringOf = (e: TS.Expression | undefined): string | undefined => {
+    if (!e) return undefined
+    if (ts.isStringLiteralLike(e)) return e.text
+    const t = checker.getTypeAtLocation(e)
+    return t.isStringLiteral() ? t.value : undefined
+  }
+  const declsOf = (e: TS.Expression): TS.Declaration[] => {
+    let sym = checker.getSymbolAtLocation(e)
+    if (sym && sym.flags & ts.SymbolFlags.Alias) sym = checker.getAliasedSymbol(sym)
+    return sym?.declarations ?? []
+  }
+  for (const node of routeSites) {
+    if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression) || !VSCODE_CALLS.has(node.expression.text)) continue
+    progress()
+    const sf = node.getSourceFile(), file = rel(sf.fileName)
+    use(projectOf.get(file)!)
+    globalSites.get(file)!.push(node.pos)
+    const site = { path: file, range: range(sf, node.getStart(sf), node.getEnd()) }, facts = routeFacts.get(file) ?? routeFacts.set(file, []).get(file)!
+    const [first, secondArg] = node.arguments
+    const second = secondArg && ts.isNewExpression(secondArg) && ts.isIdentifier(secondArg.expression) && secondArg.expression.text === 'SyncDescriptor' && secondArg.arguments?.[0] ? secondArg.arguments[0] : secondArg
+    if (node.expression.text === 'registerSingleton') {
+      if (!first || !second || !ts.isIdentifier(first)) continue
+      const service = declsOf(first), made = service.find((d) => ts.isVariableDeclaration(d) && d.initializer && ts.isCallExpression(d.initializer) && ts.isIdentifier(d.initializer.expression) && d.initializer.expression.text === 'createDecorator')
+      if (!made) continue
+      const target = [...service.filter((d) => ts.isInterfaceDeclaration(d) || ts.isTypeAliasDeclaration(d)), made].map((d) => declLocal.get(keyOf(d))).find(Boolean)
+      const impl = ts.isIdentifier(second) || ts.isPropertyAccessExpression(second) ? resolveCall(second) : undefined
+      const implId = impl?.resolution === 'resolved' && impl.target && 'symbol' in impl.target ? impl.target.symbol : undefined
+      if (!target) continue
+      if (!implId) { facts.push({ type: 'registered_as', origin: 'framework_adapter', source: { symbol: target }, site, resolution: 'unresolved', reason: 'outside_capability', detail: { rule: 'vscode_singleton', why: 'the implementation is not a class name' } }); continue }
+      facts.push({ type: 'registered_as', origin: 'framework_adapter', source: { symbol: implId }, site, resolution: 'resolved', target: { symbol: target }, detail: { rule: 'vscode_singleton' } })
+      continue
+    }
+    const cls = first && (ts.isClassExpression(first) ? first : ts.isIdentifier(first) ? declsOf(first).find(ts.isClassDeclaration) : undefined)
+    if (!cls) continue
+    // The class and its ancestors, nearest first (a cycle or an unresolved base ends the chain).
+    const chain: TS.ClassLikeDeclaration[] = []
+    for (let c: TS.ClassLikeDeclaration | undefined = cls; c && !chain.includes(c) && chain.length < 20;) {
+      chain.push(c)
+      const base: TS.Expression | undefined = c.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]?.expression
+      c = base ? declsOf(base).find(ts.isClassDeclaration) : undefined
+    }
+    let id: string | undefined
+    for (const c of chain) {
+      const csf = c.getSourceFile()
+      const find = (n: TS.Node): void => {
+        if (id === undefined && ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.SuperKeyword && n.arguments[0] && ts.isObjectLiteralExpression(n.arguments[0])) {
+          const prop = n.arguments[0].properties.find((x) => (ts.isPropertyAssignment(x) || ts.isShorthandPropertyAssignment(x)) && x.name.getText(csf) === 'id')
+          id = prop && (ts.isPropertyAssignment(prop) ? stringOf(prop.initializer) : ts.isShorthandPropertyAssignment(prop) ? stringOf(prop.name) : undefined)
+        } else ts.forEachChild(n, find)
+      }
+      const ctor = c.members.find(ts.isConstructorDeclaration)
+      if (ctor) find(ctor)
+      if (id !== undefined) break
+    }
+    const runOf = (c: TS.ClassLikeDeclaration) => c.members.find((m): m is TS.MethodDeclaration => ts.isMethodDeclaration(m) && !!m.body && m.name.getText(c.getSourceFile()) === 'run')
+    const run = chain.map(runOf).find(Boolean)
+    let handler = run && declLocal.get(keyOf(run))
+    // A method of an inline class is no symbol yet: it becomes a function named by its class, as an inline route handler does.
+    if (run && !handler && run.parent === cls) {
+      const name = `${cls.name?.text ?? 'registerAction2(class)'}.run`, qualified = `${noExt(file)}:${name}`
+      handler = unique(`${file}#function#${qualified}`)
+      declLocal.set(keyOf(run), handler)
+      symbolsByFile.get(file)!.push({ local_id: handler, path: file, kind: 'function', name, qualified_name: qualified, range: range(sf, run.getStart(sf), run.getEnd()), signature: signatureOf('run', run as unknown as TS.ArrowFunction) })
+    }
+    const fail = (why: string) => { if (handler) facts.push({ type: 'exposes', origin: 'framework_adapter', source: { symbol: handler }, site, resolution: 'unresolved', reason: 'outside_capability', detail: { rule: 'vscode_action2', why } }) }
+    if (!handler) continue
+    if (!id) { fail('the action id is not a string the rules can read from its constructor'); continue }
+    const name = `command ${id}`, local = `fw#endpoint#${name}`
+    if (!declaredEndpoints.has(local)) { declaredEndpoints.add(local); symbolsByFile.get(file)!.push({ local_id: local, path: file, kind: 'endpoint', name: id, qualified_name: name, range: site.range, signature: null }) }
+    facts.push({ type: 'exposes', origin: 'framework_adapter', source: { symbol: local }, site, resolution: 'resolved', target: { symbol: handler }, detail: { rule: 'vscode_action2' } })
   }
 }
 
