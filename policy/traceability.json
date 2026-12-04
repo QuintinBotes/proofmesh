@@ -6301,6 +6301,15 @@
     "FR10185": [
       "packages/proofmesh/test/edit-host-625-startup.test.ts"
     ],
+    "FR10353": [
+      "packages/proofmesh/test/barrel-994.test.ts"
+    ],
+    "FR10354": [
+      "packages/proofmesh/test/barrel-994.test.ts"
+    ],
+    "FR10355": [
+      "packages/proofmesh/test/barrel-994.test.ts"
+    ],
     "FR10050": [
       "packages/proofmesh/test/pii-sibling-969.test.ts"
     ],

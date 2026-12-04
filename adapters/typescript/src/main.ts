@@ -11,7 +11,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.36'
+const VERSION = '0.2.37'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -2598,6 +2598,12 @@ function analyze(paths: string[]) {
           const user = owner(node) ?? declLocal.get(keyOf(sf))!
           refer(user, property, node.name.getStart(sf), node.name.getEnd(), 'property_key', 'write')
         }
+      }
+      // A barrel's `export { x } from './y'` is a use of x by the barrel's module (#994).
+      if (ts.isExportSpecifier(node) && node.parent.parent.moduleSpecifier) {
+        const from = declLocal.get(keyOf(sf)), name = node.propertyName ?? node.name
+        const targets = new Set((declarationsOf(aliased(checker.getSymbolAtLocation(name))) ?? []).map((d) => declLocal.get(keyOf(d))).filter((t): t is string => !!t))
+        if (from && targets.size === 1) refer(from, [...targets][0]!, name.getStart(sf), name.getEnd(), 're_export')
       }
       const reference = ts.isIdentifier(node) ? referenceOf(node) : undefined
       const user = reference && (owner(node) ?? declLocal.get(keyOf(sf)))
