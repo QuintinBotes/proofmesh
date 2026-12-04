@@ -2784,6 +2784,10 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10491: MUST give FR10490 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10520: MUST, when get_relationships is asked inbound and the subject has inbound edges of `dispatches_to`, `handles` or `consumes` that the asked types leave out, say in its limitations how many there are and the `types` value that lists them, instead of answering with no row and no note (#1018; a handler is reached by `dispatches_to`, not `calls`).
 - FR10521: MUST give each of FR10520 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10670: MUST list a call once per file it is sited in when two files at different paths have the same bytes: an inbound `get_relationships` answer for the callee has one row at each path, and neither row names the other path.
+- FR10671: MUST give each of two such files its own outbound calls, so a `get_relationships` answer for either path lists the calls it makes.
+- FR10672: MUST give the same facts for such files after a one-edit index as a clean index of the same tree does. An evidence row names the file it is in, so it is not shared between paths; the bytes stay shared in the evidence store.
+- FR10673: MUST give each of FR10670 to FR10672 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10492: MUST follow an Express router returned by a workspace function (`createRouter()`, also `const router = await createRouter()`) to the router it returns, so the routes defined on it are endpoints under every mount that names the call or the variable.
 - FR10493: MUST read `httpRouter.use(router)` (Backstage's `coreServices.httpRouter`) as a mount under `/api/<pluginId>` when the enclosing `createBackendPlugin({ pluginId: 'x' })` names the id as a string literal.
 - FR10494: MUST leave that mount unprefixed when the plugin id is not a string literal.
