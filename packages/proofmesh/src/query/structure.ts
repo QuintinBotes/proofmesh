@@ -283,6 +283,10 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
   // Through dispatch only a call or reference reaches an implementation; another implementation of the member is no user of it.
   const callers = usersBy(['calls', 'references'])
   const framework = db.prepare(`select 1 from edge where (dst = ? or src = ?) and resolution = 'resolved' and type in (${marks(FRAMEWORK_TYPES.length)}) limit 1`)
+  // A class that declares an endpoint, job or handler is reached by the framework through its member (#1072): the edge sits on the member, within the class's range.
+  const memberFramework = db.prepare(`select 1 from symbol t join symbol s on s.file_id = t.file_id join edge e on (e.dst = t.id or e.src = t.id) where s.id = ? and t.id <> s.id and t.kind not in ('module', 'namespace', 'project', 'package')
+    and t.start_byte >= s.start_byte and t.end_byte <= s.end_byte and e.resolution = 'resolved' and e.type in (${marks(FRAMEWORK_TYPES.length)}) limit 1`)
+  const reachedByFramework = (c: { id: string; kind: string }) => !!framework.get(c.id, c.id, ...FRAMEWORK_TYPES) || (c.kind === 'class' && !!memberFramework.get(c.id, ...FRAMEWORK_TYPES))
   // An implementation or override is used when the member it implements is: calls through an interface or base land on it (dispatch).
   const dispatched = db.prepare(`select t.dst from edge t where t.src = ? and t.type in ('implements', 'overrides') and t.resolution = 'resolved'`)
   // Declarations of one interface merge into it, and one inside `declare global` adds members the environment reads: a use of any of them is a use of each, and none is unused for want of a name use (#791).
@@ -336,10 +340,11 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
     if (!found.some((u) => !u.test || o.includeTests)) found = [...found, ...twins.flatMap((t) => usersOf(t.id))]
     if (found.some((u) => !u.test || o.includeTests)) continue
     // A test caller does not rule out production code calling it through a site that did not resolve (#719).
-    const sites = found.length ? (candidateSites.get(c.id) as { n: number }).n + (byName.get(c.name) ?? 0) : 0
+    const sites = found.length && !reachedByFramework(c) ? (candidateSites.get(c.id) as { n: number }).n + (byName.get(c.name) ?? 0) : 0
     if (sites) rows.push({ ...c, group: 'possibly_used', sites })
+    else if (reachedByFramework(c)) rows.push({ ...c, group: 'reachable_only_by', by: 'framework' })
     else if (found.length) rows.push({ ...c, group: 'reachable_only_by', by: 'test' })
-    else if (framework.get(c.id, c.id, ...FRAMEWORK_TYPES) || STORY_FILE.test(c.path)) rows.push({ ...c, group: 'reachable_only_by', by: 'framework' })
+    else if (STORY_FILE.test(c.path)) rows.push({ ...c, group: 'reachable_only_by', by: 'framework' })
     else if (pub.has(c.path) && (/\bexport\b/.test(modifiers({ name: c.name, evidence_id })) || exportList(evidence_id).has(c.name))) rows.push({ ...c, group: 'reachable_only_by', by: 'public_export' })
     else {
       // Ruby constants are not resolved (no autoload), so no class has a seen use: that is not evidence it is unused.
