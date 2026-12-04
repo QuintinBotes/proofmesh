@@ -766,9 +766,14 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
             return withinBudget(paths)
           }
         }
-        const analyse = async (batch: string[]): Promise<AnalyzeResponse> => {
+        /**
+         * Asks the adapter for the files of a batch it has no cached facts for, and answers with what finishes the batch: caching what was
+         * analysed and assembling the answer in file order. The two are apart so the host can finish one batch (a cache write and the rows
+         * of its symbols) while the adapter already analyses the next (#624).
+         */
+        const analyse = async (batch: string[]): Promise<() => Promise<AnalyzeResponse>> => {
           // Once an adapter cannot run within its budget, none of its files are answered from the cache: the snapshot says what this budget could do.
-          if (run.unstartable) return assemble(batch.map((p) => failedByBudget([p]).get(p)!))
+          if (run.unstartable) return async () => assemble(batch.map((p) => failedByBudget([p]).get(p)!))
           // An adapter that could not start or answer workspace has no facts to give, cached or not.
           if (run.initFailure) throw run.initFailure
           const keys = run.keys!
@@ -776,14 +781,18 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           const missing = batch.filter((p) => !cached.has(p))
           if (run.dead && missing.length) throw run.dead
           const fresh = missing.length ? await withinBudget(missing) : new Map<string, FileFacts>()
-          // A file the budget failed is not cached: under a larger budget it would be analysed.
-          await cache!.put(repo.id, run.spec.id, missing.filter((p) => fresh.get(p)!.file_result?.detail !== 'memory_budget' && !(run.spec.fallback && fresh.get(p)!.file_result?.status === 'failed')).map((p) => [keys.get(p)!, fresh.get(p)!]))
-          reuse.reused += cached.size
-          reuse.analysed += missing.length
-          // A file whose content and facts are those the copy holds keeps its rows, as a replayed file does: only facts that changed are written.
-          if (patch && run.spec.id === patch.adapter) for (const p of missing) if (patch.same.get(p) === sha256(JSON.stringify(fresh.get(p)))) patch.files.delete(p)
-          return assemble(batch.map((p) => cached.get(p) ?? fresh.get(p)!))
+          return async () => {
+            // A file the budget failed is not cached: under a larger budget it would be analysed.
+            await cache!.put(repo.id, run.spec.id, missing.filter((p) => fresh.get(p)!.file_result?.detail !== 'memory_budget' && !(run.spec.fallback && fresh.get(p)!.file_result?.status === 'failed')).map((p) => [keys.get(p)!, fresh.get(p)!]))
+            reuse.reused += cached.size
+            reuse.analysed += missing.length
+            // A file whose content and facts are those the copy holds keeps its rows, as a replayed file does: only facts that changed are written.
+            if (patch && run.spec.id === patch.adapter) for (const p of missing) if (patch.same.get(p) === sha256(JSON.stringify(fresh.get(p)))) patch.files.delete(p)
+            return assemble(batch.map((p) => cached.get(p) ?? fresh.get(p)!))
+          }
         }
+        // The next batch's request, already sent while this one is finished; its failure waits to be raised where that batch is read.
+        let ahead: Promise<() => Promise<AnalyzeResponse>> | undefined
         for (let i = 0; i < run.sources.length; i += batchSize) {
           const batch = run.sources.slice(i, i + batchSize).map((s) => s.path)
           const number = i / batchSize, journal = path.join(stagingDir(dataDir, snapshotId), `batch-${run.spec.id}-${number}.json`)
@@ -808,7 +817,12 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           } else {
             let raw: AnalyzeResponse
             try {
-              raw = await analyse(batch)
+              const asked = ahead
+              ahead = undefined
+              const finish = await (asked ?? analyse(batch))
+              const next = run.sources.slice(i + batchSize, i + 2 * batchSize).map((s) => s.path)
+              if (next.length && !done.has(`${run.spec.id}#${number + 1}`)) { ahead = analyse(next); ahead.catch(() => {}) }
+              raw = await finish()
             } catch (e) {
               if (!(e instanceof AdapterProtocolError)) throw e
               if (patch) throw new NotPatchable(`adapter ${run.spec.id} failed on a batch`)

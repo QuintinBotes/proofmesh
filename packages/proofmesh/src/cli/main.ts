@@ -709,11 +709,7 @@ export async function main(argv: string[]): Promise<number> {
         if (r.built_whole) console.log(`snapshot built whole: ${r.built_whole}`)
         if (r.reuse?.reused) console.log(`reused the facts of ${r.reuse.reused} of ${r.reuse.reused + r.reuse.analysed} files whose inputs did not change`)
         console.log(`snapshot ${r.snapshotId} ${r.status}${r.commit ? ` from commit ${r.commit} (${rev}); the working tree was not read` : ''}${r.analysisMode === 'trusted_build' ? ' (analysed with build execution)' : ''}`)
-        // Observatory's Galaxy reads this; building it now keeps opening the view instant. It is a cache, so failure only costs time later.
-        stages.mark('terrain')
-        // A patched snapshot's layout is whole-graph work (about 1.7 s on the benchmark repository): the Observatory builds it on first view, so the index starts nothing that outlives it and a script may delete the data directory the moment it returns (#851).
-        // The layout runs after the last phase line and can take minutes on a large graph, so it says so (#627).
-        if (!r.patched) try { process.stderr.write(`[${duration(phases.reduce((n, p) => n + p.ms, 0))}] terrain: laying out the Observatory view of the published snapshot\n`); await terrainPayload(dataDir, galaxyFor(dataDir, { repositoryId: repoId, snapshotId: r.snapshotId }).gz) } catch { /* rebuilt on first view */ }
+        // The Observatory's Galaxy and Terrain layout are caches of the sealed snapshot: `serve` lays them out as it starts and the first view builds them otherwise, so a cold index no longer spends half a second of its time on them (#624; before #851 a patched index already left them to the first view).
         const staged = stages.stop()
         console.log(`discovered ${r.counts.discovered}, indexed ${r.counts.indexed}, excluded ${r.counts.excluded_by_rule}, unsupported ${r.counts.unsupported}, failed ${r.counts.failed}`)
         if (r.counts.failed) for (const f of ((runTool(dataDir, 'workspace_status', { repository_id: repoId }).data.failed_files ?? []) as Array<{ path: string; reason: string }>).slice(0, 20)) console.log(`failed ${f.path}: ${f.reason}`)
@@ -847,7 +843,7 @@ export async function main(argv: string[]): Promise<number> {
           void server.close().then(() => process.exit(0))
         })
         console.log(`Observatory: ${server.launchUrl}`)
-        setTimeout(() => { try { galaxyFor(dataDir) } catch { /* built on first request instead */ } }, 0)
+        setTimeout(() => { try { void terrainPayload(dataDir, galaxyFor(dataDir).gz).catch(() => {}) } catch { /* built on first request instead */ } }, 0)
         if (!noOpen) spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [server.launchUrl], { stdio: 'ignore', detached: true }).unref()
         return await new Promise<number>(() => {})
       }
