@@ -838,7 +838,12 @@ function compareMembers(a: { node: TS.TypeNode; text: string }, b: { node: TS.Ty
 
 const memberName = (m: TS.TypeElement) => (m.name as { text?: string } | undefined)?.text
 const compareNames = (a: TS.TypeElement, b: TS.TypeElement) => { const x = memberName(a) ?? '', y = memberName(b) ?? ''; return x < y ? -1 : x > y ? 1 : 0 }
-/** The property names, sorted, of each mapped type a signature can print as a type literal: their order is the order the checker created the key union's literal types in (#1066). */
+/** A mapped type's property (TypeScript's internal CheckFlags.Mapped): a type that has one lists it in the order of the key union's literal types. */
+const internal = ts as unknown as { getCheckFlags(s: TS.Symbol): number; CheckFlags: { Mapped: number } }
+/**
+ * The property names, sorted, of each type a signature can print as a type literal whose properties come from a mapped type (the mapped
+ * type itself, or a spread of one): their order is the order the checker created the key union's literal types in (#1066).
+ */
 function mappedKeys(sig: TS.Signature): Set<string> {
   const keys = new Set<string>(), seen = new Set<TS.Type>()
   const visitSignature = (s: TS.Signature) => { for (const p of s.parameters) visit(checker.getTypeOfSymbol(p)); visit(checker.getReturnTypeOfSignature(s)) }
@@ -852,7 +857,7 @@ function mappedKeys(sig: TS.Signature): Set<string> {
     // Classes and interfaces print by name; only anonymous and mapped types print their members.
     if (!(flags & (ts.ObjectFlags.Anonymous | ts.ObjectFlags.Mapped))) return
     const props = checker.getPropertiesOfType(t)
-    if (flags & ts.ObjectFlags.Mapped) keys.add([...new Set(props.map((p) => p.name))].sort().join('\n'))
+    if (flags & ts.ObjectFlags.Mapped || props.some((p) => internal.getCheckFlags(p) & internal.CheckFlags.Mapped)) keys.add([...new Set(props.map((p) => p.name))].sort().join('\n'))
     for (const p of props) visit(checker.getTypeOfSymbol(p))
     for (const s of [...t.getCallSignatures(), ...t.getConstructSignatures()]) visitSignature(s)
     for (const i of checker.getIndexInfosOfType(t)) visit(i.type)

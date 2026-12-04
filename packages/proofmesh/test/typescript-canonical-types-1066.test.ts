@@ -13,6 +13,8 @@ const repo = (fx: string) => ({
   'y.ts': [
     "import type { A } from './a'",
     "export declare function fm(p: { [K in Exclude<keyof A, 'z'>]: A[K] }): void",
+    "declare const picked: { [K in Exclude<keyof A, 'z'>]: A[K] }",
+    'export function fs() { return { ...picked, d: 1 } }',
     'export declare function fd(p: { b: string; a: number }): void',
     `export declare function fu(p: ${keys.join(' | ')}): void`,
     '',
@@ -30,6 +32,8 @@ describe('#1066 TypeScript signatures print mapped types and truncated unions in
     const by = Object.fromEntries(before.map((s) => [s.name, s.signature]))
     // FR10810: a mapped type's properties by name.
     expect(by.fm).toBe('fm(p: { a: number; b: string; c: boolean; }): void')
+    // FR10810: and those of a type literal that spreads one.
+    expect(by.fs).toBe('fs(): { a: number; b: string; c: boolean; d: number; }')
     // FR10811: a type literal the source declares keeps its declaration order.
     expect(by.fd).toBe('fd(p: { b: string; a: number; }): void')
     // FR10812: a long union is truncated after its members are sorted, so the first and last kept are the first and last by text.
