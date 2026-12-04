@@ -45,6 +45,6 @@ describe('#1093 Spring configuration wiring', () => {
   it('FR10963 an answer on a class with @Configuration, @Import or @Bean says the wiring is not read', async () => {
     const { dataDir } = await indexedRepo({ 'settings.gradle': '', 'src/main/java/shop/ShopConfiguration.java': CONFIG })
     const out = JSON.stringify(tool(dataDir, 'get_relationships', { subject_id: { name: 'shop.ShopConfiguration', path: 'src/main/java/shop/ShopConfiguration.java' }, direction: 'both' }))
-    expect(out).toContain('Spring configuration wiring')
+    expect(out).toContain('Spring wiring read here')
   }, 300000)
 })

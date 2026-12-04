@@ -5,13 +5,14 @@
 // `exposes` with its reason, and a Go handler another file declares is named on the row for the Go rules to bind (resolveGo).
 import type { Node } from 'web-tree-sitter'
 import type { Range } from './common.js'
+import { springBeans } from './spring.js'
 import { goBinding, goSelectorType } from './go-scope.js'
 
 type Fact = Record<string, unknown>
 export type Routes = { symbols: Fact[]; relationships: Fact[]; defs: Array<{ id: string; node: Node; qualified: string }> }
 export type RouteContext = { file: string; module: string; range: (n: Node) => Range; symbolIds: Set<string>; enclosing: (n: Node) => string }
 
-const named = (n: Node | null | undefined) => (n?.namedChildren ?? []).filter((c) => c.type !== 'comment')
+export const named = (n: Node | null | undefined) => (n?.namedChildren ?? []).filter((c) => c.type !== 'comment')
 const plus = (n: Node) => n.children.some((c) => !c.isNamed && c.type === '+')
 
 /** A string literal (Java, Kotlin or Go) as written between its quotes, without interpolation; a Java text block is none. */
@@ -67,9 +68,9 @@ const joined = (a: string, b: string) => `${a}/${b}`
 
 // ---- Spring ----
 
-type Annotation = { name: string; node: Node; args: Array<{ key?: string; value: Node }> }
+export type Annotation = { name: string; node: Node; args: Array<{ key?: string; value: Node }> }
 /** The annotations a declaration's modifiers carry, with their arguments by key (none for a lone value). */
-function annotations(decl: Node, lang: string): Annotation[] {
+export function annotations(decl: Node, lang: string): Annotation[] {
   const mods = decl.namedChildren.find((c) => c.type === 'modifiers')
   return (mods?.namedChildren ?? []).flatMap((a): Annotation[] => {
     if (lang === 'java') {
@@ -286,6 +287,7 @@ export function routeFacts(lang: string, root: Node, text: string, c: RouteConte
   const out: Routes = { symbols: [], relationships: [], defs: [] }
   if ((lang === 'java' || lang === 'kotlin') && text.includes('org.springframework')) springRoutes(root, lang, c, out)
   if ((lang === 'java' || lang === 'kotlin') && /\b(jakarta|javax)\.persistence\b/.test(text)) jpaEntities(root, lang, c, out)
+  if (lang === 'java' && text.includes('org.springframework')) springBeans(root, c, out)
   if (lang === 'go') goRoutes(root, c, out)
   return out
 }
