@@ -2734,3 +2734,5 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10102: MUST, when `proofmesh index` publishes a whole build, return without laying out the Observatory's Galaxy and Terrain: it prints no terrain line, `--timings` has no `terrain` stage and the data directory's cache holds neither layout (#624; it supersedes the lay-out of FR5801 and the line of FR8343).
 - FR10103: MUST build that layout from the sealed snapshot when `proofmesh serve` starts, or on the first view if it was not, and the layout is the same bytes whenever it is built.
 - FR10104: MUST give each of FR10100 to FR10103 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10235: MUST give the methods of a NestJS class declared `@Controller({ path, version })` the same endpoints as `@Controller(path)`: `path` a string or an array of strings prefixes every route, and an object without `path` adds no prefix; `version` is ignored.
+- FR10236: MUST give FR10235 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

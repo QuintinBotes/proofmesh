@@ -1845,7 +1845,9 @@ function nestRoutes(cls: TS.ClassDeclaration, file: string): RouteSite[] {
   const controller = (ts.getDecorators(cls) ?? []).map((d) => importedDecorator(d, '@nestjs/common')).find((d) => d?.name === 'Controller')
   if (!controller) return []
   const pathsOf = (call: TS.CallExpression) => (call.arguments[0] ? literalPaths(call.arguments[0]) : [''])
-  const prefixes = pathsOf(controller.call)
+  // `@Controller({ path, version })` prefixes like `@Controller(path)` (#991); no `path` is no prefix, one that is not literal is unread.
+  const options = controller.call.arguments[0], optionPath = options && ts.isObjectLiteralExpression(options) ? options.properties.find((x): x is TS.PropertyAssignment => ts.isPropertyAssignment(x) && x.name.getText() === 'path')?.initializer : undefined
+  const prefixes = options && ts.isObjectLiteralExpression(options) ? (optionPath ? literalPaths(optionPath) : ['']) : pathsOf(controller.call)
   return cls.members.flatMap((m) => {
     const handler = declLocal.get(keyOf(m))
     return !handler || !ts.canHaveDecorators(m) ? [] : (ts.getDecorators(m) ?? []).flatMap((d): RouteSite[] => {
