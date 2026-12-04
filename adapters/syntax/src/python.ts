@@ -14,7 +14,7 @@ import { alembicFacts } from './alembic.js'
 import { ranger, schemaFacts } from './schema.js'
 import { byteOffsets, lastLine, parser, send, toolchain, type Range } from './common.js'
 
-const VERSION = '0.3.7'
+const VERSION = '0.3.8'
 type Sym = { local_id: string; path: string; kind: string; name: string; qualified_name: string; range: Range; signature: string | null; roles?: string[] }
 type Location = { uri?: string; targetUri?: string; range?: { start: { line: number; character: number } }; targetSelectionRange?: { start: { line: number; character: number } } }
 
