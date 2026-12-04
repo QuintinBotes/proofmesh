@@ -1307,7 +1307,7 @@ class FactWriter {
     const values = (s: AnalyzeResponse['symbols'][number]) => {
       if (this.localToSymbol.has(`${p.id}:${s.local_id}`)) throw new AdapterProtocolError(`duplicate symbol ${s.local_id}`)
       const ev = this.evidence(s.path, s.range, this.configPaths.has(s.path) ? 'configuration' : 'declaration', p)
-      const overloads = s.detail?.overloads?.map(range => this.evidence(s.path, range, 'declaration', p, true))
+      const overloads = s.detail?.overloads?.map(range => this.evidence(s.path, range, 'declaration', p))
       const detail = s.detail && { ...(s.detail.scip !== undefined ? { scip: s.detail.scip } : {}), ...(s.detail.conditional ? { conditional: s.detail.conditional } : {}), ...(overloads ? { overload_evidence_ids: overloads } : {}) }
       return [this.fileId(s.path), s.range.start_byte, s.range.end_byte, s.range.start_line, s.range.end_line, s.signature, ev, s.roles?.length ? JSON.stringify([...new Set(s.roles)].sort()) : null, detail && Object.keys(detail).length ? JSON.stringify(detail) : null]
     }
@@ -1474,16 +1474,15 @@ class FactWriter {
     return hash
   }
 
-  private evidenceId(filePath: string, range: { start_byte: number; end_byte: number }, p: Producer, lexical = false): string {
+  private evidenceId(filePath: string, range: { start_byte: number; end_byte: number }, p: Producer): string {
     const hash = this.capturedHash(filePath, range)
-    // Local uses and declarations cite a specific path even when a sibling file has identical bytes.
-    return lexical ? derivedId('ev', 24, hash, range.start_byte, range.end_byte, p.id, 'lexical', filePath)
-      : derivedId('ev', 24, hash, range.start_byte, range.end_byte, p.id)
+    // A row names the file it is in, so paths with identical bytes each get their own (#1040); the bytes themselves stay shared in the store.
+    return derivedId('ev', 24, hash, range.start_byte, range.end_byte, p.id, filePath)
   }
 
-  private evidence(filePath: string, range: { start_byte: number; end_byte: number; start_line: number; end_line: number }, kind: string, p: Producer, lexical = false): string {
+  private evidence(filePath: string, range: { start_byte: number; end_byte: number; start_line: number; end_line: number }, kind: string, p: Producer): string {
     const hash = this.capturedHash(filePath, range)
-    const id = this.evidenceId(filePath, range, p, lexical)
+    const id = this.evidenceId(filePath, range, p)
     if (!this.seenEvidence.has(id)) {
       this.stmt.evidence!.run(id, this.fileId(filePath), hash, range.start_byte, range.end_byte, range.start_line, range.end_line, kind, p.id, p.version, p.mode)
       this.seenEvidence.add(id)
@@ -1509,7 +1508,7 @@ class FactWriter {
     for (const { extractor, stable_key } of keys) {
       const d = this.stmt.navigationAtKey!.get(extractor, stable_key) as Input | undefined
       if (!d) continue
-      const evidence = this.evidence(d.path, d, 'declaration', this.navigationProducers.get(extractor)!, true)
+      const evidence = this.evidence(d.path, d, 'declaration', this.navigationProducers.get(extractor)!)
       this.stmt.navigationDeclaration!.run(extractor, stable_key, evidence, d.name, d.kind, d.symbol_id)
     }
   }
@@ -1519,15 +1518,15 @@ class FactWriter {
     this.stageNavigation(files, producer)
     for (const file of files) {
       for (const use of file.navigation_uses ?? []) {
-        const evidence = this.evidence(file.path, use.range, 'reference_site', producer, true)
+        const evidence = this.evidence(file.path, use.range, 'reference_site', producer)
         this.stmt.navigationUse!.run(this.fileId(file.path), use.range.start_line, use.range.start_byte, producer.id, use.key, evidence)
       }
       for (const binding of file.local_bindings ?? []) {
         const fileId = this.fileId(file.path)
-        const declaration = this.evidence(file.path, binding.declaration, 'declaration', producer, true)
+        const declaration = this.evidence(file.path, binding.declaration, 'declaration', producer)
         this.stmt.binding!.run(fileId, binding.declaration.start_byte, declaration, binding.name, binding.key, binding.kind)
         for (const site of binding.sites) {
-          const evidence = this.evidence(file.path, site, 'reference_site', producer, true)
+          const evidence = this.evidence(file.path, site, 'reference_site', producer)
           this.stmt.localUse!.run(fileId, site.start_line, site.start_byte, binding.declaration.start_byte, evidence)
         }
       }
@@ -1589,7 +1588,7 @@ class FactWriter {
         throw new AdapterProtocolError(`duplicate symbol ${s.local_id}`)
       }
       const ev = this.evidence(s.path, s.range, this.configPaths.has(s.path) ? 'configuration' : 'declaration', p)
-      const overloads = s.detail?.overloads?.map(range => this.evidence(s.path, range, 'declaration', p, true))
+      const overloads = s.detail?.overloads?.map(range => this.evidence(s.path, range, 'declaration', p))
       const detail = s.detail && { ...(s.detail.scip !== undefined ? { scip: s.detail.scip } : {}), ...(s.detail.conditional ? { conditional: s.detail.conditional } : {}), ...(overloads ? { overload_evidence_ids: overloads } : {}) }
       // Leave space for new Go declarations without moving other files' rows.
       this.lastSymbolRowid ??= Number(this.db.prepare('select max(rowid) from symbol').pluck().get())
@@ -1851,7 +1850,7 @@ class FactWriter {
             throw new AdapterProtocolError('selected overload must belong to the call target and its callee must lie inside the invocation')
           }
           detail = { ...detail, callee_start: String(callee.start_byte), callee_end: String(callee.end_byte),
-            overload_declaration: declaration, overload_use: this.evidence(r.site.path, callee, 'call_site', p, true) }
+            overload_declaration: declaration, overload_use: this.evidence(r.site.path, callee, 'call_site', p) }
         }
         this.assertion(id, r.type, r.origin, r.resolution, source.kind, source.id, target.kind, target.id, reason, detail ? canonicalJson(detail) : null, p.id, p.version, p.mode)
         if (target.id) this.stmt.edge!.run(source.id, r.type, target.id, r.resolution, id)

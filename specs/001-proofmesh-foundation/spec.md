@@ -2780,6 +2780,23 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10491: MUST give FR10490 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10520: MUST, when get_relationships is asked inbound and the subject has inbound edges of `dispatches_to`, `handles` or `consumes` that the asked types leave out, say in its limitations how many there are and the `types` value that lists them, instead of answering with no row and no note (#1018; a handler is reached by `dispatches_to`, not `calls`).
 - FR10521: MUST give each of FR10520 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10670: MUST list a call once per file it is sited in when two files at different paths have the same bytes: an inbound `get_relationships` answer for the callee has one row at each path, and neither row names the other path.
+- FR10671: MUST give each of two such files its own outbound calls, so a `get_relationships` answer for either path lists the calls it makes.
+- FR10672: MUST give the same facts for such files after a one-edit index as a clean index of the same tree does. An evidence row names the file it is in, so it is not shared between paths; the bytes stay shared in the evidence store.
+- FR10673: MUST give each of FR10670 to FR10672 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10680: MUST, for C#, read a non-abstract class that implements a generic `IConsumer<T>` the repository does not declare (an external message bus's, not nopCommerce's) and has a `Consume` method as handling the message `T` declared in the repository, with an inferred `handles` edge.
+- FR10681: MUST give such a class a `job` the framework runs (a `runs` edge), so it is an entry point and not reported unused.
+- FR10682: MUST give a non-abstract class deriving from a generic base whose name ends in `Definition` and that the repository does not declare (`ConsumerDefinition<TConsumer>`) a `job` the framework runs, as the bus finds it by assembly scanning.
+- FR10683: MUST read these types by name, so a bus package that does not resolve gives the same edges.
+- FR10684: MUST NOT read an `IConsumer` or `*Definition` the repository declares, nor an `IConsumer` with another number of type arguments.
+- FR10685: MUST give each of FR10680 to FR10684 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10690: MUST, for C#, give a call that passes an argument of concrete class or struct type Q declared in the repository to a parameter typed as an interface that is not in `System` or `Microsoft` (`IQuery<TResult>` or a marker) an inferred `dispatches_to` edge to the handler of Q, whatever the called executor is named.
+- FR10691: MUST read as the handler of Q a non-abstract class that implements a generic interface whose first type argument is Q and has a `Handle`, `HandleAsync` or `Execute*` method whose first parameter is Q.
+- FR10692: MUST relate the call to that handler class and to that method.
+- FR10693: MUST NOT relate the call when Q has no such class, or more than one.
+- FR10694: MUST NOT relate again a call that a mediator or bus rule already dispatches, nor a call a declared HTTP client covers.
+- FR10695: MUST use the handler a recognised rule already knows for Q (a class named `*Handler`) when it is the one class.
+- FR10696: MUST give each of FR10690 to FR10695 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10492: MUST follow an Express router returned by a workspace function (`createRouter()`, also `const router = await createRouter()`) to the router it returns, so the routes defined on it are endpoints under every mount that names the call or the variable.
 - FR10493: MUST read `httpRouter.use(router)` (Backstage's `coreServices.httpRouter`) as a mount under `/api/<pluginId>` when the enclosing `createBackendPlugin({ pluginId: 'x' })` names the id as a string literal.
 - FR10494: MUST leave that mount unprefixed when the plugin id is not a string literal.
