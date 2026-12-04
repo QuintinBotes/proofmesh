@@ -10,7 +10,7 @@ namespace Proofmesh.Adapter.CSharp;
 /// call on a bus type (a name ending in Bus, or IMessageContext, IMessagePublisher, IMessageSender) whose message argument has a statically known class or struct type
 /// dispatches to those handlers, as MediatR's Send does (the dispatch is settled with MediatR's, in its Finish).
 /// </summary>
-public sealed class ConventionBus : IExtractor
+public sealed class ConventionBus(DeclaredClients? declared = null) : IExtractor
 {
     public string Id => "convention-bus";
 
@@ -48,7 +48,7 @@ public sealed class ConventionBus : IExtractor
                         break;
                     case InvocationExpressionSyntax invocation when BusMethods.Contains(InvocationName(invocation))
                         && invocation.ArgumentList.Arguments.Count > 0 && model.GetSymbolInfo(invocation).Symbol is IMethodSymbol { ContainingType: { } bus } method
-                        && Namespace(method) != "MediatR" && (bus.Name.EndsWith("Bus", StringComparison.Ordinal) || BusTypes.Contains(bus.Name))
+                        && Namespace(method) != "MediatR" && declared?.Covers(method) != true && (bus.Name.EndsWith("Bus", StringComparison.Ordinal) || BusTypes.Contains(bus.Name))
                         && context.OwnerOf(invocation) is { } caller:
                         context.Dispatch(caller, invocation, model.GetTypeInfo(invocation.ArgumentList.Arguments[0].Expression).Type, method.Name);
                         break;
