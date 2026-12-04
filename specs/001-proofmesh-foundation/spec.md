@@ -2861,3 +2861,5 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10642: MUST give a receiver whose signal the repository does not declare an unresolved `handles` row (`not_indexed`, saying which signal), and an undecorated function none.
 - FR10643: MUST report the Python adapter at version 0.3.10 or later, its rows having changed.
 - FR10644: MUST give each of FR10640 to FR10643 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10720: MUST start the index host with a libuv thread pool of 16 threads unless `UV_THREADPOOL_SIZE` is set, which it keeps, so the cached-fact writes of one analysis batch no longer queue behind the fsyncs of the batch before on Node's 4 threads while the adapters wait for the host (#624).
+- FR10721: MUST give FR10720 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`; the sealed snapshot's normalised dump is that of the build before this change.
