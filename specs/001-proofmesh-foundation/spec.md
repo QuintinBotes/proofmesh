@@ -2741,3 +2741,6 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10222: MUST write a mode 120000 entry as a symbolic link whose target is the blob's content, a mode 100755 entry as an executable file, and a gitlink as an empty directory, and keep LFS pointer files as the pointers they are in the commit.
 - FR10223: MUST refuse, with a `ProofmeshError`, a path in the commit that is absolute or leaves the tree directory, and report a bad revision with the same error as before.
 - FR10224: MUST give each of FR10220 to FR10223 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10400: MUST read a class that derives from `sqlmodel.SQLModel` (directly or through other classes) and is declared `table=True` as a table mapping: its table is `__tablename__` when set, else the lower-cased class name, as SQLModel names it (rule `sqlmodel_convention`). A SQLModel class without `table=True` is a schema, not a table. The Python adapter's version is raised for it.
+- FR10401: MUST report `select(Model)`, `session.get(Model, ...)` and `session.exec(select(Model)...)` on such a class as loads of its table, as for a SQLAlchemy mapped class.
+- FR10402: MUST give each of FR10400 and FR10401 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
