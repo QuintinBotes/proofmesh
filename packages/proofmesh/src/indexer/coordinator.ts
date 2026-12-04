@@ -245,7 +245,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     held = await acquireIndexLock(dataDir, repo.id, repo.name, lock)
     jobDir = path.join(dataDir, 'staging', `job-${process.pid}-${Date.now()}`)
     // A commit is read from git objects into a private tree under jobDir; the registered working tree is never touched.
-    const checkout = rev ? checkoutCommit(repo.root, rev, path.join(jobDir, 'commit')) : undefined
+    const checkout = rev ? await checkoutCommit(repo.root, rev, path.join(jobDir, 'commit')) : undefined
     const root = checkout?.tree ?? repo.root
     const store = new EvidenceStore(dataDir)
     const requestedMode: Mode = catalog.activeTrust(repo.id) ? 'trusted_build' : 'no_execution'

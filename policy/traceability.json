@@ -565,6 +565,21 @@
     "FR099": [
       "packages/proofmesh/test/mcp.contract.test.ts"
     ],
+    "FR10220": [
+      "packages/proofmesh/test/rev-blob-bytes-984.test.ts"
+    ],
+    "FR10221": [
+      "packages/proofmesh/test/rev-blob-bytes-984.test.ts"
+    ],
+    "FR10222": [
+      "packages/proofmesh/test/rev-blob-bytes-984.test.ts"
+    ],
+    "FR10223": [
+      "packages/proofmesh/test/rev-blob-bytes-984.test.ts"
+    ],
+    "FR10224": [
+      "packages/proofmesh/test/rev-blob-bytes-984.test.ts"
+    ],
     "FR100": [
       "packages/proofmesh/test/lean.test.ts",
       "packages/proofmesh/test/mcp.contract.test.ts",

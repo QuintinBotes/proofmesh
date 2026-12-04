@@ -2742,3 +2742,8 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10275: MUST record a Flask or FastAPI `errorhandler`, `exception_handler` or request-hook decorator (`before_request`, `after_request`, `teardown_request`) as a registration the framework calls, so the function is reachable_only_by framework.
 - FR10276: MUST report the syntax adapter at version 0.8.7 or later and the TypeScript adapter at 0.2.37 or later, their output having changed.
 - FR10277: MUST give each of FR10270 to FR10276 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10220: MUST write the files of the commit named by `index --rev` from its blobs byte for byte, so no `.gitattributes` conversion (`eol`, `text`, `ident`, filter drivers) and no `core.autocrlf` changes the bytes a snapshot hashes, sizes or addresses.
+- FR10221: MUST read the blobs with one `git cat-file --batch` process as a stream, writing each file as it arrives, so memory stays bounded by one blob however many files and bytes the commit holds.
+- FR10222: MUST write a mode 120000 entry as a symbolic link whose target is the blob's content, a mode 100755 entry as an executable file, and a gitlink as an empty directory, and keep LFS pointer files as the pointers they are in the commit.
+- FR10223: MUST refuse, with a `ProofmeshError`, a path in the commit that is absolute or leaves the tree directory, and report a bad revision with the same error as before.
+- FR10224: MUST give each of FR10220 to FR10223 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
