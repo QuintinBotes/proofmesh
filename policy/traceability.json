@@ -6835,6 +6835,19 @@
     "FR10804": [
       "packages/proofmesh/test/write-overlap-624.test.ts"
     ],
+    "FR10815": [
+      "packages/proofmesh/test/patch-evidence-kind-1065.test.ts"
+    ],
+    "FR10816": [
+      "packages/proofmesh/test/patch-evidence-kind-1065.test.ts"
+    ],
+    "FR10817": [
+      "packages/proofmesh/test/patch-evidence-kind-1065.test.ts",
+      "packages/proofmesh/test/typescript-store-writes-687.test.ts"
+    ],
+    "FR10818": [
+      "packages/proofmesh/test/patch-evidence-kind-1065.test.ts"
+    ],
     "FR10835": [
       "packages/proofmesh/test/unused-endpoint-classes-1072.test.ts"
     ],
