@@ -7,7 +7,7 @@ const CSPROJ = '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework
 const NOTE = /unresolved implements or inherits site.* could not be bound to it/
 
 describe('method-level answers flag implementers that could not be bound (#994)', () => {
-  it('FR10300 FR10301 get_relationships on an interface method carries the interface-level note, and none without an unbound implementer', async () => {
+  it('FR10300 FR10301 FR10302 get_relationships on an interface method carries the interface-level note, and none without an unbound implementer', async () => {
     const { dataDir } = await indexedRepo({
       'Core/Core.csproj': CSPROJ,
       'Core/IShip.cs': 'namespace Core { public interface IShip { void Go(); } public interface IOther { void Stop(); } }\n',
