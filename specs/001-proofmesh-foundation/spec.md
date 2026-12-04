@@ -2734,3 +2734,5 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10102: MUST, when `proofmesh index` publishes a whole build, return without laying out the Observatory's Galaxy and Terrain: it prints no terrain line, `--timings` has no `terrain` stage and the data directory's cache holds neither layout (#624; it supersedes the lay-out of FR5801 and the line of FR8343).
 - FR10103: MUST build that layout from the sealed snapshot when `proofmesh serve` starts, or on the first view if it was not, and the layout is the same bytes whenever it is built.
 - FR10104: MUST give each of FR10100 to FR10103 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10260: MUST, when get_relationships is asked for one direction and has no row of the asked types in it while rows of those types exist in the other (a route exposes its action, so `exposes` out of an action is empty), say in its limitations that the rows are in the other direction and name it, instead of answering with no row and no note (#992).
+- FR10261: MUST give each of FR10260 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

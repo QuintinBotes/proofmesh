@@ -6286,6 +6286,12 @@
     "FR10185": [
       "packages/proofmesh/test/edit-host-625-startup.test.ts"
     ],
+    "FR10260": [
+      "packages/proofmesh/test/relationships-direction-992.test.ts"
+    ],
+    "FR10261": [
+      "packages/proofmesh/test/relationships-direction-992.test.ts"
+    ],
     "FR10050": [
       "packages/proofmesh/test/pii-sibling-969.test.ts"
     ],
