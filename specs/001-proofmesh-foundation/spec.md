@@ -2793,3 +2793,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10411: MUST give each such method an inferred `overrides` edge to the Protocol's method, so a call through the Protocol reaches the implementer in impact and relationship answers.
 - FR10412: MUST raise the Python adapter's version for FR10410 and FR10411.
 - FR10413: MUST give each of FR10410 to FR10412 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10450: MUST read a Go `m.Combo(path)` chain as one route per verb: each `.Get`, `.Post`, `.Put`, `.Patch` and `.Delete` of the chain is an endpoint at the enclosing `Group` prefix and the Combo's path (`m.Group("/milestones", func() { m.Combo("").Get(list).Post(create) })` is `GET milestones` and `POST milestones`), also when the router is a parameter of unknown type (#1012).
+- FR10451: MUST bind a Combo verb's route to the verb call's last argument as its handler, middleware before it being ignored.
+- FR10452: MUST report the syntax adapter at version 0.8.7 or later, its Go routes having changed.
+- FR10453: MUST give each of FR10450 to FR10452 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
