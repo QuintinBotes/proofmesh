@@ -2263,6 +2263,27 @@ function lazyComponent(tag: TS.Expression): Resolution | undefined {
 }
 
 /**
+ * The declaration a literal `import('./x')` hands on (#987): `.then((m) => m.X)` takes export X, `.then((m) => m.default)` or a bare
+ * `import()` consumed by a router (`loadComponent: () => import('./x')`) takes the default export, when it is a class.
+ */
+function lazyExport(call: TS.CallExpression): TS.Declaration | undefined {
+  const mod = checker.getSymbolAtLocation(call.arguments[0]!)
+  if (!mod) return undefined
+  let name = 'default'
+  const then = ts.isPropertyAccessExpression(call.parent) && call.parent.name.text === 'then' && ts.isCallExpression(call.parent.parent) ? call.parent.parent.arguments[0] : undefined
+  if (then) {
+    let body: TS.Node | undefined = ts.isArrowFunction(then) || ts.isFunctionExpression(then) ? then.body : undefined
+    while (body && ts.isParenthesizedExpression(body)) body = body.expression
+    if (body && ts.isBlock(body)) body = body.statements.length === 1 && ts.isReturnStatement(body.statements[0]!) ? body.statements[0].expression : undefined
+    if (!body || !ts.isPropertyAccessExpression(body)) return undefined
+    name = body.name.text
+  }
+  const exp = aliased(checker.getExportsOfModule(mod).find((e) => e.escapedName === name))
+  const decl = exp?.declarations?.find(ts.isClassDeclaration) ?? exp?.declarations?.find((d) => ts.isFunctionDeclaration(d))
+  return decl
+}
+
+/**
  * React (FR078): what a JSX element means. A lowercase tag is a DOM element and says nothing. `<C.Provider>` provides context C and
  * `<C.Consumer>` reads it; `<C>` whose value comes from createContext provides it, as React 19 allows. Any other tag renders the component
  * it names, through `lazy(() => import(...))` to that module's default export; the props it passes are listed.
@@ -2523,6 +2544,10 @@ function analyze(paths: string[]) {
       if (kind && spec) {
         const r = ts.isStringLiteralLike(spec) ? importTarget(spec.text, p, sf, project) : { resolution: 'unresolved', reason: 'dynamic_specifier' }
         if (r.resolution === 'unresolved') unresolvedImports++
+        const lazy = kind === 'dynamic' && ts.isStringLiteralLike(spec) ? lazyExport(node as TS.CallExpression) : undefined
+        const lazyLocal = lazy && declLocal.get(keyOf(lazy))
+        const lazyFrom = lazyLocal ? owner(node) ?? declLocal.get(keyOf(sf)) : undefined
+        if (lazyLocal && lazyFrom && lazyFrom !== lazyLocal) refer(lazyFrom, lazyLocal, node.getStart(sf), node.getEnd(), 'value')
         const bindings = importBindings(node, spec, sf)
         relationships.push({ type: 'imports', origin: 'semantic_resolver', source: { file: p }, site: { path: p, range: range(sf, node.getStart(sf), node.getEnd()) }, ...r, detail: { kind, ...(r.resolution === 'unresolved' && ts.isStringLiteralLike(spec) && /^[a-zA-Z@]/.test(spec.text) ? { package_specifier: spec.text } : {}), ...(bindings ? { definition_bindings: bindings } : {}), ...(r.resolution === 'resolved' && fromManifest(spec, p) ? { basis: 'workspace_manifest' } : {}) } })
       }
