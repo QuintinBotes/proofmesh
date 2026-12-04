@@ -6415,6 +6415,18 @@
     "FR10358": [
       "packages/proofmesh/test/csharp.versioned-endpoints-994.test.ts"
     ],
+    "FR10600": [
+      "packages/proofmesh/test/excluded-importers-1032.test.ts"
+    ],
+    "FR10601": [
+      "packages/proofmesh/test/excluded-importers-1032.test.ts"
+    ],
+    "FR10602": [
+      "packages/proofmesh/test/excluded-importers-1032.test.ts"
+    ],
+    "FR10603": [
+      "packages/proofmesh/test/excluded-importers-1032.test.ts"
+    ],
     "FR10350": [
       "packages/proofmesh/test/rust-impls-994.test.ts"
     ],
