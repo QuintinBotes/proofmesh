@@ -194,6 +194,13 @@ type Ctx = { boundaryPolicy?: Policy; diagram?: DiagramContext; edit?: Envelope[
 /** Lean leaves out the standing notes, so a lean answer that asks for references says what the snapshot records of them. */
 /** An interface or a type alias: code uses it by naming it as a type, which is a reference and never a call. */
 const isTypeSubject = (db: Database.Database, id: string): boolean => !!db.prepare("select 1 from symbol where id = ? and kind in ('interface', 'type_alias')").get(id)
+/** A C# method a message bus can run by convention (Handle, HandleAsync or Consume on a *Handler class) that no dispatch reaches (#1009). */
+const conventionalHandlerNote = (db: Database.Database, ids: string[]): string[] => {
+  const sp = ids.map(() => '?').join(',')
+  const hit = db.prepare(`select 1 from symbol s join file f on f.id = s.file_id where s.id in (${sp}) and f.path like '%.cs' and s.kind in ('method', 'function') and s.name in ('Handle', 'HandleAsync', 'Consume') and s.qualified_name like '%Handler.%'`).get(...ids)
+  if (!hit || db.prepare(`select 1 from assertion where target_id in (${sp}) and type = 'dispatches_to' and resolution = 'resolved'`).get(...ids)) return []
+  return ['This looks like a handler a message bus runs by convention (a Handle, HandleAsync or Consume method on a *Handler class): conventional dispatch is modelled only through a recognised bus (an IMessageBus, IBus or similar, InvokeAsync, SendAsync or PublishAsync with a new message), so callers through any other bus are not shown.']
+}
 const leanReferencesNote = (ctx: Ctx, types: readonly string[]): string[] => {
   const note = ctx.lean && types.includes('references') ? referencesNote(snapshotSummary(ctx.db, ctx.snapshot.id).capabilities.references) : null
   return note ? [note] : []
@@ -2955,6 +2962,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(input.include_tests === false ? [`Rows whose other side is test code were left out: ${TEST_RECOGNISED}.`] : []),
       ...(observed.length ? [absenceNote, ...(observed.length > ctx.limits.max_rows ? [`Showing ${ctx.limits.max_rows} of ${observed.length} observed calls.`] : [])] : []),
       ...leanReferencesNote(ctx, types),
+      ...(direction !== 'out' && !isFile && !isExternal ? conventionalHandlerNote(ctx.db, ids) : []),
       ...(ws ? [...ws.limitations, ...mismatchNotes(ws.rows), ...(ws.rows.length ? ['Rows from other repositories carry their repository and commit; their ids and evidence ids are of that repository\'s snapshot.'] : [])] : []),
     ]
     return {

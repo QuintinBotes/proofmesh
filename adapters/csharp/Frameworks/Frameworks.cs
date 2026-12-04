@@ -10,8 +10,11 @@ namespace Proofmesh.Adapter.CSharp;
 public static class Frameworks
 {
     public static IEnumerable<IExtractor> BuiltIn(System.Text.Json.Nodes.JsonNode? conventions = null, System.Text.Json.Nodes.JsonNode? clients = null) =>
-        [new EntityFramework(), new EfCoreSites(), new Linq2DbMapping(),new EfMigrations(), new DependencyInjection(), new AspNetCore(), new RazorPages(), new RefitClients(), new MediatR(), new HostedServices(), new Configuration(), new Kafka(), new PulumiResources(), new HttpClientNames(),
-            .. conventions is null ? [] : new IExtractor[] { new Conventions(conventions) }, .. clients is null ? [] : new IExtractor[] { new DeclaredClients(clients) }];
+        BuiltIn(conventions, clients, clients is null ? null : new DeclaredClients(clients));
+
+    private static IEnumerable<IExtractor> BuiltIn(System.Text.Json.Nodes.JsonNode? conventions, System.Text.Json.Nodes.JsonNode? clients, DeclaredClients? declared) =>
+        [new EntityFramework(), new EfCoreSites(), new Linq2DbMapping(),new EfMigrations(), new DependencyInjection(), new AspNetCore(), new RazorPages(), new RefitClients(), new MediatR(), new ConventionBus(declared), new HostedServices(), new Configuration(), new Kafka(), new PulumiResources(), new HttpClientNames(),
+            .. conventions is null ? [] : new IExtractor[] { new Conventions(conventions) }, .. clients is null ? [] : new IExtractor[] { declared! }];
 
     internal static string Namespace(ISymbol symbol) => symbol.ContainingNamespace?.ToDisplayString() ?? "";
     internal static bool InNamespace(ISymbol symbol, string ns) => Namespace(symbol) is var s && (s == ns || s.StartsWith(ns + ".", StringComparison.Ordinal));

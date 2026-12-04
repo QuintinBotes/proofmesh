@@ -6373,6 +6373,18 @@
     "FR10185": [
       "packages/proofmesh/test/edit-host-625-startup.test.ts"
     ],
+    "FR10430": [
+      "packages/proofmesh/test/csharp.convention-bus-1009.test.ts"
+    ],
+    "FR10431": [
+      "packages/proofmesh/test/csharp.convention-bus-1009.test.ts"
+    ],
+    "FR10432": [
+      "packages/proofmesh/test/csharp.convention-bus-1009.test.ts"
+    ],
+    "FR10433": [
+      "packages/proofmesh/test/csharp.convention-bus-1009.test.ts"
+    ],
     "FR10265": [
       "packages/proofmesh/test/impact-references-989.test.ts"
     ],
