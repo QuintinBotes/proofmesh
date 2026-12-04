@@ -870,6 +870,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const writeProgress = (stage: string) => (done = 0, total = 0) => progress({ phase: 'write', stage, done, total })
       if (!patch) progress({ phase: 'write', done: 0, total: pending.length })
       // The names the language's rules can bind are bound before anything is written, from the whole workspace's facts (FR171).
+      const generatedPaths = new Set(captured.filter((c) => c.generated).map((c) => c.path))
       const readCaptured = (p: string) => { const h = hashOf.get(p); return h ? store.read(h) : undefined }
       // A file found unchanged after its workspace symbols were taken (#868) keeps its rows, those symbols' included: they are the copy's, as the workspace digest is.
       if (patch && patched.producer) {
@@ -878,7 +879,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       }
       // A patch registers the re-analysed files' symbols only when it rewrites them, below: they are delivered, not lost (#841 with #843).
       if (lossy.size) pending = writer.withoutLost(pending, lossy, new Set(patched.producer ? patched.symbols.map((s) => `${patched.producer!.id}:${s.local_id}`) : []))
-      const bound = vendoredGoImports(constrain(declared, pending, readCaptured), discovered, (p) => fs.readFileSync(path.join(root, p), 'utf8'))
+      const bound = vendoredGoImports(constrain(declared, pending, readCaptured, (p) => generatedPaths.has(p)), discovered, (p) => fs.readFileSync(path.join(root, p), 'utf8'))
       // A call across a foreign-function interface is bound to the other side by its mechanism's naming rule (FR460); the other seam passes read the rows as the adapters wrote them.
       const ffi = linkFfi(declared, bound, readCaptured, { id: FFI_PRODUCER, version: FFI_SEAMS_VERSION, mode: analysisMode })
       // Millions of relationships take minutes to write: progress inside the transaction keeps the job and the index lease alive.

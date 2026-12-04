@@ -6610,6 +6610,27 @@
     "FR10463": [
       "packages/proofmesh/test/go-implements-1013.test.ts"
     ],
+    "FR10650": [
+      "packages/proofmesh/test/go-method-sets-1013.test.ts"
+    ],
+    "FR10651": [
+      "packages/proofmesh/test/go-method-sets-1013.test.ts"
+    ],
+    "FR10652": [
+      "packages/proofmesh/test/go-method-sets-1013.test.ts"
+    ],
+    "FR10653": [
+      "packages/proofmesh/test/go-method-sets-1013.test.ts"
+    ],
+    "FR10654": [
+      "packages/proofmesh/test/go-method-sets-1013.test.ts"
+    ],
+    "FR10655": [
+      "packages/proofmesh/test/go-method-sets-1013.test.ts"
+    ],
+    "FR10656": [
+      "packages/proofmesh/test/go-method-sets-1013.test.ts"
+    ],
     "FR10492": [
       "packages/proofmesh/test/backstage-router-factory-1015.test.ts"
     ],

@@ -44,16 +44,9 @@
           ]
         },
         "implements": {
-          "rows": [],
-          "not_at_tier": [
-            {
-              "role": "Circle",
-              "reason": "languages.md (what the tier records per language, FR118): the only Go heritage recorded is struct embedding; Go has no implements clause to read"
-            },
-            {
-              "role": "Square",
-              "reason": "languages.md (what the tier records per language, FR118): the only Go heritage recorded is struct embedding; Go has no implements clause to read"
-            }
+          "rows": [
+            { "role": "Circle", "row": "Circle shapes/shapes.go:3 candidate inferred" },
+            { "role": "Square", "row": "Square shapes/shapes.go:3 candidate inferred" }
           ]
         },
         "calls_shape_area": {

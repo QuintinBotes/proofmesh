@@ -19,6 +19,8 @@ export type Model = {
   /** Whether a module declares any dependency of this name, in any scope, inside the repository or not. */
   declares: (from: Project | undefined, name: string) => boolean
   read: (file: string) => Buffer | undefined
+  /** Whether the file is flagged generated (FR405's flag). */
+  generated: (file: string) => boolean
   /** Composer's PSR-4 map: a namespace prefix and the directory, relative to the repository, its classes are in. */
   autoload: Array<{ project: Project; prefix: string; dir: string }>
 }
@@ -109,7 +111,7 @@ const alike = (base: string, over: string) => {
 }
 
 /** The line of a byte offset of a file. */
-const lineOf = (buf: Buffer) => {
+export const lineOf = (buf: Buffer) => {
   const starts = [0]
   for (let i = buf.indexOf(10); i >= 0; i = buf.indexOf(10, i + 1)) starts.push(i + 1)
   return (at: number) => { let lo = 0, hi = starts.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid]! <= at) lo = mid; else hi = mid - 1 } return lo + 1 }
