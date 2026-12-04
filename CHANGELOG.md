@@ -2,6 +2,9 @@
 
 All notable changes are listed here. The format follows Keep a Changelog; versions follow semantic versioning.
 
+## Unreleased
+A one-edit index spends less of its time on start-up and repeated work (#625; FR10180 to FR10184): the CLI enables V8's compile cache before it loads its bundle (so the outer process of an index compiles nothing the host compiled), the adapter message validators are compiled while the adapters load the project, an adapter's entry file is resolved once, and the snapshot's hubs count inbound edges per target before joining; every fact, row and meta value of the snapshot is unchanged.
+
 ## 0.1.0 - 2026-12-03 (preview)
 A build-adapter signature reads back without ambiguity (#963; FR10090 to FR10093): the build adapter (0.3.10) writes a signature value that holds `;`, a quote, a backslash or a line break as a JSON string, so a Backstage `lifecycle: "production; title: Payments"` no longer reads as a title and a title or location with `; ` is read whole; plain values are unchanged.
 A Go `Group` with arguments after its closure keeps its prefix, and a call inside Go 1.26 `new(expr)` is recorded (#970, #971; FR10060 to FR10067; syntax adapter 0.8.6): `m.Group("/user", func() { m.Post("/login", h) }, reqSignOut)` is `POST user/login` whatever follows the closure, at every nesting level, and `new(Helper())` makes its function a caller of `Helper` (the grammar reads the argument of `new` as a type, so the parse is repeated with that `new` blanked).

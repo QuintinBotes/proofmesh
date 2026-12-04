@@ -27,6 +27,13 @@ export function validator(relative: string): ValidateFunction {
   return v
 }
 
+/** Compiles the validators the adapters' first messages need, so an index that waits for its adapters to load does the work meanwhile (#625). */
+export function warmAdapterSchemas(): void {
+  for (const relative of ['adapter-protocol/log.notification.schema.json', 'adapter-protocol/initialize.response.schema.json', 'adapter-protocol/analyze.response.schema.json']) {
+    if (!tolerantCache.has(relative)) tolerantCache.set(relative, tolerant.compile(loadSchema(relative)))
+  }
+}
+
 /** Validates a message from an adapter, first removing the optional fields a newer minor version may have added. */
 export function checkAdapterMessage(relative: string, value: unknown): string | undefined {
   let v = tolerantCache.get(relative)
