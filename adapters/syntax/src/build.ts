@@ -14,7 +14,7 @@ import { graphqlDocument, protoContracts } from './contracts.js'
 import { deployFacts } from './deploy.js'
 import { ParseError, catalogLookup, parseXml, readBuildScript, readCatalog, readPom, readSettings, type Catalog, type GradleDep, type Pom, type XNode } from './jvm.js'
 
-const VERSION = '0.3.10'
+const VERSION = '0.3.11'
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 type Fact = Record<string, unknown>
 type Manifest = { path: string; dir: string; text: string; at: Uint32Array; lines: number[] }

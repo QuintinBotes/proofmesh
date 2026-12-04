@@ -11,7 +11,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.39'
+const VERSION = '0.2.40'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -1449,7 +1449,13 @@ function referenceOf(id: TS.Identifier): { target: string; use: string; access?:
   // A function component's JSX tag is a `renders`, not a reference.
   if ((use !== 'value' && use !== 'typeof') || ((ts.isJsxOpeningLikeElement(at) || ts.isJsxClosingElement(at)) && at.tagName === n)) return undefined
   // `const gw = require('./gw')` is an alias of the module, which has no variable declaration: the alias variable is what is used.
-  const required = (checker.getSymbolAtLocation(id)?.declarations ?? []).filter((d) => ts.isVariableDeclaration(d) && d.initializer && ts.isCallExpression(d.initializer) && ts.isIdentifier(d.initializer.expression) && d.initializer.expression.text === 'require')
+  // `const c = require('mongodb').MongoClient` binds a member of the module, which is the same alias.
+  const required = (checker.getSymbolAtLocation(id)?.declarations ?? []).filter((d) => {
+    if (!ts.isVariableDeclaration(d) || !d.initializer) return false
+    let init: TS.Expression = d.initializer
+    while (ts.isPropertyAccessExpression(init)) init = init.expression
+    return ts.isCallExpression(init) && ts.isIdentifier(init.expression) && init.expression.text === 'require'
+  })
   for (const d of [...(declarationsOf(sym) ?? []), ...required]) {
     const local = declLocal.get(keyOf(d))
     const kind = local && /^(variable|function|method|property)#/.exec(local.slice(rel(d.getSourceFile().fileName).length + 1))?.[1]
@@ -1796,6 +1802,16 @@ const endpointName = (verb: string, route: string) => `${verb} ${route.replace(/
 
 /** The variable holding an Express application or router that an expression names, followed through imports, default exports and `module.exports` (#962). */
 function expressReceiver(e: TS.Expression, seen = new Set<TS.Node>()): { key: string; kind: 'app' | 'router' } | undefined {
+  // A call of a workspace function (`app.route('/p', makeRoutes())`) names what that function returns (#1006).
+  if (ts.isCallExpression(e) && ts.isIdentifier(e.expression)) {
+    const sym = aliased(checker.getSymbolAtLocation(e.expression)), fn = sym?.valueDeclaration
+    if (!fn || seen.has(fn)) return undefined
+    seen.add(fn)
+    const body = ts.isFunctionDeclaration(fn) ? fn.body : ts.isVariableDeclaration(fn) && fn.initializer && isFunctionLike(fn.initializer) ? (fn.initializer as TS.ArrowFunction).body : undefined
+    // shortcut: only the function's top-level `return x` (or an arrow's expression body) is read, not returns nested in branches.
+    const returned = body && (ts.isBlock(body) ? body.statements.find(ts.isReturnStatement)?.expression : body)
+    return returned && ts.isIdentifier(returned) ? expressReceiver(returned, seen) : undefined
+  }
   if (!ts.isIdentifier(e)) return undefined
   const sym = aliased(checker.getSymbolAtLocation(e)), decl = sym?.valueDeclaration ?? sym?.declarations?.[0]
   if (!decl || seen.has(decl)) return undefined
@@ -1803,7 +1819,10 @@ function expressReceiver(e: TS.Expression, seen = new Set<TS.Node>()): { key: st
   if (ts.isExportAssignment(decl)) return expressReceiver(decl.expression, seen)
   // `const app = require('./app')` reaches the `module.exports = x` of that module: x names the receiver, or is one.
   if (ts.isBinaryExpression(decl) && decl.operatorToken.kind === ts.SyntaxKind.EqualsToken && decl.left.getText() === 'module.exports') return ts.isIdentifier(decl.right) ? expressReceiver(decl.right, seen) : valueReceiver(decl.right, keyOf(decl.right))
-  return ts.isVariableDeclaration(decl) && decl.initializer ? valueReceiver(decl.initializer, keyOf(decl)) : undefined
+  if (!ts.isVariableDeclaration(decl) || !decl.initializer) return undefined
+  // `const router = await createRouter(deps)` is what the factory returns (#1015).
+  const init = ts.isAwaitExpression(decl.initializer) ? decl.initializer.expression : decl.initializer
+  return valueReceiver(init, keyOf(decl)) ?? (ts.isCallExpression(init) ? expressReceiver(init, seen) : undefined)
 }
 
 /** Whether a value is a new Express application or router (or Hono application), under the key of what holds it. */
@@ -1871,6 +1890,17 @@ function nestRoutes(cls: TS.ClassDeclaration, file: string): RouteSite[] {
   })
 }
 
+/** The path prefix a Backstage backend plugin serves under, for a call inside its `createBackendPlugin({ pluginId: 'x' })`: `/api/x`, or '' when the id is not a literal. */
+function backendBase(n: TS.Node): string {
+  for (let p: TS.Node | undefined = n.parent; p; p = p.parent) {
+    if (ts.isCallExpression(p) && ts.isIdentifier(p.expression) && p.expression.text === 'createBackendPlugin') {
+      const id = stringProp(p.arguments[0], 'pluginId')?.value
+      return id && ts.isStringLiteralLike(id) ? `/api/${id.text}` : ''
+    }
+  }
+  return ''
+}
+
 /**
  * Inbound HTTP endpoints (A7, A9) with the C# rules' fact shapes: each endpoint, named by verb and path, exposes the code that handles it,
  * declared once, by the smallest path that registers it, at its first site there (#687). Express: `<verb>(path, ...handlers)` on a value of `express()` or `express.Router()`,
@@ -1889,7 +1919,10 @@ function indexRoutes(progress: () => void): void {
     // Only a route site that is one (a NestJS controller, a call on an Express value) is read by every file's analysis; the rest (a `db.get(sql, args)`, a TypeORM entity) read symbols only (#479).
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) continue // a VS Code registration, read by indexVscode
     if (ts.isClassDeclaration(node)) { const found = nestRoutes(node, file); if (found.length) globalSites.get(file)!.push(node.pos); routes.push(...found); continue }
-    const access = node.expression as TS.PropertyAccessExpression, recv = expressReceiver(access.expression), args = node.arguments
+    const access = node.expression as TS.PropertyAccessExpression, args = node.arguments
+    // Backstage's `httpRouter.use(router)` mounts under `/api/<pluginId>` when `createBackendPlugin({ pluginId: 'x' })` names it literally (#1015).
+    const backend = access.name.text === 'use' && /(^|\.)httpRouter$/.test(access.expression.getText()) ? backendBase(node) : undefined
+    const recv = backend !== undefined ? { key: `httpRouter|${file}`, kind: 'app' as const } : expressReceiver(access.expression)
     const unread = !recv && access.name.text !== 'use' && access.name.text !== 'route' && (literalPaths(args[0]!) !== undefined || !!(checker.getTypeAtLocation(args[0]!).flags & ts.TypeFlags.StringLike)) ? unreadReceiver(access.expression) : undefined
     if (!recv && !unread) continue
     globalSites.get(file)!.push(node.pos)
@@ -1907,8 +1940,9 @@ function indexRoutes(progress: () => void): void {
     // A leading string is the mount path; without one, every router passed is mounted at the receiver's own path.
     const first = args[0]!, prefixed = literalPaths(first) !== undefined || !!(checker.getTypeAtLocation(first).flags & ts.TypeFlags.StringLike)
     for (const a of prefixed ? args.slice(1) : args) {
-      const child = expressReceiver(a)
-      if (child) { receivers.set(child.key, child.kind); mounts.push({ parent: recv.key, child: child.key, prefixes: prefixed ? literalPaths(first) : [''] }) }
+      const child = expressReceiver(ts.isAwaitExpression(a) ? a.expression : a)
+      const own = prefixed ? literalPaths(first) : [''], under = backend ? own?.map((p) => joinPath(backend, p)) : own
+      if (child) { receivers.set(child.key, child.kind); mounts.push({ parent: recv.key, child: child.key, prefixes: under }) }
     }
   }
   /** The paths a receiver serves under, one per chain of mounts up to an application; null where a prefix is not a literal. */

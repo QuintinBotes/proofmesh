@@ -197,10 +197,12 @@ export function resolveGo(m: Model, rels: Rel[]): Map<Rel, Rel> {
       const imp = named.get(name.slice(0, dot))
       return { found: imp?.state === 'package' && exported(name.slice(dot + 1)) ? declared(imp.pkg!, name.slice(dot + 1), TYPE, file) : [], rule: 'go_package_member', imp }
     }
-    if (rel.type === 'inherits') {
+    if (rel.type === 'inherits' || rel.type === 'implements') {
       const name = rel.detail?.name
       if (!name) continue
-      const { found, rule, imp } = types(name)
+      const { found: all, rule, imp } = types(name)
+      // An asserted `var _ I = &T{}` names an interface (#1013).
+      const found = rel.type === 'implements' ? all.filter((s) => s.kind === 'interface') : all
       if (found.length) out.set(rel, bind(rel, found, rule))
       else if (imp?.state === 'undeclared') out.set(rel, undeclared(rel, [imp.project!]))
       continue
