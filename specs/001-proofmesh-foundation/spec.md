@@ -2814,10 +2814,17 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10357: MUST keep one endpoint for a route whose group names several versions, and a route no group versions keeps its name.
 - FR10358: MUST give each of FR10356 and FR10357 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10460: MUST record a Go `var _ I = &T{}`, `var _ I = T{}` or `var _ I = (*T)(nil)` as an `implements` row from `T` (the type this file declares, else the file's module with `detail.for`) to the interface `I` the name binds to in the package or an imported one, a candidate read as inferred; the assertion is the compiler's proof of the pair, so the methods are not compared (#1013).
-- FR10461: MUST say on every `get_relationships` answer for a Go symbol that asks for `implements`, empty or not, that a type satisfying an interface by its methods alone, with no assertion, is not resolved.
+- FR10461: MUST say on every `get_relationships` answer for a Go symbol that asks for `implements`, empty or not, that a type satisfying an interface other than by an assertion or the method names FR10650 reads is not resolved.
 - FR10462: MUST report the syntax adapter at version 0.8.8 or later, its Go heritage having changed.
 - FR10463: MUST give each of FR10460 to FR10462 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10359: MUST read the keys of every `env` object in a JSON file under a `marathon` or `dcos` directory, or named `marathon*.json`, as `defines_env` rows (form `marathon`), keeping no value.
 - FR10360: MUST read a GitHub Actions step's `run:` script (`$NAME`, `${NAME}`) and any `${{ env.NAME }}` in the step as `reads_env` rows from the workflow file, for a name the workflow, the step's job or the step itself sets with `env:`, and no name nothing in scope sets.
 - FR10361: MUST keep the bytes of a name a workflow step reads in the captured copy of the file and nothing else, as it does for a name a workflow defines.
 - FR10362: MUST give each of FR10359 to FR10361 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10650: MUST record a Go struct whose methods, of a value or a pointer receiver, include every method name of an interface with at least one method in the repository as an `implements` row from the struct to the interface, inferred (a `candidate` of rule `go_method_set`, a name match that compares no signature and no method an embedded type promotes), reading each struct's method names once and no file per pair (#1013).
+- FR10651: MUST NOT give a pair an `implements` row from method names when a `var _ I = &T{}` assertion already records it.
+- FR10652: MUST NOT match an interface that embeds or constrains a type, nor one with no method, nor a struct that lacks one of its method names.
+- FR10653: MUST match another package's struct only when every method name of the interface is exported, and a struct of the interface's own package by any names.
+- FR10654: MUST NOT match an interface whose only method is one that more than 40 structs have (`String`, `Error`), which would give a row to nearly every type.
+- FR10655: MUST say in the note of every Go `implements` answer that method-set rows are inferred, that embedding and constraint interfaces and a very common single method are not matched, and that any other implementation is not resolved; and MUST report the constrained rules at version 28 or later, their binding having changed.
+- FR10656: MUST give each of FR10650 to FR10655 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
