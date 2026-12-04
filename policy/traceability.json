@@ -6307,6 +6307,18 @@
     "FR10231": [
       "packages/proofmesh/test/typescript-lazy-default-987.test.ts"
     ],
+    "FR10410": [
+      "packages/proofmesh/test/python-protocol-implements-1008.test.ts"
+    ],
+    "FR10411": [
+      "packages/proofmesh/test/python-protocol-implements-1008.test.ts"
+    ],
+    "FR10412": [
+      "packages/proofmesh/test/python-protocol-implements-1008.test.ts"
+    ],
+    "FR10413": [
+      "packages/proofmesh/test/python-protocol-implements-1008.test.ts"
+    ],
     "FR10050": [
       "packages/proofmesh/test/pii-sibling-969.test.ts"
     ],

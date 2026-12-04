@@ -2741,3 +2741,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10222: MUST write a mode 120000 entry as a symbolic link whose target is the blob's content, a mode 100755 entry as an executable file, and a gitlink as an empty directory, and keep LFS pointer files as the pointers they are in the commit.
 - FR10223: MUST refuse, with a `ProofmeshError`, a path in the commit that is absolute or leaves the tree directory, and report a bad revision with the same error as before.
 - FR10224: MUST give each of FR10220 to FR10223 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10410: MUST give a Python class that defines every method of a repository `typing.Protocol` (its own or its repository bases', `__init__` aside), each with an argument count that accepts the Protocol's calls, an `implements` edge to the Protocol marked inferred, because Python declares no structural conformance. A Protocol with an attribute, a property or no method is not matched, and a class that lists the Protocol as a base keeps its `inherits` edge alone.
+- FR10411: MUST give each such method an inferred `overrides` edge to the Protocol's method, so a call through the Protocol reaches the implementer in impact and relationship answers.
+- FR10412: MUST raise the Python adapter's version for FR10410 and FR10411.
+- FR10413: MUST give each of FR10410 to FR10412 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
