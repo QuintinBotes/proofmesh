@@ -6622,6 +6622,57 @@
     "FR10521": [
       "packages/proofmesh/test/relationships-dispatch-hint-1018.test.ts"
     ],
+    "FR10690": [
+      "packages/proofmesh/test/csharp.typed-executors-1043.test.ts"
+    ],
+    "FR10691": [
+      "packages/proofmesh/test/csharp.typed-executors-1043.test.ts"
+    ],
+    "FR10692": [
+      "packages/proofmesh/test/csharp.typed-executors-1043.test.ts"
+    ],
+    "FR10693": [
+      "packages/proofmesh/test/csharp.typed-executors-1043.test.ts"
+    ],
+    "FR10694": [
+      "packages/proofmesh/test/csharp.typed-executors-1043.test.ts"
+    ],
+    "FR10695": [
+      "packages/proofmesh/test/csharp.typed-executors-1043.test.ts"
+    ],
+    "FR10696": [
+      "packages/proofmesh/test/csharp.typed-executors-1043.test.ts"
+    ],
+    "FR10680": [
+      "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
+    ],
+    "FR10681": [
+      "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
+    ],
+    "FR10682": [
+      "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
+    ],
+    "FR10683": [
+      "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
+    ],
+    "FR10684": [
+      "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
+    ],
+    "FR10685": [
+      "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
+    ],
+    "FR10670": [
+      "packages/proofmesh/test/identical-files-1040.test.ts"
+    ],
+    "FR10671": [
+      "packages/proofmesh/test/identical-files-1040.test.ts"
+    ],
+    "FR10672": [
+      "packages/proofmesh/test/identical-files-1040.test.ts"
+    ],
+    "FR10673": [
+      "packages/proofmesh/test/identical-files-1040.test.ts"
+    ],
     "FR10270": [
       "packages/proofmesh/test/unused-no-references-988.test.ts"
     ],

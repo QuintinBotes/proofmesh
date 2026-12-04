@@ -13,7 +13,7 @@ public static class Frameworks
         BuiltIn(conventions, clients, clients is null ? null : new DeclaredClients(clients));
 
     private static IEnumerable<IExtractor> BuiltIn(System.Text.Json.Nodes.JsonNode? conventions, System.Text.Json.Nodes.JsonNode? clients, DeclaredClients? declared) =>
-        [new EntityFramework(), new EfCoreSites(), new Linq2DbMapping(),new EfMigrations(), new DependencyInjection(), new AspNetCore(), new RazorPages(), new RefitClients(), new MediatR(), new ConventionBus(declared), new HostedServices(), new Configuration(), new Kafka(), new PulumiResources(), new HttpClientNames(),
+        [new EntityFramework(), new EfCoreSites(), new Linq2DbMapping(),new EfMigrations(), new DependencyInjection(), new AspNetCore(), new RazorPages(), new RefitClients(), new TypedExecutors(declared), new MediatR(), new ConventionBus(declared), new BusConsumers(), new HostedServices(), new Configuration(), new Kafka(), new PulumiResources(), new HttpClientNames(),
             .. conventions is null ? [] : new IExtractor[] { new Conventions(conventions) }, .. clients is null ? [] : new IExtractor[] { declared! }];
 
     internal static string Namespace(ISymbol symbol) => symbol.ContainingNamespace?.ToDisplayString() ?? "";

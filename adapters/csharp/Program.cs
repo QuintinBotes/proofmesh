@@ -33,7 +33,7 @@ Heartbeat.Start(TimeSpan.FromSeconds(10), () =>
     if (current.Busy) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"working: {current.Message}" } });
 });
 
-const string AdapterVersion = "0.1.24";
+const string AdapterVersion = "0.1.25";
 CapturedWorkspace? workspace = null;
 string mode = "no_execution";
 var extensionPaths = new List<string>();
