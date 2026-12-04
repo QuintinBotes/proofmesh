@@ -1188,7 +1188,17 @@ function indexDeclarations(sf: TS.SourceFile): { out: Array<Record<string, unkno
         while (ts.isParenthesizedTypeNode(type)) type = type.type
         if (ts.isTypeLiteralNode(type)) members(type.members.filter(ts.isMethodSignature), qualified)
       } else if (ts.isVariableStatement(s)) {
+        // A binding pattern's names (renames, nesting and rest included) are variables, each at its own element.
+        const patterned = (n: TS.BindingName): void => {
+          if (ts.isIdentifier(n)) return
+          for (const e of n.elements) {
+            if (ts.isOmittedExpression(e)) continue
+            if (ts.isIdentifier(e.name)) add(e, 'variable', e.name.text, `${base}:${prefix}${e.name.text}`, null, { start: s.getStart(sf), end: s.end })
+            else patterned(e.name)
+          }
+        }
         for (const d of s.declarationList.declarations) {
+          patterned(d.name)
           if (!ts.isIdentifier(d.name)) continue
           const fn = isFunctionLike(d.initializer)
           add(d, fn ? 'function' : 'variable', d.name.text, `${base}:${prefix}${d.name.text}`, fn ? ask(() => signatureOf((d.name as TS.Identifier).text, d.initializer as TS.ArrowFunction)) : null, { start: s.getStart(sf), end: s.end })
