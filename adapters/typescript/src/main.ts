@@ -81,7 +81,7 @@ const refNames = new Set<string>()
 /** Local function IDs distinguish direct recursion from a fallback to an enclosing declaration. */
 const localFunctions = new Set<string>()
 /** Symbol kinds a use can reference. */
-const REFERABLE = /^(class|interface|enum|type_alias|variable|function|method|property)$/
+const REFERABLE = /^(class|interface|enum|type_alias|variable|function|method|property|field)$/
 /** Per file, the UTF-8 offset of each UTF-16 position; for a file of ASCII text, whose offsets are its positions, only its byte order mark (#32). */
 const byteMaps = new Map<TS.SourceFile, Int32Array | number>()
 /** Vue and Svelte components by absolute path, with their text as stored (FR2280); empty in a repository without one, which then reads as before. */
@@ -1180,7 +1180,10 @@ function indexDeclarations(sf: TS.SourceFile): { out: Array<Record<string, unkno
         add(s, 'interface', s.name.text, `${base}:${prefix}${s.name.text}`, null)
         members(s.members, `${base}:${prefix}${s.name.text}`)
       } else if (ts.isEnumDeclaration(s)) {
-        add(s, 'enum', s.name.text, `${base}:${prefix}${s.name.text}`, null)
+        const qualified = `${base}:${prefix}${s.name.text}`
+        add(s, 'enum', s.name.text, qualified, null)
+        // A member is a `field`, as C# models an enum member.
+        for (const m of s.members) if (ts.isIdentifier(m.name) || ts.isStringLiteral(m.name)) add(m, 'field', m.name.text, `${qualified}.${m.name.text}`, null, { start: m.name.getStart(sf), end: m.end })
       } else if (ts.isTypeAliasDeclaration(s)) {
         const qualified = `${base}:${prefix}${s.name.text}`
         add(s, 'type_alias', s.name.text, qualified, null)
@@ -1681,8 +1684,9 @@ function referenceOf(id: TS.Identifier): { target: string; use: string; access?:
   })
   for (const d of [...(declarationsOf(sym) ?? []), ...required]) {
     const local = declLocal.get(keyOf(d))
-    const kind = local && /^(variable|function|method|property)#/.exec(local.slice(rel(d.getSourceFile().fileName).length + 1))?.[1]
+    const kind = local && /^(variable|function|method|property|field)#/.exec(local.slice(rel(d.getSourceFile().fileName).length + 1))?.[1]
     // A property is used through `x.name`; a parameter property's bare name in its constructor is the parameter.
+    if (kind === 'field') return ts.isPropertyAccessExpression(p) && p.name === id ? { target: local!, use } : undefined
     if (kind === 'property') return ts.isPropertyAccessExpression(p) && p.name === id ? { target: local!, use, access: written(n) ? 'write' : 'read' } : undefined
     if (kind) return { target: local!, use }
   }

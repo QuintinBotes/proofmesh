@@ -6796,6 +6796,21 @@
     "FR10783": [
       "packages/proofmesh/test/typescript-store-writes-687.test.ts"
     ],
+    "FR10844": [
+      "packages/proofmesh/test/ts-enum-members-1075.test.ts"
+    ],
+    "FR10845": [
+      "packages/proofmesh/test/ts-enum-members-1075.test.ts"
+    ],
+    "FR10846": [
+      "packages/proofmesh/test/ts-enum-members-1075.test.ts"
+    ],
+    "FR10847": [
+      "packages/proofmesh/test/ts-enum-members-1075.test.ts"
+    ],
+    "FR10848": [
+      "packages/proofmesh/test/ts-enum-members-1075.test.ts"
+    ],
     "FR10840": [
       "packages/proofmesh/test/ts-destructured-exports-1074.test.ts"
     ],
