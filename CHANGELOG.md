@@ -3,7 +3,7 @@
 All notable changes are listed here. The format follows Keep a Changelog; versions follow semantic versioning.
 
 ## Unreleased
-A cold index no longer waits for its whole-file checks (#624; FR10120 to FR10123): snapshot validation runs its two checks that read every row (page structure with CHECK constraints, and the links between tables) on their own threads beside the aggregate, statistics and summary stages, and the seal waits for them; the sealed snapshot's normalised dump, statistics and meta are unchanged.
+- A cold index no longer waits for its whole-file checks (#624; FR10120 to FR10123): snapshot validation runs its two checks that read every row (page structure with CHECK constraints, and the links between tables) on their own threads beside the aggregate, statistics and summary stages, and the seal waits for them; the sealed snapshot's normalised dump, statistics and meta are unchanged.
 
 ## 0.1.0 - 2026-12-03 (preview)
 A build-adapter signature reads back without ambiguity (#963; FR10090 to FR10093): the build adapter (0.3.10) writes a signature value that holds `;`, a quote, a backslash or a line break as a JSON string, so a Backstage `lifecycle: "production; title: Payments"` no longer reads as a title and a title or location with `; ` is read whole; plain values are unchanged.
