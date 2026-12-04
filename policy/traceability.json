@@ -6220,6 +6220,18 @@
     "FR10034": [
       "packages/proofmesh/test/csharp.mediatr-handle-967.test.ts"
     ],
+    "FR10290": [
+      "packages/proofmesh/test/csharp.nop-events-routes-993.test.ts"
+    ],
+    "FR10291": [
+      "packages/proofmesh/test/csharp.nop-events-routes-993.test.ts"
+    ],
+    "FR10292": [
+      "packages/proofmesh/test/csharp.nop-events-routes-993.test.ts"
+    ],
+    "FR10293": [
+      "packages/proofmesh/test/csharp.nop-events-routes-993.test.ts"
+    ],
     "FR10024": [
       "packages/proofmesh/test/release.test.ts"
     ],
