@@ -6505,6 +6505,18 @@
     "FR10521": [
       "packages/proofmesh/test/relationships-dispatch-hint-1018.test.ts"
     ],
+    "FR10670": [
+      "packages/proofmesh/test/identical-files-1040.test.ts"
+    ],
+    "FR10671": [
+      "packages/proofmesh/test/identical-files-1040.test.ts"
+    ],
+    "FR10672": [
+      "packages/proofmesh/test/identical-files-1040.test.ts"
+    ],
+    "FR10673": [
+      "packages/proofmesh/test/identical-files-1040.test.ts"
+    ],
     "FR10270": [
       "packages/proofmesh/test/unused-no-references-988.test.ts"
     ],

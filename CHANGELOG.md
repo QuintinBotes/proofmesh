@@ -3,6 +3,7 @@
 All notable changes are listed here. The format follows Keep a Changelog; versions follow semantic versioning.
 
 ## Unreleased
+- Two files with the same bytes at different paths each keep their own facts (Closes #1040; FR10670 to FR10673): evidence rows were shared by content hash and named one path, so a call from both files was listed twice under one path and the other file had none. Evidence ids now include the path; the bytes stay shared in the store. No adapter output changes.
 - Hono `app.route(prefix, makeRoutes())` prefixes the routes of the sub-app a function returns (Closes #1006; FR10380, FR10381): the mount was read only for a variable, so the routes read `GET /` and `GET count` instead of `GET widgets` and `GET widgets/count`. The TypeScript adapter is 0.2.38.
 - A SQLModel `table=True` model is a table (Closes #1007; FR10400 to FR10402): a class that derives from `sqlmodel.SQLModel` and is declared `table=True` maps to `__tablename__`, else its lower-cased class name, so `select(Model)`, `session.get(Model, ...)` and `session.exec(select(Model)...)` are loads of it; a SQLModel class without `table=True` is a schema and maps to nothing. The Python adapter is 0.3.8.
 - Gradle `optional(project(":x"))` and any plugin-defined configuration is a declared project dependency (Closes #1014; FR10490, FR10491): only a fixed list of configuration names was read, so modules declaring `optional(...)` lost cross-module resolution such as inherits; the build adapter (0.3.11) now reads any `<name>(project(...))` call in a `dependencies {}` block.
