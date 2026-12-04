@@ -1183,7 +1183,7 @@ const libraries = new Map<TS.Program, { pulumi: boolean; prisma: boolean }>()
 function has(library: 'pulumi' | 'prisma'): boolean {
   if (!libraries.has(program!)) {
     const files = program!.getSourceFiles()
-    libraries.set(program!, { pulumi: files.some((f) => packageOf(f.fileName) === '@pulumi/pulumi'), prisma: files.some((f) => f.text.includes('@prisma/client')) })
+    libraries.set(program!, { pulumi: files.some((f) => packageOf(f.fileName) === '@pulumi/pulumi'), prisma: files.some((f) => f.text.includes('PrismaClient')) })
   }
   return libraries.get(program!)![library]
 }
@@ -1627,7 +1627,16 @@ function readPrismaSchema(text: string): void {
 /** Whether an expression names `@prisma/client`'s PrismaClient, by its import's specifier, so the package need not be installed. */
 const isPrismaClientName = (e: TS.Node) => {
   const imported = ts.isIdentifier(e) ? importedCallee(e) : undefined
-  return imported?.module === '@prisma/client' && imported.name === 'PrismaClient'
+  // A generated client (`output` in the schema's generator) is imported by a path, usually `.../generated/prisma/client` (#990).
+  return imported?.name === 'PrismaClient' && (imported.module === '@prisma/client' || /(^|\/)(generated|prisma)(\/|$)/.test(imported.module))
+}
+
+/** Whether a client's initializer is `new PrismaClient(...)`, as written or through `.$extends(...)` calls and casts to PrismaClient. */
+function isPrismaClientValue(e: TS.Expression): boolean {
+  if (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e)) return isPrismaClientValue(e.expression)
+  if (ts.isAsExpression(e)) return (ts.isTypeReferenceNode(e.type) && isPrismaClientType(e.type.typeName)) || isPrismaClientValue(e.expression)
+  if (ts.isNewExpression(e)) return isPrismaClientType(e.expression)
+  return ts.isCallExpression(e) && ts.isPropertyAccessExpression(e.expression) && e.expression.name.text === '$extends' && isPrismaClientValue(e.expression.expression)
 }
 
 /** Whether a type or class name is PrismaClient or a repository class whose extends chain reaches it, as NestJS's `PrismaService` does. */
@@ -1653,9 +1662,10 @@ function prismaAccess(n: TS.Node): { site: TS.PropertyAccessExpression; accessor
   if (!prismaShape(n) || !has('prisma')) return undefined
   const model = n.expression.expression, client = model.expression
   const decl = aliased(checker.getSymbolAtLocation(ts.isPropertyAccessExpression(client) ? client.name : client))?.valueDeclaration
+  if (decl && ts.isExportAssignment(decl)) return isPrismaClientValue(decl.expression) ? { site: n.expression, accessor: model.name.text, operation: n.expression.name.text } : undefined
   if (!decl || !(ts.isVariableDeclaration(decl) || ts.isPropertyDeclaration(decl) || ts.isParameter(decl))) return undefined
   const typed = !!decl.type && ts.isTypeReferenceNode(decl.type) && isPrismaClientType(decl.type.typeName)
-  const created = !!decl.initializer && ts.isNewExpression(decl.initializer) && isPrismaClientType(decl.initializer.expression)
+  const created = !!decl.initializer && isPrismaClientValue(decl.initializer)
   return typed || created ? { site: n.expression, accessor: model.name.text, operation: n.expression.name.text } : undefined
 }
 

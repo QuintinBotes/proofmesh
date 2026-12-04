@@ -6316,6 +6316,12 @@
     "FR10185": [
       "packages/proofmesh/test/edit-host-625-startup.test.ts"
     ],
+    "FR10240": [
+      "packages/proofmesh/test/typescript-prisma-workspace-client-990.test.ts"
+    ],
+    "FR10241": [
+      "packages/proofmesh/test/typescript-prisma-workspace-client-990.test.ts"
+    ],
     "FR10235": [
       "packages/proofmesh/test/typescript-nest-controller-object-991.test.ts"
     ],
