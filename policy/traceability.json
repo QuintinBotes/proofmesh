@@ -6796,6 +6796,18 @@
     "FR10783": [
       "packages/proofmesh/test/typescript-store-writes-687.test.ts"
     ],
+    "FR10824": [
+      "packages/proofmesh/test/duplicates-cap-1073.test.ts"
+    ],
+    "FR10825": [
+      "packages/proofmesh/test/duplicates-cap-1073.test.ts"
+    ],
+    "FR10826": [
+      "packages/proofmesh/test/duplicates-cap-1073.test.ts"
+    ],
+    "FR10827": [
+      "packages/proofmesh/test/duplicates-cap-1073.test.ts"
+    ],
     "FR10820": [
       "packages/proofmesh/test/crlf-fresh-1070.test.ts"
     ],

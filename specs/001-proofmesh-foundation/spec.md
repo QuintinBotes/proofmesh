@@ -2960,3 +2960,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10821: MUST give a working tree whose files no adapter reads (such as `.html` under `eol=crlf`) the manifest the index just sealed for it, so `status --fresh` says the snapshot matches the working tree right after indexing.
 - FR10822: MUST list as changed only files that differ from the snapshot: a file no adapter reads is never listed as added when it was not edited.
 - FR10823: MUST give each of FR10820 to FR10822 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10824: MUST, when one group of identical declarations lists more members than the response cap (`limits.max_rows`), still return the groups that fit: the large group cut to its first `max_rows` members, with `members` giving its full count, and the other groups after it, never an empty answer for it.
+- FR10825: MUST name each group so cut in a limitation (its hash, the members listed and its member count) and set the `max_rows` stop reason; a query by `subject_id` or `key` pages that group's members by cursor.
+- FR10826: MUST give the CLI `duplicates` and `find_duplicates` the same groups for a snapshot, the CLI listing every member.
+- FR10827: MUST give each of FR10824 to FR10826 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
