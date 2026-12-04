@@ -2794,6 +2794,13 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10683: MUST read these types by name, so a bus package that does not resolve gives the same edges.
 - FR10684: MUST NOT read an `IConsumer` or `*Definition` the repository declares, nor an `IConsumer` with another number of type arguments.
 - FR10685: MUST give each of FR10680 to FR10684 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10690: MUST, for C#, give a call that passes an argument of concrete class or struct type Q declared in the repository to a parameter typed as an interface that is not in `System` or `Microsoft` (`IQuery<TResult>` or a marker) an inferred `dispatches_to` edge to the handler of Q, whatever the called executor is named.
+- FR10691: MUST read as the handler of Q a non-abstract class that implements a generic interface whose first type argument is Q and has a `Handle`, `HandleAsync` or `Execute*` method whose first parameter is Q.
+- FR10692: MUST relate the call to that handler class and to that method.
+- FR10693: MUST NOT relate the call when Q has no such class, or more than one.
+- FR10694: MUST NOT relate again a call that a mediator or bus rule already dispatches, nor a call a declared HTTP client covers.
+- FR10695: MUST use the handler a recognised rule already knows for Q (a class named `*Handler`) when it is the one class.
+- FR10696: MUST give each of FR10690 to FR10695 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10492: MUST follow an Express router returned by a workspace function (`createRouter()`, also `const router = await createRouter()`) to the router it returns, so the routes defined on it are endpoints under every mount that names the call or the variable.
 - FR10493: MUST read `httpRouter.use(router)` (Backstage's `coreServices.httpRouter`) as a mount under `/api/<pluginId>` when the enclosing `createBackendPlugin({ pluginId: 'x' })` names the id as a string literal.
 - FR10494: MUST leave that mount unprefixed when the plugin id is not a string literal.
