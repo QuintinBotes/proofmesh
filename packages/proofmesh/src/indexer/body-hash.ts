@@ -80,22 +80,33 @@ function declarationText(content: Buffer, start: number, end: number): string {
 export function fillBodyHashes(db: Database.Database, store: EvidenceStore, only?: Set<string>, progress?: (done: number, total: number) => void): string[] {
   const files = (db.prepare('select id, path, content_hash from file where content_hash is not null order by id').all() as Array<{ id: string; path: string; content_hash: string }>).filter((f) => !only || only.has(f.id))
   progress?.(0, files.length)
-  const symbols = db.prepare('select id, kind, name, start_byte, end_byte from symbol where file_id = ?')
-  const set = db.prepare('update symbol set body_hash = ?, body_tokens = ? where id = ?')
+  // A whole build hashed most symbols while the adapters analysed (#624): only those without a hash are left, and a file that kept no content keeps no hash. A patch hashes its files whole.
+  if (!only) db.prepare('update symbol set body_hash = null, body_tokens = null where file_id in (select id from file where content_hash is null) and body_hash is not null').run()
+  const hash = bodyHasher(db, store, !only)
   const missing: string[] = []
   db.transaction(() => {
     for (const [i, f] of files.entries()) {
       if (i > 0 && i % 100 === 0) progress?.(i, files.length)
-      const rows = symbols.all(f.id) as Array<{ id: string; kind: string; name: string; start_byte: number; end_byte: number }>
-      if (!rows.length) continue
-      const content = store.read(f.content_hash)
-      if (!content) { missing.push(f.path); continue }
-      for (const s of rows) {
-        const text = normaliseDeclaration(s.kind === 'module' ? content.toString('utf8') : declarationText(content, s.start_byte, s.end_byte), s.name, s.kind)
-        if (text !== null) set.run(sha256(text), tokenCount(text), s.id)
-      }
+      if (!hash(f)) missing.push(f.path)
     }
   })()
   progress?.(files.length, files.length)
   return missing.sort()
+}
+
+/** Hashes a file's symbols, or only those without a hash; false when it has some and its content is missing. */
+export function bodyHasher(db: Database.Database, store: EvidenceStore, unhashed: boolean): (f: { id: string; content_hash: string }) => boolean {
+  const symbols = db.prepare(`select id, kind, name, start_byte, end_byte from symbol where file_id = ?${unhashed ? ' and body_hash is null' : ''}`)
+  const set = db.prepare('update symbol set body_hash = ?, body_tokens = ? where id = ?')
+  return (f) => {
+    const rows = symbols.all(f.id) as Array<{ id: string; kind: string; name: string; start_byte: number; end_byte: number }>
+    if (!rows.length) return true
+    const content = store.read(f.content_hash)
+    if (!content) return false
+    for (const s of rows) {
+      const text = normaliseDeclaration(s.kind === 'module' ? content.toString('utf8') : declarationText(content, s.start_byte, s.end_byte), s.name, s.kind)
+      if (text !== null) set.run(sha256(text), tokenCount(text), s.id)
+    }
+    return true
+  }
 }
