@@ -6415,6 +6415,21 @@
     "FR10358": [
       "packages/proofmesh/test/csharp.versioned-endpoints-994.test.ts"
     ],
+    "FR10610": [
+      "packages/proofmesh/test/unindexed-vb-1034.test.ts"
+    ],
+    "FR10611": [
+      "packages/proofmesh/test/unindexed-vb-1034.test.ts"
+    ],
+    "FR10612": [
+      "packages/proofmesh/test/unindexed-vb-1034.test.ts"
+    ],
+    "FR10613": [
+      "packages/proofmesh/test/unindexed-vb-1034.test.ts"
+    ],
+    "FR10614": [
+      "packages/proofmesh/test/unindexed-vb-1034.test.ts"
+    ],
     "FR10600": [
       "packages/proofmesh/test/excluded-importers-1032.test.ts"
     ],
