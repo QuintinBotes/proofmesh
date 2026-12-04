@@ -2817,3 +2817,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10461: MUST say on every `get_relationships` answer for a Go symbol that asks for `implements`, empty or not, that a type satisfying an interface by its methods alone, with no assertion, is not resolved.
 - FR10462: MUST report the syntax adapter at version 0.8.8 or later, its Go heritage having changed.
 - FR10463: MUST give each of FR10460 to FR10462 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10359: MUST read the keys of every `env` object in a JSON file under a `marathon` or `dcos` directory, or named `marathon*.json`, as `defines_env` rows (form `marathon`), keeping no value.
+- FR10360: MUST read a GitHub Actions step's `run:` script (`$NAME`, `${NAME}`) and any `${{ env.NAME }}` in the step as `reads_env` rows from the workflow file, for a name the workflow, the step's job or the step itself sets with `env:`, and no name nothing in scope sets.
+- FR10361: MUST keep the bytes of a name a workflow step reads in the captured copy of the file and nothing else, as it does for a name a workflow defines.
+- FR10362: MUST give each of FR10359 to FR10361 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

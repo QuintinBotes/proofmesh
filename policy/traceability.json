@@ -6373,6 +6373,18 @@
     "FR10185": [
       "packages/proofmesh/test/edit-host-625-startup.test.ts"
     ],
+    "FR10359": [
+      "packages/proofmesh/test/env-marathon-actions-994.test.ts"
+    ],
+    "FR10360": [
+      "packages/proofmesh/test/env-marathon-actions-994.test.ts"
+    ],
+    "FR10361": [
+      "packages/proofmesh/test/env-marathon-actions-994.test.ts"
+    ],
+    "FR10362": [
+      "packages/proofmesh/test/env-marathon-actions-994.test.ts"
+    ],
     "FR10430": [
       "packages/proofmesh/test/csharp.convention-bus-1009.test.ts"
     ],
