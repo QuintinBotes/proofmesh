@@ -51,17 +51,22 @@ export function renderDocs(dataDir: string, repository: string): Docs {
   const files = rows("MATCH (f:file) WHERE NOT f.test AND f.disposition = 'indexed' RETURN f", 'The file listing').map((r) => r.values[0] as Node).sort((a, b) => cmp(a.path!, b.path!))
   const areas = group(files, (f) => terrainArea(f.path!))
   const deps = new Map<string, Array<{ path: string; line: number; type: string; inferred: boolean }>>()
-  for (const r of rows('MATCH (a)-[r:imports|depends_on]->(b) WHERE NOT a.test AND NOT b.test RETURN a, b, r', 'The import and project dependency relationships')) {
-    const [a, b, rel] = r.values as [Node, Node, Rel]
-    if (!a.path || !b.path || terrainArea(a.path) === terrainArea(b.path)) continue
-    const key = `${terrainArea(a.path)}\u0000${terrainArea(b.path)}`
-    deps.set(key, [...(deps.get(key) ?? []), { path: rel.path, line: rel.line, type: rel.type, inferred: rel.basis === 'inferred' }])
+  // One row per file pair, type and basis with its count and lines, not one per edge: a large repository has too many edges to return (#1100).
+  const depsLimitsAt = limits.length
+  for (const r of rows('MATCH (a)-[r:imports|depends_on]->(b) WHERE NOT a.test AND NOT b.test RETURN a.path, b.path, type(r), r.basis, r.path, count(*), collect(r.line)', 'The import and project dependency relationships')) {
+    const [from, to, type, basis, at, , lines] = r.values as [string | null, string | null, string, string, string, number, number[]]
+    if (!from || !to || terrainArea(from) === terrainArea(to)) continue
+    const key = `${terrainArea(from)}\u0000${terrainArea(to)}`
+    deps.set(key, [...(deps.get(key) ?? []), ...lines.map((l) => ({ path: at, line: l, type, inferred: basis === 'inferred' }))])
   }
+  const depsLimits = limits.slice(depsLimitsAt)
 
   const arch: string[] = ['## Areas', '']
   for (const [area, fs] of areas) arch.push(`- ${code(area)}: ${fs.length} indexed ${fs.length === 1 ? 'file' : 'files'}, the first at ${cite(fs[0]!.path, 1)}`)
   if (!areas.length) limits.push('The snapshot has no indexed non-test file, so no area is listed.')
   arch.push('', '## Area dependencies', '')
+  // A cut-short listing says so under the heading, where the reader looks, as well as under Limits.
+  for (const l of depsLimits) arch.push(l, '')
   const depsAt = arch.length
   for (const [key, ds] of [...deps].sort((a, b) => cmp(a[0], b[0]))) {
     const [from, to] = key.split('\u0000') as [string, string], first = ds.sort(bySite)[0]!
