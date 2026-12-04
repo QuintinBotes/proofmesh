@@ -6307,6 +6307,12 @@
     "FR10231": [
       "packages/proofmesh/test/typescript-lazy-default-987.test.ts"
     ],
+    "FR10520": [
+      "packages/proofmesh/test/relationships-dispatch-hint-1018.test.ts"
+    ],
+    "FR10521": [
+      "packages/proofmesh/test/relationships-dispatch-hint-1018.test.ts"
+    ],
     "FR10050": [
       "packages/proofmesh/test/pii-sibling-969.test.ts"
     ],
