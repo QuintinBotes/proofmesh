@@ -3,6 +3,7 @@
 All notable changes are listed here. The format follows Keep a Changelog; versions follow semantic versioning.
 
 ## Unreleased
+- VS Code `registerSingleton` and `registerAction2` give wiring (Refs #1033; FR10620 to FR10626; TypeScript adapter 0.2.39): `registerSingleton(IFoo, Foo)` with `IFoo` from `createDecorator` gives `Foo registered_as IFoo`, and `registerAction2(C)` (or an inline class) with `super({ id })` gives a command endpoint that `exposes` `run`; left for #1033: an id set by a base class's constructor, `new SyncDescriptor(Foo)` and the empty-answer note for `registered_as`.
 - A lazily loaded component is a use (Closes #987; FR10230, FR10231): a literal `import('./x')` references the default export (or `.then((m) => m.X)`'s export X) of the module, so Angular `loadComponent` pages no longer read as unused.
 - `get_relationships` says where the rows are when the asked direction has none (#992; FR10260, FR10261): `exposes` out of a PHP or Ruby action returned no row and no note, because a route exposes its action; the answer now says that rows arrive at it and to pass direction in or both.
 - NestJS `@Controller({ path, version })` yields endpoints (Closes #991; FR10235, FR10236): the object form's `path` (string or array) prefixes the method routes like `@Controller('path')`; `version` is ignored.

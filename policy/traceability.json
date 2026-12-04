@@ -6364,6 +6364,27 @@
     "FR10352": [
       "packages/proofmesh/test/rust-impls-994.test.ts"
     ],
+    "FR10620": [
+      "packages/proofmesh/test/vscode-di-1033.test.ts"
+    ],
+    "FR10621": [
+      "packages/proofmesh/test/vscode-di-1033.test.ts"
+    ],
+    "FR10622": [
+      "packages/proofmesh/test/vscode-di-1033.test.ts"
+    ],
+    "FR10623": [
+      "packages/proofmesh/test/vscode-di-1033.test.ts"
+    ],
+    "FR10624": [
+      "packages/proofmesh/test/vscode-di-1033.test.ts"
+    ],
+    "FR10625": [
+      "packages/proofmesh/test/vscode-di-1033.test.ts"
+    ],
+    "FR10626": [
+      "packages/proofmesh/test/vscode-di-1033.test.ts"
+    ],
     "FR10240": [
       "packages/proofmesh/test/typescript-prisma-workspace-client-990.test.ts"
     ],
