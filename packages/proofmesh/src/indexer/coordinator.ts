@@ -1097,7 +1097,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const failedFacts = [...failedBy, ...[...notUtf8].map((p) => ({ adapter: '', path: p, input: hashOf.get(p)!, content: hashOf.get(p)! }))]
       if (failedFacts.length) db.prepare("insert into meta (key, value) values ('failed_facts', ?)").run(canonicalJson(failedFacts))
       // The whole-file checks of validate run on their own threads beside the stages since; the seal needs the file to itself.
-      progress({ phase: 'check', stage: 'validation', done: 0, total: 0 })
+      progress({ phase: 'seal', stage: 'validation', done: 0, total: 0 })
       await validation!.finish()
       await Promise.all([durable, factsDurable])
       progress({ phase: 'seal', stage: 'publish', done: 0, total: 0 })
