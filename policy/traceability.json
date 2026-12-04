@@ -6337,6 +6337,21 @@
     "FR10483": [
       "packages/proofmesh/test/python-django-receiver-celery-beat-1011.test.ts"
     ],
+    "FR10640": [
+      "packages/proofmesh/test/python-django-receiver-handles-1011.test.ts"
+    ],
+    "FR10641": [
+      "packages/proofmesh/test/python-django-receiver-handles-1011.test.ts"
+    ],
+    "FR10642": [
+      "packages/proofmesh/test/python-django-receiver-handles-1011.test.ts"
+    ],
+    "FR10643": [
+      "packages/proofmesh/test/python-django-receiver-handles-1011.test.ts"
+    ],
+    "FR10644": [
+      "packages/proofmesh/test/python-django-receiver-handles-1011.test.ts"
+    ],
     "FR10330": [
       "packages/proofmesh/test/jpa-modelattribute-993.test.ts"
     ],

@@ -14,7 +14,7 @@ import { alembicFacts } from './alembic.js'
 import { ranger, schemaFacts } from './schema.js'
 import { byteOffsets, lastLine, parser, send, toolchain, type Range } from './common.js'
 
-const VERSION = '0.3.9'
+const VERSION = '0.3.10'
 type Sym = { local_id: string; path: string; kind: string; name: string; qualified_name: string; range: Range; signature: string | null; roles?: string[] }
 type Location = { uri?: string; targetUri?: string; range?: { start: { line: number; character: number } }; targetSelectionRange?: { start: { line: number; character: number } } }
 
@@ -1057,6 +1057,15 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
     return undefined
   }
   const declarationOf = async (file: string, n: Node) => (await Promise.all(((await definitionsOf(file, lastName(n))) ?? []).map(declaredAt))).find((id) => id)
+  /** The module-level `name = ...` a name resolves to in the repository (a Django signal is such a variable, which has no symbol of its own). */
+  const variableOf = async (file: string, n: Node): Promise<Sym | undefined> => {
+    for (const l of ((await definitionsOf(file, lastName(n))) ?? []).filter(inRepository)) {
+      const rel = path.relative(workspace, l.file), df = await readFacts(rel)
+      const a = df.tree.rootNode.namedChildren.flatMap((c) => c.type === 'expression_statement' ? c.namedChildren : []).find((c) => c.type === 'assignment' && c.childForFieldName('left')?.type === 'identifier' && c.childForFieldName('left')!.startPosition.row === l.start.line && c.childForFieldName('left')!.startPosition.column === l.start.character)
+      if (a) return { local_id: `${rel}#${a.startIndex}`, path: rel, kind: 'variable', name: a.childForFieldName('left')!.text, qualified_name: `${moduleOf(rel)}:${a.childForFieldName('left')!.text}`, range: rangeOf(df, a), signature: null }
+    }
+    return undefined
+  }
   /** A Django view's handlers: a class's own methods named for verbs, each for its verb, else the class or function for every verb. */
   const viewTargets = async (id: string) => {
     const f = await readFacts(fileOf(id)), view = f.symbols.find((s) => s.local_id === id)!
@@ -1064,7 +1073,7 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
     return own.length ? own.map((s) => ({ verb: s.name.toUpperCase(), handler: s.local_id })) : [{ verb: 'ANY', handler: id }]
   }
 
-  const routes: Route[] = [], mounts: Mount[] = [], includes: Array<{ parent: Container; file: string; prefix: string | null }> = [], jobs: Array<{ file: string; site: Node; rule: string; fn: Sym }> = []
+  const routes: Route[] = [], mounts: Mount[] = [], includes: Array<{ parent: Container; file: string; prefix: string | null }> = [], jobs: Array<{ file: string; site: Node; rule: string; fn: Sym }> = [], handlers: Array<{ file: string; site: Node; fn: Sym; signal: string; target?: string; variable?: Sym }> = []
   for (const file of files) {
     const f = await readFacts(file)
     const fn = (def: Node) => f.symbols.find((s) => s.local_id === f.ids.get(def.startIndex))!
@@ -1084,7 +1093,13 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
       for (const { def, expr } of decorators) {
         const call = expr.type === 'call' ? expr : null, callee = call ? call.childForFieldName('function')! : expr
         if (dotted(f, callee) === 'celery.shared_task') { jobs.push({ file, site: expr, rule: 'shared_task', fn: fn(def) }); continue }
-        if (/^django\.dispatch(\.dispatcher)?\.receiver$/.test(dotted(f, callee) ?? '')) { jobs.push({ file, site: expr, rule: 'django_receiver', fn: fn(def) }); continue }
+        if (/^django\.dispatch(\.dispatcher)?\.receiver$/.test(dotted(f, callee) ?? '')) {
+          jobs.push({ file, site: expr, rule: 'django_receiver', fn: fn(def) })
+          // The receiver handles each signal it names (`@receiver(sig)`, `@receiver([a, b])`): the signal's declaration when the repository has it.
+          const arg = call ? positional(call)[0] : undefined
+          for (const s of arg?.type === 'list' || arg?.type === 'tuple' ? arg.namedChildren : arg ? [arg] : []) if (s.type === 'identifier' || s.type === 'attribute') handlers.push({ file, site: expr, fn: fn(def), signal: s.text, target: await declarationOf(file, s), variable: await variableOf(file, s) })
+          continue
+        }
         const method = callee.type === 'attribute' ? callee.childForFieldName('attribute')!.text : ''
         const routeish = method === 'task' || method === 'route' || method === 'api_route' || HTTP_VERBS.has(method)
         if (!routeish && !REGISTERS.test(method) && !APP_HOOKS.has(method)) continue
@@ -1169,6 +1184,13 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
     const site = { path: j.file, range: rangeOf(await readFacts(j.file), j.site) }, id = `fw#job#${j.fn.qualified_name}`
     declare({ local_id: id, path: j.fn.path, kind: 'job', name: j.fn.name, qualified_name: j.fn.qualified_name, range: j.fn.path === j.file ? site.range : j.fn.range, signature: null })
     relate({ type: 'runs', origin: 'framework_adapter', source: { symbol: id }, site, resolution: 'resolved', target: { symbol: j.fn.local_id }, detail: { rule: j.rule } })
+  }
+  for (const h of handlers) {
+    const site = { path: h.file, range: rangeOf(await readFacts(h.file), h.site) }, detail = { rule: 'django_receiver' }
+    if (h.variable) declare(h.variable)
+    const target = h.target ?? h.variable?.local_id
+    relate(target ? { type: 'handles', origin: 'framework_adapter', source: { symbol: h.fn.local_id }, site, resolution: 'resolved', target: { symbol: target }, detail }
+      : { type: 'handles', origin: 'framework_adapter', source: { symbol: h.fn.local_id }, site, resolution: 'unresolved', reason: 'not_indexed', detail: { ...detail, why: `the signal ${h.signal} is not declared in the repository` } })
   }
   return { symbols, relationships }
 }
