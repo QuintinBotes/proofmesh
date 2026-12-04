@@ -50,6 +50,8 @@ public sealed class MediatR : IExtractor
                                 {
                                     if (!registry.HandleMethods.TryGetValue(requestId, out var methods)) registry.HandleMethods[requestId] = methods = [];
                                     methods.Add(methodId);
+                                    // A handler deriving from an abstract base that declares Handle overrides it; the override is the code that runs (#1043).
+                                    if (Override(handlerType, implementation) is { } overriding && context.LocalIdOf(overriding.OriginalDefinition) is { } overrideId && overrideId != methodId) methods.Add(overrideId);
                                 }
                             }
                         }
@@ -80,6 +82,16 @@ public sealed class MediatR : IExtractor
             else
                 d.Context.Unresolved("dispatches_to", d.Caller, d.Site, "outside_capability", Rule(d.Rule, "no handler of the request type is declared in the repository"));
         }
+    }
+
+    /// <summary>The method on the handler's own class chain that overrides the base's declaration.</summary>
+    private static IMethodSymbol? Override(INamedTypeSymbol type, IMethodSymbol declaration)
+    {
+        for (var t = type; t is not null; t = t.BaseType)
+            foreach (var m in t.GetMembers().OfType<IMethodSymbol>().Where(m => m.IsOverride))
+                for (var o = m.OverriddenMethod; o is not null; o = o.OverriddenMethod)
+                    if (SymbolEqualityComparer.Default.Equals(o.OriginalDefinition, declaration.OriginalDefinition)) return m;
+        return null;
     }
 
     /// <summary>The static type of the request or notification argument: the first one that is not a cancellation token.</summary>

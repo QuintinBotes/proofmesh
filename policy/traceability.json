@@ -6715,6 +6715,24 @@
     "FR10745": [
       "packages/proofmesh/test/csharp.typed-executors-1043b.test.ts"
     ],
+    "FR10750": [
+      "packages/proofmesh/test/csharp.typed-executors-1043c.test.ts"
+    ],
+    "FR10751": [
+      "packages/proofmesh/test/csharp.typed-executors-1043c.test.ts"
+    ],
+    "FR10752": [
+      "packages/proofmesh/test/csharp.typed-executors-1043c.test.ts"
+    ],
+    "FR10753": [
+      "packages/proofmesh/test/csharp.typed-executors-1043c.test.ts"
+    ],
+    "FR10754": [
+      "packages/proofmesh/test/csharp.typed-executors-1043c.test.ts"
+    ],
+    "FR10755": [
+      "packages/proofmesh/test/csharp.typed-executors-1043c.test.ts"
+    ],
     "FR10680": [
       "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
     ],
