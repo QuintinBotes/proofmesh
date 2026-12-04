@@ -235,7 +235,22 @@ public sealed class AspNetCore : IExtractor
             context.Unresolved("exposes", target, invocation, "outside_capability", Rule("minimal_api", "the route is not a compile-time constant"));
             return;
         }
-        Expose(context, verb, $"{prefix}/{path.TrimStart('/')}", invocation, target, "minimal_api");
+        Expose(context, verb, $"{prefix}/{path.TrimStart('/')}", invocation, target, "minimal_api", ApiVersions(model, builder));
+    }
+
+    /// <summary>The API versions a route group chain declares with HasApiVersion or MapToApiVersion (<c>(1, 0)</c> or <c>(1.0)</c> read as 1.0), sorted and joined by a comma; null when it declares none.</summary>
+    private static string? ApiVersions(SemanticModel model, ExpressionSyntax? receiver)
+    {
+        var versions = new SortedSet<string>(StringComparer.Ordinal);
+        for (receiver = receiver is null ? null : Origin(model, receiver); receiver is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } call; receiver = Origin(model, access.Expression))
+        {
+            if (InvocationName(call) is not ("HasApiVersion" or "MapToApiVersion")) continue;
+            var args = call.ArgumentList.Arguments.Select(a => a.Expression is ObjectCreationExpressionSyntax { ArgumentList: { } inner } ? inner.Arguments.Select(i => i.Expression).ToList() : [a.Expression]).FirstOrDefault() ?? [];
+            var numbers = args.Select(a => model.GetConstantValue(a).Value).ToList();
+            if (numbers.Count == 0 || numbers.Any(n => n is null)) continue;
+            versions.Add(numbers.Count > 1 && numbers.All(n => n is int) ? string.Join('.', numbers) : numbers[0] is string text ? text : Convert.ToDecimal(numbers[0], System.Globalization.CultureInfo.InvariantCulture).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
+        }
+        return versions.Count == 0 ? null : string.Join(',', versions);
     }
 
     /// <summary>The path of a MapGroup chain read by name, for a builder whose type did not resolve; empty when the chain holds no MapGroup.</summary>
@@ -267,9 +282,12 @@ public sealed class AspNetCore : IExtractor
             : null;
     }
 
-    private static void Expose(ExtractionContext context, string verb, string route, SyntaxNode site, string target, string rule)
+    private static void Expose(ExtractionContext context, string verb, string route, SyntaxNode site, string target, string rule, string? versions = null)
     {
-        var endpoint = context.Declare("endpoint", Endpoint(verb, route), site);
+        var name = Endpoint(verb, route);
+        // The first route of a path keeps its name; the same verb and path under other API versions is another endpoint, named with its versions.
+        if (versions is not null && !context.Registry.EndpointVersions.TryAdd(name, versions) && context.Registry.EndpointVersions[name] != versions) name = $"{name} (v{versions})";
+        var endpoint = context.Declare("endpoint", name, site);
         context.Relate("exposes", endpoint, site, target, Rule(rule));
     }
 }

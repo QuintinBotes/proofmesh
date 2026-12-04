@@ -2741,3 +2741,6 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10222: MUST write a mode 120000 entry as a symbolic link whose target is the blob's content, a mode 100755 entry as an executable file, and a gitlink as an empty directory, and keep LFS pointer files as the pointers they are in the commit.
 - FR10223: MUST refuse, with a `ProofmeshError`, a path in the commit that is absolute or leaves the tree directory, and report a bad revision with the same error as before.
 - FR10224: MUST give each of FR10220 to FR10223 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10356: MUST give the same HTTP verb and path, declared in minimal API route groups that name different API versions (`HasApiVersion` or `MapToApiVersion`), different endpoints: the first keeps `<verb> <path>`, a later one is named `<verb> <path> (v<versions>)`, each exposing its own handler.
+- FR10357: MUST keep one endpoint for a route whose group names several versions, and a route no group versions keeps its name.
+- FR10358: MUST give each of FR10356 and FR10357 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
