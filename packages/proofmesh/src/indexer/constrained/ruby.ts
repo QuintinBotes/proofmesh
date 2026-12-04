@@ -12,6 +12,7 @@ import { bind, group, undeclared, type Model, type Rel, type Sym } from './commo
 const NAMESPACES = new Set(['class', 'namespace'])
 /** The `detail.relation` of an `inherits` row that mixes a module in (`include` and `prepend`); no relation is a superclass. */
 const MIXINS = new Set(['include', 'prepend'])
+const SIDEKIQ = new Set(['perform_async', 'perform_in', 'perform_at'])
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 export function resolveRuby(m: Model, rels: Rel[]): Map<Rel, Rel> {
@@ -181,6 +182,12 @@ export function resolveRuby(m: Model, rels: Rel[]): Map<Rel, Rel> {
       // `C.new` makes a `C`; `C.f` and `C::f` call a singleton method of `C`.
       const owner = resolveConst(file, rel.site.range.start_byte, constant[1]!)
       if (!owner) continue
+      // Sidekiq runs `W.perform_async(args)`, `perform_in` and `perform_at` as `W.new.perform(args)` in a worker process.
+      if (SIDEKIQ.has(callee)) {
+        const run = methodsOf(file, owner, 'perform', false)
+        if (run.found.length) out.set(rel, bind(rel, ranked(run.found), 'ruby_sidekiq', { ambiguous: !run.complete }))
+        continue
+      }
       const found = callee === 'new' ? defined(file, owner).filter((s) => s.kind === 'class') : methodsOf(file, owner, callee, true).found
       if (found.length) out.set(rel, bind(rel, ranked(found), 'ruby_constant', { ambiguous: callee !== 'new' && !methodsOf(file, owner, callee, true).complete }))
       continue

@@ -10,6 +10,7 @@ import { byteOffsets, grammarsDir, language, lastLine, manifest, parser, send, t
 import { readNotebook, type NotebookCell } from './notebook.js'
 import { prismaFacts } from './prisma.js'
 import { railsFile, railsOps } from './rails.js'
+import { laravelListeners } from './laravel-events.js'
 import { migrationOf, ranger, schemaFacts, sqlOps } from './schema.js'
 import { isFramework, readSfc, virtualText } from './sfc.js'
 import { callFacts } from './scope.js'
@@ -22,9 +23,9 @@ import { goLiteralInitializer, goMethodResult } from './go-scope.js'
 import { zigCalls } from './zig.js'
 import { elixirCall } from './elixir.js'
 import { routeFacts } from './http-routes.js'
-import { webRouteFacts } from './web-routes.js'
+import { webRouteFacts, type RouteDeps } from './web-routes.js'
 
-const VERSION = '0.8.6'
+const VERSION = '0.8.7'
 const SYNTAX_LANGUAGES = Object.keys(manifest).filter((l) => l !== 'hcl')
 // Tags kinds this tier keeps; variables, fields and properties are mostly locals and parameters, so they are left out. Proofmesh's
 // own queries name a property declared in a type's body `member`, and a database table or view `table`.
@@ -478,7 +479,9 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
       reply({ adapter: { id: 'syntax', version: VERSION, protocol_version: '1.1', languages: [...SYNTAX_LANGUAGES, 'jupyter'], toolchain: toolchain(SYNTAX_LANGUAGES) }, capabilities: { syntax: true, symbols: true, resolved_calls: false }, external_inputs: [], units: req.params.files.map((f: { path: string }) => ({ id: f.path, files: [f.path], ...(deps.get(f.path)?.length ? { depends_on: deps.get(f.path) } : {}) })) })
     } else if (req.method === 'workspace') {
       // Rails and Laravel routes (#879, #880) name controllers other files declare, so they are read here, over every file.
-      reply(await webRouteFacts({ languageOf, read: (f) => fs.readFileSync(path.join(workspace, f), 'utf8'), symbols: async (f) => (await analyse(f)).symbols, parse: async (grammar, text) => { const reader = await parser(grammar), tree = parseRepaired(reader, grammar, text); return { root: tree.rootNode, done: () => { tree.delete(); reader.delete() } } } }))
+      const routeDeps: RouteDeps = { languageOf, read: (f) => fs.readFileSync(path.join(workspace, f), 'utf8'), symbols: async (f) => (await analyse(f)).symbols, parse: async (grammar, text) => { const reader = await parser(grammar), tree = parseRepaired(reader, grammar, text); return { root: tree.rootNode, done: () => { tree.delete(); reader.delete() } } } }
+      const [routes, events] = [await webRouteFacts(routeDeps), await laravelListeners(routeDeps)]
+      reply({ symbols: [...routes.symbols, ...events.symbols], relationships: [...routes.relationships, ...events.relationships], file_results: [], diagnostics: [...routes.diagnostics, ...events.diagnostics] })
     } else if (req.method === 'analyze' || req.method === 'analyze_calls') {
       const out = { symbols: [] as unknown[], relationships: [] as unknown[], file_results: [] as unknown[], diagnostics: [] as unknown[] }
       for (const p of req.params.paths as string[]) {
