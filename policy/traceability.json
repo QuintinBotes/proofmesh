@@ -6784,6 +6784,18 @@
     "FR10776": [
       "packages/proofmesh/test/federation-literals-1061.test.ts"
     ],
+    "FR10780": [
+      "packages/proofmesh/test/typescript-store-writes-687.test.ts"
+    ],
+    "FR10781": [
+      "packages/proofmesh/test/typescript-store-writes-687.test.ts"
+    ],
+    "FR10782": [
+      "packages/proofmesh/test/typescript-store-writes-687.test.ts"
+    ],
+    "FR10783": [
+      "packages/proofmesh/test/typescript-store-writes-687.test.ts"
+    ],
     "FR10800": [
       "packages/proofmesh/test/write-overlap-624.test.ts"
     ],

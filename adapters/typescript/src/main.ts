@@ -393,23 +393,28 @@ function buildProjects(): void {
   // With a store, what the checker can read for each file's declarations is worked out from the outlines first (declarationKey).
   const store = storeDir ? readStore() : undefined
   let units = store ? closureParts(lap, progress, outlineProgress) : undefined
-  const kept: Record<string, unknown[]> = {}
+  const kept = new Map<string, string>()
   // In path order, not program order, so the file that declares a table or an endpoint several files name is the smallest path, whatever
   // programs the files fall in: the owner then depends on which files name it, not on the rest of the workspace (#687).
   for (const { p, project, sf } of indexed) {
     declarationProgress()
     use(project)
     if (!store || !units) { indexDeclarations(sf); continue }
-    const key = declarationKey(p, sf, project, units), answers = store[key]
-    tape = { answers: answers ?? [], at: 0, replay: !!answers }
+    const key = declarationKey(p, sf, project, units), raw = store.get(key)
     try {
-      indexDeclarations(sf)
+      const entry = raw === undefined ? undefined : parseEntry(p, raw)
+      // The file's part of the pass as it was: its writes replayed, its tables claimed now, as other files may have claimed them first.
+      if (entry?.w) { replayWrites(sf, entry.w); claimTables(p, entry.o!, entry.t!); kept.set(key, raw!); continue }
+      tape = { answers: entry?.a ?? [], at: 0, replay: !!entry }
+      let made: ReturnType<typeof indexDeclarations> | undefined
+      const writes = recordWrites(sf, () => { made = indexDeclarations(sf) })
       if (tape.at !== tape.answers.length && tape.replay) throw new StoreMismatch('a stored declaration answer is left over')
+      kept.set(key, storeEntry(p, tape.answers, writes, made!))
     } catch (e) {
       // Only a store changed outside the adapter disagrees with the file it was kept for: it is removed, so the next index reads none.
       if (e instanceof StoreMismatch) fs.rmSync(path.join(storeDir, STORE_FILE), { force: true })
       throw e
-    } finally { kept[key] = tape.answers; tape = undefined }
+    } finally { tape = undefined }
   }
   lap('declarations')
   indexRoutes(declarationProgress)
@@ -426,7 +431,7 @@ function buildProjects(): void {
     use(projectOf.get(p)!)
     unitKeys.set(p, createHash('sha256').update(units.global).update(`${has('pulumi')}${has('prisma')}`).update(JSON.stringify(symbolsByFile.get(p) ?? [])).update(part).digest('hex'))
   }
-  if (store && (Object.keys(kept).length !== Object.keys(store).length || Object.keys(kept).some((k) => !Object.hasOwn(store, k)))) writeStore(kept)
+  if (store && (kept.size !== store.size || [...kept.keys()].some((k) => !store.has(k)))) writeStore(kept)
 }
 
 /**
@@ -883,20 +888,71 @@ let storeDir = ''
 const STORE_FILE = 'typescript-declarations.json'
 /** Answers are kept for this adapter's own code and this TypeScript: another build of either may ask other questions. */
 const storeVersion = () => `${createHash('sha256').update(fs.readFileSync(new URL(import.meta.url))).digest('hex')} ${ts.version}`
-function readStore(): Record<string, unknown[]> {
+/**
+ * A file's part of the declaration pass, by its declarationKey: the checker's answers (a), the writes it made to the state later passes
+ * read (w, see STATE), and its declarations (o) with the places of the tables it names (t), which claimTables decides on each index.
+ */
+type StoreEntry = { a: unknown[]; w?: unknown[][]; o?: Array<Record<string, unknown>>; t?: number[] }
+/** The store is its version line, then a `key<TAB>entry` line per file: an entry is parsed only when its file is indexed, and kept as read. */
+function readStore(): Map<string, string> {
+  const entries = new Map<string, string>()
   try {
-    const s = JSON.parse(fs.readFileSync(path.join(storeDir, STORE_FILE), 'utf8'))
-    return s?.version === storeVersion() && s.answers && typeof s.answers === 'object' ? s.answers : {}
-  } catch { return {} }
+    const lines = fs.readFileSync(path.join(storeDir, STORE_FILE), 'utf8').split('\n')
+    if (JSON.parse(lines[0]!)?.version !== storeVersion()) return entries
+    for (const line of lines.slice(1)) { const tab = line.indexOf('\t'); if (tab > 0) entries.set(line.slice(0, tab), line.slice(tab + 1)) }
+  } catch { /* no store, or not one this adapter wrote: every file is indexed */ }
+  return entries
 }
+const parseEntry = (p: string, raw: string): StoreEntry | undefined => { try { return JSON.parse(raw.replaceAll('\x01', JSON.stringify(noExt(p)).slice(1, -1))) } catch { return undefined } }
 /** Written whole and renamed into place, so an index running beside this one reads either store, never a part of one. */
-function writeStore(answers: Record<string, unknown[]>): void {
+function writeStore(entries: Map<string, string>): void {
   try {
     fs.mkdirSync(storeDir, { recursive: true })
     const tmp = path.join(storeDir, `${STORE_FILE}.${process.pid}.tmp`)
-    fs.writeFileSync(tmp, JSON.stringify({ version: storeVersion(), answers }))
+    fs.writeFileSync(tmp, [JSON.stringify({ version: storeVersion() }), ...[...entries].map(([k, v]) => `${k}\t${v}`)].join('\n'))
     fs.renameSync(tmp, path.join(storeDir, STORE_FILE))
   } catch { /* the store only saves time: an index without it reads the checker */ }
+}
+/**
+ * The state indexDeclarations writes that later passes and analysis read, besides symbolsByFile and declaredTables (claimTables). Every
+ * key it writes names the file, by its path or its absolute path, so a file's writes are its own; a node is kept by position and found again.
+ */
+const STATE = [declLocal, declarationKeys, overloadOrdinals, overloadedSymbols, navigationKeys, navigationByFile, constructorOf, resourceLocal, localFunctions, components, refNames, named, routeSites, resolverRoots] as const
+const writeOf = (c: (typeof STATE)[number]) => (c instanceof Map ? 'set' : c instanceof Set ? 'add' : 'push')
+/** Runs the pass for one file, noting each write to STATE in order; a key holding the file's absolute path is noted from its `|` on. */
+function recordWrites(sf: TS.SourceFile, run: () => void): unknown[][] {
+  const writes: unknown[][] = [], abs = `${sf.fileName}|`
+  const key = (k: unknown) => (typeof k === 'string' && k.startsWith(abs) ? k.slice(abs.length - 1) : k)
+  STATE.forEach((c, i) => {
+    const write = (c as unknown as Record<string, (...a: unknown[]) => unknown>)[writeOf(c)]!
+    Object.defineProperty(c, writeOf(c), { configurable: true, value: Array.isArray(c)
+      ? (...nodes: TS.Node[]) => { for (const n of nodes) writes.push([i, n.pos, n.end, n.kind]); return write.apply(c, nodes) }
+      : (k: unknown, v?: unknown) => { writes.push(c instanceof Map ? [i, key(k), v] : [i, key(k)]); return write.call(c, k, v) } })
+  })
+  try { run() } finally { for (const c of STATE) delete (c as unknown as Record<string, unknown>)[writeOf(c)] }
+  return writes
+}
+function replayWrites(sf: TS.SourceFile, writes: unknown[][]): void {
+  const key = (k: unknown) => (typeof k === 'string' && k.startsWith('|') ? `${sf.fileName}${k}` : k)
+  for (const [i, k, v, kind] of writes) {
+    const c = STATE[i as number]!
+    if (c instanceof Map) (c as Map<unknown, unknown>).set(key(k), v)
+    else if (c instanceof Set) (c as Set<unknown>).add(key(k))
+    else (c as TS.Node[]).push(nodeAt(sf, k as number, v as number, kind as number))
+  }
+}
+/** The node of a file at a position, as forEachChild reaches it. */
+function nodeAt(sf: TS.SourceFile, pos: number, end: number, kind: number): TS.Node {
+  for (let n: TS.Node | undefined = sf; n; n = ts.forEachChild(n, (c) => (c.pos <= pos && end <= c.end ? c : undefined))) if (n.pos === pos && n.end === end && n.kind === kind) return n
+  throw new StoreMismatch('a stored node is not in its file')
+}
+/**
+ * The entry kept for a file, without its writes if they hold the workspace's path anywhere but at the start of a key. The file's path
+ * less its extension, in most of its ids, is kept as \x01, which JSON text never holds, so parseEntry gives back the same text.
+ */
+function storeEntry(p: string, answers: unknown[], writes: unknown[][], made: { out: Array<Record<string, unknown>>; tables: number[] }): string {
+  const json = JSON.stringify({ a: answers, w: writes, o: made.out, t: made.tables })
+  return json.includes(JSON.stringify(workspace).slice(1, -1)) ? JSON.stringify({ a: answers }) : json.replaceAll(JSON.stringify(noExt(p)).slice(1, -1), '\x01')
 }
 const programDigests = new Map<Project, string>(), textDigests = new WeakMap<TS.SourceFile, string>()
 /** A program's options and the text of every file it reads outside the workspace (libraries, installed packages), by absolute path. */
@@ -918,14 +974,16 @@ function programDigest(project: Project): string {
  * Everything the checker can read to answer indexDeclarations for a file: its own text, what it can read of the files it imports and of
  * those every file sees (closureParts, as its unit key reads them), whether its program holds Pulumi or Prisma, and its program's options
  * and files outside the workspace. Signatures print independently of what was checked before (#873), so this is all they depend on.
+ * With the Prisma models, which name the tables the pass reads, it is all the pass's writes depend on, besides which tables are claimed.
  */
 function declarationKey(p: string, sf: TS.SourceFile, project: Project, units: { global: string; parts?: Map<string, string> }): string {
   const part = units.parts?.get(p) ?? `outline:${outlineDigest}`
-  return createHash('sha256').update(JSON.stringify([p, sf.text, sfcs.get(sf.fileName)?.text ?? null, units.global, part, has('pulumi'), has('prisma'), programDigest(project)])).digest('hex')
+  return createHash('sha256').update(JSON.stringify([p, sf.text, sfcs.get(sf.fileName)?.text ?? null, units.global, part, has('pulumi'), has('prisma'), programDigest(project), [...prismaTables]])).digest('hex')
 }
 
-function indexDeclarations(sf: TS.SourceFile): void {
-  const p = rel(sf.fileName), base = noExt(p), out: Array<Record<string, unknown>> = []
+function indexDeclarations(sf: TS.SourceFile): { out: Array<Record<string, unknown>>; tables: number[] } {
+  // The tables the file names, by their place in out: claimTables keeps those no earlier file declared.
+  const p = rel(sf.fileName), base = noExt(p), out: Array<Record<string, unknown>> = [], tables: number[] = []
   const qualifiedNames = new Map<TS.Node, string>()
   const callableNames = new Map<TS.Node, string>()
   const add = (node: TS.Node, kind: string, name: string, qualified: string, signature: string | null, options: { start?: number; end?: number; signatures?: readonly TS.Node[] } = {}) => {
@@ -1037,9 +1095,8 @@ function indexDeclarations(sf: TS.SourceFile): void {
         }
         for (const d of ts.getDecorators(s) ?? []) {
           const decorator = ask(() => importedDecorator(d, 'typeorm')?.name ?? null), orm = decorator === null ? undefined : { name: decorator, call: d.expression as TS.CallExpression }, t = orm?.name === 'Entity' ? entityTable(orm.call, s.name.text) : null
-          if (!t || declaredTables.has(t.qualified)) continue
-          declaredTables.add(t.qualified)
-          out.push({ local_id: `fw#table#${t.qualified}`, path: p, kind: 'table', name: t.name, qualified_name: t.qualified, range: range(sf, orm!.call.getStart(sf), orm!.call.getEnd()), signature: null })
+          if (!t) continue
+          tables.push(out.push({ local_id: `fw#table#${t.qualified}`, path: p, kind: 'table', name: t.name, qualified_name: t.qualified, range: range(sf, orm!.call.getStart(sf), orm!.call.getEnd()), signature: null }) - 1)
         }
         members(s.members, `${base}:${prefix}${s.name.text}`)
       } else if (ts.isInterfaceDeclaration(s)) {
@@ -1163,15 +1220,24 @@ function indexDeclarations(sf: TS.SourceFile): void {
     if (ts.isPropertyAssignment(n) && GRAPHQL_ROOTS.has(keyName(n.name, sf)) && ts.isObjectLiteralExpression(n.initializer)) resolverRoots.push(n)
     const accessor = prismaShape(n) && has('prisma') ? ask(() => prismaAccess(n)?.accessor ?? null) : null
     const access = accessor === null ? undefined : { site: (n as TS.CallExpression).expression as TS.PropertyAccessExpression, accessor }, table = access && prismaTables.get(access.accessor)
-    if (table && !declaredTables.has(table.qualified)) {
-      declaredTables.add(table.qualified)
-      out.push({ local_id: `fw#table#${table.qualified}`, path: p, kind: 'table', name: table.name, qualified_name: table.qualified, range: range(sf, access.site.getStart(sf), access.site.getEnd()), signature: null })
-    }
+    if (table) tables.push(out.push({ local_id: `fw#table#${table.qualified}`, path: p, kind: 'table', name: table.name, qualified_name: table.qualified, range: range(sf, access.site.getStart(sf), access.site.getEnd()), signature: null }) - 1)
     ts.forEachChild(n, resources)
   }
   resources(sf)
   navigationByFile.set(p, navigation)
-  symbolsByFile.set(p, out)
+  claimTables(p, out, tables)
+  return { out, tables }
+}
+
+/** A file's declarations, with each table it names that no smaller path has declared, at its first site (A9, A36; #687). */
+function claimTables(p: string, out: Array<Record<string, unknown>>, tables: number[]): void {
+  const elsewhere = new Set<number>()
+  for (const i of tables) {
+    const q = out[i]!.qualified_name as string
+    if (declaredTables.has(q)) elsewhere.add(i)
+    else declaredTables.add(q)
+  }
+  symbolsByFile.set(p, elsewhere.size ? out.filter((_, i) => !elsewhere.has(i)) : out)
 }
 
 const PULUMI_BASES = new Set(['CustomResource', 'ComponentResource'])
