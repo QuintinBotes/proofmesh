@@ -6406,6 +6406,18 @@
     "FR10231": [
       "packages/proofmesh/test/typescript-lazy-default-987.test.ts"
     ],
+    "FR10410": [
+      "packages/proofmesh/test/python-protocol-implements-1008.test.ts"
+    ],
+    "FR10411": [
+      "packages/proofmesh/test/python-protocol-implements-1008.test.ts"
+    ],
+    "FR10412": [
+      "packages/proofmesh/test/python-protocol-implements-1008.test.ts"
+    ],
+    "FR10413": [
+      "packages/proofmesh/test/python-protocol-implements-1008.test.ts"
+    ],
     "FR10520": [
       "packages/proofmesh/test/relationships-dispatch-hint-1018.test.ts"
     ],

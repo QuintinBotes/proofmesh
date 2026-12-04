@@ -2789,3 +2789,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10481: MUST read a task named by a dotted string in `"task": "pkg.mod.fn"` inside a `CELERY_BEAT_SCHEDULE` or `beat_schedule` dict as a framework job that runs that repository function, and leave a name that resolves to no repository function unread.
 - FR10482: MUST keep an undecorated function and a function no beat schedule names `unused`.
 - FR10483: MUST give each of FR10480 to FR10482 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10410: MUST give a Python class that defines every method of a repository `typing.Protocol` (its own or its repository bases', `__init__` aside), each with an argument count that accepts the Protocol's calls, an `implements` edge to the Protocol marked inferred, because Python declares no structural conformance. A Protocol with an attribute, a property or no method is not matched, and a class that lists the Protocol as a base keeps its `inherits` edge alone.
+- FR10411: MUST give each such method an inferred `overrides` edge to the Protocol's method, so a call through the Protocol reaches the implementer in impact and relationship answers.
+- FR10412: MUST raise the Python adapter's version for FR10410 and FR10411.
+- FR10413: MUST give each of FR10410 to FR10412 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

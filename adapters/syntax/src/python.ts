@@ -702,6 +702,50 @@ async function overriddenIn(id: string, name: string, seen = new Set<string>()):
   return out
 }
 
+/** The positional arguments a method accepts after self, as a range: `*args` is unbounded, keyword-only parameters are not counted. */
+function arity(fn: Node): { min: number; max: number } {
+  let min = 0, max = 0
+  for (const p of (fn.childForFieldName('parameters')?.namedChildren ?? []).slice(1)) {
+    if (p.type === 'list_splat_pattern') max = Infinity
+    else if (p.type === 'keyword_separator') break
+    else if (p.type === 'identifier' || p.type === 'typed_parameter') { min++; max++ } else if (p.type === 'default_parameter' || p.type === 'typed_default_parameter') max++
+  }
+  return { min, max }
+}
+/** A class that lists `typing.Protocol` (also `Protocol[T]`) among its bases. */
+const isProtocol = (f: FileFacts, cls: Node) => (cls.childForFieldName('superclasses')?.namedChildren ?? []).some((b) => /^(?:typing|typing_extensions)\.Protocol$/.test(dotted(f, b.type === 'subscript' ? b.childForFieldName('value')! : b) ?? ''))
+type Methods = Map<string, { id: string; name: Node }>
+/** Every method a class has, its own and its repository bases' (the nearest declaration of a name wins). */
+async function allMethods(id: string, seen = new Set<string>()): Promise<Methods> {
+  const out: Methods = new Map()
+  if (seen.has(id)) return out
+  seen.add(id)
+  for (const b of await basesOf(id)) if (b.symbol) for (const [n, m] of await allMethods(b.symbol, seen)) out.set(n, m)
+  for (const [n, m] of await methodsOf(id)) out.set(n, m)
+  return out
+}
+let protocolsOf: Promise<Array<{ id: string; methods: Methods }>> | undefined
+/**
+ * Every Protocol in the repository that is only methods (#1008). A Protocol with a property, an annotated attribute or no method is left out:
+ * a class cannot be matched to it by method names alone.
+ */
+function protocols() {
+  return protocolsOf ??= (async () => {
+    const out: Array<{ id: string; methods: Methods }> = []
+    for (const file of [...pythonFiles].sort()) {
+      const f = await readFacts(file)
+      for (const [id, cls] of f.classes) {
+        if (!isProtocol(f, cls)) continue
+        const methods = await methodsOf(id), body = cls.childForFieldName('body')?.namedChildren ?? []
+        // shortcut: a Protocol that names another Protocol as a base is matched on its own methods only; widen when one shows up.
+        const attributes = body.some((c) => c.type === 'decorated_definition' || (c.type === 'expression_statement' && c.namedChildren[0]?.type !== 'string' && c.namedChildren[0]?.type !== 'ellipsis'))
+        if (methods.size && !attributes) out.push({ id, methods })
+      }
+    }
+    return out
+  })()
+}
+
 /** Every base outside the workspace a class derives from, directly or through its workspace bases. */
 async function ancestry(id: string, seen = new Set<string>()): Promise<string[]> {
   if (seen.has(id)) return []
@@ -1315,6 +1359,20 @@ async function analyseWithPyright(file: string) {
   for (const id of f.classes.keys()) {
     for (const [name, m] of await methodsOf(id)) {
       for (const target of new Set(await overriddenIn(id, name))) relationships.push({ type: 'overrides', origin: 'semantic_resolver', source: { symbol: m.id }, site: { path: file, range: rangeOf(f, m.name) }, resolution: 'resolved', target: { symbol: target } })
+    }
+  }
+  // A class that defines every method of a Protocol, with an argument count that accepts its calls, structurally implements it: an inferred implements edge
+  // and an overrides edge per method, so a call through the Protocol reaches the class (#1008). `__init__` is not part of what a Protocol asks of its implementers.
+  for (const [id, cls] of f.classes) {
+    if (isProtocol(f, cls)) continue
+    const own = await allMethods(id)
+    for (const p of await protocols()) {
+      if (p.id === id || (await basesOf(id)).some((b) => b.symbol === p.id)) continue
+      const need = [...p.methods].filter(([n]) => n !== '__init__')
+      if (!need.length || !need.every(([n, pm]) => { const m = own.get(n); if (!m) return false; const a = arity(m.name.parent!), b = arity(pm.name.parent!); return a.min <= b.min && a.max >= b.max })) continue
+      const site = { path: file, range: rangeOf(f, cls.childForFieldName('name')!) }, inferred = 'the class defines every method of the Protocol with an argument count that accepts its calls; Python does not declare structural conformance'
+      relationships.push({ type: 'implements', origin: 'semantic_resolver', source: { symbol: id }, site, resolution: 'resolved', target: { symbol: p.id }, detail: { inferred } })
+      for (const [n, pm] of need) relationships.push({ type: 'overrides', origin: 'semantic_resolver', source: { symbol: own.get(n)!.id }, site: { path: file, range: rangeOf(f, own.get(n)!.name) }, resolution: 'resolved', target: { symbol: pm.id }, detail: { inferred } })
     }
   }
   const resources = await resourcesIn(file)
