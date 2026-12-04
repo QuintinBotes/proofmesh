@@ -20,6 +20,8 @@ public interface IExtractor
 public sealed class ServiceRegistry
 {
     internal HashSet<string> Services { get; } = new(StringComparer.Ordinal);
+    /// <summary>The API versions of the first minimal-API route declared under each endpoint name.</summary>
+    internal Dictionary<string, string> EndpointVersions { get; } = new(StringComparer.Ordinal);
     internal Dictionary<string, (ExtractionContext Context, INamedTypeSymbol Type)> Constructed { get; } = new(StringComparer.Ordinal);
 }
 

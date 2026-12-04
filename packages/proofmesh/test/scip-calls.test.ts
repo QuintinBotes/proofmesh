@@ -147,9 +147,9 @@ describe('FR161 FR162 FR163 FR169 calls, inheritance and imports from a SCIP ind
     expect(edges(d, 'inherits')).toEqual([])
   })
 
-  it('FR169 scenario 4: analyze_impact on pricing.Total reaches Checkout at depth 1 and the handler at depth 2; Report.describe reaches Circle.area through Shape.area', () => {
+  it('FR169 scenario 4: analyze_impact on pricing.Total reaches Checkout by its call and the handler, which also passes it as a value, at depth 1; Report.describe reaches Circle.area through Shape.area', () => {
     const impact = (subject: string) => (tool(d, 'analyze_impact', { subject_ids: [idOf(d, subject)], envelope: 'full' }).data as { dependents: Array<{ qualified_name: string; depth: number }> }).dependents
-    expect(impact('pricing/pricing:Total').map((x) => [x.qualified_name, x.depth])).toEqual([['cart/cart:Cart.Checkout', 1], ['api/handler:Handle', 2]])
+    expect(impact('pricing/pricing:Total').map((x) => [x.qualified_name, x.depth])).toEqual([['api/handler:Handle', 1], ['cart/cart:Cart.Checkout', 1]])
     expect(impact('com.shop.Circle.area').map((x) => [x.qualified_name, x.depth])).toContainEqual(['com.shop.Report.describe', 1])
   })
 
