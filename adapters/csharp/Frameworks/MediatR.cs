@@ -8,13 +8,18 @@ namespace Proofmesh.Adapter.CSharp;
 /// MediatR: a concrete class implementing IRequestHandler or INotificationHandler handles its request type. A Send or Publish call whose
 /// request has a statically known class or struct type dispatches to every handler of exactly that type, in any project; a call whose
 /// request type is not known, or that no handler in the repository handles, stays unresolved on the caller.
+/// nopCommerce events work the same way: a class implementing IConsumer of an event handles it, and Nop.Core.Events.IEventPublisher.PublishAsync dispatches to its HandleEventAsync.
 /// The dispatch also targets each handler's Handle method, the one MediatR calls. Stream handlers (CreateStream) are not read.
 /// </summary>
 public sealed class MediatR : IExtractor
 {
     public string Id => "mediatr";
 
-    private static readonly HashSet<string> HandlerInterfaces = ["IRequestHandler", "INotificationHandler"];
+    // The handler interface (by namespace and name) and the method its dispatcher calls; nopCommerce's IConsumer is read the same way (#993).
+    private static readonly Dictionary<(string Namespace, string Name), string> HandlerInterfaces = new()
+    {
+        [("MediatR", "IRequestHandler")] = "Handle", [("MediatR", "INotificationHandler")] = "Handle", [("Nop.Services.Events", "IConsumer")] = "HandleEventAsync",
+    };
     private static readonly HashSet<string> Mediators = ["ISender", "IPublisher", "IMediator", "Mediator"];
 
     private DispatchRegistry? registry;
@@ -33,14 +38,14 @@ public sealed class MediatR : IExtractor
                         foreach (var baseType in list.Types)
                         {
                             if (model.GetTypeInfo(baseType.Type).Type is not { } reached) continue;
-                            foreach (var handled in Supertypes(reached).OfType<INamedTypeSymbol>().Where(i => Namespace(i) == "MediatR" && HandlerInterfaces.Contains(i.Name)))
+                            foreach (var handled in Supertypes(reached).OfType<INamedTypeSymbol>().Where(i => HandlerInterfaces.ContainsKey((Namespace(i), i.Name))))
                             {
                                 if (context.LocalIdOf(handled.TypeArguments[0]) is not { } requestId) continue;
                                 context.Relate("handles", handlerId, baseType, requestId, Rule(handled.Name));
                                 if (!registry.Handlers.TryGetValue(requestId, out var known)) registry.Handlers[requestId] = known = [];
                                 known.Add(handlerId);
                                 // The method MediatR calls is the implementation of the interface's Handle; an explicit one is found the same way, and one inherited from a generic base is its declaration (OriginalDefinition), the symbol that has an ID.
-                                if (handled.GetMembers("Handle").OfType<IMethodSymbol>().FirstOrDefault() is { } contract
+                                if (handled.GetMembers(HandlerInterfaces[(Namespace(handled), handled.Name)]).OfType<IMethodSymbol>().FirstOrDefault() is { } contract
                                     && type is INamedTypeSymbol handlerType && handlerType.FindImplementationForInterfaceMember(contract) is IMethodSymbol implementation && context.LocalIdOf(implementation.OriginalDefinition) is { } methodId)
                                 {
                                     if (!registry.HandleMethods.TryGetValue(requestId, out var methods)) registry.HandleMethods[requestId] = methods = [];
@@ -49,8 +54,8 @@ public sealed class MediatR : IExtractor
                             }
                         }
                         break;
-                    case InvocationExpressionSyntax invocation when InvocationName(invocation) is "Send" or "Publish"
-                        && model.GetSymbolInfo(invocation).Symbol is IMethodSymbol method && Namespace(method) == "MediatR" && Mediators.Contains(method.ContainingType.Name)
+                    case InvocationExpressionSyntax invocation when InvocationName(invocation) is "Send" or "Publish" or "PublishAsync"
+                        && model.GetSymbolInfo(invocation).Symbol is IMethodSymbol method && ((Namespace(method) == "MediatR" && Mediators.Contains(method.ContainingType.Name)) || (Namespace(method) == "Nop.Core.Events" && method.ContainingType.Name == "IEventPublisher"))
                         && context.OwnerOf(invocation) is { } caller:
                         context.Dispatch(caller, invocation, Request(model, invocation, method), method.Name);
                         break;
