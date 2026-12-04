@@ -2802,3 +2802,6 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10451: MUST bind a Combo verb's route to the verb call's last argument as its handler, middleware before it being ignored.
 - FR10452: MUST report the syntax adapter at version 0.8.7 or later, its Go routes having changed.
 - FR10453: MUST give each of FR10450 to FR10452 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10356: MUST give the same HTTP verb and path, declared in minimal API route groups that name different API versions (`HasApiVersion` or `MapToApiVersion`), different endpoints: the first keeps `<verb> <path>`, a later one is named `<verb> <path> (v<versions>)`, each exposing its own handler.
+- FR10357: MUST keep one endpoint for a route whose group names several versions, and a route no group versions keeps its name.
+- FR10358: MUST give each of FR10356 and FR10357 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

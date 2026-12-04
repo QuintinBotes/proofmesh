@@ -6373,6 +6373,15 @@
     "FR10185": [
       "packages/proofmesh/test/edit-host-625-startup.test.ts"
     ],
+    "FR10356": [
+      "packages/proofmesh/test/csharp.versioned-endpoints-994.test.ts"
+    ],
+    "FR10357": [
+      "packages/proofmesh/test/csharp.versioned-endpoints-994.test.ts"
+    ],
+    "FR10358": [
+      "packages/proofmesh/test/csharp.versioned-endpoints-994.test.ts"
+    ],
     "FR10350": [
       "packages/proofmesh/test/rust-impls-994.test.ts"
     ],
