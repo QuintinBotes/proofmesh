@@ -44,6 +44,24 @@ const TYPES = new Set(['class', 'struct', 'interface', 'enum', 'type_alias'])
 /** Where Cargo builds code for `cargo test` alone, and so where a `[dev-dependencies]` crate is in scope. */
 const CARGO_TEST = /(^|\/)(tests|examples|benches)\//
 
+/** The paths of a `use` group's names with nested groups spread: `ast::{self, A}, b` is `ast`, `ast::A`, `b`. */
+export function flattenUse(names: string): string[] {
+  const parts: string[] = []
+  let depth = 0, from = 0
+  for (let i = 0; i <= names.length; i++) {
+    const c = names[i]
+    if (c === '{') depth++
+    else if (c === '}') depth--
+    else if ((c === ',' && depth === 0) || i === names.length) { parts.push(names.slice(from, i).trim()); from = i + 1 }
+  }
+  return parts.filter(Boolean).flatMap((p) => {
+    const open = p.indexOf('{')
+    if (open < 0 || !p.endsWith('}')) return [p]
+    const head = p.slice(0, open).replace(/::$/, '')
+    return flattenUse(p.slice(open + 1, -1)).map((inner) => (inner === 'self' ? head : inner.startsWith('self as ') ? `${head} as ${inner.slice(8)}` : `${head}::${inner}`))
+  })
+}
+
 export function resolveRust(m: Model, rels: Rel[]): Map<Rel, Rel> {
   const out = new Map<Rel, Rel>()
   const mine = rels.filter((r) => r.site.path.endsWith('.rs'))
@@ -124,7 +142,7 @@ export function resolveRust(m: Model, rels: Rel[]): Map<Rel, Rel> {
     const scope = { file: r.site.path, inline: inlineAt(r.site.path, r.site.range.start_byte) }
     const local = (bodies.get(r.site.path) ?? []).some((f) => f.start <= r.site.range.start_byte && r.site.range.start_byte < f.end)
     const base = r.detail.module.split('::').filter(Boolean)
-    const entries = r.detail.names ? r.detail.names.split(',').map((e) => e.trim()).filter(Boolean) : [null]
+    const entries = r.detail.names ? flattenUse(r.detail.names) : [null]
     for (const e of entries) {
       const [written, alias] = e ? e.split(/\s+as\s+/) : [undefined, r.detail.alias]
       const segs = written ? (written === 'self' ? base : [...base, ...written.split('::')]) : base
