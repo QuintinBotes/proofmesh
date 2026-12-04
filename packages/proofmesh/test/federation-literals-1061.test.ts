@@ -1,4 +1,4 @@
-// Module-federation shared entries in TS/JS object literals are defines_config rows (#1061; FR10770 to FR10775).
+// Module-federation shared entries in TS/JS object literals are defines_config rows (#1061; FR10770 to FR10775; FR10776 is the entries in policy/traceability.json and the CHANGELOG line).
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
