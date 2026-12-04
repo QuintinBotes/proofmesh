@@ -6472,6 +6472,18 @@
     "FR10704": [
       "packages/proofmesh/test/excluded-symbols-1041.test.ts"
     ],
+    "FR10730": [
+      "packages/proofmesh/test/patch-row-check-625.test.ts"
+    ],
+    "FR10731": [
+      "packages/proofmesh/test/patch-row-check-625.test.ts"
+    ],
+    "FR10720": [
+      "packages/proofmesh/test/host-pool-624.test.ts"
+    ],
+    "FR10721": [
+      "packages/proofmesh/test/host-pool-624.test.ts"
+    ],
     "FR10350": [
       "packages/proofmesh/test/rust-impls-994.test.ts"
     ],
@@ -6564,6 +6576,27 @@
     ],
     "FR10231": [
       "packages/proofmesh/test/typescript-lazy-default-987.test.ts"
+    ],
+    "FR10710": [
+      "packages/proofmesh/test/session-trail.test.ts"
+    ],
+    "FR10711": [
+      "packages/proofmesh/test/session-trail.test.ts"
+    ],
+    "FR10712": [
+      "packages/proofmesh/test/session-trail.test.ts"
+    ],
+    "FR10713": [
+      "packages/proofmesh/test/session-trail.test.ts"
+    ],
+    "FR10714": [
+      "packages/proofmesh/test/barrel-994.test.ts"
+    ],
+    "FR10715": [
+      "packages/proofmesh/test/barrel-994.test.ts"
+    ],
+    "FR10716": [
+      "packages/proofmesh/test/barrel-994.test.ts"
     ],
     "FR10460": [
       "packages/proofmesh/test/go-implements-1013.test.ts"
@@ -6729,6 +6762,15 @@
     ],
     "FR10402": [
       "packages/proofmesh/test/python-sqlmodel-tables-1007.test.ts"
+    ],
+    "FR10353": [
+      "packages/proofmesh/test/barrel-994.test.ts"
+    ],
+    "FR10354": [
+      "packages/proofmesh/test/barrel-994.test.ts"
+    ],
+    "FR10355": [
+      "packages/proofmesh/test/barrel-994.test.ts"
     ],
     "FR10050": [
       "packages/proofmesh/test/pii-sibling-969.test.ts"

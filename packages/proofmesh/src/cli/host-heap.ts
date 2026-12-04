@@ -8,7 +8,7 @@ const FLAG = '--max-old-space-size='
 const OUT_OF_HEAP = /FATAL ERROR: .*(Allocation failed - JavaScript heap out of memory|heap out of memory)/i
 const HOST_MARKER = 'PROOFMESH_INDEX_HOST'
 /** What a child's environment keeps: the variables the index and its git and .NET children read, never the rest. */
-const KEEP = /^(PATH|HOME|USER|LOGNAME|TMPDIR|LANG|LC_.*|PROOFMESH_.*|DOTNET_.*|NUGET_.*|GIT_.*|XDG_.*|NODE_EXTRA_CA_CERTS|NODE_COMPILE_CACHE|SSL_CERT_.*)$/
+const KEEP = /^(PATH|HOME|USER|LOGNAME|TMPDIR|LANG|LC_.*|PROOFMESH_.*|DOTNET_.*|NUGET_.*|GIT_.*|XDG_.*|NODE_EXTRA_CA_CERTS|NODE_COMPILE_CACHE|UV_THREADPOOL_SIZE|SSL_CERT_.*)$/
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 const SIGNAL_EXIT_CODES = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129, SIGKILL: 137 }
 const SHUTDOWN_GRACE_MS = 5_000
@@ -37,6 +37,19 @@ export function stopWithOuterProcess(): void {
   process.on('disconnect', () => process.kill(process.pid, 'SIGTERM'))
 }
 
+/**
+ * The index host's environment: the allowlisted variables, the host marker, and a thread pool of 16 unless one is set. The pool runs every
+ * file write and fsync of the cached facts while analysis goes on; with Node's 4 threads a batch's writes queued behind the fsyncs of the
+ * one before, and the adapters waited for the host (#624).
+ */
+export const hostEnv = (from: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
+  const env: NodeJS.ProcessEnv = {}
+  for (const [k, v] of Object.entries(from)) if (KEEP.test(k)) env[k] = v
+  env.UV_THREADPOOL_SIZE ||= '16'
+  env[HOST_MARKER] = '1'
+  return env
+}
+
 /** The Node flags the index host starts with: the GC flags, then the heap the rule chose, then this process's own flags, which so win. */
 export const hostNodeArgs = (mb: number): string[] => [...NODE_GC_FLAGS, `${FLAG}${mb}`, ...process.execArgv]
 
@@ -50,9 +63,7 @@ export function runUnderHeap(argv: string[]): Promise<{ code: number; died?: str
   const given = [...process.execArgv].reverse().find((a) => a.startsWith(FLAG))
   const mb = given ? Number(given.slice(FLAG.length)) : hostHeapMb().mb
   return new Promise((resolve, reject) => {
-    const env: NodeJS.ProcessEnv = {}
-    for (const [k, v] of Object.entries(process.env)) if (KEEP.test(k)) env[k] = v
-    env[HOST_MARKER] = '1'
+    const env = hostEnv(process.env)
     const ownGroup = process.platform !== 'win32'
     const child = spawn(process.execPath, [...hostNodeArgs(mb), process.argv[1]!, ...argv], { stdio: ['inherit', 'inherit', 'pipe', 'ipc'], env, detached: ownGroup })
     // stderr is passed through and scanned, since V8 names the exhaustion there, once, as it aborts, ahead of a long stack trace.
