@@ -2797,6 +2797,13 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10601: MUST leave that note out when no such file exists, counting only excluded files whose extension an adapter shared with the subject reads, so a large file of another language is not counted.
 - FR10602: MUST word the note as a `# ` limitation line in the lean answer, singular for one file and plural otherwise.
 - FR10603: MUST give each of FR10600 to FR10602 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10630: MUST give a C# class `Foo registered_as IFoo` for `[Export(typeof(IFoo))]`, matching the attribute by its `Export` name and binding the `typeof` whether or not the MEF assembly is referenced.
+- FR10631: MUST do the same for any other attribute whose name starts with `Export` and whose arguments include a `typeof` (`ExportLanguageService(typeof(IFoo), ...)`, `ExportWorkspaceService`), taking the first `typeof`, and MUST NOT read `ExportMetadata`.
+- FR10632: MUST register a class with a bare `[Export]` as itself.
+- FR10633: MUST count each parameter of a MEF class's `[ImportingConstructor]` constructor whose type is a registered service as an `injects` of the class, as a constructor parameter is under Microsoft.Extensions.DependencyInjection.
+- FR10634: MUST read only the `[ImportingConstructor]` constructor of a MEF class that has one, not its other constructors.
+- FR10635: MUST report the C# adapter as 0.1.23 or later.
+- FR10636: MUST give each of FR10630 to FR10635 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10380: MUST mount a sub-application given to Hono's `app.route(prefix, sub)` under the prefix when `sub` is a call of a workspace function (declaration or arrow) whose return is a variable holding a Hono application, as it does for `sub` a variable, so `GET widgets` and `GET widgets/count` are named, not `GET /` and `GET count`.
 - FR10381: MUST give each of FR10380 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10400: MUST read a class that derives from `sqlmodel.SQLModel` (directly or through other classes) and is declared `table=True` as a table mapping: its table is `__tablename__` when set, else the lower-cased class name, as SQLModel names it (rule `sqlmodel_convention`). A SQLModel class without `table=True` is a schema, not a table. The Python adapter's version is raised for it.
