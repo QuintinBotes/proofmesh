@@ -75,6 +75,10 @@ const SYNTAX: Record<string, string> = {
 }
 const TS = { '.ts': 'typescript', '.tsx': 'typescript', '.mts': 'typescript', '.cts': 'typescript', '.js': 'javascript', '.jsx': 'javascript', '.mjs': 'javascript', '.cjs': 'javascript', '.vue': 'vue', '.svelte': 'svelte', '.astro': 'astro' }
 
+/** Where a package's entry file is, looked up once: the index asks for each adapter's entry many times (#625). A package that cannot be resolved throws every time, as before. */
+const found = new Map<string, string>()
+const resolved = (name: string): string => found.get(name) ?? found.set(name, createRequire(import.meta.url).resolve(name)).get(name)!
+
 export const BUILT_IN: AdapterSpec[] = [
   {
     // Vue and Svelte components are TypeScript or JavaScript in a container: their script blocks join the project (FR2280).
@@ -82,7 +86,7 @@ export const BUILT_IN: AdapterSpec[] = [
     // Prisma schemas name the tables Prisma Client code queries (A36); the syntax tier still analyses them as sources.
     // An Angular component's `templateUrl` names any HTML file (`app.html` as much as `app.component.html`), so every HTML file is captured with the adapter's configuration (#882).
     isConfig: (name) => /^(tsconfig|jsconfig)(\..+)?\.json$/.test(name) || name === 'package.json' || /\.prisma$/i.test(name) || isHtml(name),
-    entry: () => process.env.PROOFMESH_TS_ADAPTER ?? createRequire(import.meta.url).resolve('@proofmesh/adapter-typescript'),
+    entry: () => process.env.PROOFMESH_TS_ADAPTER ?? resolved('@proofmesh/adapter-typescript'),
     unavailable: () => 'adapter_unavailable:typescript',
   },
   {
@@ -99,7 +103,7 @@ export const BUILT_IN: AdapterSpec[] = [
   {
     id: 'python', chunk: 100, languages: new Set(['python']), extensions: { '.py': 'python', '.pyi': 'python' },
     isConfig: () => false,
-    entry: () => createRequire(import.meta.url).resolve('@proofmesh/adapter-syntax/python'),
+    entry: () => resolved('@proofmesh/adapter-syntax/python'),
     unavailable: () => 'adapter_unavailable:python',
     // The adapter's environment is an allowlist without these variables, so the core reads them and passes them at initialize (FR670).
     // PROOFMESH_PYRIGHT_SERVERS caps how many Pyright servers share a large repository (FR7800); PROOFMESH_PYRIGHT_CONCURRENCY sets how many run at once and changes nothing.
@@ -110,7 +114,7 @@ export const BUILT_IN: AdapterSpec[] = [
   {
     id: 'terraform', languages: new Set(['terraform']), extensions: { '.tf': 'terraform' },
     isConfig: () => false,
-    entry: () => createRequire(import.meta.url).resolve('@proofmesh/adapter-syntax/terraform'),
+    entry: () => resolved('@proofmesh/adapter-syntax/terraform'),
     unavailable: () => 'adapter_unavailable:terraform',
   },
   // The build graph (FR124 to FR129, FR151 to FR160, FR240 to FR249), schema-first contracts (FR400, FR401) and deploy files (FR2240 to FR2243): each manifest is a source for this adapter and, where another adapter reads it as configuration, for that one too.
@@ -118,7 +122,7 @@ export const BUILT_IN: AdapterSpec[] = [
     id: 'build', languages: new Set(['build', 'deploy']), extensions: {},
     manifest: (name, rel, head) => (/^(go\.(mod|work)|package\.json|pnpm-workspace\.yaml|tsconfig(\..+)?\.json|pom\.xml|(settings|build)\.gradle(\.kts)?|libs\.versions\.toml|Cargo\.toml|pyproject\.toml|composer\.json|.+\.gemspec|BUILD|BUILD\.bazel|BUCK)$/.test(name) || OPENAPI_NAME.test(name) || CONTRACT_NAME.test(name) ? 'build' : isDeployFile(name, rel, head) ? 'deploy' : undefined),
     isConfig: () => false,
-    entry: () => createRequire(import.meta.url).resolve('@proofmesh/adapter-syntax/build'),
+    entry: () => resolved('@proofmesh/adapter-syntax/build'),
     unavailable: () => 'adapter_unavailable:build',
   },
   // The Tree-sitter syntax tier (A6, A23) comes after the semantic adapters, so it takes only the languages they do not cover; a file whose
@@ -127,7 +131,7 @@ export const BUILT_IN: AdapterSpec[] = [
     // Objective-C has no extension of its own: a .h or .m reaches it when its content says so.
     id: 'syntax', languages: new Set([...Object.values(SYNTAX), 'objc']), extensions: SYNTAX,
     isConfig: () => false,
-    entry: () => createRequire(import.meta.url).resolve('@proofmesh/adapter-syntax'),
+    entry: () => resolved('@proofmesh/adapter-syntax'),
     unavailable: () => 'adapter_unavailable:syntax',
   },
 ]

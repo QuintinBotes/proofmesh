@@ -1,3 +1,7 @@
 #!/usr/bin/env node
-import { main } from '../dist/cli.mjs'
+import { createRequire } from 'node:module'
+// The compile cache is enabled before the bundle is loaded, so the first process compiles nothing a later one has compiled (#625).
+const { startCompileCache } = await import('../dist/compile-cache.mjs')
+startCompileCache(createRequire(import.meta.url)('../package.json').version)
+const { main } = await import('../dist/cli.mjs')
 process.exitCode = await main(process.argv.slice(2))

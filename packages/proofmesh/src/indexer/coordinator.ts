@@ -16,7 +16,7 @@ import { startValidation, type Validation } from './validate.js'
 import { capturedFileHashes, cloneStagingStore, readThrough, READ_THROUGH_MAX_BYTES, createStagingStore, deferIndexes, faultPoint, FORMAT_VERSION, metaValue, openSnapshot, openStagingStore, restoreIndexes, sealAndPublish, sealedPath, stagingDir } from '../meshstore/snapshot.js'
 import { CAPS, computeSummary } from '../query/summary.js'
 import { fillAggregates } from '../query/overview.js'
-import { readSql } from '../core/schemas.js'
+import { readSql, warmAdapterSchemas } from '../core/schemas.js'
 import { effectiveCodeowners, ownerRule, OWNERSHIP_VERSION, parseCodeowners, type OwnerRule } from './ownership.js'
 import { EvidenceStore } from '../evidence/store.js'
 import { manifestHash, unstable } from './freshness.js'
@@ -401,6 +401,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     })
     for (const p of early.values()) p.killNow()
     early.clear()
+    // The adapters take their time to load the project; the validators for what they send are compiled meanwhile (#625).
+    warmAdapterSchemas()
     // While the adapters load, the cached facts of the files whose content the current snapshot already had are read ahead (#625).
     cache = new FactCache(dataDir)
     if (headMeta) {
