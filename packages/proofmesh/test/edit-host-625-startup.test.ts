@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
+import { spawnSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import { checkAdapterMessage, warmAdapterSchemas } from '../src/core/schemas.js'
 import { BUILT_IN } from '../src/indexer/languages.js'
@@ -39,6 +40,18 @@ describe('#625 one-edit index: start-up and repeated work', () => {
     expect(cli(['--version'], { PROOFMESH_COMPILE_CACHE: 'off', NODE_COMPILE_CACHE: '' }).status).toBe(0)
     expect(fs.readdirSync(cache, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length).toBeGreaterThan(0)
     expect(fs.existsSync(off)).toBe(false)
+  })
+
+  it('FR10185: a launcher whose build has no compile-cache module still runs the CLI', () => {
+    const pkg = tmpDir()
+    fs.mkdirSync(path.join(pkg, 'bin')); fs.mkdirSync(path.join(pkg, 'dist'))
+    fs.copyFileSync(path.join(import.meta.dirname, '..', 'bin', 'proofmesh.mjs'), path.join(pkg, 'bin', 'proofmesh.mjs'))
+    fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ type: 'module', version: '9.9.9' }))
+    fs.writeFileSync(path.join(pkg, 'dist', 'cli.mjs'), "export async function main(args) { console.log('ran ' + args.join(' ')); return 0 }")
+    const r = spawnSync(process.execPath, [path.join(pkg, 'bin', 'proofmesh.mjs'), 'repo', 'list'], { encoding: 'utf8' })
+    expect(r.stderr).toBe('')
+    expect(r.status).toBe(0)
+    expect(r.stdout).toBe('ran repo list\n')
   })
 
   it('FR10183: the hubs of a snapshot are the rows the per-edge join gave: same targets, counts and order, with generated files left out or in', async () => {
