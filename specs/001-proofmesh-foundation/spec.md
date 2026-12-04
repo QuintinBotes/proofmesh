@@ -2821,3 +2821,8 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10360: MUST read a GitHub Actions step's `run:` script (`$NAME`, `${NAME}`) and any `${{ env.NAME }}` in the step as `reads_env` rows from the workflow file, for a name the workflow, the step's job or the step itself sets with `env:`, and no name nothing in scope sets.
 - FR10361: MUST keep the bytes of a name a workflow step reads in the captured copy of the file and nothing else, as it does for a name a workflow defines.
 - FR10362: MUST give each of FR10359 to FR10361 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10640: MUST record a function decorated with Django's `@receiver(signal, ...)` as a `handles` row from the function to the signal, the declaration of the repository's signal (a module-level `name = Signal()` is a variable symbol), a row that is resolved.
+- FR10641: MUST give a receiver of a list or tuple of signals (`@receiver([a, b])`) one `handles` row per signal.
+- FR10642: MUST give a receiver whose signal the repository does not declare an unresolved `handles` row (`not_indexed`, saying which signal), and an undecorated function none.
+- FR10643: MUST report the Python adapter at version 0.3.10 or later, its rows having changed.
+- FR10644: MUST give each of FR10640 to FR10643 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
