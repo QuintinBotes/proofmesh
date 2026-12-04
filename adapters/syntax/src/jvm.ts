@@ -187,7 +187,7 @@ export function readBuildScript(text: string): { deps: GradleDep[]; notes: strin
   if (shared.length) notes.push('allprojects or subprojects block')
   if (/\bapply\s*\(?\s*from\b/.test(skeleton)) notes.push('apply from')
   const blocks = bodies(skeleton, /dependencies/).filter(([a]) => !inside(a, shared))
-  const re = new RegExp(`(?:^|[\\n;{])[ \\t]*(${CONFIGURATIONS.join('|')})\\b[ \\t]*`, 'g')
+  const re = new RegExp(`(?:^|[\\n;{])[ \\t]*(${CONFIGURATIONS.join('|')}|[A-Za-z_]\\w*(?=[ \\t]*\\(?[ \\t]*project\\())\\b[ \\t]*`, 'g')
   for (let m = re.exec(skeleton); m; m = re.exec(skeleton)) {
     const at = m.index + m[0].indexOf(m[1]!)
     if (!inside(at, blocks) || inside(at, shared)) continue

@@ -25,7 +25,7 @@ import { elixirCall } from './elixir.js'
 import { routeFacts } from './http-routes.js'
 import { webRouteFacts, type RouteDeps } from './web-routes.js'
 
-const VERSION = '0.8.7'
+const VERSION = '0.8.8'
 const SYNTAX_LANGUAGES = Object.keys(manifest).filter((l) => l !== 'hcl')
 // Tags kinds this tier keeps; variables, fields and properties are mostly locals and parameters, so they are left out. Proofmesh's
 // own queries name a property declared in a type's body `member`, and a database table or view `table`.
@@ -386,9 +386,10 @@ async function sourceFacts(file: string, text: string, lang: string, grammar: st
     type: 'references', origin: 'syntax', source: { symbol: v.id }, site: { path: file, range: range(v.node) },
     resolution: 'unresolved', reason: 'outside_capability', detail: v.detail,
   })
-  // A class literal (`X.class` in Java, `X::class` in Kotlin) uses the class, in an annotation argument or any code: named here, bound by the language's rules (#968).
+  // A class literal (`X.class` in Java, `X::class` in Kotlin and PHP) uses the class, in an annotation argument or any code: named here, bound by the language's rules (#968).
   const classLiterals = lang === 'java' ? tree.rootNode.descendantsOfType('class_literal').flatMap((n) => { const t = n.namedChildren[0]; return t && (t.type === 'type_identifier' || t.type === 'scoped_type_identifier') ? [{ node: n, name: t.text }] : [] })
     : lang === 'kotlin' ? tree.rootNode.descendantsOfType('navigation_expression').flatMap((n) => { const [recv, last] = [n.namedChildren[0], n.namedChildren.at(-1)]; return recv && n.namedChildren.length === 2 && n.children.some((c) => c.type === '::') && last?.text === 'class' && /^[\p{L}_][\p{L}\p{N}_]*(\.[\p{L}_][\p{L}\p{N}_]*)*$/u.test(recv.text) ? [{ node: n, name: recv.text }] : [] })
+    : lang === 'php' ? tree.rootNode.descendantsOfType('class_constant_access_expression').flatMap((n) => { const [recv, last] = [n.namedChildren[0], n.namedChildren.at(-1)]; return recv && n.namedChildren.length === 2 && last?.text === 'class' && (recv.type === 'name' || recv.type === 'qualified_name') && !/^(self|static|parent)$/i.test(recv.text) ? [{ node: n, name: recv.text }] : [] })
     : []
   for (const c of classLiterals) relationships.push({ type: 'references', origin: 'syntax', source: { symbol: enclosing(c.node) }, site: { path: file, range: range(c.node) }, resolution: 'unresolved', reason: 'outside_capability', detail: { name: c.name, form: 'class_literal' } })
   if (lua) {
