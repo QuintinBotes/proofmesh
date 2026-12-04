@@ -11,7 +11,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.36'
+const VERSION = '0.2.37'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -1448,7 +1448,13 @@ function referenceOf(id: TS.Identifier): { target: string; use: string; access?:
   // A function component's JSX tag is a `renders`, not a reference.
   if ((use !== 'value' && use !== 'typeof') || ((ts.isJsxOpeningLikeElement(at) || ts.isJsxClosingElement(at)) && at.tagName === n)) return undefined
   // `const gw = require('./gw')` is an alias of the module, which has no variable declaration: the alias variable is what is used.
-  const required = (checker.getSymbolAtLocation(id)?.declarations ?? []).filter((d) => ts.isVariableDeclaration(d) && d.initializer && ts.isCallExpression(d.initializer) && ts.isIdentifier(d.initializer.expression) && d.initializer.expression.text === 'require')
+  // `const c = require('mongodb').MongoClient` binds a member of the module, which is the same alias.
+  const required = (checker.getSymbolAtLocation(id)?.declarations ?? []).filter((d) => {
+    if (!ts.isVariableDeclaration(d) || !d.initializer) return false
+    let init: TS.Expression = d.initializer
+    while (ts.isPropertyAccessExpression(init)) init = init.expression
+    return ts.isCallExpression(init) && ts.isIdentifier(init.expression) && init.expression.text === 'require'
+  })
   for (const d of [...(declarationsOf(sym) ?? []), ...required]) {
     const local = declLocal.get(keyOf(d))
     const kind = local && /^(variable|function|method|property)#/.exec(local.slice(rel(d.getSourceFile().fileName).length + 1))?.[1]

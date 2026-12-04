@@ -2734,3 +2734,11 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10102: MUST, when `proofmesh index` publishes a whole build, return without laying out the Observatory's Galaxy and Terrain: it prints no terrain line, `--timings` has no `terrain` stage and the data directory's cache holds neither layout (#624; it supersedes the lay-out of FR5801 and the line of FR8343).
 - FR10103: MUST build that layout from the sealed snapshot when `proofmesh serve` starts, or on the first view if it was not, and the layout is the same bytes whenever it is built.
 - FR10104: MUST give each of FR10100 to FR10103 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10270: MUST list under possibly_used, not unused, a symbol whose language records no reference to its kind (anything but C#, TypeScript and JavaScript, and Python classes and functions) when its name is mentioned in the repository beyond its own declarations, with the count of mentions as `sites`; and MUST list a C#, TypeScript or Python symbol that way only when markup that binds code by name (XAML, Razor, ASP.NET) names it (#988).
+- FR10271: MUST keep a symbol unused when nothing else names it, and leave the rest possibly_used when the check is cut by the deadline.
+- FR10272: MUST make verify_claim not support an unused claim for a symbol find_unused lists possibly_used, and say in find_unused's limitations that such a symbol is possibly_used while its name appears elsewhere.
+- FR10273: MUST record a use of a CommonJS alias bound to a member of a module (`const c = require('x').Member`, used as `c.connect()`) as a reference to the alias variable.
+- FR10274: MUST record a PHP `X::class` as a reference to the class it names, bound by the same namespace rules as `new X`.
+- FR10275: MUST record a Flask or FastAPI `errorhandler`, `exception_handler` or request-hook decorator (`before_request`, `after_request`, `teardown_request`) as a registration the framework calls, so the function is reachable_only_by framework.
+- FR10276: MUST report the syntax adapter at version 0.8.7 or later and the TypeScript adapter at 0.2.37 or later, their output having changed.
+- FR10277: MUST give each of FR10270 to FR10276 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
