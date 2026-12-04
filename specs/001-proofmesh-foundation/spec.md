@@ -2775,3 +2775,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10400: MUST read a class that derives from `sqlmodel.SQLModel` (directly or through other classes) and is declared `table=True` as a table mapping: its table is `__tablename__` when set, else the lower-cased class name, as SQLModel names it (rule `sqlmodel_convention`). A SQLModel class without `table=True` is a schema, not a table. The Python adapter's version is raised for it.
 - FR10401: MUST report `select(Model)`, `session.get(Model, ...)` and `session.exec(select(Model)...)` on such a class as loads of its table, as for a SQLAlchemy mapped class.
 - FR10402: MUST give each of FR10400 and FR10401 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10480: MUST read a Python function decorated with Django's `@receiver(...)` (`django.dispatch.receiver`, with or without `sender=`) as a framework job that runs it, so it is `reachable_only_by` `framework` and not `unused`.
+- FR10481: MUST read a task named by a dotted string in `"task": "pkg.mod.fn"` inside a `CELERY_BEAT_SCHEDULE` or `beat_schedule` dict as a framework job that runs that repository function, and leave a name that resolves to no repository function unread.
+- FR10482: MUST keep an undecorated function and a function no beat schedule names `unused`.
+- FR10483: MUST give each of FR10480 to FR10482 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
