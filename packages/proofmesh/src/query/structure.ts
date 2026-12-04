@@ -5,6 +5,7 @@ import type Database from 'better-sqlite3'
 import type { EvidenceStore } from '../evidence/store.js'
 import { excludeGeneratedSql } from './generated-policy.js'
 import { isTestPath, rolesSql } from './tests.js'
+import { tokenTerms } from '../indexer/terms.js'
 import { hasMetrics, METRICS, type Metric } from '../indexer/metrics.js'
 
 /** Relationship types by which one symbol uses another. `contains` and `overrides` are structure, not use. */
@@ -215,22 +216,39 @@ export const recordsReferences = (file: string, kind: string) => file.endsWith('
 /**
  * An unused symbol whose language records no reference to it is possibly_used when its name is mentioned beyond its own declarations (#988): in any
  * file for a language with no reference recording, in markup that binds code by name for one that has it. The count is the mentions, as sites.
- * shortcut: a word match in captured text, files over 2 MB skipped, a cut at the deadline leaves the rest possibly_used; upgrade with a name index if a snapshot has many such symbols.
+ * A cut at the deadline leaves the rest possibly_used.
  */
 function mentionedElsewhere(db: Database.Database, store: EvidenceStore, pending: UnusedRow[], deadline?: number) {
   const names = new Map<string, UnusedRow[]>()
   for (const r of pending) names.set(r.name, [...(names.get(r.name) ?? []), r])
   const counts = new Map<string, { any: number; markup: number }>([...names.keys()].map((n) => [n, { any: 0, markup: 0 }]))
-  const files = db.prepare("select path, content_hash from file where disposition = 'indexed' and content_hash is not null").all() as Array<{ path: string; content_hash: string }>
   const needAll = pending.some((r) => !recordsReferences(r.path, r.kind))
   let cut = false
-  for (const f of files) {
-    if (deadline !== undefined && Date.now() > deadline) { cut = true; break }
-    const markup = BINDING_MARKUP.test(f.path)
-    if (!markup && !needAll) continue
-    const content = store.read(f.content_hash)
-    if (!content || content.length > 2_000_000) continue
-    for (const m of content.toString('utf8').matchAll(/[A-Za-z_$][\w$]*/g)) { const c = counts.get(m[0]); if (c) { c.any++; if (markup) c.markup++ } }
+  if (db.prepare("select 1 from sqlite_master where name = 'term'").get()) {
+    // The term index holds each file's words by line: a name's joined term (`amqpUri` is `amqpuri`) counts its occurrences with one indexed read.
+    // shortcut: terms are lower-cased and unseparated, so `AmqpUri` and `amqp_uri` count too, which only moves a row toward possibly_used; a name with no term (one letter, a stop word) counts as no mention.
+    const lookup = db.prepare('select f.path, t.lines from term t join file f on f.id = t.file_id where t.term = ?')
+    for (const [name, c] of counts) {
+      if (deadline !== undefined && Date.now() > deadline) { cut = true; break }
+      const terms = tokenTerms(name), term = terms.at(-1)
+      if (!term) continue
+      for (const r of lookup.iterate(term) as Iterable<{ path: string; lines: string }>) {
+        const n = r.lines.split(' ').filter((l) => l !== '0').length
+        const markup = BINDING_MARKUP.test(r.path)
+        if (markup || needAll) { c.any += n; if (markup) c.markup += n }
+      }
+    }
+  } else {
+    // A snapshot sealed before the term index (format 0.13): read the captured text.
+    const files = db.prepare("select path, content_hash from file where disposition = 'indexed' and content_hash is not null").all() as Array<{ path: string; content_hash: string }>
+    for (const f of files) {
+      if (deadline !== undefined && Date.now() > deadline) { cut = true; break }
+      const markup = BINDING_MARKUP.test(f.path)
+      if (!markup && !needAll) continue
+      const content = store.read(f.content_hash)
+      if (!content || content.length > 2_000_000) continue
+      for (const m of content.toString('utf8').matchAll(/[A-Za-z_$][\w$]*/g)) { const c = counts.get(m[0]); if (c) { c.any++; if (markup) c.markup++ } }
+    }
   }
   const declared = db.prepare('select count(*) as n from symbol where name = ?')
   for (const [name, rs] of names) {

@@ -28,14 +28,14 @@ describe('FR10270 to FR10272 find_unused and verify_claim need a mention-free na
     const { dataDir } = await indexedRepo({
       'tsconfig.json': JSON.stringify({ compilerOptions: { allowJs: true, checkJs: false, module: 'commonjs', target: 'ES2020' }, include: ['js/*.js'] }),
       'js/server.js': "const mongoClient = require('mongodb').MongoClient\nconst idle = require('mongodb').MongoClient\nfunction go() { return mongoClient.connect('x') }\nmodule.exports = { go }\n",
-      'php/Database.php': '<?php\nnamespace App;\nclass Database {}\nclass Idle {}\n',
+      'php/Database.php': '<?php\nnamespace App;\nclass Database {}\nclass Dormant {}\n',
       'php/Kernel.php': '<?php\nnamespace App;\nclass Kernel { function boot() { return Database::class; } }\n',
       'py/pay.py': 'from flask import Flask\napp = Flask(__name__)\n\n@app.errorhandler(Exception)\ndef exception_handler(e):\n    return str(e)\n\n@app.before_request\ndef guard():\n    return None\n\ndef idle_fn():\n    return 1\n',
     })
     const rows = (kinds: string[]) => tool(dataDir, 'find_unused', { kinds, include_tests: true }).data.symbols as Array<{ name: string; group: string; by?: string }>
     expect(rows(['variable']).filter((r) => r.group === 'unused').map((r) => r.name)).toEqual(['idle'])
     expect(rows(['class']).find((r) => r.name === 'Database')?.group).toBe('possibly_used')
-    expect(rows(['class']).find((r) => r.name === 'Idle')?.group).toBe('unused')
+    expect(rows(['class']).find((r) => r.name === 'Dormant')?.group).toBe('unused')
     const fns = rows(['function'])
     expect(fns.find((r) => r.name === 'exception_handler')?.by).toBe('framework')
     expect(fns.find((r) => r.name === 'guard')?.by).toBe('framework')
