@@ -599,7 +599,7 @@ A tier gives a row, or states under `not_at_tier` why it cannot; a row neither g
 | `csharp` | precise | 4/4 | 2/2 | 1/1 | 2/2 | 1/1 | 4/4 | 1/1 | 3/3 |
 | `dart` | syntax | 4/4 | 2/2 | 0/1 | 0/2 | 1/1 | 0/4 | 1/1 | 0/3 |
 | `elixir` | syntax | 4/4 | 2/2 | 1/1 | 1/2 | 1/1 | 1/4 | 1/1 | 3/3 |
-| `go` | syntax | 3/4 | 0/2 | 0/1 | 0/2 | 1/1 | 0/4 | 1/1 | 0/3 |
+| `go` | syntax | 3/4 | 2/2 | 0/1 | 0/2 | 1/1 | 0/4 | 1/1 | 0/3 |
 | `java` | syntax | 4/4 | 2/2 | 1/1 | 1/2 | 1/1 | 3/4 | 1/1 | 3/3 |
 | `kotlin` | syntax | 4/4 | 0/2 | 0/1 | 0/2 | 1/1+1 | 0/4 | 1/1 | 0/3 |
 | `lua` | syntax | 4/4 | 0/2 | 0/1 | 1/2 | 1/1 | 1/4 | 1/1+1 | 0/3 |

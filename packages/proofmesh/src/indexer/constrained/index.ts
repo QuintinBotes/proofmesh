@@ -26,7 +26,7 @@ import { resolveRust } from './rust.js'
 export type { Sym } from './common.js'
 
 /** Bump when a rule changes what is bound: it is part of a snapshot's identity, so an older snapshot is never reused. A test keeps the hash of this directory's sources in resolution.lock.json beside it. */
-export const RESOLUTION_VERSION = 28
+export const RESOLUTION_VERSION = 29
 /** The conventional place of test sources in a Maven or Gradle module. */
 const RECENT_FILES = 64
 const LANGUAGES = /\.(go|java|rs|c|h|m|cc|cpp|cxx|hpp|hh|hxx|kt|php|rb|lua|zig|dart|ex|exs|cs|py|pyi)$/
@@ -35,7 +35,7 @@ const ECO: Array<[RegExp, Project['eco']]> = [[/^go\.mod$/, 'go'], [/^pom\.xml$/
 const ecoOf = (manifest: string): Project['eco'] => ECO.find(([re]) => re.test(path.posix.basename(manifest)))?.[1] ?? 'npm'
 
 /** Binds what the rules can bind; every other item is returned as it came. */
-export function constrain<P extends { id: string }>(symbols: Sym[], items: Array<Item<P>>, read: (file: string) => Buffer | undefined): Array<Item<P> & { qualified?: true }> {
+export function constrain<P extends { id: string }>(symbols: Sym[], items: Array<Item<P>>, read: (file: string) => Buffer | undefined, generated: (file: string) => boolean = () => false): Array<Item<P> & { qualified?: true }> {
   const syntaxRels = items.filter((i) => (i.rel.origin === 'syntax' && (i.producer.id === 'syntax' || (i.producer.id === 'scip' && i.rel.type === 'imports' && i.rel.reason === 'import_unresolved'))) ||
     // Python with Pyright off leaves every call, base and class use unresolved, and says so.
     (i.producer.id === 'python' && i.rel.resolution === 'unresolved' && i.rel.detail?.why === 'pyright_off')).map((i) => i.rel)
@@ -87,6 +87,7 @@ export function constrain<P extends { id: string }>(symbols: Sym[], items: Array
     },
     declares: (from, name) => !!from && !!named.get(from.id)?.has(name.replace(/-/g, '_')),
     read: cachedRead,
+    generated,
     autoload,
   }
   const replaced = new Map<Rel, Rel>(), added: Rel[] = []

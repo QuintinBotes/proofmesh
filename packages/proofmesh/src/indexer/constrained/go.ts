@@ -309,7 +309,8 @@ function methodSets(m: Model, pkgOf: Map<string, Pkg>, out: Map<Rel, Rel>, added
     const pkg = pkgOf.get(s.path)
     if (!pkg || !s.path.endsWith('.go')) continue
     if (s.kind === 'interface') interfaces.push(s)
-    else if (s.kind === 'struct') { const k = key(pkg, s.name), list = structs.get(k); if (list) list.push(s); else structs.set(k, [s]) }
+    // A generated stub (Unimplemented*Server) matches its interface by name only and is a binding target, never an implementer (FR405).
+    else if (s.kind === 'struct') { if (m.generated(s.path)) continue; const k = key(pkg, s.name), list = structs.get(k); if (list) list.push(s); else structs.set(k, [s]) }
     else if (s.kind === 'method') {
       const [owner] = s.qualified_name.slice(s.qualified_name.indexOf(':') + 1).split('.')
       const k = key(pkg, owner!), set = methodsOf.get(k)

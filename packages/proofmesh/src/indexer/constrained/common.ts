@@ -19,6 +19,8 @@ export type Model = {
   /** Whether a module declares any dependency of this name, in any scope, inside the repository or not. */
   declares: (from: Project | undefined, name: string) => boolean
   read: (file: string) => Buffer | undefined
+  /** Whether the file is flagged generated (FR405's flag). */
+  generated: (file: string) => boolean
   /** Composer's PSR-4 map: a namespace prefix and the directory, relative to the repository, its classes are in. */
   autoload: Array<{ project: Project; prefix: string; dir: string }>
 }
