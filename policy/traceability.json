@@ -6298,6 +6298,18 @@
     "FR10123": [
       "packages/proofmesh/test/write-check-stages-624.test.ts"
     ],
+    "FR10480": [
+      "packages/proofmesh/test/python-django-receiver-celery-beat-1011.test.ts"
+    ],
+    "FR10481": [
+      "packages/proofmesh/test/python-django-receiver-celery-beat-1011.test.ts"
+    ],
+    "FR10482": [
+      "packages/proofmesh/test/python-django-receiver-celery-beat-1011.test.ts"
+    ],
+    "FR10483": [
+      "packages/proofmesh/test/python-django-receiver-celery-beat-1011.test.ts"
+    ],
     "FR10185": [
       "packages/proofmesh/test/edit-host-625-startup.test.ts"
     ],

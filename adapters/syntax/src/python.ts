@@ -14,7 +14,7 @@ import { alembicFacts } from './alembic.js'
 import { ranger, schemaFacts } from './schema.js'
 import { byteOffsets, lastLine, parser, send, toolchain, type Range } from './common.js'
 
-const VERSION = '0.3.7'
+const VERSION = '0.3.8'
 type Sym = { local_id: string; path: string; kind: string; name: string; qualified_name: string; range: Range; signature: string | null; roles?: string[] }
 type Location = { uri?: string; targetUri?: string; range?: { start: { line: number; character: number } }; targetSelectionRange?: { start: { line: number; character: number } } }
 
@@ -1022,11 +1022,15 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
       const right = a?.type === 'assignment' || a?.type === 'augmented_assignment' ? a.childForFieldName('right') : null
       return a?.childForFieldName('left')?.text === 'urlpatterns' && right?.type === 'list' ? right.namedChildren.filter((p) => p.type === 'call' && ['django.urls.path', 'django.urls.re_path'].includes(dotted(f, p.childForFieldName('function')!) ?? '')) : []
     })
-    if (!decorators.length && !registrations.length && !patterns.length) continue
+    // A task named by dotted string in a beat schedule (`CELERY_BEAT_SCHEDULE = {"x": {"task": "pkg.mod.fn"}}`, `conf.beat_schedule`) is run by Celery (#1011).
+    const beats = f.tree.rootNode.descendantsOfType('assignment').filter((a) => /(^|\.)(CELERY_BEAT_SCHEDULE|beat_schedule)$/.test(a.childForFieldName('left')!.text) && a.childForFieldName('right')?.type === 'dictionary')
+      .flatMap((a) => a.childForFieldName('right')!.descendantsOfType('pair').filter((p) => stringLiteral(p.childForFieldName('key')) === 'task' && stringLiteral(p.childForFieldName('value'))))
+    if (!decorators.length && !registrations.length && !patterns.length && !beats.length) continue
     await inOpenFile(file, async () => {
       for (const { def, expr } of decorators) {
         const call = expr.type === 'call' ? expr : null, callee = call ? call.childForFieldName('function')! : expr
         if (dotted(f, callee) === 'celery.shared_task') { jobs.push({ file, site: expr, rule: 'shared_task', fn: fn(def) }); continue }
+        if (/^django\.dispatch(\.dispatcher)?\.receiver$/.test(dotted(f, callee) ?? '')) { jobs.push({ file, site: expr, rule: 'django_receiver', fn: fn(def) }); continue }
         const method = callee.type === 'attribute' ? callee.childForFieldName('attribute')!.text : ''
         const routeish = method === 'task' || method === 'route' || method === 'api_route' || HTTP_VERBS.has(method)
         if (!routeish && !REGISTERS.test(method)) continue
@@ -1043,6 +1047,11 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
         const verbs = HTTP_VERBS.has(method) ? [method] : listed.length ? listed : ['GET']
         const why = route === null ? 'the route is not a string literal' : verbs.includes(null) ? 'the methods are not string literals' : undefined
         routes.push({ container, file, site: expr, rule: container.kind === 'flask' || container.kind === 'blueprint' ? 'flask_route' : 'fastapi_route', route: route ?? '', ...(inferred ? { inferred } : {}), targets: verbs.map((v) => ({ verb: (v ?? '').toUpperCase(), handler: fn(def).local_id })), ...(why ? { why } : {}) })
+      }
+      for (const b of beats) {
+        const name = stringLiteral(b.childForFieldName('value'))!, at = name.lastIndexOf('.'), target = at > 0 ? moduleFile(name.slice(0, at)) : null
+        const sym = target ? (await readFacts(target)).symbols.find((s) => s.kind === 'function' && s.qualified_name === `${moduleOf(target!)}:${name.slice(at + 1)}`) : undefined
+        if (sym) jobs.push({ file, site: b, rule: 'celery_beat_schedule', fn: sym })
       }
       for (const call of registrations) {
         const callee = call.childForFieldName('function')!
@@ -1103,7 +1112,7 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
   }
   for (const j of jobs) {
     const site = { path: j.file, range: rangeOf(await readFacts(j.file), j.site) }, id = `fw#job#${j.fn.qualified_name}`
-    declare({ local_id: id, path: j.file, kind: 'job', name: j.fn.name, qualified_name: j.fn.qualified_name, range: site.range, signature: null })
+    declare({ local_id: id, path: j.fn.path, kind: 'job', name: j.fn.name, qualified_name: j.fn.qualified_name, range: j.fn.path === j.file ? site.range : j.fn.range, signature: null })
     relate({ type: 'runs', origin: 'framework_adapter', source: { symbol: id }, site, resolution: 'resolved', target: { symbol: j.fn.local_id }, detail: { rule: j.rule } })
   }
   return { symbols, relationships }

@@ -2741,3 +2741,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10222: MUST write a mode 120000 entry as a symbolic link whose target is the blob's content, a mode 100755 entry as an executable file, and a gitlink as an empty directory, and keep LFS pointer files as the pointers they are in the commit.
 - FR10223: MUST refuse, with a `ProofmeshError`, a path in the commit that is absolute or leaves the tree directory, and report a bad revision with the same error as before.
 - FR10224: MUST give each of FR10220 to FR10223 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10480: MUST read a Python function decorated with Django's `@receiver(...)` (`django.dispatch.receiver`, with or without `sender=`) as a framework job that runs it, so it is `reachable_only_by` `framework` and not `unused`.
+- FR10481: MUST read a task named by a dotted string in `"task": "pkg.mod.fn"` inside a `CELERY_BEAT_SCHEDULE` or `beat_schedule` dict as a framework job that runs that repository function, and leave a name that resolves to no repository function unread.
+- FR10482: MUST keep an undecorated function and a function no beat schedule names `unused`.
+- FR10483: MUST give each of FR10480 to FR10482 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
