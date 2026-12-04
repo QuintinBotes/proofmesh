@@ -2741,3 +2741,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10222: MUST write a mode 120000 entry as a symbolic link whose target is the blob's content, a mode 100755 entry as an executable file, and a gitlink as an empty directory, and keep LFS pointer files as the pointers they are in the commit.
 - FR10223: MUST refuse, with a `ProofmeshError`, a path in the commit that is absolute or leaves the tree directory, and report a bad revision with the same error as before.
 - FR10224: MUST give each of FR10220 to FR10223 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10460: MUST record a Go `var _ I = &T{}`, `var _ I = T{}` or `var _ I = (*T)(nil)` as an `implements` row from `T` (the type this file declares, else the file's module with `detail.for`) to the interface `I` the name binds to in the package or an imported one, a candidate read as inferred; the assertion is the compiler's proof of the pair, so the methods are not compared (#1013).
+- FR10461: MUST say on every `get_relationships` answer for a Go symbol that asks for `implements`, empty or not, that a type satisfying an interface by its methods alone, with no assertion, is not resolved.
+- FR10462: MUST report the syntax adapter at version 0.8.8 or later, its Go heritage having changed.
+- FR10463: MUST give each of FR10460 to FR10462 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
