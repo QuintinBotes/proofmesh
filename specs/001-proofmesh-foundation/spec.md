@@ -2937,3 +2937,8 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10781: MUST decide on every index, in path order, which file declares each table the indexed and the replayed files name, so a table moves to the next smallest path that names it when its owner stops naming it, the new owner replayed, as a cold index moves it.
 - FR10782: MUST seal on a one-edit index of a TypeScript repository whose other files are replayed (Express, NestJS and Next.js routes, Prisma and TypeORM tables, Vue and Svelte components, Angular, heritage, a GraphQL resolver map) what a cold index of the same tree seals.
 - FR10783: MUST give each of FR10780 to FR10782 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10854: MUST, when `get_external_usage` is given a `module` and finds no resolved external call for it, count the files whose import of that package (or a subpath of it) did not resolve.
+- FR10855: MUST, when that count is above zero, add a limitation naming the module as imported by that many files but not installed, marked `dependency_missing`.
+- FR10856: MUST NOT add that limitation when the module is not imported or when its calls resolved.
+- FR10857: MUST leave the rows and totals of `get_external_usage` unchanged; rows built from the unresolved call sites are not yet produced (#1076 stays open for them).
+- FR10858: MUST give each of FR10854 to FR10857 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
