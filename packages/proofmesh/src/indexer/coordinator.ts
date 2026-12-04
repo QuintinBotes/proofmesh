@@ -958,6 +958,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
             (patch!.go ? i.producer.id === 'syntax' && (files.has(i.rel.site.path) || sites.has(i.rel.site.path))
               : files.has(i.rel.site.path) || writer.names(i, pSymbols, files)))
 
+          writer.cleanKinds(linked, touched)
           writer.relationships(touched, writeProgress)
         })()
       } else {
@@ -1169,6 +1170,8 @@ function countDispositions(dispositions: string[]): IndexResult['counts'] {
 class FactWriter {
   private localToSymbol = new Map<string, string>()
   private seenEvidence = new Set<string>()
+  /** In a patch, the kind a clean index gives the evidence the rewritten relationships cite, by siteKey (#1065). */
+  private cleanKind = new Map<string, string>()
   private seenAssertion = new Set<string>()
   private seenExternal = new Set<string>()
   /** Every stable key written so far, so no two symbols of a snapshot share one (FR147). */
@@ -1799,6 +1802,43 @@ class FactWriter {
     }
   }
 
+  /** The evidence a relationship's site names, but for its content: a row's id is that of its file, range and producer. */
+  private siteKey(path: string, range: { start_byte: number; end_byte: number }, p: Producer): string {
+    return `${path}\n${range.start_byte}\n${range.end_byte}\n${p.id}`
+  }
+
+  /** The kind of a relationship's site evidence, or undefined when it is not written: a `contains` of a file with no module symbol. */
+  private siteKind(r: Rel): string | undefined {
+    if (r.type === 'contains' && r.target?.file && !this.stmt.moduleOf!.get(this.fileId(r.target.file))) return undefined
+    return r.type === 'calls' ? 'call_site' : r.type === 'imports' ? 'import_statement' : this.configPaths.has(r.site.path) ? 'configuration' : 'reference_site'
+  }
+
+  /**
+   * A patch writes only the relationships that name what it re-analyses, but one it keeps from the copy can cite the same evidence, and
+   * in a clean index the first relationship of all to cite it decides its kind: a reused Angular file's template call is a call_site even
+   * where a re-analysed component's reference cites the same range (#1065, as #874 for symbols). A symbol or navigation declaration the
+   * copy keeps is written before any relationship, so evidence it cites keeps the copy's kind.
+   */
+  cleanKinds(all: Array<{ rel: Rel; producer: Producer }>, touched: Array<{ rel: Rel; producer: Producer }>): void {
+    if (!touched.length) return
+    const paths = new Set(touched.map((i) => i.rel.site.path))
+    for (const { rel: r, producer: p } of all) {
+      if (!paths.has(r.site.path)) continue
+      const kind = this.siteKind(r)
+      if (!kind) continue
+      for (const range of [r.site.range, ...(r.sites ?? [])]) {
+        const key = this.siteKey(r.site.path, range, p)
+        if (!this.cleanKind.has(key)) this.cleanKind.set(key, kind)
+      }
+    }
+    const navigation = new Set(this.db.prepare('select evidence_id from navigation_declaration').pluck().all() as string[])
+    const copied = this.db.prepare('select source_kind as kind, exists (select 1 from symbol s where s.file_id = e.file_id and s.evidence_id = e.id) as symbol from evidence e where e.id = ?')
+    for (const { rel: r, producer: p } of touched) for (const range of [r.site.range, ...(r.sites ?? [])]) {
+      const id = this.evidenceId(r.site.path, range, p), row = copied.get(id) as { kind: string; symbol: number } | undefined
+      if (row && (row.symbol || navigation.has(id))) this.cleanKind.set(this.siteKey(r.site.path, range, p), row.kind)
+    }
+  }
+
   relationships(items: Array<{ rel: Rel; producer: Producer; qualified?: boolean }>, progress: (stage: string) => (done: number, total: number) => void): void {
     const imports = new Map<string, { source: string; target: string | null; targetKind: string | null; resolution: string; reason: string | null; group: string; kind: string; detail?: Record<string, unknown>; evidence: string[]; origin: string; p: Producer }>()
     let written = 0
@@ -1811,8 +1851,8 @@ class FactWriter {
       // A `contains` that targets a file means that file's module symbol, which another adapter declared; a file with none is not contained (FR125).
       const module = r.type === 'contains' && r.target?.file ? (this.stmt.moduleOf!.get(this.fileId(r.target.file)) as { id: string } | undefined)?.id : undefined
       if (r.type === 'contains' && r.target?.file && !module) continue
-      const kind = r.type === 'calls' ? 'call_site' : r.type === 'imports' ? 'import_statement' : this.configPaths.has(r.site.path) ? 'configuration' : 'reference_site'
-      const ev = this.evidence(r.site.path, r.site.range, kind, p)
+      const kind = this.siteKind(r)!
+      const ev = this.evidence(r.site.path, r.site.range, this.cleanKind.get(this.siteKey(r.site.path, r.site.range, p)) ?? kind, p)
       const source = this.ref(p, r.source)
       if (!source.id) throw new AdapterProtocolError(`a ${r.type} relationship must name its source`)
       const resolved = r.resolution === 'resolved' || r.resolution === 'resolved_external'
@@ -1859,7 +1899,7 @@ class FactWriter {
       }
       this.stmt.assertionEvidence!.run(id, ev)
       // Further sites of the same relationship (protocol 1.3) are more evidence of it: every use, not only the first, has a line.
-      for (const range of r.sites ?? []) this.stmt.assertionEvidence!.run(id, this.evidence(r.site.path, range, kind, p))
+      for (const range of r.sites ?? []) this.stmt.assertionEvidence!.run(id, this.evidence(r.site.path, range, this.cleanKind.get(this.siteKey(r.site.path, range, p)) ?? kind, p))
     }
     this.qualified = false
     relationships(written, items.length)

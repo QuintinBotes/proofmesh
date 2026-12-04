@@ -6796,6 +6796,19 @@
     "FR10783": [
       "packages/proofmesh/test/typescript-store-writes-687.test.ts"
     ],
+    "FR10815": [
+      "packages/proofmesh/test/patch-evidence-kind-1065.test.ts"
+    ],
+    "FR10816": [
+      "packages/proofmesh/test/patch-evidence-kind-1065.test.ts"
+    ],
+    "FR10817": [
+      "packages/proofmesh/test/patch-evidence-kind-1065.test.ts",
+      "packages/proofmesh/test/typescript-store-writes-687.test.ts"
+    ],
+    "FR10818": [
+      "packages/proofmesh/test/patch-evidence-kind-1065.test.ts"
+    ],
     "FR10680": [
       "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
     ],
