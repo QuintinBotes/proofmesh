@@ -2951,3 +2951,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10851: MUST list a story file under a `storybook` reason in `find_entry_points`, not `not_imported`, and count it in a `storybook` total.
 - FR10852: MUST say in `find_entry_points` limitations, when a storybook entry is listed, that Storybook loads the story file by convention so no file imports it.
 - FR10853: MUST give each of FR10850 to FR10852 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10820: MUST settle which adapter reads each discovered file, and so whether a configuration file whose adapter has no sources (an `.html` file in a repository with no TypeScript) or whose adapter is not installed is unsupported, in one place the indexer and the freshness check both call.
+- FR10821: MUST give a working tree whose files no adapter reads (such as `.html` under `eol=crlf`) the manifest the index just sealed for it, so `status --fresh` says the snapshot matches the working tree right after indexing.
+- FR10822: MUST list as changed only files that differ from the snapshot: a file no adapter reads is never listed as added when it was not edited.
+- FR10823: MUST give each of FR10820 to FR10822 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

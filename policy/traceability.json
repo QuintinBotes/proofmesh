@@ -6796,6 +6796,18 @@
     "FR10783": [
       "packages/proofmesh/test/typescript-store-writes-687.test.ts"
     ],
+    "FR10820": [
+      "packages/proofmesh/test/crlf-fresh-1070.test.ts"
+    ],
+    "FR10821": [
+      "packages/proofmesh/test/crlf-fresh-1070.test.ts"
+    ],
+    "FR10822": [
+      "packages/proofmesh/test/crlf-fresh-1070.test.ts"
+    ],
+    "FR10823": [
+      "packages/proofmesh/test/crlf-fresh-1070.test.ts"
+    ],
     "FR10800": [
       "packages/proofmesh/test/write-overlap-624.test.ts"
     ],

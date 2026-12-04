@@ -3,7 +3,7 @@ import path from 'node:path'
 import { sha256 } from '../core/hash.js'
 import { ProofmeshError } from '../core/errors.js'
 import { EXCLUDED_DIRS, discover, type Discovered } from './discovery.js'
-import { BUILT_IN_REGISTRY, type Registry } from './languages.js'
+import { BUILT_IN_REGISTRY, type AdapterSpec, type Registry } from './languages.js'
 import { CENSUS_VERSION, COMPONENT_CENSUS_VERSION } from './census.js'
 import { isDoc } from './doc-links.js'
 import { envFile, isEnvDefiner } from './env-vars.js'
@@ -26,11 +26,44 @@ export const manifestHash = (discovered: Discovered[], hashOf: (p: string) => st
     .map((d) => `${d.path}\t${hashOf(d.path) ?? '-'}\t${d.status === 'capture' ? (d.detail?.startsWith('scip_revoked:') ? `capture:${d.detail}` : 'capture') + (d.generated ? ':generated' : '') : `${d.status}:${d.detail}${d.generated ? ':generated' : ''}`}`).join('\n'))
 }
 
+/**
+ * One adapter per file: the first in registry order that claims its language. A fallback adapter that is not there leaves its files to the
+ * syntax tier, and a file whose adapter does not run (no sources for its configuration, or not installed) is unsupported. The indexer and
+ * the freshness check both settle this here, so a file no adapter reads is the same in the snapshot and in the tree (#1070).
+ */
+export function assignRuns(discovered: Discovered[], registry: Registry) {
+  const owner = (language: string) => registry.specs.find((s) => s.languages.has(language))
+  const syntaxSpec = registry.specs.find((s) => s.id === 'syntax')
+  const canFallBack = (spec: AdapterSpec) => !!spec.fallback && !!syntaxSpec?.entry()
+  const handedUp = new Set<string>()
+  // Per adapter: the files the syntax tier read for it, and why. `unavailable` ones are known now and are part of identity; `failed` ones happen during analysis.
+  const handoffs = new Map<string, { files: number; reason: string; kind: 'unavailable' | 'failed' }>()
+  for (const d of discovered) {
+    const spec = d.status === 'capture' && d.role === 'source' && !d.adapter && d.language ? owner(d.language) : undefined
+    if (spec && canFallBack(spec) && !spec.entry()) { d.adapter = 'syntax'; d.detail = spec.unavailable(); handedUp.add(spec.id); handoffs.set(spec.id, { files: (handoffs.get(spec.id)?.files ?? 0) + 1, reason: spec.unavailable(), kind: 'unavailable' }) }
+  }
+  const runs = registry.specs.map((spec) => ({
+    spec,
+    sources: discovered.filter((d) => d.status === 'capture' && d.role === 'source' && (d.adapter ? d.adapter === spec.id : owner(d.language!) === spec)),
+    // Its configuration files, and any other adapter's sources it reads as configuration.
+    configs: discovered.filter((d) => d.status === 'capture' && (d.role === 'config' ? d.language === `${spec.id}-config` : d.role === 'source' && spec.isConfig(path.posix.basename(d.path)))),
+  }))
+  for (const run of runs) {
+    const unavailable = (run.sources.length > 0 || handedUp.has(run.spec.id)) && !run.spec.entry(), own = run.configs.filter((c) => c.role === 'config')
+    for (const d of unavailable ? [...run.sources, ...own] : run.sources.length ? [] : own) {
+      d.status = 'unsupported'
+      d.detail = unavailable ? run.spec.unavailable() : `no_adapter_run:${run.spec.id}`
+    }
+  }
+  return { runs, owner, canFallBack, syntaxSpec, handedUp, handoffs }
+}
+
 export type Change = { path: string; change: 'added' | 'modified' | 'deleted' }
 
 /** The working tree as the indexer would capture it now. A file that vanishes while it is read makes the tree unstable. */
 export function workingTree(root: string, registry: Registry = BUILT_IN_REGISTRY): { manifest: string; hashes: Map<string, string> } {
   const discovered = discover(root, registry)
+  assignRuns(discovered, registry)
   const hashes = new Map<string, string>()
   for (const d of discovered) {
     const env = isEnvDefiner(d)

@@ -19,7 +19,7 @@ import { fillAggregates } from '../query/overview.js'
 import { readSql, warmAdapterSchemas } from '../core/schemas.js'
 import { effectiveCodeowners, ownerRule, OWNERSHIP_VERSION, parseCodeowners, type OwnerRule } from './ownership.js'
 import { EvidenceStore } from '../evidence/store.js'
-import { manifestHash, unstable } from './freshness.js'
+import { assignRuns, manifestHash, unstable } from './freshness.js'
 import { bodyHasher, fillBodyHashes } from './body-hash.js'
 import { type Measuring, METRICS_VERSION, startMetrics } from './metrics.js'
 import { fileTermWriter, fillTerms, TERMS_VERSION } from './terms.js'
@@ -271,37 +271,15 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
 
     // The snapshot's git facts are read while the files are captured and the adapters load; after discovery, which bounds its own git child (FR372).
     const gitFacts = checkout ? Promise.resolve(checkout.git) : gitInfoAsync(repo.root)
-    // One adapter per file: the first in registry order that claims its language, unless a SCIP index takes it (A27).
-    const owner = (language: string) => registry!.specs.find((s) => s.languages.has(language))
-    // A fallback adapter that is not there leaves its files to the syntax tier, each saying why (FR311).
-    const syntaxSpec = registry.specs.find((s) => s.id === 'syntax')
-    const canFallBack = (spec: AdapterSpec) => !!spec.fallback && !!syntaxSpec?.entry()
-    const handedUp = new Set<string>()
-    // Per adapter: the files the syntax tier read for it, and why. `unavailable` ones are known now and are part of identity; `failed` ones happen during analysis.
-    const handoffs = new Map<string, { files: number; reason: string; kind: 'unavailable' | 'failed' }>()
+    // Which adapter reads which file, and so each file's status, is settled in one place the freshness check shares (#1070).
+    const { runs: assigned, owner, canFallBack, syntaxSpec, handoffs } = assignRuns(discovered, registry)
     // A fallback as the job result and the CLI line give it: an unavailable adapter also says what is missing and where it was looked for (FR385).
     // The snapshot meta and the file rows keep the bare reason, which is the same on every machine.
     const said = ({ adapter, files, reason, kind }: { adapter: string; files: number; reason: string; kind: string }) => {
       const missing = kind === 'unavailable' ? registry!.specs.find((s) => s.id === adapter)?.missing?.() : undefined
       return { adapter, files, reason: missing ? `${reason} (${missing})` : reason }
     }
-    for (const d of discovered) {
-      const spec = d.status === 'capture' && d.role === 'source' && !d.adapter && d.language ? owner(d.language) : undefined
-      if (spec && canFallBack(spec) && !spec.entry()) { d.adapter = 'syntax'; d.detail = spec.unavailable(); handedUp.add(spec.id); handoffs.set(spec.id, { files: (handoffs.get(spec.id)?.files ?? 0) + 1, reason: spec.unavailable(), kind: 'unavailable' }) }
-    }
-    runs = registry.specs.map((spec) => ({
-      spec, mode: 'no_execution' as Mode,
-      sources: discovered.filter((d) => d.status === 'capture' && d.role === 'source' && (d.adapter ? d.adapter === spec.id : owner(d.language!) === spec)),
-      // Its configuration files, and any other adapter's sources it reads as configuration.
-      configs: discovered.filter((d) => d.status === 'capture' && (d.role === 'config' ? d.language === `${spec.id}-config` : d.role === 'source' && spec.isConfig(path.posix.basename(d.path)))),
-    }))
-    for (const run of runs) {
-      const unavailable = (run.sources.length > 0 || handedUp.has(run.spec.id)) && !run.spec.entry(), own = run.configs.filter((c) => c.role === 'config')
-      for (const d of unavailable ? [...run.sources, ...own] : run.sources.length ? [] : own) {
-        d.status = 'unsupported'
-        d.detail = unavailable ? run.spec.unavailable() : `no_adapter_run:${run.spec.id}`
-      }
-    }
+    runs = assigned.map((r) => ({ ...r, mode: 'no_execution' as Mode }))
     runs = runs.filter((r) => r.sources.length && r.spec.entry())
     // The budget is a setting of the host, not an input of the adapter's facts, so it stays out of the configuration the adapter and the cache keys see.
     for (const run of runs) {
