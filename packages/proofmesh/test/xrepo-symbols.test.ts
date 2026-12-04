@@ -79,18 +79,19 @@ describe('FR900 FR901 FR902 FR903 FR904 calls from a registered application into
     expect((stale.data.relationships as Rel[]).length).toBe(2)
   }, 300000)
 
-  it('FR901 FR903 scenario 2: the impact of Point, with include_workspace, reaches the subclass in app at depth 1 and its caller at depth 2', () => {
+  it('FR901 FR903 scenario 2: the impact of Point, with include_workspace, reaches distance (which takes a Point) in lib and the subclass in app at depth 1, and the callers of both at depth 2 and 3', () => {
     const { d, appId, libId } = workspace()
     const point = find(d, libId, 'src/point:Point')
-    expect(tool(d, 'analyze_impact', { repository_id: libId, subject_ids: [point] }).data.dependents).toEqual([])
+    expect(tool(d, 'analyze_impact', { repository_id: libId, subject_ids: [point] }).data.dependents.map((x: { qualified_name: string }) => x.qualified_name)).toEqual(['src/index:distance'])
     const env = tool(d, 'analyze_impact', { repository_id: libId, subject_ids: [point], include_workspace: true })
     // Each row carries its line and relationship (FR860) as a local row does, read from the other repository's snapshot.
     const deps = (env.data.dependents as Array<{ qualified_name: string; depth: number; basis: string; line: number; relationship: string; site?: unknown; repository?: { id: string } }>).map((x) => [x.qualified_name, x.depth, x.basis, x.line, x.relationship, x.site, x.repository?.id])
-    expect(deps).toEqual([['src/pin:Pin', 1, 'observed', 3, 'inherits', undefined, appId], ['src/route:start', 2, 'observed', 15, 'calls', undefined, appId]])
-    expect(env.data.totals).toMatchObject({ dependents: 2, by_depth: { 1: 1, 2: 1 } })
+    // distance only references Point (#989), so it is a depth 1 dependent; its callers in app are one deeper, as FR903 reaches a dependent's linked sites.
+    expect(deps).toEqual([['src/index:distance', 1, 'observed', 5, 'references', undefined, undefined], ['src/pin:Pin', 1, 'observed', 3, 'inherits', undefined, appId], ['src/route:leg', 2, 'observed', 5, 'calls', undefined, appId], ['src/route:start', 2, 'observed', 15, 'calls', undefined, appId], ['src/route:trip', 2, 'observed', 10, 'calls', undefined, appId], ['src/route.test:tripOfNoStopsIsZero', 3, 'observed', 4, 'calls', undefined, appId]])
+    expect(env.data.totals).toMatchObject({ dependents: 6, by_depth: { 1: 2, 2: 3, 3: 1 } })
     // A cut answer's total counts the other repository's dependents too.
     const cut = tool(d, 'analyze_impact', { repository_id: libId, subject_ids: [point], include_workspace: true, envelope: 'compact', limits: { max_rows: 1 } })
-    expect([(cut.data.dependents as unknown[]).length, cut.completion.truncated, (cut.completion as { total?: number }).total]).toEqual([1, true, 2])
+    expect([(cut.data.dependents as unknown[]).length, cut.completion.truncated, (cut.completion as { total?: number }).total]).toEqual([1, true, 6])
     const lean = (tool(d, 'analyze_impact', { repository_id: libId, subject_ids: [point], include_workspace: true, envelope: 'lean' }) as unknown as { text: string }).text
     expect(lean).toMatch(/^Pin src\/pin\.ts:3 depth=1 inherits repo=app@[0-9a-f]{12}$/m)
     expect(lean).toMatch(/^start src\/route\.ts:15 depth=2 calls repo=app@[0-9a-f]{12}$/m)
@@ -103,7 +104,8 @@ describe('FR900 FR901 FR902 FR903 FR904 calls from a registered application into
     expect(env.data.totals).toMatchObject({ in: 2, by_basis: { observed: 0, inferred: 2 } })
     expect(env.limitations).toContain('version mismatch: app uses 1.1.0, lib is 1.2.0')
     const impact = tool(d, 'analyze_impact', { repository_id: libId, subject_ids: [find(d, libId, 'src/point:Point')], include_workspace: true })
-    expect((impact.data.dependents as Array<{ basis: string }>).map((x) => x.basis)).toEqual(['inferred', 'inferred'])
+    // The lib-local `distance` is observed; everything reached through the version-mismatched link is inferred.
+    expect((impact.data.dependents as Array<{ basis: string }>).map((x) => x.basis)).toEqual(['observed', 'inferred', 'inferred', 'inferred', 'inferred', 'inferred'])
     expect(impact.limitations).toContain('version mismatch: app uses 1.1.0, lib is 1.2.0')
   }, 300000)
 
