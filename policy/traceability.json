@@ -6406,6 +6406,27 @@
     "FR10231": [
       "packages/proofmesh/test/typescript-lazy-default-987.test.ts"
     ],
+    "FR10270": [
+      "packages/proofmesh/test/unused-no-references-988.test.ts"
+    ],
+    "FR10271": [
+      "packages/proofmesh/test/unused-no-references-988.test.ts"
+    ],
+    "FR10272": [
+      "packages/proofmesh/test/unused-no-references-988.test.ts"
+    ],
+    "FR10273": [
+      "packages/proofmesh/test/unused-no-references-988.test.ts"
+    ],
+    "FR10274": [
+      "packages/proofmesh/test/unused-no-references-988.test.ts"
+    ],
+    "FR10275": [
+      "packages/proofmesh/test/unused-no-references-988.test.ts"
+    ],
+    "FR10276": [
+      "packages/proofmesh/test/unused-no-references-988.test.ts"
+    ],
     "FR10490": [
       "packages/proofmesh/test/gradle-plugin-configurations-1014.test.ts"
     ],

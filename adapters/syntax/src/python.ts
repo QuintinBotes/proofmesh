@@ -957,6 +957,8 @@ const CONSTRUCTORS = new Map<string, { kind: Container['kind']; prefix?: string 
  *  shortcut: a fixed list of registering names, and a wrapping decorator of the same name on such an object counts too; extend the list for another framework. */
 const REGISTER_NAMES = 'tool|resource|prompt|command|group|on|on_event|event|listener|subscribe|handler|callback|middleware|errorhandler|exception_handler'
 const REGISTERS = new RegExp(`^(${REGISTER_NAMES})$`), REGISTERING_DECORATOR = new RegExp(`^@\\s*[\\w.]+\\.(${REGISTER_NAMES})\\b`)
+/** Flask and FastAPI decorators that register a function with the application, which calls it: error handlers and request hooks (#988). */
+const APP_HOOKS = new Set(['errorhandler', 'app_errorhandler', 'exception_handler', 'before_request', 'after_request', 'teardown_request', 'teardown_appcontext', 'before_app_request', 'after_app_request'])
 const HTTP_VERBS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options'])
 /** An endpoint as the ASP.NET Core rules name it: `<int:id>`, `<id>` and a path converter become `{id:int}`, `{id}` and the catch-all `{*rest}`, slashes single and trimmed. */
 function endpointOf(verb: string, route: string): string {
@@ -1041,9 +1043,10 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
         if (/^django\.dispatch(\.dispatcher)?\.receiver$/.test(dotted(f, callee) ?? '')) { jobs.push({ file, site: expr, rule: 'django_receiver', fn: fn(def) }); continue }
         const method = callee.type === 'attribute' ? callee.childForFieldName('attribute')!.text : ''
         const routeish = method === 'task' || method === 'route' || method === 'api_route' || HTTP_VERBS.has(method)
-        if (!routeish && !REGISTERS.test(method)) continue
+        if (!routeish && !REGISTERS.test(method) && !APP_HOOKS.has(method)) continue
         const container = await containerAt(file, callee.childForFieldName('object')!)
         if (container?.kind === 'celery' && method === 'task') { jobs.push({ file, site: expr, rule: 'celery_task', fn: fn(def) }); continue }
+        if (APP_HOOKS.has(method) && container && ['flask', 'blueprint', 'fastapi', 'router'].includes(container.kind)) { jobs.push({ file, site: expr, rule: 'registration_decorator', fn: fn(def) }); continue }
         if (container?.kind === 'registry') { if (REGISTERS.test(method)) jobs.push({ file, site: expr, rule: 'registration_decorator', fn: fn(def) }); continue }
         if (!routeish || !call || method === 'task' || !container || container.kind === 'celery') continue
         // A path that is a name is a route all the same: the module constant's string, else the name in braces. Other expressions stay unread.

@@ -71,7 +71,7 @@ import { DEFAULT_THRESHOLDS, historyHeader, historyNotes, leanPartner, partners,
 import { readHistory, type Window } from '../indexer/history.js'
 import { historyNotes as subjectHistoryNotes, historyRows, subjectHistory, type Include } from './symbol-history.js'
 import { fileHotspots, hotspotHistory, hotspotNotes, MAX_FILES_PER_COMMIT, symbolChurn, symbolHotspots, type FileHotspot, type SymbolHotspot } from './hotspots.js'
-import { findCycles, findEntryPoints, findHubs, findUnused, type CycleEdge, type EntryPoint, type Hub, type UnusedRow } from './structure.js'
+import { findCycles, findEntryPoints, findHubs, findUnused, recordsReferences, type CycleEdge, type EntryPoint, type Hub, type UnusedRow } from './structure.js'
 import { contextMap } from './context-map.js'
 import { stepKind, subjectsOf } from './subjects.js'
 import { generatedNavigation } from '../producer/generates.js'
@@ -2355,6 +2355,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...(fallback.files ? [`The syntax tier read ${fallback.files} file${fallback.files === 1 ? '' : 's'} of this snapshot because an adapter could not analyse them (${fallback.reasons.join(', ')}), and it resolves no call or import, so a symbol in a language it read is listed possibly_used, never unused: this list is not evidence of non-use. Make the adapter available (for a memory budget, \`proofmesh repo config <repository> --adapter <id> --memory-mb <MB>\`) and index again.`] : []),
       'A symbol is unused when no resolved relationship from another symbol uses it (a call, reference, import, inheritance or injection). A use by reflection, configuration, a string or a call that did not resolve is not seen, so read possibly_used and the unresolved calls before deleting anything.',
       ...(refs ? [refs] : []),
+      ...(rows.some((r) => r.group === 'possibly_used' && r.sites && !recordsReferences(r.path, r.kind)) ? ['A symbol whose language records no reference to its kind (Go, Java, PHP and others) is possibly_used while its name appears elsewhere in the repository (sites counts those mentions), and unused only when nothing else names it.'] : []),
       ...(snapshotScope(ctx.db) ? ['This snapshot is scoped: callers, importers and references in paths outside the scope were not read, so a symbol listed unused here may be used there.'] : []),
       ...(rows.some((r) => r.group === 'possibly_used' && r.path.endsWith('.rb') && r.kind === 'class') ? ['Ruby classes are never listed as unused: the syntax tier does not resolve constants or autoloading, so a use of a class is not seen; search for the constant before deleting.'] : []),
       ...(across ? [across.read.length ? `include_workspace read ${across.read.map(repoTag).join(', ')} from the sealed link file: a symbol one of them uses through a resolved link is not listed, and a public export none of them reaches stays reachable_only_by public_export, because no member uses it but an application outside the workspace may. Their calls that did not resolve and name a symbol count as possibly_used sites. Only symbols are checked across members: a file (kind module) is judged on this repository alone.` : 'include_workspace read no other member, so nothing was added to this repository alone.', ...across.limitations, ...across.unlinked] : []),
