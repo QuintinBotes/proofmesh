@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3'
 
 export type UsageGroup = 'module' | 'type' | 'member'
-export type UsageRow = { key: string; module: string; call_sites: number; files: number; projects: number; external_ids: number; sample_sites: Array<{ path: string; line: number }> }
+export type UsageRow = { key: string; module: string; call_sites: number; files: number; projects: number; external_ids: number; sample_sites: Array<{ path: string; line: number }>; resolution?: 'unresolved'; reason?: 'dependency_missing' }
 
 /** A closed generic named by its open definition: `Config<Order>.Property` and `Config<Invoice>.Property` become `Config<…>.Property`. */
 export function foldGenerics(name: string): string {
@@ -51,11 +51,29 @@ export function externalUsage(db: Database.Database, o: { module?: string; prefi
     g.ids.add(s.ext)
     if (g.samples.length < 3) g.samples.push({ path: s.path, line: s.line })
   }
-  const rows = [...groups].map(([k, g]) => ({ key: k.split('\u0000')[1]!, module: g.module, call_sites: g.sites, files: g.files.size, projects: [...g.projects].filter(Boolean).length, external_ids: g.ids.size, sample_sites: g.samples }))
+  // Calls through a name imported from a package that is not installed bind to nothing: they are rows of their own, not in the totals (#1076).
+  const missing = new Map<string, { module: string; key: string; sites: number; files: Set<string>; projects: Set<string>; samples: Array<{ path: string; line: number }> }>()
+  for (const s of db.prepare(`select json_extract(a.detail, '$.package_specifier') as module, json_extract(a.detail, '$.imported_name') as name, f.id as file_id, f.path, e.start_line as line
+      from assertion a join assertion_evidence ae on ae.assertion_id = a.id join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id
+    where a.type = 'calls' and a.resolution = 'unresolved' and a.reason = 'dependency_missing' and json_extract(a.detail, '$.package_specifier') is not null
+      and (? is null or json_extract(a.detail, '$.package_specifier') = ?) and (? is null or json_extract(a.detail, '$.imported_name') like ? escape '\\')
+      and (? is null or f.path like ? escape '\\')${o.includeTests ? '' : ' and pm_is_test(f.path) = 0'}
+    order by f.path, e.start_line`).all(o.module ?? null, o.module ?? null, o.prefix ?? null, o.prefix ? `${like(o.prefix)}%` : null, o.pathPrefix ?? null, o.pathPrefix ? `${like(o.pathPrefix)}%` : null) as Array<{ module: string; name: string; file_id: string; path: string; line: number }>) {
+    const key = o.groupBy === 'module' ? s.module : s.name
+    let g = missing.get(`${s.module}\u0000${key}`)
+    if (!g) missing.set(`${s.module}\u0000${key}`, (g = { module: s.module, key, sites: 0, files: new Set(), projects: new Set(), samples: [] }))
+    g.sites++
+    g.files.add(s.file_id)
+    g.projects.add(projectOfFile.get(s.file_id) ?? '')
+    if (g.samples.length < 3) g.samples.push({ path: s.path, line: s.line })
+  }
+  const rows: UsageRow[] = [...groups].map(([k, g]) => ({ key: k.split('\u0000')[1]!, module: g.module, call_sites: g.sites, files: g.files.size, projects: [...g.projects].filter(Boolean).length, external_ids: g.ids.size, sample_sites: g.samples }))
     .sort((a, b) => b.call_sites - a.call_sites || (a.key < b.key ? -1 : 1))
+  rows.push(...[...missing.values()].map((g): UsageRow => ({ key: g.key, module: g.module, call_sites: g.sites, files: g.files.size, projects: [...g.projects].filter(Boolean).length, external_ids: 0, sample_sites: g.samples, resolution: 'unresolved', reason: 'dependency_missing' }))
+    .sort((a, b) => b.call_sites - a.call_sites || (a.key < b.key ? -1 : 1)))
   return {
     rows,
-    totals: { call_sites: sites.length, files: new Set(sites.map((s) => s.file_id)).size, projects: new Set(sites.map((s) => projectOfFile.get(s.file_id)).filter(Boolean)).size, groups: rows.length },
+    totals: { call_sites: sites.length, files: new Set(sites.map((s) => s.file_id)).size, projects: new Set(sites.map((s) => projectOfFile.get(s.file_id)).filter(Boolean)).size, groups: groups.size },
   }
 }
 

@@ -2964,3 +2964,12 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10825: MUST name each group so cut in a limitation (its hash, the members listed and its member count) and set the `max_rows` stop reason; a query by `subject_id` or `key` pages that group's members by cursor.
 - FR10826: MUST give the CLI `duplicates` and `find_duplicates` the same groups for a snapshot, the CLI listing every member.
 - FR10827: MUST give each of FR10824 to FR10826 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10854: MUST, when `get_external_usage` is given a `module` and finds no resolved external call for it, count the files whose import of that package (or a subpath of it) did not resolve.
+- FR10855: MUST, when that count is above zero, add a limitation naming the module as imported by that many files but not installed, marked `dependency_missing`.
+- FR10856: MUST NOT add that limitation when the module is not imported or when its calls resolved.
+- FR10857: MUST leave the totals of `get_external_usage` unchanged by the unresolved rows of FR10860.
+- FR10858: MUST give each of FR10854 to FR10857 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10859: MUST, in the TypeScript adapter, give an unresolved call whose callee is an import binding of an uninstalled bare module the `package_specifier` and `imported_name` (`default` for a default import, the member for a namespace import) in its detail; a relative or resolved import gets neither.
+- FR10860: MUST, in `get_external_usage`, list those calls as rows of their module and imported name (by `group_by`), with call sites, files, projects and sample sites, marked `resolution` unresolved and `reason` dependency_missing, honouring `module`, `name_prefix`, `path_prefix` and `include_tests`.
+- FR10861: MUST NOT count those rows in the totals, and MUST list no such row for a module whose calls resolved; the TypeScript adapter is 0.2.45.
+- FR10862: MUST give each of FR10859 to FR10861 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

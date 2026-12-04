@@ -32,6 +32,13 @@
           "module": {
             "type": "string"
           },
+          "resolution": {
+            "const": "unresolved",
+            "description": "Present on a row of calls into a package that is imported but not installed (#1076)."
+          },
+          "reason": {
+            "const": "dependency_missing"
+          },
           "call_sites": {
             "type": "integer",
             "minimum": 0

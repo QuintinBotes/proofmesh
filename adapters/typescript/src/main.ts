@@ -765,6 +765,17 @@ function unresolvedImport(id: TS.Identifier): string | undefined {
   return checker.getSymbolAtLocation(n.moduleSpecifier) ? undefined : n.moduleSpecifier.text
 }
 
+/** The bare module and the name a callee takes from it, when its root is an import binding of a module that does not resolve (#1076). */
+function missingImport(callee: TS.Expression): { package_specifier: string; imported_name: string } | undefined {
+  let root: TS.Expression = callee
+  while (ts.isPropertyAccessExpression(root) || ts.isCallExpression(root) || ts.isElementAccessExpression(root)) root = root.expression
+  const module = ts.isIdentifier(root) ? unresolvedImport(root) : undefined
+  if (!ts.isIdentifier(root) || module === undefined || !/^[a-zA-Z@]/.test(module)) return undefined
+  const d = checker.getSymbolAtLocation(root)?.declarations?.[0]
+  const name = d && ts.isImportSpecifier(d) ? (d.propertyName ?? d.name).text : d && ts.isImportClause(d) ? 'default' : ts.isPropertyAccessExpression(callee) && callee.expression === root ? callee.name.text : '*'
+  return { package_specifier: module, imported_name: name }
+}
+
 /** An external target named by package and symbol, never by a machine path, so the same tree seals the same facts anywhere. */
 function externalRef(sym: TS.Symbol, decl: TS.Declaration): Ref {
   const sf = decl.getSourceFile(), full = checker.getFullyQualifiedName(sym)
@@ -2897,7 +2908,7 @@ function analyze(paths: string[]) {
             if (r.resolution !== 'resolved' && r.resolution !== 'resolved_external') unresolvedCalls++
             // A call that does not resolve keeps the name it calls and its argument count, which find its likely targets by name.
             const callee = ts.isPropertyAccessExpression(node.expression) ? node.expression.name.text : ts.isIdentifier(node.expression) ? node.expression.text : undefined
-            const unbound = r.resolution === 'resolved' || r.resolution === 'resolved_external' ? {} : { detail: { ...('detail' in r ? (r.detail as Record<string, string>) : {}), ...(callee ? { callee } : {}), arity: String(node.arguments?.length ?? 0) } }
+            const unbound = r.resolution === 'resolved' || r.resolution === 'resolved_external' ? {} : { detail: { ...('detail' in r ? (r.detail as Record<string, string>) : {}), ...(callee ? { callee } : {}), ...(r.reason === 'dependency_missing' ? missingImport(node.expression) : {}), arity: String(node.arguments?.length ?? 0) } }
             let expr: TS.Expression = node.expression
             while (ts.isParenthesizedExpression(expr) || ts.isNonNullExpression(expr)) expr = expr.expression
             const token = ts.isPropertyAccessExpression(expr) ? expr.name : ts.isIdentifier(expr) || expr.kind === ts.SyntaxKind.SuperKeyword ? expr : undefined
