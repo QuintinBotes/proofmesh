@@ -31,7 +31,8 @@
               "main",
               "bin",
               "exports",
-              "deploy"
+              "deploy",
+              "storybook"
             ]
           },
           "path": {
@@ -140,7 +141,8 @@
         "main",
         "bin",
         "exports",
-        "deploy"
+        "deploy",
+        "storybook"
       ],
       "properties": {
         "not_imported": {
@@ -168,6 +170,10 @@
           "minimum": 0
         },
         "deploy": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "storybook": {
           "type": "integer",
           "minimum": 0
         }

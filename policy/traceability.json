@@ -6970,5 +6970,17 @@
     "FR7405": "A maintainer indexes a shallow clone of kubernetes (about a million call sites) into a scratch data directory, starts proofmesh mcp and times find_symbols, get_symbol and get_relationships (inbound) for Scheduler, Kubelet and Framework three times each, then times the same calls from a fresh process each; the p95 of each is under 300 ms. The pull request that closes #705 records the table, the machine and its load.",
     "FR2307": "A maintainer indexes the TypeORM parity fixture (bench/parity/fixture.sh builds it at commit 3d55188c), copies the sealed snapshot, drops the five metric columns from the copy, vacuums both and compares their sizes: the growth stays within 1% (bench/parity/README.md records the run).",
     "FR10023": "A maintainer follows RELEASING.md for a release: packs from the tag, dry-runs and smoke-installs each tarball, and publishes from their own npm login; .github/workflows has no publish step."
-  }
+  },
+  "FR10850": [
+    "packages/proofmesh/test/storybook-entry-1077.test.ts"
+  ],
+  "FR10851": [
+    "packages/proofmesh/test/storybook-entry-1077.test.ts"
+  ],
+  "FR10852": [
+    "packages/proofmesh/test/storybook-entry-1077.test.ts"
+  ],
+  "FR10853": [
+    "packages/proofmesh/test/storybook-entry-1077.test.ts"
+  ]
 }

@@ -2937,3 +2937,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10781: MUST decide on every index, in path order, which file declares each table the indexed and the replayed files name, so a table moves to the next smallest path that names it when its owner stops naming it, the new owner replayed, as a cold index moves it.
 - FR10782: MUST seal on a one-edit index of a TypeScript repository whose other files are replayed (Express, NestJS and Next.js routes, Prisma and TypeORM tables, Vue and Svelte components, Angular, heritage, a GraphQL resolver map) what a cold index of the same tree seals.
 - FR10783: MUST give each of FR10780 to FR10782 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR10850: MUST NOT list an export of a Storybook story file (`*.story.*` or `*.stories.*` in TypeScript, JavaScript or MDX) as unused in `find_unused`: Storybook loads it by convention, so it is `reachable_only_by` `framework`, while an unused export of a non-story file stays unused.
+- FR10851: MUST list a story file under a `storybook` reason in `find_entry_points`, not `not_imported`, and count it in a `storybook` total.
+- FR10852: MUST say in `find_entry_points` limitations, when a storybook entry is listed, that Storybook loads the story file by convention so no file imports it.
+- FR10853: MUST give each of FR10850 to FR10852 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

@@ -2407,11 +2407,12 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const search = input.target_id ? entryWitnesses(ctx, roots, String(input.target_id), input.alternative === true) : undefined
     const rows = search?.hits ?? roots
     const end = ctx.page.offset + ctx.limits.max_rows
-    const totals = { not_imported: 0, endpoint: 0, job: 0, main: 0, bin: 0, exports: 0, deploy: 0 }
+    const totals = { not_imported: 0, endpoint: 0, job: 0, main: 0, bin: 0, exports: 0, deploy: 0, storybook: 0 }
     for (const e of rows) totals[e.reason]++
     const limitations = [
       'A module is not_imported when no file under the prefix imports it through a resolved import (static, dynamic or re-export): an entry point, a script, or a file nothing uses. A file loaded by path at run time (a worker, a preload, a config) is listed too.',
       ...(rows.some((e) => e.reason === 'not_imported' && /\.(?:java|kts?|go)$/.test(e.path)) ? ['Java, Kotlin and Go files of one package use each other with no import, so one of them is listed as not_imported only when no other file under the prefix has a resolved or candidate call, reference, inheritance or package import that names it; a use through an unresolved call is not seen.'] : []),
+      ...(totals.storybook ? ['A storybook entry is a story file (*.story.* or *.stories.*): Storybook loads it by convention, so no file imports it.'] : []),
       'Framework entry points are the endpoints and jobs the snapshot records, an endpoint that is only the target of an outbound call (a fetch or HTTP client) left out as a client; package entries come from package.json main, module, types, exports and bin, mapped to the indexed file they name (a .js path to its .ts source), else shown at the manifest as not_indexed. A deploy entry is a module a Dockerfile, Compose service, Kubernetes workload or CI job runs, inferred from the command its deploy file writes.',
       ...generatedNote(ctx, 'entry points', input),
     ]
