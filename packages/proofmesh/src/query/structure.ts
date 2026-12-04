@@ -158,7 +158,7 @@ export function findCycles(db: Database.Database, o: { pathPrefix?: string; incl
 }
 
 // ---------- entry points ----------
-export type EntryPoint = { reason: 'not_imported' | 'endpoint' | 'job' | 'main' | 'bin' | 'exports' | 'deploy'; path: string; line: number; name: string | null; kind: string | null; id: string | null; manifest?: string; target?: string }
+export type EntryPoint = { reason: 'not_imported' | 'endpoint' | 'job' | 'main' | 'bin' | 'exports' | 'deploy' | 'storybook'; path: string; line: number; name: string | null; kind: string | null; id: string | null; manifest?: string; target?: string }
 
 /** Files of languages whose files use each other inside a package with no import: Java and Kotlin by package, Go by package directory. */
 const PACKAGE_FILES = /\.(?:java|kts?|go)$/
@@ -179,6 +179,9 @@ function usedAcrossFiles(db: Database.Database, inPrefix: (p: string) => boolean
   return new Set(rows.filter((r) => inPrefix(r.from)).map((r) => r.to))
 }
 
+/** A Storybook story file: the tool loads its exports by convention, so nothing imports them (#1077). */
+export const STORY_FILE = /\.stor(?:y|ies)\.(?:[cm]?[jt]sx?|mdx)$/
+
 /** Modules nothing in scope imports, then framework entry points (endpoints, jobs), the entries package manifests name and the modules deploy files run. */
 export function findEntryPoints(db: Database.Database, store: EvidenceStore, o: { pathPrefix?: string; includeTests: boolean; includeGenerated: boolean; isTest: (p: string) => boolean }): EntryPoint[] {
   const inPrefix = (p: string) => !o.pathPrefix || p.startsWith(o.pathPrefix)
@@ -187,7 +190,7 @@ export function findEntryPoints(db: Database.Database, store: EvidenceStore, o: 
     .filter((f) => !imported.has(f.path) && (o.includeTests || !o.isTest(f.path)))
   // A file of a package is used by another file of it with no import (Java, Kotlin, Go): it is used when another file's resolved or candidate use names a symbol in it (#950).
   const used = unimported.some((f) => PACKAGE_FILES.test(f.path)) ? usedAcrossFiles(db, inPrefix) : new Set<string>()
-  const modules = unimported.filter((f) => !used.has(f.path)).map((f): EntryPoint => ({ reason: 'not_imported', path: f.path, line: 1, name: null, kind: 'module', id: null }))
+  const modules = unimported.filter((f) => !used.has(f.path)).map((f): EntryPoint => ({ reason: STORY_FILE.test(f.path) ? 'storybook' : 'not_imported', path: f.path, line: 1, name: null, kind: 'module', id: null }))
   // An endpoint symbol that exists only as the target of an outbound call (a fetch, an HTTP client) is a client, not a route the code serves (#952).
   const framework = (db.prepare(`select s.id, s.kind, s.name, s.qualified_name, f.path, s.start_line as line from symbol s join file f on f.id = s.file_id where s.kind in ('endpoint', 'job') and ${UNDER}${notGenerated(o.includeGenerated)}
     and not (s.kind = 'endpoint' and exists (select 1 from assertion c where c.type = 'dispatches_to' and c.target_id = s.id and json_extract(c.detail, '$.direction') = 'outbound') and not exists (select 1 from assertion x where x.source_id = s.id))
@@ -336,7 +339,7 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
     const sites = found.length ? (candidateSites.get(c.id) as { n: number }).n + (byName.get(c.name) ?? 0) : 0
     if (sites) rows.push({ ...c, group: 'possibly_used', sites })
     else if (found.length) rows.push({ ...c, group: 'reachable_only_by', by: 'test' })
-    else if (framework.get(c.id, c.id, ...FRAMEWORK_TYPES)) rows.push({ ...c, group: 'reachable_only_by', by: 'framework' })
+    else if (framework.get(c.id, c.id, ...FRAMEWORK_TYPES) || STORY_FILE.test(c.path)) rows.push({ ...c, group: 'reachable_only_by', by: 'framework' })
     else if (pub.has(c.path) && (/\bexport\b/.test(modifiers({ name: c.name, evidence_id })) || exportList(evidence_id).has(c.name))) rows.push({ ...c, group: 'reachable_only_by', by: 'public_export' })
     else {
       // Ruby constants are not resolved (no autoload), so no class has a seen use: that is not evidence it is unused.
@@ -394,6 +397,7 @@ function unusedModules(db: Database.Database, o: { pathPrefix?: string; includeT
     if (!o.includeTests && isTestPath(m.path)) continue
     checked++
     if (named.has(m.path)) continue
+    if (STORY_FILE.test(m.path)) { out.push({ ...row, group: 'reachable_only_by', by: 'framework' }); continue }
     const from = [...(importers.all({ file: file_id }) as string[]), ...(usedFrom.all(file_id, ...USE_TYPES) as Array<{ path: string }>).map((r) => r.path)]
     if (from.some((p) => o.includeTests || !isTestPath(p))) continue
     out.push(from.length ? { ...row, group: 'reachable_only_by', by: 'test' } : pub.has(m.path) ? { ...row, group: 'reachable_only_by', by: 'public_export' } : { ...row, group: 'unused' })

@@ -1476,7 +1476,7 @@ min_tokens?: number
 
 export interface FindEntryPointsData {
 entries: {
-reason: ("not_imported" | "endpoint" | "job" | "main" | "bin" | "exports" | "deploy")
+reason: ("not_imported" | "endpoint" | "job" | "main" | "bin" | "exports" | "deploy" | "storybook")
 path: string
 line: number
 name: (string | null)
@@ -1514,6 +1514,7 @@ main: number
 bin: number
 exports: number
 deploy: number
+storybook: number
 }
 }
 
