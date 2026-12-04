@@ -6307,6 +6307,12 @@
     "FR10231": [
       "packages/proofmesh/test/typescript-lazy-default-987.test.ts"
     ],
+    "FR10490": [
+      "packages/proofmesh/test/gradle-plugin-configurations-1014.test.ts"
+    ],
+    "FR10491": [
+      "packages/proofmesh/test/gradle-plugin-configurations-1014.test.ts"
+    ],
     "FR10050": [
       "packages/proofmesh/test/pii-sibling-969.test.ts"
     ],

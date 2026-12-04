@@ -3,6 +3,7 @@
 All notable changes are listed here. The format follows Keep a Changelog; versions follow semantic versioning.
 
 ## Unreleased
+- Gradle `optional(project(":x"))` and any plugin-defined configuration is a declared project dependency (Closes #1014; FR10490, FR10491): only a fixed list of configuration names was read, so modules declaring `optional(...)` lost cross-module resolution such as inherits; the build adapter (0.3.11) now reads any `<name>(project(...))` call in a `dependencies {}` block.
 - A lazily loaded component is a use (Closes #987; FR10230, FR10231): a literal `import('./x')` references the default export (or `.then((m) => m.X)`'s export X) of the module, so Angular `loadComponent` pages no longer read as unused.
 - `index --rev` writes the commit's blobs, not eol-converted files (#984; FR10220 to FR10224): the commit was written with `git checkout-index`, which applied `.gitattributes` conversions (`eol=crlf`, `text`, `ident`, filter drivers) and `core.autocrlf`, so the snapshot hashed, sized and byte-addressed converted bytes that were not the commit's. It now lists the tree with `ls-tree` and streams the blobs from one `cat-file --batch`, writing each file byte for byte (symlinks, executable bits and gitlinks as before), with a guard against a path leaving the tree.
 - The CLI starts when its build has no compile-cache module (FR10185): a linked clone pulled but not rebuilt crashed on every command after #625, and the plugin's status line showed `unknown (Node.js v26...)`; the launcher now runs uncached instead.
