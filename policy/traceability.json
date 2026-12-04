@@ -6811,6 +6811,21 @@
     "FR10804": [
       "packages/proofmesh/test/write-overlap-624.test.ts"
     ],
+    "FR10835": [
+      "packages/proofmesh/test/unused-endpoint-classes-1072.test.ts"
+    ],
+    "FR10836": [
+      "packages/proofmesh/test/unused-endpoint-classes-1072.test.ts"
+    ],
+    "FR10837": [
+      "packages/proofmesh/test/unused-endpoint-classes-1072.test.ts"
+    ],
+    "FR10838": [
+      "packages/proofmesh/test/unused-endpoint-classes-1072.test.ts"
+    ],
+    "FR10839": [
+      "packages/proofmesh/test/unused-endpoint-classes-1072.test.ts"
+    ],
     "FR10680": [
       "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
     ],

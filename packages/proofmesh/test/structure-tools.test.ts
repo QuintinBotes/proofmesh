@@ -93,7 +93,7 @@ describe('FR940 find_unused: code nothing uses, and what only tests, frameworks 
 
   it('FR940 a member only a framework route reaches is listed under reachable_only_by framework, with top_level_only false', () => {
     const rows = (data('find_unused', { kinds: ['class', 'method'], path_prefix: 'src/items', top_level_only: false }).data.symbols as Row[]).map((r) => [r.qualified_name, r.group, r.by ?? null])
-    expect(rows).toEqual([['src/items.controller:ItemsController', 'unused', null], ['src/items.controller:ItemsController.list', 'reachable_only_by', 'framework']])
+    expect(rows).toEqual([['src/items.controller:ItemsController', 'reachable_only_by', 'framework'], ['src/items.controller:ItemsController.list', 'reachable_only_by', 'framework']])
   })
 
   it('FR940 with include_tests, a use from test code counts and test code is checked too', () => {
