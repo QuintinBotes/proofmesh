@@ -92,8 +92,8 @@ export function marksOf(rows: Row[], t: Terrain, head: Map<string, number>, base
     const deleted = !r.dependent && r.changed.change === 'deleted'
     const point = (deleted ? base : head).get(r.id) ?? -1
     if (point >= 0) { marks.push({ kind, row: r, title, point, ...(deleted ? { base: true } : {}) }); continue }
-    // An importing file, or a module (a changed one, or a barrel that references it; its name is its path), has no point: it is drawn at its file's cell.
-    const file = r.dependent ? r.dependent.relation === 'imports' || r.dependent.name === r.dependent.path : r.changed.name === r.changed.path
+    // An importing file, or a changed module (whose name is its path), has no point: it is drawn at its file's cell.
+    const file = r.dependent ? r.dependent.relation === 'imports' : r.changed.name === r.changed.path
     const cell = file && !deleted ? cellOf((r.dependent ?? r.changed).path) : -1
     if (cell >= 0) marks.push({ kind, row: r, title, cell })
     else unplaced++

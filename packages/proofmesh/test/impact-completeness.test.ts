@@ -54,7 +54,7 @@ const SCENARIO_1 = [
   '  calls analystScore src/roles/analyst.ts:3 tested: analystScoreDoubles test/analyst.test.ts:2 call depth=1',
   '  calls auditorScore src/roles/auditor.ts:3 neither',
   '  calls managerScore src/roles/manager.ts:3 changed',
-  '  references src/index.ts:1 neither',
+  '  imports src/index.ts:1 neither',
 ]
 
 describe('FR108 FR109 FR110 FR111 FR112 FR113 FR114 impact_completeness: what a change reaches, and which of it the diff or a test covers (fixtures/change-reach)', () => {
@@ -79,7 +79,7 @@ describe('FR108 FR109 FR110 FR111 FR112 FR113 FR114 impact_completeness: what a 
       ['calls', 'analystScore', 'src/roles/analyst.ts', 3, null, 'tested'],
       ['calls', 'auditorScore', 'src/roles/auditor.ts', 3, null, 'neither'],
       ['calls', 'managerScore', 'src/roles/manager.ts', 3, null, 'changed'],
-      ['references', 'src/index.ts', 'src/index.ts', 1, null, 'neither'],
+      ['imports', 'index.ts', 'src/index.ts', 1, null, 'neither'],
     ])
     expect(data.totals).toEqual({ changed_symbols: 2, dependents: 4, changed: 1, tested: 1, neither: 2, by_basis: { observed: 4, inferred: 0 } })
   }, 180000)
@@ -97,7 +97,7 @@ describe('FR108 FR109 FR110 FR111 FR112 FR113 FR114 impact_completeness: what a 
     const chain = (name: string) => data.changed[1]!.dependents.find((x) => x.name === name)!.chain.map((h) => [h.name, `${h.path}:${h.line}`, typeof h.assertion_id])
     expect(chain('auditorScore')).toEqual([['auditorScore', 'src/roles/auditor.ts:3', 'string'], ['mean', 'src/stats.ts:1', 'undefined']])
     expect(chain('report')).toEqual([['report', 'src/report.ts:3', 'string'], ['analystScore', 'src/roles/analyst.ts:3', 'string'], ['mean', 'src/stats.ts:1', 'undefined']])
-    expect(chain('src/index.ts')).toEqual([['src/index.ts', 'src/index.ts:1', 'string'], ['mean', 'src/stats.ts:1', 'undefined']])
+    expect(chain('index.ts')).toEqual([['index.ts', 'src/index.ts:1', 'string'], ['mean', 'src/stats.ts:1', 'undefined']])
     // Each hop's assertion is the relationship read_evidence and get_relationships name: the call from report to analystScore.
     const hop = data.changed[1]!.dependents.find((x) => x.name === 'report')!.chain[0]!
     const rels = tool(d, 'get_relationships', { repository_id: repoId(d, repo), subject_id: data.changed[1]!.dependents.find((x) => x.name === 'report')!.id, direction: 'out', types: ['calls'] }).data as { relationships: Array<{ assertion_id: string }> }
@@ -125,7 +125,7 @@ describe('FR108 FR109 FR110 FR111 FR112 FR113 FR114 impact_completeness: what a 
       SCENARIO_1[2],
       '  calls auditorScore src/roles/auditor.ts:3 changed',
       SCENARIO_1[4],
-      '  references src/index.ts:1 changed',
+      '  imports src/index.ts:1 changed',
     ])
     expect(summary(out.stdout)).toBe('summary: 3 changed symbols; 4 dependents: 3 changed, 1 tested, 0 neither')
     expect(out.status, out.stderr).toBe(0)

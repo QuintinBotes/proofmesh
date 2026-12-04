@@ -55,7 +55,7 @@ test.describe('Change review on fixtures/change-reach, base..head', () => {
       'calls analystScore src/roles/analyst.ts:3 tested: analystScoreDoubles test/analyst.test.ts:2 call depth=1',
       'calls auditorScore src/roles/auditor.ts:3 neither',
       'calls managerScore src/roles/manager.ts:3 changed',
-      'references src/index.ts src/index.ts:1 neither',
+      'imports index.ts src/index.ts:1 neither',
     ])
     await expect(page.getByTestId('change-summary')).toHaveText('2 changed symbols; 4 dependents: 1 changed, 1 tested, 2 neither')
     await expect(page.getByTestId('change-gate')).toHaveText('Gate failing: 2 dependents neither changed nor tested')
@@ -106,7 +106,7 @@ test.describe('Change review on fixtures/change-reach, base..head', () => {
     await expect(page.locator('.change-mark[data-kind="neither"][data-name="auditorScore"] circle')).toHaveAttribute('stroke-dasharray', '4 3')
     await expect(page.locator('.change-mark[data-kind="changed"][data-name="managerScore"] circle')).not.toHaveAttribute('stroke-dasharray')
     // The importing file has no symbol of its own on the map, so its ring is at its nearest directory's cell; every row has a mark.
-    await expect(page.locator('.change-mark[data-kind="neither"][data-name="src/index.ts"]')).toHaveCount(1)
+    await expect(page.locator('.change-mark[data-kind="neither"][data-name="index.ts"]')).toHaveCount(1)
     await expect(page.locator('.change-mark')).toHaveCount(6)
     await expect(page.getByRole('list', { name: 'Change legend' }).getByRole('listitem')).toHaveText([
       'changed symbol: filled dot with a ring 2', 'added symbol: filled dot 0', 'removed symbol: cross at its old place 0',

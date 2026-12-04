@@ -57,7 +57,7 @@
           "ruleIndex": 0,
           "level": "warning",
           "message": {
-            "text": "src/index.ts references mean (src/stats.ts:1, modified); the change neither updates nor tests it."
+            "text": "src/index.ts imports mean (src/stats.ts:1, modified); the change neither updates nor tests it."
           },
           "locations": [
             {
@@ -73,7 +73,7 @@
             }
           ],
           "properties": {
-            "relation": "references",
+            "relation": "imports",
             "basis": "observed",
             "changed": {
               "name": "mean",

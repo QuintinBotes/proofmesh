@@ -162,8 +162,9 @@ export function complete(c: { sym: Sym; change: Changed['change']; snap: Snap },
   const testCode = (s: { id?: string; path: string; file_id: string }) => inTestCode(db, s, o.isTest)
   const site = db.prepare('select f.path, e.start_line as line from assertion_evidence ae join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id where ae.assertion_id = ? order by e.start_byte limit 1')
   const symbol = db.prepare(`${SYMBOL_SQL} where s.id = ?`)
+  // A re-export is not a use (#1055): the barrel's importers are dependents through their own edges.
   const inbound = (id: string, types: string[]) => [
-    ...db.prepare(`select e.src, e.type, e.assertion_id, ${inferredSql()} as inferred, ${closedSql()} as closed, ${nonVirtualSql()} as non_virtual from edge e join assertion a on a.id = e.assertion_id where e.dst = ? and e.resolution = 'resolved' and e.type in (${types.map(() => '?').join(',')})`).all(id, ...types) as Array<{ src: string; type: string; assertion_id: string; inferred: number; closed: string | null; non_virtual?: string | null }>,
+    ...db.prepare(`select e.src, e.type, e.assertion_id, ${inferredSql()} as inferred, ${closedSql()} as closed, ${nonVirtualSql()} as non_virtual from edge e join assertion a on a.id = e.assertion_id where e.dst = ? and e.resolution = 'resolved' and e.type in (${types.map(() => '?').join(',')}) and not (e.type = 'references' and json_extract(a.detail, '$.use') = 're_export')`).all(id, ...types) as Array<{ src: string; type: string; assertion_id: string; inferred: number; closed: string | null; non_virtual?: string | null }>,
     ...(follow.on ? candidatesTo(db, [id], types).map((x) => ({ src: x.src, type: x.type, assertion_id: x.assertion_id, inferred: 1, closed: null, non_virtual: null })) : []),
   ]
 

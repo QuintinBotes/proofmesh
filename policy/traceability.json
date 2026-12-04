@@ -6460,6 +6460,15 @@
     "FR10713": [
       "packages/proofmesh/test/session-trail.test.ts"
     ],
+    "FR10714": [
+      "packages/proofmesh/test/barrel-994.test.ts"
+    ],
+    "FR10715": [
+      "packages/proofmesh/test/barrel-994.test.ts"
+    ],
+    "FR10716": [
+      "packages/proofmesh/test/barrel-994.test.ts"
+    ],
     "FR10460": [
       "packages/proofmesh/test/go-implements-1013.test.ts"
     ],

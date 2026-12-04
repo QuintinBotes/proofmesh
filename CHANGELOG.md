@@ -3,6 +3,7 @@
 All notable changes are listed here. The format follows Keep a Changelog; versions follow semantic versioning.
 
 ## Unreleased
+- A re-export is not a dependent (FR10714 to FR10716): `analyze_impact`, the session trail, `find_tests` and `impact_completeness` skip the `references` edge of `export { x } from './y'`, so a barrel is not listed as affected by a change to x; its importers still are. `get_relationships` still shows the edge.
 - `get_session_trail` lists the dependents `analyze_impact` lists, including those reached only by a direct `references` edge (Closes #1053; FR10710 to FR10713): a barrel that re-exports a changed function was missing from `searched_only` and `never_seen` since #1000; the trail now uses `analyze_impact`'s own walk.
 - A TypeScript barrel re-export counts as a reference (Refs #994; FR10353 to FR10355): `export { prettifyError } from "../core/index.js"` is a `references` edge from the barrel to the function, so it is no longer read as unreferenced. The TypeScript adapter is 0.2.37.
 - Hono `app.route(prefix, makeRoutes())` prefixes the routes of the sub-app a function returns (Closes #1006; FR10380, FR10381): the mount was read only for a variable, so the routes read `GET /` and `GET count` instead of `GET widgets` and `GET widgets/count`. The TypeScript adapter is 0.2.38.
