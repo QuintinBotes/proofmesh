@@ -2933,7 +2933,12 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     // The syntax tier reads no macro expansion, so a Rust trait's implementers written by `macro_rules!` are never rows.
     const rustTrait = direction !== 'out' && !isFile && !isExternal && types.includes('implements')
       && !!ctx.db.prepare("select 1 from symbol s join file f on f.id = s.file_id where s.id = ? and s.kind = 'interface' and f.path like '%.rs'").get(subject)
+    // Inbound edges that act like calls (a handler is reached by dispatches_to, not calls) but were not asked for are no row here: say how many and how to list them (#1018).
+    const callLike = ['dispatches_to', 'handles', 'consumes'].filter((t) => !types.includes(t))
+    const callLikeIn = direction !== 'out' && !isFile && !isExternal && callLike.length
+      ? (ctx.db.prepare(`select count(*) as n from assertion where target_id in (${sp}) and type in (${callLike.map(() => '?').join(',')}) and resolution in (${rp})`).get(...ids, ...callLike, ...resolutions) as { n: number }).n : 0
     const limitations = [
+      ...(callLikeIn ? [`${callLikeIn} more inbound ${callLike.join(', ')} edge${callLikeIn === 1 ? '' : 's'} reach${callLikeIn === 1 ? 'es' : ''} this symbol but ${callLikeIn === 1 ? 'is' : 'are'} not in the types asked (${types.join(', ')}); pass types [${[...types, ...callLike].map((t) => `"${t}"`).join(', ')}] to list ${callLikeIn === 1 ? 'it' : 'them'}.`] : []),
       ...(otherWay ? [direction === 'out' ? `No ${types.join(' or ')} row leaves this symbol, but ${otherWay} arrive${otherWay === 1 ? 's' : ''} at it (a route exposes its action, not the reverse); pass direction in or both to list ${otherWay === 1 ? 'it' : 'them'}.` : `No ${types.join(' or ')} row arrives at this symbol, but ${otherWay} leave${otherWay === 1 ? 's' : ''} it; pass direction out or both to list ${otherWay === 1 ? 'it' : 'them'}.`] : []),
       ...(rustTrait ? ['Impls of this trait that a macro_rules! invocation generates are not read, so the implementers listed may be incomplete.'] : []),
       ...(unboundHeritage ? [`${unboundHeritage} unresolved implements or inherits site${unboundHeritage === 1 ? ' names' : 's name'} this symbol's name but could not be bound to it (often a module with no declared dependency on this one), so the implementers and subclasses listed may be incomplete.`] : []),
