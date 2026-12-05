@@ -20,6 +20,23 @@ export function cloneFile(from: string, to: string): void {
   fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE)
 }
 
+/** Above this a sealed file is not read through: reading gigabytes would cost more than the pages a one-file patch touches (#625). */
+export const READ_THROUGH_MAX_BYTES = 512 * 1024 * 1024
+
+/**
+ * Reads a file once, in order, so its pages are in memory. A clone shares the sealed file's blocks but none of its cached pages, and a sealed
+ * file read only in part since it was written is much the same: one sequential read (about 22 ms for 100 MB) spares a patch a random read
+ * from disk for every page its whole-table scans touch, which was most of a one-edit index (#625). A file over `max` is left alone: there the
+ * patch reads only the pages it touches, as before.
+ */
+export function readThrough(file: string, max = READ_THROUGH_MAX_BYTES): void {
+  const fd = fs.openSync(file, 'r'), chunk = Buffer.allocUnsafe(1 << 20)
+  try {
+    if (fs.fstatSync(fd).size > max) return
+    while (fs.readSync(fd, chunk) > 0) { /* into the page cache */ }
+  } finally { fs.closeSync(fd) }
+}
+
 export const deltaPath = (dataDir: string, snapshotId: string) => path.join(dataDir, 'snapshots', `${snapshotId}.delta`)
 const sealed = (dataDir: string, snapshotId: string) => path.join(dataDir, 'snapshots', `${snapshotId}.db`)
 
@@ -198,17 +215,27 @@ let exitHook = false
  * A whole file for a snapshot kept as a delta: the sealed file at the end of its chain, copied and patched with each delta in turn. The copy
  * lives in `cache/materialised/<pid>/` until this process ends (or a later process finds the pid gone), so reading a snapshot twice builds it once.
  */
+/**
+ * The one delta that rebuilds `snapshotId` from the whole sealed file its chain of deltas ends at, the chain composed (as `retireDelta` composes):
+ * applied once, it costs one pass however many edits the chain has grown by, where applying each delta cost a pass of its own, seconds for a
+ * snapshot a revert made current again after many edits (#625). Undefined when the snapshot is not kept as a delta.
+ */
+export function chainDelta(dataDir: string, snapshotId: string): Delta | undefined {
+  const chain: Delta[] = []
+  for (let at = snapshotId, d = readDelta(dataDir, at); d; at = d.base, d = readDelta(dataDir, at)) {
+    chain.push(d)
+    if (chain.length > 10_000) throw new Error(`snapshot deltas of ${snapshotId} loop`)
+  }
+  return chain.length ? chain.reduce((inner, outer) => compose(inner, outer)) : undefined
+}
+
 export function materialise(dataDir: string, snapshotId: string, verifyBase: (id: string) => void): string | undefined {
   const known = made.get(`${dataDir}\n${snapshotId}`)
   if (known && fs.existsSync(known)) return known
-  const chain: Delta[] = []
-  let at = snapshotId
-  for (let d = readDelta(dataDir, at); d; d = readDelta(dataDir, at)) {
-    chain.push(d)
-    at = d.base
-    if (chain.length > 10_000) throw new Error(`snapshot deltas of ${snapshotId} loop`)
-  }
-  if (!chain.length || !fs.existsSync(sealed(dataDir, at))) return undefined
+  const whole = chainDelta(dataDir, snapshotId)
+  if (!whole) return undefined
+  const at = whole.base
+  if (!fs.existsSync(sealed(dataDir, at))) return undefined
   verifyBase(at)
   const root = path.join(dataDir, 'cache', 'materialised')
   sweepStale(root)
@@ -217,12 +244,14 @@ export function materialise(dataDir: string, snapshotId: string, verifyBase: (id
   if (!exitHook) { exitHook = true; process.on('exit', () => { try { fs.rmSync(path.join(root, String(process.pid)), { recursive: true, force: true }) } catch { /* the next process sweeps it */ } }) }
   const file = path.join(dir, `${snapshotId}.db`), tmp = `${file}.tmp`
   cloneFile(sealed(dataDir, at), tmp)
+  // The clone has none of the sealed file's cached pages, and applying the deltas reads them at random (#625).
+  readThrough(tmp)
   fs.chmodSync(tmp, 0o600)
   const db = new Database(tmp)
   try {
     db.pragma('foreign_keys = OFF')
     db.pragma('journal_mode = OFF')
-    for (const d of chain.reverse()) db.transaction(() => apply(db, d))()
+    db.transaction(() => apply(db, whole))()
   } finally {
     db.close()
   }
