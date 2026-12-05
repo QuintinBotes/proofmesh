@@ -22,7 +22,7 @@ import { EvidenceStore } from '../evidence/store.js'
 import { assignRuns, manifestHash, unstable } from './freshness.js'
 import { bodyHasher, fillBodyHashes } from './body-hash.js'
 import { type Measuring, METRICS_VERSION, startMetrics } from './metrics.js'
-import { fileTermWriter, fillTerms, TERMS_VERSION } from './terms.js'
+import { fileTermWriter, fillTerms, precomputeTerms, TERMS_VERSION } from './terms.js'
 import { idleWork } from './idle.js'
 import { adapterBudget, AdapterBudgetError, adapterLastRead, AdapterProcess, AdapterProtocolError, PROTOCOL_VERSION } from './adapter-host.js'
 import { assemble, FactCache, fileKeys, replayFacts, splitByFile, type FileFacts, type ReplayFact } from './fact-cache.js'
@@ -407,6 +407,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     early.clear()
     // The adapters take their time to load the project; the validators for what they send are compiled meanwhile (#625).
     warmAdapterSchemas()
+    // And the terms of the captured files are worked out, for the rows a whole build writes later (#624).
+    const readyTerms = precomputeTerms(captured.filter((c) => !notUtf8.has(c.path)), (h) => store.read(h), Promise.all(started.map((s) => s.answered))).catch(() => undefined)
     // While the adapters load, the cached facts of the files whose content the current snapshot already had are read ahead (#625).
     cache = new FactCache(dataDir)
     if (headMeta) {
@@ -568,7 +570,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const writer = new FactWriter(db, store, repo.id, fileId, hashOf, configPaths, !!patch)
       // A whole build hashes each batch's declarations and indexes its files' terms while it waits for the next (#624); what is left, the stages do.
       const idle = idleWork(db, adapterLastRead)
-      const hashBodies = bodyHasher(db, store, true), writeTerms = fileTermWriter(db, store)
+      const ready = patch ? undefined : await readyTerms
+      const hashBodies = bodyHasher(db, store, true), writeTerms = fileTermWriter(db, store, ready)
       const early = (response: Pick<AnalyzeResponse, 'symbols' | 'file_results'>) => {
         for (const p of new Set(response.symbols.map((s) => s.path))) { const h = hashOf.get(p); if (h) idle.add(() => void hashBodies({ id: fileId(p), content_hash: h })) }
         for (const f of response.file_results) { const h = hashOf.get(f.path); if (h && f.status === 'ok') idle.add(() => writeTerms({ id: fileId(f.path), path: f.path, content_hash: h })) }
@@ -1079,7 +1082,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       if (Object.keys(redacted).length) db.prepare("insert into meta (key, value) values ('secrets_redacted', ?)").run(canonicalJson(redacted))
       if (unreadable.length) db.prepare("insert into meta (key, value) values ('body_hash_missing', ?)").run(canonicalJson({ count: unreadable.length, paths: unreadable.slice(0, 20) }))
       if (patch) for (const table of ['term', 'term_file']) db.prepare(`delete from ${table} where file_id in (select value from json_each(?))`).run(JSON.stringify(pFileIds))
-      fillTerms(db, store, patchedFiles, writeProgress('search terms'))
+      fillTerms(db, store, patchedFiles, writeProgress('search terms'), ready)
       restoreIndexes(db, writeProgress('database indexes'))
       // A key the core had to disambiguate means an adapter named two declarations alike: recorded, never silent (FR147).
       const disambiguated = patch ? mergeDisambiguated((JSON.parse(patch.meta.get('key_disambiguated') ?? '{"keys":[]}') as { keys: Array<[string, string]> }).keys, writer.disambiguated, patch.files, runs.flatMap((r) => r.sources.map((x) => x.path))) : writer.disambiguated
