@@ -7220,6 +7220,24 @@
     "FR11186": [
       "packages/proofmesh/test/net-symbol-moves-625.test.ts"
     ],
+    "FR11284": [
+      "packages/proofmesh/test/early-start-624.test.ts"
+    ],
+    "FR11285": [
+      "packages/proofmesh/test/early-start-624.test.ts"
+    ],
+    "FR11282": [
+      "packages/proofmesh/test/workspace-links-624.test.ts"
+    ],
+    "FR11283": [
+      "packages/proofmesh/test/workspace-links-624.test.ts"
+    ],
+    "FR11280": [
+      "packages/proofmesh/test/cold-build.test.ts"
+    ],
+    "FR11281": [
+      "packages/proofmesh/test/cold-build.test.ts"
+    ],
     "FR11220": [
       "packages/proofmesh/test/typescript-warm-625.test.ts"
     ],

@@ -178,7 +178,7 @@ function resumable(file: string): boolean {
  * when no one can write it through the link: it has no write permission and the index does not run as root, who writes regardless; else
  * the file is a copy.
  */
-export function syncWorkspace(dir: string, files: Array<{ path: string; hash: string }>, store: EvidenceStore): void {
+export async function syncWorkspace(dir: string, files: Array<{ path: string; hash: string }>, store: EvidenceStore): Promise<void> {
   const want = new Map(files.map((f) => [f.path, f.hash]))
   if (fs.existsSync(dir)) {
     for (const e of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
@@ -187,6 +187,7 @@ export function syncWorkspace(dir: string, files: Array<{ path: string; hash: st
     }
   }
   const link = process.platform !== 'win32' && process.getuid?.() !== 0
+  const links: Array<Promise<void>> = []
   for (const [p, hash] of want) {
     const target = path.join(dir, p), object = store.objectPath(hash)
     const there = fs.lstatSync(target, { throwIfNoEntry: false }), own = fs.statSync(object, { throwIfNoEntry: false })
@@ -195,8 +196,12 @@ export function syncWorkspace(dir: string, files: Array<{ path: string; hash: st
     if (there) fs.rmSync(target, { recursive: true, force: true })
     fs.mkdirSync(path.dirname(target), { recursive: true })
     // A copy where a link cannot be made or would not be read only; never written through a link that is there, which is an evidence object.
-    try { if (!link || !readOnly) throw new Error('not linked'); fs.linkSync(object, target) } catch { fs.rmSync(target, { force: true }); fs.writeFileSync(target, store.read(hash)!) }
+    const copy = () => { fs.rmSync(target, { force: true }); fs.writeFileSync(target, store.read(hash)!) }
+    // The links are made together on the thread pool: one at a time, a first index of 500 files waited about 0.12 s for them (#624).
+    if (link && readOnly) links.push(fs.promises.link(object, target).catch(copy))
+    else copy()
   }
+  await Promise.all(links)
 }
 
 /** A failed adapter call as the index reports it: the adapter named once, and which adapters had finished, for the run report. */
@@ -261,6 +266,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
   const progress = (p: Progress) => onProgress?.(p)
   let runs: AdapterRun[] = []
   const early = new Map<string, AdapterProcess>()
+  /** A first index's helper processes, started with its adapters once the files are assigned; startHelpers takes them before starting more. */
+  const spare = new Map<string, AdapterProcess[]>()
   const finished: string[] = []
   let jobDir: string | undefined
   let cache: FactCache | undefined
@@ -316,6 +323,14 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       run.budgetMb = budget.mb
       run.budgetSource = budget.source
     }
+    // A first index starts its adapters, and the helpers that share their files, once the files are assigned: they load while the files are captured and linked (#624).
+    if (!last) for (const run of runs) {
+      if (early.has(run.spec.id)) continue
+      try { catalog.verifyExtensions(run.spec.id) } catch { continue }
+      const start = () => new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb)
+      early.set(run.spec.id, start())
+      spare.set(run.spec.id, Array.from({ length: analysisWorkers(run.spec.id, run.sources.length) - 1 }, start))
+    }
 
     progress({ phase: 'capture', done: 0, total: discovered.length })
     const captured: Captured[] = []
@@ -368,7 +383,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
 
     // The repository's index lock is held, so no other index uses its workspace.
     const workspace = path.join(dataDir, 'staging', 'workspace', repo.id)
-    syncWorkspace(workspace, captured.filter((c) => !notUtf8.has(c.path)), store)
+    await syncWorkspace(workspace, captured.filter((c) => !notUtf8.has(c.path)), store)
     const memoryRestarts: NonNullable<IndexResult['memoryRestarts']> = []
     // Every adapter loads its project at once, so the stage waits on the slowest and not on the sum (`--timings` charges the wait to the last adapter's initialize stage).
     type Share = { directory: string; part: number; parts: number }
@@ -384,7 +399,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     const startHelpers = (run: AdapterRun, files: number, share?: Share) => {
       if (run.helpers) return
       run.helpers = Array.from({ length: analysisWorkers(run.spec.id, files) - 1 }, (_, i) => {
-        const proc = new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb)
+        const proc = spare.get(run.spec.id)?.shift() ?? new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb)
         return { proc, ready: proc.initialize(request(run, share && { ...share, part: i + 1 })).then(() => true, () => false) }
       })
       if (run.helpers.length) log('debug', 'analysis helpers started', { adapter: run.spec.id, helpers: run.helpers.length, files })
@@ -416,8 +431,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       if (share) void Promise.allSettled([answered, ...run.helpers!.map((h) => h.ready)]).then(() => fs.rmSync(share.directory, { recursive: true, force: true }))
       return { run, answered: answered.then((init) => ({ init }), (error: unknown) => ({ error })) }
     })
-    for (const p of early.values()) p.discard()
+    for (const p of [...early.values(), ...[...spare.values()].flat()]) p.discard()
     early.clear()
+    spare.clear()
     // The adapters take their time to load the project; the validators for what they send are compiled meanwhile (#625).
     warmAdapterSchemas()
     // And the terms of the captured files are worked out, for the rows a whole build writes later (#624).
@@ -1195,7 +1211,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     throw e
   } finally {
     cache?.close()
-    for (const p of early.values()) p.discard()
+    for (const p of [...early.values(), ...[...spare.values()].flat()]) p.discard()
     for (const r of runs) { stopHelpers(r); await Promise.all((r.helpers ?? []).map((h) => h.closing)); await (r.closing ?? r.process?.shutdown()) }
     if (jobDir) fs.rmSync(jobDir, { recursive: true, force: true })
     // The outcome is recorded before the lock is free: a reader that finds the lock free and the job still running knows it was interrupted (#130).

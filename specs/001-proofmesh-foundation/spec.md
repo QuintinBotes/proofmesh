@@ -550,7 +550,7 @@ An agent indexes again after every edit. A body edit in one TypeScript file used
 
 The first index is the first impression. On the parity fixture each of the index host and the TypeScript adapter peaked near 500 MB for 60 to 160 MB of live data, and capture spent most of its time in one fsync per file. These requirements bound both processes' resident memory and take the fsyncs off the main thread, with the same facts, snapshot id and sealed bytes.
 
-- FR1240: MUST start the index host and every JavaScript adapter with `--max-semi-space-size=4 --heap-growing-percent=25` ahead of the heap limit the budget or the rule sets, so a heap flag the person gives the CLI still wins.
+- FR1240: MUST start the index host with `--max-semi-space-size=4 --heap-growing-percent=25`, and every JavaScript adapter with the flags of FR11280, ahead of the heap limit the budget or the rule sets, so a heap flag the person gives the CLI still wins.
 - FR1241: MUST write each captured object without a synchronous fsync and make every object the capture wrote or found already stored durable, by an fsync of each on the thread pool, before the snapshot that cites them is sealed; an index makes the same number of synchronous fsyncs whatever its file count.
 - FR1242: MUST keep, in the TypeScript adapter, a per-position UTF-8 offset map only for a file whose text holds a character outside ASCII; an ASCII file's offsets are its positions plus its byte order mark.
 - FR1243: MUST make, in the TypeScript adapter, each file's facts JSON text once the file is read, and write a reply as one line a megabyte at a time, after the whole result is made.
@@ -3100,3 +3100,9 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR11224: MUST let indexes of different repositories run at once, each with a warm process of its own.
 - FR11225: MUST run the plugin's background re-index after an edit with `PROOFMESH_WARM=1`.
 - FR11226: MUST give each of FR11220 to FR11225 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR11280: MUST start every JavaScript adapter with `--max-semi-space-size=16 --heap-growing-percent=25`, a young generation four times the index host's, so the TypeScript checker's short-lived objects cost fewer scavenges (#624); the index host keeps `--max-semi-space-size=4`.
+- FR11281: MUST give FR11280 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`; the sealed snapshot is the one the build before this change seals.
+- FR11282: MUST make the hard links of the adapters' workspace (FR8820) together, on the thread pool, once each path's stale entry is removed and its directory made, and await them all before any adapter is initialized; a link that cannot be made gives a copy of the object, as before (#624).
+- FR11283: MUST give FR11282 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`; the sealed snapshot is the one the build before this change seals.
+- FR11284: MUST, on a repository's first index, start each adapter that has files, and the helpers that will share its files (FR11070), as soon as the files are assigned to adapters, before they are captured and linked into the workspace, so the processes load while the host captures; a process this index then does not use is stopped, as an adapter started before discovery is (#624).
+- FR11285: MUST give FR11284 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`; the sealed snapshot is the one the build before this change seals.
