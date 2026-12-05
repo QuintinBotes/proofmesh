@@ -30,5 +30,10 @@ describe('#625 a snapshot kept whole is not diffed on every seal', () => {
     expect(new Set([first, second, third]).size).toBe(3)
     expect([has(d, first, 'db'), has(d, first, 'delta')]).toEqual([true, false])
     expect(has(d, third, 'db')).toBe(true)
+    // Retired, the snapshot takes its record of staying whole with it.
+    const marker = path.join(d, 'cache', 'whole', first)
+    expect(fs.existsSync(marker)).toBe(true)
+    expect(cli(['--data-dir', d, 'gc', '--keep', '1']).status).toBe(0)
+    expect([has(d, first, 'db'), fs.existsSync(marker)]).toEqual([false, false])
   }, 180000)
 })
