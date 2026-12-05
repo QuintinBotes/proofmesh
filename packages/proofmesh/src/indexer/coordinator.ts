@@ -88,6 +88,29 @@ export const analysisVersions = () => ({ format_version: FORMAT_VERSION, format_
 const IMPORT_KINDS = ['static', 're_export', 'type_only']
 
 const BATCH = () => Number(process.env.PROOFMESH_INDEX_BATCH) || 200
+/**
+ * A batch's symbols, then its position facts, in one transaction as before, a file at a time with the event loop let run every few
+ * milliseconds: the adapters' replies are read and their next chunks sent while it is written, not after (#624). The rows and their order
+ * are those of one call: a file's symbols are keyed together (`stableKeys` groups by path), and a batch whose symbols are not in runs by
+ * file is written in one call.
+ */
+export async function writeBatch(db: Database.Database, writer: Pick<FactWriter, 'symbols' | 'positionFacts'>, response: AnalyzeResponse, producer: Producer, done: () => void): Promise<void> {
+  const files: Array<AnalyzeResponse['symbols']> = []
+  for (const s of response.symbols) if (files.at(-1)?.[0]!.path === s.path) files.at(-1)!.push(s); else files.push([s])
+  const symbols = new Set(files.map((f) => f[0]!.path)).size === files.length ? files : [response.symbols]
+  let since = performance.now()
+  const breathe = async () => { if (performance.now() - since >= 4) { await new Promise((resolve) => setImmediate(resolve)); since = performance.now() } }
+  db.exec('begin')
+  try {
+    for (const part of symbols) { writer.symbols(part, producer); await breathe() }
+    for (const file of response.file_results) { writer.positionFacts([file], producer); await breathe() }
+    done()
+    db.exec('commit')
+  } catch (e) {
+    if (db.inTransaction) db.exec('rollback')
+    throw e
+  }
+}
 /** The journal text of a batch, written a megabyte at a time: the bytes of `JSON.stringify(raw)` without one string and one buffer of the whole batch (#32). */
 export function writeJournal(file: string, raw: AnalyzeResponse): void {
   const fd = fs.openSync(file, 'w')
@@ -831,7 +854,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
               if (run.spec.id === patch.adapter) patched.producer = producer
             } else {
               writeJournal(journal, raw)
-              db.transaction(() => { writer.symbols(response.symbols, producer); writer.positionFacts(response.file_results, producer); markDone.run(run.spec.id, number) })()
+              await writeBatch(db, writer, response, producer, () => markDone.run(run.spec.id, number))
               early(response)
               faultPoint('after_batch')
             }
