@@ -3057,3 +3057,8 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR11111: MUST count the area dependencies of `proofmesh docs` from each import's own row and the areas of its two files, looking up the line of only each group's first site, so the areas, counts and first sites are those counted before.
 - FR11112: MUST pick out a snapshot's migration changes before joining their evidence, and read the tables, jobs and DbSet properties `get_table_reach` needs and the class a call's receiver names once a connection, giving the same answers as before.
 - FR11113: MUST give each of FR11110 to FR11112 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR11114: MUST keep, for C#, every dispatch to a handler whose base declares Handle on that base declaration as well (FR10754), so inbound `dispatches_to` of the base lists every sender.
+- FR11115: MUST NOT make a `dispatches_to` into a member reached upward from the subject (the base or interface member it overrides or implements) a dependent in `analyze_impact`, as a non-virtual call into it is not: the dispatch lands there only for its own request's handler, so the impact of one handler's override lists the senders of its own request only.
+- FR11116: MUST NOT, likewise, reach a test in `find_tests` through a `dispatches_to` into a member reached upward from the subject.
+- FR11117: MUST list in inbound `get_relationships` (`calls`, `dispatches_to`) of a handler's override the senders of its own request only.
+- FR11118: MUST give each of FR11114 to FR11117 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
