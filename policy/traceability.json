@@ -6862,6 +6862,39 @@
     "FR10804": [
       "packages/proofmesh/test/write-overlap-624.test.ts"
     ],
+    "FR10960": [
+      "packages/proofmesh/test/go-routeregister-1094.test.ts"
+    ],
+    "FR10961": [
+      "packages/proofmesh/test/go-routeregister-1094.test.ts"
+    ],
+    "FR10962": [
+      "packages/proofmesh/test/go-routeregister-1094.test.ts"
+    ],
+    "FR10963": [
+      "packages/proofmesh/test/go-routeregister-1094.test.ts"
+    ],
+    "FR10964": [
+      "packages/proofmesh/test/go-routeregister-1094.test.ts"
+    ],
+    "FR10980": [
+      "packages/proofmesh/test/spring-di-1093.test.ts"
+    ],
+    "FR10981": [
+      "packages/proofmesh/test/spring-di-1093.test.ts"
+    ],
+    "FR10982": [
+      "packages/proofmesh/test/spring-di-1093.test.ts"
+    ],
+    "FR10983": [
+      "packages/proofmesh/test/spring-di-1093.test.ts"
+    ],
+    "FR10984": [
+      "packages/proofmesh/test/spring-di-1093.test.ts"
+    ],
+    "FR10985": [
+      "packages/proofmesh/test/spring-di-1093.test.ts"
+    ],
     "FR10815": [
       "packages/proofmesh/test/patch-evidence-kind-1065.test.ts"
     ],
