@@ -21,7 +21,7 @@
   { "line": 18, "source": "POST legacy", "target": "app/controllers/orders_controller:OrdersController.index" },
   { "line": 19, "source": "config/routes", "target": null, "resolution": "unresolved", "reason": "outside_capability", "why": "the route has no literal controller#action target (a redirect, a Rack app or a computed name)" },
   { "line": 20, "source": "config/routes", "target": null, "resolution": "unresolved", "reason": "outside_capability", "why": "the route has no literal controller#action target (a redirect, a Rack app or a computed name)" },
-  { "line": 21, "source": "config/routes", "target": null, "resolution": "unresolved", "reason": "outside_capability", "why": "draw of another routes file is not followed" },
+  { "line": 21, "source": "config/routes", "target": null, "resolution": "unresolved", "reason": "outside_capability", "why": "draw(extra) cannot read config/routes/extra.rb" },
   { "line": 22, "source": "GET ghosts", "target": null, "resolution": "unresolved", "reason": "not_indexed", "why": "no declaration of GhostsController#index in the repository" }
  ]
 }

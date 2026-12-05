@@ -154,6 +154,32 @@ export function resolveJava(m: Model, rels: Rel[], added: Rel[] = []): Map<Rel, 
     rule: 'java_override', kotlin: false, methods: syms.filter((s) => s.kind === 'method' && !nested.has(s) && !modifiersOf(s).has('static') && !modifiersOf(s).has('private')), owner: (s) => container.get(s),
     supers: (t) => supers.get(t)?.types ?? [], members: (t) => membersOf.get(t) ?? [], may: (child, target) => !modifiersOf(target).has('static') && memberVisible(target, files.get(child.path)!, child, true),
   })
+  // Overloads the call's observable shape rules out: a fixed arity needs exactly the arguments written, a varargs one at least its fixed
+  // ones, and a `new T[]` argument cannot fill a String, primitive or boxed slot (#1152). Unknown shapes keep every overload.
+  const SCALAR = new Set(['String', 'boolean', 'byte', 'char', 'short', 'int', 'long', 'float', 'double', 'Boolean', 'Byte', 'Character', 'Short', 'Integer', 'Long', 'Float', 'Double'])
+  const fits = (rel: Rel, list: Sym[]): Sym[] => {
+    const n = rel.detail?.argc === undefined ? NaN : Number(rel.detail.argc), arrays = (rel.detail?.arrays ?? '').split('|')
+    if (Number.isNaN(n)) return list
+    const accepts = (s: Sym): boolean => {
+      const inner = /\((.*)\)$/.exec(s.qualified_name)?.[1]
+      if (inner === undefined) return true
+      const params: string[] = []
+      for (let i = 0, depth = 0, from = 0; i <= inner.length; i++) {
+        if (inner[i] === '<') depth++; else if (inner[i] === '>') depth--
+        else if (i === inner.length || (inner[i] === ',' && !depth)) { if (inner.slice(from, i).trim()) params.push(inner.slice(from, i).trim()); from = i + 1 }
+      }
+      const varargs = !!params.at(-1)?.endsWith('...'), fixed = varargs ? params.length - 1 : params.length
+      if (varargs ? n < fixed : n !== params.length) return false
+      return arrays.every((e, i) => {
+        if (!e || i >= n) return true
+        const slot = (i < fixed ? params[i] : params.at(-1))!.replace(/\.\.\.$/, '')
+        if (!SCALAR.has(slot)) return true
+        return i === params.length - 1 && varargs && n === params.length && slot === e
+      })
+    }
+    const ok = list.filter(accepts)
+    return ok.length ? ok : list
+  }
   const lexical = (site: Sym | undefined) => { const out: Sym[] = []; for (let t = site && (TYPES.has(site.kind) ? site : container.get(site)); t; t = container.get(t)) out.push(t); return out }
   const ranked = (list: Array<{ s: Sym; rank: number }>) => list.sort((a, b) => a.rank - b.rank || (a.s.path < b.s.path ? -1 : a.s.path > b.s.path ? 1 : a.s.start - b.s.start)).map((x) => x.s)
 
@@ -225,7 +251,7 @@ export function resolveJava(m: Model, rels: Rel[], added: Rel[] = []): Map<Rel, 
         let incomplete = false
         for (const t of qualifier ? inside.slice(0, 1) : inside) {
           const r = methodsOf(t, callee, from, site, false)
-          if (r.found.length) { out.set(rel, bind(rel, r.found, 'java_same_class', { ambiguous: !r.complete })); break }
+          if (r.found.length) { out.set(rel, bind(rel, fits(rel, r.found), 'java_same_class', { ambiguous: !r.complete })); break }
           if (!r.complete) { incomplete = true; break }
         }
         if (out.has(rel) || qualifier || incomplete) continue
@@ -234,7 +260,7 @@ export function resolveJava(m: Model, rels: Rel[], added: Rel[] = []): Map<Rel, 
           if (!i.wildcard && i.module.slice(owner.length + 1) !== callee) return []
           return (byFqn.get(owner) ?? []).filter((t) => accessible(t, from) && sees(from, t)).flatMap((t) => (membersOf.get(t) ?? []).filter((s) => s.name === callee && memberVisible(s, from, undefined, false)))
         })
-        if (viaImport.length) out.set(rel, bind(rel, viaImport, 'java_static_import'))
+        if (viaImport.length) out.set(rel, bind(rel, fits(rel, viaImport), 'java_static_import'))
       } else if (inside[0]) {
         const r = (supers.get(inside[0])?.types ?? []).map((t) => methodsOf(t, callee, from, site, true))
         const found = r.flatMap((x) => x.found)
@@ -251,7 +277,7 @@ export function resolveJava(m: Model, rels: Rel[], added: Rel[] = []): Map<Rel, 
     const named = resolveType(from, declared ?? qualifier)
     if (named.types.length) {
       const r = named.types.map((t) => methodsOf(t, callee, from, site, false))
-      const found = r.flatMap((x) => x.found)
+      const found = fits(rel, r.flatMap((x) => x.found))
       const inherited = found.length && named.types.every((t) => !(membersOf.get(t) ?? []).some((s) => found.includes(s)))
       if (found.length) out.set(rel, bind(rel, found, inherited ? 'java_inherited' : declared ? 'java_declared_type' : named.rule, { ambiguous: r.some((x) => !x.complete) }))
       else if (r.every((x) => x.complete)) out.set(rel, unresolved(rel, 'unknown_name', { type: named.types[0]!.qualified_name }))

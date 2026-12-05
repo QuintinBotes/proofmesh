@@ -67,6 +67,14 @@ function chain(n: Node | null): string | null {
 
 /** The facts of one call: `callee` is the name node, `call` the call expression (a Go call_expression, a Java method_invocation or object_creation_expression). */
 export function callFacts(lang: string, call: Node, callee: Node, byteOffsets: Uint32Array): CallFacts {
+  const facts = callFactsOf(lang, call, callee, byteOffsets)
+  if (lang !== 'java' || call.type !== 'method_invocation') return facts
+  // A Java call's arity, and the element type of each argument written `new T[...]`, decide between overloads (#1152).
+  const args = (call.childForFieldName('arguments')?.namedChildren ?? []).filter((a) => !a.type.endsWith('comment'))
+  const arrays = args.map((a) => (a.type === 'array_creation_expression' ? (a.childForFieldName('type')?.text.replace(/\s/g, '') ?? '') : ''))
+  return { ...facts, argc: String(args.length), ...(arrays.some(Boolean) ? { arrays: arrays.join('|') } : {}) }
+}
+function callFactsOf(lang: string, call: Node, callee: Node, byteOffsets: Uint32Array): CallFacts {
   // A Rust path call names its qualifier as written before the last `::` (FR501).
   if (lang === 'rust') {
     // A path passed as an argument (`.map(Bucket::refs)`) is the call site itself: its qualifier is the path before its last name.

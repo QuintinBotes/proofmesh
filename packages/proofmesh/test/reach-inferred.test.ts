@@ -201,7 +201,7 @@ describe('FR207 issue 21 scenario 6: impact_completeness through a candidate cal
   }, 240000)
 })
 
-const overloads = (n: number) => Array.from({ length: n }, (_, i) => `  static void foo(${Array.from({ length: i }, (_, j) => `int a${j}`).join(', ')}) {}\n`).join('')
+const overloads = (n: number) => Array.from({ length: n }, (_, i) => `  static void foo(${['long', 'int', 'short', 'byte', 'char', 'float', 'double'][i]} a0) {}\n`).join('')
 const java = (n: number) => ({ 'src/a/Many.java': `package a;\n\npublic class Many {\n${overloads(n)}  static void caller() {\n    foo(1);\n  }\n}\n` })
 
 describe('FR208 FR202 issue 21 scenario 7: an ambiguous site is followed with all its candidates, up to five, and never past the cap', () => {

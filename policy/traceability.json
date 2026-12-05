@@ -7242,6 +7242,12 @@
     "FR11285": [
       "packages/proofmesh/test/early-start-624.test.ts"
     ],
+    "FR11340": [
+      "packages/proofmesh/test/ts-lazy-render-1151.test.ts"
+    ],
+    "FR11341": [
+      "packages/proofmesh/test/ts-lazy-render-1151.test.ts"
+    ],
     "FR11310": [
       "packages/proofmesh/test/ts-fallback-callee-1145.test.ts"
     ],
@@ -7511,5 +7517,23 @@
   ],
   "FR10853": [
     "packages/proofmesh/test/storybook-entry-1077.test.ts"
+  ],
+  "FR11350": [
+    "packages/proofmesh/test/java-overload-shape-1152.test.ts"
+  ],
+  "FR11351": [
+    "packages/proofmesh/test/java-overload-shape-1152.test.ts"
+  ],
+  "FR11352": [
+    "packages/proofmesh/test/java-overload-shape-1152.test.ts"
+  ],
+  "FR11360": [
+    "packages/proofmesh/test/rails-draw-1153.test.ts"
+  ],
+  "FR11361": [
+    "packages/proofmesh/test/rails-draw-1153.test.ts"
+  ],
+  "FR11362": [
+    "packages/proofmesh/test/rails-draw-1153.test.ts"
   ]
 }
