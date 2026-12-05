@@ -2871,6 +2871,10 @@ sites?: number
  * For possibly_used: true when an inferred (candidate) edge names it.
  */
 inferred?: boolean
+/**
+ * For possibly_used: the assembly scan (and its site) that may register this C# class at run time.
+ */
+scan?: string
 }[]
 /**
  * Over every symbol checked, before row limits.
