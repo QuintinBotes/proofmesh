@@ -30,7 +30,38 @@ class Query(graphene.ObjectType):
 
 schema = graphene.Schema(query=Query, mutation=Mutation)
 `,
-  'app/raw.py': `import graphene
+  'inh/__init__.py': '',
+  'inh/account.py': `import graphene
+
+class Login(graphene.Mutation):
+    @classmethod
+    def mutate(cls, root, info):
+        return 1
+
+class AccountMutations(graphene.ObjectType):
+    account_login = Login.Field()
+`,
+  'inh/checkout.py': `import graphene
+
+class Pay(graphene.Mutation):
+    @classmethod
+    def mutate(cls, root, info):
+        return 1
+
+class CheckoutMutations(graphene.ObjectType):
+    checkout_pay = Pay.Field()
+`,
+  'inh/schema.py': `import graphene
+from vendor.thing import Missing
+from inh.account import AccountMutations
+import inh.checkout as co
+
+class Mutation(AccountMutations, co.CheckoutMutations, Missing, graphene.ObjectType):
+    pass
+
+schema = graphene.Schema(mutation=Mutation)
+`,
+  'app/raw.py':`import graphene
 
 class Query(graphene.ObjectType):
     some_name = graphene.String()
@@ -59,6 +90,11 @@ describe('FR11470 to FR11476 graphene operations', () => {
   }, 240000)
   it('FR11472 FR11475 a resolver that is not a named function stays unresolved, and inherited fields stay unread', () => {
     expect(edges()).toContain('graphql query custom -> (not_indexed)')
+  }, 240000)
+  it('FR11475 fields inherited from bases in other modules are operations, and an unresolved base adds one row naming it', () => {
+    expect(edges()).toContain('graphql mutation accountLogin -> inh/account:Login.mutate')
+    expect(edges()).toContain('graphql mutation checkoutPay -> inh/checkout:Pay.mutate')
+    expect(edges().filter((e) => e === 'inh/schema:Mutation -> (not_indexed)')).toHaveLength(1)
   }, 240000)
   it('FR11476 FR11477 the Python adapter reports version 0.3.11 or later', () => {
     const v = withSnapshot(dataDir, (db) => (db.prepare("select adapter_version v from assertion where type = 'exposes' and adapter = 'python' limit 1").get() as { v: string } | undefined)?.v)

@@ -3138,6 +3138,6 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR11472: MUST expose a field with no operation class through its `resolver=` function when that names a repository function, else through the root's `resolve_<field>` method.
 - FR11473: MUST leave a field with no such method as an unresolved `exposes` row (`not_indexed`) with the reason, the endpoint still recorded.
 - FR11474: MUST camelCase the field name as graphene does by default, keep it as written when `auto_camelcase=False` or the field has `name="..."`, and record an unresolved row (`outside_capability`) when either is not a literal.
-- FR11475: MUST NOT follow fields a root inherits from base classes; they stay unread.
+- FR11475: MUST read the fields a root inherits from base classes, each base resolved through the imports (same file, `from x import Y`, `import x; x.Y`) recursively with a cycle guard and a depth cap, the root's own fields and then the bases' left to right, a field already seen winning; a base not declared in the repository (other than graphene's own) adds one unresolved `exposes` row (`not_indexed`) naming it.
 - FR11476: MUST report the Python adapter at version 0.3.11 or later, its rows having changed.
 - FR11477: MUST give each of FR11470 to FR11476 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
