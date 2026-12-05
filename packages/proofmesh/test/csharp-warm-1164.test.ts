@@ -104,7 +104,7 @@ describe('#1164 a warm C# adapter seals what a cold one seals', () => {
     expect(same(warm, repo)).toEqual({ csharp: 'connected', typescript: 'connected', failed: 'cold' })
     holder.destroy()
     // Idle past PROOFMESH_WARM_IDLE_MS, it leaves; over PROOFMESH_WARM_MAX_MB once an index ends, it leaves too.
-    for (const env of [{ PROOFMESH_WARM_IDLE_MS: '300' }, { PROOFMESH_WARM_MAX_MB: '1' }]) {
+    for (const env of [{ PROOFMESH_WARM_IDLE_MS: '300' }, { PROOFMESH_WARM_MAX_MB: '1' }] as Array<Record<string, string>>) {
       const r = cli(['--data-dir', warm, 'index', repo], { ...WARM, ...env })
       expect(r.status, r.stderr).toBe(0)
       const leaving = [...r.stderr.matchAll(/"msg":"warm adapter started".*?"entry":"[^"]+\.dll","pid":(\d+)/g)].map((m) => Number(m[1]))
