@@ -6920,6 +6920,15 @@
     "FR11016": [
       "packages/proofmesh/test/terms-ahead-624.test.ts"
     ],
+    "FR11070": [
+      "packages/proofmesh/test/declaration-share-624.test.ts"
+    ],
+    "FR11071": [
+      "packages/proofmesh/test/declaration-share-624.test.ts"
+    ],
+    "FR11072": [
+      "packages/proofmesh/test/declaration-share-624.test.ts"
+    ],
     "FR10680": [
       "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
     ],

@@ -369,20 +369,21 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     syncWorkspace(workspace, captured.filter((c) => !notUtf8.has(c.path)), store)
     const memoryRestarts: NonNullable<IndexResult['memoryRestarts']> = []
     // Every adapter loads its project at once, so the stage waits on the slowest and not on the sum (`--timings` charges the wait to the last adapter's initialize stage).
-    const request = (run: AdapterRun): Parameters<AdapterProcess['initialize']>[0] => ({
+    type Share = { directory: string; part: number; parts: number }
+    const request = (run: AdapterRun, share?: Share): Parameters<AdapterProcess['initialize']>[0] => ({
       // External inputs such as installed packages are read from the registered working tree, also for a commit.
       protocol_version: PROTOCOL_VERSION, workspace, repository_root: repo.root, analysis_mode: requestedMode,
       files: [...run.sources, ...run.configs].map((c) => ({ path: c.path, content_hash: hashOf.get(c.path)!, language: c.language! })),
-      config: { ...run.config, ...run.spec.config?.() },
+      config: { ...run.config, ...run.spec.config?.(), ...(share ? { declaration_share: share } : {}) },
       // Kept with the staging workspace, out of backups: what an adapter keeps there only saves it work, and never changes a fact (#687).
       store_directory: path.join(dataDir, 'staging', 'store', repo.id, run.spec.id),
     })
     /** Extra adapter processes that analyse a share of the files (see analysisWorkers), each loading the same project; one that cannot is left out. */
-    const startHelpers = (run: AdapterRun, files: number) => {
+    const startHelpers = (run: AdapterRun, files: number, share?: Share) => {
       if (run.helpers) return
-      run.helpers = Array.from({ length: analysisWorkers(run.spec.id, files) - 1 }, () => {
+      run.helpers = Array.from({ length: analysisWorkers(run.spec.id, files) - 1 }, (_, i) => {
         const proc = new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb)
-        return { proc, ready: proc.initialize(request(run)).then(() => true, () => false) }
+        return { proc, ready: proc.initialize(request(run, share && { ...share, part: i + 1 })).then(() => true, () => false) }
       })
       if (run.helpers.length) log('debug', 'analysis helpers started', { adapter: run.spec.id, helpers: run.helpers.length, files })
     }
@@ -393,14 +394,18 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const initialization = { phase: 'initialize', adapter: run.spec.id, language: languagesOf(run) } as const
       progress({ ...initialization, done: 0, total: run.sources.length + run.configs.length })
       // A repository indexed for the first time analyses every file, so its helpers load beside the first adapter instead of after it.
-      if (!head) startHelpers(run, run.sources.length)
-      const answered = run.process.initialize(request(run), (p) => progress({ ...initialization, ...p })).catch((e) => {
+      // They share out the declaration pass there, each replaying what the others worked out (#624).
+      const parts = head ? 1 : analysisWorkers(run.spec.id, run.sources.length)
+      const share = parts > 1 ? { directory: fs.mkdtempSync(path.join(dataDir, 'staging', 'share-')), part: 0, parts } : undefined
+      if (!head) startHelpers(run, run.sources.length, share)
+      const answered = run.process.initialize(request(run, share), (p) => progress({ ...initialization, ...p })).catch((e) => {
         // An adapter that cannot even start within its budget fails its own files, rather than the index; asking it again would pass the same budget.
         if (e instanceof AdapterBudgetError) { run.unstartable = e; memoryRestarts.push({ adapter: run.spec.id, ...peakOf(e), files: run.sources.length, action: 'adapter_failed' }); return undefined }
         // A fallback adapter that cannot start gives its files to the syntax tier; every later call of it fails with the same reason.
         if (e instanceof AdapterProtocolError && (canFallBack(run.spec) || lock.allowPartial)) { run.initFailure = e; return undefined }
         throw e instanceof AdapterProtocolError ? adapterFailure(run.spec.id, finished, 'failed to initialize', e) : e
       })
+      if (share) void Promise.allSettled([answered, ...run.helpers!.map((h) => h.ready)]).then(() => fs.rmSync(share.directory, { recursive: true, force: true }))
       return { run, answered: answered.then((init) => ({ init }), (error: unknown) => ({ error })) }
     })
     for (const p of early.values()) p.killNow()
