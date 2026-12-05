@@ -6802,6 +6802,24 @@
     "FR10776": [
       "packages/proofmesh/test/federation-literals-1061.test.ts"
     ],
+    "FR11040": [
+      "packages/proofmesh/test/config-read-status-1068.test.ts"
+    ],
+    "FR11041": [
+      "packages/proofmesh/test/config-read-status-1068.test.ts"
+    ],
+    "FR11042": [
+      "packages/proofmesh/test/config-read-status-1068.test.ts"
+    ],
+    "FR11043": [
+      "packages/proofmesh/test/config-read-status-1068.test.ts"
+    ],
+    "FR11044": [
+      "packages/proofmesh/test/config-read-status-1068.test.ts"
+    ],
+    "FR11045": [
+      "packages/proofmesh/test/config-read-status-1068.test.ts"
+    ],
     "FR10780": [
       "packages/proofmesh/test/typescript-store-writes-687.test.ts"
     ],
@@ -6879,6 +6897,15 @@
     ],
     "FR10804": [
       "packages/proofmesh/test/write-overlap-624.test.ts"
+    ],
+    "FR10923": [
+      "packages/proofmesh/test/status-size-1095.test.ts"
+    ],
+    "FR10924": [
+      "packages/proofmesh/test/status-size-1095.test.ts"
+    ],
+    "FR10925": [
+      "packages/proofmesh/test/status-size-1095.test.ts"
     ],
     "FR10870": [
       "packages/proofmesh/test/boundaries-1078.test.ts",
@@ -6958,6 +6985,36 @@
     "FR10985": [
       "packages/proofmesh/test/spring-di-1093.test.ts"
     ],
+    "FR11060": [
+      "packages/proofmesh/test/docs-areas-1100.test.ts"
+    ],
+    "FR11061": [
+      "packages/proofmesh/test/docs-areas-1100.test.ts"
+    ],
+    "FR11062": [
+      "packages/proofmesh/test/docs-areas-1100.test.ts"
+    ],
+    "FR11020": [
+      "packages/proofmesh/test/spring-rest-1093.test.ts"
+    ],
+    "FR11021": [
+      "packages/proofmesh/test/spring-rest-1093.test.ts"
+    ],
+    "FR11022": [
+      "packages/proofmesh/test/spring-rest-1093.test.ts"
+    ],
+    "FR11023": [
+      "packages/proofmesh/test/spring-rest-1093.test.ts"
+    ],
+    "FR11024": [
+      "packages/proofmesh/test/spring-rest-1093.test.ts"
+    ],
+    "FR11025": [
+      "packages/proofmesh/test/spring-rest-1093.test.ts"
+    ],
+    "FR11026": [
+      "packages/proofmesh/test/spring-rest-1093.test.ts"
+    ],
     "FR10815": [
       "packages/proofmesh/test/patch-evidence-kind-1065.test.ts"
     ],
@@ -7015,6 +7072,24 @@
     ],
     "FR10814": [
       "packages/proofmesh/test/typescript-canonical-types-1066.test.ts"
+    ],
+    "FR11010": [
+      "packages/proofmesh/test/batch-yield-624.test.ts"
+    ],
+    "FR11011": [
+      "packages/proofmesh/test/batch-yield-624.test.ts"
+    ],
+    "FR11012": [
+      "packages/proofmesh/test/batch-yield-624.test.ts"
+    ],
+    "FR11013": [
+      "packages/proofmesh/test/batch-yield-624.test.ts"
+    ],
+    "FR11000": [
+      "packages/proofmesh/test/ps-group-624.test.ts"
+    ],
+    "FR11001": [
+      "packages/proofmesh/test/ps-group-624.test.ts"
     ],
     "FR10680": [
       "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"

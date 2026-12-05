@@ -14,7 +14,7 @@ import { graphqlDocument, protoContracts } from './contracts.js'
 import { deployFacts } from './deploy.js'
 import { ParseError, catalogLookup, parseXml, readBuildScript, readCatalog, readPom, readSettings, type Catalog, type GradleDep, type Pom, type XNode } from './jvm.js'
 
-const VERSION = '0.3.12'
+const VERSION = '0.3.13'
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 type Fact = Record<string, unknown>
 type Manifest = { path: string; dir: string; text: string; at: Uint32Array; lines: number[] }
@@ -224,12 +224,31 @@ let workspace = '', repositoryRoot = ''
 let manifests: string[] = []
 /** Dockerfiles, Compose files, Kubernetes manifests and CI workflows (FR2240 to FR2243), read by deploy.ts. */
 let deploys: string[] = []
-const results = new Map<string, { status: 'ok' | 'failed'; detail?: string; partial?: boolean }>()
+const results = new Map<string, { status: 'ok' | 'failed'; detail?: string; partial?: boolean; config?: 'complete' | 'partial' | 'failed' }>()
 let computed: { symbols: Fact[]; relationships: Fact[] } | undefined
 /** Why a file reports partial, in the workspace response. */
 const diagnostics: Array<{ level: 'warning'; message: string; path: string }> = []
 
 /** The names an API description goes by (FR253): `openapi.yaml`, `swagger.json`, `orders.openapi.yaml`, `orders-swagger.json`. */
+/** Spring Boot's auto-configuration lists (#1093): `META-INF/spring/<name>.AutoConfiguration.imports` and the `EnableAutoConfiguration` entry of `META-INF/spring.factories`. */
+export const SPRING_IMPORTS_NAME = /\.AutoConfiguration\.imports$/
+
+/** The class names a Spring auto-configuration list names, with the offsets they are written at. */
+export function springImports(text: string, file: string): Array<{ name: string; start: number; end: number }> {
+  const out: Array<{ name: string; start: number; end: number }> = []
+  if (SPRING_IMPORTS_NAME.test(file)) {
+    for (const m of text.matchAll(/^[ \t]*([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+)[ \t]*$/gm)) out.push({ name: m[1]!, start: m.index + m[0].indexOf(m[1]!), end: m.index + m[0].indexOf(m[1]!) + m[1]!.length })
+    return out
+  }
+  // A properties entry: the value runs over lines that end in a backslash.
+  const entry = /^org\.springframework\.boot\.autoconfigure\.EnableAutoConfiguration[ \t]*[=:]((?:[^\n]*\\\r?\n)*[^\n]*)/m.exec(text)
+  if (entry) {
+    const base = entry.index + entry[0].length - entry[1]!.length
+    for (const m of entry[1]!.matchAll(/[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+/g)) out.push({ name: m[0], start: base + m.index, end: base + m.index + m[0].length })
+  }
+  return out
+}
+
 /** A module-federation config in JSON (FR10760 to FR10769): `module-federation.config.json`, `federation.json`. */
 export const FEDERATION_NAME = /^(module-)?federation(\.[\w-]+)*\.json$/i
 export const OPENAPI_NAME = /^((openapi|swagger)([.\-_].+)?|.+[.\-_](openapi|swagger))\.(ya?ml|json)$/i
@@ -280,10 +299,13 @@ function load(file: string): Manifest {
   return { path: file, dir: dirOf(file), text, at: byteOffsets(text), lines }
 }
 
+/** A file the configuration reader considers (FR11040): a package.json or JSON federation config outside `testdata` and `vendor`. */
+const isConfigFile = (file: string) => { const base = path.posix.basename(file); return !/(^|\/)(testdata|vendor)\//.test(file) && (base === 'package.json' || FEDERATION_NAME.test(base)) }
+
 function fail(file: string, e: unknown, manifest: Manifest | undefined, kind: string) {
   if (!(e instanceof ParseError)) throw e
   if (e instanceof NestingLimit) kind = 'nesting_limit'
-  results.set(file, { status: 'failed', detail: `${kind}:line ${manifest ? lineOf(manifest, e.offset) : 1}: ${e.message}` })
+  results.set(file, { status: 'failed', ...(isConfigFile(file) ? { config: 'failed' as const } : {}), detail: `${kind}:line ${manifest ? lineOf(manifest, e.offset) : 1}: ${e.message}` })
 }
 
 function compute(): { symbols: Fact[]; relationships: Fact[] } {
@@ -376,6 +398,9 @@ function compute(): { symbols: Fact[]; relationships: Fact[] } {
           else if (!ignored) entry.targets.push({ project: declare({ eco, manifest: m, dir: m.dir, name: label, range: rangeOf(m, name.start, name.end) }, `#${name.value}${entry.targets.some((t) => t.project.name === label) ? `@${name.start}` : ''}`), call })
         }
         if (!ignored) builds.push(entry)
+      } else if (SPRING_IMPORTS_NAME.test(base) || base === 'spring.factories') {
+        // Each class an auto-configuration list names is a row from the file for the class rules to bind (#1093).
+        for (const c of springImports(m.text, file)) relationships.push({ type: 'references', origin: 'configuration_adapter', source: { file }, site: { path: file, range: rangeOf(m, c.start, c.end) }, resolution: 'unresolved', reason: 'outside_capability', detail: { rule: 'spring_imports', form: base === 'spring.factories' ? 'spring_factories' : 'auto_configuration_imports', name: c.name } })
       } else if (OPENAPI_NAME.test(base)) {
         // An API description (FR253): its endpoints are declared where it states them; a file that is no OpenAPI or Swagger document declares none.
         const tree = /\.json$/i.test(base) ? parseJson(m.text, true) : parseYaml(m.text)
@@ -406,6 +431,8 @@ function compute(): { symbols: Fact[]; relationships: Fact[] } {
           const facts = configFacts(m, root)
           relationships.push(...facts.rows)
           for (const why of facts.unread) partial(file, `${why}: only a literal is read`)
+          // The configuration reader's own status and reason (FR11040, FR11041): `partial` above also covers the file's other reads.
+          results.set(file, { ...results.get(file), status: 'ok', config: facts.unread.length ? 'partial' : 'complete', ...(facts.unread.length ? { detail: `configuration_partial:${[...new Set(facts.unread)].join('; ')}` } : {}) })
         }
         if (base === 'composer.json') {
           const name = member(root, 'name')
@@ -848,8 +875,8 @@ function compute(): { symbols: Fact[]; relationships: Fact[] } {
 const fileResult = (file: string) => {
   const r = results.get(file) ?? { status: 'ok' as const }
   return r.status === 'ok'
-    ? { path: file, status: 'ok', ...(r.detail ? { detail: r.detail } : {}), capabilities: { text: 'complete', syntax: 'complete', symbols: r.partial ? 'partial' : 'complete' } }
-    : { path: file, status: 'failed', detail: r.detail, capabilities: { text: 'complete', syntax: 'failed' } }
+    ? { path: file, status: 'ok', ...(r.detail ? { detail: r.detail } : {}), capabilities: { text: 'complete', syntax: 'complete', symbols: r.partial ? 'partial' : 'complete', ...(r.config ? { configuration: r.config } : {}) } }
+    : { path: file, status: 'failed', detail: r.detail, capabilities: { text: 'complete', syntax: 'failed', ...(r.config ? { configuration: r.config } : {}) } }
 }
 
 readline.createInterface({ input: process.stdin }).on('line', (line) => {

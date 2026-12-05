@@ -628,6 +628,7 @@ function envelope(ctx: Ctx, tool: ToolName, requested: Limits | undefined, r: Pa
   return out
 }
 
+const CYCLE_EDGES_NOTED = 10
 const PROPERTY_READS_NOTE = 'observed property reads come from an instrumented run a person imported; a property absent from them was not seen read in that window, which is not evidence that nothing reads it.'
 const propertyReadRow = (r: PropertyRead, propertyOf: Database.Statement) => ({
   source: r.source, window: { from: r.window_from, to: r.window_to }, endpoint: r.endpoint, entity: r.entity, declaring_type: r.declaring_type, property: r.property, read_kind: r.read_kind, reads: r.reads, calls: r.calls,
@@ -1345,13 +1346,15 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         ...(coverage.length ? { coverage: coverage.map((c) => ({ source: c.source, format: c.format, imported_at: c.imported_at, window: c.window, files_matched: Object.keys(c.files).length, stale_files: Object.entries(c.files).filter(([p, f]) => (ctx.db.prepare('select content_hash from file where path = ?').get(p) as { content_hash: string | null } | undefined)?.content_hash !== f.hash).length })) } : {}),
       },
       stop_reasons: all.length > ctx.limits.max_rows ? ['max_rows'] : [],
-      shrink: ['files', 'unsupported_extensions', 'hubs'],
+      // Every list that grows with the repository can be cut, the inventory of languages last, so the answer always fits max_bytes (#1095).
+      shrink: ['files', 'module_cycles[].edges', 'failed_files', 'unsupported_extensions', 'hubs', 'languages'],
       more: all.length > ctx.limits.max_rows,
       limitations: [
         ...(failed ? [`Warning: ${failed.note}; this answer is from snapshot ${ctx.snapshot.id}, which an earlier index published.`] : []),
         ...(envVars?.dynamic_reads ? [`${envVars.dynamic_reads} environment variable read${envVars.dynamic_reads === 1 ? '' : 's'} name${envVars.dynamic_reads === 1 ? 's' : ''} the variable dynamically (dynamic_name), so the variables read in ${envVars.incomplete_files.join(', ')} are incomplete.`] : []),
         ...(docMentions.stale ? [`${docMentions.stale} doc mention${docMentions.stale === 1 ? '' : 's'} name code that was renamed, moved or deleted; find_stale_mentions (profile extra) lists ${docMentions.stale === 1 ? 'it' : 'them'} with ${docMentions.stale === 1 ? 'its' : 'their'} file and line.`] : []),
-        ...cycles.map((c) => `Warning: build modules ${c.modules.join(', ')} form a cycle through syntax-tier name matches, and ${c.ecosystem} forbids module cycles; the edges are ${c.edges.map((e) => `${e.from} to ${e.to} (${e.type}, ${e.sites} site${e.sites === 1 ? '' : 's'}, first ${e.path}:${e.line})`).join(', ')}.`),
+        // A cycle across many modules has hundreds of edges: the note names the first few, and module_cycles holds them all (#1095).
+        ...cycles.map((c) => `Warning: build modules ${c.modules.join(', ')} form a cycle through syntax-tier name matches, and ${c.ecosystem} forbids module cycles; the edges are ${c.edges.slice(0, CYCLE_EDGES_NOTED).map((e) => `${e.from} to ${e.to} (${e.type}, ${e.sites} site${e.sites === 1 ? '' : 's'}, first ${e.path}:${e.line})`).join(', ')}${c.edges.length > CYCLE_EDGES_NOTED ? `, and ${c.edges.length - CYCLE_EDGES_NOTED} more in module_cycles` : ''}.`),
         ...[generatedLeftOut('hubs', (ctx.db.prepare("select count(*) as n from file where json_extract(capabilities, '$.generated') = 'true'").get() as { n: number }).n, input.include_generated === true)].filter((n): n is string => !!n),
         ...(extensionRanking.length > ctx.limits.max_rows ? [`Showing the ${ctx.limits.max_rows} most frequent of ${extensionRanking.length} unsupported extensions. Increase limits.max_rows for more.`] : []),
         ...(ask ? [] : ['No file rows were asked for: file_summary groups the files by disposition, reason and extension; pass files to list rows.']),
@@ -3000,7 +3003,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     // Spring wires beans by @Import, @Bean methods, @EnableConfigurationProperties and AutoConfiguration.imports; none is read, so an empty answer on such a class is no evidence of none (#1093).
     const springUnread = direction !== 'in' && !isFile && !isExternal && ((r) => !!r?.content_hash && /\.(java|kt)$/.test(r.path) && /@(AutoConfiguration|Configuration|Import|Bean|EnableConfigurationProperties)\b/.test(ctx.store.read(r.content_hash)?.toString('utf8') ?? ''))(ctx.db.prepare("select f.path, f.content_hash from symbol s join file f on f.id = s.file_id where s.id = ? and s.kind in ('class', 'interface', 'method')").get(subject) as { path: string; content_hash: string | null } | undefined)
     const limitations = [
-      ...(springUnread ? ['Spring wiring read here is a stereotype-annotated class, a @Bean method of a configuration class, constructor and @Autowired injection, and @Import class literals, in Java only. META-INF/spring/*.AutoConfiguration.imports, @Conditional labels, component scanning of unannotated classes and any Kotlin Spring file are not read, so no registered_as or injects row here is not evidence that the class is unregistered or not injected.'] : []),
+      ...(springUnread ? ['Spring wiring read here is a stereotype-annotated class, a @Bean method of a configuration class, constructor and @Autowired injection, @Import class literals and the classes META-INF/spring/*.AutoConfiguration.imports and spring.factories name, in Java and Kotlin; a @Conditional* annotation is shown as the row\'s condition and never evaluated. Component scanning of unannotated classes is not read, so no registered_as or injects row here is not evidence that the class is unregistered or not injected.'] : []),
       ...(diUnread ? ['No registered_as row for this class, but this repository registers services with registerSingleton: a registration written other than `registerSingleton(IFoo, Foo)` or `registerSingleton(IFoo, new SyncDescriptor(Foo))` (through a variable, a helper or `services.set`) is not read, so none listed is not evidence of none.'] : []),
       ...(goImplements ? ['Go implements rows come from a `var _ I = &T{}`, `T{}` or `(*T)(nil)` assertion naming the pair, and from a struct whose methods (value or pointer receiver) include every method name of an interface in the repository: that row is inferred, a name match that does not compare signatures or the methods an embedded type promotes (rule go_method_set). An interface that constrains a type or embeds one it cannot name, and one whose only method has a very common name (more than 40 structs have it, such as String or Error), are not matched, and any other implementation is not resolved, so the implementers and interfaces listed may be incomplete (and none listed is no evidence of none).'] : []),
       ...(callLikeIn ? [`${callLikeIn} more inbound ${callLike.join(', ')} edge${callLikeIn === 1 ? '' : 's'} reach${callLikeIn === 1 ? 'es' : ''} this symbol but ${callLikeIn === 1 ? 'is' : 'are'} not in the types asked (${types.join(', ')}); pass types [${[...types, ...callLike].map((t) => `"${t}"`).join(', ')}] to list ${callLikeIn === 1 ? 'it' : 'them'}.`] : []),
@@ -3038,7 +3041,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
           // A query that mixes directions or types says which each row is, as the JSON rows' direction and type fields do.
           ...(direction === 'both' ? [r.direction] : []), ...(types.length > 1 ? [r.type] : []), ...(r.via ? ['dispatch'] : []), ...(o.kind === 'external' ? ['external'] : []),
           ...(r.resolution === 'unresolved' ? [`unresolved:${r.reason}`] : r.resolution === 'candidate' || r.resolution === 'ambiguous' ? [r.resolution] : []),
-          ...(r.basis === 'inferred' ? ['inferred'] : []), ...(r.deprecated ? ['deprecated'] : []), ...(r.repository ? [repoTag(r.repository)] : []),
+          ...(r.basis === 'inferred' ? ['inferred'] : []), ...(r.detail?.condition ? [`when ${r.detail.condition}`] : []), ...(r.deprecated ? ['deprecated'] : []), ...(r.repository ? [repoTag(r.repository)] : []),
         ])
       }).concat(((data.observed_calls ?? []) as typeof observed).map(c => {
         const other = c.direction === 'out' ? c.to : c.from

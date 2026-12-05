@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url'
 import path from 'node:path'
 import { asProofmeshError, ProofmeshError, storedMessage } from '../core/errors.js'
 import { compileCacheDir, resolveDataDir } from '../core/paths.js'
+import { MAX_LIMITS } from '../core/limits.js'
 import { Catalog, initDataDir, lastIndexFailure, LEASE_OWNER, noSnapshot, type IndexJob } from '../meshstore/catalog.js'
 import { snapshotFile } from '../meshstore/snapshot.js'
 import { activeViewPort, announceViewPort } from './view-port.js'
@@ -60,6 +61,8 @@ import { weakestCapability, type CensusRow } from '../indexer/census.js'
 import { countLabel, duration, phaseLabel, progressReporter, stageTimer } from './progress.js'
 
 export const VERSION = '0.1.0'
+// The CLI's own status call takes the largest byte budget; a larger inventory is cut, not refused (#1095).
+const STATUS_LIMITS = { limits: { max_bytes: MAX_LIMITS.max_bytes } }
 const SNAPSHOT_USAGE = 'usage: proofmesh snapshot pin <id> | snapshot unpin <id> | snapshot export <repository> [--snapshot <id>] --out <file> [--include-source] [--writer NAME] | snapshot import <repository> <file>'
 const MCP_USAGE = 'mcp [--editor] [--http [--port P]]           MCP server on stdio, or Streamable HTTP on loopback with a bearer token; --editor enables session-scoped TypeScript edits; [--tools P[,P]] lists tool profiles other than core (data, claims, extra, all, evidence); --tools agent lists five core tools with short schemas'
 const USAGE = `proofmesh ${VERSION}: a code graph that shows its work
@@ -712,7 +715,7 @@ export async function main(argv: string[]): Promise<number> {
         // The Observatory's Galaxy and Terrain layout are caches of the sealed snapshot: `serve` lays them out as it starts and the first view builds them otherwise, so a cold index no longer spends half a second of its time on them (#624; before #851 a patched index already left them to the first view).
         const staged = stages.stop()
         console.log(`discovered ${r.counts.discovered}, indexed ${r.counts.indexed}, excluded ${r.counts.excluded_by_rule}, unsupported ${r.counts.unsupported}, failed ${r.counts.failed}`)
-        if (r.counts.failed) for (const f of ((runTool(dataDir, 'workspace_status', { repository_id: repoId }).data.failed_files ?? []) as Array<{ path: string; reason: string }>).slice(0, 20)) console.log(`failed ${f.path}: ${f.reason}`)
+        if (r.counts.failed) for (const f of ((runTool(dataDir, 'workspace_status', { repository_id: repoId, ...STATUS_LIMITS }).data.failed_files ?? []) as Array<{ path: string; reason: string }>).slice(0, 20)) console.log(`failed ${f.path}: ${f.reason}`)
         console.log(`index host heap ${heapLimitMb()} MB`)
         if (firstIndex) offerDeps(dataDir, repoId)
         const budgets = Object.entries(r.adapterBudgets)
@@ -774,7 +777,7 @@ export async function main(argv: string[]): Promise<number> {
         }
         // A path names a repository as well as its id does.
         const named = opts[0] ? (() => { const c = Catalog.open(dataDir); try { return c.repository(opts[0]!).id } finally { c.close() } })() : undefined
-        const env = runTool(dataDir, 'workspace_status', named ? { repository_id: named } : {})
+        const env = runTool(dataDir, 'workspace_status', { ...(named ? { repository_id: named } : {}), ...STATUS_LIMITS })
         if (json) console.log(JSON.stringify(env, null, 2))
         else {
           for (const j of (env.data.jobs as IndexJob[] | undefined) ?? []) console.log(`index job ${j.id} ${j.state}${j.started_at ? ` since ${j.started_at}` : `, requested ${j.requested_at}`} by ${j.requested_by}${j.phase ? `: ${j.phase}${countLabel(j.done, j.total)}` : ''}`)
@@ -790,6 +793,7 @@ export async function main(argv: string[]): Promise<number> {
           console.log(`capabilities ${Object.entries(env.coverage!.capabilities).map(([k, v]) => `${k}=${v}`).join(' ')}`)
           // The language census (FR141): one line per row, in the tool's order, with the capability each row is weakest in.
           const census = (env.data.languages ?? []) as CensusRow[]
+          if (env.completion.truncated) console.log(`answer cut to fit max_bytes ${MAX_LIMITS.max_bytes}: the longest lists are shortened, languages last`)
           console.log(`languages ${census.length}${census.length ? '' : ' (this snapshot predates the census; index again)'}`)
           for (const r of census) { const w = weakestCapability(r); console.log(`  ${r.language}${r.extension ? ` ${r.extension}` : ''}: ${r.files} file${r.files === 1 ? '' : 's'}, tier ${r.tier}, weakest ${w.capability}=${w.level}${r.remedy ? `, remedy: ${r.remedy}` : ''}`) }
           const redacted = env.data.redacted_secrets as { files: number; by_rule: Record<string, number> } | undefined

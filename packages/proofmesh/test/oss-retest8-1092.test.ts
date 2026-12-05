@@ -40,7 +40,7 @@ describe('FR10940 to FR10959 vscode contributions, same-named const and interfac
     })
     const r = withSnapshot(dataDir, (db) => db.prepare("select a.resolution as resolution from assertion a join symbol s on s.id = a.source_id where a.type = 'exposes' and s.kind = 'endpoint'").all())
     expect(r).toEqual([{ resolution: 'unresolved' }])
-    expect(fs.readFileSync(path.join(ROOT, 'packages/proofmesh/src/query/docs.ts'), 'utf8')).toContain('count(*), collect(r.line)')
+    expect(fs.readFileSync(path.join(ROOT, 'packages/proofmesh/src/query/docs.ts'), 'utf8')).toContain('areaFacts(')
   }, 180000)
 
   it('FR10947 FR10948 the adapter is at least 0.2.45', () => { expect(version('typescript')).toBeGreaterThanOrEqual(2045) })

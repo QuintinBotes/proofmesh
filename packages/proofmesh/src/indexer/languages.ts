@@ -48,6 +48,8 @@ const csharpAdapterPath = (): string | undefined => csharpCandidates().find((c) 
 /** The names an API description goes by (FR253), read by the build adapter for the endpoints it declares: `openapi.yaml`, `swagger.json`, `orders.openapi.yaml`. */
 /** A module-federation config in JSON, read by the build adapter for its shared entries (FR10760 to FR10769). */
 const FEDERATION_NAME = /^(module-)?federation(\.[\w-]+)*\.json$/i
+/** Spring Boot's auto-configuration lists, read by the build adapter for the classes they name (#1093). */
+const SPRING_LIST = /(^|\/)META-INF\/(spring\/[^/]+\.AutoConfiguration\.imports|spring\.factories)$/
 const OPENAPI_NAME = /^((openapi|swagger)([.\-_].+)?|.+[.\-_](openapi|swagger))\.(ya?ml|json)$/i
 
 /** Schema-first contracts (FR400, FR401), read by the build adapter for what they declare: their symbols are declarations, not configuration. */
@@ -122,7 +124,7 @@ export const BUILT_IN: AdapterSpec[] = [
   // The build graph (FR124 to FR129, FR151 to FR160, FR240 to FR249), schema-first contracts (FR400, FR401) and deploy files (FR2240 to FR2243): each manifest is a source for this adapter and, where another adapter reads it as configuration, for that one too.
   {
     id: 'build', languages: new Set(['build', 'deploy']), extensions: {},
-    manifest: (name, rel, head) => (/^(go\.(mod|work)|package\.json|pnpm-workspace\.yaml|tsconfig(\..+)?\.json|pom\.xml|(settings|build)\.gradle(\.kts)?|libs\.versions\.toml|Cargo\.toml|pyproject\.toml|composer\.json|.+\.gemspec|BUILD|BUILD\.bazel|BUCK)$/.test(name) || FEDERATION_NAME.test(name) || OPENAPI_NAME.test(name) || CONTRACT_NAME.test(name) ? 'build' : isDeployFile(name, rel, head) ? 'deploy' : undefined),
+    manifest: (name, rel, head) => (/^(go\.(mod|work)|package\.json|pnpm-workspace\.yaml|tsconfig(\..+)?\.json|pom\.xml|(settings|build)\.gradle(\.kts)?|libs\.versions\.toml|Cargo\.toml|pyproject\.toml|composer\.json|.+\.gemspec|BUILD|BUILD\.bazel|BUCK)$/.test(name) || FEDERATION_NAME.test(name) || SPRING_LIST.test(rel ?? name) || OPENAPI_NAME.test(name) || CONTRACT_NAME.test(name) ? 'build' : isDeployFile(name, rel, head) ? 'deploy' : undefined),
     isConfig: () => false,
     entry: () => resolved('@proofmesh/adapter-syntax/build'),
     unavailable: () => 'adapter_unavailable:build',
