@@ -75,6 +75,10 @@
           "inferred": {
             "type": "boolean",
             "description": "For possibly_used: true when an inferred (candidate) edge names it."
+          },
+          "scan": {
+            "type": "string",
+            "description": "For possibly_used: the assembly scan (and its site) that may register this C# class at run time."
           }
         }
       }

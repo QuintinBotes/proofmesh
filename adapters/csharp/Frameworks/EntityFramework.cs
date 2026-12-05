@@ -29,6 +29,9 @@ public sealed class EntityFramework : IExtractor
     private readonly HashSet<string> unpluralizedContexts = new(StringComparer.Ordinal);
     private readonly HashSet<string> customConventionContexts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Lightweight> lightweight = new(StringComparer.Ordinal);
+    // A ToTable name that is not a constant by itself, read in Finish once every constructor call of the repository is known (#1127).
+    private readonly List<(ExtractionContext Context, SemanticModel Model, string EntityId, InvocationExpressionSyntax Site, ExpressionSyntax Name, ExpressionSyntax? Schema, ITypeSymbol Entity)> pending = [];
+    private readonly Dictionary<string, List<(SemanticModel Model, ObjectCreationExpressionSyntax Creation)>> creations = new(StringComparer.Ordinal);
 
     /// <summary>A lightweight convention's table name: literal parts around the entity name, an optional base type it applies to, and its schema.</summary>
     private sealed record Lightweight(string Prefix, string Suffix, string? Helper, string? Schema, string? SchemaUnknown, string? AppliesTo);
@@ -46,6 +49,10 @@ public sealed class EntityFramework : IExtractor
                         when model.GetDeclaredSymbol(property) is IPropertySymbol { ContainingType: { } dbContext, Type: INamedTypeSymbol type, Name: var propertyName }
                              && (DbSetFlavor(type) ?? UnboundFlavor(type, dbContext)) is { } ef6 && type.TypeArguments[0] is INamedTypeSymbol entity && context.LocalIdOf(entity) is { } entityId:
                         conventions.Add(new Convention(context, entity, entityId, dbContext, property, propertyName, ef6, Unbound: type.TypeKind == TypeKind.Error));
+                        break;
+                    case ObjectCreationExpressionSyntax { ArgumentList.Arguments.Count: > 0 } creation when model.GetSymbolInfo(creation).Symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } ctor && ctor.DeclaringSyntaxReferences.Length > 0:
+                        if (!creations.TryGetValue(ctor.OriginalDefinition.ToDisplayString(), out var sites)) creations[ctor.OriginalDefinition.ToDisplayString()] = sites = [];
+                        sites.Add((model, creation));
                         break;
                     case AttributeSyntax attribute
                         when model.GetSymbolInfo(attribute).Symbol is IMethodSymbol { ContainingType: var attributeType } && IsType(attributeType, "System.ComponentModel.DataAnnotations.Schema", "TableAttribute")
@@ -81,7 +88,8 @@ public sealed class EntityFramework : IExtractor
                             var schemaArgument = arguments.FirstOrDefault(a => a.NameColon?.Name.Identifier.Text is "schema" or "schemaName") ?? (arguments.Count > 1 && arguments[1].NameColon is null ? arguments[1] : null);
                             var name = nameArgument is null ? null : model.GetConstantValue(nameArgument.Expression).Value as string;
                             var schema = schemaArgument is null ? null : model.GetConstantValue(schemaArgument.Expression).Value as string;
-                            Map(context, mappedId, invocation, name, schema, "ToTable", entity: mapped);
+                            if (name is null && nameArgument is not null) pending.Add((context, model, mappedId, invocation, nameArgument.Expression, schemaArgument?.Expression, mapped));
+                            else Map(context, mappedId, invocation, name, schema, "ToTable", entity: mapped);
                         }
                         break;
                 }
@@ -91,6 +99,11 @@ public sealed class EntityFramework : IExtractor
 
     public void Finish()
     {
+        foreach (var p in pending)
+        {
+            var name = Evaluate(p.Context, p.Model, p.Name, 0);
+            Map(p.Context, p.EntityId, p.Site, name, p.Schema is null ? null : Evaluate(p.Context, p.Model, p.Schema, 0), "ToTable", name is null ? null : "the name is built from a constructor argument; every call site in the repository passes the same constant", p.Entity);
+        }
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var c in conventions.Where(c => !explicitlyMapped.Contains(Key(c.Entity))).OrderBy(c => c.Property is null))
         {
@@ -164,6 +177,55 @@ public sealed class EntityFramework : IExtractor
         }
 
         bool IsClrType(ExpressionSyntax e) => e is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ClrType", Expression: IdentifierNameSyntax p } && p.Identifier.ValueText == parameter;
+    }
+
+    /// <summary>
+    /// A string from constants, interpolation and concatenation, where a constructor parameter is the constant every <c>new</c> of that constructor passes, and a
+    /// field is the single value a constructor or its initializer gives it. Null when anything else, or when call sites disagree.
+    /// </summary>
+    private string? Evaluate(ExtractionContext context, SemanticModel model, ExpressionSyntax e, int depth)
+    {
+        if (depth > 6) return null;
+        if (model.GetConstantValue(e).Value is string constant) return constant;
+        switch (e)
+        {
+            case ParenthesizedExpressionSyntax p: return Evaluate(context, model, p.Expression, depth);
+            case BinaryExpressionSyntax b when b.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.AddExpression):
+                return Evaluate(context, model, b.Left, depth) is { } l && Evaluate(context, model, b.Right, depth) is { } r ? l + r : null;
+            case InterpolatedStringExpressionSyntax s:
+                var text = new System.Text.StringBuilder();
+                foreach (var c in s.Contents)
+                    if (c is InterpolatedStringTextSyntax t) text.Append(t.TextToken.ValueText);
+                    else if (c is InterpolationSyntax { AlignmentClause: null, FormatClause: null } i && Evaluate(context, model, i.Expression, depth + 1) is { } part) text.Append(part);
+                    else return null;
+                return text.ToString();
+            case IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax }:
+                switch (model.GetSymbolInfo(e).Symbol)
+                {
+                    case IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.Constructor } ctor } parameter when creations.TryGetValue(ctor.OriginalDefinition.ToDisplayString(), out var sites):
+                        string? agreed = null;
+                        foreach (var (siteModel, creation) in sites)
+                        {
+                            var arguments = creation.ArgumentList!.Arguments;
+                            var argument = arguments.FirstOrDefault(a => a.NameColon?.Name.Identifier.Text == parameter.Name) ?? (parameter.Ordinal < arguments.Count && arguments[parameter.Ordinal].NameColon is null ? arguments[parameter.Ordinal] : null);
+                            if (argument is null || Evaluate(context, siteModel, argument.Expression, depth + 1) is not { } value || (agreed is not null && agreed != value)) return null;
+                            agreed = value;
+                        }
+                        return agreed;
+                    case IFieldSymbol { IsConst: false } field when field.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is VariableDeclaratorSyntax declarator:
+                        var tree = declarator.SyntaxTree;
+                        if (!context.Trees.Contains(tree)) return null;
+                        var fieldModel = context.Model(tree);
+                        var values = new List<ExpressionSyntax>();
+                        if (declarator.Initializer is { } initializer) values.Add(initializer.Value);
+                        values.AddRange(tree.GetRoot().DescendantNodes().OfType<AssignmentExpressionSyntax>()
+                            .Where(a => a.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression) && fieldModel.GetEnclosingSymbol(a.SpanStart) is IMethodSymbol { MethodKind: MethodKind.Constructor }
+                                && SymbolEqualityComparer.Default.Equals(fieldModel.GetSymbolInfo(a.Left).Symbol, field)).Select(a => a.Right));
+                        return values.Count == 1 ? Evaluate(context, fieldModel, values[0], depth + 1) : null;
+                }
+                return null;
+            default: return null;
+        }
     }
 
     /// <summary>EF6's default table name, by the common English rules; irregular nouns are not modelled, and the mapping says so.</summary>

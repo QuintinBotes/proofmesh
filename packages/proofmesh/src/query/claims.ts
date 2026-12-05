@@ -104,13 +104,16 @@ function withMembers(db: Database.Database, id: string): string[] {
 /** One symbol's answer from find_unused (the same evidence and groups), as a claim: unused is supported, a resolved user refutes it, a possible user or a use without a call leaves it open. */
 function unusedClaim(db: Database.Database, store: EvidenceStore, id: string, maxRows: number): { outcome: Outcome; detail: string; assertions: string[]; limitations: string[] } {
   const s = db.prepare('select s.kind, f.path from symbol s join file f on f.id = s.file_id where s.id = ?').get(id) as { kind: string; path: string }
-  const row = findUnused(db, store, { kinds: [s.kind], pathPrefix: s.path, topLevelOnly: false, includeTests: isTestPath(s.path), includeGenerated: true }).rows.find((r) => r.id === id)
+  const found = findUnused(db, store, { kinds: [s.kind], pathPrefix: s.path, topLevelOnly: false, includeTests: isTestPath(s.path), includeGenerated: true })
+  const row = found.rows.find((r) => r.id === id)
   const limitations = ['Unused means no resolved call, reference, import, inheritance or injection from another symbol uses it, as find_unused decides. A use by reflection, configuration, a string or a call that did not resolve is not seen.']
   if (!row) {
     const assertions = (db.prepare("select distinct assertion_id from edge where dst = ? and src <> dst and resolution = 'resolved' and assertion_id is not null order by assertion_id limit ?").all(id, maxRows) as Array<{ assertion_id: string }>).map((r) => r.assertion_id)
     return { outcome: 'fail', detail: 'A resolved relationship from another symbol uses it.', assertions, limitations }
   }
+  if (row.group === 'unused' && found.scans.open.length && s.path.endsWith('.cs') && ['class', 'record'].includes(s.kind)) limitations.push(`${found.scans.open.length} assembly scan(s) (${found.scans.open.slice(0, 3).join('; ')}) name no assembly the index can read, so a scan may register this class.`)
   if (row.group === 'unused') return { outcome: 'pass', detail: 'No resolved relationship from another symbol uses it, and no unresolved site names it.', assertions: [], limitations }
+  if (row.scan) return { outcome: 'inconclusive', detail: `No resolved user, but its project is scanned by reflection (${row.scan}), which registers classes at run time; the scan's filter is not read.`, assertions: [], limitations }
   if (row.group === 'possibly_used') return { outcome: 'inconclusive', detail: row.sites ? `No resolved user, but ${row.sites} unresolved or inferred site(s) could use it.` : 'No resolved user, but the language or adapter resolves no use, so none is seen.', assertions: [], limitations }
   return row.by === 'test' ? { outcome: 'fail', detail: 'Only test code uses it.', assertions: [], limitations }
     : { outcome: 'inconclusive', detail: `No code uses it, but it is reachable as a ${row.by === 'framework' ? 'framework registration' : 'public export'}.`, assertions: [], limitations }
