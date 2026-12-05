@@ -12,7 +12,7 @@ import type { AnalyzeResponse, InitializeResponse } from '../core/generated.js'
 import { Catalog, type SnapshotRow } from '../meshstore/catalog.js'
 import { acquireIndexLock, type HeldLock } from '../meshstore/index-lock.js'
 import { changedKeys, trackChanges } from '../meshstore/delta.js'
-import { startValidation, type Validation } from './validate.js'
+import { analyseOnThread, startValidation, type Validation } from './validate.js'
 import { capturedFileHashes, cloneStagingStore, readThrough, READ_THROUGH_MAX_BYTES, createStagingStore, deferIndexes, faultPoint, FORMAT_VERSION, metaValue, openSnapshot, openStagingStore, restoreIndexes, sealAndPublish, sealedPath, stagingDir } from '../meshstore/snapshot.js'
 import { CAPS, computeSummary } from '../query/summary.js'
 import { fillAggregates } from '../query/overview.js'
@@ -1103,8 +1103,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const cycles = moduleCycles(db)
       db.prepare("insert into meta (key, value) values ('ffi_seams', ?)").run(ffiCensus(ffi))
       if (cycles.length) db.prepare("insert into meta (key, value) values ('module_cycles', ?)").run(canonicalJson(cycles))
-      progress({ phase: 'check', stage: 'validate', done: 0, total: 0 })
-      validation = startValidation(db, store, !!patch)
+      const validate = () => { progress({ phase: 'check', stage: 'validate', done: 0, total: 0 }); validation = startValidation(db, store, !!patch) }
+      // A whole build's whole-file checks take longest, so they start first; ANALYZE stays on this thread there, beside them.
+      if (!patch) validate()
       progress({ phase: 'check', stage: 'aggregates', done: 0, total: 0 })
       // Planner statistics are part of the sealed file, so queries on large snapshots choose the selective index.
       db.exec('drop table resume_batch; drop table resume_meta')
@@ -1115,36 +1116,44 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       // A patched copy keeps the statistics of the snapshot it was copied from (#835). Up to READ_THROUGH_MAX_BYTES it analyses in full the tables a patch wrote
       // (all of them where their rows are not logged), so they equal a cold index's, and a table it did not write keeps the exact statistics it had.
       // A larger file takes a bounded sample of each index instead (#625), which is cheap but not a cold index's numbers.
-      if (!patch) db.exec('ANALYZE')
-      else if (fs.statSync(stagingFile).size > READ_THROUGH_MAX_BYTES) { db.pragma('analysis_limit = 2000'); db.exec('ANALYZE') }
-      else for (const t of db.prepare("select name from main.sqlite_master where type = 'table' and (name in (select tbl from temp.changed_key) or name not in (select substr(name, 16) from temp.sqlite_master where type = 'trigger' and name like 'changed\\_insert\\_%' escape '\\'))").pluck().all() as string[]) db.exec(`ANALYZE main."${t}"`)
+      const analyses = !patch ? ['ANALYZE'] : fs.statSync(stagingFile).size > READ_THROUGH_MAX_BYTES ? ['pragma analysis_limit = 2000', 'ANALYZE']
+        : (db.prepare("select name from main.sqlite_master where type = 'table' and (name in (select tbl from temp.changed_key) or name not in (select substr(name, 16) from temp.sqlite_master where type = 'trigger' and name like 'changed\\_insert\\_%' escape '\\'))").pluck().all() as string[]).map((t) => `ANALYZE main."${t}"`)
+      // A patch's ANALYZE runs on its own thread while the rows below are worked out; they are written once it is done, in the order they always were (#625).
+      const statistics = patch ? analyseOnThread(db, analyses) : Promise.resolve(analyses.forEach((sql) => db.exec(sql)))
+      statistics.catch(() => {})
+      // A patch's checks read beside it (WAL gives each reader the file as it was before the statistics); a whole build's started before the aggregates.
+      if (patch) validate()
+      const metaRows: Array<[string, string]> = []
       progress({ phase: 'check', stage: 'summary and census', done: 0, total: 0 })
-      db.prepare("insert into meta (key, value) values ('summary', ?)").run(canonicalJson(computeSummary(db)))
+      metaRows.push(['summary', canonicalJson(computeSummary(db))])
       // The language census (FR136): every discovered file in exactly one row, from the final disposition of each.
       const labels = new Map(discovered.map((d) => [d.path, d.census!]))
       const censusFiles = (db.prepare('select path, disposition, disposition_detail as detail, capabilities from file').all() as Array<{ path: string; disposition: string; detail: string | null; capabilities: string }>)
         .map((f) => ({ label: labels.get(f.path)!, disposition: f.disposition, detail: f.detail, capabilities: JSON.parse(f.capabilities) as Record<string, string> }))
-      db.prepare("insert into meta (key, value) values ('census', ?)").run(JSON.stringify(buildCensus(censusFiles, { overrides: process.env.PROOFMESH_CS_ADAPTER ? { csharp: process.env.PROOFMESH_CS_ADAPTER } : {}, failures: Object.fromEntries([...handoffs].filter(([, h]) => h.kind === 'failed').map(([a, h]) => [a, h.reason])) })))
+      metaRows.push(['census', JSON.stringify(buildCensus(censusFiles, { overrides: process.env.PROOFMESH_CS_ADAPTER ? { csharp: process.env.PROOFMESH_CS_ADAPTER } : {}, failures: Object.fromEntries([...handoffs].filter(([, h]) => h.kind === 'failed').map(([a, h]) => [a, h.reason])) }))])
       const counts = countDispositions((db.prepare('select disposition from file').all() as Array<{ disposition: string }>).map((r) => r.disposition))
       // A file the syntax tier read for a fallback adapter that could not: what the adapter's job reports, kept with the snapshot (FR313).
       const fallbacks = [...handoffs].map(([adapter, h]) => said({ adapter, ...h }))
-      if (fellFacts.length) db.prepare("insert into meta (key, value) values ('fallback_facts', ?)").run(canonicalJson(fellFacts))
-      if (handoffs.size) db.prepare("insert into meta (key, value) values ('fallbacks', ?)").run(canonicalJson({ handoffs: [...handoffs].map(([adapter, h]) => ({ adapter, ...h })), ...(late ? { syntax: late.manifest } : {}) }))
+      if (fellFacts.length) metaRows.push(['fallback_facts', canonicalJson(fellFacts)])
+      if (handoffs.size) metaRows.push(['fallbacks', canonicalJson({ handoffs: [...handoffs].map(([adapter, h]) => ({ adapter, ...h })), ...(late ? { syntax: late.manifest } : {}) })])
       const missing = [...partial.values()].reduce((n, p) => n + p.paths.length, 0)
       const partialResult: IndexResult['partial'] = partial.size ? { adapters: [...partial.keys()].sort(), missing, files: runs.filter((r) => partial.has(r.spec.id)).reduce((n, r) => n + r.sources.length, 0) } : undefined
-      if (partialResult) db.prepare("insert into meta (key, value) values ('partial', ?)").run(canonicalJson({ ...partialResult, paths: [...partial.values()].flatMap((p) => p.paths).sort().slice(0, 20), reason: [...partial].map(([a, p]) => `${a}: ${p.reason}`).join('; ') }))
+      if (partialResult) metaRows.push(['partial', canonicalJson({ ...partialResult, paths: [...partial.values()].flatMap((p) => p.paths).sort().slice(0, 20), reason: [...partial].map(([a, p]) => `${a}: ${p.reason}`).join('; ') })])
       progress({ phase: 'seal', stage: 'replay facts', done: 0, total: 0 })
       // Failed results can be reused locally even when the sealed file row has no content hash to bind their facts to.
       const sealedHashes = capturedFileHashes(db)
       const portable = runs.filter(r => r !== late && !r.unstartable && !r.initFailure && !r.dead)
         .flatMap(r => cache!.snapshotRows(r.spec.id, r.keys!, hashOf).filter(row => sealedHashes.get(row.path) === row.content))
-      db.prepare("insert into meta (key, value) values ('replay_facts', ?)").run(canonicalJson(portable))
+      metaRows.push(['replay_facts', canonicalJson(portable)])
       // A file that failed by its content (an invalid file, bytes that are not UTF-8) fails the same while its key does, so a patch need not analyse it again.
       // Never one an adapter lost (died, over its memory budget, handed to the syntax tier): those are not cached, and are asked again.
       const failedBy = runs.filter(r => r !== late && !r.unstartable && !r.initFailure && !r.dead)
         .flatMap(r => cache!.snapshotRows(r.spec.id, r.keys!, hashOf).filter(row => { const f = fileResults.get(row.path); return f?.status === 'failed' && f.detail !== DIED && f.detail !== 'memory_budget' && !sealedHashes.has(row.path) }).map(({ adapter, path: p, input, content }) => ({ adapter, path: p, input, content })))
       const failedFacts = [...failedBy, ...[...notUtf8].map((p) => ({ adapter: '', path: p, input: hashOf.get(p)!, content: hashOf.get(p)! }))]
-      if (failedFacts.length) db.prepare("insert into meta (key, value) values ('failed_facts', ?)").run(canonicalJson(failedFacts))
+      if (failedFacts.length) metaRows.push(['failed_facts', canonicalJson(failedFacts)])
+      await statistics
+      const putMeta = db.prepare('insert into meta (key, value) values (?, ?)')
+      for (const [k, v] of metaRows) putMeta.run(k, v)
       // The whole-file checks of validate run on their own threads beside the stages since; the seal needs the file to itself.
       progress({ phase: 'seal', stage: 'validation', done: 0, total: 0 })
       await validation!.finish()

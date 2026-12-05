@@ -7148,6 +7148,18 @@
     "FR11176": [
       "packages/proofmesh/test/typescript-blank-bodies-687.test.ts"
     ],
+    "FR11177": [
+      "packages/proofmesh/test/analyze-thread-625.test.ts"
+    ],
+    "FR11178": [
+      "packages/proofmesh/test/analyze-thread-625.test.ts"
+    ],
+    "FR11179": [
+      "packages/proofmesh/test/ts-declared-signature-625.test.ts"
+    ],
+    "FR11180": [
+      "packages/proofmesh/test/ts-declared-signature-625.test.ts"
+    ],
     "FR11110": [
       "packages/proofmesh/test/docs-tables-scale.test.ts"
     ],

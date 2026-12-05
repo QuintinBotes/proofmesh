@@ -12,8 +12,8 @@ const WORKER = fileURLToPath(new URL('./validate-worker.mjs', import.meta.url))
 const fail = (what: string): never => { throw new ProofmeshError('INTERNAL_ERROR', `snapshot validation failed: ${what}`) }
 
 /** A whole check on another thread: resolves to its failure, undefined when it passes. A thread that cannot run it leaves the check to the caller's thread. */
-function onThread(file: string, check: 'pages' | 'links' | 'rows', inPlace: () => string | undefined): { done: Promise<string | undefined>; worker: Worker } {
-  const worker = new Worker(WORKER, { workerData: { file, check } })
+function onThread(file: string, check: 'pages' | 'links' | 'rows' | 'analyze', inPlace: () => string | undefined, sql?: string[]): { done: Promise<string | undefined>; worker: Worker } {
+  const worker = new Worker(WORKER, { workerData: { file, check, sql } })
   const done = new Promise<string | undefined>((resolve, reject) => {
     let answered = false
     const again = (why: string) => {
@@ -107,4 +107,14 @@ function objectsCheck(db: Database.Database, store: EvidenceStore): void {
     const size = store.size(ev.object_hash)
     if (size === undefined || ev.end_byte > size) fail(`evidence object ${ev.object_hash} missing or too short`)
   }
+}
+
+/**
+ * Runs `sql` (ANALYZE statements) on another thread, so the planner statistics are worked out beside the stages that follow (#625). The caller
+ * writes nothing to the file until the promise settles; where there is no thread file, or the thread fails, they run on `db`.
+ */
+export function analyseOnThread(db: Database.Database, sql: string[]): Promise<void> {
+  const inPlace = () => { for (const s of sql) db.exec(s); return undefined }
+  if (!fs.existsSync(WORKER)) { inPlace(); return Promise.resolve() }
+  return onThread(db.name, 'analyze', inPlace, sql).done.then(() => {})
 }
