@@ -535,6 +535,8 @@ const parseKeys = new WeakMap<TS.SourceFile, string>()
 const blankedFiles = new Map<string, TS.SourceFile>(), parseWhole = new Set<string>()
 /** The files read blank whose blank bodies hold a `new` or a Prisma Client call. */
 const siteBlanks = new Set<string>()
+/** How many analyze requests of this index held a file read blank. */
+let blankRequests = 0
 let reparsing = false
 const blankKey = (parseKey: string, text: string) => `b${createHash('sha256').update(parseKey).update('\0').update(text).digest('hex')}`
 const blankable = (fileName: string) => /\.(ts|tsx|mts|cts)$/.test(fileName) && !/\.d\.[cm]?ts$/.test(fileName) && inWorkspace(fileName) && !sfcs.has(fileName)
@@ -3140,8 +3142,10 @@ function importTarget(spec: string, p: string, sf: TS.SourceFile, project: Proje
 
 function analyze(paths: string[]) {
   if (!projects.length) buildProjects()
-  // A file is analysed whole: one read with blank bodies, which the index expected to keep its facts, is parsed again.
-  parseWholly(paths.map((p) => path.join(workspace, p)))
+  // A file is analysed whole: one read with blank bodies, which the index expected to keep its facts, is parsed again. The second request
+  // that holds such a file parses every one whole, so a whole rebuild makes two new checkers, not one a request (#1144).
+  const mine = paths.map((p) => path.join(workspace, p))
+  parseWholly(mine.some((f) => blankedFiles.has(f)) && ++blankRequests > 1 ? [...blankedFiles.keys()] : mine)
   const symbols: unknown[] = [], relationships: unknown[] = [], file_results: unknown[] = [], diagnostics: unknown[] = []
   // Each file's facts become JSON text once the file is read, so a batch holds its reply and not every fact object of its files as well (#32).
   const json = { symbols: [] as string[], relationships: [] as string[], file_results: [] as string[], diagnostics: [] as string[] }
@@ -3401,6 +3405,7 @@ function reset(): void {
   outlineDigest = ''
   outlineStore = outlineVocab = tape = share = undefined
   reparsing = false
+  blankRequests = 0
   // Files no program of the last index read are dropped, so the process holds one working tree's files, not every tree it has seen.
   if (readNow.size) for (const key of sourceFiles.keys()) if (!readNow.has(key)) sourceFiles.delete(key)
   readNow.clear()

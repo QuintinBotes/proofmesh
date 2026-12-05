@@ -184,10 +184,10 @@ export class AdapterProcess {
       detached: process.platform !== 'win32',
       env: adapterEnv(this.budgetMb),
     })
-    let hostKilled: string | undefined, exit: { code: number | null; signal: NodeJS.Signals | null } | undefined, settled = false
+    let hostKilled: string | undefined, silent = false, exit: { code: number | null; signal: NodeJS.Signals | null } | undefined, settled = false
     let inputTimer: NodeJS.Timeout | undefined, drainTimer: NodeJS.Timeout | undefined
     /** Stops the adapter for a reason of the host's own; SIGKILL, because a child that ignores SIGTERM would hang the index. */
-    const stop = (why: string) => { hostKilled ??= why; this.killGroup(child) }
+    const stop = (why: string, timedOut = false) => { if (!hostKilled) { hostKilled = why; silent = timedOut } this.killGroup(child) }
     this.stopChild = stop
     track(this)
     // The result is read on 'close', when every stream has ended, so the last stderr lines are in the message. 'exit' alone can come first.
@@ -259,7 +259,8 @@ export class AdapterProcess {
     child.on('exit', (code, signal) => { exit = { code, signal }; drainTimer = setTimeout(() => settle(describe(), restartable()), DRAIN_GRACE_MS) })
     // Under a budget, an out-of-memory message, exit 137 or a SIGKILL nobody here sent is the kernel's kill for memory: the budget at work.
     const killedOther = () => this.stderrOom || exit?.signal === 'SIGKILL' || exit?.code === 137
-    const restartable = () => !hostKilled && !(exit?.signal) && exit?.code !== 137 && !this.stderrOom
+    // A call that timed out from silence may have met a slow moment, not a broken adapter: it is restarted, as a crash is (#1144).
+    const restartable = () => (hostKilled ? silent : !(exit?.signal) && exit?.code !== 137) && !this.stderrOom
     const describe = () => {
       if (hostKilled) return hostKilled
       const how = exit?.signal ? `was terminated by signal ${exit.signal}` : `exited with code ${exit?.code}`
@@ -292,7 +293,7 @@ export class AdapterProcess {
     this.killGroup(this.child)
   }
 
-  private stopChild: (why: string) => void = () => {}
+  private stopChild: (why: string, timedOut?: boolean) => void = () => {}
 
   private onLine(line: string): void {
     let msg: { id?: number; result?: unknown; error?: { message: string }; method?: string; params?: unknown }
@@ -346,7 +347,7 @@ export class AdapterProcess {
     const p = this.pending.get(id)!
     clearTimeout(p.timer)
     // The adapter is stopped with SIGKILL and fails with its stderr tail once it has closed; a child that ignores SIGTERM must not outlive the call.
-    p.timer = setTimeout(() => this.stopChild(`${p.method} timed out: no message from the adapter for ${p.silenceMs} ms (stopped with SIGKILL)`), p.silenceMs)
+    p.timer = setTimeout(() => this.stopChild(`${p.method} timed out: no message from the adapter for ${p.silenceMs} ms (stopped with SIGKILL)`, true), p.silenceMs)
   }
 
   async initialize(params: InitializeRequest, onProgress?: (p: InitializeProgress) => void): Promise<InitializeResponse> {
@@ -391,7 +392,7 @@ export class AdapterProcess {
     return result as AnalyzeResponse
   }
 
-  /** Analyze a batch; on a crash, restart once and retry the batch. */
+  /** Analyze a batch; on a crash or a call that timed out from silence, restart once and retry the batch. */
   async analyze(paths: string[]): Promise<AnalyzeResponse> {
     try {
       return await this.analyzeOnce(paths)
@@ -400,7 +401,7 @@ export class AdapterProcess {
       if (e instanceof AdapterBudgetError) throw e
       if (!this.exited || this.noRestart || this.restarts >= 1 || !this.initParams) throw e
       this.restarts++
-      log('warning', 'adapter crashed; restarting once', { error: (e as Error).message })
+      log('warning', 'adapter failed; restarting once', { error: (e as Error).message })
       this.start()
       await this.initialize(this.initParams)
       return this.analyzeOnce(paths)
