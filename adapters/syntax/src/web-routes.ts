@@ -10,7 +10,7 @@ import { railsRoutes } from './rails-routes.js'
 
 export type Handler = { kind: 'method'; cls: string; hint: string; method: string; exact: boolean } | { kind: 'closure'; node: Node; label: string }
 /** One route a file declares: the endpoint (when its verb and path are readable), the handler (when named), and why either is missing. */
-export type Decl = { site: Node; verb?: string; path?: string; handler?: Handler; why?: string }
+export type Decl = { site: Node; from?: string; verb?: string; path?: string; handler?: Handler; why?: string }
 
 export type RouteDeps = {
   languageOf: Map<string, string>
@@ -48,17 +48,24 @@ export async function webRouteFacts(deps: RouteDeps) {
     return found
   }
 
-  for (const file of routeFiles) {
+  for (const mine of routeFiles) {
+    const file = mine
     try {
-      const text = deps.read(file), language = RAILS_FILE.test(file) ? 'ruby' : 'php', at = byteOffsets(text)
+      const closers: Array<() => void> = [], text = deps.read(file), language = RAILS_FILE.test(file) ? 'ruby' : 'php', at = byteOffsets(text)
       const { root, done } = await deps.parse(language, text)
       try {
-        const range = (n: Node) => ({ start_byte: at[n.startIndex]!, end_byte: Math.max(at[n.endIndex]!, at[n.startIndex]! + 1), start_line: n.startPosition.row + 1, end_line: n.endPosition.row + 1 })
-        const decls = language === 'ruby' ? railsRoutes(root) : laravelRoutes(root, /(?:^|\/)routes\/api\.php$/.test(file) ? 'api' : '')
+        const range = (n: Node, o = at) => ({ start_byte: o[n.startIndex]!, end_byte: Math.max(o[n.endIndex]!, o[n.startIndex]! + 1), start_line: n.startPosition.row + 1, end_line: n.endPosition.row + 1 })
+        // `draw(:name)` reads config/routes/name.rb (FR11360): its own parse stays open until this file's routes are made.
+        const dir = file.replace(/routes\.rb$/, 'routes/'), loaded = new Map<string, { root: Node; file: string }>(), texts = new Map<string, number[]>()
+        if (language === 'ruby') for (const f of files.filter((g) => g.startsWith(dir) && g.endsWith('.rb'))) {
+          const t = deps.read(f), p = await deps.parse('ruby', t)
+          closers.push(p.done); loaded.set(f.slice(dir.length, -3), { root: p.root, file: f }); texts.set(f, byteOffsets(t))
+        }
+        const decls = language === 'ruby' ? railsRoutes(root, (n) => loaded.get(n)) : laravelRoutes(root, /(?:^|\/)routes\/api\.php$/.test(file) ? 'api' : '')
         const rule = language === 'ruby' ? 'rails_route' : 'laravel_route', module = `${file}#module`, seen = new Set<string>()
         const declare = (sym: Record<string, unknown>) => { if (!seen.has(sym.local_id as string)) { seen.add(sym.local_id as string); symbols.push(sym) } }
         for (const d of decls) {
-          const site = { path: file, range: range(d.site) }
+          const file = d.from ?? mine, site = { path: file, range: range(d.site, texts.get(file)) }
           let source = module
           if (d.verb !== undefined && d.path !== undefined) {
             const endpoint = `${d.verb} ${d.path || '/'}`
@@ -77,7 +84,7 @@ export async function webRouteFacts(deps: RouteDeps) {
           if (target.length !== 1) { unresolved(target.length ? 'unknown_name' : 'not_indexed', target.length ? `several declarations of ${(h as { cls: string }).cls}#${(h as { method: string }).method}` : `no declaration of ${(h as { cls: string }).cls}#${(h as { method: string }).method} in the repository`); continue }
           relationships.push({ type: 'exposes', origin: 'framework_adapter', source: { symbol: source }, site, resolution: 'resolved', target: { symbol: target[0] }, detail: { rule, ...(h.kind === 'closure' ? {} : { inferred: 'controller named by convention' }) } })
         }
-      } finally { done() }
+      } finally { done(); for (const c of closers) c() }
     } catch (e) { diagnostics.push({ level: 'error', message: `could not read the routes of ${file}: ${(e as Error).message}` }) }
   }
   return { symbols, relationships, file_results: [], diagnostics }

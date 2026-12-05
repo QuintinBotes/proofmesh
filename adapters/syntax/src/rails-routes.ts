@@ -1,6 +1,6 @@
 // Rails routes (#879): the `get`, `resources`, `namespace`, `scope`, `member` and `collection` calls of a `draw` block in config/routes.rb, read as
 // `VERB path` -> `controller#action` declarations. Nothing runs: a name, path, `to:`, `only:` or `except:` that is not a literal makes its route
-// unreadable (it keeps a reason), `draw(:other)` is not followed, and the inflector is the common cases only (rails.ts).
+// unreadable (it keeps a reason), `draw(:name)` inlines config/routes/name.rb in the scope of the call (FR11360), and the inflector is the common cases only (rails.ts).
 import type { Node } from 'web-tree-sitter'
 import { argsOf, name, names, plural, singular } from './rails.js'
 import type { Decl } from './web-routes.js'
@@ -21,12 +21,13 @@ const listOf = (o: Map<string, Node>, key: string): string[] | undefined | null 
   return n ? names(n) ?? null : undefined
 }
 
-export function railsRoutes(root: Node): Decl[] {
-  const out: Decl[] = []
+export function railsRoutes(root: Node, drawn: (name: string) => { root: Node; file: string } | undefined = () => undefined): Decl[] {
+  const out: Decl[] = [], drawing: string[] = []
+  let cur: string | undefined
   const concerns = new Map<string, Node>()
-  const unread = (site: Node, why: string): void => { out.push({ site, why }) }
+  const unread = (site: Node, why: string): void => { out.push({ site, why, from: cur }) }
   const route = (site: Node, verbs: string[], path: string, ctrl: string | undefined, action: string | undefined) => {
-    for (const verb of verbs) out.push({ site, verb, path: normal(path), ...(ctrl && action ? { handler: { kind: 'method' as const, ...controllerClass(ctrl), method: action, exact: true } } : { why: 'the route names no controller and action' }) })
+    for (const verb of verbs) out.push({ site, from: cur, verb, path: normal(path), ...(ctrl && action ? { handler: { kind: 'method' as const, ...controllerClass(ctrl), method: action, exact: true } } : { why: 'the route names no controller and action' }) })
   }
   const block = (call: Node, ctx: Ctx) => { const b = call.childForFieldName('block')?.childForFieldName('body'); if (b) for (const s of b.namedChildren) statement(s, ctx) }
 
@@ -94,7 +95,16 @@ export function railsRoutes(root: Node): Decl[] {
         for (const c of a.positional.map(name)) { const b = c ? concerns.get(c) : undefined; if (b) block(b, ctx); else unread(n, 'a concern is not declared in this file') }
         return
       }
-      case 'draw': return unread(n, 'draw of another routes file is not followed')
+      case 'draw': {
+        const d = name(a.positional[0]), f = d === undefined ? undefined : drawn(d)
+        if (d === undefined || !f) return unread(n, d === undefined ? 'draw names a routes file that is not a literal' : `draw(${d}) cannot read config/routes/${d}.rb`)
+        if (drawing.includes(f.file)) return unread(n, `draw(${d}) loads ${f.file} again while it is being drawn`)
+        const prior = cur
+        drawing.push(f.file); cur = f.file
+        for (const s of f.root.namedChildren) statement(s, ctx)
+        drawing.pop(); cur = prior
+        return
+      }
     }
   }
 

@@ -7511,5 +7511,14 @@
   ],
   "FR10853": [
     "packages/proofmesh/test/storybook-entry-1077.test.ts"
+  ],
+  "FR11360": [
+    "packages/proofmesh/test/rails-draw-1153.test.ts"
+  ],
+  "FR11361": [
+    "packages/proofmesh/test/rails-draw-1153.test.ts"
+  ],
+  "FR11362": [
+    "packages/proofmesh/test/rails-draw-1153.test.ts"
   ]
 }
