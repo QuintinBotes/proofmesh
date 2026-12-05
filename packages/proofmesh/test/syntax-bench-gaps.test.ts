@@ -17,7 +17,7 @@ const call = (calls: Awaited<ReturnType<typeof index>>['calls'], file: string, l
 
 describe('FR3070 Java: constructors are symbols, and a variable whose declaration writes its type calls the methods of that type', () => {
   const files = {
-    'p/Names.java': 'package p;\n\npublic class Names {\n    public Names() {\n    }\n\n    public String newName(String s) {\n        return s;\n    }\n\n    public String newName(String s, int tag) {\n        return s;\n    }\n}\n',
+    'p/Names.java': 'package p;\n\npublic class Names {\n    public Names() {\n    }\n\n    public String newName(String s) {\n        return s;\n    }\n\n    public String newName(Object s) {\n        return s;\n    }\n}\n',
     'p/Plain.java': 'package p;\n\nclass Plain {\n    @Deprecated\n    void run() {\n    }\n\n    enum Mode {\n        A\n    }\n}\n',
     'p/Documented.java': 'package p;\n\n/** The class, not its default constructor. */\npublic class Documented {\n}\n',
     'p/Marker.java': 'package p;\n\n@interface Marker {\n    String value() default "";\n}\n',
@@ -47,7 +47,7 @@ describe('FR3070 Java: constructors are symbols, and a variable whose declaratio
     const { calls } = await index(files)
     const bound = (line: number) => call(calls, 'p/Use.java', line, 'newName')
     for (const line of [8, 9, 10, 11, 16]) expect(bound(line), `line ${line}`).toMatchObject({ resolution: 'ambiguous', detail: { rule: 'java_declared_type' } })
-    expect(bound(8)!.candidates).toEqual(['p.Names.newName(String)@p/Names.java', 'p.Names.newName(String,int)@p/Names.java'])
+    expect(bound(8)!.candidates).toEqual(['p.Names.newName(String)@p/Names.java', 'p.Names.newName(Object)@p/Names.java'])
     // `var` writes no type, and the field of a supertype is declared elsewhere: neither binds.
     expect(bound(13)).toMatchObject({ resolution: 'unresolved', reason: 'outside_capability' })
     expect(bound(14)).toMatchObject({ resolution: 'unresolved', reason: 'outside_capability' })
