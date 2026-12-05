@@ -7518,6 +7518,15 @@
   "FR10853": [
     "packages/proofmesh/test/storybook-entry-1077.test.ts"
   ],
+  "FR11350": [
+    "packages/proofmesh/test/java-overload-shape-1152.test.ts"
+  ],
+  "FR11351": [
+    "packages/proofmesh/test/java-overload-shape-1152.test.ts"
+  ],
+  "FR11352": [
+    "packages/proofmesh/test/java-overload-shape-1152.test.ts"
+  ],
   "FR11360": [
     "packages/proofmesh/test/rails-draw-1153.test.ts"
   ],
