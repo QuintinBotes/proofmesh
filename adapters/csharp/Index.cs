@@ -352,7 +352,14 @@ public sealed class DeclarationIndex
                 foreach (var v in field.Declaration.Variables) Register(model, tree, v, "field", field, list, path);
         }
         GiveTestRoles(root, list);
+        // Every symbol of a file in a test project is test code (FR11380).
+        if (testTrees.Contains(tree))
+            for (var i = 0; i < list.Count; i++) if (list[i].Roles is null) list[i] = list[i] with { Roles = ["test_support"] };
     }
+
+    private readonly HashSet<SyntaxTree> testTrees = [];
+    /// <summary>Marks a file as part of a test project; call before <see cref="IndexDeclarations"/>.</summary>
+    public void MarkTestProject(SyntaxTree tree) => testTrees.Add(tree);
 
     /// <summary>The attributes that mark a test method: xUnit, NUnit and MSTest. Matched by name as written, under any namespace, with or without the Attribute suffix.</summary>
     private static readonly HashSet<string> TestAttributes = ["Fact", "Theory", "Test", "TestCase", "TestCaseSource", "TestMethod", "DataTestMethod"];

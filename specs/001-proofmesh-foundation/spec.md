@@ -3124,3 +3124,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR11362: MUST give FR11360 and FR11361 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`; syntax adapter 0.8.12.
 - FR11340: MUST, in the TypeScript adapter, record a JSX element that names a `lazy(() => import(...))` constant as a `renders` of that constant too, from the rendering component, beside the `renders` of the loaded component, so the constant has an inbound use and `find_unused` does not list it (#1151).
 - FR11341: MUST give FR11340 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR11380: MUST treat every symbol of every source file of a C# test project as test code (role `test_support`, so `include_tests: false` leaves it out of `get_relationships`, `find_tests` and `analyze_impact`), whatever its directory is called; a file belongs to the nearest enclosing project file, so a production project nested under a test directory is not test code.
+- FR11381: MUST decide a C# project is a test project by its file or assembly name (`.Tests`, `.UnitTests`, `.IntegrationTests`, `.Test`), or by `<IsTestProject>true`.
+- FR11382: MUST also decide it by a reference (its own or one a `Directory.Build.props` adds) to `Microsoft.NET.Test.Sdk`, `xunit`, `NUnit` or `MSTest`.
+- FR11383: MUST give FR11380 to FR11382 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
