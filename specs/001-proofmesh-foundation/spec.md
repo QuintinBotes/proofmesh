@@ -2983,3 +2983,7 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR11011: MUST let the event loop run at least every 4 ms or so while a batch is written, between files, so a reply an adapter sends meanwhile is read and its next chunk sent before the batch's rows are all written, not after.
 - FR11012: MUST roll back a batch whose write fails, with none of its rows kept and the batch not marked done, as before.
 - FR11013: MUST give each of FR11010 to FR11012 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`; the sealed snapshot is the one the build before this change seals.
+- FR11014: MUST, in a whole build, ask an adapter for the next batch once every chunk of the batch being read has been asked for, not once they are all answered, so a process that is free (the adapter or an analysis helper) takes the next batch's chunk without waiting for the slowest chunk of this one; never more than one batch ahead of the batch being read (#624).
+- FR11015: MUST write the batches' rows in batch order and in the same order as before, whichever process answered which chunk, so the sealed snapshot is the one the build before this change seals.
+- FR11016: MUST give each adapter process one request at a time, in the order asked, a memory-budget restart and the retry that follows it included, so a request of the next batch never reaches a process that is being restarted.
+- FR11017: MUST give each of FR11014 to FR11016 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

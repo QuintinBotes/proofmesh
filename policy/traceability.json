@@ -6911,6 +6911,18 @@
     "FR11013": [
       "packages/proofmesh/test/batch-yield-624.test.ts"
     ],
+    "FR11014": [
+      "packages/proofmesh/test/no-barrier-624.test.ts"
+    ],
+    "FR11015": [
+      "packages/proofmesh/test/no-barrier-624.test.ts"
+    ],
+    "FR11016": [
+      "packages/proofmesh/test/no-barrier-624.test.ts"
+    ],
+    "FR11017": [
+      "packages/proofmesh/test/no-barrier-624.test.ts"
+    ],
     "FR10680": [
       "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
     ],

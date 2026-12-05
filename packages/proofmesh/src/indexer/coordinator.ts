@@ -724,16 +724,31 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           memoryRestarts.push({ adapter: run.spec.id, ...peakOf(e), files, action })
           log('warning', 'adapter passed its memory budget', { adapter: run.spec.id, budget_mb: e.budgetMb, files, action })
         }
-        /** The chunks in order: this adapter process takes them one at a time, and each helper that has loaded takes what is left; a helper that fails gives its chunk back. */
-        const inChunks = async (chunks: string[][]): Promise<Array<Map<string, FileFacts>>> => {
+        /**
+         * Each process answers one request at a time, in the order asked: two batches can each have a chunk waiting for the same process,
+         * since the next batch is asked for once every chunk of this one is handed out (#624). A budget restart is part of the request.
+         */
+        const lanes = new Map<AdapterProcess, Promise<unknown>>()
+        const inLane = <T>(proc: AdapterProcess, work: () => Promise<T>): Promise<T> => {
+          const turn = (lanes.get(proc) ?? Promise.resolve()).then(work)
+          lanes.set(proc, turn.catch(() => {}))
+          return turn
+        }
+        /**
+         * The chunks in order: this adapter process takes them one at a time, and each helper that has loaded takes what is left; a helper
+         * that fails gives its chunk back. `drained` is called once every chunk has been handed out.
+         */
+        const inChunks = async (chunks: string[][], drained = () => {}): Promise<Array<Map<string, FileFacts>>> => {
           const out: Array<Map<string, FileFacts>> = new Array(chunks.length)
           const queue = chunks.map((_, i) => i)
-          const mine = async () => { while (queue.length) { const i = queue.shift()!; out[i] = await withinBudget(chunks[i]!) } }
+          // Called once the last chunk is asked for, so a batch asked for next queues behind it at each process.
+          const asking = <T>(asked: Promise<T>) => { if (!queue.length) drained(); return asked }
+          const mine = async () => { while (queue.length) { const i = queue.shift()!; out[i] = await asking(withinBudget(chunks[i]!)) } }
           const loops: Array<Promise<void>> = []
           const theirs = async (h: NonNullable<AdapterRun['helpers']>[number]) => {
             while (queue.length && !h.dead && !run.unstartable) {
               const i = queue.shift()!
-              try { out[i] = splitByFile(await h.proc.analyze(chunks[i]!), chunks[i]!) } catch (e) { h.dead = true; queue.unshift(i); log('debug', 'analysis helper gave its chunk back', { adapter: run.spec.id, files: chunks[i]!.length, reason: e instanceof Error ? e.message.slice(0, 200) : String(e) }) }
+              try { out[i] = splitByFile(await asking(inLane(h.proc, () => h.dead ? Promise.reject(new Error('the helper failed on an earlier chunk')) : h.proc.analyze(chunks[i]!))), chunks[i]!) } catch (e) { h.dead = true; queue.unshift(i); log('debug', 'analysis helper gave its chunk back', { adapter: run.spec.id, files: chunks[i]!.length, reason: e instanceof Error ? e.message.slice(0, 200) : String(e) }) }
             }
           }
           for (const h of run.helpers ?? []) if (!h.dead) void h.ready.then((ok) => { if (!ok) h.dead = true; else if (queue.length) loops.push(theirs(h)) })
@@ -749,51 +764,61 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
          * Analyses files within the adapter's budget. An adapter that passes it is started again with half the files, and with batches
          * of that size from then on; a file that alone passes it fails with `memory_budget` and the others go on.
          */
-        const withinBudget = async (paths: string[]): Promise<Map<string, FileFacts>> => {
-          if (run.unstartable) return failedByBudget(paths)
+        const withinBudget = async (paths: string[], drained = () => {}): Promise<Map<string, FileFacts>> => {
+          if (run.unstartable) { drained(); return failedByBudget(paths) }
           const cap = run.cap ?? Math.min(paths.length, ANALYZE_CHUNK(run.spec))
           if (paths.length > cap) {
             const chunks: string[][] = []
             for (let at = 0; at < paths.length; at += cap) chunks.push(paths.slice(at, at + cap))
-            return new Map((await inChunks(chunks)).flatMap((m) => [...m]))
+            return new Map((await inChunks(chunks, drained)).flatMap((m) => [...m]))
           }
-          try {
-            const answered = splitByFile(await run.process!.analyze(paths), paths)
-            run.streak = 0
-            return answered
-          } catch (e) {
-            if (!(e instanceof AdapterBudgetError)) throw e
-            overran(e, paths.length, paths.length === 1 ? 'file_failed' : 'smaller_batches')
+          const asked = inLane(run.process!, async (): Promise<{ answered: Map<string, FileFacts> } | { overrun: AdapterBudgetError } | undefined> => {
+            if (run.unstartable) return undefined
             try {
-              await run.process!.restart()
-            } catch (again) {
-              if (!(again instanceof AdapterBudgetError)) throw again
-              run.unstartable = again
-              overran(again, paths.length, 'adapter_failed')
-              return failedByBudget(paths)
+              return { answered: splitByFile(await run.process!.analyze(paths), paths) }
+            } catch (e) {
+              if (!(e instanceof AdapterBudgetError)) throw e
+              overran(e, paths.length, paths.length === 1 ? 'file_failed' : 'smaller_batches')
+              try {
+                await run.process!.restart()
+              } catch (again) {
+                if (!(again instanceof AdapterBudgetError)) throw again
+                run.unstartable = again
+                overran(again, paths.length, 'adapter_failed')
+                return undefined
+              }
+              return { overrun: e }
             }
-            // A budget below what the adapter needs for any file would restart it once per file: after a run of such files it is given up on.
-            if (paths.length === 1 && (run.streak = (run.streak ?? 0) + 1) >= MAX_FILE_OVERRUNS) { run.unstartable = e; overran(e, 1, 'adapter_failed') }
-            if (paths.length === 1) return failedByBudget(paths)
-            run.cap = Math.max(1, Math.floor(paths.length / 2))
-            return withinBudget(paths)
-          }
+          })
+          drained()
+          const answer = await asked
+          if (!answer) return failedByBudget(paths)
+          if ('answered' in answer) { run.streak = 0; return answer.answered }
+          const e = answer.overrun
+          // A budget below what the adapter needs for any file would restart it once per file: after a run of such files it is given up on.
+          if (paths.length === 1 && (run.streak = (run.streak ?? 0) + 1) >= MAX_FILE_OVERRUNS) { run.unstartable = e; overran(e, 1, 'adapter_failed') }
+          if (paths.length === 1) return failedByBudget(paths)
+          run.cap = Math.max(1, Math.floor(paths.length / 2))
+          return withinBudget(paths)
         }
         /**
          * Asks the adapter for the files of a batch it has no cached facts for, and answers with what finishes the batch: caching what was
          * analysed and assembling the answer in file order. The two are apart so the host can finish one batch (a cache write and the rows
          * of its symbols) while the adapter already analyses the next (#624).
          */
-        const analyse = async (batch: string[]): Promise<() => Promise<AnalyzeResponse>> => {
+        const analyse = async (batch: string[], drained = () => {}): Promise<() => Promise<AnalyzeResponse>> => {
+          let once = false
+          const handedOut = () => { if (!once) { once = true; drained() } }
           // Once an adapter cannot run within its budget, none of its files are answered from the cache: the snapshot says what this budget could do.
-          if (run.unstartable) return async () => assemble(batch.map((p) => failedByBudget([p]).get(p)!))
+          if (run.unstartable) { handedOut(); return async () => assemble(batch.map((p) => failedByBudget([p]).get(p)!)) }
           // An adapter that could not start or answer workspace has no facts to give, cached or not.
           if (run.initFailure) throw run.initFailure
           const keys = run.keys!
           const cached = new Map(batch.flatMap((p) => { const hit = cache!.get(keys.get(p)!); return hit ? [[p, hit] as const] : [] }))
           const missing = batch.filter((p) => !cached.has(p))
           if (run.dead && missing.length) throw run.dead
-          const fresh = missing.length ? await withinBudget(missing) : new Map<string, FileFacts>()
+          if (!missing.length) handedOut()
+          const fresh = missing.length ? await withinBudget(missing, handedOut) : new Map<string, FileFacts>()
           return async () => {
             // A file the budget failed is not cached: under a larger budget it would be analysed.
             await cache!.put(repo.id, run.spec.id, missing.filter((p) => fresh.get(p)!.file_result?.detail !== 'memory_budget' && !(run.spec.fallback && fresh.get(p)!.file_result?.status === 'failed')).map((p) => [keys.get(p)!, fresh.get(p)!]))
@@ -804,8 +829,20 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
             return assemble(batch.map((p) => cached.get(p) ?? fresh.get(p)!))
           }
         }
-        // The next batch's request, already sent while this one is finished; its failure waits to be raised where that batch is read.
-        let ahead: Promise<() => Promise<AnalyzeResponse>> | undefined
+        /**
+         * Each batch asked for, by number. The next batch is asked for once every chunk of the one the loop is at has been handed out, so a
+         * process that is free takes its first chunk without waiting for the slowest chunk of this batch (#624); it is never more than one
+         * batch ahead. A failure waits to be raised where that batch is read.
+         */
+        const asked = new Map<number, Promise<() => Promise<AnalyzeResponse>>>()
+        const handedOut = new Set<number>()
+        let current = 0
+        const ask = (n: number) => {
+          if (n * batchSize >= run.sources.length || asked.has(n) || done.has(`${run.spec.id}#${n}`)) return
+          const p = analyse(run.sources.slice(n * batchSize, (n + 1) * batchSize).map((s) => s.path), () => { handedOut.add(n); if (n <= current) ask(n + 1) })
+          p.catch(() => {})
+          asked.set(n, p)
+        }
         for (let i = 0; i < run.sources.length; i += batchSize) {
           const batch = run.sources.slice(i, i + batchSize).map((s) => s.path)
           const number = i / batchSize, journal = path.join(stagingDir(dataDir, snapshotId), `batch-${run.spec.id}-${number}.json`)
@@ -830,11 +867,13 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           } else {
             let raw: AnalyzeResponse
             try {
-              const asked = ahead
-              ahead = undefined
-              const finish = await idle.during(asked ?? analyse(batch))
-              const next = run.sources.slice(i + batchSize, i + 2 * batchSize).map((s) => s.path)
-              if (next.length && !done.has(`${run.spec.id}#${number + 1}`)) { ahead = analyse(next); ahead.catch(() => {}) }
+              current = number
+              ask(number)
+              if (handedOut.has(number)) ask(number + 1)
+              const mine = asked.get(number)!
+              asked.delete(number)
+              const finish = await idle.during(mine)
+              ask(number + 1)
               raw = await finish()
             } catch (e) {
               if (!(e instanceof AdapterProtocolError)) throw e
