@@ -2336,7 +2336,7 @@ function indexTanstackRoutes(progress: () => void): void {
         const literal = root || (!!arg && ts.isStringLiteralLike(arg))
         // A path the adapter cannot read still makes the module a route: it is named by the expression, and the exposes says the path is unread.
         // A pathless layout (`_x`) adds no segment; the root is `/`; an index keeps its trailing slash. A layout, a root and a lazy route share a path with another module, so each says what it is.
-        const segs = literal && !root ? arg!.text.split('/') : [], pathless = (x: string) => /^_[^_]/.test(x)
+        const segs: string[] = literal && !root ? (arg as TS.StringLiteralLike).text.split('/') : [], pathless = (x: string) => /^_[^_]/.test(x)
         const url = segs.filter((x) => !pathless(x)).map((x) => (x === '$' ? '{*splat}' : x.startsWith('$') ? `{${x.slice(1)}}` : x)).join('/')
         const endpoint = !literal ? `ROUTE ${arg ? arg.getText(sf) : '?'}` : root ? 'ROUTE / (root)'
           : `${endpointName('ROUTE', url)}${url.endsWith('/') && url !== '/' ? '/' : ''}${made.name === 'createLazyFileRoute' ? ' (lazy)' : pathless(segs.filter(Boolean).at(-1) ?? '') ? ` (layout ${segs.filter(Boolean).at(-1)})` : ''}`, id = `fw#endpoint#${endpoint}`
