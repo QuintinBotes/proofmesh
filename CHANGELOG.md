@@ -3,6 +3,7 @@
 All notable changes are listed here. The format follows Keep a Changelog; versions follow semantic versioning.
 
 ## Unreleased
+- `trace_paths` from a file path traces the file's declared symbols too (Closes #1160; FR11390, FR11391): a `source_path` starts from the module symbol and every symbol the file declares, a `target_path` ends at any of them, as `find_tests` paths already did, so a file whose functions reach the target no longer answers 0 rows; a file over `limits.max_rows` symbols says so.
 - Rails routes split into `config/routes/<name>.rb` and loaded with `draw(:name)` are endpoints (Closes #1153; FR11360 to FR11362; syntax adapter 0.8.12): the drawn file is read as if written at the call, in the calling scope's namespace and prefixes, and a nested `draw` follows; a file that cannot be read stays unresolved with a reason naming the `draw` call and file.
 - A `React.lazy` constant rendered as JSX in its own file is no longer reported unused (Closes #1151; FR11340, FR11341; TypeScript adapter 0.2.53): the element is a `renders` of the constant as well as of the component it loads.
 - A Java call binds only the overloads its arguments can reach (Closes #1152; FR11350 to FR11352; syntax adapter 0.8.12): the adapter now reads the number of arguments and the element type of each `new T[...]` argument, so `run(new Class<?>[]{source}, args)` is a caller of `run(Class<?>[],String[])` and no longer of the varargs `run(String...)`; a call whose arguments show nothing keeps every overload.
