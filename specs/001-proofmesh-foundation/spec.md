@@ -3159,3 +3159,8 @@ FR11501: MUST count a heartbeat gap over five seconds (the machine slept) as sus
 FR11502: MUST still stop an adapter that is silent for `silenceMs` of awake time, with the same timeout message.
 FR11503: MUST leave no heartbeat timer once the last pending call has settled.
 FR11504: MUST give FR11500 to FR11503 entries in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR11460: MUST, in `find_entry_points`, read only the files under `path_prefix` and the symbols they declare when it selects modules, framework entries and the files other files of a package use, so a call scoped to one file or directory costs time in proportion to that scope and not to the repository (#1173).
+- FR11461: MUST list, for every `path_prefix`, the same rows in the same order with the same totals, notes and cursors as before FR11460, including an entry recorded at a registration file other than its handler's file.
+- FR11462: MUST give FR11460 and FR11461 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR11490: MUST compute the practice facts of an `entities` or `utopia` export (#1177) from one pass over the snapshot's assertions for all practices together, not one pass per practice, with each practice's sites and covers identical to a `find_practice` answer for it, so a counts-only export of a large repository takes a fraction of the time and writes the same bytes.
+- FR11491: MUST give FR11490 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`; the counts-only file is byte-identical to the one written before.

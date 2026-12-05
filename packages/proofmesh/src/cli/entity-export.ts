@@ -10,7 +10,7 @@ import { openSnapshot } from '../meshstore/snapshot.js'
 import { hasBodyHash, pairUp, type Sym } from '../query/compare.js'
 import { EvidenceStore } from '../evidence/store.js'
 import { terrainArea } from '../query/galaxy.js'
-import { PRACTICE_DETECTOR_VERSION, practiceSites, repositoryDefinitions, starter, type Practice } from '../query/practices.js'
+import { PRACTICE_DETECTOR_VERSION, practiceSitesOf, repositoryDefinitions, starter, type Practice } from '../query/practices.js'
 import { loadPiiRules, piiColumns } from '../query/pii.js'
 import { findTables } from '../query/table-reach.js'
 import { sameCommit } from '../observations/deploys.js'
@@ -82,7 +82,10 @@ function snapshotEntities(db: Database.Database, repo: RepositoryRow, snapshot: 
   // A repository's own practices.yaml overrides a starter of the same name; one that breaks its schema is find_practice's to report, so the starter stands here.
   let mineOwn: Practice[] = []
   try { mineOwn = repositoryDefinitions(repo) } catch { /* the starter stands */ }
-  const adopted = [...starter().filter((s) => !mineOwn.some((o) => o.name === s.name)), ...mineOwn].map((def) => ({ def, sites: practiceSites(db, store, def, false).sites }))
+  const defs = [...starter().filter((s) => !mineOwn.some((o) => o.name === s.name)), ...mineOwn]
+  // One pass over the assertions answers every practice (#1177); counts-only exports need no more.
+  const found = practiceSitesOf(db, store, defs, false)
+  const adopted = defs.map((def, i) => ({ def, sites: found[i]!.sites }))
   for (const set of sets) {
     const own = environments && set.service ? environments.filter((e) => e.service === set.service) : environments
     for (const [practice, f] of Object.entries(FACTS)) {
