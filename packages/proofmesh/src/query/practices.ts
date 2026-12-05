@@ -78,6 +78,11 @@ const TYPE_USES = new Set(['references', 'inherits', 'implements', 'injects'])
 
 /** The sites of a practice in one snapshot, each with its cover, ordered with the uncovered first. */
 export function practiceSites(db: Database.Database, store: EvidenceStore, practice: Practice, includeTests: boolean, deadline = Infinity): { sites: Site[]; unanalysed: number } {
+  return practiceSitesOf(db, store, [practice], includeTests, deadline)[0]!
+}
+
+/** The sites of several practices from one pass over the snapshot's assertions (#1177): the same answer as one practiceSites call each, without scanning the graph once per practice. */
+export function practiceSitesOf(db: Database.Database, store: EvidenceStore, practices: Practice[], includeTests: boolean, deadline = Infinity): Array<{ sites: Site[]; unanalysed: number }> {
   const imports = new Map<string, Set<string>>()
   // Python third-party imports leave no row, so `client.get(...)` names no module: a function that builds `httpx.Client(...)` (a class of a named module) lends that module to its other calls with no module, as a guess.
   const built = new Map<string, Set<string>>()
@@ -88,8 +93,7 @@ export function practiceSites(db: Database.Database, store: EvidenceStore, pract
     const m = r.module ?? r.spec
     if (m) imports.set(r.path, (imports.get(r.path) ?? new Set()).add(m))
   }
-  const sites = practice.sites.map(matcher), covers = practice.covered_by.map(matcher)
-  const found: Array<{ fact: Fact; site: Matcher }> = [], hits: Array<{ fact: Fact; cover: Matcher }> = []
+  const per = practices.map((practice) => ({ practice, sites: practice.sites.map(matcher), covers: practice.covered_by.map(matcher), found: [] as Array<{ fact: Fact; site: Matcher }>, hits: [] as Array<{ fact: Fact; cover: Matcher }> }))
   const rows = db.prepare(`select a.type, a.resolution, a.source_id, s.qualified_name as caller, s.kind as caller_kind, s.start_line as start, x.module as x_module, x.name as x_name, t.qualified_name as t_qname, t.name as t_name,
       f.content_hash as hash, e.start_byte, e.end_byte, json_extract(a.detail, '$.callee') as callee, coalesce(json_extract(a.detail, '$.module'), json_extract(a.detail, '$.package')) as via, f.path, min(e.start_line) as line, e.id as evidence_id
     from assertion a left join external_symbol x on x.id = a.target_id and a.resolution = 'resolved_external' left join symbol t on t.id = a.target_id and a.resolution = 'resolved'
@@ -123,44 +127,49 @@ export function practiceSites(db: Database.Database, store: EvidenceStore, pract
     // A decorator is attributed to the module by some adapters: it covers the function declared within three lines below it, as a guess.
     const fact: Fact = { source: r.source_id, kinds, names, resolved, path: r.path, line: r.line, evidence_id: r.evidence_id, caller: r.caller ?? r.path, module: r.caller_kind === 'module', start: r.start ?? 0 }
     const hit = (m: Matcher) => m.by.some(([k, re]) => kinds.includes(k) && names.some((n) => re.some((x) => x.test(n))))
-    const site = sites.find(hit)
-    if (site) found.push({ fact, site })
-    for (const cover of covers.filter(hit)) {
-      const line = cover.args ? optionLine(r, cover.args) : fact.line
-      if (line !== undefined) hits.push({ fact: { ...fact, line }, cover })
+    for (const q of per) {
+      const site = q.sites.find(hit)
+      if (site) q.found.push({ fact, site })
+      for (const cover of q.covers.filter(hit)) {
+        const line = cover.args ? optionLine(r, cover.args) : fact.line
+        if (line !== undefined) q.hits.push({ fact: { ...fact, line }, cover })
+      }
     }
   }
-  const bySource = new Map<string, typeof hits>(), byCall = new Map<string, typeof hits>(), byPath = new Map<string, typeof hits>(), repository: typeof hits = []
-  const add = (m: Map<string, typeof hits>, k: string, h: (typeof hits)[number]) => m.set(k, [...(m.get(k) ?? []), h])
-  for (const h of hits) {
-    const within = h.cover.pattern.within ?? 'symbol'
-    if (within === 'call') add(byCall, h.fact.evidence_id, h)
-    if (within === 'symbol') add(bySource, h.fact.source, h)
-    if (within === 'file' || (within === 'symbol' && h.fact.module)) add(byPath, h.fact.path, h)
-    if (within === 'repository') repository.push(h)
-  }
-  const out: Site[] = found.map(({ fact, site }) => {
-    const siteBasis = fact.resolved ? 'observed' : 'inferred'
-    type Candidate = { h: (typeof hits)[number]; within: keyof typeof WITHIN; basis: 'observed' | 'inferred' }
-    const candidates: Candidate[] = []
-    const consider = (h: (typeof hits)[number], within: keyof typeof WITHIN, guessed = false) =>
-      candidates.push({ h, within, basis: !h.fact.resolved || guessed || h.cover.pattern.basis === 'inferred' ? 'inferred' : 'observed' })
-    for (const h of byCall.get(fact.evidence_id) ?? []) consider(h, 'call')
-    for (const h of bySource.get(fact.source) ?? []) consider(h, 'symbol')
-    for (const h of byPath.get(fact.path) ?? []) {
-      if (h.cover.pattern.within === 'file') consider(h, 'file')
-      else if (h.fact.module && !fact.module && h.fact.line < fact.start && fact.start - h.fact.line <= 3) consider(h, 'symbol', true)
+  const unanalysed = (db.prepare("select count(*) as n from file where disposition = 'failed'").get() as { n: number }).n
+  return per.map(({ practice, found, hits }) => {
+    const bySource = new Map<string, typeof hits>(), byCall = new Map<string, typeof hits>(), byPath = new Map<string, typeof hits>(), repository: typeof hits = []
+    const add = (m: Map<string, typeof hits>, k: string, h: (typeof hits)[number]) => m.set(k, [...(m.get(k) ?? []), h])
+    for (const h of hits) {
+      const within = h.cover.pattern.within ?? 'symbol'
+      if (within === 'call') add(byCall, h.fact.evidence_id, h)
+      if (within === 'symbol') add(bySource, h.fact.source, h)
+      if (within === 'file' || (within === 'symbol' && h.fact.module)) add(byPath, h.fact.path, h)
+      if (within === 'repository') repository.push(h)
     }
-    for (const h of repository) consider(h, 'repository')
-    candidates.sort((a, b) => (a.basis === b.basis ? 0 : a.basis === 'observed' ? -1 : 1) || WITHIN[a.within] - WITHIN[b.within] || (a.h.fact.path < b.h.fact.path ? -1 : a.h.fact.path > b.h.fact.path ? 1 : a.h.fact.line - b.h.fact.line))
-    const base = { path: fact.path, line: fact.line, in: fact.caller, site: site.pattern.name, evidence_id: fact.evidence_id }
-    const best = candidates[0]
-    if (best) return { ...base, coverage: 'covered', basis: siteBasis === 'inferred' || best.basis === 'inferred' ? 'inferred' : 'observed', covered_by: { pattern: best.h.cover.pattern.name, within: best.within, basis: best.basis, path: best.h.fact.path, line: best.h.fact.line, evidence_id: best.h.fact.evidence_id } }
-    if (siteBasis === 'inferred') return { ...base, coverage: 'unknown', basis: 'inferred', reason: UNRESOLVED }
-    return practice.unseen ? { ...base, coverage: 'unknown', basis: 'observed', reason: practice.unseen } : { ...base, coverage: 'uncovered', basis: 'observed' }
+    const out: Site[] = found.map(({ fact, site }) => {
+      const siteBasis = fact.resolved ? 'observed' : 'inferred'
+      type Candidate = { h: (typeof hits)[number]; within: keyof typeof WITHIN; basis: 'observed' | 'inferred' }
+      const candidates: Candidate[] = []
+      const consider = (h: (typeof hits)[number], within: keyof typeof WITHIN, guessed = false) =>
+        candidates.push({ h, within, basis: !h.fact.resolved || guessed || h.cover.pattern.basis === 'inferred' ? 'inferred' : 'observed' })
+      for (const h of byCall.get(fact.evidence_id) ?? []) consider(h, 'call')
+      for (const h of bySource.get(fact.source) ?? []) consider(h, 'symbol')
+      for (const h of byPath.get(fact.path) ?? []) {
+        if (h.cover.pattern.within === 'file') consider(h, 'file')
+        else if (h.fact.module && !fact.module && h.fact.line < fact.start && fact.start - h.fact.line <= 3) consider(h, 'symbol', true)
+      }
+      for (const h of repository) consider(h, 'repository')
+      candidates.sort((a, b) => (a.basis === b.basis ? 0 : a.basis === 'observed' ? -1 : 1) || WITHIN[a.within] - WITHIN[b.within] || (a.h.fact.path < b.h.fact.path ? -1 : a.h.fact.path > b.h.fact.path ? 1 : a.h.fact.line - b.h.fact.line))
+      const base = { path: fact.path, line: fact.line, in: fact.caller, site: site.pattern.name, evidence_id: fact.evidence_id }
+      const best = candidates[0]
+      if (best) return { ...base, coverage: 'covered', basis: siteBasis === 'inferred' || best.basis === 'inferred' ? 'inferred' : 'observed', covered_by: { pattern: best.h.cover.pattern.name, within: best.within, basis: best.basis, path: best.h.fact.path, line: best.h.fact.line, evidence_id: best.h.fact.evidence_id } }
+      if (siteBasis === 'inferred') return { ...base, coverage: 'unknown', basis: 'inferred', reason: UNRESOLVED }
+      return practice.unseen ? { ...base, coverage: 'unknown', basis: 'observed', reason: practice.unseen } : { ...base, coverage: 'uncovered', basis: 'observed' }
+    })
+    out.sort((a, b) => RANK[a.coverage] - RANK[b.coverage] || (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line))
+    return { sites: out, unanalysed }
   })
-  out.sort((a, b) => RANK[a.coverage] - RANK[b.coverage] || (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line))
-  return { sites: out, unanalysed: (db.prepare("select count(*) as n from file where disposition = 'failed'").get() as { n: number }).n }
 }
 
 const count = (sites: Site[], coverage: Site['coverage']) => sites.filter((s) => s.coverage === coverage).length
