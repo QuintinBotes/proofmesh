@@ -12,7 +12,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.51'
+const VERSION = '0.2.52'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -1958,6 +1958,15 @@ function navigationTarget(id: TS.Identifier): TS.Declaration | undefined {
       ts.isNamespaceImport(declaration)) && !aliased(symbol)?.declarations?.length) return declaration
 }
 
+/** Whether a `??`, `||` or `?:` initializer has an operand typed by a function type: the union's subtype reduction picks a signature by type id, so by which files the checker read first (#1145). */
+function functionTypeOperand(decl: TS.Node): boolean {
+  let init = ts.isVariableDeclaration(decl) ? decl.initializer : undefined
+  while (init && ts.isParenthesizedExpression(init)) init = init.expression
+  const operands = !init ? [] : ts.isConditionalExpression(init) ? [init.whenTrue, init.whenFalse]
+    : ts.isBinaryExpression(init) && (init.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken || init.operatorToken.kind === ts.SyntaxKind.BarBarToken) ? [init.left, init.right] : []
+  return operands.some(o => checker.getTypeAtLocation(o).getNonNullableType().getCallSignatures().some(s => !!s.declaration && ts.isFunctionTypeNode(s.declaration)))
+}
+
 /** Same-file lexical uses are position data. Keep them out of the searchable symbol and relationship graph. */
 function lexicalBindings(sf: TS.SourceFile, file: string) {
   type Binding = TS.VariableDeclaration | TS.ParameterDeclaration | TS.BindingElement | TS.TypeParameterDeclaration
@@ -1979,7 +1988,7 @@ function lexicalBindings(sf: TS.SourceFile, file: string) {
     // A parameter's call may navigate to a declared signature rather than to the variable holding the callable.
     if ((ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression === id) {
       const signature = checker.getResolvedSignature(parent)?.declaration
-      if (signature && !ts.isFunctionTypeNode(signature)) return
+      if (signature && !ts.isFunctionTypeNode(signature) && !functionTypeOperand(decl)) return
     }
     const uses = declarations.get(decl) ?? []
     uses.push(range(sf, id.getStart(sf), id.end))
