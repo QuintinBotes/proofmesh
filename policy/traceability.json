@@ -7148,6 +7148,18 @@
     "FR11172": [
       "packages/proofmesh/test/typescript-outline-store-687.test.ts"
     ],
+    "FR11173": [
+      "packages/proofmesh/test/typescript-blank-bodies-687.test.ts"
+    ],
+    "FR11174": [
+      "packages/proofmesh/test/typescript-blank-bodies-687.test.ts"
+    ],
+    "FR11175": [
+      "packages/proofmesh/test/typescript-blank-bodies-687.test.ts"
+    ],
+    "FR11176": [
+      "packages/proofmesh/test/typescript-blank-bodies-687.test.ts"
+    ],
     "FR11130": [
       "packages/proofmesh/test/csharp.ef6-ctor-table-assembly-scan-1127-1128.test.ts"
     ],
