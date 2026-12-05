@@ -12,7 +12,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.52'
+const VERSION = '0.2.53'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -3311,6 +3311,10 @@ function analyze(paths: string[]) {
         const from = owner(node) ?? declLocal.get(keyOf(sf))
         const fact = from ? jsxFact(node) : undefined
         if (fact) relationships.push({ origin: 'framework_adapter', source: { symbol: from }, site: { path: p, range: range(sf, node.getStart(sf), node.getEnd()) }, ...fact })
+        // The lazy constant is itself rendered here (#1151); the edge to the loaded component stays.
+        const lazyConst = fact && (fact.detail as { rule?: string }).rule === 'lazy' ? aliased(checker.getSymbolAtLocation(node.tagName)) : undefined
+        const lazyDecl = lazyConst?.declarations?.[0]
+        if (lazyConst && lazyDecl) relationships.push({ type: 'renders', origin: 'framework_adapter', source: { symbol: from }, site: { path: p, range: range(sf, node.getStart(sf), node.getEnd()) }, ...targetOf(lazyConst, lazyDecl), detail: { rule: 'jsx' } })
       }
       ts.forEachChild(node, visit)
     }
