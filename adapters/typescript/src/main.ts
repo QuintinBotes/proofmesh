@@ -11,7 +11,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.49'
+const VERSION = '0.2.50'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -1012,7 +1012,10 @@ function withDeclarations(external: { module: string; name: string }, sym: TS.Sy
   if (!found) {
     found = {}
     try {
-      const type = checker.getTypeOfSymbolAtLocation(sym.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(sym) : sym, decl)
+      // The member as declared, not as the first call site's receiver instantiates it (`Array<string>.map`): the memo would fix that text for every later file.
+      const name = sym.flags & ts.SymbolFlags.Transient ? ts.getNameOfDeclaration(decl) : undefined
+      const declared = (name && checker.getSymbolAtLocation(name)) || sym
+      const type = checker.getTypeOfSymbolAtLocation(declared.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(declared) : declared, decl)
       const all = [...type.getCallSignatures().map((sig) => ({ sig, name: sym.name })), ...type.getConstructSignatures().map((sig) => ({ sig, name: `new ${sym.name}` }))]
         .map(({ sig, name }) => ({ signature: cut(printSignature(name, sig)), doc: summaryOf(sig.getDocumentationComment(checker)) }))
         .sort((a, b) => a.signature < b.signature ? -1 : a.signature > b.signature ? 1 : 0)
