@@ -11,7 +11,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.48'
+const VERSION = '0.2.49'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -102,6 +102,8 @@ const packageOf = (file: string): string | undefined => {
 }
 /** A workspace path under node_modules, read from the repository's own node_modules instead: packages are never captured. */
 const installedPath = (abs: string): string | undefined => {
+  // Most reads are of sources: a path naming no node_modules is never under one (#687).
+  if (!repoRoot || !abs.includes('node_modules')) return undefined
   const r = path.relative(workspace, abs)
   return repoRoot && !r.startsWith('..') && !path.isAbsolute(r) && r.split(path.sep).includes('node_modules') ? path.join(repoRoot, r) : undefined
 }
@@ -263,10 +265,14 @@ function createProject(rootNames: string[], options: TS.CompilerOptions, progres
   const getSourceFile = host.getSourceFile.bind(host), settings = registry.getKeyForCompilationSettings(options)
   host.getSourceFile = (fileName, languageVersion, onError, shouldCreate) => {
     progress()
-    read?.(fileName)
-    const key = `${fileName}|${typeof languageVersion === 'object' ? `${languageVersion.languageVersion}|${languageVersion.impliedNodeFormat}` : languageVersion}|${fileName.endsWith('.d.ts') ? '' : settings}`
+    if (!reparsing) read?.(fileName)
+    const parsed = `${typeof languageVersion === 'object' ? `${languageVersion.languageVersion}|${languageVersion.impliedNodeFormat}` : languageVersion}|${fileName.endsWith('.d.ts') ? '' : settings}`
+    const key = `${fileName}|${parsed}`
     let sf = sourceFiles.get(key)
-    if (!sf) { sf = getSourceFile(fileName, languageVersion, onError, shouldCreate); if (sf) sourceFiles.set(key, sf) }
+    if (!sf) {
+      sf = parseSource(fileName, languageVersion, parsed, host) ?? getSourceFile(fileName, languageVersion, onError, shouldCreate)
+      if (sf) { sourceFiles.set(key, sf); parseKeys.set(sf, `${rel(fileName)}|${parsed}`) }
+    }
     return sf
   }
   if (sfcs.size) {
@@ -325,6 +331,7 @@ function buildProjects(): void {
   let lapAt = performance.now()
   const lap = (name: string) => { const now = performance.now(); send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `phase ${name} ${Math.round(now - lapAt)} ms` } }); lapAt = now }
   process.chdir(workspace)
+  if (storeDir) outlineStore = readStore(OUTLINE_FILE)
   findMembers()
   const parseHost = { ...ts.sys, ...compilerReads() }
   const configs = files.map((f) => f.path).filter((p) => /^(tsconfig|jsconfig)\.json$/.test(path.posix.basename(p)))
@@ -384,10 +391,13 @@ function buildProjects(): void {
   externalInputs = packageInputs(() => progress('Reading TypeScript package inputs'))
   for (const f of files.filter((f) => /\.prisma$/i.test(f.path)).sort((a, b) => (a.path < b.path ? -1 : 1))) readPrismaSchema(fs.readFileSync(path.join(workspace, f.path), 'utf8'))
   lap('package inputs')
-  const indexed = [...projectOf].sort((a, b) => (a[0] < b[0] ? -1 : 1)).flatMap(([p, project]) => {
+  // A program that holds Pulumi or Prisma types the `new` and client calls inside bodies, so its files read blank with any are parsed whole (Blanks).
+  for (const project of projects) { use(project); if (siteBlanks.size && (has('pulumi') || has('prisma'))) parseWholly(project.program.getSourceFiles().map((f) => f.fileName).filter((f) => siteBlanks.has(f))) }
+  const sourcesOf = () => [...projectOf].sort((a, b) => (a[0] < b[0] ? -1 : 1)).flatMap(([p, project]) => {
     const sf = project.program.getSourceFile(path.join(workspace, p))
     return sf ? [{ p, project, sf }] : []
   })
+  let indexed = sourcesOf()
   for (const { p, project, sf } of indexed) { use(project); globalSites.set(p, syntacticSites(sf)) }
   const sites = () => [...globalSites.values()].reduce((n, s) => n + s.length, 0), before = sites()
   // With a store, what the checker can read for each file's declarations is worked out from the outlines first (declarationKey).
@@ -395,15 +405,26 @@ function buildProjects(): void {
   let units = store ? closureParts(lap, progress, outlineProgress) : undefined
   const shared = share && store && units ? shareDeclarations(indexed, store, units, declarationProgress, lap) : new Map<string, string>()
   const kept = new Map<string, string>()
+  // Each file's entry, looked up first: a file read with blank bodies whose entry holds no writes is indexed now, which reads its bodies,
+  // so it is parsed whole before any checker answers (Blanks).
+  const entries = new Map<string, { key: string; raw?: string; entry?: StoreEntry }>()
+  if (store && units) {
+    for (const { p, project, sf } of indexed) {
+      use(project)
+      const key = declarationKey(p, sf, project, units), raw = store.get(key) ?? shared.get(key)
+      entries.set(p, { key, raw, entry: raw === undefined ? undefined : parseEntry(p, raw) })
+    }
+    const whole = indexed.filter(({ p, sf }) => !entries.get(p)!.entry?.w && blankedFiles.get(sf.fileName) === sf).map(({ sf }) => sf.fileName)
+    if (whole.length) { parseWholly(whole); indexed = sourcesOf() }
+  }
   // In path order, not program order, so the file that declares a table or an endpoint several files name is the smallest path, whatever
   // programs the files fall in: the owner then depends on which files name it, not on the rest of the workspace (#687).
   for (const { p, project, sf } of indexed) {
     declarationProgress()
     use(project)
     if (!store || !units) { indexDeclarations(sf); continue }
-    const key = declarationKey(p, sf, project, units), raw = store.get(key) ?? shared.get(key)
+    const { key, raw, entry } = entries.get(p)!
     try {
-      const entry = raw === undefined ? undefined : parseEntry(p, raw)
       // The file's part of the pass as it was: its writes replayed, its tables claimed now, as other files may have claimed them first.
       if (entry?.w) { replayWrites(sf, entry.w); claimTables(p, entry.o!, entry.t!); kept.set(key, raw!); continue }
       tape = { answers: entry?.a ?? [], at: 0, replay: !!entry }
@@ -420,6 +441,7 @@ function buildProjects(): void {
   lap('declarations')
   indexRoutes(declarationProgress)
   indexNextRoutes(declarationProgress)
+  indexTanstackRoutes(declarationProgress)
   indexAngular(declarationProgress)
   indexResolvers(declarationProgress)
   indexVscode(declarationProgress)
@@ -433,6 +455,10 @@ function buildProjects(): void {
     unitKeys.set(p, createHash('sha256').update(units.global).update(`${has('pulumi')}${has('prisma')}`).update(JSON.stringify(symbolsByFile.get(p) ?? [])).update(part).digest('hex'))
   }
   if (storeDir && store && (kept.size !== store.size || [...kept.keys()].some((k) => !store.has(k)))) writeStore(kept)
+  if (storeDir && outlineStore && (outlinesKept.size !== outlineStore.size - 1 || [...outlinesKept.keys()].some((k) => !outlineStore!.has(k)))) {
+    outlinesKept.set(VOCAB_KEY, JSON.stringify([...outlineVocab!.keys()]))
+    writeStore(outlinesKept, OUTLINE_FILE)
+  }
 }
 
 const sleeper = new Int32Array(new SharedArrayBuffer(4))
@@ -480,6 +506,124 @@ function shareDeclarations(indexed: Array<{ p: string; project: Project; sf: TS.
 }
 
 /**
+ * Function bodies no other file can see (cutsOf's cuts), which a file the index neither analyses nor indexes again may be parsed without
+ * (#687): each body's text inside its braces is read as blanks, line breaks kept, so every node outside it keeps its position. A body is
+ * left whole when it holds a node a pass over every file may read (a route site, a GraphQL root, an `import()`), what makes the file a
+ * module (`import.meta`), when another file's pass
+ * reads into it (a constructor's `super({ ... })`, which the VS Code pass reads; a first top-level `return x`, which expressReceiver
+ * follows), or, where the program holds Pulumi or Prisma, a `new` or a Prisma Client call (`n`). Kept in the outline store by the file's
+ * path, how it parses and its text.
+ */
+type Blanks = { r: Array<[number, number]>; n: boolean }
+const parseKeys = new WeakMap<TS.SourceFile, string>()
+/** The files parsed with blank bodies, by absolute path; and those that must be parsed whole from now on. */
+const blankedFiles = new Map<string, TS.SourceFile>(), parseWhole = new Set<string>()
+/** The files read blank whose blank bodies hold a `new` or a Prisma Client call. */
+const siteBlanks = new Set<string>()
+let reparsing = false
+const blankKey = (parseKey: string, text: string) => `b${createHash('sha256').update(parseKey).update('\0').update(text).digest('hex')}`
+const blankable = (fileName: string) => /\.(ts|tsx|mts|cts)$/.test(fileName) && !/\.d\.[cm]?ts$/.test(fileName) && inWorkspace(fileName) && !sfcs.has(fileName)
+/** A workspace source as the compiler host would parse it, with its blank bodies (see Blanks) when the store has them; undefined leaves it to the host. */
+function parseSource(fileName: string, languageVersion: TS.ScriptTarget | TS.CreateSourceFileOptions, parsed: string, host: TS.CompilerHost): TS.SourceFile | undefined {
+  if (!outlineStore || share || !blankable(fileName)) return undefined
+  let text: string | undefined
+  try { text = host.readFile(fileName) } catch { return undefined }
+  if (text === undefined) return undefined
+  const raw = parseWhole.has(fileName) ? undefined : outlineStore.get(blankKey(`${rel(fileName)}|${parsed}`, text))
+  let blanks: Blanks | undefined
+  try { blanks = raw === undefined ? undefined : JSON.parse(raw) } catch { /* parsed whole */ }
+  if (!blanks?.r.length) return ts.createSourceFile(fileName, text, languageVersion)
+  let out = '', at = 0
+  for (const [start, end] of blanks.r) { out += text!.slice(at, start) + text!.slice(start, end).replace(/[^\r\n\u2028\u2029]/g, ' '); at = end }
+  const sf = ts.createSourceFile(fileName, out + text!.slice(at), languageVersion)
+  // Everything reads the file's own text; only the parser saw the blanks.
+  ;(sf as { text: string }).text = text!
+  blankedFiles.set(fileName, sf)
+  if (blanks.n) siteBlanks.add(fileName)
+  return sf
+}
+/** The bodies of a file parsed whole that may be read as blanks on a later index, and whether any holds a `new` or a Prisma Client call. */
+function blanksOf(sf: TS.SourceFile): Blanks {
+  const r: Array<[number, number]> = []
+  let n = false
+  if ((sf as { parseDiagnostics?: readonly unknown[] }).parseDiagnostics?.length) return { r, n }
+  // Whether a subtree holds a node that keeps its body whole, and whether it holds a `new` or a Prisma Client call.
+  const pinned = (node: TS.Node): { pin: boolean; site: boolean } => {
+    let pin = false, site = false
+    const walk = (x: TS.Node): void => {
+      if (pin) return
+      if (isRouteSite(x) || (ts.isPropertyAssignment(x) && GRAPHQL_ROOTS.has(keyName(x.name, sf))) || (ts.isCallExpression(x) && x.expression.kind === ts.SyntaxKind.SuperKeyword && x.arguments[0] && ts.isObjectLiteralExpression(x.arguments[0]))) { pin = true; return }
+      if (ts.isNewExpression(x) || prismaShape(x)) site = true
+      ts.forEachChild(x, walk)
+    }
+    walk(node)
+    return { pin, site }
+  }
+  const visit = (node: TS.Node): void => {
+    const body = ts.isFunctionLike(node) && 'body' in node ? (node as { body?: TS.Node }).body : undefined
+    const hidden = body && ts.isBlock(body) && (ts.isConstructorDeclaration(node)
+      ? !node.parent.members.some((m) => ts.isPropertyDeclaration(m) && !m.type && !m.initializer)
+      : ts.isSetAccessor(node) || !!(node as TS.SignatureDeclaration).type)
+    if (hidden && body) {
+      const start = body.getStart(sf), first = body.statements.find(ts.isReturnStatement)?.expression
+      if (sf.text[start] === '{' && sf.text[body.end - 1] === '}' && !(first && ts.isIdentifier(first)) && !/\bimport\s*[(.]/.test(sf.text.slice(body.pos, body.end))) {
+        const { pin, site } = pinned(body)
+        if (!pin) { r.push([start + 1, body.end - 1]); n ||= site; return }
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sf)
+  return { r, n }
+}
+/**
+ * Parses the files given whole from now on, in every program that read them blank: each program is made again from the one before, which
+ * keeps every other file as it was, and gets a new checker.
+ */
+function parseWholly(fileNames: Iterable<string>): void {
+  const now = new Set([...fileNames].filter((f) => blankedFiles.has(f)))
+  if (!now.size) return
+  for (const f of now) { parseWhole.add(f); blankedFiles.delete(f); siteBlanks.delete(f) }
+  for (const [key, sf] of sourceFiles) if (now.has(sf.fileName)) sourceFiles.delete(key)
+  const current = projects.find((p) => p.program === program)
+  reparsing = true
+  try {
+    for (const project of projects) {
+      if (![...now].some((f) => project.program.getSourceFile(f))) continue
+      project.program = ts.createProgram({ rootNames: project.program.getRootFileNames(), options: project.program.getCompilerOptions(), host: project.host, oldProgram: project.program })
+      project.checker = project.program.getTypeChecker()
+    }
+  } finally { reparsing = false }
+  if (current) use(current)
+}
+
+/**
+ * Each workspace file's outline as closureParts reads it (#687): its digest (o), whether others see it without an import (s, null when this
+ * TypeScript cannot say), its shape, and the words of its whole text (w); words are ids into the store's vocabulary. Kept in the store by
+ * outlineKey, which holds all that it is worked out from, so an unchanged file is not walked again.
+ */
+type Outline = { o: string; s: boolean | null; shape: Shape; w: number[] }
+const OUTLINE_FILE = 'typescript-outlines.json'
+let outlineStore: Map<string, string> | undefined
+const outlinesKept = new Map<string, string>()
+/** The words outline records name by id: the store's, in order, then any a file read now adds. */
+// shortcut: the vocabulary only grows until the adapter's build changes (a new store); rebuild it from the kept records if it grows large.
+let outlineVocab: Map<string, number> | undefined
+const VOCAB_KEY = 'vocab'
+function wordsOf(records: Map<string, string> | undefined): Map<string, number> {
+  const vocab = new Map<string, number>()
+  try { for (const w of JSON.parse(records?.get(VOCAB_KEY) ?? '[]') as string[]) vocab.set(w, vocab.size) } catch { records?.clear() }
+  return vocab
+}
+const parseOutline = (raw: string | undefined): Outline | undefined => { try { return raw === undefined ? undefined : JSON.parse(raw) } catch { return undefined } }
+/** Everything a file's outline is worked out from: its program, path, text, how it parsed, the sites in it a pass over every file reads (globalSites), and where its imports resolve. */
+function outlineKey(i: number, sf: TS.SourceFile, resolved: Array<{ pos: number; token: string }>): string {
+  const parsed = [sf.languageVersion, sf.languageVariant, (sf as { scriptKind?: number }).scriptKind, sf.impliedNodeFormat ?? null, ts.isExternalModule(sf), sf.isDeclarationFile]
+  // JSON text holds no raw \0, so the text after one is not confused with the rest.
+  return createHash('sha256').update(JSON.stringify([i, rel(sf.fileName), parsed, globalSites.get(rel(sf.fileName)) ?? [], resolved])).update('\0').update(sf.text).digest('hex')
+}
+
+/**
  * What each analysed file can read of the workspace (#31): its imports' outlines, as unitKeys reads them, and the outlines of every file
  * whose declarations any file can see without an import (`global`). No parts where this TypeScript does not say which modules a file imports.
  */
@@ -489,10 +633,11 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
   const listed = new Set(files.map((f) => f.path))
   // The paths of the files are not part of it: a file's unit reads how its own imports resolve instead (#735).
   const global = createHash('sha256')
-  const outlines = new Map<TS.SourceFile, string>(), shapes = new Map<TS.SourceFile, Shape>()
+  const outlines = new Map<TS.SourceFile, string>(), shapes = new Map<TS.SourceFile, Shape>(), words = new Map<TS.SourceFile, number[]>()
   // A file shared by several projects is read once, as the project that owns it sees it, else as the first that reads it (#751).
   const views = new Map<TS.SourceFile, Project>()
-  const vocab = new Map<string, number>()
+  const records = storeDir ? (outlineStore ??= readStore(OUTLINE_FILE)) : undefined
+  const vocab = outlineVocab ??= wordsOf(records)
   let bounded = true
   projects.forEach((project, i) => {
     for (const sf of [...project.program.getSourceFiles()].filter((f) => inWorkspace(f.fileName)).sort((a, b) => (a.fileName < b.fileName ? -1 : 1))) {
@@ -500,14 +645,28 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
       if (views.has(sf) || (owner && owner !== project && owner.program.getSourceFile(sf.fileName) === sf)) continue
       views.set(sf, project)
       outlineProgress()
-      const cuts = cutsOf(sf)
-      const o = createHash('sha256').update(`\0${i}\0${rel(sf.fileName)}\0${cuts ? textOf(sf.text, 0, sf.text.length, cuts) : sf.text}`).digest('hex')
-      outlines.set(sf, o)
-      shapes.set(sf, shapeOf(sf, `${i}\0${rel(sf.fileName)}`, cuts, vocab, resolutionsOf(project, sf, listed).filter((r) => !cuts?.some(([a, b]) => r.pos >= a && r.pos < b))))
-      digest.update(o)
-      const scope = globalScope(sf)
-      if (scope === undefined) bounded = false
-      else if (scope) global.update(o)
+      const resolved = resolutionsOf(project, sf, listed)
+      const key = records && outlineKey(i, sf, resolved)
+      const raw = key ? records!.get(key) : undefined, read = parseOutline(raw)
+      let record = read
+      if (!record) {
+        const cuts = cutsOf(sf)
+        const shape = shapeOf(sf, `${i}\0${rel(sf.fileName)}`, cuts, vocab, resolved.filter((r) => !cuts?.some(([a, b]) => r.pos >= a && r.pos < b)))
+        record = { o: createHash('sha256').update(`\0${i}\0${rel(sf.fileName)}\0${cuts ? textOf(sf.text, 0, sf.text.length, cuts) : sf.text}`).digest('hex'), s: globalScope(sf) ?? null, shape, w: [...new Set(tokenIds(sf.text, vocab))] }
+      }
+      if (key) outlinesKept.set(key, read ? raw! : JSON.stringify(record))
+      const parseKey = records && blankable(sf.fileName) ? parseKeys.get(sf) : undefined
+      if (parseKey) {
+        const b = blankKey(parseKey, sf.text), kept = records!.get(b)
+        // A file read blank has its record; one read whole is walked for its bodies once.
+        if (kept !== undefined || blankedFiles.get(sf.fileName) !== sf) outlinesKept.set(b, kept ?? JSON.stringify(blanksOf(sf)))
+      }
+      outlines.set(sf, record.o)
+      shapes.set(sf, record.shape)
+      words.set(sf, record.w)
+      digest.update(record.o)
+      if (record.s === null) bounded = false
+      else if (record.s) global.update(record.o)
     }
   })
   outlineDigest = digest.digest('hex')
@@ -602,7 +761,7 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
     // The declarations of the closure only this file's own text names: added to the cycle's, then taken out again.
     const added: number[] = [], extra: number[] = []
     const demand = (tokens: number[]) => { for (const t of tokens) if (t < demanded.length && !demanded[t]) { demanded[t] = 1; added.push(t); queue.push(t) } }
-    demand(tokenIds(root.text, vocab))
+    demand(words.get(root)!)
     while (queue.length) for (const c of chunksNamed.get(queue.pop()!) ?? []) if (seen[chunkFile[c]!] && !whole[chunkFile[c]!] && !included[c]) { included[c] = 1; extra.push(c); demand(chunkTokens[c]!) }
     const own = extra.sort((a, b) => a - b).map((c) => chunkHash[c]).join('')
     for (const t of added) demanded[t] = 0
@@ -1021,10 +1180,10 @@ const storeVersion = () => `${createHash('sha256').update(fs.readFileSync(new UR
  */
 type StoreEntry = { a: unknown[]; w?: unknown[][]; o?: Array<Record<string, unknown>>; t?: number[] }
 /** The store is its version line, then a `key<TAB>entry` line per file: an entry is parsed only when its file is indexed, and kept as read. */
-function readStore(): Map<string, string> {
+function readStore(file = STORE_FILE): Map<string, string> {
   const entries = new Map<string, string>()
   try {
-    const lines = fs.readFileSync(path.join(storeDir, STORE_FILE), 'utf8').split('\n')
+    const lines = fs.readFileSync(path.join(storeDir, file), 'utf8').split('\n')
     if (JSON.parse(lines[0]!)?.version !== storeVersion()) return entries
     for (const line of lines.slice(1)) { const tab = line.indexOf('\t'); if (tab > 0) entries.set(line.slice(0, tab), line.slice(tab + 1)) }
   } catch { /* no store, or not one this adapter wrote: every file is indexed */ }
@@ -1032,12 +1191,12 @@ function readStore(): Map<string, string> {
 }
 const parseEntry = (p: string, raw: string): StoreEntry | undefined => { try { return JSON.parse(raw.replaceAll('\x01', JSON.stringify(noExt(p)).slice(1, -1))) } catch { return undefined } }
 /** Written whole and renamed into place, so an index running beside this one reads either store, never a part of one. */
-function writeStore(entries: Map<string, string>): void {
+function writeStore(entries: Map<string, string>, file = STORE_FILE): void {
   try {
     fs.mkdirSync(storeDir, { recursive: true })
-    const tmp = path.join(storeDir, `${STORE_FILE}.${process.pid}.tmp`)
+    const tmp = path.join(storeDir, `${file}.${process.pid}.tmp`)
     fs.writeFileSync(tmp, [JSON.stringify({ version: storeVersion() }), ...[...entries].map(([k, v]) => `${k}\t${v}`)].join('\n'))
-    fs.renameSync(tmp, path.join(storeDir, STORE_FILE))
+    fs.renameSync(tmp, path.join(storeDir, file))
   } catch { /* the store only saves time: an index without it reads the checker */ }
 }
 /**
@@ -1401,7 +1560,7 @@ function has(library: 'pulumi' | 'prisma'): boolean {
  */
 function syntacticSites(sf: TS.SourceFile): number[] {
   const sites: number[] = [], pulumi = has('pulumi'), prisma = has('prisma')
-  if (!pulumi && !prisma && ![...GRAPHQL_ROOTS].some((r) => sf.text.includes(r))) return sites
+  if (!pulumi && !prisma && !GRAPHQL_KEY.test(sf.text)) return sites
   const visit = (n: TS.Node): void => {
     if ((ts.isPropertyAssignment(n) && GRAPHQL_ROOTS.has(keyName(n.name, sf))) || (ts.isNewExpression(n) && pulumi) || (prismaShape(n) && prisma)) sites.push(n.pos)
     ts.forEachChild(n, visit)
@@ -2308,6 +2467,44 @@ function indexNextRoutes(progress: () => void): void {
   }
 }
 
+/**
+ * TanStack Router file routes (FR11150 to FR11153): `export const Route = createFileRoute('/order/$orderId')({ component })` (or `createLazyFileRoute`),
+ * imported from a `@tanstack/*` package, declares a page route by the path it names. The route's endpoint `ROUTE order/{orderId}` (`$x` is `{x}`, a
+ * bare `$` a splat `{*splat}`, a pathless `_x` segment none, the root `ROUTE / (root)`) exposes the `Route` constant, which makes the route module an entry point; the component it names is reached from it.
+ * A route whose path is not a string literal is still a route, named by the expression and marked `path_read: false`, never an unused claim.
+ */
+// shortcut: only the exported `Route` constant of a module; code-based `createRoute` trees and the generated route tree are not read.
+function indexTanstackRoutes(progress: () => void): void {
+  for (const p of [...projectOf.keys()].sort()) {
+    progress()
+    const sf = projectOf.get(p)!.program.getSourceFile(path.join(workspace, p))
+    if (!sf || !/create(?:LazyFileRoute|FileRoute|RootRoute)/.test(sf.text)) continue
+    for (const st of sf.statements) {
+      if (!ts.isVariableStatement(st) || !st.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue
+      for (const d of st.declarationList.declarations) {
+        const call = d.initializer && ts.isCallExpression(d.initializer) ? d.initializer : undefined
+        if (!call || !ts.isIdentifier(d.name) || d.name.text !== 'Route') continue
+        use(projectOf.get(p)!)
+        const callee = ts.isCallExpression(call.expression) ? call.expression : call, made = importedCallee(callee.expression)
+        const root = made?.name === 'createRootRoute' || made?.name === 'createRootRouteWithContext'
+        if (!made || !/^@tanstack\//.test(made.module) || !(root || ['createFileRoute', 'createLazyFileRoute'].includes(made.name))) continue
+        const handler = declLocal.get(keyOf(d))
+        if (!handler) continue
+        const arg = root ? undefined : callee.arguments[0], site = { path: p, range: range(sf, d.name.getStart(sf), d.name.getEnd()) }, facts = routeFacts.get(p) ?? routeFacts.set(p, []).get(p)!
+        const literal = root || (!!arg && ts.isStringLiteralLike(arg))
+        // A path the adapter cannot read still makes the module a route: it is named by the expression, and the exposes says the path is unread.
+        // A pathless layout (`_x`) adds no segment; the root is `/`; an index keeps its trailing slash. A layout, a root and a lazy route share a path with another module, so each says what it is.
+        const segs: string[] = literal && !root ? (arg as TS.StringLiteralLike).text.split('/') : [], pathless = (x: string) => /^_[^_]/.test(x)
+        const url = segs.filter((x) => !pathless(x)).map((x) => (x === '$' ? '{*splat}' : x.startsWith('$') ? `{${x.slice(1)}}` : x)).join('/')
+        const endpoint = !literal ? `ROUTE ${arg ? arg.getText(sf) : '?'}` : root ? 'ROUTE / (root)'
+          : `${endpointName('ROUTE', url)}${url.endsWith('/') && url !== '/' ? '/' : ''}${made.name === 'createLazyFileRoute' ? ' (lazy)' : pathless(segs.filter(Boolean).at(-1) ?? '') ? ` (layout ${segs.filter(Boolean).at(-1)})` : ''}`, id = `fw#endpoint#${endpoint}`
+        if (!declaredEndpoints.has(id)) { declaredEndpoints.add(id); symbolsByFile.get(p)!.push({ local_id: id, path: p, kind: 'endpoint', name: endpoint, qualified_name: endpoint, range: site.range, signature: null }) }
+        facts.push({ type: 'exposes', origin: 'framework_adapter', source: { symbol: id }, site, resolution: 'resolved', target: { symbol: handler }, detail: { rule: 'tanstack_route', ...(literal ? {} : { path_read: 'false', why: 'the route path is not a string literal, so it is not read' }) } })
+      }
+    }
+  }
+}
+
 type NgDecl = { node: TS.ClassDeclaration; kind: 'Component' | 'NgModule'; args: TS.Expression | undefined }
 const ngDecl = (node: TS.Node): NgDecl | undefined => {
   if (!ts.isClassDeclaration(node)) return undefined
@@ -2513,6 +2710,8 @@ function indexVscode(progress: () => void): void {
 }
 
 const GRAPHQL_ROOTS = new Set(['Query', 'Mutation', 'Subscription'])
+/** Text every property keyed by a GraphQL root holds: the name, whole and maybe quoted, then trivia and the colon (or a comment's slash); a superset, so a file without it has none (#687). */
+const GRAPHQL_KEY = /(?<![\p{L}\p{M}_$\\\u200c\u200d])(?:Query|Mutation|Subscription)['"]?\s*[:/]/u
 const keyName = (n: TS.PropertyName, sf: TS.SourceFile) => n.getText(sf).replace(/^['"]|['"]$/g, '')
 
 /**
@@ -2913,6 +3112,8 @@ function importTarget(spec: string, p: string, sf: TS.SourceFile, project: Proje
 
 function analyze(paths: string[]) {
   if (!projects.length) buildProjects()
+  // A file is analysed whole: one read with blank bodies, which the index expected to keep its facts, is parsed again.
+  parseWholly(paths.map((p) => path.join(workspace, p)))
   const symbols: unknown[] = [], relationships: unknown[] = [], file_results: unknown[] = [], diagnostics: unknown[] = []
   // Each file's facts become JSON text once the file is read, so a batch holds its reply and not every fact object of its files as well (#32).
   const json = { symbols: [] as string[], relationships: [] as string[], file_results: [] as string[], diagnostics: [] as string[] }
