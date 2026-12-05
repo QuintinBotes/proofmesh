@@ -7242,6 +7242,12 @@
     "FR11285": [
       "packages/proofmesh/test/early-start-624.test.ts"
     ],
+    "FR11310": [
+      "packages/proofmesh/test/ts-fallback-callee-1145.test.ts"
+    ],
+    "FR11311": [
+      "packages/proofmesh/test/ts-fallback-callee-1145.test.ts"
+    ],
     "FR11282": [
       "packages/proofmesh/test/workspace-links-624.test.ts"
     ],
