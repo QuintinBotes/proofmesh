@@ -291,7 +291,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       // An extension that fails its check stops the index only if the adapter is used, as before: that adapter is started later, and checked then.
       try { catalog.verifyExtensions(spec.id) } catch { continue }
       const mb = adapterBudget(catalog.adapterConfig(repo.id, spec.id)).mb
-      early.set(spec.id, new AdapterProcess(spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), spec.id, undefined, mb, spec.warm && warmWanted() ? await warmAdapter(dataDir, repo.id, spec.entry()!, mb) : undefined))
+      early.set(spec.id, new AdapterProcess(spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), spec.id, undefined, mb, spec.warm && warmWanted() ? await warmAdapter(dataDir, repo.id, spec.id, spec.entry()!, mb) : undefined))
       log('debug', 'adapter started before discovery', { adapter: spec.id })
     }
     progress({ phase: 'discover', done: 0, total: 0 })
@@ -329,7 +329,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       try { catalog.verifyExtensions(run.spec.id) } catch { continue }
       const start = () => new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb)
       // A warm adapter (#625) is reached or started here too, so the first index leaves one for the next.
-      const warm = run.spec.warm && warmWanted() ? await warmAdapter(dataDir, repo.id, run.spec.entry()!, run.budgetMb) : undefined
+      const warm = run.spec.warm && warmWanted() ? await warmAdapter(dataDir, repo.id, run.spec.id, run.spec.entry()!, run.budgetMb) : undefined
       early.set(run.spec.id, warm ? new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb, warm) : start())
       spare.set(run.spec.id, Array.from({ length: analysisWorkers(run.spec.id, run.sources.length) - 1 }, start))
     }
@@ -409,7 +409,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     // A warm adapter the last snapshot did not use, as on a repository's first index, is reached or started now (#625).
     if (warmWanted()) for (const run of runs) {
       if (!run.spec.warm || early.has(run.spec.id)) continue
-      const warm = await warmAdapter(dataDir, repo.id, run.spec.entry()!, run.budgetMb)
+      const warm = await warmAdapter(dataDir, repo.id, run.spec.id, run.spec.entry()!, run.budgetMb)
       if (warm) early.set(run.spec.id, new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb, warm))
     }
     const started = runs.map((run) => {

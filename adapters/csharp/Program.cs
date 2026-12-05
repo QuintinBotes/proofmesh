@@ -3,14 +3,18 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Diagnostics;
+using System.Net.Sockets;
 using Microsoft.CodeAnalysis;
 using Proofmesh.Adapter.CSharp;
 using CapturedWorkspace = Proofmesh.Adapter.CSharp.CapturedWorkspace;
 
 // Proofmesh C# adapter, protocol 0.2: JSON-RPC over stdio, one object per line. Reads only the captured workspace and reference assemblies on disk.
 var json = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+// Replies go to stdout, or to the connection a warm process is serving (#1164).
 var stdout = Console.OpenStandardOutput();
 var sendLock = new object();
+// A warm process keeps parsed trees, reference assemblies and compilations between the indexes of one repository; a cold one keeps nothing.
+var warm = args is ["--serve", _] ? new WarmCache() : null;
 void Send(object message) { var bytes = JsonSerializer.SerializeToUtf8Bytes(message, json); lock (sendLock) { stdout.Write(bytes); stdout.WriteByte((byte)'\n'); stdout.Flush(); } }
 
 // The core times out an adapter that stays silent. One step, such as binding a large project on a loaded machine, can take
@@ -30,7 +34,9 @@ void InitializeProgress(string stage, int done, int total)
 }
 Heartbeat.Start(TimeSpan.FromSeconds(10), () =>
 {
-    if (current.Busy) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"working: {current.Message}" } });
+    // A warm process outlives a connection that closed mid-request: its heartbeat must too (#1164).
+    try { if (current.Busy) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"working: {current.Message}" } }); }
+    catch (Exception) when (warm is not null) { }
 });
 
 const string AdapterVersion = "0.1.32";
@@ -57,7 +63,8 @@ async Task EnsureLoadedAsync()
     void TreeLoaded() => InitializeProgress("loading", ++loaded, workspace.SourceFiles.Count);
     projects = mode == "trusted_build"
         ? await TrustedLoader.LoadAsync(workspace, index, treeByPath, loadDiagnostics, Progress, TreeLoaded)
-        : NoExecutionLoader.Load(workspace, index, treeByPath, loadDiagnostics, Progress, externalInputs, TreeLoaded);
+        : NoExecutionLoader.Load(workspace, index, treeByPath, loadDiagnostics, Progress, externalInputs, TreeLoaded, warm);
+    warm?.End();
     InitializeProgress("declarations", 0, treeByPath.Count);
     foreach (var p in projects)
         foreach (var tree in p.Trees)
@@ -222,72 +229,140 @@ object[]? Units(bool fingerprints)
     return units.ToArray();
 }
 
-using var stdin = new StreamReader(Console.OpenStandardInput());
-while (await stdin.ReadLineAsync() is { } line)
+// Answers one index's requests; true once it answered shutdown.
+async Task<bool> Serve(TextReader reader)
 {
-    JsonNode? req;
-    try { req = JsonNode.Parse(line); } catch (JsonException) { continue; }
-    var id = req?["id"]?.GetValue<int>();
-    var method = req?["method"]?.GetValue<string>();
-    current.Busy = true;
-    try
+    while (await reader.ReadLineAsync() is { } line)
     {
-        switch (method)
+        JsonNode? req;
+        try { req = JsonNode.Parse(line); } catch (JsonException) { continue; }
+        var id = req?["id"]?.GetValue<int>();
+        var method = req?["method"]?.GetValue<string>();
+        current.Busy = true;
+        try
         {
-            case "initialize":
+            switch (method)
             {
-                var p = req!["params"]!;
-                mode = p["analysis_mode"]?.GetValue<string>() == "trusted_build" ? "trusted_build" : "no_execution";
-                var files = p["files"]!.AsArray().Select(f => (Path: f!["path"]!.GetValue<string>(), Language: f["language"]!.GetValue<string>())).ToList();
-                var root = p["workspace"]!.GetValue<string>();
-                var configText = files.Where(f => f.Language == "csharp-config").ToDictionary(f => f.Path, f => File.ReadAllText(Path.Combine(root, f.Path)));
-                workspace = new CapturedWorkspace(root, files.Where(f => f.Language is "csharp" or "razor").Select(f => f.Path).ToList(), configText);
-                extensionPaths = p["config"]?["extensions"]?.AsArray().Select(x => x!.GetValue<string>()).ToList() ?? [];
-                conventions = p["config"]?["conventions"]?.DeepClone();
-                clients = p["config"]?["clients"]?.DeepClone();
-                var toolchain = new Dictionary<string, string> { ["roslyn"] = roslynVersion ?? "unknown", ["dotnet"] = Environment.Version.ToString() };
-                if (Toolchain.PackDirectory("Microsoft.NETCore.App.Ref") is { } core) toolchain["netcore_ref"] = Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(core))!)!;
-                // The adapter's own build is part of snapshot identity, so changed rules never reuse a snapshot built by older ones.
-                toolchain["adapter_build"] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(typeof(DeclarationIndex).Assembly.Location)))[..16];
-                // Loading here, not at the first analyze, lets the manifest list exactly the external inputs the analysis reads.
-                await EnsureLoadedAsync();
-                foreach (var pack in new[] { "Microsoft.NETCore.App.Ref", "Microsoft.AspNetCore.App.Ref" }) if (Toolchain.PackInput(pack) is { } input) externalInputs.Add(input);
-                foreach (var ext in extensionPaths) toolchain[$"extension:{Path.GetFileName(ext)}"] = File.Exists(ext) ? Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(ext)))[..16] : "missing";
-                Send(new { jsonrpc = "2.0", id, result = new
+                case "initialize":
                 {
-                    adapter = new { id = "csharp", version = AdapterVersion, protocol_version = "1.3", languages = new[] { "csharp", "razor" }, toolchain },
-                    capabilities = new Dictionary<string, bool> { ["syntax"] = true, ["symbols"] = true, ["imports"] = true, ["resolved_calls"] = true, ["references"] = true, ["framework"] = true },
-                    external_inputs = externalInputs.ToArray(),
-                    analysis_mode = mode,
-                    units = Units(p["config"]?["unit_fingerprints"]?.GetValue<bool>() == true),
-                } });
-                break;
+                    var p = req!["params"]!;
+                    mode = p["analysis_mode"]?.GetValue<string>() == "trusted_build" ? "trusted_build" : "no_execution";
+                    var files = p["files"]!.AsArray().Select(f => (Path: f!["path"]!.GetValue<string>(), Language: f["language"]!.GetValue<string>())).ToList();
+                    var root = p["workspace"]!.GetValue<string>();
+                    var configText = files.Where(f => f.Language == "csharp-config").ToDictionary(f => f.Path, f => File.ReadAllText(Path.Combine(root, f.Path)));
+                    workspace = new CapturedWorkspace(root, files.Where(f => f.Language is "csharp" or "razor").Select(f => f.Path).ToList(), configText);
+                    extensionPaths = p["config"]?["extensions"]?.AsArray().Select(x => x!.GetValue<string>()).ToList() ?? [];
+                    conventions = p["config"]?["conventions"]?.DeepClone();
+                    clients = p["config"]?["clients"]?.DeepClone();
+                    // A warm process keeps nothing when what shapes the projects changed since its last index (#1164).
+                    warm?.Begin(WarmCache.ShapeOf(mode, workspace, p["config"]?.ToJsonString()));
+                    var toolchain = new Dictionary<string, string> { ["roslyn"] = roslynVersion ?? "unknown", ["dotnet"] = Environment.Version.ToString() };
+                    if (Toolchain.PackDirectory("Microsoft.NETCore.App.Ref") is { } core) toolchain["netcore_ref"] = Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(core))!)!;
+                    // The adapter's own build is part of snapshot identity, so changed rules never reuse a snapshot built by older ones.
+                    toolchain["adapter_build"] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(typeof(DeclarationIndex).Assembly.Location)))[..16];
+                    // Loading here, not at the first analyze, lets the manifest list exactly the external inputs the analysis reads.
+                    await EnsureLoadedAsync();
+                    foreach (var pack in new[] { "Microsoft.NETCore.App.Ref", "Microsoft.AspNetCore.App.Ref" }) if (Toolchain.PackInput(pack) is { } input) externalInputs.Add(input);
+                    foreach (var ext in extensionPaths) toolchain[$"extension:{Path.GetFileName(ext)}"] = File.Exists(ext) ? Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(ext)))[..16] : "missing";
+                    Send(new { jsonrpc = "2.0", id, result = new
+                    {
+                        adapter = new { id = "csharp", version = AdapterVersion, protocol_version = "1.3", languages = new[] { "csharp", "razor" }, toolchain },
+                        capabilities = new Dictionary<string, bool> { ["syntax"] = true, ["symbols"] = true, ["imports"] = true, ["resolved_calls"] = true, ["references"] = true, ["framework"] = true },
+                        external_inputs = externalInputs.ToArray(),
+                        analysis_mode = mode,
+                        units = Units(p["config"]?["unit_fingerprints"]?.GetValue<bool>() == true),
+                    } });
+                    break;
+                }
+                case "workspace":
+                    Send(new { jsonrpc = "2.0", id, result = await WorkspaceAsync() });
+                    break;
+                case "analyze":
+                    Send(new { jsonrpc = "2.0", id, result = await AnalyzeAsync(req!["params"]!["paths"]!.AsArray().Select(x => x!.GetValue<string>()).ToList()) });
+                    break;
+                case "shutdown":
+                    Send(new { jsonrpc = "2.0", id, result = new { } });
+                    return true;
+                case "exit":
+                    // A warm process another build of the adapter replaces (#1164).
+                    Environment.Exit(0);
+                    break;
+                default:
+                    Send(new { jsonrpc = "2.0", id, error = new { code = -32601, message = $"unknown method {method}" } });
+                    break;
             }
-            case "workspace":
-                Send(new { jsonrpc = "2.0", id, result = await WorkspaceAsync() });
-                break;
-            case "analyze":
-                Send(new { jsonrpc = "2.0", id, result = await AnalyzeAsync(req!["params"]!["paths"]!.AsArray().Select(x => x!.GetValue<string>()).ToList()) });
-                break;
-            case "shutdown":
-                Send(new { jsonrpc = "2.0", id, result = new { } });
-                return 0;
-            default:
-                Send(new { jsonrpc = "2.0", id, error = new { code = -32601, message = $"unknown method {method}" } });
-                break;
+        }
+        catch (Exception ex)
+        {
+            // A parallel step wraps what failed: the error names the first failure, as a sequential one did.
+            var cause = ex is AggregateException { InnerExceptions: [var first, ..] } ? first : ex;
+            Send(new { jsonrpc = "2.0", id, error = new { code = -32603, message = $"{cause.GetType().Name}: {cause.Message}" } });
+        }
+        finally
+        {
+            current.Busy = false;
         }
     }
-    catch (Exception ex)
-    {
-        // A parallel step wraps what failed: the error names the first failure, as a sequential one did.
-        var cause = ex is AggregateException { InnerExceptions: [var first, ..] } ? first : ex;
-        Send(new { jsonrpc = "2.0", id, error = new { code = -32603, message = $"{cause.GetType().Name}: {cause.Message}" } });
-    }
-    finally
-    {
-        current.Busy = false;
-    }
+    return false;
 }
+
+if (args is not ["--serve", var socketPath])
+{
+    using var stdin = new StreamReader(Console.OpenStandardInput());
+    await Serve(stdin);
+    return 0;
+}
+
+// A warm process (#1164), as the TypeScript adapter's (#625): the host starts it with `--serve <socket>` and connects to it for each index
+// of one repository, one at a time; a second connection is refused, and the host starts the adapter cold for it. It leaves when idle for
+// PROOFMESH_WARM_IDLE_MS, after an index that left it over PROOFMESH_WARM_MAX_MB resident, and after an index that loaded extensions,
+// which a process cannot load again once they change.
+var idle = TimeSpan.FromMilliseconds(int.TryParse(Environment.GetEnvironmentVariable("PROOFMESH_WARM_IDLE_MS"), out var idleMs) && idleMs > 0 ? idleMs : 15 * 60_000);
+var maxBytes = (long.TryParse(Environment.GetEnvironmentVariable("PROOFMESH_WARM_MAX_MB"), out var maxMb) && maxMb > 0 ? maxMb : 4096) * 1048576;
+var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+listener.Bind(new UnixDomainSocketEndPoint(socketPath));
+if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(socketPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+listener.Listen();
+AppDomain.CurrentDomain.ProcessExit += (_, _) => { foreach (var f in new[] { socketPath, $"{socketPath}.pid" }) try { File.Delete(f); } catch (IOException) { } };
+var busy = 0;
+var connections = new System.Collections.Concurrent.BlockingCollection<Socket>();
+new Thread(() =>
+{
+    while (true)
+    {
+        Socket s;
+        try { s = listener.Accept(); } catch (Exception) { return; }
+        if (Interlocked.Exchange(ref busy, 1) == 1) s.Dispose();
+        else connections.Add(s);
+    }
+}) { IsBackground = true, Name = "accept" }.Start();
+var cleanStdout = stdout;
+for (Socket? connection = null; connection is not null || connections.TryTake(out connection, idle); )
+{
+    var answered = false;
+    using (var stream = new NetworkStream(connection, ownsSocket: true))
+    {
+        stdout = stream;
+        try { answered = await Serve(new StreamReader(stream)); }
+        catch (Exception) { /* the index is gone */ }
+        lock (sendLock) stdout = cleanStdout;
+    }
+    // Anything kept from an index that did not end with shutdown is dropped: the next one loads cold.
+    if (!answered) warm!.Clear();
+    var leave = extensionPaths.Count > 0;
+    workspace = null; mode = "no_execution"; extensionPaths = []; conventions = clients = null; index = new(); treeByPath = new(); projectOf = new(); projects = null;
+    pendingProjectFacts = new(); loadDiagnostics = new(); extensionFacts = new(); externalInputs = new(StringComparer.Ordinal); initStage = null;
+    Declarations.Forget();
+    if (leave) break;
+    Volatile.Write(ref busy, 0);
+    // Measured once the index that just ended has sealed (a collection beside it would slow it), and only if no other index came.
+    connection = null;
+    if (connections.TryTake(out connection, 5000)) continue;
+    GC.Collect();
+    if (Environment.WorkingSet > maxBytes) break;
+}
+// Exit, not return: closing the listener would wait on the thread blocked in Accept.
+Environment.Exit(0);
 return 0;
 
 sealed class WorkState

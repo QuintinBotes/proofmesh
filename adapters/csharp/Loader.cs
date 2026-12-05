@@ -148,8 +148,10 @@ public static class NoExecutionLoader
     private const string CoreUsings = "global using global::System; global using global::System.Collections.Generic; global using global::System.IO; global using global::System.Linq; global using global::System.Net.Http; global using global::System.Threading; global using global::System.Threading.Tasks;";
     private const string WebUsings = " global using global::System.Net.Http.Json; global using global::Microsoft.AspNetCore.Builder; global using global::Microsoft.AspNetCore.Hosting; global using global::Microsoft.AspNetCore.Http; global using global::Microsoft.AspNetCore.Routing; global using global::Microsoft.Extensions.Configuration; global using global::Microsoft.Extensions.DependencyInjection; global using global::Microsoft.Extensions.Hosting; global using global::Microsoft.Extensions.Logging;";
 
-    public static List<LoadedProject> Load(CapturedWorkspace ws, DeclarationIndex index, Dictionary<string, SyntaxTree> treeByPath, List<Diagnostic> diagnostics, Action<string> progress, SortedSet<string> inputs, Action? treeLoaded = null)
+    public static List<LoadedProject> Load(CapturedWorkspace ws, DeclarationIndex index, Dictionary<string, SyntaxTree> treeByPath, List<Diagnostic> diagnostics, Action<string> progress, SortedSet<string> inputs, Action? treeLoaded = null, WarmCache? warm = null)
     {
+        // A warm process (#1164) reads a reference assembly again only when it changed.
+        MetadataReference Reference(string dll) => warm is null ? Declarations.Reference(dll) : warm.Reference(dll);
         var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var unevaluated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var projects = new List<StaticProject>();
@@ -159,8 +161,8 @@ public static class NoExecutionLoader
             catch (System.Xml.XmlException ex) { diagnostics.Add(new Diagnostic("warning", $"project file is not well-formed XML: {ex.Message}", path)); }
         }
         var parse = ParseWith(ws);
-        var core = MetadataFrom(Toolchain.PackDirectory("Microsoft.NETCore.App.Ref"));
-        var aspnet = MetadataFrom(Toolchain.PackDirectory("Microsoft.AspNetCore.App.Ref"));
+        var core = MetadataFrom(Toolchain.PackDirectory("Microsoft.NETCore.App.Ref"), Reference);
+        var aspnet = MetadataFrom(Toolchain.PackDirectory("Microsoft.AspNetCore.App.Ref"), Reference);
         if (core.Count == 0) diagnostics.Add(new Diagnostic("warning", "Microsoft.NETCore.App.Ref 10.x was not found; framework calls stay unresolved"));
 
         var byDirectory = new Dictionary<string, StaticProject>(StringComparer.Ordinal);
@@ -240,7 +242,7 @@ public static class NoExecutionLoader
                 var dlls = Toolchain.PackageAssemblies(id, chosen).ToList();
                 inputs.Add(Toolchain.PackageInput(id, chosen));
                 if (dlls.Count == 0 && !Toolchain.InCache(id, chosen)) { missing.Add(id); lacking.Add(id); dependenciesMissing = true; }
-                refs.AddRange(dlls.Select(Declarations.Reference));
+                refs.AddRange(dlls.Select(Reference));
                 foreach (var (dep, depVersion) in dependencyCache.TryGetValue($"{id}/{chosen}", out var known) ? known : dependencyCache[$"{id}/{chosen}"] = Toolchain.PackageDependencies(id, chosen))
                     queue.Enqueue((dep, central.GetValueOrDefault(dep) ?? depVersion, false));
             }
@@ -251,12 +253,13 @@ public static class NoExecutionLoader
                 // shortcut: PrivateAssets="all" packages flow here too; honour it if a wrongly bound type ever shows up in a parity check.
                 if (dep is not null && Build(dep) is { } built) { refs.Add(built.Compilation.ToMetadataReference()); refs.AddRange(built.Compilation.References); dependenciesMissing |= built.DependenciesMissing; lacking.UnionWith(built.MissingPackages ?? []); }
             }
-            var trees = members[p.Path].Select(f => Tree(ws, f, index, treeByPath, parse, treeLoaded, p)).ToList();
+            var trees = members[p.Path].Select(f => Tree(ws, f, index, treeByPath, parse, treeLoaded, warm, p)).ToList();
             var all = new List<SyntaxTree>(trees);
-            if (GlobalUsings(p) is { Length: > 0 } usings) all.Add(CSharpSyntaxTree.ParseText(usings, Parse));
+            if (GlobalUsings(p) is { Length: > 0 } usings) all.Add(warm is null ? CSharpSyntaxTree.ParseText(usings, Parse) : warm.Tree($"\0global usings of {p.Path}", Encoding.UTF8.GetBytes(usings), Parse, () => CSharpSyntaxTree.ParseText(usings, Parse)));
             // One assembly per name, as a build's conflict resolution leaves: the reference packs come first, then the project's own
             // packages, then what its project references bring, so a project's pinned version wins over a referenced project's.
-            var compilation = CSharpCompilation.Create(p.AssemblyName, all, refs.DistinctBy(AssemblyNameOf, StringComparer.OrdinalIgnoreCase), Options);
+            var distinct = refs.DistinctBy(AssemblyNameOf, StringComparer.OrdinalIgnoreCase).ToList();
+            var compilation = warm is null ? CSharpCompilation.Create(p.AssemblyName, all, distinct, Options) : warm.Compilation(p.Path, p.AssemblyName, all, distinct);
             var lp = new LoadedProject(p.AssemblyName, p.Path, p.Directory, compilation, trees, p, dependenciesMissing, lacking.ToList());
             loaded[p.Path] = lp;
             return lp;
@@ -266,8 +269,8 @@ public static class NoExecutionLoader
         if (unevaluated.Count > 0) diagnostics.Add(new Diagnostic("warning", $"{unevaluated.Count} package references are written with MSBuild properties ({string.Join(", ", unevaluated.Order(StringComparer.OrdinalIgnoreCase).Take(3))}{(unevaluated.Count > 3 ? ", …" : "")}) that the static reader cannot evaluate; they are recorded as unevaluated inputs, and one whose id is unknown adds no references"));
         if (loose.Count > 0)
         {
-            var trees = loose.Select(f => Tree(ws, f, index, treeByPath, parse, treeLoaded)).ToList();
-            result.Add(new LoadedProject("(loose files)", "", "", CSharpCompilation.Create("loose", trees, core, Options), trees, null, DependenciesMissing: false));
+            var trees = loose.Select(f => Tree(ws, f, index, treeByPath, parse, treeLoaded, warm)).ToList();
+            result.Add(new LoadedProject("(loose files)", "", "", warm is null ? CSharpCompilation.Create("loose", trees, core, Options) : warm.Compilation("", "loose", trees, core), trees, null, DependenciesMissing: false));
         }
         return result;
     }
@@ -277,10 +280,10 @@ public static class NoExecutionLoader
     /// <summary>The assembly a reference stands for: a project's assembly name, or a file's name without its .dll.</summary>
     public static string AssemblyNameOf(MetadataReference r) => r is CompilationReference c ? c.Compilation.AssemblyName ?? "" : System.IO.Path.GetFileNameWithoutExtension(r.Display ?? "");
 
-    private static List<MetadataReference> MetadataFrom(string? dir) =>
-        dir is null ? [] : System.IO.Directory.GetFiles(dir, "*.dll").Select(Declarations.Reference).ToList();
+    private static List<MetadataReference> MetadataFrom(string? dir, Func<string, MetadataReference> reference) =>
+        dir is null ? [] : System.IO.Directory.GetFiles(dir, "*.dll").Select(reference).ToList();
 
-    private static SyntaxTree Tree(CapturedWorkspace ws, string rel, DeclarationIndex index, Dictionary<string, SyntaxTree> treeByPath, CSharpParseOptions parse, Action? treeLoaded, StaticProject? owner = null)
+    private static SyntaxTree Tree(CapturedWorkspace ws, string rel, DeclarationIndex index, Dictionary<string, SyntaxTree> treeByPath, CSharpParseOptions parse, Action? treeLoaded, WarmCache? warm, StaticProject? owner = null)
     {
         if (treeByPath.TryGetValue(rel, out var existing)) return existing;
         var bytes = File.ReadAllBytes(System.IO.Path.Combine(ws.Root, rel));
@@ -288,7 +291,8 @@ public static class NoExecutionLoader
         if (Razor.IsRazor(rel)) tree = RazorTree(ws, rel, bytes, index, parse, owner);
         else
         {
-            tree = CSharpSyntaxTree.ParseText(SourceText.From(bytes, bytes.Length, Encoding.UTF8, canBeEmbedded: false), parse, System.IO.Path.Combine(ws.Root, rel));
+            SyntaxTree Parsed() => CSharpSyntaxTree.ParseText(SourceText.From(bytes, bytes.Length, Encoding.UTF8, canBeEmbedded: false), parse, System.IO.Path.Combine(ws.Root, rel));
+            tree = warm is null ? Parsed() : warm.Tree(rel, bytes, parse, Parsed);
             index.AddTree(tree, rel, bytes, fingerprint: true);
         }
         treeByPath[rel] = tree;

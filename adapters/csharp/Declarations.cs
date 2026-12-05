@@ -22,6 +22,8 @@ public static class Declarations
         .WithKindOptions(SymbolDisplayKindOptions.IncludeTypeKeyword);
 
     private static readonly ConcurrentDictionary<string, FactExternal> Known = new(StringComparer.Ordinal);
+    /// <summary>Forgets every external member read, so a warm process reads them as a cold one does (#1164).</summary>
+    public static void Forget() => Known.Clear();
 
     /// <summary>The external reference to a member, with its declarations; the same answer for every use of the member, whichever overload it binds.</summary>
     public static FactExternal Of(ISymbol symbol, string module, string name) =>
