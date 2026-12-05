@@ -11,6 +11,18 @@ export const MAX_RECEIVERS = 8
 
 export type ReceiverTypes = ReturnType<typeof receiverTypes>
 
+/** Each class or struct by qualified name, null for a name two declare; read once a connection, as symbol has no index on the name and every walk asks (FR11112). */
+const classes = new WeakMap<Database.Database, Map<string, string | null>>()
+function classesNamed(db: Database.Database): Map<string, string | null> {
+  let m = classes.get(db)
+  if (!m) {
+    m = new Map()
+    for (const r of db.prepare("select id, qualified_name from symbol where kind in ('class', 'struct')").all() as Array<{ id: string; qualified_name: string }>) m.set(r.qualified_name, m.has(r.qualified_name) ? null : r.id)
+    classes.set(db, m)
+  }
+  return m
+}
+
 /** The type that declares a member (by qualified name, in the member's file) and the types a type derives from, for what a receiver can run. */
 export function receiverTypes(db: Database.Database) {
   // The type is looked up in the member's own file, which the file index serves; a partial type declared elsewhere is unknown, so nothing is pruned for it.
@@ -32,13 +44,7 @@ export function receiverTypes(db: Database.Database) {
     return out
   }
   // The class a call names, by qualified name; two classes of one name (in different projects) are not told apart, so neither is taken.
-  const typeNamed = lazy("select id from symbol where qualified_name = ? and kind in ('class', 'struct') limit 2")
-  const namedCache = new Map<string, string | undefined>()
-  const named = (name: string | null | undefined) => {
-    if (!name) return undefined
-    if (!namedCache.has(name)) { const rows = typeNamed.all(name) as Array<{ id: string }>; namedCache.set(name, rows.length === 1 ? rows[0]!.id : undefined) }
-    return namedCache.get(name)
-  }
+  const named = (name: string | null | undefined) => (name ? classesNamed(db).get(name) ?? undefined : undefined)
   /** Whether an object known to be `receiver` can run a member of `type`: the type is the receiver, a base of it, or derives from it; an unknown type can. */
   const compatible = (type: string | undefined | null, receiver: string) => !type || type === receiver || ancestors(receiver).has(type) || ancestors(type).has(receiver)
   /** The more derived of the two, which the object is then known to be. */

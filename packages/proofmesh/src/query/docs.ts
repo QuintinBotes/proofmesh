@@ -5,8 +5,12 @@ import { ProofmeshError } from '../core/errors.js'
 import { Catalog, noSnapshot } from '../meshstore/catalog.js'
 import { SERVICE_MAP } from '../indexer/discovery.js'
 import { loadServiceMap, snapshotText } from '../services/identity.js'
+import { DEFAULT_LIMITS } from '../core/limits.js'
+import { openSnapshot } from '../meshstore/snapshot.js'
 import { areaFacts } from './area-deps.js'
 import { terrainArea } from './galaxy.js'
+import { findTables, tableReach } from './table-reach.js'
+import { tableSchema } from './table-schema.js'
 import { runTool } from './tools.js'
 
 type Node = { id: string; kind: string; name: string; path?: string; line?: number }
@@ -127,34 +131,43 @@ export function renderDocs(dataDir: string, repository: string): Docs {
   if (names.length > MAX_TABLES) limits.push(`${names.length - MAX_TABLES} of ${names.length} tables are not listed.`)
   const noSchema: string[] = [], horizon: string[] = []
   const seen = new Set<string>()
-  for (const name of names.slice(0, MAX_TABLES)) {
-    for (const t of ask('get_table_reach', { table: name }, `The reach of table ${name}`).tables as Array<Record<string, any>>) {
-      if (seen.has(t.id)) continue
-      seen.add(t.id)
-      const key = String(t.qualified_name).toLowerCase(), at = located.get(t.id)
-      api.push(`- table ${code(t.qualified_name)} declared at ${cite(t.path, at?.line)}`)
-      for (const x of mapped.filter((m) => m.b.id === t.id)) api.push(`  - mapped by entity ${code(x.a.name)} at ${cite(x.r.path, x.r.line)}${tag(x.inferred)}`)
-      const reader = (l: { qualified_name: string; path: string; line: number; call?: string }, how: string) => `  - ${how} by ${code(l.qualified_name)}${l.call ? ` (${l.call})` : ''} at ${cite(l.path, l.line)}`
-      const lines = [
-        ...orm.loads.filter((l) => l.table?.toLowerCase() === key).map((l) => ({ ...l, role: 'read' })),
-        ...orm.raw_sql.filter((l) => l.tables.some((n) => n.toLowerCase() === key || n.toLowerCase() === String(t.name).toLowerCase())).map((l) => ({ ...l, call: l.op ?? undefined, role: l.op === 'select' ? 'read' : l.op ? 'written' : 'touched' })),
-        ...orm.writes.filter((l) => l.table?.toLowerCase() === key).map((l) => ({ ...l, role: 'written' })),
-      ].sort((x, y) => bySite(x, y) || cmp(x.role, y.role))
-      for (const l of lines) api.push(reader(l, l.role))
-      for (const r of t.reach as Array<{ id: string; kind: string; qualified_name: string; depth: number; basis: string }>) {
-        const n = located.get(r.id)
-        if (n) api.push(`  - reached by ${r.kind} ${code(n.name)} at ${cite(n.path, n.line)}, ${r.depth} ${r.depth === 1 ? 'hop' : 'hops'}${tag(r.basis === 'inferred')}`)
+  // The tables are read on one connection with get_table_reach's own functions: a tool call each opened the snapshot again and rebuilt what
+  // the snapshot as a whole gives (the folded migrations, the owners, the jobs), which on a large one took seconds a table (FR11110).
+  const tablesCatalog = Catalog.open(dataDir), db = openSnapshot(tablesCatalog, snap)
+  try {
+    for (const name of names.slice(0, MAX_TABLES)) {
+      for (const table of findTables(db, name)) {
+        if (seen.has(table.id)) continue
+        seen.add(table.id)
+        const { stopped_by: stopped, ...t } = tableReach(db, snap.id, table, DEFAULT_LIMITS.max_depth, Number.MAX_SAFE_INTEGER), s = tableSchema(db, table)
+        // As get_table_reach pages them: the first max_rows rows, and a stop said in its terms.
+        const reasons = [...(t.reach.length > DEFAULT_LIMITS.max_rows || stopped === 'node_budget' ? ['max_rows'] : []), ...(stopped === 'max_depth' ? ['max_depth'] : [])]
+        if (reasons.length) limits.push(`The reach of table ${name} stopped at ${reasons.join(', ')}, so what it lists is a lower bound.`)
+        t.reach = t.reach.slice(0, DEFAULT_LIMITS.max_rows)
+        const key = String(t.qualified_name).toLowerCase(), at = located.get(t.id)
+        api.push(`- table ${code(t.qualified_name)} declared at ${cite(t.path, at?.line)}`)
+        for (const x of mapped.filter((m) => m.b.id === t.id)) api.push(`  - mapped by entity ${code(x.a.name)} at ${cite(x.r.path, x.r.line)}${tag(x.inferred)}`)
+        const reader = (l: { qualified_name: string; path: string; line: number; call?: string }, how: string) => `  - ${how} by ${code(l.qualified_name)}${l.call ? ` (${l.call})` : ''} at ${cite(l.path, l.line)}`
+        const lines = [
+          ...orm.loads.filter((l) => l.table?.toLowerCase() === key).map((l) => ({ ...l, role: 'read' })),
+          ...orm.raw_sql.filter((l) => l.tables.some((n) => n.toLowerCase() === key || n.toLowerCase() === String(t.name).toLowerCase())).map((l) => ({ ...l, call: l.op ?? undefined, role: l.op === 'select' ? 'read' : l.op ? 'written' : 'touched' })),
+          ...orm.writes.filter((l) => l.table?.toLowerCase() === key).map((l) => ({ ...l, role: 'written' })),
+        ].sort((x, y) => bySite(x, y) || cmp(x.role, y.role))
+        for (const l of lines) api.push(reader(l, l.role))
+        for (const r of t.reach) {
+          const n = located.get(r.id)
+          if (n) api.push(`  - reached by ${r.kind} ${code(n.name)} at ${cite(n.path, n.line)}, ${r.depth} ${r.depth === 1 ? 'hop' : 'hops'}${tag(r.basis === 'inferred')}`)
+        }
+        if (s) {
+          if (s.dropped) { const last = s.timeline.at(-1) ?? { path: t.path, line: at?.line }; api.push(`  - dropped by the last change in migration order, at ${cite(last.path, last.line)}`) }
+          for (const c of s.columns) api.push(`  - column ${code(c.name)} ${code(c.type)}${c.nullable === false ? ' not null' : c.nullable ? ' null' : ''}${c.primary_key ? ' primary key' : ''} at ${cite(c.path, c.line)}`)
+          for (const i of s.indexes) api.push(`  - ${i.unique ? 'unique ' : ''}index ${code(i.name)} on ${i.columns.map(code).join(', ')} at ${cite(i.path, i.line)}`)
+          for (const f of s.foreign_keys) api.push(`  - foreign key ${f.columns.map(code).join(', ')} references ${code(f.ref_table)} at ${cite(f.path, f.line)}`)
+        } else noSchema.push(t.qualified_name)
+        if (t.horizon) horizon.push(t.qualified_name)
       }
-      const s = t.schema as { dropped?: boolean; columns: Array<Record<string, any>>; indexes: Array<Record<string, any>>; foreign_keys: Array<Record<string, any>>; timeline: Array<{ path: string; line: number }> } | undefined
-      if (s) {
-        if (s.dropped) { const last = s.timeline.at(-1) ?? { path: t.path, line: at?.line }; api.push(`  - dropped by the last change in migration order, at ${cite(last.path, last.line)}`) }
-        for (const c of s.columns) api.push(`  - column ${code(c.name)} ${code(c.type)}${c.nullable === false ? ' not null' : c.nullable ? ' null' : ''}${c.primary_key ? ' primary key' : ''} at ${cite(c.path, c.line)}`)
-        for (const i of s.indexes) api.push(`  - ${i.unique ? 'unique ' : ''}index ${code(i.name)} on ${i.columns.map(code).join(', ')} at ${cite(i.path, i.line)}`)
-        for (const f of s.foreign_keys) api.push(`  - foreign key ${f.columns.map(code).join(', ')} references ${code(f.ref_table)} at ${cite(f.path, f.line)}`)
-      } else noSchema.push(t.qualified_name)
-      if (t.horizon) horizon.push(t.qualified_name)
     }
-  }
+  } finally { db.close(); tablesCatalog.close() }
   if (api.length === tablesAt) limits.push('No table is in the snapshot.')
   if (noSchema.length) limits.push(`No DDL or migration in the snapshot declares the columns of ${noSchema.map(code).join(', ')}.`)
   if (horizon.length) limits.push(`The endpoints and jobs reaching ${horizon.map(code).join(', ')} are a lower bound: a search limit stopped the reach.`)

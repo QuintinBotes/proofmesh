@@ -59,7 +59,8 @@ function compareVersion(a: string, b: string): number {
 
 function events(db: Database.Database): Ev[] {
   // A change an adapter resolved to a table symbol (EF Core and Alembic, #659) belongs to that table: the edge names it. The rest are matched by the name in their detail.
-  const rows = db.prepare("select a.detail, a.site_path as path, min(e.start_line) as line, min(e.start_byte) as byte, t.qualified_name as target from assertion a join assertion_evidence ae on ae.assertion_id = a.id join evidence e on e.id = ae.evidence_id left join symbol t on t.id = a.target_id and a.resolution = 'resolved' and a.target_kind = 'symbol' where a.type = 'references' and json_extract(a.detail, '$.rule') = 'migration' group by a.id").all() as Array<{ detail: string; path: string; line: number; byte: number; target: string | null }>
+  // The few migration rows are picked out first: grouped by id straight off the assertion table, the plan walked every assertion in id order (FR11111).
+  const rows = db.prepare("with a as materialized (select id, detail, site_path, resolution, target_kind, target_id from assertion where type = 'references' and json_extract(detail, '$.rule') = 'migration') select a.detail, a.site_path as path, min(e.start_line) as line, min(e.start_byte) as byte, t.qualified_name as target from a join assertion_evidence ae on ae.assertion_id = a.id join evidence e on e.id = ae.evidence_id left join symbol t on t.id = a.target_id and a.resolution = 'resolved' and a.target_kind = 'symbol' group by a.id").all() as Array<{ detail: string; path: string; line: number; byte: number; target: string | null }>
   return rows.map((r) => {
     const d = JSON.parse(r.detail) as Record<string, string>
     return {

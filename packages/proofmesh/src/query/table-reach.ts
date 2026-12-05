@@ -15,13 +15,32 @@ export type TableReach = Omit<Table, 'symbols'> & {
   stopped_by: Impact['stopped_by']
 }
 
+type Job = { id: string; qualified_name: string; name: string; path: string }
+/** What every table's answer reads from the snapshot as a whole, read once a connection, so a caller asking for many tables (docs) pays for it once (FR11110). */
+const perSnapshot = new WeakMap<Database.Database, { tables: Array<Omit<Table, 'symbols'> & { key: string }>; jobOfType: Map<string, Job>; sets: Array<{ id: string; qualified_name: string; signature: string }> }>()
+function snapshotFacts(db: Database.Database) {
+  let hit = perSnapshot.get(db)
+  if (hit) return hit
+  // A job's class is reached through its methods, which no edge joins to the class, so a reached method stands for the job that runs its class.
+  const jobOfType = new Map<string, Job>()
+  for (const r of db.prepare("select j.id, j.qualified_name, j.name, f.path, t.qualified_name as type_qn from edge e join symbol j on j.id = e.src join symbol t on t.id = e.dst join file f on f.id = j.file_id where e.type = 'runs' and e.resolution = 'resolved'").all() as Array<Job & { type_qn: string }>) jobOfType.set(r.type_qn, r)
+  hit = {
+    tables: db.prepare("select s.id, s.qualified_name, s.name, f.path, lower(s.qualified_name) as key from symbol s join file f on f.id = s.file_id where s.kind = 'table' order by f.path, s.start_byte, s.id").all() as Array<Omit<Table, 'symbols'> & { key: string }>,
+    jobOfType,
+    sets: db.prepare("select id, qualified_name, signature from symbol where kind = 'property' and (signature like '%DbSet<%' or signature like '%Table<%')").all() as Array<{ id: string; qualified_name: string; signature: string }>,
+  }
+  perSnapshot.set(db, hit)
+  return hit
+}
+
 /**
  * The tables a name denotes: its qualified name (`sales.Clients`) or bare name (`Clients`), or any name ignoring case when asked. A table
  * is its name (A36): table symbols sharing a qualified name, ignoring case, are one table, whichever adapter declared each.
  */
 export function findTables(db: Database.Database, table: string, ignoreCase = false): Table[] {
-  const rows = db.prepare(`select s.id, s.qualified_name, s.name, f.path, lower(s.qualified_name) as key from symbol s join file f on f.id = s.file_id where s.kind = 'table' and lower(s.qualified_name) in (select lower(qualified_name) from symbol where kind = 'table' and ${ignoreCase ? 'lower(name) = lower(?)' : '(qualified_name = ? or name = ?)'}) order by f.path, s.start_byte, s.id`)
-    .all(...(ignoreCase ? [table] : [table, table])) as Array<Omit<Table, 'symbols'> & { key: string }>
+  const all = snapshotFacts(db).tables
+  const keys = new Set(all.filter((r) => (ignoreCase ? r.name.toLowerCase() === table.toLowerCase() : r.qualified_name === table || r.name === table)).map((r) => r.key))
+  const rows = all.filter((r) => keys.has(r.key))
   const tables = new Map<string, Table>()
   for (const { key, ...r } of rows) {
     const symbol = { id: r.id, qualified_name: r.qualified_name, path: r.path }
@@ -39,9 +58,7 @@ export function findTables(db: Database.Database, table: string, ignoreCase = fa
 export function tableReach(db: Database.Database, snapshotId: string, table: Table, maxDepth: number, maxRows: number): TableReach {
   const { symbols, ...shown } = table
   const ids = symbols.map((s) => s.id), among = ids.map(() => '?').join(',')
-  // A job's class is reached through its methods, which no edge joins to the class, so a reached method stands for the job that runs its class.
-  const jobOfType = new Map<string, { id: string; qualified_name: string; name: string; path: string }>()
-  for (const r of db.prepare("select j.id, j.qualified_name, j.name, f.path, t.qualified_name as type_qn from edge e join symbol j on j.id = e.src join symbol t on t.id = e.dst join file f on f.id = j.file_id where e.type = 'runs' and e.resolution = 'resolved'").all() as Array<{ id: string; qualified_name: string; name: string; path: string; type_qn: string }>) jobOfType.set(r.type_qn, r)
+  const { jobOfType, sets } = snapshotFacts(db)
   const owner = (qn: string) => qn.slice(0, Math.max(0, qn.lastIndexOf('.')))
   const keep = (d: Impact['dependents'][number]) => d.kind === 'endpoint' || d.kind === 'job' || jobOfType.has(owner(d.qualified_name))
   const reach = new Map<string, Reached>()
@@ -66,8 +83,7 @@ export function tableReach(db: Database.Database, snapshotId: string, table: Tab
   // Code reading a DbSet property of a mapped entity queries the table, so its readers reach it one hop further than the property.
   const nameOf = (qn: string) => qn.slice(qn.lastIndexOf('.') + 1)
   const setOf = (signature: string) => /\b(?:I?DbSet|I?Table)<(?:[\w.]*\.)?(\w+)>/.exec(signature)?.[1]
-  const accessors = (db.prepare("select id, qualified_name, signature from symbol where kind = 'property' and (signature like '%DbSet<%' or signature like '%Table<%')").all() as Array<{ id: string; qualified_name: string; signature: string }>)
-    .filter((p) => entities.some((e) => nameOf(e.qualified_name) === setOf(p.signature)))
+  const accessors = sets.filter((p) => entities.some((e) => nameOf(e.qualified_name) === setOf(p.signature)))
   // An entity with a DbSet is reached only through it (#662): code that merely names the entity type, calls its members or walks a navigation
   // property to it does not query its table. An entity with no DbSet property has no access to follow, so its type's users stand for it.
   const typeUsers = mapped.filter((e) => !accessors.some((p) => setOf(p.signature) === nameOf(e.qualified_name))).map((e) => e.id)
