@@ -88,7 +88,10 @@ export async function sealAndPublish(catalog: Catalog, db: Database.Database, st
   db.close()
   const target = sealedPath(catalog.dataDir, snapshotId)
   // Only the newest snapshot stays a whole file (FR3041): each other whole one of the repository is diffed against this one on another thread, while it is hashed and synced.
-  const diffs = keepCurrent ? [] : catalog.publishedSnapshots(repositoryId).filter((s) => s.id !== snapshotId).map((s) => startCompaction(catalog.dataDir, s.id, snapshotId, [staging, target], s.id === patched?.base ? patched.keys : undefined))
+  // One that could not be compacted once is not diffed again on every seal (#625), unless it is the snapshot this one replaces, which a revert may have made current again.
+  const previous = catalog.currentSnapshot(repositoryId)?.id
+  const tried = keepCurrent ? [] : catalog.publishedSnapshots(repositoryId).map((s) => s.id).filter((id) => id !== snapshotId && (id === previous || !fs.existsSync(keptWholeMarker(catalog.dataDir, id))))
+  const diffs = tried.map((id) => startCompaction(catalog.dataDir, id, snapshotId, [staging, target], id === patched?.base ? patched.keys : undefined))
   fsyncPath(staging)
   const digest = sha256File(staging)
   fs.chmodSync(staging, 0o444)
@@ -102,7 +105,12 @@ export async function sealAndPublish(catalog: Catalog, db: Database.Database, st
   fs.rmSync(deltaPath(catalog.dataDir, snapshotId), { force: true })
   catalog.publish(snapshotId, repositoryId, digest, keepCurrent)
   // A snapshot that cannot be compacted stays whole, which costs space and nothing else.
-  for (const d of await Promise.all(diffs)) try { finishCompaction(catalog.dataDir, d) } catch { /* kept whole */ }
+  const done = await Promise.all(diffs)
+  tried.forEach((id, i) => {
+    let compacted = false
+    try { compacted = finishCompaction(catalog.dataDir, done[i]) } catch { /* kept whole */ }
+    if (!compacted && fs.existsSync(sealedPath(catalog.dataDir, id))) try { fs.mkdirSync(path.dirname(keptWholeMarker(catalog.dataDir, id)), { recursive: true }); fs.writeFileSync(keptWholeMarker(catalog.dataDir, id), '') } catch { /* tried again next seal */ }
+  })
   return digest
 }
 
@@ -119,14 +127,17 @@ export function pruneCache(dataDir: string, published: Set<string>): number {
     const id = /^galaxy-v\d+-(snap_\w+)\.(?:bin\.gz|ids\.json)$/.exec(f)?.[1]
     if (/^terrain-v\d+-[0-9a-f]+\.bin$/.test(f) || (id && !published.has(id))) drop(path.join(dir, f))
   }
-  const checked = path.join(dir, 'verified')
-  if (fs.existsSync(checked)) for (const f of fs.readdirSync(checked)) if (!published.has(f)) drop(path.join(checked, f))
+  for (const sub of ['verified', 'whole']) {
+    const checked = path.join(dir, sub)
+    if (fs.existsSync(checked)) for (const f of fs.readdirSync(checked)) if (!published.has(f)) drop(path.join(checked, f))
+  }
   const side = path.join(dir, 'patch')
   if (fs.existsSync(side)) for (const f of fs.readdirSync(side)) if (!published.has(/^(snap_\w+)\.json$/.exec(f)?.[1] ?? '')) drop(path.join(side, f))
   return n
 }
 
 const verified = new Set<string>()
+const keptWholeMarker = (dataDir: string, id: string) => path.join(dataDir, 'cache', 'whole', id)
 
 /**
  * A sealed file is read only and never rewritten, so a digest checked once holds while the file is the same one: same size, modification time and inode.

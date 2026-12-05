@@ -7208,6 +7208,12 @@
     "FR11182": [
       "packages/proofmesh/test/delta-chain-625.test.ts"
     ],
+    "FR11183": [
+      "packages/proofmesh/test/kept-whole-625.test.ts"
+    ],
+    "FR11184": [
+      "packages/proofmesh/test/kept-whole-625.test.ts"
+    ],
     "FR11185": [
       "packages/proofmesh/test/net-symbol-moves-625.test.ts"
     ],
