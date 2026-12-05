@@ -164,10 +164,11 @@ export function analyzeImpact(db: Database.Database, snapshotId: string, subject
         // A candidate site names its callers through assertion_candidate; it is an edge only while following (FR202).
         if (candidates) rows.push(...candidatesTo(db, chunk, types).map((c) => ({ src: c.src, assertion_id: c.assertion_id, inferred: 1 })))
         // A call that is not virtual (`base.X()`) does not reach the members that override what it names, so it does not make its caller depend on a sibling reached upward.
+        // Nor does a framework dispatch: it lands on a base member only for the one handler of its request that fills it, not a sibling's (FR11115).
         // The callers it makes of the nodes reached at its target: one for each state of the target the edge can reach. A call on an object of another type than the one the target was reached
         // through, or from a member such an object cannot run, adds none (#875); a call on `this` carries the type on to the caller.
         const callers = (r: (typeof rows)[number]): string[] => {
-          if (!r.dst || (upward.has(r.dst) && (r.type === 'implements' || r.type === 'overrides' || !!r.non_virtual))) return r.dst ? [] : [r.src]
+          if (!r.dst || (upward.has(r.dst) && (r.type === 'implements' || r.type === 'overrides' || r.type === 'dispatches_to' || !!r.non_virtual))) return r.dst ? [] : [r.src]
           return at.get(r.dst)!.filter((s) => meets(closedOf(s), r.closed)).flatMap((s) => {
             const before = receivers.before(r.src, receiverOf(s), r)
             return before === false ? [] : [stateOf(r.src, null, before)]
