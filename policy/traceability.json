@@ -6484,6 +6484,18 @@
     "FR11093": [
       "packages/proofmesh/test/patch-scoped-625.test.ts"
     ],
+    "FR11150": [
+      "packages/proofmesh/test/typescript.tanstack-routes.test.ts"
+    ],
+    "FR11151": [
+      "packages/proofmesh/test/typescript.tanstack-routes.test.ts"
+    ],
+    "FR11152": [
+      "packages/proofmesh/test/typescript.tanstack-routes.test.ts"
+    ],
+    "FR11153": [
+      "packages/proofmesh/test/typescript.tanstack-routes.test.ts"
+    ],
     "FR10730": [
       "packages/proofmesh/test/patch-row-check-625.test.ts"
     ],
@@ -7147,6 +7159,36 @@
     ],
     "FR11176": [
       "packages/proofmesh/test/typescript-blank-bodies-687.test.ts"
+    ],
+    "FR11130": [
+      "packages/proofmesh/test/csharp.ef6-ctor-table-assembly-scan-1127-1128.test.ts"
+    ],
+    "FR11131": [
+      "packages/proofmesh/test/csharp.ef6-ctor-table-assembly-scan-1127-1128.test.ts"
+    ],
+    "FR11132": [
+      "packages/proofmesh/test/csharp.ef6-ctor-table-assembly-scan-1127-1128.test.ts"
+    ],
+    "FR11133": [
+      "packages/proofmesh/test/csharp.ef6-ctor-table-assembly-scan-1127-1128.test.ts"
+    ],
+    "FR11134": [
+      "packages/proofmesh/test/csharp.ef6-ctor-table-assembly-scan-1127-1128.test.ts"
+    ],
+    "FR11135": [
+      "packages/proofmesh/test/csharp.ef6-ctor-table-assembly-scan-1127-1128.test.ts"
+    ],
+    "FR11136": [
+      "packages/proofmesh/test/csharp.ef6-ctor-table-assembly-scan-1127-1128.test.ts"
+    ],
+    "FR11137": [
+      "packages/proofmesh/test/csharp.ef6-ctor-table-assembly-scan-1127-1128.test.ts"
+    ],
+    "FR11138": [
+      "packages/proofmesh/test/csharp.ef6-ctor-table-assembly-scan-1127-1128.test.ts"
+    ],
+    "FR11139": [
+      "packages/proofmesh/test/csharp.ef6-ctor-table-assembly-scan-1127-1128.test.ts"
     ],
     "FR11177": [
       "packages/proofmesh/test/analyze-thread-625.test.ts"
