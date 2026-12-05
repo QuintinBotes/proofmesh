@@ -7326,6 +7326,18 @@
     "FR11481": [
       "packages/proofmesh/test/find-symbols-rank-1176.test.ts"
     ],
+    "FR11450": [
+      "packages/proofmesh/test/csharp-reuse.test.ts"
+    ],
+    "FR11451": [
+      "packages/proofmesh/test/csharp-reuse.test.ts"
+    ],
+    "FR11452": [
+      "packages/proofmesh/test/csharp-reuse.test.ts"
+    ],
+    "FR11453": [
+      "packages/proofmesh/test/csharp-reuse.test.ts"
+    ],
     "FR11310": [
       "packages/proofmesh/test/ts-fallback-callee-1145.test.ts"
     ],

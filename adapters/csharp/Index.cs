@@ -124,10 +124,12 @@ public sealed class DeclarationIndex
             foreach (var t in trivia)
                 if (t.IsDirective || t.IsKind(SyntaxKind.DisabledTextTrivia)) Add(t.ToFullString());
         }
-        foreach (var item in root.DescendantNodesAndTokens(n => !IsBody(n)))
+        foreach (var item in root.DescendantNodesAndTokens(n => !IsBody(n) && !IsHidden(n)))
         {
             if (item.AsNode() is { } node)
             {
+                // A private method is left out, but a directive before it (an `#endregion` closing the type's last region) is not.
+                if (IsHidden(node)) Directives(node.GetLeadingTrivia());
                 if (!IsBody(node)) continue;
                 if (node.ContainsDirectives) Directives(node.DescendantTrivia());
                 // That there is a body still counts: it tells a partial method's implementation and an interface's default member.
@@ -141,6 +143,36 @@ public sealed class DeclarationIndex
         }
         return hash.GetHashAndReset();
     }
+
+    /// <summary>
+    /// The private methods <see cref="Surface"/> leaves out (#1172): each method's name, its declaration without the body, and whether its
+    /// type has other parts, which read it. The binder ignores accessibility, so a file that writes the name can bind one; no other file can.
+    /// </summary>
+    internal IEnumerable<(string Name, string Declaration, bool Shared)> Hidden(SyntaxTree tree) => tree.GetRoot() is CompilationUnitSyntax { ContainsDiagnostics: false } root
+        ? root.DescendantNodes(n => !IsBody(n)).OfType<MethodDeclarationSyntax>().Where(IsHidden).Select(m => (m.Identifier.ValueText,
+            string.Join(' ', m.DescendantTokens(n => !IsBody(n)).Select(t => t.Text)), !byNode.TryGetValue(m.Parent!, out var id) || !partsOf.TryGetValue(id, out var parts) || parts.Count > 1))
+        : [];
+
+    /// <summary>Method names a pattern (foreach, await, a query, a collection initializer, a deconstruction) or a framework rule binds without the reading file writing them.</summary>
+    private static readonly HashSet<string> BoundByConvention = new(StringComparer.Ordinal)
+    {
+        "Handle", "HandleAsync", "Consume", "Main", "GetEnumerator", "GetAsyncEnumerator", "MoveNext", "MoveNextAsync", "Dispose", "DisposeAsync",
+        "GetAwaiter", "GetResult", "OnCompleted", "UnsafeOnCompleted", "Add", "Deconstruct", "Slice", "GetPinnableReference",
+        "Select", "SelectMany", "Where", "OrderBy", "OrderByDescending", "ThenBy", "ThenByDescending", "GroupBy", "Join", "GroupJoin", "Cast",
+    };
+
+    /// <summary>
+    /// A private method of a class, struct or record, the only method of its declaration with its name: only its own type reads it, or a
+    /// file that writes its name; the other parts of a partial type are read with the project (<see cref="Hidden"/>). Not private protected,
+    /// which derived types read; not an overload, whose local ID numbers the others; not a partial method; not a constructor; not an
+    /// extension method; not a name bound by convention; no directive inside.
+    /// </summary>
+    private static bool IsHidden(SyntaxNode node) => node is MethodDeclarationSyntax { Parent: ClassDeclarationSyntax or StructDeclarationSyntax or RecordDeclarationSyntax } m
+        && m.Parent is TypeDeclarationSyntax type && !m.Modifiers.Any(SyntaxKind.PartialKeyword)
+        && m.Modifiers.Any(SyntaxKind.PrivateKeyword) && !m.Modifiers.Any(SyntaxKind.ProtectedKeyword) && (!m.ContainsDirectives || !m.WithoutLeadingTrivia().ContainsDirectives)
+        && m.ParameterList.Parameters.FirstOrDefault()?.Modifiers.Any(SyntaxKind.ThisKeyword) != true
+        && !BoundByConvention.Contains(m.Identifier.ValueText) && !m.Identifier.ValueText.StartsWith("Execute", StringComparison.Ordinal)
+        && type.Members.OfType<MethodDeclarationSyntax>().Count(o => o.Identifier.ValueText == m.Identifier.ValueText) == 1;
 
     /// <summary>
     /// The body of a member, or the initializer of a field or property: nothing outside it can bind to a name in it, and its member's type is written.
