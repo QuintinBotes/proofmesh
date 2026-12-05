@@ -3128,3 +3128,6 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR11381: MUST decide a C# project is a test project by its file or assembly name (`.Tests`, `.UnitTests`, `.IntegrationTests`, `.Test`), or by `<IsTestProject>true`.
 - FR11382: MUST also decide it by a reference (its own or one a `Directory.Build.props` adds) to `Microsoft.NET.Test.Sdk`, `xunit`, `NUnit` or `MSTest`.
 - FR11383: MUST give FR11380 to FR11382 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR11370: MUST, when a tool argument is rejected for a value outside an enum (a `kinds` or `types` entry, `direction`), name the allowed values and the value received in the INVALID_ARGUMENT message (`/kinds/0 must be one of: ...; got "trait"`) (#1155).
+- FR11371: MUST list every accepted argument name in that message, whole (`find_symbols` ends its list with the property `include`, which is a name, not a cut).
+- FR11372: MUST give FR11370 and FR11371 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
