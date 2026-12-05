@@ -328,7 +328,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       if (early.has(run.spec.id)) continue
       try { catalog.verifyExtensions(run.spec.id) } catch { continue }
       const start = () => new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb)
-      early.set(run.spec.id, start())
+      // A warm adapter (#625) is reached or started here too, so the first index leaves one for the next.
+      const warm = run.spec.warm && warmWanted() ? await warmAdapter(dataDir, repo.id, run.spec.entry()!, run.budgetMb) : undefined
+      early.set(run.spec.id, warm ? new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb, warm) : start())
       spare.set(run.spec.id, Array.from({ length: analysisWorkers(run.spec.id, run.sources.length) - 1 }, start))
     }
 
