@@ -11,7 +11,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.46'
+const VERSION = '0.2.47'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -1536,10 +1536,10 @@ function dispatchFacts(list: readonly (TS.ClassElement | TS.ObjectLiteralElement
  * and the default export or `module.exports` of a `module-federation.config.(ts|js|mjs|cjs)`. A `defines_config` fact per shared
  * dependency with its `singleton`, `eager` and `import` as written; a spread, identifier, call, computed key or shorthand is `unread`, never a guess.
  */
-function federationFacts(sf: TS.SourceFile, p: string): { rows: Array<Record<string, unknown>>; unread: string[] } {
+function federationFacts(sf: TS.SourceFile, p: string): { rows: Array<Record<string, unknown>>; unread: string[]; considered: boolean } {
   const rows: Array<Record<string, unknown>> = [], unread: string[] = []
   const isConfig = /(^|\/)module-federation\.config\.(ts|js|mjs|cjs)$/.test(p)
-  if (!isConfig && !sf.text.includes('ModuleFederationPlugin')) return { rows, unread }
+  if (!isConfig && !sf.text.includes('ModuleFederationPlugin')) return { rows, unread, considered: false }
   const row = (n: TS.Node, name: string, detail: Record<string, string>) => rows.push({ type: 'defines_config', origin: 'configuration_adapter', source: { file: p }, site: { path: p, range: range(sf, n.getStart(sf), n.getEnd()) }, resolution: 'resolved_external', target: { external: { module: 'module-federation', name } }, detail: { form: 'module_federation_shared', ...detail } })
   const bare = (e: TS.Expression): TS.Expression => (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isNonNullExpression(e) ? bare(e.expression) : e)
   const keyOf = (n: TS.PropertyName) => ts.isIdentifier(n) || ts.isStringLiteralLike(n) ? n.text : undefined
@@ -1598,7 +1598,7 @@ function federationFacts(sf: TS.SourceFile, p: string): { rows: Array<Record<str
     if (ts.isExportAssignment(st) && !st.isExportEquals) config(st.expression)
     else if (ts.isExpressionStatement(st) && ts.isBinaryExpression(st.expression) && st.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken && st.expression.left.getText(sf) === 'module.exports') config(st.expression.right)
   }
-  return { rows, unread }
+  return { rows, unread, considered: true }
 }
 
 /** An object literal held by a named module-level constant typed as an interface or class: its members may be dispatched to like a class's. */
@@ -3034,6 +3034,7 @@ function analyze(paths: string[]) {
     const federation = federationFacts(sf, p)
     relationships.push(...federation.rows)
     for (const why of federation.unread) diagnostics.push({ level: 'warning', message: `${why}: only a literal is read`, path: p })
+    const configuration = federation.considered ? (federation.unread.length ? 'partial' : 'complete') : undefined
     visit(sf)
     if (sfc) relationships.push(...templateFacts(sf, sfc, p, (target, start, end) => refer(declLocal.get(keyOf(sf))!, target, start, end, 'value')))
     for (const r of references.values()) relationships.push({ type: 'references', origin: 'semantic_resolver', source: { symbol: r.from }, site: { path: p, range: range(sf, ...r.site) }, ...(r.more.length ? { sites: r.more.map((at) => range(sf, ...at)) } : {}), resolution: 'external' in r.target ? 'resolved_external' : 'resolved', target: r.target, detail: { use: [...r.uses].sort().join(','), ...(r.access ? { access: r.access } : {}) } })
@@ -3041,9 +3042,9 @@ function analyze(paths: string[]) {
     carryOnce(relationships)
     symbols.push(...clientEndpoints)
     file_results.push({
-      path: p, status: 'ok', local_bindings: lexical.result(),
+      path: p, status: 'ok', ...(configuration === 'partial' ? { detail: `configuration_partial:${[...new Set(federation.unread)].join('; ')}` } : {}), local_bindings: lexical.result(),
       navigation_declarations: navigationByFile.get(p), navigation_uses: uses,
-      capabilities: { text: 'complete', syntax: 'complete', symbols: 'complete', imports: unresolvedImports ? 'partial' : 'complete', references: 'partial', resolved_calls: unresolvedCalls ? 'partial' : 'complete', framework: sfc || clientEndpoints.length || graphqlUnread || federation.unread.length ? 'partial' : 'unsupported' },
+      capabilities: { text: 'complete', syntax: 'complete', symbols: 'complete', imports: unresolvedImports ? 'partial' : 'complete', references: 'partial', resolved_calls: unresolvedCalls ? 'partial' : 'complete', framework: sfc || clientEndpoints.length || graphqlUnread || federation.unread.length ? 'partial' : 'unsupported', ...(configuration ? { configuration } : {}) },
     })
   }
   flush()
