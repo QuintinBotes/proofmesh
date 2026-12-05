@@ -7139,6 +7139,15 @@
     "FR11118": [
       "packages/proofmesh/test/csharp.dispatch-base-handle-impact.test.ts"
     ],
+    "FR11170": [
+      "packages/proofmesh/test/typescript-outline-store-687.test.ts"
+    ],
+    "FR11171": [
+      "packages/proofmesh/test/typescript-outline-store-687.test.ts"
+    ],
+    "FR11172": [
+      "packages/proofmesh/test/typescript-outline-store-687.test.ts"
+    ],
     "FR11130": [
       "packages/proofmesh/test/csharp.ef6-ctor-table-assembly-scan-1127-1128.test.ts"
     ],
