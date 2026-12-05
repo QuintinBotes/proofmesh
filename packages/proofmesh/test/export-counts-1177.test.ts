@@ -7,7 +7,7 @@ import { openSnapshot } from '../src/meshstore/snapshot.js'
 import { practiceSites, practiceSitesOf, starter } from '../src/query/practices.js'
 import { cli, indexedDataDir, tmpDir } from './helpers.js'
 
-const app = "import { Hono } from 'hono'\nconst app = new Hono()\napp.get('/u', async (c) => { await fetch('http://x/y'); return c.json(process.env.K) })\nexport default app\n"
+const app = "import { Hono } from 'hono'\nconst app = new Hono()\napp.get('/u', async (c) => { await fetch('http://localhost/y'); return c.json(process.env.K) })\nexport default app\n"
 
 describe('FR11490 FR11491 counts-only entities and utopia exports scan the graph once', () => {
   it('FR11490 one pass answers every starter practice as one call each does; FR11491 the counts-only export carries those counts', async () => {
