@@ -301,12 +301,15 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
   const candidateSites = db.prepare("select count(distinct a.id) as n from assertion_candidate c join assertion a on a.id = c.assertion_id where c.symbol_id = ? and a.resolution in ('candidate', 'ambiguous') and a.origin <> 'documentation'")
   const byName = unresolvedCallNames(db)
   // Classes found by scanning an assembly are registered at run time, so no use of one is seen (#1128): an unused class of a scanned project is possibly_used, naming the scan.
-  const scanned = new Map<string, string>(), openScans: string[] = []
-  const scanRows = db.prepare(`select json_extract(a.detail, '$.assemblies') as assemblies, json_extract(a.detail, '$.scan') as scan, f.path, s.start_line as line from assertion a join symbol s on s.id = a.source_id join file f on f.id = s.file_id
-    where a.type = 'registered_as' and a.resolution = 'unresolved' and json_extract(a.detail, '$.rule') = 'assembly_scan' and not pm_is_test(f.path, ${roles}) order by f.path, s.start_line`).all() as Array<{ assemblies: string | null; scan: string; path: string; line: number }>
+  const scanned = new Map<string, string>(), matched = new Map<string, string>(), openScans: string[] = []
+  const scanRows = db.prepare(`select json_extract(a.detail, '$.rule') as rule, json_extract(a.detail, '$.assemblies') as assemblies, json_extract(a.detail, '$.scan') as scan, json_extract(a.detail, '$.filter') as filter, json_extract(a.detail, '$.at') as at, s.qualified_name as cls, f.path, s.start_line as line from assertion a join symbol s on s.id = a.source_id join file f on f.id = s.file_id
+    where a.type = 'registered_as' and a.resolution = 'unresolved' and json_extract(a.detail, '$.rule') in ('assembly_scan', 'assembly_scan_match') and not pm_is_test(f.path, ${roles}) order by f.path, s.start_line`).all() as Array<{ rule: string; assemblies: string | null; scan: string; filter: string | null; at: string | null; cls: string | null; path: string; line: number }>
   for (const r of scanRows) {
-    const site = `${r.scan} at ${r.path}:${r.line}`
-    if (r.assemblies) for (const a of r.assemblies.split(';')) { if (!scanned.has(a)) scanned.set(a, site) }
+    const site = `${r.scan}${r.filter ? ` (filter: ${r.filter})` : ''} at ${r.at ?? `${r.path}:${r.line}`}`
+    // A scan whose filter was read marks the classes that match it; any other scan marks every class of its assemblies.
+    if (r.rule === 'assembly_scan_match') { if (!matched.has(r.cls!)) matched.set(r.cls!, site) }
+    else if (r.filter) continue
+    else if (r.assemblies) for (const a of r.assemblies.split(';')) { if (!scanned.has(a)) scanned.set(a, site) }
     else openScans.push(site)
   }
   const projectOfPath = db.prepare("select p.qualified_name as q from assertion a join symbol p on p.id = a.source_id join symbol m on m.id = a.target_id join file f on f.id = m.file_id where f.path = ? and a.type = 'contains' and p.kind = 'project' limit 1").pluck()
@@ -362,7 +365,7 @@ export function findUnused(db: Database.Database, store: EvidenceStore, o: { kin
     else {
       // Ruby constants are not resolved (no autoload), so no class has a seen use: that is not evidence it is unused.
       if (c.kind === 'class' && c.path.endsWith('.rb')) { rows.push({ ...c, group: 'possibly_used' }); continue }
-      const scan = scanned.size && (c.kind === 'class' || c.kind === 'record') && c.path.endsWith('.cs') ? scanned.get(projectOfPath.get(c.path) as string) : undefined
+      const scan = (scanned.size || matched.size) && (c.kind === 'class' || c.kind === 'record') && c.path.endsWith('.cs') ? (scanned.get(projectOfPath.get(c.path) as string) ?? matched.get(c.qualified_name)) : undefined
       if (scan) { rows.push({ ...c, group: 'possibly_used', scan }); continue }
       if (twins.length || scope.startsWith('global.')) { rows.push({ ...c, group: 'possibly_used' }); continue }
       const inferred = (candidateSites.get(c.id) as { n: number }).n, named = byName.get(c.name) ?? 0

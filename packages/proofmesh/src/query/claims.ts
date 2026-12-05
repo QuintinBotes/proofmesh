@@ -113,7 +113,7 @@ function unusedClaim(db: Database.Database, store: EvidenceStore, id: string, ma
   }
   if (row.group === 'unused' && found.scans.open.length && s.path.endsWith('.cs') && ['class', 'record'].includes(s.kind)) limitations.push(`${found.scans.open.length} assembly scan(s) (${found.scans.open.slice(0, 3).join('; ')}) name no assembly the index can read, so a scan may register this class.`)
   if (row.group === 'unused') return { outcome: 'pass', detail: 'No resolved relationship from another symbol uses it, and no unresolved site names it.', assertions: [], limitations }
-  if (row.scan) return { outcome: 'inconclusive', detail: `No resolved user, but its project is scanned by reflection (${row.scan}), which registers classes at run time; the scan's filter is not read.`, assertions: [], limitations }
+  if (row.scan) return { outcome: 'inconclusive', detail: `No resolved user, but its project is scanned by reflection (${row.scan}), which registers classes at run time.`, assertions: [], limitations }
   if (row.group === 'possibly_used') return { outcome: 'inconclusive', detail: row.sites ? `No resolved user, but ${row.sites} unresolved or inferred site(s) could use it.` : 'No resolved user, but the language or adapter resolves no use, so none is seen.', assertions: [], limitations }
   return row.by === 'test' ? { outcome: 'fail', detail: 'Only test code uses it.', assertions: [], limitations }
     : { outcome: 'inconclusive', detail: `No code uses it, but it is reachable as a ${row.by === 'framework' ? 'framework registration' : 'public export'}.`, assertions: [], limitations }
