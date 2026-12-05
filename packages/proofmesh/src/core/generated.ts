@@ -8584,11 +8584,11 @@ name: string
 path: string
 })
 /**
- * The source as a file. A file by its repository-relative path, meaning the file itself and its module symbol; .., an absolute path inside the repository and backslashes are normalised. A path the snapshot does not index is INVALID_ARGUMENT naming its disposition. Give source_id or source_path.
+ * The source as a file. A file by its repository-relative path, meaning the file itself, its module symbol and every symbol it declares (up to limits.max_rows; a longer list is said in the answer); .., an absolute path inside the repository and backslashes are normalised. A path the snapshot does not index is INVALID_ARGUMENT naming its disposition. Give source_id or source_path.
  */
 source_path?: string
 /**
- * The target as a file. A file by its repository-relative path, meaning the file itself and its module symbol; .., an absolute path inside the repository and backslashes are normalised. A path the snapshot does not index is INVALID_ARGUMENT naming its disposition. Give target_id or target_path.
+ * The target as a file. A file by its repository-relative path, meaning the file itself, its module symbol and every symbol it declares (up to limits.max_rows; a longer list is said in the answer); .., an absolute path inside the repository and backslashes are normalised. A path the snapshot does not index is INVALID_ARGUMENT naming its disposition. Give target_id or target_path.
  */
 target_path?: string
 /**

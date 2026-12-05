@@ -3131,3 +3131,5 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR11370: MUST, when a tool argument is rejected for a value outside an enum (a `kinds` or `types` entry, `direction`), name the allowed values and the value received in the INVALID_ARGUMENT message (`/kinds/0 must be one of: ...; got "trait"`) (#1155).
 - FR11371: MUST list every accepted argument name in that message, whole (`find_symbols` ends its list with the property `include`, which is a name, not a cut).
 - FR11372: MUST give FR11370 and FR11371 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR11390: MUST, in `trace_paths`, start a `source_path` file from its module symbol and every symbol the file declares, and end a `target_path` file at any of them, the same expansion `find_tests` makes for `paths`, so a file whose functions reach the target answers the path (#1160); the expansion is capped at `limits.max_rows` symbols and a capped file says so in a `# ` line.
+- FR11391: MUST give FR11390 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
