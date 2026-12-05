@@ -24,6 +24,13 @@ public sealed class StaticProject
     /// <summary>Using items, which the SDK writes into a generated global usings file: added (with an alias or static), or removed.</summary>
     public List<(string Namespace, string? Alias, bool Static, bool Remove)> Usings { get; } = [];
 
+    /// <summary>A test project by its file name (.Tests, .UnitTests, .IntegrationTests, .Test), a test SDK or framework package, or IsTestProject (FR11380 to FR11382).</summary>
+    public bool IsTest => TestName.IsMatch(System.IO.Path.GetFileNameWithoutExtension(Path)) || TestName.IsMatch(AssemblyName) || IsTestProject
+        || PackageReferences.Select(r => r.Id).Concat(InheritedPackageReferences.Select(r => r.Id)).Any(TestPackage.IsMatch);
+    public bool IsTestProject { get; private set; }
+    private static readonly Regex TestName = new(@"(^|\.)(Tests?|UnitTests|IntegrationTests)$", RegexOptions.CultureInvariant);
+    private static readonly Regex TestPackage = new(@"^(Microsoft\.NET\.Test\.Sdk|xunit(\.v3)?(\.core)?|NUnit|MSTest|MSTest\.TestFramework|MSTest\.TestAdapter)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     private static readonly string[] Inherited = ["ImplicitUsings", "TargetFramework", "EnableDefaultCompileItems", "LangVersion"];
 
     public static StaticProject Read(string workspace, string relPath, IReadOnlyDictionary<string, string> textByPath)
@@ -43,6 +50,7 @@ public sealed class StaticProject
             RazorSdk = new[] { "Microsoft.NET.Sdk.Web", "Microsoft.NET.Sdk.Razor", "Microsoft.NET.Sdk.BlazorWebAssembly" }.Any(s => sdk.Contains(s, StringComparison.OrdinalIgnoreCase)),
             ImplicitUsings = string.Equals(Get("ImplicitUsings"), "enable", StringComparison.OrdinalIgnoreCase) || string.Equals(Get("ImplicitUsings"), "true", StringComparison.OrdinalIgnoreCase),
             DefaultCompileItems = !string.Equals(Get("EnableDefaultCompileItems"), "false", StringComparison.OrdinalIgnoreCase),
+            IsTestProject = string.Equals(Get("IsTestProject"), "true", StringComparison.OrdinalIgnoreCase),
         };
         var rawProjectReferences = new List<string>();
         foreach (var e in root.Descendants())

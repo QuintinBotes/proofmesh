@@ -7190,6 +7190,18 @@
     "FR11139": [
       "packages/proofmesh/test/csharp.ef6-ctor-table-assembly-scan-1127-1128.test.ts"
     ],
+    "FR11380": [
+      "packages/proofmesh/test/csharp.test-projects-1159.test.ts"
+    ],
+    "FR11381": [
+      "packages/proofmesh/test/csharp.test-projects-1159.test.ts"
+    ],
+    "FR11382": [
+      "packages/proofmesh/test/csharp.test-projects-1159.test.ts"
+    ],
+    "FR11383": [
+      "packages/proofmesh/test/csharp.test-projects-1159.test.ts"
+    ],
     "FR11177": [
       "packages/proofmesh/test/analyze-thread-625.test.ts"
     ],
