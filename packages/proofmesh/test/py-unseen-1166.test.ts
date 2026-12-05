@@ -1,13 +1,15 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { cli, tmpDir } from './helpers.js'
+import { cli, ROOT, tmpDir } from './helpers.js'
 
 // #1166, FR11430 to FR11433 (FR11434: the version, the entries and the changelog line): a top-level definition no other file spells is left
 // out of what an importer observes, so appending one re-analyses its own file alone; an edit importers can see still re-analyses them,
 // a Protocol anywhere is read by every file, and an offset another file's facts hold is kept in the key.
 // Each step indexes the edited tree from the warm data directory and from a cold one: the same id and the same normalized dump prove the reused facts.
 const DEBUG = { PROOFMESH_LOG_LEVEL: 'debug' }
+// The Python adapter's own version, so a later bump does not break this test.
+const PY_VERSION = /const VERSION = '([^']+)'/.exec(fs.readFileSync(path.join(ROOT, 'adapters/syntax/src/python.ts'), 'utf8'))![1]
 const write = (repo: string, p: string, text: string) => { fs.mkdirSync(path.dirname(path.join(repo, p)), { recursive: true }); fs.writeFileSync(path.join(repo, p), text) }
 const fresh = (repo: string) => {
   const d = tmpDir()
@@ -56,7 +58,7 @@ describe('#1166 a Python definition no other file names re-analyses its own file
   it('FR11430 appending a function no other file names, to a module 60 or 20 files import, re-analyses that module alone', () => {
     expect(s.step('app/util.py', (t) => `${t}\n\ndef probe_new():\n    return 2\n`)).toBe(1)
     expect(s.step('app/leaf.py', (t) => `${t}\n\ndef probe_other():\n    return 2\n`)).toBe(1)
-    expect(s.last()).toContain('"adapter_version":"0.3.11"')
+    expect(s.last()).toContain(`"adapter_version":"${PY_VERSION}"`)
   }, 900_000)
 
   it('FR11432 a Protocol added to a file no implementer imports re-analyses every file, so the implementer gets its implements edge', () => {
