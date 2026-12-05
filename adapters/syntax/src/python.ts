@@ -14,7 +14,7 @@ import { alembicFacts } from './alembic.js'
 import { ranger, schemaFacts } from './schema.js'
 import { byteOffsets, lastLine, parser, send, toolchain, type Range } from './common.js'
 
-const VERSION = '0.3.10'
+const VERSION = '0.3.11'
 type Sym = { local_id: string; path: string; kind: string; name: string; qualified_name: string; range: Range; signature: string | null; roles?: string[] }
 type Location = { uri?: string; targetUri?: string; range?: { start: { line: number; character: number } }; targetSelectionRange?: { start: { line: number; character: number } } }
 
@@ -380,6 +380,7 @@ function dependencies(file: string, f: FileFacts, dirs: Set<string>): { files: s
   return { files: [...out].sort(), dirs: [...seen].sort() }
 }
 
+const DEFINITION = new Set(['function_definition', 'class_definition', 'decorated_definition'])
 /** Decorators that never make Pyright read the body they wrap. */
 const SAFE_DECORATOR = /^(?:[\w.]+\.)?(?:property|cached_property|staticmethod|classmethod|abstractmethod|overload|override|wraps\(.*\)|\w+\.(?:setter|getter|deleter))$/s
 /** A comment Pyright reads: a type comment, or a `# pyright:` line that sets how strictly it infers. */
@@ -419,8 +420,10 @@ function bodyHidden(n: Node, body: Node): boolean {
  * other comment, blank line, indentation width or position counts, nor the body of a function Pyright reads nothing of (bodyHidden).
  * shortcut: any other body counts token for token, so an edit in one re-analyses every importer; Pyright infers an unannotated return
  * type, and an attribute's or a global's type, from such bodies.
+ * A top-level definition in `unseen` is left out (#1166), and in a Pulumi program the byte offset of each call that may construct a
+ * resource is kept, since a resource's id holds it and an importer names that id.
  */
-function outline(f: FileFacts): string {
+function outline(f: FileFacts, unseen: Set<number>, pulumi: boolean): string {
   const bare = new Set<number>()
   for (const n of f.tree.rootNode.descendantsOfType('function_definition')) {
     const body = n.childForFieldName('body')
@@ -429,7 +432,9 @@ function outline(f: FileFacts): string {
   const out: string[] = [], c = f.tree.rootNode.walk()
   for (;;) {
     const type = c.nodeType
+    if (pulumi && type === 'call' && resourceCandidate(c.currentNode)) out.push(`@${f.at[c.startIndex]}`)
     if (type === 'comment') { if (READ_COMMENT.test(c.nodeText)) out.push(c.nodeText) }
+    else if (unseen.has(c.startIndex) && DEFINITION.has(type)) { /* no importer can name it */ }
     else if (c.currentFieldName === 'body' && bare.has(c.startIndex)) out.push('...')
     else if (c.gotoFirstChild()) { out.push(`(${type}`); continue }
     else out.push(c.nodeText)
@@ -449,9 +454,29 @@ async function units(): Promise<Array<{ id: string; files: string[]; depends_on:
   const dirs = new Set(files.flatMap((p) => { const out: string[] = []; for (let d = path.posix.dirname(p); d !== '.' && d !== '/'; d = path.posix.dirname(d)) out.push(d); return out }))
   const found = new Map(files.map((p, i) => [p, dependencies(p, all[i]!, dirs)] as const))
   const deps = new Map(files.map((p) => [p, found.get(p)!.files] as const))
-  const outlines = new Map(files.map((p, i) => [p, createHash('sha256').update(outline(all[i]!)).digest('hex')] as const))
-  // What a file's calls and Pulumi rules read of the whole repository: the module roots its imports name, and the two repository-wide flags.
-  const everywhere = JSON.stringify([sourceRoots, await importsPackage(/^pulumi/)])
+  // A top-level function or class whose name no other file spells, and its own file spells once, is unseen (#1166): no importer can
+  // name it, through an import, a module attribute, a star import, a string or a comment, so appending one re-analyses its file alone.
+  // A dunder (a module `__getattr__`) or a name that is not plain ASCII always counts.
+  const tops = all.map((f) => f.tree.rootNode.namedChildren.flatMap((c) => {
+    const d = c.type === 'decorated_definition' ? c.childForFieldName('definition') : c, name = d && DEFINITION.has(d.type) ? d.childForFieldName('name')?.text : undefined
+    return name && /^[A-Za-z_]\w*$/.test(name) && !/^__.*__$/.test(name) ? [{ start: c.startIndex, name }] : []
+  }))
+  const named = new Set(tops.flat().map((t) => t.name)), filesSpelling = new Map<string, number>()
+  const spelled = all.map((f) => {
+    const here = new Map<string, number>()
+    for (const [w] of f.text.matchAll(/\w+/g)) if (named.has(w)) here.set(w, (here.get(w) ?? 0) + 1)
+    for (const w of here.keys()) filesSpelling.set(w, (filesSpelling.get(w) ?? 0) + 1)
+    return here
+  })
+  const pulumi = await importsPackage(/^pulumi/)
+  const outlines = new Map(files.map((p, i) => {
+    const unseen = new Set(tops[i]!.filter((t) => spelled[i]!.get(t.name) === 1 && filesSpelling.get(t.name) === 1).map((t) => t.start))
+    return [p, createHash('sha256').update(outline(all[i]!, unseen, pulumi)).digest('hex')] as const
+  }))
+  // A class in any file implements a Protocol in any other whose methods it has, imported or not, so every file reads the Protocols.
+  const protocolShapes = (await protocols()).map((p) => [p.id, [...p.methods].map(([n, m]) => [n, m.id, arity(m.name.parent!)])])
+  // What a file's calls and Pulumi rules read of the whole repository: the module roots its imports name, the two repository-wide flags, and the Protocols.
+  const everywhere = JSON.stringify([sourceRoots, pulumi, protocolShapes])
   const roots = new Map(files.map((p, i) => [p, [...new Set([...imported(all[i]!).values()].map((v) => v.split('.')[0]!))].sort().map((r) => `${r}:${isWorkspaceModule(r)}`)] as const))
   const index = new Map<string, number>(), low = new Map<string, number>(), stack: string[] = [], onStack = new Set<string>(), groups: string[][] = []
   // Tarjan's algorithm. shortcut: recursive, so an import chain thousands of modules deep could exhaust the stack; make it iterative then.
@@ -469,13 +494,16 @@ async function units(): Promise<Array<{ id: string; files: string[]; depends_on:
   }
   for (const p of files) if (!index.has(p)) visit(p)
   // A group is listed after every group it imports, so each digest finds its dependencies' digests made.
-  const digestOf = new Map<string, string>()
+  // A file outside an import cycle is keyed without its own outline, which its text already keys: a name another file starts or stops
+  // spelling changes the outline (#1166) and re-analyses its importers, not the file itself.
+  const digestOf = new Map<string, string>(), ownOf = new Map<string, string>()
+  const hash = (x: unknown) => createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 16)
   for (const g of groups) {
     const imported = [...new Set(g.flatMap((p) => deps.get(p)!.filter((d) => !g.includes(d)).map((d) => digestOf.get(d)!)))].sort()
-    const digest = createHash('sha256').update(JSON.stringify([g.map((p) => [p, outlines.get(p), found.get(p)!.files, found.get(p)!.dirs, roots.get(p)]), imported, everywhere])).digest('hex').slice(0, 16)
-    for (const p of g) digestOf.set(p, digest)
+    const digest = hash([g.map((p) => [p, outlines.get(p), found.get(p)!.files, found.get(p)!.dirs, roots.get(p)]), imported, everywhere])
+    for (const p of g) { digestOf.set(p, digest); ownOf.set(p, g.length > 1 ? digest : hash([[[p, found.get(p)!.files, found.get(p)!.dirs, roots.get(p)]], imported, everywhere])) }
   }
-  return files.map((p) => ({ id: `${p}:${digestOf.get(p)}`, files: [p], depends_on: [] }))
+  return files.map((p) => ({ id: `${p}:${ownOf.get(p)}`, files: [p], depends_on: [] }))
 }
 
 // ---- Calls ----
@@ -771,6 +799,8 @@ const PULUMI_BASE = /^pulumi\.(CustomResource|ComponentResource|ProviderResource
 /** A string literal as written between its quotes, so `f"{name}-content"` reads `{name}-content`; any other expression as written. */
 const asWritten = (n: Node) => (n.type === 'string' ? n.children.filter((c) => c.type !== 'string_start' && c.type !== 'string_end').map((c) => c.text).join('') : n.text)
 const resourcesByFile = new Map<string, Promise<Map<number, Sym>>>()
+/** A call that may construct a resource. A class whose name ends in Args holds a resource's arguments; it is not a resource. */
+function resourceCandidate(c: Node): boolean { return !!positional(c).length && calleeName(c).type === 'identifier' && /^[A-Z]/.test(calleeName(c).text) && !/Args(Dict)?$/.test(calleeName(c).text) }
 /**
  * The resources a file constructs, by the start of each call: a class of a provider package (`pulumi_aws`, `pulumi_random`...) named
  * through the imports, so no package need be installed, or a workspace class deriving from a Pulumi resource. Each is named as its URN
@@ -783,8 +813,7 @@ function resourcesIn(file: string): Promise<Map<number, Sym>> {
       const out = new Map<number, Sym>()
       if (!(await importsPackage(/^pulumi/))) return out
       const f = await readFacts(file)
-      // A class whose name ends in Args holds a resource's arguments; it is not a resource.
-      const candidates = f.tree.rootNode.descendantsOfType('call').filter((c) => positional(c).length && calleeName(c).type === 'identifier' && /^[A-Z]/.test(calleeName(c).text) && !/Args(Dict)?$/.test(calleeName(c).text))
+      const candidates = f.tree.rootNode.descendantsOfType('call').filter(resourceCandidate)
       const tokens = await inOpenFile(file, () => Promise.all(candidates.map(async (call) => {
         const via = dotted(f, call.childForFieldName('function')!)
         if (via?.startsWith('pulumi_')) return via.slice('pulumi_'.length)
@@ -1394,7 +1423,8 @@ async function analyseWithPyright(file: string) {
       if (!need.length || !need.every(([n, pm]) => { const m = own.get(n); if (!m) return false; const a = arity(m.name.parent!), b = arity(pm.name.parent!); return a.min <= b.min && a.max >= b.max })) continue
       const site = { path: file, range: rangeOf(f, cls.childForFieldName('name')!) }, inferred = 'the class defines every method of the Protocol with an argument count that accepts its calls; Python does not declare structural conformance'
       relationships.push({ type: 'implements', origin: 'semantic_resolver', source: { symbol: id }, site, resolution: 'resolved', target: { symbol: p.id }, detail: { inferred } })
-      for (const [n, pm] of need) relationships.push({ type: 'overrides', origin: 'semantic_resolver', source: { symbol: own.get(n)!.id }, site: { path: file, range: rangeOf(f, own.get(n)!.name) }, resolution: 'resolved', target: { symbol: pm.id }, detail: { inferred } })
+      // A method inherited from another file is sited at the class: its name's offsets are that file's, which no outline keeps.
+      for (const [n, pm] of need) relationships.push({ type: 'overrides', origin: 'semantic_resolver', source: { symbol: own.get(n)!.id }, site: fileOf(own.get(n)!.id) === file ? { path: file, range: rangeOf(f, own.get(n)!.name) } : site, resolution: 'resolved', target: { symbol: pm.id }, detail: { inferred } })
     }
   }
   const resources = await resourcesIn(file)
