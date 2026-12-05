@@ -7,7 +7,7 @@ import { hostNodeArgs } from '../src/cli/host-heap.js'
 import { EvidenceStore } from '../src/evidence/store.js'
 import { writeJournal } from '../src/indexer/coordinator.js'
 import { AdapterProcess, PROTOCOL_VERSION, typescriptAdapterPath } from '../src/indexer/adapter-host.js'
-import { NODE_GC_FLAGS } from '../src/indexer/memory.js'
+import { ADAPTER_GC_FLAGS, NODE_GC_FLAGS } from '../src/indexer/memory.js'
 import { createStagingStore, deferIndexes, restoreIndexes } from '../src/meshstore/snapshot.js'
 import { cli, indexedRepo, tmpDir, withSnapshot } from './helpers.js'
 
@@ -21,7 +21,7 @@ describe('FR1240 every Node process of an index starts under GC flags that keep 
     const a = new AdapterProcess(execArgvAdapter, 60000, 3000, 'argv', undefined, 512)
     try {
       const init = await a.initialize({ protocol_version: PROTOCOL_VERSION, workspace: tmpDir('pm-ws-'), analysis_mode: 'no_execution', files: [], config: {} })
-      expect(JSON.parse(init.adapter.toolchain.exec_argv!)).toEqual([...NODE_GC_FLAGS, '--max-old-space-size=512'])
+      expect(JSON.parse(init.adapter.toolchain.exec_argv!)).toEqual([...ADAPTER_GC_FLAGS, '--max-old-space-size=512'])
     } finally { await a.shutdown() }
   })
   it('FR1240 scenario 2: the index host starts with the GC flags, then the heap the rule chose, then the flags the person gave', () => {
@@ -37,6 +37,17 @@ describe('FR1240 every Node process of an index starts under GC flags that keep 
     const adapters = withSnapshot(d, (db) => JSON.parse((db.prepare("select value from meta where key = 'adapters'").get() as { value: string }).value) as Array<{ id: string; toolchain: Record<string, string> }>)
     expect(adapters.find((a) => a.id === 'typescript')!.toolchain.parent).toContain(`${NODE_GC_FLAGS.join(' ')} --max-old-space-size=3000 `)
   }, 120000)
+})
+
+describe('FR11280, FR11281: a JavaScript adapter runs with a 16 MB semi-space, the index host with 4 MB (#624)', () => {
+  it('FR11280 scenario 1: the adapter process starts with --max-semi-space-size=16 and the growing factor; the host keeps its own flags', async () => {
+    const a = new AdapterProcess(execArgvAdapter, 60000, 3000, 'argv', undefined, 512)
+    try {
+      const init = await a.initialize({ protocol_version: PROTOCOL_VERSION, workspace: tmpDir('pm-ws-'), analysis_mode: 'no_execution', files: [], config: {} })
+      expect(JSON.parse(init.adapter.toolchain.exec_argv!)).toEqual(['--max-semi-space-size=16', '--heap-growing-percent=25', '--max-old-space-size=512'])
+    } finally { await a.shutdown() }
+    expect(hostNodeArgs(2048).slice(0, 2)).toEqual(['--max-semi-space-size=4', '--heap-growing-percent=25'])
+  })
 })
 
 describe('FR1241 capture makes its objects durable off the main thread, before the snapshot that cites them is sealed', () => {
