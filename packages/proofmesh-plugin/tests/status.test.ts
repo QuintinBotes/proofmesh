@@ -255,7 +255,7 @@ test('FR11330: a status --json that exits non-zero reads unknown (<last stderr l
   expect(w.line()).toBe('unknown (proofmesh: SNAPSHOT_UNAVAILABLE: no published snapshot)')
 })
 
-test('FR11330: a status envelope of 64 language entries, far over the MCP output cap, still reads current <id> (<age>)', async ($, on) => {
+test('FR11330 FR11331: a status envelope of 64 language entries, far over the MCP output cap, still reads current <id> (<age>)', async ($, on) => {
   const languages = Array.from({ length: 64 }, (_, i) => ({ language: `lang${i}`, files: i, tiers: ['syntax'], reason: 'x'.repeat(500) }))
   const big = { snapshot: { id: 'snap_1', analysis_mode: 'no_execution', published_at: new Date(PUBLISHED).toISOString(), commit: 'abc123' }, data: { jobs: [], languages } }
   const w = world(on, { statusJson: ok(JSON.stringify(big)) })
