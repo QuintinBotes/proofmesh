@@ -230,6 +230,25 @@ let computed: { symbols: Fact[]; relationships: Fact[] } | undefined
 const diagnostics: Array<{ level: 'warning'; message: string; path: string }> = []
 
 /** The names an API description goes by (FR253): `openapi.yaml`, `swagger.json`, `orders.openapi.yaml`, `orders-swagger.json`. */
+/** Spring Boot's auto-configuration lists (#1093): `META-INF/spring/<name>.AutoConfiguration.imports` and the `EnableAutoConfiguration` entry of `META-INF/spring.factories`. */
+export const SPRING_IMPORTS_NAME = /\.AutoConfiguration\.imports$/
+
+/** The class names a Spring auto-configuration list names, with the offsets they are written at. */
+export function springImports(text: string, file: string): Array<{ name: string; start: number; end: number }> {
+  const out: Array<{ name: string; start: number; end: number }> = []
+  if (SPRING_IMPORTS_NAME.test(file)) {
+    for (const m of text.matchAll(/^[ \t]*([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+)[ \t]*$/gm)) out.push({ name: m[1]!, start: m.index + m[0].indexOf(m[1]!), end: m.index + m[0].indexOf(m[1]!) + m[1]!.length })
+    return out
+  }
+  // A properties entry: the value runs over lines that end in a backslash.
+  const entry = /^org\.springframework\.boot\.autoconfigure\.EnableAutoConfiguration[ \t]*[=:]((?:[^\n]*\\\r?\n)*[^\n]*)/m.exec(text)
+  if (entry) {
+    const base = entry.index + entry[0].length - entry[1]!.length
+    for (const m of entry[1]!.matchAll(/[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+/g)) out.push({ name: m[0], start: base + m.index, end: base + m.index + m[0].length })
+  }
+  return out
+}
+
 /** A module-federation config in JSON (FR10760 to FR10769): `module-federation.config.json`, `federation.json`. */
 export const FEDERATION_NAME = /^(module-)?federation(\.[\w-]+)*\.json$/i
 export const OPENAPI_NAME = /^((openapi|swagger)([.\-_].+)?|.+[.\-_](openapi|swagger))\.(ya?ml|json)$/i
@@ -376,6 +395,9 @@ function compute(): { symbols: Fact[]; relationships: Fact[] } {
           else if (!ignored) entry.targets.push({ project: declare({ eco, manifest: m, dir: m.dir, name: label, range: rangeOf(m, name.start, name.end) }, `#${name.value}${entry.targets.some((t) => t.project.name === label) ? `@${name.start}` : ''}`), call })
         }
         if (!ignored) builds.push(entry)
+      } else if (SPRING_IMPORTS_NAME.test(base) || base === 'spring.factories') {
+        // Each class an auto-configuration list names is a row from the file for the class rules to bind (#1093).
+        for (const c of springImports(m.text, file)) relationships.push({ type: 'references', origin: 'configuration_adapter', source: { file }, site: { path: file, range: rangeOf(m, c.start, c.end) }, resolution: 'unresolved', reason: 'outside_capability', detail: { rule: 'spring_imports', form: base === 'spring.factories' ? 'spring_factories' : 'auto_configuration_imports', name: c.name } })
       } else if (OPENAPI_NAME.test(base)) {
         // An API description (FR253): its endpoints are declared where it states them; a file that is no OpenAPI or Swagger document declares none.
         const tree = /\.json$/i.test(base) ? parseJson(m.text, true) : parseYaml(m.text)
