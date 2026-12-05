@@ -1062,7 +1062,7 @@ type Mounted = { path: string; inferred?: string } | { why: string }
  */
 async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[] }> {
   const files = [...pythonFiles].sort()
-  if (!(await importsPackage(/^(fastapi|flask|django|celery)(\.|$)/)) && !(await Promise.all(files.map(readFacts))).some((f) => f.tree.rootNode.descendantsOfType('decorator').some((d) => REGISTERING_DECORATOR.test(d.text)))) return { symbols: [], relationships: [] }
+  if (!(await importsPackage(/^(fastapi|flask|django|celery|graphene)(\.|$)/)) && !(await Promise.all(files.map(readFacts))).some((f) => f.tree.rootNode.descendantsOfType('decorator').some((d) => REGISTERING_DECORATOR.test(d.text)))) return { symbols: [], relationships: [] }
   // Each framework object by where its name is assigned, as Pyright reports a definition: `file:line:column`.
   const containers = new Map<string, Container>(), urlconfs = new Map<string, Container>(), roots = new Set<string>()
   for (const file of files) {
@@ -1220,6 +1220,92 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
     const target = h.target ?? h.variable?.local_id
     relate(target ? { type: 'handles', origin: 'framework_adapter', source: { symbol: h.fn.local_id }, site, resolution: 'resolved', target: { symbol: target }, detail }
       : { type: 'handles', origin: 'framework_adapter', source: { symbol: h.fn.local_id }, site, resolution: 'unresolved', reason: 'not_indexed', detail: { ...detail, why: `the signal ${h.signal} is not declared in the repository` } })
+  }
+  // Graphene (#1175): `graphene.Schema(query=Q, mutation=M, subscription=S)` names the roots; each field a root class assigns from a graphene
+  // call is an operation `graphql <kind> <field>`, exposed by `Op.mutate` for `Op.Field()`, else by the `resolver=` or `resolve_<field>`.
+  const camel = (n: string) => n.split('_').map((x, i) => (i === 0 ? x : x ? x[0]!.toUpperCase() + x.slice(1).toLowerCase() : '_')).join('')
+  /** The method a class defines, else the first a base class defines (bases left to right, through the imports, depth-capped). */
+  const methodOf = async (id: string, name: string, depth = 0, seen = new Set<string>()): Promise<string | undefined> => {
+    const f = await readFacts(fileOf(id)), cls = f.symbols.find((x) => x.local_id === id), node = f.classes.get(id)
+    if (!cls || !node || seen.has(id) || depth > 8) return undefined
+    seen.add(id)
+    const own = f.symbols.find((x) => x.kind === 'method' && x.qualified_name === `${cls.qualified_name}.${name}`)?.local_id
+    if (own) return own
+    return inOpenFile(fileOf(id), async () => {
+      for (const b of node.childForFieldName('superclasses')?.namedChildren ?? []) {
+        if (b.type !== 'identifier' && b.type !== 'attribute') continue
+        const bid = await declarationOf(fileOf(id), b), found = bid ? await methodOf(bid, name, depth + 1, seen) : undefined
+        if (found) return found
+      }
+      return undefined
+    })
+  }
+  if (await importsPackage(/^graphene(\.|$)/)) for (const file of files) {
+    const f = await readFacts(file)
+    // A call to graphene.Schema, or to a repository function named *schema* given a root by keyword, that passes parameters on to one (`build_federated_schema(Query, mutation=Mutation)`).
+    const schemas = f.tree.rootNode.descendantsOfType('call').filter((c) => dotted(f, c.childForFieldName('function')!) === 'graphene.Schema' || (/schema/i.test(calleeName(c).text) && ['mutation', 'subscription', 'query'].some((k) => keyword(c, k))))
+    if (!schemas.length) continue
+    await inOpenFile(file, async () => {
+      for (const sc of schemas) {
+        let argOf = (kind: 'query' | 'mutation' | 'subscription', i: number): Node | undefined => keyword(sc, kind) ?? positional(sc)[i]
+        let camelArg = keyword(sc, 'auto_camelcase')
+        if (dotted(f, sc.childForFieldName('function')!) !== 'graphene.Schema') {
+          const wid = await declarationOf(file, sc.childForFieldName('function')!), wf = wid ? await readFacts(fileOf(wid)) : undefined
+          const def = wf?.tree.rootNode.descendantsOfType('function_definition').find((d) => wf.ids.get(d.startIndex) === wid)
+          const inner = def?.descendantsOfType('call').find((c) => dotted(wf!, c.childForFieldName('function')!) === 'graphene.Schema')
+          if (!def || !wf || !inner) continue
+          const params = (def.childForFieldName('parameters')?.namedChildren ?? []).map((q) => (q.type === 'identifier' ? q.text : q.childForFieldName('name')?.text ?? q.namedChildren[0]?.text))
+          // The parameter each root is passed through as, and the argument the caller gives it by keyword or position.
+          argOf = (kind) => {
+            const through = keyword(inner, kind)?.text, at = through === undefined ? -1 : params.indexOf(through)
+            return at < 0 ? undefined : keyword(sc, through!) ?? positional(sc)[at]
+          }
+          camelArg = keyword(inner, 'auto_camelcase')
+        }
+        const camelOn = camelArg === undefined || camelArg.text === 'True' ? true : camelArg.text === 'False' ? false : undefined
+        for (const [i, kind] of (['query', 'mutation', 'subscription'] as const).entries()) {
+          const arg = argOf(kind, i)
+          const rootId = arg && (arg.type === 'identifier' || arg.type === 'attribute') ? await declarationOf(file, arg) : undefined
+          const rf = rootId ? await readFacts(fileOf(rootId)) : undefined, cls = rootId ? rf!.classes.get(rootId) : undefined
+          if (!rootId || !cls || !rf) continue
+          // The root's own fields, then those of its bases left to right (a field already seen wins), each base read through the imports to its class.
+          type Field = { value: Node; file: string; facts: FileFacts; owner: string }
+          const fields = new Map<string, Field>(), seen = new Set<string>()
+          const collect = async (id: string, depth: number): Promise<void> => {
+            const df = await readFacts(fileOf(id)), c = df.classes.get(id)
+            if (!c || seen.has(id) || depth > 8) return
+            seen.add(id)
+            await inOpenFile(fileOf(id), async () => {
+              for (const [field, value] of assigned(c)) if (value.type === 'call' && !fields.has(field)) fields.set(field, { value, file: fileOf(id), facts: df, owner: id })
+              for (const b of c.childForFieldName('superclasses')?.namedChildren ?? []) {
+                if (b.type !== 'identifier' && b.type !== 'attribute') continue
+                const bid = await declarationOf(fileOf(id), b)
+                if (bid && (await readFacts(fileOf(bid))).classes.has(bid)) { await collect(bid, depth + 1); continue }
+                if (/^(graphene|builtins)(\.|$)/.test(dotted(df, b) ?? b.text)) continue
+                relate({ type: 'exposes', origin: 'framework_adapter', source: { symbol: rootId }, site: { path: fileOf(id), range: rangeOf(df, b) }, resolution: 'unresolved', reason: 'not_indexed', detail: { rule: 'graphene_field', why: `the base class ${b.text} is not declared in the repository, so its fields are not read` } })
+              }
+            })
+          }
+          await collect(rootId, 0)
+          for (const [field, { value, file: ff, facts: fx, owner }] of fields) {
+            await inOpenFile(ff, async () => {
+              const callee = value.childForFieldName('function')!, site = { path: ff, range: rangeOf(fx, value) }
+              const opId = callee.type === 'attribute' && callee.childForFieldName('attribute')!.text === 'Field' ? await declarationOf(ff, callee.childForFieldName('object')!) : undefined
+              if (!opId && !/^graphene\.\w+$/.test(dotted(fx, callee) ?? '')) return
+              const named = keyword(value, 'name'), exact = named === undefined ? undefined : stringLiteral(named), resolver = keyword(value, 'resolver')
+              const unknown = named !== undefined && exact === null ? 'the field name is not a string literal' : exact === undefined && camelOn === undefined ? 'auto_camelcase is not a literal, so the field name is not known' : undefined
+              if (unknown) { relate({ type: 'exposes', origin: 'framework_adapter', source: { symbol: rootId }, site, resolution: 'unresolved', reason: 'outside_capability', detail: { rule: 'graphene_field', why: unknown } }); return }
+              const name = exact ?? (camelOn ? camel(field) : field), id = `fw#endpoint#graphql ${kind} ${name}`
+              const target = resolver ? (resolver.type === 'identifier' || resolver.type === 'attribute' ? await declarationOf(ff, resolver) : undefined)
+                : (opId && await methodOf(opId, 'mutate')) || await methodOf(rootId, `resolve_${field}`) || await methodOf(owner, `resolve_${field}`)
+              declare({ local_id: id, path: ff, kind: 'endpoint', name: `graphql ${kind} ${name}`, qualified_name: `graphql ${kind} ${name}`, range: site.range, signature: null })
+              relate(target ? { type: 'exposes', origin: 'framework_adapter', source: { symbol: id }, site, resolution: 'resolved', target: { symbol: target }, detail: { rule: 'graphene_field' } }
+                : { type: 'exposes', origin: 'framework_adapter', source: { symbol: id }, site, resolution: 'unresolved', reason: 'not_indexed', detail: { rule: 'graphene_field', why: resolver ? 'the resolver is not a function the rules read' : `no ${opId ? 'mutate' : `resolve_${field}`} method on the class` } })
+            })
+          }
+        }
+      }
+    })
   }
   return { symbols, relationships }
 }
