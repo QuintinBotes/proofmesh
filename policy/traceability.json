@@ -6893,6 +6893,18 @@
     "FR10814": [
       "packages/proofmesh/test/typescript-canonical-types-1066.test.ts"
     ],
+    "FR11010": [
+      "packages/proofmesh/test/batch-yield-624.test.ts"
+    ],
+    "FR11011": [
+      "packages/proofmesh/test/batch-yield-624.test.ts"
+    ],
+    "FR11012": [
+      "packages/proofmesh/test/batch-yield-624.test.ts"
+    ],
+    "FR11013": [
+      "packages/proofmesh/test/batch-yield-624.test.ts"
+    ],
     "FR10680": [
       "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
     ],
