@@ -14,7 +14,7 @@ import { alembicFacts } from './alembic.js'
 import { ranger, schemaFacts } from './schema.js'
 import { byteOffsets, lastLine, parser, send, toolchain, type Range } from './common.js'
 
-const VERSION = '0.3.10'
+const VERSION = '0.3.11'
 type Sym = { local_id: string; path: string; kind: string; name: string; qualified_name: string; range: Range; signature: string | null; roles?: string[] }
 type Location = { uri?: string; targetUri?: string; range?: { start: { line: number; character: number } }; targetSelectionRange?: { start: { line: number; character: number } } }
 
@@ -1033,7 +1033,7 @@ type Mounted = { path: string; inferred?: string } | { why: string }
  */
 async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[] }> {
   const files = [...pythonFiles].sort()
-  if (!(await importsPackage(/^(fastapi|flask|django|celery)(\.|$)/)) && !(await Promise.all(files.map(readFacts))).some((f) => f.tree.rootNode.descendantsOfType('decorator').some((d) => REGISTERING_DECORATOR.test(d.text)))) return { symbols: [], relationships: [] }
+  if (!(await importsPackage(/^(fastapi|flask|django|celery|graphene)(\.|$)/)) && !(await Promise.all(files.map(readFacts))).some((f) => f.tree.rootNode.descendantsOfType('decorator').some((d) => REGISTERING_DECORATOR.test(d.text)))) return { symbols: [], relationships: [] }
   // Each framework object by where its name is assigned, as Pyright reports a definition: `file:line:column`.
   const containers = new Map<string, Container>(), urlconfs = new Map<string, Container>(), roots = new Set<string>()
   for (const file of files) {
@@ -1191,6 +1191,48 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
     const target = h.target ?? h.variable?.local_id
     relate(target ? { type: 'handles', origin: 'framework_adapter', source: { symbol: h.fn.local_id }, site, resolution: 'resolved', target: { symbol: target }, detail }
       : { type: 'handles', origin: 'framework_adapter', source: { symbol: h.fn.local_id }, site, resolution: 'unresolved', reason: 'not_indexed', detail: { ...detail, why: `the signal ${h.signal} is not declared in the repository` } })
+  }
+  // Graphene (#1175): `graphene.Schema(query=Q, mutation=M, subscription=S)` names the roots; each field a root class assigns from a graphene
+  // call is an operation `graphql <kind> <field>`, exposed by `Op.mutate` for `Op.Field()`, else by the `resolver=` or `resolve_<field>`.
+  // shortcut: fields a root inherits from base classes (`class Mutation(AccountMutations, graphene.ObjectType)`) are not followed; read them when a repository needs it.
+  const camel = (n: string) => n.split('_').map((x, i) => (i === 0 ? x : x ? x[0]!.toUpperCase() + x.slice(1).toLowerCase() : '_')).join('')
+  const methodOf = async (id: string, name: string) => {
+    const f = await readFacts(fileOf(id)), cls = f.symbols.find((x) => x.local_id === id)
+    return cls && f.symbols.find((x) => x.kind === 'method' && x.qualified_name === `${cls.qualified_name}.${name}`)?.local_id
+  }
+  if (await importsPackage(/^graphene(\.|$)/)) for (const file of files) {
+    const f = await readFacts(file)
+    const schemas = f.tree.rootNode.descendantsOfType('call').filter((c) => dotted(f, c.childForFieldName('function')!) === 'graphene.Schema')
+    if (!schemas.length) continue
+    await inOpenFile(file, async () => {
+      for (const sc of schemas) {
+        const camelArg = keyword(sc, 'auto_camelcase'), camelOn = camelArg === undefined || camelArg.text === 'True' ? true : camelArg.text === 'False' ? false : undefined
+        for (const [i, kind] of (['query', 'mutation', 'subscription'] as const).entries()) {
+          const arg = keyword(sc, kind) ?? positional(sc)[i]
+          const rootId = arg && (arg.type === 'identifier' || arg.type === 'attribute') ? await declarationOf(file, arg) : undefined
+          const rf = rootId ? await readFacts(fileOf(rootId)) : undefined, cls = rootId ? rf!.classes.get(rootId) : undefined
+          if (!rootId || !cls || !rf) continue
+          const rootFile = fileOf(rootId)
+          await inOpenFile(rootFile, async () => {
+            for (const [field, value] of assigned(cls)) {
+              if (value.type !== 'call') continue
+              const callee = value.childForFieldName('function')!, site = { path: rootFile, range: rangeOf(rf, value) }
+              const opId = callee.type === 'attribute' && callee.childForFieldName('attribute')!.text === 'Field' ? await declarationOf(rootFile, callee.childForFieldName('object')!) : undefined
+              if (!opId && !/^graphene\.\w+$/.test(dotted(rf, callee) ?? '')) continue
+              const named = keyword(value, 'name'), exact = named === undefined ? undefined : stringLiteral(named), resolver = keyword(value, 'resolver')
+              const unknown = named !== undefined && exact === null ? 'the field name is not a string literal' : exact === undefined && camelOn === undefined ? 'auto_camelcase is not a literal, so the field name is not known' : undefined
+              if (unknown) { relate({ type: 'exposes', origin: 'framework_adapter', source: { symbol: rootId }, site, resolution: 'unresolved', reason: 'outside_capability', detail: { rule: 'graphene_field', why: unknown } }); continue }
+              const name = exact ?? (camelOn ? camel(field) : field), id = `fw#endpoint#graphql ${kind} ${name}`
+              const target = resolver ? (resolver.type === 'identifier' || resolver.type === 'attribute' ? await declarationOf(rootFile, resolver) : undefined)
+                : (opId && await methodOf(opId, 'mutate')) || await methodOf(rootId, `resolve_${field}`)
+              declare({ local_id: id, path: rootFile, kind: 'endpoint', name: `graphql ${kind} ${name}`, qualified_name: `graphql ${kind} ${name}`, range: site.range, signature: null })
+              relate(target ? { type: 'exposes', origin: 'framework_adapter', source: { symbol: id }, site, resolution: 'resolved', target: { symbol: target }, detail: { rule: 'graphene_field' } }
+                : { type: 'exposes', origin: 'framework_adapter', source: { symbol: id }, site, resolution: 'unresolved', reason: 'not_indexed', detail: { rule: 'graphene_field', why: resolver ? 'the resolver is not a function the rules read' : `no ${opId ? 'mutate' : `resolve_${field}`} method on the class` } })
+            }
+          })
+        }
+      }
+    })
   }
   return { symbols, relationships }
 }

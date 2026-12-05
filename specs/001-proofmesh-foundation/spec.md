@@ -3133,3 +3133,11 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR11372: MUST give FR11370 and FR11371 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR11390: MUST, in `trace_paths`, start a `source_path` file from its module symbol and every symbol the file declares, and end a `target_path` file at any of them, the same expansion `find_tests` makes for `paths`, so a file whose functions reach the target answers the path (#1160); the expansion is capped at `limits.max_rows` symbols and a capped file says so in a `# ` line.
 - FR11391: MUST give FR11390 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR11470: MUST, for `graphene.Schema(query=Q, mutation=M, subscription=S)` (keywords or positional, roots resolved in the repository), record each field a root class assigns from a graphene call (`Op.Field()`, `graphene.Field(...)`, `graphene.String()` and the like) as an endpoint `graphql <query|mutation|subscription> <name>` (#1175).
+- FR11471: MUST expose a mutation endpoint through an `exposes` row (rule `graphene_field`) to the `mutate` method of the operation class named by `Op.Field()`.
+- FR11472: MUST expose a field with no operation class through its `resolver=` function when that names a repository function, else through the root's `resolve_<field>` method.
+- FR11473: MUST leave a field with no such method as an unresolved `exposes` row (`not_indexed`) with the reason, the endpoint still recorded.
+- FR11474: MUST camelCase the field name as graphene does by default, keep it as written when `auto_camelcase=False` or the field has `name="..."`, and record an unresolved row (`outside_capability`) when either is not a literal.
+- FR11475: MUST NOT follow fields a root inherits from base classes; they stay unread.
+- FR11476: MUST report the Python adapter at version 0.3.11 or later, its rows having changed.
+- FR11477: MUST give each of FR11470 to FR11476 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

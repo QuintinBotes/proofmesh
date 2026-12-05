@@ -7266,6 +7266,30 @@
     "FR11391": [
       "packages/proofmesh/test/trace-file-source-1160.test.ts"
     ],
+    "FR11470": [
+      "packages/proofmesh/test/python-graphene-operations-1175.test.ts"
+    ],
+    "FR11471": [
+      "packages/proofmesh/test/python-graphene-operations-1175.test.ts"
+    ],
+    "FR11472": [
+      "packages/proofmesh/test/python-graphene-operations-1175.test.ts"
+    ],
+    "FR11473": [
+      "packages/proofmesh/test/python-graphene-operations-1175.test.ts"
+    ],
+    "FR11474": [
+      "packages/proofmesh/test/python-graphene-operations-1175.test.ts"
+    ],
+    "FR11475": [
+      "packages/proofmesh/test/python-graphene-operations-1175.test.ts"
+    ],
+    "FR11476": [
+      "packages/proofmesh/test/python-graphene-operations-1175.test.ts"
+    ],
+    "FR11477": [
+      "packages/proofmesh/test/python-graphene-operations-1175.test.ts"
+    ],
     "FR11310": [
       "packages/proofmesh/test/ts-fallback-callee-1145.test.ts"
     ],
