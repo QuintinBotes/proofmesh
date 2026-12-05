@@ -16,12 +16,12 @@ const index = (d: string, repo: string) => {
   return /snapshot (snap_\w+) (?:published|unchanged)/.exec(r.stdout)![1]!
 }
 const dump = (d: string, id: string) => { const r = cli(['--data-dir', d, 'debug', 'dump', '--normalized', id]); expect(r.status, r.stderr).toBe(0); return r.stdout }
-/** The outline records of a data dir's store, each with its word ids written as the words, so two stores' records compare. */
+/** The outline records of a data dir's store (keys of 64 hex digits; the vocabulary and other records are keyed otherwise), each with its word ids written as the words, so two stores' records compare. */
 const outlines = (d: string) => {
   const [file] = fs.readdirSync(path.join(d, 'staging', 'store'), { recursive: true }).map(String).filter((f) => f.endsWith('typescript-outlines.json'))
   const lines = fs.readFileSync(path.join(d, 'staging', 'store', file!), 'utf8').split('\n').slice(1).map((l) => [l.slice(0, l.indexOf('\t')), l.slice(l.indexOf('\t') + 1)] as const)
   const vocab = JSON.parse(lines.find(([k]) => k === 'vocab')![1]) as string[], words = (ids: number[]) => ids.map((i) => vocab[i])
-  return new Map(lines.filter(([k]) => k !== 'vocab').map(([k, v]) => {
+  return new Map(lines.filter(([k]) => k.length === 64).map(([k, v]) => {
     const r = JSON.parse(v)
     return [k, { ...r, w: words(r.w), shape: { ...r.shape, restTokens: words(r.shape.restTokens), chunks: r.shape.chunks.map((c: { names: number[]; tokens: number[] }) => ({ ...c, names: words(c.names), tokens: words(c.tokens) })) } }]
   }))

@@ -7136,6 +7136,18 @@
     "FR11172": [
       "packages/proofmesh/test/typescript-outline-store-687.test.ts"
     ],
+    "FR11173": [
+      "packages/proofmesh/test/typescript-blank-bodies-687.test.ts"
+    ],
+    "FR11174": [
+      "packages/proofmesh/test/typescript-blank-bodies-687.test.ts"
+    ],
+    "FR11175": [
+      "packages/proofmesh/test/typescript-blank-bodies-687.test.ts"
+    ],
+    "FR11176": [
+      "packages/proofmesh/test/typescript-blank-bodies-687.test.ts"
+    ],
     "FR11110": [
       "packages/proofmesh/test/docs-tables-scale.test.ts"
     ],
