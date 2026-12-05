@@ -1,11 +1,12 @@
 import type Database from 'better-sqlite3'
 import type { EvidenceStore } from '../evidence/store.js'
+import { mayContain, queryGrams } from '../indexer/bloom.js'
 
 export type SourceHit = { path: string; line: number; text: string; symbol: { id: string; key: string; kind: string; qualified_name: string } | null }
 
 /**
- * Lexical search over the captured text of indexed files, line by line, in path order, from the file at `fileOffset`. No
- * index is kept: the scan reads the content-addressed copies and stops at the row limit, the byte budget or the deadline.
+ * Lexical search over the captured text of indexed files, line by line, in path order, from the file at `fileOffset`. A
+ * content Bloom filter per file (format 0.23, #1165) skips the files that cannot contain the text; the scan reads the content-addressed copies and stops at the row limit, the byte budget or the deadline.
  * A page holds whole files: a file whose hits do not fit is left for the next page, unless it alone overflows the page,
  * in which case its first hits are returned and `overflow` names it. `next_offset` is the file the next page starts at.
  */
@@ -14,6 +15,13 @@ export function searchSources(db: Database.Database, store: EvidenceStore, input
     .all(input.pathPrefix ?? null, input.pathPrefix ? `${input.pathPrefix.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null) as Array<{ id: string; path: string; content_hash: string }>
   const needle = input.caseSensitive ? input.text : input.text.toLowerCase()
   const symbolsIn = db.prepare("select id, stable_key, kind, qualified_name, start_line, end_line from symbol where file_id = ? and kind <> 'module' order by (end_line - start_line), start_line")
+  // The files whose filter admits every trigram of the text; undefined (every file is scanned) for a text under three characters or a snapshot before format 0.23.
+  const grams = queryGrams(needle)
+  let candidates: Set<string> | undefined
+  if (grams && db.prepare("select 1 from sqlite_master where name = 'content_bloom'").get()) {
+    candidates = new Set()
+    for (const r of db.prepare("select file_id, bloom from content_bloom").iterate() as Iterable<{ file_id: string; bloom: string }>) if (mayContain(Buffer.from(r.bloom, 'base64'), grams)) candidates.add(r.file_id)
+  }
   const hits: SourceHit[] = []
   /** The index of the file each hit came from, so a caller that drops hits can drop whole files and continue at the first dropped one. */
   const hitFiles: number[] = []
@@ -23,6 +31,7 @@ export function searchSources(db: Database.Database, store: EvidenceStore, input
   for (let i = input.fileOffset; i < files.length; i++) {
     const f = files[i]!
     if (Date.now() > input.deadline) return done('timeout', i)
+    if (candidates && !candidates.has(f.id)) { scanned++; continue }
     const content = store.read(f.content_hash)
     if (!content) { scanned++; continue }
     const text = content.toString('utf8')
