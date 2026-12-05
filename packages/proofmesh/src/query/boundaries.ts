@@ -51,20 +51,26 @@ export function checkBoundaries(db: Database.Database, policy: Policy | undefine
   const hasDetails = db.prepare("select 1 from pragma_table_info('assertion') where name='detail'").get()
   const assertions = hasDetails ? 'assertion' : '(select *, null as detail from assertion)'
   const rows = db.prepare(`select a.id, a.source_id, coalesce(a.target_id,c.symbol_id) as target, a.type, a.resolution,
-    ${inferredSql()} as inferred, json_extract(a.detail,'$.kind') as kind, json_extract(a.detail,'$.package_specifier') as specifier,
+    ${inferredSql()} as inferred, json_extract(a.detail,'$.kind') as kind, json_extract(a.detail,'$.package') as package_dir, json_extract(a.detail,'$.rule') as rule, json_extract(a.detail,'$.package_specifier') as specifier,
     f.path, e.id as evidence_id, e.start_line as line
     from ${assertions} a left join assertion_candidate c on a.target_id is null and c.assertion_id=a.id
     join assertion_evidence ae on ae.assertion_id=a.id join evidence e on e.id=ae.evidence_id join file f on f.id=e.file_id
     where a.type in (${RELATIONS}) and a.origin <> 'documentation' and (a.target_id is not null or c.symbol_id is not null or json_extract(a.detail,'$.package_specifier') is not null)
     order by f.path, e.start_line, e.start_byte, a.id, c.symbol_id, e.id`)
-  type Fact = { id: string; source_id: string; target: string | null; type: string; inferred: number; kind: string | null; specifier: string | null; path: string; evidence_id: string; line: number }
+  type Fact = { id: string; source_id: string; target: string | null; type: string; inferred: number; kind: string | null; package_dir: string | null; rule: string | null; specifier: string | null; path: string; evidence_id: string; line: number }
   const offset = options.offset ?? 0, end = offset + (options.limit ?? Infinity)
-  let scanned = 0
+  let scanned = 0, folded = ''
   for (const row of rows.iterate() as Iterable<Fact>) {
     if (options.deadline && scanned++ % 512 === 0 && Date.now() > options.deadline) throw new ProofmeshError('BUDGET_EXCEEDED', 'Boundary check exceeded timeout_ms')
     const from = points.get(row.source_id)
     if (!from || (options.changed && !options.changed(row.source_id, row.path, row.line))) continue
+    // A name match of method names is no evidence of dependence (#1090).
+    if (row.type === 'implements' && row.inferred) continue
     let to = row.target ? points.get(row.target) : undefined
+    // A Go package import lists each file of the package as a candidate: one row for the import, naming the package directory (#1101).
+    const once = row.rule === 'go_import_path' && row.package_dir !== null
+    if (once) { if (folded === row.id + row.evidence_id) continue; folded = row.id + row.evidence_id }
+    const shown = once && to ? { key: 'dir:' + row.package_dir, name: row.package_dir!, path: row.package_dir! } : undefined
     let basis: Basis = row.inferred ? 'inferred' : 'observed'
     if (!to && row.type === 'imports') {
       const specifier = row.target ? packages.get(row.target) : row.specifier
@@ -81,8 +87,8 @@ export function checkBoundaries(db: Database.Database, policy: Policy | undefine
     if (!to) continue
     for (const rule of denied(from.path, to.path, tests.has(row.source_id) || tests.has(row.target ?? ''), row.kind === 'type_only')) {
       if (options.observedOnly && basis === 'inferred') { result.inferred_omitted++; continue }
-      const at = result.total++
-      if (at >= offset && at < end) result.violations.push({ rule: rule.name, rule_line: rule.line, from, to, type: row.type, basis, path: row.path, line: row.line, assertion_id: row.id, evidence_id: row.evidence_id })
+      const nth = result.total++
+      if (nth >= offset && nth < end) result.violations.push({ rule: rule.name, rule_line: rule.line, from, to: shown ?? to, type: row.type, basis, path: row.path, line: row.line, assertion_id: row.id, evidence_id: row.evidence_id })
     }
   }
   return result

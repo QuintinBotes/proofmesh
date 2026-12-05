@@ -6631,6 +6631,24 @@
     "FR10656": [
       "packages/proofmesh/test/go-method-sets-1013.test.ts"
     ],
+    "FR10900": [
+      "packages/proofmesh/test/go-boundaries-1090.test.ts"
+    ],
+    "FR10901": [
+      "packages/proofmesh/test/go-boundaries-1090.test.ts"
+    ],
+    "FR10902": [
+      "packages/proofmesh/test/go-boundaries-1090.test.ts"
+    ],
+    "FR10903": [
+      "packages/proofmesh/test/go-boundaries-1090.test.ts"
+    ],
+    "FR10904": [
+      "packages/proofmesh/test/go-boundaries-1090.test.ts"
+    ],
+    "FR10905": [
+      "packages/proofmesh/test/go-boundaries-1090.test.ts"
+    ],
     "FR10492": [
       "packages/proofmesh/test/backstage-router-factory-1015.test.ts"
     ],
