@@ -7597,5 +7597,20 @@
   ],
   "FR11362": [
     "packages/proofmesh/test/rails-draw-1153.test.ts"
+  ],
+  "FR11500": [
+    "packages/proofmesh/test/adapter-sleep-1181.test.ts"
+  ],
+  "FR11501": [
+    "packages/proofmesh/test/adapter-sleep-1181.test.ts"
+  ],
+  "FR11502": [
+    "packages/proofmesh/test/adapter-sleep-1181.test.ts"
+  ],
+  "FR11503": [
+    "packages/proofmesh/test/adapter-sleep-1181.test.ts"
+  ],
+  "FR11504": [
+    "packages/proofmesh/test/adapter-sleep-1181.test.ts"
   ]
 }

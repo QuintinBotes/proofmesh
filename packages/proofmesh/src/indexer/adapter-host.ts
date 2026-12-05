@@ -105,10 +105,12 @@ const after = (ms: number): Promise<void> & { cancel: () => void } => {
 export const PROTOCOL_VERSION = '1.7'
 type InitializeProgress = NonNullable<LogNotification['initialize']>
 
+const SUSPEND_GAP_MS = 5000
+
 export class AdapterProcess {
   private child!: ChildProcess
   private nextId = 1
-  private pending = new Map<number, { method: string; silenceMs: number; context?: string; onInitializeProgress?: (p: InitializeProgress) => void; resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>()
+  private pending = new Map<number, { method: string; silenceMs: number; context?: string; onInitializeProgress?: (p: InitializeProgress) => void; resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout; lastMsg: number; suspendedAtMsg: number }>()
   private exited = false
   private stderrTail: string[] = []
   private stderrOom = false
@@ -117,6 +119,11 @@ export class AdapterProcess {
   private noRestart = false
   private initParams?: InitializeRequest
   private rssTimer?: NodeJS.Timeout
+  /** Injectable for tests. A heartbeat gap over SUSPEND_GAP_MS is a machine sleep, not adapter silence (#1181). */
+  clock = { now: () => Date.now(), heartbeatMs: 1000 }
+  private heartbeat?: NodeJS.Timeout
+  private lastBeat = 0
+  private suspendedMs = 0
   /** Set when the host stopped the adapter for passing its budget: the peak it had then. */
   private overBudgetKb?: number
   private processPeakKb?: number
@@ -322,6 +329,7 @@ export class AdapterProcess {
     if (!p) return
     this.pending.delete(msg.id!)
     clearTimeout(p.timer)
+    this.beat()
     if (p.method === 'shutdown' && !msg.error && this.child instanceof WarmChild) this.child.released = true
     if (msg.error) p.reject(new AdapterProtocolError(msg.error.message))
     else p.resolve(msg.result)
@@ -330,24 +338,46 @@ export class AdapterProcess {
   private failAll(e: Error): void {
     for (const [, p] of this.pending) { clearTimeout(p.timer); p.reject(e) }
     this.pending.clear()
+    this.beat()
   }
 
   private request(method: string, params: unknown, silenceMs = this.timeoutMs, context?: string, onInitializeProgress?: (p: InitializeProgress) => void): Promise<unknown> {
     if (this.exited) return Promise.reject(this.failure ?? new AdapterProtocolError(`adapter ${this.name} is not running`))
     const id = this.nextId++
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { method, silenceMs, context, onInitializeProgress, resolve, reject, timer: undefined as unknown as NodeJS.Timeout })
+      this.pending.set(id, { method, silenceMs, context, onInitializeProgress, resolve, reject, timer: undefined as unknown as NodeJS.Timeout, lastMsg: 0, suspendedAtMsg: 0 })
       this.arm(id)
       // A failed write is reported by the stream's own 'error' event and the exit that follows, never thrown here.
       this.child.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n', () => {})
     })
   }
 
-  private arm(id: number): void {
+  /** Runs one unref'd heartbeat while any call is pending; a gap far over its period is time the whole machine was suspended. */
+  private beat(): void {
+    if (this.pending.size === 0) { clearInterval(this.heartbeat); this.heartbeat = undefined; return }
+    if (this.heartbeat) return
+    this.lastBeat = this.clock.now()
+    this.heartbeat = setInterval(() => this.tick(), this.clock.heartbeatMs)
+    this.heartbeat.unref()
+  }
+
+  private tick(): void {
+    const now = this.clock.now()
+    if (now - this.lastBeat > SUSPEND_GAP_MS) this.suspendedMs += now - this.lastBeat
+    this.lastBeat = now
+  }
+
+  private arm(id: number, delay?: number): void {
     const p = this.pending.get(id)!
     clearTimeout(p.timer)
+    if (delay === undefined) { this.beat(); p.lastMsg = this.clock.now(); p.suspendedAtMsg = this.suspendedMs }
     // The adapter is stopped with SIGKILL and fails with its stderr tail once it has closed; a child that ignores SIGTERM must not outlive the call.
-    p.timer = setTimeout(() => this.stopChild(`${p.method} timed out: no message from the adapter for ${p.silenceMs} ms (stopped with SIGKILL)`, true), p.silenceMs)
+    p.timer = setTimeout(() => {
+      this.tick()
+      const awake = this.clock.now() - p.lastMsg - (this.suspendedMs - p.suspendedAtMsg)
+      if (awake < p.silenceMs) this.arm(id, p.silenceMs - Math.max(awake, 0))
+      else this.stopChild(`${p.method} timed out: no message from the adapter for ${p.silenceMs} ms (stopped with SIGKILL)`, true)
+    }, delay ?? p.silenceMs)
   }
 
   async initialize(params: InitializeRequest, onProgress?: (p: InitializeProgress) => void): Promise<InitializeResponse> {
