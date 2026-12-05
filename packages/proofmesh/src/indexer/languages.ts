@@ -98,7 +98,7 @@ export const BUILT_IN: AdapterSpec[] = [
   {
     // 100 files a request: the adapter binds a request's files on every core, so 20 left most of them idle (#627).
     // Razor components and views are read as the C# they hold (#881): their own language, so the syntax tier never reads one with the C# grammar.
-    id: 'csharp', chunk: 100, languages: new Set(['csharp', 'razor']), extensions: { '.cs': 'csharp', '.razor': 'razor', '.cshtml': 'razor' }, fallback: true,
+    id: 'csharp', chunk: 100, languages: new Set(['csharp', 'razor']), extensions: { '.cs': 'csharp', '.razor': 'razor', '.cshtml': 'razor' }, fallback: true, warm: true,
     isConfig: (name) => /\.(csproj|props|targets|sln|slnx)$/i.test(name) || ['global.json', 'nuget.config'].includes(name.toLowerCase()),
     entry: csharpAdapterPath,
     config: () => ({ unit_fingerprints: true }),

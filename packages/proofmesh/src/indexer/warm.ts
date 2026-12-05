@@ -8,7 +8,7 @@ import { log } from '../core/log.js'
 import { adapterEnv, launcher, type WarmConnection } from './adapter-host.js'
 
 /**
- * Warm adapters (#625). With PROOFMESH_WARM=1 (`proofmesh index --warm`, which the plugin's re-index hook runs), an adapter that can serve
+ * Warm adapters (#625; the C# adapter since #1164). With PROOFMESH_WARM=1 (`proofmesh index --warm`, which the plugin's re-index hook runs), an adapter that can serve
  * (AdapterSpec.warm) is started once per repository and data directory as a process of its own that outlives the index, listening on a
  * socket in `/tmp/proofmesh-<uid>` (a socket path must be short); each later index connects to it instead of starting the adapter. The process keeps what it parsed and bound,
  * so an index parses only what changed; its answers are those of a cold process. Without the variable, or on any doubt (no socket, a
@@ -25,8 +25,18 @@ const connect = (at: string): Promise<net.Socket | undefined> => new Promise((re
   s.once('error', () => { s.destroy(); resolve(undefined) })
 })
 
-/** What a warm process was started with beside its entry file: TypeScript is loaded from beside the adapter, not bundled. */
+/**
+ * What a warm process was started with beside its entry file: TypeScript is loaded from beside the adapter, not bundled; a .NET adapter
+ * loads Roslyn from beside itself (its .deps.json names the versions) and runs on the newest installed runtime of its version (#1164).
+ */
 function besideEntry(entry: string): unknown {
+  if (entry.endsWith('.dll')) {
+    try {
+      const dotnet = process.env.DOTNET_ROOT ?? (process.env.PATH ?? '').split(path.delimiter).map((d) => path.join(d, 'dotnet')).filter((f) => fs.existsSync(f)).map((f) => path.dirname(fs.realpathSync(f)))[0]
+      const runtimes = dotnet ? fs.readdirSync(path.join(dotnet, 'shared', 'Microsoft.NETCore.App')).sort() : []
+      return [sha256File(entry.replace(/\.dll$/, '.deps.json')), dotnet, runtimes]
+    } catch { return null }
+  }
   try { const f = createRequire(entry).resolve('typescript'); const s = fs.statSync(f); return [f, s.size, s.mtimeMs, s.ino] } catch { return null }
 }
 
@@ -35,8 +45,8 @@ function besideEntry(entry: string): unknown {
  * reused only by an index that would start the same one: the same entry file and its hash, Node, flags, environment and budget. Another
  * build's process for the repository is asked to leave.
  */
-export async function warmAdapter(dataDir: string, repoId: string, entry: string, budgetMb: number | undefined): Promise<WarmConnection | undefined> {
-  if (process.platform === 'win32' || !/\.[cm]?js$/.test(entry)) return undefined
+export async function warmAdapter(dataDir: string, repoId: string, adapterId: string, entry: string, budgetMb: number | undefined): Promise<WarmConnection | undefined> {
+  if (process.platform === 'win32' || !/\.([cm]?js|dll)$/.test(entry)) return undefined
   try {
     // Only this user may reach the sockets: a warm process reads the repository for whoever connects.
     const dir = `/tmp/proofmesh-${process.getuid?.()}`
@@ -44,9 +54,10 @@ export async function warmAdapter(dataDir: string, repoId: string, entry: string
     const st = fs.lstatSync(dir)
     if (!st.isDirectory() || st.uid !== process.getuid?.() || st.mode & 0o077) return undefined
     const [command, launch] = launcher(entry, budgetMb)
-    const args = [...launch.slice(0, -1), '--expose-gc', ...launch.slice(-1)]
+    const args = entry.endsWith('.dll') ? launch : [...launch.slice(0, -1), '--expose-gc', ...launch.slice(-1)]
     const env = { ...adapterEnv(budgetMb), ...(process.env.PROOFMESH_WARM_IDLE_MS ? { PROOFMESH_WARM_IDLE_MS: process.env.PROOFMESH_WARM_IDLE_MS } : {}), ...(process.env.PROOFMESH_WARM_MAX_MB ? { PROOFMESH_WARM_MAX_MB: process.env.PROOFMESH_WARM_MAX_MB } : {}) }
-    const repoKey = sha256(JSON.stringify([fs.realpathSync(dataDir), repoId])).slice(0, 16)
+    // Each adapter of a repository has its own: a C# one never asks the TypeScript one to leave (#1164).
+    const repoKey = sha256(JSON.stringify([fs.realpathSync(dataDir), repoId, adapterId])).slice(0, 16)
     const socket = path.join(dir, `${repoKey}-${sha256(JSON.stringify([command, args, env, sha256File(entry), besideEntry(entry)])).slice(0, 16)}.sock`)
     let conn = fs.existsSync(socket) ? await connect(socket) : undefined
     if (!conn) {

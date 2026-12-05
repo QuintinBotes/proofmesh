@@ -7288,6 +7288,26 @@
       "packages/proofmesh/test/typescript-warm-625.test.ts",
       "packages/proofmesh/test/plugin.test.ts"
     ],
+    "FR11400": [
+      "packages/proofmesh/test/csharp-warm-1164.test.ts"
+    ],
+    "FR11401": [
+      "packages/proofmesh/test/csharp-warm-1164.test.ts",
+      "adapters/csharp/test/WarmCacheTests.cs"
+    ],
+    "FR11402": [
+      "packages/proofmesh/test/csharp-warm-1164.test.ts",
+      "adapters/csharp/test/WarmCacheTests.cs"
+    ],
+    "FR11403": [
+      "packages/proofmesh/test/csharp-warm-1164.test.ts"
+    ],
+    "FR11404": [
+      "packages/proofmesh/test/csharp-warm-1164.test.ts"
+    ],
+    "FR11405": [
+      "packages/proofmesh/test/csharp-warm-1164.test.ts"
+    ],
     "FR11300": [
       "packages/proofmesh/test/rebuild-checkers-1144.test.ts"
     ],
