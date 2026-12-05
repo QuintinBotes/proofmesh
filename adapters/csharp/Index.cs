@@ -359,7 +359,16 @@ public sealed class DeclarationIndex
 
     private readonly HashSet<SyntaxTree> testTrees = [];
     /// <summary>Marks a file as part of a test project; call before <see cref="IndexDeclarations"/>.</summary>
-    public void MarkTestProject(SyntaxTree tree) => testTrees.Add(tree);
+    public void MarkTestProject(SyntaxTree tree)
+    {
+        // A file the query side already takes for test code by its path keeps its old reading, so its unmarked methods stay test entries.
+        if (PathOf(tree) is { } path && !TestByPath(path)) testTrees.Add(tree);
+    }
+
+    // The query side's isTestPath for C# (packages/proofmesh/src/query/tests.ts TEST_PATH and TEST_PROJECT): keep the two in step.
+    private static readonly System.Text.RegularExpressions.Regex TestFile = new(@"(^|/)(tests?|__tests__|specs?)/|Tests?\.cs$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    private static readonly System.Text.RegularExpressions.Regex TestProjectName = new(@"(^|\.)(Tests?|UnitTests|IntegrationTests|Specs?)(\.|$)|UnitTests$|Tests$");
+    private static bool TestByPath(string path) => TestFile.IsMatch(path) || path.Split('/')[..^1].Any(TestProjectName.IsMatch);
 
     /// <summary>The attributes that mark a test method: xUnit, NUnit and MSTest. Matched by name as written, under any namespace, with or without the Attribute suffix.</summary>
     private static readonly HashSet<string> TestAttributes = ["Fact", "Theory", "Test", "TestCase", "TestCaseSource", "TestMethod", "DataTestMethod"];
