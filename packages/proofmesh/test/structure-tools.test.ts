@@ -141,7 +141,7 @@ describe('FR941 find_cycles: each strongly connected set of files once, with eve
   })
 })
 
-describe('FR942 find_entry_points: modules nothing imports, and framework and manifest entries', () => {
+describe('FR942 FR10872 find_entry_points: modules nothing imports, and framework and manifest entries', () => {
   it('FR942 lists the modules no file under the prefix imports, static, dynamic or re-export imports counted', () => {
     const rows = (data('find_entry_points', { path_prefix: 'src/' }).data.entries as Row[]).map((e) => [e.reason, e.path, e.name, e.kind])
     expect(rows).toEqual([
