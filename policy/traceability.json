@@ -6985,6 +6985,15 @@
     "FR10985": [
       "packages/proofmesh/test/spring-di-1093.test.ts"
     ],
+    "FR11060": [
+      "packages/proofmesh/test/docs-areas-1100.test.ts"
+    ],
+    "FR11061": [
+      "packages/proofmesh/test/docs-areas-1100.test.ts"
+    ],
+    "FR11062": [
+      "packages/proofmesh/test/docs-areas-1100.test.ts"
+    ],
     "FR11020": [
       "packages/proofmesh/test/spring-rest-1093.test.ts"
     ],

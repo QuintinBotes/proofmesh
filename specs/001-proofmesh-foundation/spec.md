@@ -2969,6 +2969,9 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR10846: MUST give each `Enum.member` read (`useFlag(AcmeFlag.widgetV2Enabled)`) a `references` row to that member's symbol, and none to the other members.
 - FR10847: MUST give these symbols per file, so a one-edit index replays the unchanged files and seals what a clean index of the same tree seals; the TypeScript adapter is 0.2.45.
 - FR10848: MUST give each of FR10844 to FR10847 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR11060: MUST list in `proofmesh docs` every area of the snapshot with its indexed non-test file count, and every dependency of one area on another, counted over all files and relationships by one query-layer function (`areaFacts`) with no row cap, so that a repository with more than 1000 areas or file pairs is listed whole (#1100).
+- FR11061: MUST count a Go import of a package of the module itself as a dependency on the area of that package's directory, observed, though its row lists the package's files as candidates (FR10901); a candidate or ambiguous row of any other rule names no one area and is not counted.
+- FR11062: MUST give each of FR11060 and FR11061 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR10960: MUST read a Get, Post, Put, Delete or Patch call (and Any, Handle) on a receiver whose declared type is a `RouteRegister` (Grafana's `routing.RouteRegister`) as a Go route, in the files that name `RouteRegister` as for chi, gin and echo, with the prefixes of its enclosing `Group(prefix, func(r RouteRegister) {...})` calls joined.
 - FR10961: MUST take the handler of a Go route written `Wrap(h)` or `pkg.Wrap(h)` (one argument) to be `h`, as it does for `http.HandlerFunc(h)`, so the endpoint exposes the method or function `h` names.
 - FR10962: MUST name C# controller routing in the note on a find_entry_points answer with no endpoint only when the snapshot has a C# file.

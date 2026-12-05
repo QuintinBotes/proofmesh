@@ -5,6 +5,7 @@ import { ProofmeshError } from '../core/errors.js'
 import { Catalog, noSnapshot } from '../meshstore/catalog.js'
 import { SERVICE_MAP } from '../indexer/discovery.js'
 import { loadServiceMap, snapshotText } from '../services/identity.js'
+import { areaFacts } from './area-deps.js'
 import { terrainArea } from './galaxy.js'
 import { runTool } from './tools.js'
 
@@ -24,13 +25,14 @@ const group = <T>(xs: T[], key: (x: T) => string) => { const m = new Map<string,
 
 export function renderDocs(dataDir: string, repository: string): Docs {
   const catalog = Catalog.open(dataDir)
-  let repo, snap, services, yaml
+  let repo, snap, services, yaml, areas, dependencies
   try {
     repo = catalog.repository(repository)
     snap = catalog.currentSnapshot(repo.id)
     if (!snap) throw noSnapshot(catalog, repo.id)
     services = loadServiceMap(catalog, [repo]).services
-    yaml = snapshotText(catalog, repo, snap)
+    yaml = snapshotText(catalog, repo, snap);
+    ({ areas, dependencies } = areaFacts(catalog, snap))
   } finally { catalog.close() }
 
   const archLimits: string[] = [], apiLimits: string[] = []
@@ -47,30 +49,18 @@ export function renderDocs(dataDir: string, repository: string): Docs {
   const rels = (type: string, label = type) => rows(`MATCH (a)-[r:${type}]->(b) WHERE NOT a.test RETURN a, r, b`, `The ${label} relationships`).map((r) => ({ a: r.values[0] as Node, r: r.values[1] as Rel, b: r.values[2] as Node, inferred: r.inferred === true })).sort((x, y) => bySite(x.r, y.r) || cmp(x.r.from_name + x.r.to_name, y.r.from_name + y.r.to_name))
   const tag = (inferred: boolean) => (inferred ? ' (inferred)' : '')
 
-  // Areas and the dependencies between them.
-  const files = rows("MATCH (f:file) WHERE NOT f.test AND f.disposition = 'indexed' RETURN f", 'The file listing').map((r) => r.values[0] as Node).sort((a, b) => cmp(a.path!, b.path!))
-  const areas = group(files, (f) => terrainArea(f.path!))
-  const deps = new Map<string, Array<{ path: string; line: number; type: string; inferred: boolean }>>()
-  // One row per file pair, type and basis with its count and lines, not one per edge: a large repository has too many edges to return (#1100).
-  const depsLimitsAt = limits.length
-  for (const r of rows('MATCH (a)-[r:imports|depends_on]->(b) WHERE NOT a.test AND NOT b.test RETURN a.path, b.path, type(r), r.basis, r.path, count(*), collect(r.line)', 'The import and project dependency relationships')) {
-    const [from, to, type, basis, at, , lines] = r.values as [string | null, string | null, string, string, string, number, number[]]
-    if (!from || !to || terrainArea(from) === terrainArea(to)) continue
-    const key = `${terrainArea(from)}\u0000${terrainArea(to)}`
-    deps.set(key, [...(deps.get(key) ?? []), ...lines.map((l) => ({ path: at, line: l, type, inferred: basis === 'inferred' }))])
-  }
-  const depsLimits = limits.slice(depsLimitsAt)
+  // Areas and the dependencies between them, counted over the whole snapshot with no row cap (#1100).
+  const deps = new Map<string, Array<{ path: string; line: number; type: string; inferred: boolean; sites: number }>>()
+  for (const d of dependencies) deps.set(`${d.from}\u0000${d.to}`, [...(deps.get(`${d.from}\u0000${d.to}`) ?? []), { path: d.path, line: d.line, type: d.type, inferred: d.basis === 'inferred', sites: d.sites }])
 
   const arch: string[] = ['## Areas', '']
-  for (const [area, fs] of areas) arch.push(`- ${code(area)}: ${fs.length} indexed ${fs.length === 1 ? 'file' : 'files'}, the first at ${cite(fs[0]!.path, 1)}`)
+  for (const a of areas) arch.push(`- ${code(a.area)}: ${a.files} indexed ${a.files === 1 ? 'file' : 'files'}, the first at ${cite(a.first, 1)}`)
   if (!areas.length) limits.push('The snapshot has no indexed non-test file, so no area is listed.')
   arch.push('', '## Area dependencies', '')
-  // A cut-short listing says so under the heading, where the reader looks, as well as under Limits.
-  for (const l of depsLimits) arch.push(l, '')
   const depsAt = arch.length
   for (const [key, ds] of [...deps].sort((a, b) => cmp(a[0], b[0]))) {
-    const [from, to] = key.split('\u0000') as [string, string], first = ds.sort(bySite)[0]!
-    arch.push(`- ${code(from)} depends on ${code(to)} through ${ds.length} ${[...new Set(ds.map((d) => d.type))].sort().join(' and ')} ${ds.length === 1 ? 'site' : 'sites'}, the first at ${cite(first.path, first.line)}${tag(ds.every((d) => d.inferred))}`)
+    const [from, to] = key.split('\u0000') as [string, string], first = [...ds].sort(bySite)[0]!, n = ds.reduce((s, d) => s + d.sites, 0)
+    arch.push(`- ${code(from)} depends on ${code(to)} through ${n} ${[...new Set(ds.map((d) => d.type))].sort().join(' and ')} ${n === 1 ? 'site' : 'sites'}, the first at ${cite(first.path, first.line)}${tag(ds.every((d) => d.inferred))}`)
   }
 
   if (arch.length === depsAt) limits.push('No import or project dependency crosses from one area to another.')
