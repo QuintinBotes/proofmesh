@@ -11,7 +11,7 @@ const STATUS = [
 ].join('\n')
 
 type Run = { exitCode: number; stdout: string; stderr: string }
-type World = { list?: Run | string | ((n: number) => Run | string); fresh?: (n: number) => Run | string; jobs?: () => unknown[]; snapshot?: () => { id: string; published: number }; status?: string; slow?: number; surface?: 'terminal' | null; cwd?: string }
+type World = { list?: Run | string | ((n: number) => Run | string); fresh?: (n: number) => Run | string; jobs?: () => unknown[]; statusJson?: Run; snapshot?: () => { id: string; published: number }; status?: string; slow?: number; surface?: 'terminal' | null; cwd?: string }
 
 const ok = (stdout: string): Run => ({ exitCode: 0, stdout, stderr: '' })
 const fresh = (current: boolean, snapshot = 'snap_1', changed = 0) => ok(JSON.stringify({ repository_id: 'repo_app', name: 'app', snapshot_id: snapshot, current, changed_count: changed, changed: [] }))
@@ -21,6 +21,8 @@ function world(on: Parameters<Parameters<typeof test>[1]>[1], w: World = {}) {
   const clock = mock.clock(on, { now: NOW })
   const lines: Array<string | undefined> = [], runs: string[][] = [], mcp: unknown[] = [], registered: unknown[] = [], log: string[] = []
   let running = 0, most = 0, freshCalls = 0, listCalls = 0
+  // What `proofmesh status <id> --json` prints: the workspace_status envelope, of which the line reads the snapshot and the jobs.
+  const envelope = () => { const s = w.snapshot?.() ?? { id: 'snap_1', published: PUBLISHED }; return { snapshot: { id: s.id, analysis_mode: 'no_execution', published_at: new Date(s.published).toISOString(), commit: 'abc123' }, data: { jobs: w.jobs?.() ?? [] } } }
   on('session.start', () => ({ cwd: w.cwd ?? '/work/app/src' }))
   on('command.register', ($, e) => { registered.push(e); return { value: undefined } })
   on('ui.status', ($, e) => { lines.push(e.text); return { value: undefined } })
@@ -31,17 +33,12 @@ function world(on: Parameters<Parameters<typeof test>[1]>[1], w: World = {}) {
     try {
       if (w.slow) await clock.sleep(w.slow)
       const [, cmd, , flag] = e.argv
-      const r = cmd === 'repo' ? (typeof w.list === 'function' ? w.list(listCalls++) : w.list ?? ok(LIST)) : flag === '--fresh' ? (w.fresh ?? (() => fresh(true)))(freshCalls++) : ok(w.status ?? STATUS)
+      const r = cmd === 'repo' ? (typeof w.list === 'function' ? w.list(listCalls++) : w.list ?? ok(LIST)) : flag === '--fresh' ? (w.fresh ?? (() => fresh(true)))(freshCalls++) : flag === '--json' ? (w.statusJson ?? ok(JSON.stringify(envelope()))) : ok(w.status ?? STATUS)
       return typeof r === 'string' ? { deny: r } : { value: r }
     } finally { running-- }
   })
   on('mcp.connect', () => ({ value: { isConnected: true, server: 'plugin:proofmesh:proofmesh' } }))
-  on('mcp.call', ($, e) => {
-    mcp.push(e)
-    const s = w.snapshot?.() ?? { id: 'snap_1', published: PUBLISHED }
-    const envelope = { snapshot: { id: s.id, analysis_mode: 'no_execution', published_at: new Date(s.published).toISOString(), commit: 'abc123' }, data: { jobs: w.jobs?.() ?? [] } }
-    return { value: { content: [{ type: 'text', text: JSON.stringify(envelope) }], isError: false, structuredContent: envelope } }
-  })
+  on('mcp.call', ($, e) => { mcp.push(e); return { value: { content: [], isError: false } } })
   on('tool.call', () => { log.push('tool ran'); return { result: 'ok' } })
   return { clock, lines, runs, mcp, registered, log, most: () => most, line: () => lines.at(-1) }
 }
@@ -55,16 +52,16 @@ test('FR481 scenario 1: at session start in a registered repository with a curre
   const w = world(on)
   await start($, w)
   expect(w.line()).toBe('current snap_1 (5m)')
-  expect(w.runs).toEqual([['proofmesh', 'repo', 'list'], ['proofmesh', 'status', 'repo_app', '--fresh', '--json', '--session-head']])
-  // A compact envelope, so the module's call does not use up the full envelope the agent's first answer from this snapshot gets over the same connection.
-  expect(w.mcp).toEqual([{ server: 'plugin:proofmesh:proofmesh', tool: 'workspace_status', args: { repository_id: 'repo_app', envelope: 'compact' } }])
+  expect(w.runs).toEqual([['proofmesh', 'repo', 'list'], ['proofmesh', 'status', 'repo_app', '--fresh', '--json', '--session-head'], ['proofmesh', 'status', 'repo_app', '--json']])
+  // The snapshot and its jobs come from the CLI, so an answer over the client's MCP output cap cannot turn the line unknown (FR11330).
+  expect(w.mcp).toEqual([])
   // While current, the age keeps up, and the tree is checked once a minute only.
   await w.clock.advance(55_000)
   expect(w.line()).toBe('current snap_1 (5m)')
-  expect(w.runs).toHaveLength(2)
+  expect(w.runs).toHaveLength(3)
   await w.clock.advance(5000)
   expect(w.line()).toBe('current snap_1 (6m)')
-  expect(w.runs.slice(2)).toEqual([['proofmesh', 'status', 'repo_app', '--fresh', '--json']])
+  expect(w.runs.slice(3)).toEqual([['proofmesh', 'status', 'repo_app', '--fresh', '--json'], ['proofmesh', 'status', 'repo_app', '--json']])
 })
 
 test('FR482: a change made without an edit tool (a branch switch, an IDE) moves the line off current within a minute', async ($, on) => {
@@ -209,7 +206,7 @@ test('FR485 SC-003: the tool.call hook passes the call on before it starts any p
   await $.tool.call({ tool: 'Write', file_path: '/work/app/src/new.ts', content: 'x' })
   expect(w.log).toEqual(['tool ran'])
   await w.clock.advance(5000)
-  expect(w.log).toEqual(['tool ran', 'process status repo_app'])
+  expect(w.log).toEqual(['tool ran', 'process status repo_app', 'process status repo_app'])
 })
 
 test('FR487: at most one proofmesh process at a time, none while the session is idle over 10 minutes, and nothing drawn without a surface', async ($, on) => {
@@ -250,4 +247,19 @@ test('FR484: in a session with no surface, each /pm-status reads the state again
   expect(await status()).toMatch(/^behind \(1 file edited\)\n/)
   tree = 'published'
   expect(await status()).toMatch(/^current snap_2 \(0s\)\n.*\nfiles edited since: none\n/)
+})
+
+test('FR11330: a status --json that exits non-zero reads unknown (<last stderr line>)', async ($, on) => {
+  const w = world(on, { statusJson: { exitCode: 1, stdout: '', stderr: 'warning: slow\nproofmesh: SNAPSHOT_UNAVAILABLE: no published snapshot\n' } })
+  await start($, w)
+  expect(w.line()).toBe('unknown (proofmesh: SNAPSHOT_UNAVAILABLE: no published snapshot)')
+})
+
+test('FR11330 FR11331: a status envelope of 64 language entries, far over the MCP output cap, still reads current <id> (<age>)', async ($, on) => {
+  const languages = Array.from({ length: 64 }, (_, i) => ({ language: `lang${i}`, files: i, tiers: ['syntax'], reason: 'x'.repeat(500) }))
+  const big = { snapshot: { id: 'snap_1', analysis_mode: 'no_execution', published_at: new Date(PUBLISHED).toISOString(), commit: 'abc123' }, data: { jobs: [], languages } }
+  const w = world(on, { statusJson: ok(JSON.stringify(big)) })
+  await start($, w)
+  expect(w.line()).toBe('current snap_1 (5m)')
+  expect(w.mcp).toEqual([])
 })

@@ -7232,6 +7232,13 @@
     "FR11284": [
       "packages/proofmesh/test/early-start-624.test.ts"
     ],
+    "FR11330": [
+      "packages/proofmesh-plugin/tests/status.test.ts",
+      "packages/proofmesh/test/plugin.test.ts"
+    ],
+    "FR11331": [
+      "packages/proofmesh-plugin/tests/status.test.ts"
+    ],
     "FR11285": [
       "packages/proofmesh/test/early-start-624.test.ts"
     ],
