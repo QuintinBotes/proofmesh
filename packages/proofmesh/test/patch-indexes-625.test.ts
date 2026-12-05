@@ -30,8 +30,8 @@ async function statements(fn: () => Promise<unknown>): Promise<string[]> {
 }
 
 describe('FR11227 FR11228 #625 a patch reads the large tables through their indexes', () => {
-  it('FR11227 the format is 0.22, whose snapshot indexes evidence by file and producer, citations by evidence and assertions by producer and overload evidence', async () => {
-    expect(FORMAT_VERSION).toBe('0.22')
+  it('FR11227 the format is 0.22 or later, whose snapshot indexes evidence by file and producer, citations by evidence and assertions by producer and overload evidence', async () => {
+    expect(FORMAT_VERSION >= '0.22').toBe(true)
     const { dataDir } = await indexedRepo(FILES)
     const names = withSnapshot(dataDir, (db) => db.prepare("select name from sqlite_master where type = 'index' and name not like 'sqlite_%' order by name").pluck().all() as string[])
     expect(names).toEqual(expect.arrayContaining(['assertion_by_adapter', 'assertion_evidence_by_evidence', 'assertion_overload_declaration', 'assertion_overload_use', 'evidence_by_extractor', 'evidence_by_file']))

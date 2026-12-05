@@ -23,6 +23,7 @@ import { assignRuns, manifestHash, unstable } from './freshness.js'
 import { bodyHasher, fillBodyHashes } from './body-hash.js'
 import { type Measuring, METRICS_VERSION, startMetrics } from './metrics.js'
 import { fileTermWriter, fillTerms, precomputeTerms, TERMS_VERSION } from './terms.js'
+import { fillBlooms } from './bloom.js'
 import { idleWork } from './idle.js'
 import { adapterBudget, AdapterBudgetError, adapterLastRead, AdapterProcess, AdapterProtocolError, PROTOCOL_VERSION } from './adapter-host.js'
 import { warmAdapter, warmWanted } from './warm.js'
@@ -291,7 +292,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       // An extension that fails its check stops the index only if the adapter is used, as before: that adapter is started later, and checked then.
       try { catalog.verifyExtensions(spec.id) } catch { continue }
       const mb = adapterBudget(catalog.adapterConfig(repo.id, spec.id)).mb
-      early.set(spec.id, new AdapterProcess(spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), spec.id, undefined, mb, spec.warm && warmWanted() ? await warmAdapter(dataDir, repo.id, spec.entry()!, mb) : undefined))
+      early.set(spec.id, new AdapterProcess(spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), spec.id, undefined, mb, spec.warm && warmWanted() ? await warmAdapter(dataDir, repo.id, spec.id, spec.entry()!, mb) : undefined))
       log('debug', 'adapter started before discovery', { adapter: spec.id })
     }
     progress({ phase: 'discover', done: 0, total: 0 })
@@ -329,7 +330,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       try { catalog.verifyExtensions(run.spec.id) } catch { continue }
       const start = () => new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb)
       // A warm adapter (#625) is reached or started here too, so the first index leaves one for the next.
-      const warm = run.spec.warm && warmWanted() ? await warmAdapter(dataDir, repo.id, run.spec.entry()!, run.budgetMb) : undefined
+      const warm = run.spec.warm && warmWanted() ? await warmAdapter(dataDir, repo.id, run.spec.id, run.spec.entry()!, run.budgetMb) : undefined
       early.set(run.spec.id, warm ? new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb, warm) : start())
       spare.set(run.spec.id, Array.from({ length: analysisWorkers(run.spec.id, run.sources.length) - 1 }, start))
     }
@@ -409,7 +410,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     // A warm adapter the last snapshot did not use, as on a repository's first index, is reached or started now (#625).
     if (warmWanted()) for (const run of runs) {
       if (!run.spec.warm || early.has(run.spec.id)) continue
-      const warm = await warmAdapter(dataDir, repo.id, run.spec.entry()!, run.budgetMb)
+      const warm = await warmAdapter(dataDir, repo.id, run.spec.id, run.spec.entry()!, run.budgetMb)
       if (warm) early.set(run.spec.id, new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb, warm))
     }
     const started = runs.map((run) => {
@@ -1114,7 +1115,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       if (Object.keys(redacted).length) db.prepare("insert into meta (key, value) values ('secrets_redacted', ?)").run(canonicalJson(redacted))
       if (unreadable.length) db.prepare("insert into meta (key, value) values ('body_hash_missing', ?)").run(canonicalJson({ count: unreadable.length, paths: unreadable.slice(0, 20) }))
       if (patch) for (const table of ['term', 'term_file']) db.prepare(`delete from ${table} where file_id in (select value from json_each(?))`).run(JSON.stringify(pFileIds))
+      if (patch) db.prepare('delete from content_bloom where file_id in (select value from json_each(?))').run(JSON.stringify(pFileIds))
       fillTerms(db, store, patchedFiles, writeProgress('search terms'), ready)
+      fillBlooms(db, store, patchedFiles)
       restoreIndexes(db, writeProgress('database indexes'))
       // A key the core had to disambiguate means an adapter named two declarations alike: recorded, never silent (FR147).
       const disambiguated = patch ? mergeDisambiguated((JSON.parse(patch.meta.get('key_disambiguated') ?? '{"keys":[]}') as { keys: Array<[string, string]> }).keys, writer.disambiguated, patch.files, runs.flatMap((r) => r.sources.map((x) => x.path))) : writer.disambiguated

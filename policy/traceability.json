@@ -7241,6 +7241,21 @@
     "FR11229": [
       "packages/proofmesh/test/patch-indexes-625.test.ts"
     ],
+    "FR11420": [
+      "packages/proofmesh/test/search-sources-index-1165.test.ts"
+    ],
+    "FR11421": [
+      "packages/proofmesh/test/search-sources-index-1165.test.ts"
+    ],
+    "FR11422": [
+      "packages/proofmesh/test/search-sources-index-1165.test.ts"
+    ],
+    "FR11423": [
+      "packages/proofmesh/test/search-sources-index-1165.test.ts"
+    ],
+    "FR11424": [
+      "packages/proofmesh/test/search-sources-index-1165.test.ts"
+    ],
     "FR11284": [
       "packages/proofmesh/test/early-start-624.test.ts"
     ],
@@ -7305,6 +7320,26 @@
     "FR11226": [
       "packages/proofmesh/test/typescript-warm-625.test.ts",
       "packages/proofmesh/test/plugin.test.ts"
+    ],
+    "FR11400": [
+      "packages/proofmesh/test/csharp-warm-1164.test.ts"
+    ],
+    "FR11401": [
+      "packages/proofmesh/test/csharp-warm-1164.test.ts",
+      "adapters/csharp/test/WarmCacheTests.cs"
+    ],
+    "FR11402": [
+      "packages/proofmesh/test/csharp-warm-1164.test.ts",
+      "adapters/csharp/test/WarmCacheTests.cs"
+    ],
+    "FR11403": [
+      "packages/proofmesh/test/csharp-warm-1164.test.ts"
+    ],
+    "FR11404": [
+      "packages/proofmesh/test/csharp-warm-1164.test.ts"
+    ],
+    "FR11405": [
+      "packages/proofmesh/test/csharp-warm-1164.test.ts"
     ],
     "FR11300": [
       "packages/proofmesh/test/rebuild-checkers-1144.test.ts"
