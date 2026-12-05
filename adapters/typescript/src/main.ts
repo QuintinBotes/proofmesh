@@ -2312,29 +2312,34 @@ function indexNextRoutes(progress: () => void): void {
 /**
  * TanStack Router file routes (FR11150 to FR11153): `export const Route = createFileRoute('/order/$orderId')({ component })` (or `createLazyFileRoute`),
  * imported from a `@tanstack/*` package, declares a page route by the path it names. The route's endpoint `ROUTE order/{orderId}` (`$x` is `{x}`, a
- * bare `$` a splat `{*splat}`) exposes the `Route` constant, which makes the route module an entry point; the component it names is reached from it.
+ * bare `$` a splat `{*splat}`, a pathless `_x` segment none, the root `ROUTE / (root)`) exposes the `Route` constant, which makes the route module an entry point; the component it names is reached from it.
  * A route whose path is not a string literal is still a route, named by the expression and marked `path_read: false`, never an unused claim.
  */
-// shortcut: only the exported `Route` constant of a module; `createRootRoute`, code-based `createRoute` trees and the generated route tree are not read.
+// shortcut: only the exported `Route` constant of a module; code-based `createRoute` trees and the generated route tree are not read.
 function indexTanstackRoutes(progress: () => void): void {
   for (const p of [...projectOf.keys()].sort()) {
     progress()
     const sf = projectOf.get(p)!.program.getSourceFile(path.join(workspace, p))
-    if (!sf || !/create(?:Lazy)?FileRoute/.test(sf.text)) continue
+    if (!sf || !/create(?:LazyFileRoute|FileRoute|RootRoute)/.test(sf.text)) continue
     for (const st of sf.statements) {
       if (!ts.isVariableStatement(st) || !st.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue
       for (const d of st.declarationList.declarations) {
         const call = d.initializer && ts.isCallExpression(d.initializer) ? d.initializer : undefined
-        if (!call || !ts.isIdentifier(d.name) || d.name.text !== 'Route' || !ts.isCallExpression(call.expression)) continue
+        if (!call || !ts.isIdentifier(d.name) || d.name.text !== 'Route') continue
         use(projectOf.get(p)!)
-        const made = importedCallee(call.expression.expression)
-        if (!made || !/^@tanstack\//.test(made.module) || !['createFileRoute', 'createLazyFileRoute'].includes(made.name)) continue
+        const callee = ts.isCallExpression(call.expression) ? call.expression : call, made = importedCallee(callee.expression)
+        const root = made?.name === 'createRootRoute' || made?.name === 'createRootRouteWithContext'
+        if (!made || !/^@tanstack\//.test(made.module) || !(root || ['createFileRoute', 'createLazyFileRoute'].includes(made.name))) continue
         const handler = declLocal.get(keyOf(d))
         if (!handler) continue
-        const arg = call.expression.arguments[0], site = { path: p, range: range(sf, d.name.getStart(sf), d.name.getEnd()) }, facts = routeFacts.get(p) ?? routeFacts.set(p, []).get(p)!
-        const literal = !!arg && ts.isStringLiteralLike(arg)
+        const arg = root ? undefined : callee.arguments[0], site = { path: p, range: range(sf, d.name.getStart(sf), d.name.getEnd()) }, facts = routeFacts.get(p) ?? routeFacts.set(p, []).get(p)!
+        const literal = root || (!!arg && ts.isStringLiteralLike(arg))
         // A path the adapter cannot read still makes the module a route: it is named by the expression, and the exposes says the path is unread.
-        const endpoint = literal ? endpointName('ROUTE', arg.text.split('/').map((s) => (s === '$' ? '{*splat}' : s.startsWith('$') ? `{${s.slice(1)}}` : s)).join('/')) : `ROUTE ${arg ? arg.getText(sf) : '?'}`, id = `fw#endpoint#${endpoint}`
+        // A pathless layout (`_x`) adds no segment; the root is `/`; an index keeps its trailing slash. A layout, a root and a lazy route share a path with another module, so each says what it is.
+        const segs = literal && !root ? arg!.text.split('/') : [], pathless = (x: string) => /^_[^_]/.test(x)
+        const url = segs.filter((x) => !pathless(x)).map((x) => (x === '$' ? '{*splat}' : x.startsWith('$') ? `{${x.slice(1)}}` : x)).join('/')
+        const endpoint = !literal ? `ROUTE ${arg ? arg.getText(sf) : '?'}` : root ? 'ROUTE / (root)'
+          : `${endpointName('ROUTE', url)}${url.endsWith('/') && url !== '/' ? '/' : ''}${made.name === 'createLazyFileRoute' ? ' (lazy)' : pathless(segs.filter(Boolean).at(-1) ?? '') ? ` (layout ${segs.filter(Boolean).at(-1)})` : ''}`, id = `fw#endpoint#${endpoint}`
         if (!declaredEndpoints.has(id)) { declaredEndpoints.add(id); symbolsByFile.get(p)!.push({ local_id: id, path: p, kind: 'endpoint', name: endpoint, qualified_name: endpoint, range: site.range, signature: null }) }
         facts.push({ type: 'exposes', origin: 'framework_adapter', source: { symbol: id }, site, resolution: 'resolved', target: { symbol: handler }, detail: { rule: 'tanstack_route', ...(literal ? {} : { path_read: 'false', why: 'the route path is not a string literal, so it is not read' }) } })
       }
