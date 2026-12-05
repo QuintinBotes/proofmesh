@@ -8,7 +8,7 @@ import type { Catalog, SnapshotRow } from './catalog.js'
 import { cloneFile, deltaPath, finishCompaction, materialise, readDelta, readThrough, startCompaction, type ChangedKeys } from './delta.js'
 export { READ_THROUGH_MAX_BYTES, readThrough } from './delta.js'
 
-export const FORMAT_VERSION = '0.21'
+export const FORMAT_VERSION = '0.22'
 
 export const stagingDir = (dataDir: string, snapshotId: string) => path.join(dataDir, 'staging', snapshotId)
 export const sealedPath = (dataDir: string, snapshotId: string) => path.join(dataDir, 'snapshots', `${snapshotId}.db`)

@@ -23,8 +23,8 @@ beforeAll(async () => { ({ dataDir, snapshotId } = await indexedRepo(FILES)) }, 
 const lean = (name: string, file: string, direction = 'in') => runTool(dataDir, 'get_relationships', { subject_id: { name, path: file }, direction, envelope: 'compact' })
 
 describe('FR7400 FR7401 the sealed snapshot indexes its unresolved call sites, and an inbound lookup reads them through the indexes', () => {
-  it('FR7400 the format is 0.21 and the snapshot holds partial indexes over the unresolved calls, the deprecated symbols and the generated files', () => {
-    expect(FORMAT_VERSION).toBe('0.21')
+  it('FR7400 the format is 0.20 or later and the snapshot holds partial indexes over the unresolved calls, the deprecated symbols and the generated files', () => {
+    expect(FORMAT_VERSION).toBe('0.22')
     const sql = withSnapshot(dataDir, (db) => Object.fromEntries((db.prepare("select name, sql from sqlite_master where type = 'index' and name in ('assertion_unresolved_by_callee', 'assertion_unresolved_by_site', 'symbol_deprecated', 'file_generated')").all() as Array<{ name: string; sql: string }>).map((r) => [r.name, r.sql])))
     expect(Object.keys(sql).sort()).toEqual(['assertion_unresolved_by_callee', 'assertion_unresolved_by_site', 'file_generated', 'symbol_deprecated'])
     expect(sql.assertion_unresolved_by_callee).toContain("WHERE type = 'calls' AND resolution = 'unresolved'")
@@ -103,9 +103,9 @@ describe('FR7404 a sealed file checked once is not hashed again while it is the 
 })
 
 describe('FR7406 the compatibility table names the snapshot format that carries the indexes', () => {
-  it('FR7406 COMPATIBILITY.md says format 0.21, and which sealed snapshots hold the indexes', () => {
+  it('FR7406 COMPATIBILITY.md says format 0.22, and which sealed snapshots hold the indexes', () => {
     const table = fs.readFileSync(path.join(import.meta.dirname, '..', '..', '..', 'COMPATIBILITY.md'), 'utf8')
-    expect(table).toMatch(/\| Snapshot file format \| 0\.21 \|/)
+    expect(table).toMatch(/\| Snapshot file format \| 0\.22 \|/)
     expect(table).toMatch(/0\.20.*assertion_unresolved_by_callee/s)
   })
 })

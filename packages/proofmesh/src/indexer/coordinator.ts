@@ -1003,13 +1003,14 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           if (patch!.go && [...files, ...sites].some((file) => patch!.shared.has(file))) throw new NotPatchable('a rewritten file shares its evidence with another path')
           for (const site of sites) if (!files.has(site)) evidenceFiles.push(fileId(site))
           const passes = list([...SEAMS, ...MENTIONS, ...rewritten])
-          const stalePasses = 'select id from assertion where adapter in (select value from json_each(@passes))'
+          // json_each first, so each pass is looked up by assertion_by_adapter rather than every assertion read (#625).
+          const stalePasses = 'select a.id from json_each(@passes) p cross join assertion a on a.adapter = p.value'
           const named = `select id from assertion where source_id in (select value from json_each(@named)) and adapter not in ('codeowners', 'env-vars')
             union select id from assertion where target_id in (select value from json_each(@named)) and adapter not in ('codeowners', 'env-vars')
             union select assertion_id from assertion_candidate where symbol_id in (select value from json_each(@old))
             union select assertion_id from assertion_evidence where evidence_id in (select id from evidence where file_id in (select value from json_each(@files)))`
           if (patch!.go) staleIds = db.prepare(`${stalePasses}
-            or (adapter = 'syntax' and site_path in (select value from json_each(@sites)))`)
+            union select id from assertion where adapter = 'syntax' and site_path in (select value from json_each(@sites))`)
             .pluck().all({ passes, sites: list(new Set([...sites, ...files])) }) as string[]
           else {
             const touchedIds = new Set(db.prepare(named).pluck().all({ named: list([...old, ...pFileIds]), old: list(old), files: list(pFileIds) }) as string[])

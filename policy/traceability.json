@@ -7220,6 +7220,15 @@
     "FR11186": [
       "packages/proofmesh/test/net-symbol-moves-625.test.ts"
     ],
+    "FR11227": [
+      "packages/proofmesh/test/patch-indexes-625.test.ts"
+    ],
+    "FR11228": [
+      "packages/proofmesh/test/patch-indexes-625.test.ts"
+    ],
+    "FR11229": [
+      "packages/proofmesh/test/patch-indexes-625.test.ts"
+    ],
     "FR11284": [
       "packages/proofmesh/test/early-start-624.test.ts"
     ],

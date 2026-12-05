@@ -248,7 +248,7 @@ export function dropUncited(db: Database.Database, fileIds: string[], producers:
   db.exec('create temp table if not exists patch_candidate (id text primary key) without rowid; create temp table if not exists patch_cited (id text primary key) without rowid; delete from patch_candidate; delete from patch_cited')
   const scoped = base && orphanable(db, base)
   if (scoped) db.prepare('insert into patch_candidate select id from evidence where id in (select value from json_each(?)) and (file_id in (select value from json_each(?)) or extractor in (select value from json_each(?)))').run(JSON.stringify(scoped), files, JSON.stringify(producers))
-  else db.prepare('insert into patch_candidate select id from evidence where file_id in (select value from json_each(?)) or extractor in (select value from json_each(?))').run(files, JSON.stringify(producers))
+  else db.prepare('insert into patch_candidate select id from evidence where file_id in (select value from json_each(?)) union select e.id from json_each(?) p cross join evidence e on e.extractor = p.value').run(files, JSON.stringify(producers))
   const cite = (sql: string, ...args: unknown[]) => db.prepare(`insert or ignore into patch_cited ${sql}`).run(...args)
   cite('select evidence_id from symbol where evidence_id in (select id from patch_candidate)')
   cite("select j.value from symbol s, json_each(s.detail, '$.overload_evidence_ids') j where s.detail like '%overload_evidence_ids%'")
@@ -259,7 +259,7 @@ export function dropUncited(db: Database.Database, fileIds: string[], producers:
   // Uses and local bindings cite evidence in their own file.
   for (const table of ['navigation_use', 'local_binding', 'local_use']) cite(`select evidence_id from ${table} where file_id in (select value from json_each(?))`, files)
   db.exec('delete from evidence where id in (select id from patch_candidate) and id not in (select id from patch_cited)')
-  db.exec("delete from external_symbol where id not in (select target_id from assertion where target_kind = 'external')")
+  db.exec("delete from external_symbol where not exists (select 1 from assertion where target_id = external_symbol.id and target_kind = 'external')")
 }
 
 /**
