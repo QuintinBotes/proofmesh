@@ -1392,8 +1392,10 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ${input.include_tests === false ? `and pm_is_test(f.path, ${rolesSql(ctx.db)}) = 0` : ''}
       ${prefix ? "and f.path like @path escape '\\'" : ''}
       order by case when lower(s.name) = @lower then 0 when lower(s.name) like @prefix escape '\\' then 1 when lower(s.name) like @like escape '\\' then 2 else 3 end,
-        case s.kind when 'project' then 0 when 'module' then 2 when 'method' then 3 when 'function' then 3 when 'property' then 3 when 'field' then 3
-          when 'constructor' then 3 when 'variable' then 3 else 1 end,
+        case when s.kind <> 'module' and s.kind <> 'project' and exists (select 1 from symbol p where p.file_id = s.file_id and p.kind in ('function', 'method', 'constructor')
+            and p.qualified_name = substr(s.qualified_name, 1, length(s.qualified_name) - length(s.name) - 1)) then 5
+          else case s.kind when 'project' then 0 when 'module' then 4 when 'method' then 3 when 'function' then 3 when 'property' then 3 when 'field' then 3
+          when 'constructor' then 3 when 'variable' then 3 else 1 end end,
         s.qualified_name, f.path, s.start_line, s.start_byte, s.kind, s.id
       limit @limit offset @offset`).all({ like: `%${escape(text)}%`, ...(trigram ? { phrase: `"${text.replace(/"/g, '""')}"` } : {}), prefix: `${escape(lower)}%`, lower, limit: ctx.limits.max_rows + 1, offset: ctx.page.offset, ...(prefix ? { path: `${escape(prefix)}%` } : {}), ...Object.fromEntries((kinds ?? []).map((k, i) => [`k${i}`, k])) }) as SymbolRow[]
     const notebooks = notebookLocations(ctx)
