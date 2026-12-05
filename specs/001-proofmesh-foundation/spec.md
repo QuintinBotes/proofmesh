@@ -3093,3 +3093,5 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR11182: MUST give FR11181 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR11185: MUST move each symbol and full-text row a patch renumbers at most once, to the place the patch's removals and insertions, composed, give it, so a symbol removed from one file and one added to another move only the rows between the two, and the rows of both tables end in the order a clean index writes them (FR3050, FR6400).
 - FR11186: MUST give FR11185 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR11284: MUST, on a repository's first index, start each adapter that has files, and the helpers that will share its files (FR11070), as soon as the files are assigned to adapters, before they are captured and linked into the workspace, so the processes load while the host captures; a process this index then does not use is stopped, as an adapter started before discovery is (#624).
+- FR11285: MUST give FR11284 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`; the sealed snapshot is the one the build before this change seals.

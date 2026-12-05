@@ -260,6 +260,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
   const progress = (p: Progress) => onProgress?.(p)
   let runs: AdapterRun[] = []
   const early = new Map<string, AdapterProcess>()
+  /** A first index's helper processes, started with its adapters once the files are assigned; startHelpers takes them before starting more. */
+  const spare = new Map<string, AdapterProcess[]>()
   const finished: string[] = []
   let jobDir: string | undefined
   let cache: FactCache | undefined
@@ -313,6 +315,14 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const budget = adapterBudget({ adapter_memory_mb: setting })
       run.budgetMb = budget.mb
       run.budgetSource = budget.source
+    }
+    // A first index starts its adapters, and the helpers that share their files, once the files are assigned: they load while the files are captured and linked (#624).
+    if (!last) for (const run of runs) {
+      if (early.has(run.spec.id)) continue
+      try { catalog.verifyExtensions(run.spec.id) } catch { continue }
+      const start = () => new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb)
+      early.set(run.spec.id, start())
+      spare.set(run.spec.id, Array.from({ length: analysisWorkers(run.spec.id, run.sources.length) - 1 }, start))
     }
 
     progress({ phase: 'capture', done: 0, total: discovered.length })
@@ -382,7 +392,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     const startHelpers = (run: AdapterRun, files: number, share?: Share) => {
       if (run.helpers) return
       run.helpers = Array.from({ length: analysisWorkers(run.spec.id, files) - 1 }, (_, i) => {
-        const proc = new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb)
+        const proc = spare.get(run.spec.id)?.shift() ?? new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb)
         return { proc, ready: proc.initialize(request(run, share && { ...share, part: i + 1 })).then(() => true, () => false) }
       })
       if (run.helpers.length) log('debug', 'analysis helpers started', { adapter: run.spec.id, helpers: run.helpers.length, files })
@@ -408,8 +418,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       if (share) void Promise.allSettled([answered, ...run.helpers!.map((h) => h.ready)]).then(() => fs.rmSync(share.directory, { recursive: true, force: true }))
       return { run, answered: answered.then((init) => ({ init }), (error: unknown) => ({ error })) }
     })
-    for (const p of early.values()) p.killNow()
+    for (const p of [...early.values(), ...[...spare.values()].flat()]) p.killNow()
     early.clear()
+    spare.clear()
     // The adapters take their time to load the project; the validators for what they send are compiled meanwhile (#625).
     warmAdapterSchemas()
     // And the terms of the captured files are worked out, for the rows a whole build writes later (#624).
@@ -1187,7 +1198,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     throw e
   } finally {
     cache?.close()
-    for (const p of early.values()) p.killNow()
+    for (const p of [...early.values(), ...[...spare.values()].flat()]) p.killNow()
     for (const r of runs) { stopHelpers(r); await Promise.all((r.helpers ?? []).map((h) => h.closing)); await (r.closing ?? r.process?.shutdown()) }
     if (jobDir) fs.rmSync(jobDir, { recursive: true, force: true })
     // The outcome is recorded before the lock is free: a reader that finds the lock free and the job still running knows it was interrupted (#130).
