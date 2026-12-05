@@ -237,3 +237,57 @@ describe('FR7863 a C# body edit patches the snapshot', () => {
     expect(edited.patched).toBe(true)
   }, 60000)
 })
+
+describe('FR11450 to FR11453 a private method only its own type can read re-analyses its own file and the files that write its name', () => {
+  const tree: Record<string, string> = {
+    'Lib/Lib.csproj': project(),
+    'App/App.csproj': project('<ProjectReference Include="../Lib/Lib.csproj" />'),
+    // Partial with no other part, and a region that ends before the closing brace, as nopCommerce writes its classes.
+    'Lib/Calc.cs': 'namespace Lib;\npublic partial class Calc\n{\n    #region Methods\n    public int Add(int a, int b) => a + b;\n    #endregion\n}\n',
+    'Lib/Box.cs': 'namespace Lib;\npublic partial class Box\n{\n    public int Open() => 1;\n}\n',
+    'Lib/BoxMore.cs': 'namespace Lib;\npublic partial class Box { public int Close() => Open(); }\n',
+    'App/Use.cs': 'using Lib;\nnamespace App;\npublic class Use { public int Run(Calc c) => c.Add(1, 2) + c.Mul(3); }\npublic static class Ext { public static int Mul(this Calc c, int a) => a; }\n',
+    'App/Other.cs': 'namespace App;\npublic class Other { public int Go() => 1; }\n',
+  }
+  const before = analysed(tree)
+  const append = (file: string, member: string) => tree[file]!.replace(/}\n$/, `    ${member}\n}\n`)
+  const added = async (file: string, member: string) => {
+    const was = await before, now = await analysed({ ...tree, [file]: append(file, member) })
+    const others = [...now].filter(([p]) => p !== file)
+    const again = others.filter(([p, a]) => a.key !== was.get(p)!.key).map(([p]) => p)
+    const changed = others.filter(([p, a]) => a.facts !== was.get(p)!.facts).map(([p]) => p)
+    expect(changed.filter((p) => !again.includes(p)), 'a replayed file would hold facts a cold index does not give').toEqual([])
+    return { again, changed }
+  }
+  const all = (file: string) => Object.keys(tree).filter((p) => p.endsWith('.cs') && p !== file).sort()
+
+  it('FR11450 a private method of a type with one part that no other file names keeps every other file', async () => {
+    expect(await added('Lib/Calc.cs', 'private int Probe() { return 1; }')).toEqual({ again: [], changed: [] })
+  })
+
+  it('FR11451 a file that writes the name of a private method is analysed again, since the binder ignores accessibility', async () => {
+    // `c.Mul(3)` bound the extension method; an instance method of that name, private or not, is bound first.
+    expect(await added('Lib/Calc.cs', 'private int Mul(int a) => -a;')).toEqual({ again: ['App/Use.cs'], changed: ['App/Use.cs'] })
+  })
+
+  it.each<[string, string, string]>([
+    ['a private method of a type with several parts, which its other parts read', 'Lib/Box.cs', 'private int Probe() { return 1; }'],
+    ['a private protected method, which derived types read', 'Lib/Calc.cs', 'private protected int Probe() { return 1; }'],
+    ['a private overload, which renumbers the methods of its name', 'Lib/Calc.cs', 'private int Add(long a, int b) => 0;'],
+    ['a private constructor, which takes the place of the implicit one', 'Lib/Calc.cs', 'private Calc() { }'],
+    ['a private method whose name a pattern or a framework convention binds', 'Lib/Calc.cs', 'private int Handle(Calc c) => 0;'],
+  ])('FR11452 %s re-analyses the project and the projects that reference it', async (_, file, member) => {
+    expect((await added(file, member)).again).toEqual(all(file))
+  })
+
+  it('FR11450 an index after a private method reuses every other file, and after one in a partial type rebuilds, to the snapshot a clean index seals', async () => {
+    const { repo, dataDir } = await indexedRepo(tree)
+    const probe = await reindexed(repo, dataDir, 'Lib/Calc.cs', append('Lib/Calc.cs', 'private int Probe() { return 1; }'))
+    expect(probe.stdout).toContain('reused the facts of 4 of 5 files')
+    expect(probe.patched).toBe(true)
+    const named = await reindexed(repo, dataDir, 'Lib/Calc.cs', append('Lib/Calc.cs', 'private int Probe() { return 1; }\n    private int Mul(int a) => -a;'))
+    expect(named.stdout).toContain('reused the facts of 3 of 5 files')
+    const partial = await reindexed(repo, dataDir, 'Lib/Box.cs', append('Lib/Box.cs', 'private int Probe() { return 1; }'))
+    expect(partial.stdout).not.toContain('reused the facts')
+  }, 120000)
+})
