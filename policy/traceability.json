@@ -7260,6 +7260,15 @@
       "packages/proofmesh/test/typescript-warm-625.test.ts",
       "packages/proofmesh/test/plugin.test.ts"
     ],
+    "FR11300": [
+      "packages/proofmesh/test/rebuild-checkers-1144.test.ts"
+    ],
+    "FR11301": [
+      "packages/proofmesh/test/rebuild-checkers-1144.test.ts"
+    ],
+    "FR11302": [
+      "packages/proofmesh/test/rebuild-checkers-1144.test.ts"
+    ],
     "FR11110": [
       "packages/proofmesh/test/docs-tables-scale.test.ts"
     ],
