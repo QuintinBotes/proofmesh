@@ -3154,3 +3154,8 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR11442: MUST give FR11440 and FR11441 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`; TypeScript adapter 0.2.54.
 - FR11480: MUST, in `find_symbols`, among the symbols whose name equals the text, rank a symbol declared inside a function, method or constructor after one declared at the top level or in a type, and rank a module symbol after the non-module symbols, so an exported method such as `Server.Run` precedes a function-local struct `Run` and the `run.go` and `run.sh` modules; no row is dropped, and the remaining ties break by qualified name, path and position, never by id.
 - FR11481: MUST give FR11480 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+FR11500: MUST, while any adapter call is pending, run one unref'd heartbeat every second on the host, and clear it when nothing is pending, so a process with no pending call can exit.
+FR11501: MUST count a heartbeat gap over five seconds (the machine slept) as suspended time, and when a call's silence timer fires, subtract the suspended time since the adapter's last message; when the awake silence is under `silenceMs`, re-arm for the remainder instead of stopping the adapter.
+FR11502: MUST still stop an adapter that is silent for `silenceMs` of awake time, with the same timeout message.
+FR11503: MUST leave no heartbeat timer once the last pending call has settled.
+FR11504: MUST give FR11500 to FR11503 entries in `policy/traceability.json` and a line in `CHANGELOG.md`.
