@@ -3144,3 +3144,8 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR11422: MUST scan every file when the text is under three characters or the snapshot has no `content_bloom` table (a snapshot before format 0.23).
 - FR11423: MUST answer `search_sources` after a one-edit index from the edited text, and no longer from a removed file.
 - FR11424: MUST give FR11420 to FR11423 entries in `policy/traceability.json`, a line in `CHANGELOG.md` and a row in `COMPATIBILITY.md`; the first index after upgrading rebuilds the snapshot whole.
+FR11500: MUST, while any adapter call is pending, run one unref'd heartbeat every second on the host, and clear it when nothing is pending, so a process with no pending call can exit.
+FR11501: MUST count a heartbeat gap over five seconds (the machine slept) as suspended time, and when a call's silence timer fires, subtract the suspended time since the adapter's last message; when the awake silence is under `silenceMs`, re-arm for the remainder instead of stopping the adapter.
+FR11502: MUST still stop an adapter that is silent for `silenceMs` of awake time, with the same timeout message.
+FR11503: MUST leave no heartbeat timer once the last pending call has settled.
+FR11504: MUST give FR11500 to FR11503 entries in `policy/traceability.json` and a line in `CHANGELOG.md`.
