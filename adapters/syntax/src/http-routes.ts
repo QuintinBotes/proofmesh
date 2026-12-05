@@ -287,7 +287,7 @@ export function routeFacts(lang: string, root: Node, text: string, c: RouteConte
   const out: Routes = { symbols: [], relationships: [], defs: [] }
   if ((lang === 'java' || lang === 'kotlin') && text.includes('org.springframework')) springRoutes(root, lang, c, out)
   if ((lang === 'java' || lang === 'kotlin') && /\b(jakarta|javax)\.persistence\b/.test(text)) jpaEntities(root, lang, c, out)
-  if (lang === 'java' && text.includes('org.springframework')) springBeans(root, c, out)
+  if ((lang === 'java' || lang === 'kotlin') && text.includes('org.springframework')) springBeans(root, c, out, lang)
   if (lang === 'go') goRoutes(root, c, out)
   return out
 }

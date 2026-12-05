@@ -42,6 +42,6 @@ describe('#1093 Spring DI', () => {
   it('FR10984 the note names what is read and what is not', () => {
     const out = JSON.stringify(tool(dataDir, 'get_relationships', { subject_id: { name: 'shop.ShopConfiguration', path: `${P}ShopConfiguration.java` }, direction: 'both' }))
     expect(out).toContain('AutoConfiguration.imports')
-    expect(out).toContain('Java only')
+    expect(out).toContain('in Java and Kotlin')
   }, 300000)
 })

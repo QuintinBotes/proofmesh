@@ -7,7 +7,7 @@
 // the rest counted), and a name found only in a module the source does not depend on is unresolved `dependency_missing`. Anything the
 // rules cannot judge keeps the row the adapter wrote.
 import path from 'node:path'
-import type { Item, Model, Project, Rel, Sym } from './common.js'
+import { bind, type Item, type Model, type Project, type Rel, type Sym } from './common.js'
 import { resolveC } from './c.js'
 import { resolveCsharp } from './csharp.js'
 import { resolveDart } from './dart.js'
@@ -26,7 +26,7 @@ import { resolveRust } from './rust.js'
 export type { Sym } from './common.js'
 
 /** Bump when a rule changes what is bound: it is part of a snapshot's identity, so an older snapshot is never reused. A test keeps the hash of this directory's sources in resolution.lock.json beside it. */
-export const RESOLUTION_VERSION = 30
+export const RESOLUTION_VERSION = 31
 /** The conventional place of test sources in a Maven or Gradle module. */
 const RECENT_FILES = 64
 const LANGUAGES = /\.(go|java|rs|c|h|m|cc|cpp|cxx|hpp|hh|hxx|kt|php|rb|lua|zig|dart|ex|exs|cs|py|pyi)$/
@@ -39,7 +39,9 @@ export function constrain<P extends { id: string }>(symbols: Sym[], items: Array
   const syntaxRels = items.filter((i) => (i.rel.origin === 'syntax' && (i.producer.id === 'syntax' || (i.producer.id === 'scip' && i.rel.type === 'imports' && i.rel.reason === 'import_unresolved'))) ||
     // Python with Pyright off leaves every call, base and class use unresolved, and says so.
     (i.producer.id === 'python' && i.rel.resolution === 'unresolved' && i.rel.detail?.why === 'pyright_off')).map((i) => i.rel)
-  if (!syntaxRels.some((r) => LANGUAGES.test(r.site.path))) return items
+  // An auto-configuration list names classes by qualified name (#1093): the build adapter's rows, bound below to the Java or Kotlin classes of that name.
+  const listed = items.filter((i) => i.producer.id === 'build' && i.rel.detail?.rule === 'spring_imports' && i.rel.detail.name)
+  if (!listed.length && !syntaxRels.some((r) => LANGUAGES.test(r.site.path))) return items
   // The module graph: a project's files, and the projects it declares a dependency on.
   const projects = new Map(symbols.filter((s) => s.producer === 'build' && s.kind === 'project').map((s) => [s.local_id, { id: s.local_id, name: s.name, manifest: s.path, dir: path.posix.dirname(s.path) === '.' ? '' : path.posix.dirname(s.path), eco: ecoOf(s.path) } satisfies Project]))
   const containing = new Map<string, Project>()
@@ -102,6 +104,13 @@ export function constrain<P extends { id: string }>(symbols: Sym[], items: Array
   const scipOwned = new Map([...scipPhp, ...scipRuby])
   const resolvers: Array<(m: Model, rels: Rel[], added: Rel[]) => Map<Rel, Rel>> = [resolveGo, resolveJava, resolveRust, resolveC, resolveKotlin, (_, rels) => resolvePhp(phpModel, rels), (_, rels) => resolveRuby(rubyModel, rels), resolveLua, resolveZig, resolveDart, resolveElixir, resolveObjc, resolveCsharp, resolvePython]
   for (const resolve of resolvers) for (const [from, to] of resolve(model, syntaxRels, added)) replaced.set(from, to)
+  // Candidates are the syntax tier's symbols, named under its producer in a row the build adapter wrote.
+  const crossed = new Set<Rel>()
+  if (listed.length) {
+    const classes = new Map<string, Sym[]>()
+    for (const s of model.symbols) if ((s.kind === 'class' || s.kind === 'interface') && /\.(java|kt)$/.test(s.path)) classes.set(s.qualified_name, [...(classes.get(s.qualified_name) ?? []), s])
+    for (const { rel } of listed) { const found = classes.get(rel.detail!.name!.replace(/\$/g, '.')); if (found) { const b = bind(rel, found, 'spring_imports'); replaced.set(rel, b); crossed.add(b) } }
+  }
   const syntaxIds = new Set(model.symbols.map((s) => s.local_id))
   const viaIndex = (rel: Rel) => !!rel.candidates?.some((c) => scipOwned.has(c) && !syntaxIds.has(c))
   const qualify = (rel: Rel): Rel => ({ ...rel, ...(rel.source.symbol ? { source: { ...rel.source, symbol: `syntax:${rel.source.symbol}` } } : {}), candidates: rel.candidates!.map((c) => (scipOwned.has(c) && !syntaxIds.has(c) ? `scip:${c}` : `syntax:${c}`)) })
@@ -110,7 +119,7 @@ export function constrain<P extends { id: string }>(symbols: Sym[], items: Array
     const rel = replaced.get(i.rel)
     if (!rel) return i
     const producer = i.producer.id === 'scip' ? { ...i.producer, id: 'syntax' } : i.producer
-    return viaIndex(rel) ? { ...i, rel: qualify(rel), producer, qualified: true as const } : { ...i, rel, producer }
+    return viaIndex(rel) || crossed.has(rel) ? { ...i, rel: qualify(rel), producer, qualified: true as const } : { ...i, rel, producer }
   }) : items
   // A row a rule adds is the syntax tier's, written by the producer of the rows it read.
   const producer = items.find((i) => i.producer.id === 'syntax')?.producer

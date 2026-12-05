@@ -6985,6 +6985,27 @@
     "FR10985": [
       "packages/proofmesh/test/spring-di-1093.test.ts"
     ],
+    "FR11020": [
+      "packages/proofmesh/test/spring-rest-1093.test.ts"
+    ],
+    "FR11021": [
+      "packages/proofmesh/test/spring-rest-1093.test.ts"
+    ],
+    "FR11022": [
+      "packages/proofmesh/test/spring-rest-1093.test.ts"
+    ],
+    "FR11023": [
+      "packages/proofmesh/test/spring-rest-1093.test.ts"
+    ],
+    "FR11024": [
+      "packages/proofmesh/test/spring-rest-1093.test.ts"
+    ],
+    "FR11025": [
+      "packages/proofmesh/test/spring-rest-1093.test.ts"
+    ],
+    "FR11026": [
+      "packages/proofmesh/test/spring-rest-1093.test.ts"
+    ],
     "FR10815": [
       "packages/proofmesh/test/patch-evidence-kind-1065.test.ts"
     ],
