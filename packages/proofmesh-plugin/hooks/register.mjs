@@ -103,7 +103,10 @@ async function refresh($, sessionStart = false) {
     viewPort = Number.isInteger(fresh.view_port) && fresh.view_port > 0 && fresh.view_port <= 65535 ? fresh.view_port : null
     recording = fresh.trail_recording === true
     failed = lastFailed(fresh.failed_job)
-    const status = await callTool($, 'workspace_status', { repository_id: repo.id, envelope: 'compact' })
+    // From the CLI, not the MCP server: a polyglot repository's whole answer can pass the client's MCP output cap, which then hands back an error text in its place.
+    const s = await proofmesh($, ['status', repo.id, '--json'])
+    if (s.exitCode !== 0) return await show($, 'unknown', `unknown (${lastLine(s.stderr)})`)
+    const status = JSON.parse(s.stdout)
     snapshot = status.snapshot.id
     published = Date.parse(status.snapshot.published_at)
     changed = fresh.changed_count

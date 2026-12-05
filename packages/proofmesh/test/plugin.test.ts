@@ -203,7 +203,8 @@ describe("#113 the plugin's hooks module: the snapshot state under the prompt an
     expect(source).toContain("$.mcp.connect('proofmesh')")
     const called = [...source.matchAll(/callTool\(\$, '(\w+)'/g)].map((m) => m[1])
     // FR614: /pm-trail asks get_session_trail, in the data profile the registration loads; FR700 FR701: the impact pane asks core tools.
-    expect(called).toEqual(['workspace_status', 'get_symbols_at', 'get_symbol', 'analyze_impact', 'find_tests', 'get_session_trail'])
+    // FR11330: the status line reads the snapshot from `proofmesh status --json`, so workspace_status is not called.
+    expect(called).toEqual(['get_symbols_at', 'get_symbol', 'analyze_impact', 'find_tests', 'get_session_trail'])
 
     const server = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.mcp.json'), 'utf8')).mcpServers.proofmesh as { command: string; args: string[] }
     const dataDir = tmpDir('pm-plugin-mcp-')
