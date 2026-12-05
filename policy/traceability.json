@@ -6802,6 +6802,24 @@
     "FR10776": [
       "packages/proofmesh/test/federation-literals-1061.test.ts"
     ],
+    "FR11040": [
+      "packages/proofmesh/test/config-read-status-1068.test.ts"
+    ],
+    "FR11041": [
+      "packages/proofmesh/test/config-read-status-1068.test.ts"
+    ],
+    "FR11042": [
+      "packages/proofmesh/test/config-read-status-1068.test.ts"
+    ],
+    "FR11043": [
+      "packages/proofmesh/test/config-read-status-1068.test.ts"
+    ],
+    "FR11044": [
+      "packages/proofmesh/test/config-read-status-1068.test.ts"
+    ],
+    "FR11045": [
+      "packages/proofmesh/test/config-read-status-1068.test.ts"
+    ],
     "FR10780": [
       "packages/proofmesh/test/typescript-store-writes-687.test.ts"
     ],

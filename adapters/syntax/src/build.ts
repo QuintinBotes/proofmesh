@@ -14,7 +14,7 @@ import { graphqlDocument, protoContracts } from './contracts.js'
 import { deployFacts } from './deploy.js'
 import { ParseError, catalogLookup, parseXml, readBuildScript, readCatalog, readPom, readSettings, type Catalog, type GradleDep, type Pom, type XNode } from './jvm.js'
 
-const VERSION = '0.3.12'
+const VERSION = '0.3.13'
 type Ref = { symbol: string } | { file: string } | { external: { module: string; name: string } }
 type Fact = Record<string, unknown>
 type Manifest = { path: string; dir: string; text: string; at: Uint32Array; lines: number[] }
@@ -224,7 +224,7 @@ let workspace = '', repositoryRoot = ''
 let manifests: string[] = []
 /** Dockerfiles, Compose files, Kubernetes manifests and CI workflows (FR2240 to FR2243), read by deploy.ts. */
 let deploys: string[] = []
-const results = new Map<string, { status: 'ok' | 'failed'; detail?: string; partial?: boolean }>()
+const results = new Map<string, { status: 'ok' | 'failed'; detail?: string; partial?: boolean; config?: 'complete' | 'partial' | 'failed' }>()
 let computed: { symbols: Fact[]; relationships: Fact[] } | undefined
 /** Why a file reports partial, in the workspace response. */
 const diagnostics: Array<{ level: 'warning'; message: string; path: string }> = []
@@ -280,10 +280,13 @@ function load(file: string): Manifest {
   return { path: file, dir: dirOf(file), text, at: byteOffsets(text), lines }
 }
 
+/** A file the configuration reader considers (FR11040): a package.json or JSON federation config outside `testdata` and `vendor`. */
+const isConfigFile = (file: string) => { const base = path.posix.basename(file); return !/(^|\/)(testdata|vendor)\//.test(file) && (base === 'package.json' || FEDERATION_NAME.test(base)) }
+
 function fail(file: string, e: unknown, manifest: Manifest | undefined, kind: string) {
   if (!(e instanceof ParseError)) throw e
   if (e instanceof NestingLimit) kind = 'nesting_limit'
-  results.set(file, { status: 'failed', detail: `${kind}:line ${manifest ? lineOf(manifest, e.offset) : 1}: ${e.message}` })
+  results.set(file, { status: 'failed', ...(isConfigFile(file) ? { config: 'failed' as const } : {}), detail: `${kind}:line ${manifest ? lineOf(manifest, e.offset) : 1}: ${e.message}` })
 }
 
 function compute(): { symbols: Fact[]; relationships: Fact[] } {
@@ -406,6 +409,8 @@ function compute(): { symbols: Fact[]; relationships: Fact[] } {
           const facts = configFacts(m, root)
           relationships.push(...facts.rows)
           for (const why of facts.unread) partial(file, `${why}: only a literal is read`)
+          // The configuration reader's own status and reason (FR11040, FR11041): `partial` above also covers the file's other reads.
+          results.set(file, { ...results.get(file), status: 'ok', config: facts.unread.length ? 'partial' : 'complete', ...(facts.unread.length ? { detail: `configuration_partial:${[...new Set(facts.unread)].join('; ')}` } : {}) })
         }
         if (base === 'composer.json') {
           const name = member(root, 'name')
@@ -848,8 +853,8 @@ function compute(): { symbols: Fact[]; relationships: Fact[] } {
 const fileResult = (file: string) => {
   const r = results.get(file) ?? { status: 'ok' as const }
   return r.status === 'ok'
-    ? { path: file, status: 'ok', ...(r.detail ? { detail: r.detail } : {}), capabilities: { text: 'complete', syntax: 'complete', symbols: r.partial ? 'partial' : 'complete' } }
-    : { path: file, status: 'failed', detail: r.detail, capabilities: { text: 'complete', syntax: 'failed' } }
+    ? { path: file, status: 'ok', ...(r.detail ? { detail: r.detail } : {}), capabilities: { text: 'complete', syntax: 'complete', symbols: r.partial ? 'partial' : 'complete', ...(r.config ? { configuration: r.config } : {}) } }
+    : { path: file, status: 'failed', detail: r.detail, capabilities: { text: 'complete', syntax: 'failed', ...(r.config ? { configuration: r.config } : {}) } }
 }
 
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
