@@ -25,10 +25,11 @@ describe('FR078 A20 React rules: renders, hooks, and context, as framework facts
       select a.type, a.resolution, a.reason, a.detail, s.qualified_name as src, t.qualified_name as dst, x.module, x.name as ext, f.path, ev.start_line as line
       from assertion a join symbol s on s.id = a.source_id left join symbol t on t.id = a.target_id left join external_symbol x on x.id = a.target_id
       join assertion_evidence ae on ae.assertion_id = a.id join evidence ev on ev.id = ae.evidence_id join file f on f.id = ev.file_id
-      where a.type in ('renders', 'uses_hook', 'provides_context', 'uses_context') order by f.path, ev.start_byte`).all() as Array<Record<string, string | number | null>>)
+      where a.type in ('renders', 'uses_hook', 'provides_context', 'uses_context') order by f.path, ev.start_byte, json_extract(a.detail, '$.rule')`).all() as Array<Record<string, string | number | null>>)
     expect(facts.map((r) => [r.path, r.line, r.type, r.src, r.dst ?? (r.ext ? `${r.module}:${r.ext}` : null), r.resolution, r.reason, r.detail ? JSON.parse(String(r.detail)) : null])).toEqual([
       ['src/App.tsx', 9, 'provides_context', 'src/App:App', 'src/theme:Theme', 'resolved', null, { rule: 'Provider' }],
       ['src/App.tsx', 10, 'renders', 'src/App:App', 'src/Button:Button', 'resolved', null, { rule: 'jsx', props: 'label,onClick' }],
+      ['src/App.tsx', 11, 'renders', 'src/App:App', 'src/App:LazyCounter', 'resolved', null, { rule: 'jsx' }],
       ['src/App.tsx', 11, 'renders', 'src/App:App', 'src/Counter:Counter', 'resolved', null, { rule: 'lazy' }],
       ['src/App.tsx', 12, 'renders', 'src/App:App', null, 'unresolved', 'unknown_name', { rule: 'jsx' }],
       ['src/Button.tsx', 5, 'uses_context', 'src/Button:Button', 'src/theme:Theme', 'resolved', null, { rule: 'useContext' }],
