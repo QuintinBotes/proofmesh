@@ -6893,6 +6893,12 @@
     "FR10814": [
       "packages/proofmesh/test/typescript-canonical-types-1066.test.ts"
     ],
+    "FR11000": [
+      "packages/proofmesh/test/ps-group-624.test.ts"
+    ],
+    "FR11001": [
+      "packages/proofmesh/test/ps-group-624.test.ts"
+    ],
     "FR11010": [
       "packages/proofmesh/test/batch-yield-624.test.ts"
     ],
