@@ -23,6 +23,7 @@ import { assignRuns, manifestHash, unstable } from './freshness.js'
 import { bodyHasher, fillBodyHashes } from './body-hash.js'
 import { type Measuring, METRICS_VERSION, startMetrics } from './metrics.js'
 import { fileTermWriter, fillTerms, precomputeTerms, TERMS_VERSION } from './terms.js'
+import { fillBlooms } from './bloom.js'
 import { idleWork } from './idle.js'
 import { adapterBudget, AdapterBudgetError, adapterLastRead, AdapterProcess, AdapterProtocolError, PROTOCOL_VERSION } from './adapter-host.js'
 import { warmAdapter, warmWanted } from './warm.js'
@@ -1114,7 +1115,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       if (Object.keys(redacted).length) db.prepare("insert into meta (key, value) values ('secrets_redacted', ?)").run(canonicalJson(redacted))
       if (unreadable.length) db.prepare("insert into meta (key, value) values ('body_hash_missing', ?)").run(canonicalJson({ count: unreadable.length, paths: unreadable.slice(0, 20) }))
       if (patch) for (const table of ['term', 'term_file']) db.prepare(`delete from ${table} where file_id in (select value from json_each(?))`).run(JSON.stringify(pFileIds))
+      if (patch) db.prepare('delete from content_bloom where file_id in (select value from json_each(?))').run(JSON.stringify(pFileIds))
       fillTerms(db, store, patchedFiles, writeProgress('search terms'), ready)
+      fillBlooms(db, store, patchedFiles)
       restoreIndexes(db, writeProgress('database indexes'))
       // A key the core had to disambiguate means an adapter named two declarations alike: recorded, never silent (FR147).
       const disambiguated = patch ? mergeDisambiguated((JSON.parse(patch.meta.get('key_disambiguated') ?? '{"keys":[]}') as { keys: Array<[string, string]> }).keys, writer.disambiguated, patch.files, runs.flatMap((r) => r.sources.map((x) => x.path))) : writer.disambiguated

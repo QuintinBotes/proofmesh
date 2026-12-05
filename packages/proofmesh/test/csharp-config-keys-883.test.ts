@@ -153,7 +153,7 @@ describe('FR9505 a snapshot where nothing defines a key says nothing is undefine
 
 describe('FR9508 the snapshot format and the environment pass carry the new relationship', () => {
   it('is format 0.21 or later, whose tables accept defines_config', () => {
-    expect(FORMAT_VERSION).toBe('0.22')
+    expect(FORMAT_VERSION).toBe('0.23')
     expect(fs.readFileSync(path.join(ROOT, 'schemas', 'snapshot-format', `${FORMAT_VERSION}.sql`), 'utf8')).toContain("'defines_env','defines_config'")
   })
 })

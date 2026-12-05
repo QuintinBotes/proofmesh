@@ -3139,3 +3139,8 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR11372: MUST give FR11370 and FR11371 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR11390: MUST, in `trace_paths`, start a `source_path` file from its module symbol and every symbol the file declares, and end a `target_path` file at any of them, the same expansion `find_tests` makes for `paths`, so a file whose functions reach the target answers the path (#1160); the expansion is capped at `limits.max_rows` symbols and a capped file says so in a `# ` line.
 - FR11391: MUST give FR11390 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR11420: MUST, in snapshot format 0.23, hold in the table `content_bloom` one Bloom filter per indexed file over the trigrams of its lower-cased text, written at seal time and rewritten by a one-file patch for each file it changes, and deleted for each file no longer indexed (#1165).
+- FR11421: MUST have `search_sources` scan only the files whose filter admits every trigram of the lower-cased text, for a case-sensitive query as for any other, and return the same rows, evidence, `files_scanned` and order as a scan of every file.
+- FR11422: MUST scan every file when the text is under three characters or the snapshot has no `content_bloom` table (a snapshot before format 0.23).
+- FR11423: MUST answer `search_sources` after a one-edit index from the edited text, and no longer from a removed file.
+- FR11424: MUST give FR11420 to FR11423 entries in `policy/traceability.json`, a line in `CHANGELOG.md` and a row in `COMPATIBILITY.md`; the first index after upgrading rebuilds the snapshot whole.

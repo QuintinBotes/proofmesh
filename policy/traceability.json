@@ -7241,6 +7241,21 @@
     "FR11229": [
       "packages/proofmesh/test/patch-indexes-625.test.ts"
     ],
+    "FR11420": [
+      "packages/proofmesh/test/search-sources-index-1165.test.ts"
+    ],
+    "FR11421": [
+      "packages/proofmesh/test/search-sources-index-1165.test.ts"
+    ],
+    "FR11422": [
+      "packages/proofmesh/test/search-sources-index-1165.test.ts"
+    ],
+    "FR11423": [
+      "packages/proofmesh/test/search-sources-index-1165.test.ts"
+    ],
+    "FR11424": [
+      "packages/proofmesh/test/search-sources-index-1165.test.ts"
+    ],
     "FR11284": [
       "packages/proofmesh/test/early-start-624.test.ts"
     ],
