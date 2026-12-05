@@ -3095,3 +3095,5 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR11186: MUST give FR11185 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR11280: MUST start every JavaScript adapter with `--max-semi-space-size=16 --heap-growing-percent=25`, a young generation four times the index host's, so the TypeScript checker's short-lived objects cost fewer scavenges (#624); the index host keeps `--max-semi-space-size=4`.
 - FR11281: MUST give FR11280 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`; the sealed snapshot is the one the build before this change seals.
+- FR11282: MUST make the hard links of the adapters' workspace (FR8820) together, on the thread pool, once each path's stale entry is removed and its directory made, and await them all before any adapter is initialized; a link that cannot be made gives a copy of the object, as before (#624).
+- FR11283: MUST give FR11282 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`; the sealed snapshot is the one the build before this change seals.

@@ -15,33 +15,33 @@ import { cli, copyFixture, ROOT, tmpDir } from './helpers.js'
 // Root writes through any mode, so as root the workspace holds copies, never links.
 const linking = process.platform !== 'win32' && process.getuid?.() !== 0
 describe('#625 one-edit index: host stages', () => {
-  it('FR8820: the adapters\' workspace is kept per repository as hard links to the evidence objects; a sync rewrites only what changed and removes the rest', () => {
+  it('FR8820: the adapters\' workspace is kept per repository as hard links to the evidence objects; a sync rewrites only what changed and removes the rest', async () => {
     const data = tmpDir(), dir = path.join(data, 'staging', 'workspace', 'repo_x'), store = new EvidenceStore(data)
     const put = (text: string) => store.put(Buffer.from(text))
     const ino = (p: string) => fs.statSync(path.join(dir, p)).ino
-    syncWorkspace(dir, [{ path: 'a.ts', hash: put('a1') }, { path: 'src/b.ts', hash: put('b1') }, { path: 'src/c', hash: put('c1') }], store)
+    await syncWorkspace(dir, [{ path: 'a.ts', hash: put('a1') }, { path: 'src/b.ts', hash: put('b1') }, { path: 'src/c', hash: put('c1') }], store)
     expect(fs.readFileSync(path.join(dir, 'src/b.ts'), 'utf8')).toBe('b1')
     if (linking) expect(ino('a.ts')).toBe(fs.statSync(store.objectPath(put('a1'))).ino)
     const kept = ino('src/b.ts')
     // What an adapter left (a restore's output) and a file no longer captured go; a file that became a directory is replaced.
     fs.mkdirSync(path.join(dir, 'obj'))
     fs.writeFileSync(path.join(dir, 'obj', 'project.assets.json'), '{}')
-    syncWorkspace(dir, [{ path: 'a.ts', hash: put('a2') }, { path: 'src/b.ts', hash: put('b1') }, { path: 'src/c/d.ts', hash: put('d1') }], store)
+    await syncWorkspace(dir, [{ path: 'a.ts', hash: put('a2') }, { path: 'src/b.ts', hash: put('b1') }, { path: 'src/c/d.ts', hash: put('d1') }], store)
     expect(fs.readFileSync(path.join(dir, 'a.ts'), 'utf8')).toBe('a2')
     expect(fs.readFileSync(path.join(dir, 'src/c/d.ts'), 'utf8')).toBe('d1')
     expect(ino('src/b.ts')).toBe(kept)
     expect(fs.existsSync(path.join(dir, 'obj', 'project.assets.json'))).toBe(false)
     // And back: a directory that became a file.
-    syncWorkspace(dir, [{ path: 'src/c', hash: put('c2') }], store)
+    await syncWorkspace(dir, [{ path: 'src/c', hash: put('c2') }], store)
     expect(fs.readFileSync(path.join(dir, 'src/c'), 'utf8')).toBe('c2')
     expect(fs.existsSync(path.join(dir, 'a.ts'))).toBe(false)
   })
 
-  it('FR8827: an adapter that writes to a workspace file cannot change an evidence object: a linked object is read only, and a writable one is copied', () => {
+  it('FR8827: an adapter that writes to a workspace file cannot change an evidence object: a linked object is read only, and a writable one is copied', async () => {
     const data = tmpDir(), dir = path.join(data, 'staging', 'workspace', 'repo_x'), store = new EvidenceStore(data)
     const hash = store.put(Buffer.from('export const a = 1\n')), object = store.objectPath(hash)
     expect(fs.statSync(object).mode & 0o222).toBe(0)
-    syncWorkspace(dir, [{ path: 'a.ts', hash }], store)
+    await syncWorkspace(dir, [{ path: 'a.ts', hash }], store)
     const adapterWrites = (file: string) => spawnSync(process.execPath, ['-e', 'require("fs").writeFileSync(process.argv[1], "changed")', file])
     adapterWrites(path.join(dir, 'a.ts'))
     expect(fs.readFileSync(object, 'utf8')).toBe('export const a = 1\n')
@@ -49,7 +49,7 @@ describe('#625 one-edit index: host stages', () => {
     // An object someone made writable is not linked: the workspace gets a copy of it.
     const other = store.put(Buffer.from('export const b = 2\n')), writable = store.objectPath(other)
     fs.chmodSync(writable, 0o644)
-    syncWorkspace(dir, [{ path: 'b.ts', hash: other }], store)
+    await syncWorkspace(dir, [{ path: 'b.ts', hash: other }], store)
     expect(fs.statSync(path.join(dir, 'b.ts')).ino).not.toBe(fs.statSync(writable).ino)
     expect(adapterWrites(path.join(dir, 'b.ts')).status).toBe(0)
     expect(fs.readFileSync(writable, 'utf8')).toBe('export const b = 2\n')
