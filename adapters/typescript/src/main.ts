@@ -12,7 +12,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.53'
+const VERSION = '0.2.54'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -771,8 +771,8 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
       }
     }
     if (base.digest === undefined) {
-      // shortcut: past MAX_CLOSURE files the key is every outline the file reaches, so a signature edit re-analyses every file that reaches it, not only those naming it; work out the names incrementally if that costs too much.
-      reach ??= reachDigests(order.length, cycle, (i) => edges[i]!.map(([d]) => d), (i) => `${shapes.get(order[i]!)!.rest}${listedAt[i]}${fileChunks[i]!.map((c) => chunkHash[c]).join('')}`)
+      // shortcut: past MAX_CLOSURE files the key is every outline the file reaches that any closure could read, so a signature edit re-analyses every file that reaches it, not only those naming it; work out the names incrementally if that costs too much.
+      reach ??= reachDigests(order.length, cycle, (i) => edges[i]!.map(([d]) => d), readable(order, shapes, words, fileChunks, chunkHash, edges, listedAt))
       parts.set(p, `reach:${reach[cycle[number.get(root)!]!]}`)
       continue
     }
@@ -813,6 +813,33 @@ function cyclesOf(n: number, next: (v: number) => number[]): Int32Array {
     }
   }
   return comp
+}
+
+/**
+ * What each file gives the files that reach it past MAX_CLOSURE: its `rest`, and each top-level declaration a closure could read. A closure
+ * reads a declaration when a name it demands spells one of the declaration's names, and it demands only names some other file's text, or
+ * another part of the declaring file's outline, spells; so a declaration no such text names, as an export just appended, is left out (#1167).
+ * A file imported whole gives every declaration of its own and of each file it re-exports with `export *`, as `all` does in closureParts.
+ */
+function readable(order: TS.SourceFile[], shapes: Map<TS.SourceFile, Shape>, words: Map<TS.SourceFile, number[]>, fileChunks: number[][], chunkHash: string[], edges: Array<Array<[number, Edge]> | undefined>, listedAt: number[]): (i: number) => string {
+  const spelling = new Map<number, number>()
+  for (const sf of order) for (const t of words.get(sf)!) spelling.set(t, (spelling.get(t) ?? 0) + 1)
+  const wholes = new Map<number, string>()
+  const whole = (d: number): string => {
+    let out = wholes.get(d)
+    if (out === undefined) {
+      const h = createHash('sha256'), seen = new Set([d]), stack = [d]
+      while (stack.length) { const f = stack.pop()!; for (const c of fileChunks[f]!) h.update(chunkHash[c]!); for (const [g, e] of edges[f]!) if (e === 'star' && !seen.has(g)) { seen.add(g); stack.push(g) } }
+      wholes.set(d, out = h.digest('hex'))
+    }
+    return out
+  }
+  return (i) => {
+    const shape = shapes.get(order[i]!)!, own = new Map<number, number>()
+    for (const tokens of [shape.restTokens, ...shape.chunks.map((c) => c.tokens)]) for (const t of new Set(tokens)) own.set(t, (own.get(t) ?? 0) + 1)
+    const read = shape.chunks.flatMap((c, k) => (c.names.some((t) => (spelling.get(t) ?? 0) > 1 || (own.get(t) ?? 0) > Number(c.tokens.includes(t))) ? [chunkHash[fileChunks[i]![k]!]] : []))
+    return `${shape.rest}${listedAt[i]}${read.join('')}${edges[i]!.flatMap(([d, e]) => (e === 'whole' ? [whole(d)] : [])).join('')}`
+  }
 }
 
 /**

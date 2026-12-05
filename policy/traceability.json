@@ -7524,6 +7524,15 @@
     "FR11016": [
       "packages/proofmesh/test/terms-ahead-624.test.ts"
     ],
+    "FR11440": [
+      "packages/proofmesh/test/typescript-reach-1167.test.ts"
+    ],
+    "FR11441": [
+      "packages/proofmesh/test/typescript-reach-1167.test.ts"
+    ],
+    "FR11442": [
+      "packages/proofmesh/test/typescript-reach-1167.test.ts"
+    ],
     "FR11430": [
       "packages/proofmesh/test/py-unseen-1166.test.ts"
     ],
