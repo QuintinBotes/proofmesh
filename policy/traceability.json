@@ -6472,6 +6472,18 @@
     "FR10704": [
       "packages/proofmesh/test/excluded-symbols-1041.test.ts"
     ],
+    "FR11090": [
+      "packages/proofmesh/test/patch-scoped-625.test.ts"
+    ],
+    "FR11091": [
+      "packages/proofmesh/test/patch-scoped-625.test.ts"
+    ],
+    "FR11092": [
+      "packages/proofmesh/test/patch-scoped-625.test.ts"
+    ],
+    "FR11093": [
+      "packages/proofmesh/test/patch-scoped-625.test.ts"
+    ],
     "FR10730": [
       "packages/proofmesh/test/patch-row-check-625.test.ts"
     ],
