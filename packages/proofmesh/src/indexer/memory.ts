@@ -11,6 +11,11 @@ export const HOST_MEMORY_ENV = 'PROOFMESH_HOST_MEMORY_MB'
  * the resident set near the live data, for more, smaller collections. A heap flag the person gives still comes later, and wins.
  */
 export const NODE_GC_FLAGS = ['--max-semi-space-size=4', '--heap-growing-percent=25']
+/**
+ * A JavaScript adapter's flags: a 16 MB semi-space, since the TypeScript checker's short-lived objects spent about 135 ms per process in
+ * scavenges at 4 MB on TypeORM (#624). Its peak rose about 15 MB; the growing factor, which keeps the old generation near its live data, stays.
+ */
+export const ADAPTER_GC_FLAGS = ['--max-semi-space-size=16', '--heap-growing-percent=25']
 
 const wholeMb = (v: unknown): number | undefined => (v !== undefined && v !== '' && Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : undefined)
 

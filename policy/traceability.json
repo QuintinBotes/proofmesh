@@ -7220,6 +7220,12 @@
     "FR11186": [
       "packages/proofmesh/test/net-symbol-moves-625.test.ts"
     ],
+    "FR11280": [
+      "packages/proofmesh/test/cold-build.test.ts"
+    ],
+    "FR11281": [
+      "packages/proofmesh/test/cold-build.test.ts"
+    ],
     "FR11110": [
       "packages/proofmesh/test/docs-tables-scale.test.ts"
     ],
