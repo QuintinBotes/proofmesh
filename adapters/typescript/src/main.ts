@@ -11,7 +11,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.45'
+const VERSION = '0.2.47'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -81,7 +81,7 @@ const refNames = new Set<string>()
 /** Local function IDs distinguish direct recursion from a fallback to an enclosing declaration. */
 const localFunctions = new Set<string>()
 /** Symbol kinds a use can reference. */
-const REFERABLE = /^(class|interface|enum|type_alias|variable|function|method|property)$/
+const REFERABLE = /^(class|interface|enum|type_alias|variable|function|method|property|field)$/
 /** Per file, the UTF-8 offset of each UTF-16 position; for a file of ASCII text, whose offsets are its positions, only its byte order mark (#32). */
 const byteMaps = new Map<TS.SourceFile, Int32Array | number>()
 /** Vue and Svelte components by absolute path, with their text as stored (FR2280); empty in a repository without one, which then reads as before. */
@@ -1180,7 +1180,10 @@ function indexDeclarations(sf: TS.SourceFile): { out: Array<Record<string, unkno
         add(s, 'interface', s.name.text, `${base}:${prefix}${s.name.text}`, null)
         members(s.members, `${base}:${prefix}${s.name.text}`)
       } else if (ts.isEnumDeclaration(s)) {
-        add(s, 'enum', s.name.text, `${base}:${prefix}${s.name.text}`, null)
+        const qualified = `${base}:${prefix}${s.name.text}`
+        add(s, 'enum', s.name.text, qualified, null)
+        // A member is a `field`, as C# models an enum member.
+        for (const m of s.members) if (ts.isIdentifier(m.name) || ts.isStringLiteral(m.name)) add(m, 'field', m.name.text, `${qualified}.${m.name.text}`, null, { start: m.name.getStart(sf), end: m.end })
       } else if (ts.isTypeAliasDeclaration(s)) {
         const qualified = `${base}:${prefix}${s.name.text}`
         add(s, 'type_alias', s.name.text, qualified, null)
@@ -1188,7 +1191,17 @@ function indexDeclarations(sf: TS.SourceFile): { out: Array<Record<string, unkno
         while (ts.isParenthesizedTypeNode(type)) type = type.type
         if (ts.isTypeLiteralNode(type)) members(type.members.filter(ts.isMethodSignature), qualified)
       } else if (ts.isVariableStatement(s)) {
+        // A binding pattern's names (renames, nesting and rest included) are variables, each at its own element.
+        const patterned = (n: TS.BindingName): void => {
+          if (ts.isIdentifier(n)) return
+          for (const e of n.elements) {
+            if (ts.isOmittedExpression(e)) continue
+            if (ts.isIdentifier(e.name)) add(e, 'variable', e.name.text, `${base}:${prefix}${e.name.text}`, null, { start: s.getStart(sf), end: s.end })
+            else patterned(e.name)
+          }
+        }
         for (const d of s.declarationList.declarations) {
+          patterned(d.name)
           if (!ts.isIdentifier(d.name)) continue
           const fn = isFunctionLike(d.initializer)
           add(d, fn ? 'function' : 'variable', d.name.text, `${base}:${prefix}${d.name.text}`, fn ? ask(() => signatureOf((d.name as TS.Identifier).text, d.initializer as TS.ArrowFunction)) : null, { start: s.getStart(sf), end: s.end })
@@ -1523,10 +1536,10 @@ function dispatchFacts(list: readonly (TS.ClassElement | TS.ObjectLiteralElement
  * and the default export or `module.exports` of a `module-federation.config.(ts|js|mjs|cjs)`. A `defines_config` fact per shared
  * dependency with its `singleton`, `eager` and `import` as written; a spread, identifier, call, computed key or shorthand is `unread`, never a guess.
  */
-function federationFacts(sf: TS.SourceFile, p: string): { rows: Array<Record<string, unknown>>; unread: string[] } {
+function federationFacts(sf: TS.SourceFile, p: string): { rows: Array<Record<string, unknown>>; unread: string[]; considered: boolean } {
   const rows: Array<Record<string, unknown>> = [], unread: string[] = []
   const isConfig = /(^|\/)module-federation\.config\.(ts|js|mjs|cjs)$/.test(p)
-  if (!isConfig && !sf.text.includes('ModuleFederationPlugin')) return { rows, unread }
+  if (!isConfig && !sf.text.includes('ModuleFederationPlugin')) return { rows, unread, considered: false }
   const row = (n: TS.Node, name: string, detail: Record<string, string>) => rows.push({ type: 'defines_config', origin: 'configuration_adapter', source: { file: p }, site: { path: p, range: range(sf, n.getStart(sf), n.getEnd()) }, resolution: 'resolved_external', target: { external: { module: 'module-federation', name } }, detail: { form: 'module_federation_shared', ...detail } })
   const bare = (e: TS.Expression): TS.Expression => (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isNonNullExpression(e) ? bare(e.expression) : e)
   const keyOf = (n: TS.PropertyName) => ts.isIdentifier(n) || ts.isStringLiteralLike(n) ? n.text : undefined
@@ -1585,7 +1598,7 @@ function federationFacts(sf: TS.SourceFile, p: string): { rows: Array<Record<str
     if (ts.isExportAssignment(st) && !st.isExportEquals) config(st.expression)
     else if (ts.isExpressionStatement(st) && ts.isBinaryExpression(st.expression) && st.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken && st.expression.left.getText(sf) === 'module.exports') config(st.expression.right)
   }
-  return { rows, unread }
+  return { rows, unread, considered: true }
 }
 
 /** An object literal held by a named module-level constant typed as an interface or class: its members may be dispatched to like a class's. */
@@ -1671,8 +1684,9 @@ function referenceOf(id: TS.Identifier): { target: string; use: string; access?:
   })
   for (const d of [...(declarationsOf(sym) ?? []), ...required]) {
     const local = declLocal.get(keyOf(d))
-    const kind = local && /^(variable|function|method|property)#/.exec(local.slice(rel(d.getSourceFile().fileName).length + 1))?.[1]
+    const kind = local && /^(variable|function|method|property|field)#/.exec(local.slice(rel(d.getSourceFile().fileName).length + 1))?.[1]
     // A property is used through `x.name`; a parameter property's bare name in its constructor is the parameter.
+    if (kind === 'field') return ts.isPropertyAccessExpression(p) && p.name === id ? { target: local!, use } : undefined
     if (kind === 'property') return ts.isPropertyAccessExpression(p) && p.name === id ? { target: local!, use, access: written(n) ? 'write' : 'read' } : undefined
     if (kind) return { target: local!, use }
   }
@@ -1996,7 +2010,7 @@ const NEST_VERBS = new Map([['Get', 'GET'], ['Post', 'POST'], ['Put', 'PUT'], ['
 /** A call that may register an Express route (a path and a handler) or mount a router, or a class that may be a NestJS controller. */
 function isRouteSite(n: TS.Node): n is TS.CallExpression | TS.ClassDeclaration {
   if (ts.isClassDeclaration(n)) return !!ts.getDecorators(n)?.length
-  if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && VSCODE_CALLS.has(n.expression.text)) return true
+  if (ts.isCallExpression(n) && vscodeCallee(n)) return true
   if (!ts.isCallExpression(n) || !ts.isPropertyAccessExpression(n.expression)) return false
   // `app.get('env')` reads a setting: a route has a path and at least one handler.
   // Hono mounts a sub-app with `app.route(prefix, sub)`.
@@ -2348,7 +2362,10 @@ function indexAngular(progress: () => void): void {
   }
 }
 
-const VSCODE_CALLS = new Set(['registerSingleton', 'registerAction2'])
+const VSCODE_CALLS = new Set(['registerSingleton', 'registerAction2', 'registerWorkbenchContribution2'])
+/** `registerWorkbenchContribution2(id, C, phase)`, or the older `Registry.as<...>(...).registerWorkbenchContribution(C, phase)`: the call's name, else undefined (#1092). */
+const vscodeCallee = (n: TS.CallExpression): string | undefined =>
+  ts.isIdentifier(n.expression) && VSCODE_CALLS.has(n.expression.text) ? n.expression.text : ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === 'registerWorkbenchContribution' ? 'registerWorkbenchContribution' : undefined
 
 /**
  * VS Code's wiring (FR10620 to FR10626). `registerSingleton(IFoo, Foo, ...)`, where `IFoo` is made by `createDecorator<IFoo>('foo')`, makes `Foo`
@@ -2370,7 +2387,8 @@ function indexVscode(progress: () => void): void {
     return sym?.declarations ?? []
   }
   for (const node of routeSites) {
-    if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression) || !VSCODE_CALLS.has(node.expression.text)) continue
+    const callee = ts.isCallExpression(node) ? vscodeCallee(node) : undefined
+    if (!ts.isCallExpression(node) || !callee) continue
     progress()
     const sf = node.getSourceFile(), file = rel(sf.fileName)
     use(projectOf.get(file)!)
@@ -2378,7 +2396,20 @@ function indexVscode(progress: () => void): void {
     const site = { path: file, range: range(sf, node.getStart(sf), node.getEnd()) }, facts = routeFacts.get(file) ?? routeFacts.set(file, []).get(file)!
     const [first, secondArg] = node.arguments
     const second = secondArg && ts.isNewExpression(secondArg) && ts.isIdentifier(secondArg.expression) && secondArg.expression.text === 'SyncDescriptor' && secondArg.arguments?.[0] ? secondArg.arguments[0] : secondArg
-    if (node.expression.text === 'registerSingleton') {
+    if (callee === 'registerWorkbenchContribution2' || callee === 'registerWorkbenchContribution') {
+      // The class is the first argument of the old form and the second of the new one, which starts with an id.
+      const classArg = callee === 'registerWorkbenchContribution' ? first : secondArg, phaseArg = node.arguments[callee === 'registerWorkbenchContribution' ? 1 : 2]
+      const impl = classArg && (ts.isIdentifier(classArg) || ts.isPropertyAccessExpression(classArg)) ? resolveCall(classArg) : undefined
+      const implId = impl?.resolution === 'resolved' && impl.target && 'symbol' in impl.target ? impl.target.symbol : undefined
+      if (!implId) continue
+      const cname = classArg!.getText(sf), id = (callee === 'registerWorkbenchContribution2' ? stringOf(first) : undefined) ?? cname
+      const name = `contribution ${id}`, local = `fw#endpoint#${name}`
+      if (!declaredEndpoints.has(local)) { declaredEndpoints.add(local); symbolsByFile.get(file)!.push({ local_id: local, path: file, kind: 'endpoint', name: id, qualified_name: name, range: site.range, signature: null }) }
+      const phase = phaseArg?.getText(sf).replace(/^.*\./, '')
+      facts.push({ type: 'registered_as', origin: 'framework_adapter', source: { symbol: implId }, site, resolution: 'resolved', target: { symbol: local }, detail: { rule: 'vscode_contribution', ...(phase ? { phase } : {}) } })
+      continue
+    }
+    if (callee === 'registerSingleton') {
       if (!first || !second || !ts.isIdentifier(first)) continue
       const service = declsOf(first), made = service.find((d) => ts.isVariableDeclaration(d) && d.initializer && ts.isCallExpression(d.initializer) && ts.isIdentifier(d.initializer.expression) && d.initializer.expression.text === 'createDecorator')
       if (!made) continue
@@ -3003,6 +3034,7 @@ function analyze(paths: string[]) {
     const federation = federationFacts(sf, p)
     relationships.push(...federation.rows)
     for (const why of federation.unread) diagnostics.push({ level: 'warning', message: `${why}: only a literal is read`, path: p })
+    const configuration = federation.considered ? (federation.unread.length ? 'partial' : 'complete') : undefined
     visit(sf)
     if (sfc) relationships.push(...templateFacts(sf, sfc, p, (target, start, end) => refer(declLocal.get(keyOf(sf))!, target, start, end, 'value')))
     for (const r of references.values()) relationships.push({ type: 'references', origin: 'semantic_resolver', source: { symbol: r.from }, site: { path: p, range: range(sf, ...r.site) }, ...(r.more.length ? { sites: r.more.map((at) => range(sf, ...at)) } : {}), resolution: 'external' in r.target ? 'resolved_external' : 'resolved', target: r.target, detail: { use: [...r.uses].sort().join(','), ...(r.access ? { access: r.access } : {}) } })
@@ -3010,9 +3042,9 @@ function analyze(paths: string[]) {
     carryOnce(relationships)
     symbols.push(...clientEndpoints)
     file_results.push({
-      path: p, status: 'ok', local_bindings: lexical.result(),
+      path: p, status: 'ok', ...(configuration === 'partial' ? { detail: `configuration_partial:${[...new Set(federation.unread)].join('; ')}` } : {}), local_bindings: lexical.result(),
       navigation_declarations: navigationByFile.get(p), navigation_uses: uses,
-      capabilities: { text: 'complete', syntax: 'complete', symbols: 'complete', imports: unresolvedImports ? 'partial' : 'complete', references: 'partial', resolved_calls: unresolvedCalls ? 'partial' : 'complete', framework: sfc || clientEndpoints.length || graphqlUnread || federation.unread.length ? 'partial' : 'unsupported' },
+      capabilities: { text: 'complete', syntax: 'complete', symbols: 'complete', imports: unresolvedImports ? 'partial' : 'complete', references: 'partial', resolved_calls: unresolvedCalls ? 'partial' : 'complete', framework: sfc || clientEndpoints.length || graphqlUnread || federation.unread.length ? 'partial' : 'unsupported', ...(configuration ? { configuration } : {}) },
     })
   }
   flush()

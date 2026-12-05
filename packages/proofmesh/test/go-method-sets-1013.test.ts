@@ -93,7 +93,7 @@ describe('#1013 Go method sets', () => {
     const note = answer.limitations.join(' ')
     expect(note).toContain('inferred')
     expect(note).toContain('go_method_set')
-    expect(note).toContain('embeds or constrains')
+    expect(note).toContain('constrains a type or embeds one it cannot name')
     expect(note).toContain('more than 40 structs')
     expect(RESOLUTION_VERSION).toBeGreaterThanOrEqual(28)
   }, 240000)

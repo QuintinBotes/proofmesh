@@ -628,6 +628,7 @@ function envelope(ctx: Ctx, tool: ToolName, requested: Limits | undefined, r: Pa
   return out
 }
 
+const CYCLE_EDGES_NOTED = 10
 const PROPERTY_READS_NOTE = 'observed property reads come from an instrumented run a person imported; a property absent from them was not seen read in that window, which is not evidence that nothing reads it.'
 const propertyReadRow = (r: PropertyRead, propertyOf: Database.Statement) => ({
   source: r.source, window: { from: r.window_from, to: r.window_to }, endpoint: r.endpoint, entity: r.entity, declaring_type: r.declaring_type, property: r.property, read_kind: r.read_kind, reads: r.reads, calls: r.calls,
@@ -723,6 +724,12 @@ const typeWithItsConstructors = (hits: SymbolRow[]): SymbolRow | undefined => {
   return type && hits.every((s) => s === type || (s.kind === 'constructor' && s.qualified_name.startsWith(`${type.qualified_name}.`)) || (s.kind === 'job' && s.qualified_name === type.qualified_name)) ? type : undefined
 }
 
+/** The type among a same-named variable and one type-like declaration: TypeScript declaration merging, as `const IFoo = createDecorator<IFoo>()` beside `interface IFoo` (#1098). */
+const variableAndType = (hits: SymbolRow[]): SymbolRow | undefined => {
+  const types = hits.filter((s) => ['class', 'interface', 'type_alias', 'enum'].includes(s.kind))
+  return hits.length === 2 && types.length === 1 && hits.some((s) => s.kind === 'variable') ? types[0] : undefined
+}
+
 /** The symbol a `{ name, path }` names: its lean name, else its plain name, else the dotted tail of its lean name, unique in that file (FR100, FR3221). */
 function symbolNamed(db: Database.Database, named: { name: string; path: string }): string {
   const inFile = db.prepare(`${SYMBOL_SQL} where f.path = ? order by s.start_line, s.start_byte, s.qualified_name, s.kind, s.id`).all(named.path) as SymbolRow[]
@@ -731,7 +738,7 @@ function symbolNamed(db: Database.Database, named: { name: string; path: string 
   if (part) return part
   const hits = exact.length ? exact : inFile.some((s) => s.name === named.name) ? inFile.filter((s) => s.name === named.name) : inFile.filter((s) => endsWithName(s, named.name))
   if (hits.length === 1) return hits[0]!.id
-  const type = typeWithItsConstructors(hits)
+  const type = typeWithItsConstructors(hits) ?? variableAndType(hits)
   if (type) return type.id
   if (!hits.length) throw new ProofmeshError('NOT_FOUND', `no symbol named ${named.name} in ${named.path}${inFile.length ? '' : ' (no symbols in that file)'}`)
   const candidates = hits.map((s) => symbolRow(s, true))
@@ -1339,13 +1346,15 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         ...(coverage.length ? { coverage: coverage.map((c) => ({ source: c.source, format: c.format, imported_at: c.imported_at, window: c.window, files_matched: Object.keys(c.files).length, stale_files: Object.entries(c.files).filter(([p, f]) => (ctx.db.prepare('select content_hash from file where path = ?').get(p) as { content_hash: string | null } | undefined)?.content_hash !== f.hash).length })) } : {}),
       },
       stop_reasons: all.length > ctx.limits.max_rows ? ['max_rows'] : [],
-      shrink: ['files', 'unsupported_extensions', 'hubs'],
+      // Every list that grows with the repository can be cut, the inventory of languages last, so the answer always fits max_bytes (#1095).
+      shrink: ['files', 'module_cycles[].edges', 'failed_files', 'unsupported_extensions', 'hubs', 'languages'],
       more: all.length > ctx.limits.max_rows,
       limitations: [
         ...(failed ? [`Warning: ${failed.note}; this answer is from snapshot ${ctx.snapshot.id}, which an earlier index published.`] : []),
         ...(envVars?.dynamic_reads ? [`${envVars.dynamic_reads} environment variable read${envVars.dynamic_reads === 1 ? '' : 's'} name${envVars.dynamic_reads === 1 ? 's' : ''} the variable dynamically (dynamic_name), so the variables read in ${envVars.incomplete_files.join(', ')} are incomplete.`] : []),
         ...(docMentions.stale ? [`${docMentions.stale} doc mention${docMentions.stale === 1 ? '' : 's'} name code that was renamed, moved or deleted; find_stale_mentions (profile extra) lists ${docMentions.stale === 1 ? 'it' : 'them'} with ${docMentions.stale === 1 ? 'its' : 'their'} file and line.`] : []),
-        ...cycles.map((c) => `Warning: build modules ${c.modules.join(', ')} form a cycle through syntax-tier name matches, and ${c.ecosystem} forbids module cycles; the edges are ${c.edges.map((e) => `${e.from} to ${e.to} (${e.type}, ${e.sites} site${e.sites === 1 ? '' : 's'}, first ${e.path}:${e.line})`).join(', ')}.`),
+        // A cycle across many modules has hundreds of edges: the note names the first few, and module_cycles holds them all (#1095).
+        ...cycles.map((c) => `Warning: build modules ${c.modules.join(', ')} form a cycle through syntax-tier name matches, and ${c.ecosystem} forbids module cycles; the edges are ${c.edges.slice(0, CYCLE_EDGES_NOTED).map((e) => `${e.from} to ${e.to} (${e.type}, ${e.sites} site${e.sites === 1 ? '' : 's'}, first ${e.path}:${e.line})`).join(', ')}${c.edges.length > CYCLE_EDGES_NOTED ? `, and ${c.edges.length - CYCLE_EDGES_NOTED} more in module_cycles` : ''}.`),
         ...[generatedLeftOut('hubs', (ctx.db.prepare("select count(*) as n from file where json_extract(capabilities, '$.generated') = 'true'").get() as { n: number }).n, input.include_generated === true)].filter((n): n is string => !!n),
         ...(extensionRanking.length > ctx.limits.max_rows ? [`Showing the ${ctx.limits.max_rows} most frequent of ${extensionRanking.length} unsupported extensions. Increase limits.max_rows for more.`] : []),
         ...(ask ? [] : ['No file rows were asked for: file_summary groups the files by disposition, reason and extension; pass files to list rows.']),
@@ -1947,7 +1956,17 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
 
   find_clusters(ctx, input) {
     if (input.subject_id && input.path) throw new ProofmeshError('INVALID_ARGUMENT', 'give subject_id or path')
-    let path = input.path === undefined ? undefined : fileAt(ctx, String(input.path)).path
+    let dir: string[] | undefined
+    let path: string | undefined
+    if (input.path !== undefined) {
+      try { path = fileAt(ctx, String(input.path)).path } catch (e) {
+        // A directory is the clusters of the indexed files under it (#1099).
+        if (!(e instanceof ProofmeshError) || e.details.detail !== 'path_not_indexed' || e.details.disposition !== 'not found') throw e
+        const prefix = `${String(e.details.path).replace(/\/+$/, '')}/`
+        dir = (ctx.db.prepare("select path from file where disposition = 'indexed' and substr(path, 1, ?) = ?").all(prefix.length, prefix) as Array<{ path: string }>).map((r) => r.path)
+        if (!dir.length) throw e
+      }
+    }
     if (input.subject_id) {
       const row = ctx.db.prepare(`select path from file where disposition='indexed' and id=coalesce((select file_id from symbol where id=?),?)`).get(input.subject_id, input.subject_id) as { path: string } | undefined
       if (!row) throw new ProofmeshError('NOT_FOUND', 'subject has no indexed file in this snapshot')
@@ -1956,7 +1975,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const result = fileClusters(ctx.db, ctx.snapshot.id, input)
     const cluster = path === undefined ? undefined : result.byPath.get(path)
     const shared = path === undefined ? result.shared : result.shared.filter(f => f.path === path)
-    const groups = path === undefined ? result.clusters.filter(c => c.files > 1 || result.tiny || input.include_singletons) : cluster ? [cluster] : []
+    const dirClusters = dir ? [...new Map(dir.flatMap(p => result.byPath.get(p) ?? []).map(c => [c.id, c])).values()] : undefined
+    const groups = dirClusters ?? (path === undefined ? result.clusters.filter(c => c.files > 1 || result.tiny || input.include_singletons) : cluster ? [cluster] : [])
     const members = cluster ? result.members.get(cluster.id)! : []
     const boundaries = cluster ? [...result.boundaries.get(cluster.id)!].sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1)).map(([target, edges]) => ({ target, edges })) : []
     const offset = ctx.page.offset, limit = ctx.limits.max_rows
@@ -1971,7 +1991,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     return { data, total, more, shrink: path === undefined ? 'clusters' : 'members',
       stop_reasons: more || shared.length > limit || boundaries.length > limit ? ['max_rows'] : [],
       limitations: [...(result.tiny ? ['Fewer than 20 indexed files in scope. All form one cluster.'] : []),
-        ...(path && !cluster && !shared.length ? ['The subject is excluded by the file filters.'] : [])],
+        ...(path && !cluster && !shared.length ? ['The subject is excluded by the file filters.'] : []),
+        ...(dir ? [`The path is a directory: these are the clusters of its ${dir.length} indexed files. A cluster can span far more files than the directory.`] : [])],
       lean: d => [...(d.clusters as typeof data.clusters).map(c => `${quote(c.label)} ${quote(c.representative)} files=${c.files} cohesion=${c.cohesion} id=${c.id}`),
         ...(d.members as typeof data.members).map(m => `${quote(m.path)} internal_degree=${m.internal_degree}`),
         ...(d.boundaries as typeof data.boundaries).map(b => `to=${b.target} edges=${b.edges}`),
@@ -2420,7 +2441,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ...generatedNote(ctx, 'entry points', input),
     ]
     // No endpoint although ASP.NET Core actions were seen and left unrouted: say why, so an empty answer is not read as none exist.
-    if (!totals.endpoint && (ctx.db.prepare("select count(*) as n from assertion where type = 'exposes' and resolution = 'unresolved'").get() as { n: number }).n) limitations.push('No endpoint was recorded, but some controller actions were found whose route is not known (conventional routing with no constant MapControllerRoute template, a route that is not a constant, or a route token the rules do not model); see get_relationships on an action for the reason.')
+    if (!totals.endpoint && (ctx.db.prepare("select count(*) as n from assertion where type = 'exposes' and resolution = 'unresolved'").get() as { n: number }).n) limitations.push(`No endpoint was recorded, but some handlers were found whose route is not known (${ctx.db.prepare("select 1 from file where path like '%.cs'").get() ? 'conventional routing with no constant MapControllerRoute template, ' : ''}a route that is not a constant, or a route token the rules do not model); see get_relationships on a handler for the reason.`)
     // A route call the rules could not read is no endpoint, so the answer names where (#962).
     const unread = ctx.db.prepare("select id, json_extract(detail, '$.why') as why from assertion where type = 'exposes' and resolution = 'unresolved' and json_extract(detail, '$.rule') = 'express_route' and json_extract(detail, '$.why') is not null order by site_path, id limit 4").all() as Array<{ id: string; why: string }>
     if (unread.length) limitations.push(`Some Express route calls were not read as endpoints: ${unread.slice(0, 3).map((u) => { const site = siteOf(ctx.db, u.id); return `${site.path}:${site.start_line} (${u.why})` }).join('; ')}${unread.length > 3 ? '; more' : ''}.`)
@@ -2784,11 +2805,17 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
   check_boundaries(ctx, input) {
     const data = checkBoundaries(ctx.db, ctx.boundaryPolicy, { from: input.from as string | undefined, to: input.to as string | undefined,
       observedOnly: input.observed_only === true, offset: ctx.page.offset, limit: ctx.limits.max_rows, deadline: ctx.started + ctx.limits.timeout_ms })
-    const more = ctx.page.offset + data.violations.length < data.total
-    return { data: { ...data }, total: data.total, more, shrink: 'violations', stop_reasons: more ? ['max_rows'] : [],
-      limitations: data.status === 'no_rules' ? [noRules] : data.inferred_omitted ? [`${data.inferred_omitted} inferred violations omitted.`] : [],
+    const { stopped, ...checked } = data
+    const more = stopped || ctx.page.offset + data.violations.length < data.total
+    // Past the time limit the violations listed are a whole prefix of the answer, so a cursor continues after them (#1078).
+    const cut = stopped ? [`The check stopped at timeout_ms ${ctx.limits.timeout_ms} after ${data.violations.length} violations${data.violations.length ? '; they are the first of the answer in its order, and the cursor continues after them' : ', before it listed any'}, so total is a lower bound.`] : []
+    const next = (d: Record<string, unknown>) => { const n = (d.violations as Violation[]).length; return n ? ctx.page.offset + n : null }
+    const result: Partial = { data: checked, total: stopped ? undefined : data.total, more, shrink: 'violations', stop_reasons: stopped ? ['timeout'] : more ? ['max_rows'] : [],
+      ...(stopped ? { next_offset: next(checked), prune: (d) => { result.next_offset = next(d) } } : {}),
+      limitations: [...cut, ...(data.status === 'no_rules' ? [noRules] : data.inferred_omitted ? [`${data.inferred_omitted} inferred violations omitted.`] : [])],
       lean: d => data.status === 'checked' ? (d.violations as Violation[]).map(violationText) :
         [data.status, ...data.rules.map(r => `${quote(r.name)} ${quote(ctx.boundaryPolicy!.source)}:${r.line}`)] }
+    return result
   },
 
   export_graph(ctx, input) {
@@ -2973,9 +3000,12 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     // A VS Code service is bound by `registerSingleton(IFoo, Foo)` or `new SyncDescriptor(Foo)`; a class with no registered_as row in a repository that has such rows may be bound in a form not read (#1033).
     const diUnread = direction !== 'in' && !isFile && !isExternal && types.includes('registered_as')
       && !!ctx.db.prepare("select 1 from symbol s join file f on f.id = s.file_id where s.id = ? and s.kind = 'class' and f.path like '%.ts' and not exists (select 1 from assertion where source_id = s.id and type = 'registered_as') and exists (select 1 from assertion where type = 'registered_as' and json_extract(detail, '$.rule') = 'vscode_singleton')").get(subject)
+    // Spring wires beans by @Import, @Bean methods, @EnableConfigurationProperties and AutoConfiguration.imports; none is read, so an empty answer on such a class is no evidence of none (#1093).
+    const springUnread = direction !== 'in' && !isFile && !isExternal && ((r) => !!r?.content_hash && /\.(java|kt)$/.test(r.path) && /@(AutoConfiguration|Configuration|Import|Bean|EnableConfigurationProperties)\b/.test(ctx.store.read(r.content_hash)?.toString('utf8') ?? ''))(ctx.db.prepare("select f.path, f.content_hash from symbol s join file f on f.id = s.file_id where s.id = ? and s.kind in ('class', 'interface', 'method')").get(subject) as { path: string; content_hash: string | null } | undefined)
     const limitations = [
+      ...(springUnread ? ['Spring wiring read here is a stereotype-annotated class, a @Bean method of a configuration class, constructor and @Autowired injection, @Import class literals and the classes META-INF/spring/*.AutoConfiguration.imports and spring.factories name, in Java and Kotlin; a @Conditional* annotation is shown as the row\'s condition and never evaluated. Component scanning of unannotated classes is not read, so no registered_as or injects row here is not evidence that the class is unregistered or not injected.'] : []),
       ...(diUnread ? ['No registered_as row for this class, but this repository registers services with registerSingleton: a registration written other than `registerSingleton(IFoo, Foo)` or `registerSingleton(IFoo, new SyncDescriptor(Foo))` (through a variable, a helper or `services.set`) is not read, so none listed is not evidence of none.'] : []),
-      ...(goImplements ? ['Go implements rows come from a `var _ I = &T{}`, `T{}` or `(*T)(nil)` assertion naming the pair, and from a struct whose methods (value or pointer receiver) include every method name of an interface in the repository: that row is inferred, a name match that does not compare signatures or the methods an embedded type promotes (rule go_method_set). An interface that embeds or constrains a type, and one whose only method has a very common name (more than 40 structs have it, such as String or Error), are not matched, and any other implementation is not resolved, so the implementers and interfaces listed may be incomplete (and none listed is no evidence of none).'] : []),
+      ...(goImplements ? ['Go implements rows come from a `var _ I = &T{}`, `T{}` or `(*T)(nil)` assertion naming the pair, and from a struct whose methods (value or pointer receiver) include every method name of an interface in the repository: that row is inferred, a name match that does not compare signatures or the methods an embedded type promotes (rule go_method_set). An interface that constrains a type or embeds one it cannot name, and one whose only method has a very common name (more than 40 structs have it, such as String or Error), are not matched, and any other implementation is not resolved, so the implementers and interfaces listed may be incomplete (and none listed is no evidence of none).'] : []),
       ...(callLikeIn ? [`${callLikeIn} more inbound ${callLike.join(', ')} edge${callLikeIn === 1 ? '' : 's'} reach${callLikeIn === 1 ? 'es' : ''} this symbol but ${callLikeIn === 1 ? 'is' : 'are'} not in the types asked (${types.join(', ')}); pass types [${[...types, ...callLike].map((t) => `"${t}"`).join(', ')}] to list ${callLikeIn === 1 ? 'it' : 'them'}.`] : []),
       ...(otherWay ? [direction === 'out' ? `No ${types.join(' or ')} row leaves this symbol, but ${otherWay} arrive${otherWay === 1 ? 's' : ''} at it (a route exposes its action, not the reverse); pass direction in or both to list ${otherWay === 1 ? 'it' : 'them'}.` : `No ${types.join(' or ')} row arrives at this symbol, but ${otherWay} leave${otherWay === 1 ? 's' : ''} it; pass direction out or both to list ${otherWay === 1 ? 'it' : 'them'}.`] : []),
       ...(unreadFiles ? [`${unreadFiles} file${unreadFiles === 1 ? '' : 's'} over the size cap ${unreadFiles === 1 ? 'is' : 'are'} excluded from the index and cannot be checked; ${unreadFiles === 1 ? 'it' : 'they'} may ${isFile ? 'import this file' : 'implement or use this symbol'}.`] : []),
@@ -3011,7 +3041,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
           // A query that mixes directions or types says which each row is, as the JSON rows' direction and type fields do.
           ...(direction === 'both' ? [r.direction] : []), ...(types.length > 1 ? [r.type] : []), ...(r.via ? ['dispatch'] : []), ...(o.kind === 'external' ? ['external'] : []),
           ...(r.resolution === 'unresolved' ? [`unresolved:${r.reason}`] : r.resolution === 'candidate' || r.resolution === 'ambiguous' ? [r.resolution] : []),
-          ...(r.basis === 'inferred' ? ['inferred'] : []), ...(r.deprecated ? ['deprecated'] : []), ...(r.repository ? [repoTag(r.repository)] : []),
+          ...(r.basis === 'inferred' ? ['inferred'] : []), ...(r.detail?.condition ? [`when ${r.detail.condition}`] : []), ...(r.deprecated ? ['deprecated'] : []), ...(r.repository ? [repoTag(r.repository)] : []),
         ])
       }).concat(((data.observed_calls ?? []) as typeof observed).map(c => {
         const other = c.direction === 'out' ? c.to : c.from

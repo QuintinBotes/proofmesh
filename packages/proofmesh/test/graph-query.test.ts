@@ -91,7 +91,7 @@ const QUESTIONS: Array<{ id: string; query: string; params?: Record<string, unkn
   },
 ]
 
-describe('FR960 SC-001 scenario 1: each of the twelve question classes is one query, and its rows equal the typed answer', () => {
+describe('FR960 FR10873 SC-001 scenario 1: each of the twelve question classes is one query, and its rows equal the typed answer', () => {
   for (const q of QUESTIONS) {
     it(q.id, () => {
       const typed = q.typed(), answer = q.answer(query(q.query, q.params ? { params: q.params } : {}))

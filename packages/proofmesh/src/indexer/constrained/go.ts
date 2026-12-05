@@ -36,19 +36,24 @@ function plausibleNames(importPath: string): string[] {
   return [...new Set([base, base.replace(/^go-/, ''), base.replace(/-go$/, ''), base.split(/[-.]/).at(-1) ?? base, base.replace(/[-.]/g, '_')])]
 }
 
-/** The method names an interface declaration lists; undefined when it embeds or constrains a type, whose method set is then more than it lists. */
-function interfaceMethods(src: string): string[] | undefined {
+/** The method names an interface declaration lists and the interfaces it embeds by name; undefined when it constrains a type (a union, `~T`, a generic embed), whose method set is then more than it lists. */
+function interfaceMethods(src: string): { names: string[]; embeds: string[] } | undefined {
   const open = src.indexOf('{'), close = src.lastIndexOf('}')
   if (open < 0 || close < open) return undefined
-  const names: string[] = []
+  const names: string[] = [], embeds: string[] = []
   let depth = 0, element = ''
-  const flush = () => { const n = /^([\p{L}_][\p{L}\p{N}_]*)\s*\(/u.exec(element.trim()); const empty = !element.trim(); element = ''; if (n) names.push(n[1]!); return empty || !!n }
+  const flush = () => {
+    const e = element.trim(), n = /^([\p{L}_][\p{L}\p{N}_]*)\s*\(/u.exec(e), embed = /^[\p{L}_][\p{L}\p{N}_]*(\.[\p{L}_][\p{L}\p{N}_]*)?$/u.test(e)
+    element = ''
+    if (n) names.push(n[1]!); else if (embed) embeds.push(e)
+    return !e || !!n || embed
+  }
   for (const ch of src.slice(open + 1, close).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ')) {
     if ('([{'.includes(ch)) depth++
     else if (')]}'.includes(ch)) depth--
     if (depth === 0 && (ch === '\n' || ch === ';')) { if (!flush()) return undefined } else element += ch
   }
-  return flush() && names.length ? names : undefined
+  return flush() && (names.length || embeds.length) ? { names, embeds } : undefined
 }
 
 export function resolveGo(m: Model, rels: Rel[], added: Rel[] = []): Map<Rel, Rel> {
@@ -290,7 +295,14 @@ export function resolveGo(m: Model, rels: Rel[], added: Rel[] = []): Map<Rel, Re
     const { candidates, ...rest } = bound
     out.set(rel, { ...rest, resolution: 'resolved', target: { symbol: candidates![0]! }, detail: { ...bound.detail, rule: 'go_route', bound_by: bound.detail?.rule ?? '', inferred: 'name_match' } })
   }
-  methodSets(m, pkgOf, out, added)
+  // An embedded interface is the one declaration of that name in this package, or an exported one of an imported package.
+  const embedded = (file: string, name: string) => {
+    const pkg = pkgOf.get(file), dot = name.indexOf('.')
+    const imp = dot < 0 ? undefined : qualifiers(file).named.get(name.slice(0, dot)), member = name.slice(dot + 1)
+    const found = dot < 0 ? pkg && declared(pkg, name, TYPE, file) : imp?.state === 'package' && exported(member) ? declared(imp.pkg!, member, TYPE, file) : []
+    return found && found.length === 1 && found[0]!.kind === 'interface' ? found[0] : undefined
+  }
+  methodSets(m, pkgOf, out, added, embedded)
   return out
 }
 
@@ -302,7 +314,7 @@ export function resolveGo(m: Model, rels: Rel[], added: Rel[] = []): Map<Rel, Re
  * unexported methods cannot satisfy an interface, so a pair across packages needs exported ones.
  */
 const COMMON_SINGLE = 40
-function methodSets(m: Model, pkgOf: Map<string, Pkg>, out: Map<Rel, Rel>, added: Rel[]) {
+function methodSets(m: Model, pkgOf: Map<string, Pkg>, out: Map<Rel, Rel>, added: Rel[], embedded: (file: string, name: string) => Sym | undefined) {
   const key = (p: Pkg, t: string) => `${p.key}\u0000${t}`
   const methodsOf = new Map<string, Set<string>>(), structs = new Map<string, Sym[]>(), interfaces: Sym[] = []
   for (const s of m.symbols) {
@@ -324,9 +336,22 @@ function methodSets(m: Model, pkgOf: Map<string, Pkg>, out: Map<Rel, Rel>, added
   const asserted = new Set<string>()
   for (const [rel, bound] of out) if (rel.type === 'implements') for (const c of bound.candidates ?? []) asserted.add(`${rel.source.symbol}|${c}`)
   const lines = new Map<string, (at: number) => number>()
+  /** An interface's method names with those of the interfaces it embeds; undefined when any of them is not read (a cycle, an unknown embed, a constraint). */
+  function methodNames(i: Sym, seen: Set<string>): string[] | undefined {
+    if (seen.has(i.local_id)) return undefined
+    const buf = m.read(i.path), read = buf ? interfaceMethods(buf.subarray(i.start, Math.min(i.end, buf.length)).toString('utf8')) : undefined
+    if (!read) return undefined
+    const names = [...read.names]
+    for (const e of read.embeds) {
+      const inner = embedded(i.path, e), more = inner && methodNames(inner, new Set([...seen, i.local_id]))
+      if (!more) return undefined
+      names.push(...more)
+    }
+    return names
+  }
   for (const i of interfaces.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.start - b.start))) {
-    const buf = m.read(i.path), names = buf ? interfaceMethods(buf.subarray(i.start, Math.min(i.end, buf.length)).toString('utf8')) : undefined
-    if (!names) continue
+    const buf = m.read(i.path), names = methodNames(i, new Set())
+    if (!names?.length) continue
     const wanted = [...new Set(names)], ipkg = pkgOf.get(i.path)!
     const rarest = wanted.map((n) => byMethod.get(n) ?? []).reduce((a, b) => (b.length < a.length ? b : a))
     if (wanted.length === 1 && rarest.length > COMMON_SINGLE) continue

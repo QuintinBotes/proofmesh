@@ -31,6 +31,6 @@ describe('ASP.NET minimal APIs without resolvable ASP.NET types (#522)', () => {
     })
     const env = tool(dataDir, 'find_entry_points', {})
     expect((env.data as { totals: { endpoint: number } }).totals.endpoint).toBe(0)
-    expect(env.limitations.join('\n')).toMatch(/controller actions were found whose route is not known/)
+    expect(env.limitations.join('\n')).toMatch(/handlers were found whose route is not known/)
   }, 180000)
 })
