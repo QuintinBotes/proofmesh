@@ -61,6 +61,34 @@ class Mutation(AccountMutations, co.CheckoutMutations, Missing, graphene.ObjectT
 
 schema = graphene.Schema(mutation=Mutation)
 `,
+  'wrap/__init__.py': '',
+  'wrap/build.py': `import graphene
+
+def build_schema(query, mutation, types=()):
+    return graphene.Schema(query=query, mutation=mutation, types=list(types))
+`,
+  'wrap/api.py': `import graphene
+from wrap.build import build_schema
+
+class Base(graphene.Mutation):
+    @classmethod
+    def mutate(cls, root, info):
+        return 1
+
+class Run(Base):
+    pass
+
+class Q(graphene.ObjectType):
+    ping = graphene.String()
+
+    def resolve_ping(root, info):
+        return 'x'
+
+class M(graphene.ObjectType):
+    wrapped_run = Run.Field()
+
+schema = build_schema(Q, mutation=M, types=[])
+`,
   'app/raw.py':`import graphene
 
 class Query(graphene.ObjectType):
@@ -95,6 +123,10 @@ describe('FR11470 to FR11476 graphene operations', () => {
     expect(edges()).toContain('graphql mutation accountLogin -> inh/account:Login.mutate')
     expect(edges()).toContain('graphql mutation checkoutPay -> inh/checkout:Pay.mutate')
     expect(edges().filter((e) => e === 'inh/schema:Mutation -> (not_indexed)')).toHaveLength(1)
+  }, 240000)
+  it('FR11470 roots passed through a repository function that builds the graphene.Schema are read', () => {
+    expect(edges()).toContain('graphql mutation wrappedRun -> wrap/api:Base.mutate')
+    expect(edges()).toContain('graphql query ping -> wrap/api:Q.resolve_ping')
   }, 240000)
   it('FR11476 FR11477 the Python adapter reports version 0.3.11 or later', () => {
     const v = withSnapshot(dataDir, (db) => (db.prepare("select adapter_version v from assertion where type = 'exposes' and adapter = 'python' limit 1").get() as { v: string } | undefined)?.v)

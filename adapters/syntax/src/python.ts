@@ -1195,19 +1195,47 @@ async function entryPoints(): Promise<{ symbols: Sym[]; relationships: unknown[]
   // Graphene (#1175): `graphene.Schema(query=Q, mutation=M, subscription=S)` names the roots; each field a root class assigns from a graphene
   // call is an operation `graphql <kind> <field>`, exposed by `Op.mutate` for `Op.Field()`, else by the `resolver=` or `resolve_<field>`.
   const camel = (n: string) => n.split('_').map((x, i) => (i === 0 ? x : x ? x[0]!.toUpperCase() + x.slice(1).toLowerCase() : '_')).join('')
-  const methodOf = async (id: string, name: string) => {
-    const f = await readFacts(fileOf(id)), cls = f.symbols.find((x) => x.local_id === id)
-    return cls && f.symbols.find((x) => x.kind === 'method' && x.qualified_name === `${cls.qualified_name}.${name}`)?.local_id
+  /** The method a class defines, else the first a base class defines (bases left to right, through the imports, depth-capped). */
+  const methodOf = async (id: string, name: string, depth = 0, seen = new Set<string>()): Promise<string | undefined> => {
+    const f = await readFacts(fileOf(id)), cls = f.symbols.find((x) => x.local_id === id), node = f.classes.get(id)
+    if (!cls || !node || seen.has(id) || depth > 8) return undefined
+    seen.add(id)
+    const own = f.symbols.find((x) => x.kind === 'method' && x.qualified_name === `${cls.qualified_name}.${name}`)?.local_id
+    if (own) return own
+    return inOpenFile(fileOf(id), async () => {
+      for (const b of node.childForFieldName('superclasses')?.namedChildren ?? []) {
+        if (b.type !== 'identifier' && b.type !== 'attribute') continue
+        const bid = await declarationOf(fileOf(id), b), found = bid ? await methodOf(bid, name, depth + 1, seen) : undefined
+        if (found) return found
+      }
+      return undefined
+    })
   }
   if (await importsPackage(/^graphene(\.|$)/)) for (const file of files) {
     const f = await readFacts(file)
-    const schemas = f.tree.rootNode.descendantsOfType('call').filter((c) => dotted(f, c.childForFieldName('function')!) === 'graphene.Schema')
+    // A call to graphene.Schema, or to a repository function named *schema* given a root by keyword, that passes parameters on to one (`build_federated_schema(Query, mutation=Mutation)`).
+    const schemas = f.tree.rootNode.descendantsOfType('call').filter((c) => dotted(f, c.childForFieldName('function')!) === 'graphene.Schema' || (/schema/i.test(calleeName(c).text) && ['mutation', 'subscription', 'query'].some((k) => keyword(c, k))))
     if (!schemas.length) continue
     await inOpenFile(file, async () => {
       for (const sc of schemas) {
-        const camelArg = keyword(sc, 'auto_camelcase'), camelOn = camelArg === undefined || camelArg.text === 'True' ? true : camelArg.text === 'False' ? false : undefined
+        let argOf = (kind: 'query' | 'mutation' | 'subscription', i: number): Node | undefined => keyword(sc, kind) ?? positional(sc)[i]
+        let camelArg = keyword(sc, 'auto_camelcase')
+        if (dotted(f, sc.childForFieldName('function')!) !== 'graphene.Schema') {
+          const wid = await declarationOf(file, sc.childForFieldName('function')!), wf = wid ? await readFacts(fileOf(wid)) : undefined
+          const def = wf?.tree.rootNode.descendantsOfType('function_definition').find((d) => wf.ids.get(d.startIndex) === wid)
+          const inner = def?.descendantsOfType('call').find((c) => dotted(wf!, c.childForFieldName('function')!) === 'graphene.Schema')
+          if (!def || !wf || !inner) continue
+          const params = (def.childForFieldName('parameters')?.namedChildren ?? []).map((q) => (q.type === 'identifier' ? q.text : q.childForFieldName('name')?.text ?? q.namedChildren[0]?.text))
+          // The parameter each root is passed through as, and the argument the caller gives it by keyword or position.
+          argOf = (kind) => {
+            const through = keyword(inner, kind)?.text, at = through === undefined ? -1 : params.indexOf(through)
+            return at < 0 ? undefined : keyword(sc, through!) ?? positional(sc)[at]
+          }
+          camelArg = keyword(inner, 'auto_camelcase')
+        }
+        const camelOn = camelArg === undefined || camelArg.text === 'True' ? true : camelArg.text === 'False' ? false : undefined
         for (const [i, kind] of (['query', 'mutation', 'subscription'] as const).entries()) {
-          const arg = keyword(sc, kind) ?? positional(sc)[i]
+          const arg = argOf(kind, i)
           const rootId = arg && (arg.type === 'identifier' || arg.type === 'attribute') ? await declarationOf(file, arg) : undefined
           const rf = rootId ? await readFacts(fileOf(rootId)) : undefined, cls = rootId ? rf!.classes.get(rootId) : undefined
           if (!rootId || !cls || !rf) continue
