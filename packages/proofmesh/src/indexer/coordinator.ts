@@ -177,7 +177,7 @@ function resumable(file: string): boolean {
  * when no one can write it through the link: it has no write permission and the index does not run as root, who writes regardless; else
  * the file is a copy.
  */
-export function syncWorkspace(dir: string, files: Array<{ path: string; hash: string }>, store: EvidenceStore): void {
+export async function syncWorkspace(dir: string, files: Array<{ path: string; hash: string }>, store: EvidenceStore): Promise<void> {
   const want = new Map(files.map((f) => [f.path, f.hash]))
   if (fs.existsSync(dir)) {
     for (const e of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
@@ -186,6 +186,7 @@ export function syncWorkspace(dir: string, files: Array<{ path: string; hash: st
     }
   }
   const link = process.platform !== 'win32' && process.getuid?.() !== 0
+  const links: Array<Promise<void>> = []
   for (const [p, hash] of want) {
     const target = path.join(dir, p), object = store.objectPath(hash)
     const there = fs.lstatSync(target, { throwIfNoEntry: false }), own = fs.statSync(object, { throwIfNoEntry: false })
@@ -194,8 +195,12 @@ export function syncWorkspace(dir: string, files: Array<{ path: string; hash: st
     if (there) fs.rmSync(target, { recursive: true, force: true })
     fs.mkdirSync(path.dirname(target), { recursive: true })
     // A copy where a link cannot be made or would not be read only; never written through a link that is there, which is an evidence object.
-    try { if (!link || !readOnly) throw new Error('not linked'); fs.linkSync(object, target) } catch { fs.rmSync(target, { force: true }); fs.writeFileSync(target, store.read(hash)!) }
+    const copy = () => { fs.rmSync(target, { force: true }); fs.writeFileSync(target, store.read(hash)!) }
+    // The links are made together on the thread pool: one at a time, a first index of 500 files waited about 0.12 s for them (#624).
+    if (link && readOnly) links.push(fs.promises.link(object, target).catch(copy))
+    else copy()
   }
+  await Promise.all(links)
 }
 
 /** A failed adapter call as the index reports it: the adapter named once, and which adapters had finished, for the run report. */
@@ -366,7 +371,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
 
     // The repository's index lock is held, so no other index uses its workspace.
     const workspace = path.join(dataDir, 'staging', 'workspace', repo.id)
-    syncWorkspace(workspace, captured.filter((c) => !notUtf8.has(c.path)), store)
+    await syncWorkspace(workspace, captured.filter((c) => !notUtf8.has(c.path)), store)
     const memoryRestarts: NonNullable<IndexResult['memoryRestarts']> = []
     // Every adapter loads its project at once, so the stage waits on the slowest and not on the sum (`--timings` charges the wait to the last adapter's initialize stage).
     type Share = { directory: string; part: number; parts: number }
