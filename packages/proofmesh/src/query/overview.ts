@@ -1,21 +1,36 @@
 import type Database from 'better-sqlite3'
 
 /** Resolved relationships between files by type, excluding a project's containment of its own files and a doc's mentions of code. */
-const LINKS_SQL = `
-  select ss.file_id as src, sd.file_id as dst, e.type, count(*) as n from edge e
+const linksSql = (edges = 'edge') => `
+  select ss.file_id as src, sd.file_id as dst, e.type, count(*) as n from ${edges} e
     join symbol ss on ss.id = e.src join symbol sd on sd.id = e.dst
     where e.resolution = 'resolved' and e.type <> 'contains' and ss.file_id <> sd.file_id
     group by ss.file_id, sd.file_id, e.type
   union all
-  select e.src, e.dst, e.type, count(*) from edge e
+  select e.src, e.dst, e.type, count(*) from ${edges} e
     where e.resolution = 'resolved' and e.type <> 'mentions' and e.src like 'file\\_%' escape '\\' and e.dst like 'file\\_%' escape '\\' and e.src <> e.dst
     group by e.src, e.dst, e.type`
+const LINKS_SQL = linksSql()
 const STATS_SQL = "select file_id, sum(kind <> 'module') as symbols, count(*) as entries from symbol group by file_id"
 
-/** Fills the aggregate tables of a snapshot that is being written. */
-export function fillAggregates(db: Database.Database): void {
-  db.exec(`insert into file_link (src_file, dst_file, type, n) select src, dst, type, sum(n) from (${LINKS_SQL}) group by src, dst, type`)
-  db.exec(`insert into file_stat (file_id, symbols, entries) ${STATS_SQL}`)
+/**
+ * Fills the aggregate tables of a snapshot that is being written. With `files`, a patched copy's rows of those files are worked out again and
+ * every other row is kept: a row of two other files counts edges whose symbols and resolution the patch left alone (#625).
+ */
+export function fillAggregates(db: Database.Database, files?: string[]): void {
+  if (!files) {
+    db.exec(`insert into file_link (src_file, dst_file, type, n) select src, dst, type, sum(n) from (${LINKS_SQL}) group by src, dst, type`)
+    db.exec(`insert into file_stat (file_id, symbols, entries) ${STATS_SQL}`)
+    return
+  }
+  const f = { f: JSON.stringify(files) }, mine = 'in (select value from json_each(@f))'
+  db.prepare(`delete from file_stat where file_id ${mine}`).run(f)
+  db.prepare(`insert into file_stat (file_id, symbols, entries) select file_id, sum(kind <> 'module'), count(*) from symbol where file_id ${mine} group by file_id`).run(f)
+  db.prepare(`delete from file_link where src_file ${mine} or dst_file ${mine}`).run(f)
+  // The edges at a symbol of one of the files, or at one of the files.
+  const touching = `(with s(id) as (select id from symbol where file_id ${mine})
+    select * from edge where src in s union select * from edge where dst in s union select * from edge where src ${mine} union select * from edge where dst ${mine})`
+  db.prepare(`insert into file_link (src_file, dst_file, type, n) select src, dst, type, sum(n) from (${linksSql(touching)}) group by src, dst, type`).run(f)
 }
 
 type Aggregates = { files: Array<{ id: string; path: string; symbols: number; entries: number }>; links: Array<{ src: string; dst: string; type: string; n: number }> }

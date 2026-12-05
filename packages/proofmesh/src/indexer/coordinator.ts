@@ -31,7 +31,7 @@ import { analysisConfig, checkoutCommit, discoverAsync, gitInfoAsync, type Disco
 import { CONTRACT_NAME, isHtml, registryFor, templateUrls, type AdapterSpec, type Registry } from './languages.js'
 import { dependencyFingerprint } from './dependency-fingerprint.js'
 import { buildCensus } from './census.js'
-import { changedGoSites, dropUncited, goSource, mergeDisambiguated, NotPatchable, planPatch, readSide, reownShared, writeSide, type PatchSide } from './patch.js'
+import { aggregateFiles, changedGoSites, dropUncited, goSource, mergeDisambiguated, NotPatchable, planPatch, readSide, reownShared, writeSide, type PatchSide } from './patch.js'
 import { GENERATED_POLICY } from './generated-vendored.js'
 import { vendoredGoImports } from './vendored-imports.js'
 import { constrain, RESOLUTION_VERSION, type Sym } from './constrained/index.js'
@@ -1093,7 +1093,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const disambiguated = patch ? mergeDisambiguated((JSON.parse(patch.meta.get('key_disambiguated') ?? '{"keys":[]}') as { keys: Array<[string, string]> }).keys, writer.disambiguated, patch.files, runs.flatMap((r) => r.sources.map((x) => x.path))) : writer.disambiguated
       if (disambiguated.length) db.prepare("insert into meta (key, value) values ('key_disambiguated', ?)").run(canonicalJson({ count: disambiguated.length, truncated: false, keys: disambiguated }))
       if (patch) writeProgress('uncited evidence')()
-      if (patch) db.transaction(() => { dropUncited(db, evidenceFiles, [...SEAMS, ...MENTIONS, ...rewritten, ...(reown ? ['codeowners'] : [])]); reownAfter?.(true) })()
+      // The snapshot a patch copied says what each row it wrote was, so the passes below look only at what the patch changed (#625).
+      const withBase = <T>(use: (base: Database.Database) => T): T => { const base = openSnapshot(catalog, patch!.base); try { return use(base) } finally { base.close() } }
+      if (patch) db.transaction(() => { withBase((base) => dropUncited(db, evidenceFiles, [...SEAMS, ...MENTIONS, ...rewritten, ...(reown ? ['codeowners'] : [])], base)); reownAfter?.(true) })()
       // A removed file's rows are gone once nothing cites them; one still cited would name a file the snapshot does not hold.
       if (patch?.removed.length && db.prepare('select 1 from evidence where file_id in (select value from json_each(@f)) union all select 1 from symbol where file_id in (select value from json_each(@f)) limit 1').get({ f: JSON.stringify(patch.removed.map(fileId)) })) throw new NotPatchable('a row still cites a removed file')
       // Build modules a syntax-tier edge ties into a cycle, in an ecosystem whose builds forbid one (FR178).
@@ -1106,8 +1108,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       progress({ phase: 'check', stage: 'aggregates', done: 0, total: 0 })
       // Planner statistics are part of the sealed file, so queries on large snapshots choose the selective index.
       db.exec('drop table resume_batch; drop table resume_meta')
-      if (patch) db.exec('delete from file_link; delete from file_stat')
-      fillAggregates(db)
+      const aggregated = patch ? withBase((base) => aggregateFiles(db, base)) : undefined
+      if (patch && !aggregated) db.exec('delete from file_link; delete from file_stat')
+      fillAggregates(db, aggregated)
       progress({ phase: 'check', stage: 'analyze', done: 0, total: 0 })
       // A patched copy keeps the statistics of the snapshot it was copied from (#835). Up to READ_THROUGH_MAX_BYTES it analyses in full the tables a patch wrote
       // (all of them where their rows are not logged), so they equal a cold index's, and a table it did not write keeps the exact statistics it had.

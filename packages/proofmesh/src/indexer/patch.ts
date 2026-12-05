@@ -182,13 +182,73 @@ export function changedGoSites(before: Record<string, string>, after: Record<str
 }
 
 /**
- * Removes the evidence rows no row cites any more among those a patch may have left behind: evidence in the re-analysed files and
- * evidence of the passes it wrote whole. A clean index writes no evidence nothing cites.
+ * The rows a patch wrote (trackChanges logs their keys), each as the snapshot it copied (`base`) held it and as it is now, or undefined for
+ * a table whose rows are not logged. A row the patch inserted has no `was`, one it removed no `now`.
  */
-export function dropUncited(db: Database.Database, fileIds: string[], producers: string[]): void {
+export function changedRows(db: Database.Database, base: Database.Database, table: string): Array<{ was?: Record<string, unknown>; now?: Record<string, unknown> }> | undefined {
+  if (!db.prepare("select 1 from temp.sqlite_master where type = 'trigger' and name = ?").get(`changed_insert_${table}`)) return undefined
+  const pk = (db.prepare(`pragma main.table_info("${table}")`).all() as Array<{ name: string; pk: number }>).filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => `"${c.name}" = ?`).join(' and ')
+  const [was, now] = [base, db].map((d) => d.prepare(`select * from main."${table}" where ${pk}`))
+  return (db.prepare('select distinct k from changed_key where tbl = ?').pluck().all(table) as string[]).map((k) => {
+    const key = JSON.parse(k) as unknown[]
+    return { was: was!.get(...key) as Record<string, unknown> | undefined, now: now!.get(...key) as Record<string, unknown> | undefined }
+  })
+}
+
+/**
+ * The files whose aggregates (file_stat, file_link) a patch may have changed: those of a symbol whose file or kind it changed, and those at
+ * either end of an edge it added, removed or resolved differently, as the base and the patch hold them. Undefined when either table is not logged.
+ */
+export function aggregateFiles(db: Database.Database, base: Database.Database): string[] | undefined {
+  const symbols = changedRows(db, base, 'symbol'), edges = changedRows(db, base, 'edge')
+  if (!symbols || !edges) return undefined
+  const files = new Set<string>()
+  for (const { was, now } of symbols) if (was?.file_id !== now?.file_id || was?.kind !== now?.kind) for (const s of [was, now]) if (s) files.add(s.file_id as string)
+  const [fileWas, fileNow] = [base, db].map((d) => d.prepare('select file_id from symbol where id = ?').pluck())
+  for (const { was, now } of edges) {
+    if (was?.resolution === now?.resolution) continue
+    for (const end of [String((was ?? now)!.src), String((was ?? now)!.dst)]) {
+      if (end.startsWith('file_')) { files.add(end); continue }
+      for (const f of [fileWas!.get(end), fileNow!.get(end)]) if (typeof f === 'string') files.add(f)
+    }
+  }
+  return [...files]
+}
+
+/**
+ * The evidence a patch may have left uncited: rows it wrote, and rows a row it wrote, replaced or removed cites or cited. In the snapshot it
+ * copied every evidence row is cited (a clean index writes none uncited, and each patch drops what it uncited), so a row outside these is
+ * still cited by a row the patch left alone. Undefined when a table that cites evidence is not logged.
+ */
+function orphanable(db: Database.Database, base: Database.Database): string[] | undefined {
+  const ids = new Set<string>()
+  const from = (table: string, cited: (row: Record<string, unknown>) => unknown[]) => {
+    const rows = changedRows(db, base, table)
+    if (!rows) return false
+    for (const r of rows) for (const row of [r.was, r.now]) if (row) for (const id of cited(row)) if (typeof id === 'string') ids.add(id)
+    return true
+  }
+  const detail = (row: Record<string, unknown>) => (typeof row.detail === 'string' ? JSON.parse(row.detail) as Record<string, unknown> : {})
+  const ok = [
+    from('evidence', (e) => [e.id]),
+    from('symbol', (s) => { const d = detail(s); return [s.evidence_id, ...(Array.isArray(d.overload_evidence_ids) ? d.overload_evidence_ids : []), (d.doc as { evidence_id?: unknown } | undefined)?.evidence_id] }),
+    from('assertion', (a) => { const d = detail(a); return [d.overload_declaration, d.overload_use] }),
+    ...['assertion_evidence', 'navigation_declaration', 'navigation_use', 'local_binding', 'local_use'].map((t) => from(t, (r) => [r.evidence_id])),
+  ]
+  return ok.every(Boolean) ? [...ids] : undefined
+}
+
+/**
+ * Removes the evidence rows no row cites any more among those a patch may have left behind: evidence in the re-analysed files and
+ * evidence of the passes it wrote whole. A clean index writes no evidence nothing cites. With the snapshot the patch copied (`base`), only
+ * the evidence the patch wrote or uncited is looked at, not every row of those files and passes (#625).
+ */
+export function dropUncited(db: Database.Database, fileIds: string[], producers: string[], base?: Database.Database): void {
   const files = JSON.stringify(fileIds)
   db.exec('create temp table if not exists patch_candidate (id text primary key) without rowid; create temp table if not exists patch_cited (id text primary key) without rowid; delete from patch_candidate; delete from patch_cited')
-  db.prepare('insert into patch_candidate select id from evidence where file_id in (select value from json_each(?)) or extractor in (select value from json_each(?))').run(files, JSON.stringify(producers))
+  const scoped = base && orphanable(db, base)
+  if (scoped) db.prepare('insert into patch_candidate select id from evidence where id in (select value from json_each(?)) and (file_id in (select value from json_each(?)) or extractor in (select value from json_each(?)))').run(JSON.stringify(scoped), files, JSON.stringify(producers))
+  else db.prepare('insert into patch_candidate select id from evidence where file_id in (select value from json_each(?)) or extractor in (select value from json_each(?))').run(files, JSON.stringify(producers))
   const cite = (sql: string, ...args: unknown[]) => db.prepare(`insert or ignore into patch_cited ${sql}`).run(...args)
   cite('select evidence_id from symbol where evidence_id in (select id from patch_candidate)')
   cite("select j.value from symbol s, json_each(s.detail, '$.overload_evidence_ids') j where s.detail like '%overload_evidence_ids%'")
