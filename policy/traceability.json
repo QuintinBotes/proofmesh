@@ -7260,6 +7260,15 @@
     "FR11341": [
       "packages/proofmesh/test/ts-lazy-render-1151.test.ts"
     ],
+    "FR11460": [
+      "packages/proofmesh/test/entry-points-prefix-1173.test.ts"
+    ],
+    "FR11461": [
+      "packages/proofmesh/test/entry-points-prefix-1173.test.ts"
+    ],
+    "FR11462": [
+      "packages/proofmesh/test/entry-points-prefix-1173.test.ts"
+    ],
     "FR11390": [
       "packages/proofmesh/test/trace-file-source-1160.test.ts"
     ],

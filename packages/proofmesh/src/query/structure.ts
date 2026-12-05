@@ -61,19 +61,19 @@ type ImportEdge = { from: string; to: string; line: number; kind: string; inferr
  * Resolved imports between indexed files, and imports bound to one candidate module (inferred), with the import's line; with `kind`, only
  * those of that kind: a C# `using` imports every file of a namespace, millions of edges a caller after re-exports need not read (#845).
  */
-function importEdges(db: Database.Database, only: { kind?: string; resolved?: false } = {}): ImportEdge[] {
+function importEdges(db: Database.Database, only: { kind?: string; resolved?: false; fromPrefix?: string } = {}): ImportEdge[] {
   const line = '(select e.start_line from assertion_evidence ae join evidence e on e.id = ae.evidence_id where ae.assertion_id = a.id order by e.start_byte limit 1)'
   const kind = "coalesce(json_extract(a.detail, '$.kind'), 'static')"
   const where = only.kind === undefined ? '' : ` and ${kind} = @kind`
-  const args = only.kind === undefined ? {} : { kind: only.kind }
+  const args = { ...(only.kind === undefined ? {} : { kind: only.kind }), prefix: only.fromPrefix ?? '' }
   const resolved = only.resolved === false ? [] : db.prepare(`select fa.path as "from", fb.path as "to", ${line} as line, ${kind} as kind, 0 as inferred
     from assertion a join file fa on fa.id = a.source_id join file fb on fb.id = a.target_id
-    where a.type = 'imports' and a.resolution = 'resolved' and a.source_kind = 'file' and a.target_kind = 'file' and fa.id <> fb.id${where}`).all(args) as ImportEdge[]
+    where a.type = 'imports' and a.resolution = 'resolved' and a.source_kind = 'file' and a.target_kind = 'file' and fa.id <> fb.id and instr(fa.path, @prefix) = 1${where}`).all(args) as ImportEdge[]
   // A syntax-tier import bound to exactly one module is a candidate edge: followed, and marked inferred (#10).
   const candidate = db.prepare(`select fa.path as "from", fb.path as "to", ${line} as line, ${kind} as kind, 1 as inferred
     from assertion a join file fa on fa.id = (case a.source_kind when 'file' then a.source_id else (select file_id from symbol where id = a.source_id) end)
     join assertion_candidate c on c.assertion_id = a.id join symbol m on m.id = c.symbol_id and m.kind = 'module' join file fb on fb.id = m.file_id
-    where a.type = 'imports' and a.resolution = 'candidate' and fa.id <> fb.id${where}`).all(args) as ImportEdge[]
+    where a.type = 'imports' and a.resolution = 'candidate' and fa.id <> fb.id and instr(fa.path, @prefix) = 1${where}`).all(args) as ImportEdge[]
   return [...resolved, ...candidate].map((e) => ({ ...e, inferred: !!e.inferred }))
 }
 
@@ -164,19 +164,21 @@ export type EntryPoint = { reason: 'not_imported' | 'endpoint' | 'job' | 'main' 
 const PACKAGE_FILES = /\.(?:java|kts?|go)$/
 
 /**
- * The files of those languages that another file under the prefix uses without an import: a resolved or candidate call, reference, inheritance
+ * The files under the prefix, of those languages, that another file under the prefix uses without an import (only these are asked about, so the target is bound to the prefix too and the edge table is read by its destination index): a resolved or candidate call, reference, inheritance
  * or injection that names a symbol in them, or a Go package import, which names every file of the package (an ambiguous row).
  */
-function usedAcrossFiles(db: Database.Database, inPrefix: (p: string) => boolean): Set<string> {
+function usedAcrossFiles(db: Database.Database, prefix: string): Set<string> {
   const types = USE_TYPES.map((t) => `'${t}'`).join(', '), ext = "(fb.path like '%.java' or fb.path like '%.kt' or fb.path like '%.kts' or fb.path like '%.go')"
+  // A prefix bounds the targets to its files' symbols, so the edge and candidate tables are read by destination; with none, every row is wanted and the join is cheaper unbounded.
+  const files = prefix ? 'with pf as materialized (select f.id from file f where instr(f.path, @prefix) = 1)' : ''
   const rows = [
-    ...db.prepare(`select distinct fa.path as "from", fb.path as "to" from edge e left join symbol s on s.id = e.src join file fa on fa.id = coalesce(s.file_id, e.src) left join symbol t on t.id = e.dst join file fb on fb.id = coalesce(t.file_id, e.dst)
-      where e.resolution = 'resolved' and e.type in (${types}) and fa.id <> fb.id and ${ext}`).all(),
-    ...db.prepare(`select distinct fa.path as "from", fb.path as "to" from assertion a join file fa on fa.id = (case a.source_kind when 'file' then a.source_id else (select file_id from symbol where id = a.source_id) end)
+    ...db.prepare(`${files} select distinct fa.path as "from", fb.path as "to" from edge e left join symbol s on s.id = e.src join file fa on fa.id = coalesce(s.file_id, e.src) left join symbol t on t.id = e.dst join file fb on fb.id = coalesce(t.file_id, e.dst)
+      where ${prefix ? 'e.dst in (select t2.id from pf cross join symbol t2 on t2.file_id = pf.id union select id from pf) and' : ''} e.resolution = 'resolved' and e.type in (${types}) and fa.id <> fb.id and ${ext} and instr(fa.path, @prefix) = 1 and instr(fb.path, @prefix) = 1`).all({ prefix }),
+    ...db.prepare(`${files} select distinct fa.path as "from", fb.path as "to" from assertion a join file fa on fa.id = (case a.source_kind when 'file' then a.source_id else (select file_id from symbol where id = a.source_id) end)
       join assertion_candidate c on c.assertion_id = a.id join symbol m on m.id = c.symbol_id join file fb on fb.id = m.file_id
-      where a.type in (${types}) and a.resolution in ('candidate', 'ambiguous') and fa.id <> fb.id and ${ext}`).all(),
+      where ${prefix ? 'c.symbol_id in (select t2.id from pf cross join symbol t2 on t2.file_id = pf.id) and' : ''} a.type in (${types}) and a.resolution in ('candidate', 'ambiguous') and fa.id <> fb.id and ${ext} and instr(fa.path, @prefix) = 1 and instr(fb.path, @prefix) = 1`).all({ prefix }),
   ] as Array<{ from: string; to: string }>
-  return new Set(rows.filter((r) => inPrefix(r.from)).map((r) => r.to))
+  return new Set(rows.map((r) => r.to))
 }
 
 /** A Storybook story file: the tool loads its exports by convention, so nothing imports them (#1077). */
@@ -188,11 +190,11 @@ export function findEntryPoints(db: Database.Database, store: EvidenceStore, o: 
   // The files an import in scope reaches, as importEdges finds them but by the edge table and with no line: a C# `using` imports every file of its namespace (#1078).
   const imported = new Set(db.prepare(`select path from file where id in (select dst from edge where type = 'imports' and resolution = 'resolved' and src <> dst
     and src in (select f.id from file f where ${UNDER}))`).pluck().all(o.pathPrefix ?? '') as string[])
-  for (const e of importEdges(db, { resolved: false })) if (inPrefix(e.from)) imported.add(e.to)
+  for (const e of importEdges(db, { resolved: false, fromPrefix: o.pathPrefix })) imported.add(e.to)
   const unimported = (db.prepare(`select f.path from file f join symbol s on s.file_id = f.id and s.kind = 'module' where f.disposition = 'indexed' and ${UNDER}${notGenerated(o.includeGenerated)} group by f.id order by f.path`).all(o.pathPrefix ?? '') as Array<{ path: string }>)
     .filter((f) => !imported.has(f.path) && (o.includeTests || !o.isTest(f.path)))
   // A file of a package is used by another file of it with no import (Java, Kotlin, Go): it is used when another file's resolved or candidate use names a symbol in it (#950).
-  const used = unimported.some((f) => PACKAGE_FILES.test(f.path)) ? usedAcrossFiles(db, inPrefix) : new Set<string>()
+  const used = unimported.some((f) => PACKAGE_FILES.test(f.path)) ? usedAcrossFiles(db, o.pathPrefix ?? '') : new Set<string>()
   const modules = unimported.filter((f) => !used.has(f.path)).map((f): EntryPoint => ({ reason: STORY_FILE.test(f.path) ? 'storybook' : 'not_imported', path: f.path, line: 1, name: null, kind: 'module', id: null }))
   // An endpoint symbol that exists only as the target of an outbound call (a fetch, an HTTP client) is a client, not a route the code serves (#952).
   const framework = (db.prepare(`select s.id, s.kind, s.name, s.qualified_name, f.path, s.start_line as line from symbol s join file f on f.id = s.file_id where s.kind in ('endpoint', 'job') and ${UNDER}${notGenerated(o.includeGenerated)}

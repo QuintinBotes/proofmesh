@@ -3133,3 +3133,6 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR11372: MUST give FR11370 and FR11371 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR11390: MUST, in `trace_paths`, start a `source_path` file from its module symbol and every symbol the file declares, and end a `target_path` file at any of them, the same expansion `find_tests` makes for `paths`, so a file whose functions reach the target answers the path (#1160); the expansion is capped at `limits.max_rows` symbols and a capped file says so in a `# ` line.
 - FR11391: MUST give FR11390 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR11460: MUST, in `find_entry_points`, read only the files under `path_prefix` and the symbols they declare when it selects modules, framework entries and the files other files of a package use, so a call scoped to one file or directory costs time in proportion to that scope and not to the repository (#1173).
+- FR11461: MUST list, for every `path_prefix`, the same rows in the same order with the same totals, notes and cursors as before FR11460, including an entry recorded at a registration file other than its handler's file.
+- FR11462: MUST give FR11460 and FR11461 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
