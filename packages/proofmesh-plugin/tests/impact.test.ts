@@ -61,6 +61,7 @@ function world(on: On, o: { recording?: boolean; symbolsAt?: (locations: string[
     const [, cmd, , flag] = e.argv
     if (cmd === 'repo') return (o.listFailures ?? 0) > 0 && o.listFailures!-- ? { value: { exitCode: 1, stdout: '', stderr: 'proofmesh: catalog busy' } } : { value: { exitCode: 0, stdout: LIST, stderr: '' } }
     if (cmd === 'trail') { w.trail.push(...String(e.init?.stdin ?? '').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>)); return { value: { exitCode: 0, stdout: 'recorded\n', stderr: '' } } }
+    if (flag === '--json') return { value: { exitCode: 0, stdout: JSON.stringify({ snapshot: { id: w.snapshot, analysis_mode: 'no_execution', published_at: new Date(NOW).toISOString(), commit: null }, data: { jobs: [] } }), stderr: '' } }
     if (flag === '--fresh') return { value: { exitCode: 0, stdout: JSON.stringify({ head_commit: w.snapshot === BASE ? 'a'.repeat(40) : 'b'.repeat(40), view_port: o.viewPort ?? null, repository_id: REPO, name: 'app', snapshot_id: w.snapshot, current: w.current, changed_count: w.current ? 0 : 1, changed: [], trail_recording: o.recording ?? false }), stderr: '' } }
     return { value: { exitCode: 0, stdout: '', stderr: '' } }
   })
@@ -71,7 +72,6 @@ function world(on: On, o: { recording?: boolean; symbolsAt?: (locations: string[
     w.mcp.push({ tool: e.tool, args })
     const snap = (args.snapshot_id as string | undefined) ?? w.snapshot
     if (o.fail && e.tool === o.fail && (o.failures === undefined || o.failures-- > 0)) return { value: { content: [{ type: 'text', text: '{"code":"TIMEOUT","message":"analyze_impact: the query timed out after 10000 ms"}' }], isError: true, structuredContent: { code: 'TIMEOUT', message: 'analyze_impact: the query timed out after 10000 ms' } } }
-    if (e.tool === 'workspace_status') return answer({ snapshot: { id: w.snapshot, analysis_mode: 'no_execution', published_at: new Date(NOW).toISOString(), commit: null }, data: { jobs: [] } })
     if (e.tool === 'get_symbols_at') {
       const locations = args.locations as string[]
       const results = o.symbolsAt?.(locations) ?? locations.map((location) => (location.startsWith(`${CURRENCY}:`) ? { location, symbol: RECORDED.symbolsAt.data.results[0]!.symbol } : { location, symbol: null, disposition: 'unsupported', reason: 'not_indexed' }))
@@ -305,7 +305,7 @@ test('FR706 edge case: no edits yet, the pane says so and makes no ProofMesh cal
     expect(lines).toEqual(['no changes in this session'])
     await ui.unmount()
   }
-  expect(w.mcp.map((c) => c.tool).filter((t) => t !== 'workspace_status')).toEqual([])
+  expect(w.mcp.map((c) => c.tool)).toEqual([])
 })
 
 test('FR706 edge case: an edit to a file no adapter reads, or outside the repository, is listed as not indexed with the reason', async ($, on) => {

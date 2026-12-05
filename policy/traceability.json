@@ -7232,8 +7232,21 @@
     "FR11284": [
       "packages/proofmesh/test/early-start-624.test.ts"
     ],
+    "FR11330": [
+      "packages/proofmesh-plugin/tests/status.test.ts",
+      "packages/proofmesh/test/plugin.test.ts"
+    ],
+    "FR11331": [
+      "packages/proofmesh-plugin/tests/status.test.ts"
+    ],
     "FR11285": [
       "packages/proofmesh/test/early-start-624.test.ts"
+    ],
+    "FR11310": [
+      "packages/proofmesh/test/ts-fallback-callee-1145.test.ts"
+    ],
+    "FR11311": [
+      "packages/proofmesh/test/ts-fallback-callee-1145.test.ts"
     ],
     "FR11282": [
       "packages/proofmesh/test/workspace-links-624.test.ts"
@@ -7268,6 +7281,15 @@
     "FR11226": [
       "packages/proofmesh/test/typescript-warm-625.test.ts",
       "packages/proofmesh/test/plugin.test.ts"
+    ],
+    "FR11300": [
+      "packages/proofmesh/test/rebuild-checkers-1144.test.ts"
+    ],
+    "FR11301": [
+      "packages/proofmesh/test/rebuild-checkers-1144.test.ts"
+    ],
+    "FR11302": [
+      "packages/proofmesh/test/rebuild-checkers-1144.test.ts"
     ],
     "FR11110": [
       "packages/proofmesh/test/docs-tables-scale.test.ts"
