@@ -7202,6 +7202,12 @@
     "FR11180": [
       "packages/proofmesh/test/ts-declared-signature-625.test.ts"
     ],
+    "FR11183": [
+      "packages/proofmesh/test/kept-whole-625.test.ts"
+    ],
+    "FR11184": [
+      "packages/proofmesh/test/kept-whole-625.test.ts"
+    ],
     "FR11110": [
       "packages/proofmesh/test/docs-tables-scale.test.ts"
     ],
