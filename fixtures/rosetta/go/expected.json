@@ -74,7 +74,7 @@
         },
         "imports": {
           "rows": [
-            { "role": "report", "row": "report/report.go:6 candidate inferred" }
+            { "role": "report", "row": "report/report.go:6 candidate" }
           ]
         },
         "impact": {

@@ -180,6 +180,8 @@ describe('FR215 the syntax tier answers inferred, states each row it cannot give
   it.each(SYNTAX)('FR215 scenario 3: %s gives only inferred relationship rows', (lang) => {
     const { answers } = of(lang)
     for (const c of CALLS) {
+      // A Go import of a package of its own module is exact by its go.mod path and directory, so observed (FR10901).
+      if (lang === 'go' && c === 'imports') continue
       expect(answers[c]!.basis.filter((b) => b !== 'inferred'), `${lang} ${c}`).toEqual([])
       // A path's last row is its target, which no hop leaves (Elixir's is the first syntax-tier path to reach it).
       const rows = c === 'trace_paths' ? answers[c]!.rows.slice(0, -1) : answers[c]!.rows
