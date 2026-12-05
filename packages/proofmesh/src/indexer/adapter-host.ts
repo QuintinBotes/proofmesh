@@ -116,7 +116,10 @@ export class AdapterProcess {
   sampleRss(): Promise<void> {
     const child = this.child, pid = child.pid
     if (this.exited || !pid) return Promise.resolve()
-    return psOutput(['-A', '-o', 'pid=,pgid=,rss='], { env: { PATH: process.env.PATH ?? '' }, timeout: 5000, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024 }).then((out) => {
+    // The adapter leads its own session and group (detached): `-g` lists that group on macOS and that session on Linux, a superset the
+    // pgid filter below narrows, in about 2 ms where `-A` takes about 16 ms on macOS, which every batch waited for (#624).
+    const select = process.platform === 'darwin' || process.platform === 'linux' ? ['-g', String(pid)] : ['-A']
+    return psOutput([...select, '-o', 'pid=,pgid=,rss='], { env: { PATH: process.env.PATH ?? '' }, timeout: 5000, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024 }).then((out) => {
       let kb = 0
       for (const line of (out ?? '').split('\n')) {
         const [, g, r] = line.trim().split(/\s+/).map(Number)
