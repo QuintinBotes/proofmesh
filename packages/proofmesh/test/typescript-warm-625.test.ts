@@ -11,6 +11,8 @@ import { CLI, cli, fixtureRepo, tmpDir } from './helpers.js'
 const SOCKETS = `/tmp/proofmesh-${process.getuid!()}`
 const WARM = { PROOFMESH_WARM: '1', PROOFMESH_LOG_LEVEL: 'debug', PROOFMESH_WARM_IDLE_MS: '120000' }
 const started = new Set<number>()
+// The warm process the last index started: other test files start warm adapters in the same socket directory at the same time.
+let lastStarted = 0
 afterAll(() => { for (const pid of started) try { process.kill(-pid, 'SIGKILL') } catch { /* gone */ } })
 
 const fresh = (repo: string) => {
@@ -23,7 +25,7 @@ const snapshotOf = (stdout: string) => /snapshot (snap_\w+) (?:published|unchang
 const warmIndex = (d: string, repo: string, env: Record<string, string> = {}) => {
   const r = cli(['--data-dir', d, 'index', repo], { ...WARM, ...env })
   expect(r.status, r.stderr).toBe(0)
-  for (const m of r.stderr.matchAll(/"msg":"warm adapter started".*"pid":(\d+)/g)) started.add(Number(m[1]))
+  for (const m of r.stderr.matchAll(/"msg":"warm adapter started".*"pid":(\d+)/g)) { started.add(Number(m[1])); lastStarted = Number(m[1]) }
   const how = r.stderr.includes('warm adapter failed') ? 'cold' : r.stderr.includes('"warm adapter started"') ? 'started' : r.stderr.includes('"warm adapter connected"') ? 'connected' : 'none'
   return { id: snapshotOf(r.stdout), how }
 }
@@ -88,9 +90,8 @@ describe('#625 a warm TypeScript adapter seals what a cold one seals', () => {
     fs.cpSync(fixtureRepo('ts-routes'), repo, { recursive: true })
     const file = path.join(repo, sources(repo)[0]!)
     const warm = fresh(repo)
-    const before = pids()
     expect(same(warm, repo)).toBe('started')
-    const [pid] = [...pids()].filter((p) => !before.has(p))
+    const pid = lastStarted
     expect(pid && alive(pid)).toBeTruthy()
     // Killed between indexes: the next index starts another.
     process.kill(-pid!, 'SIGKILL')
@@ -98,7 +99,7 @@ describe('#625 a warm TypeScript adapter seals what a cold one seals', () => {
     fs.appendFileSync(file, '\nexport const afterCrash = 1\n')
     expect(same(warm, repo)).toBe('started')
     // Held by another connection: the index starts the adapter cold and still seals what a cold index seals.
-    const sock = fs.readdirSync(SOCKETS).filter((f) => f.endsWith('.sock')).map((f) => path.join(SOCKETS, f)).find((f) => !before.has(Number(fs.readFileSync(`${f}.pid`, 'utf8'))) && alive(Number(fs.readFileSync(`${f}.pid`, 'utf8'))))!
+    const sock = fs.readdirSync(SOCKETS).filter((f) => f.endsWith('.sock')).map((f) => path.join(SOCKETS, f)).find((f) => fs.existsSync(`${f}.pid`) && Number(fs.readFileSync(`${f}.pid`, 'utf8')) === lastStarted)!
     const { createConnection } = await import('node:net')
     const holder = createConnection(sock)
     await new Promise((r) => holder.once('connect', r))
@@ -109,13 +110,13 @@ describe('#625 a warm TypeScript adapter seals what a cold one seals', () => {
     const idle = { PROOFMESH_WARM_IDLE_MS: '300' }
     fs.appendFileSync(file, '\nexport const idle = 1\n')
     expect(same(warm, repo, idle)).toBe('started')
-    const now = [...pids()].filter((p) => !before.has(p) && alive(p))
+    const now = [lastStarted]
     await waitFor(() => now.every((p) => !alive(p)), 10_000)
     expect(now.filter(alive)).toEqual([])
     // Over PROOFMESH_WARM_MAX_MB once an index ends, it leaves too.
     fs.appendFileSync(file, '\nexport const capped = 1\n')
     expect(same(warm, repo, { PROOFMESH_WARM_MAX_MB: '1' })).toBe('started')
-    const capped = [...pids()].filter((p) => !before.has(p) && alive(p))
+    const capped = [lastStarted]
     await waitFor(() => capped.every((p) => !alive(p)), 15_000)
     expect(capped.filter(alive)).toEqual([])
   }, 600_000)
@@ -124,9 +125,8 @@ describe('#625 a warm TypeScript adapter seals what a cold one seals', () => {
     const repo = tmpDir('pm-warm-repo-')
     fs.cpSync(fixtureRepo('ts-routes'), repo, { recursive: true })
     const warm = fresh(repo)
-    const before = pids()
     expect(same(warm, repo)).toBe('started')
-    const old = [...pids()].filter((p) => !before.has(p))
+    const old = [lastStarted]
     // A copy of the adapter that differs by a comment is another build: another snapshot identity, and another warm process.
     const entry = path.join(tmpDir('pm-warm-entry-'), 'main.mjs')
     const shipped = path.join(path.dirname(fixtureRepo('ts-routes')), '..', '..', 'adapters', 'typescript', 'dist', 'main.mjs')

@@ -39,7 +39,7 @@ Heartbeat.Start(TimeSpan.FromSeconds(10), () =>
     catch (Exception) when (warm is not null) { }
 });
 
-const string AdapterVersion = "0.1.33";
+const string AdapterVersion = "0.1.34";
 CapturedWorkspace? workspace = null;
 string mode = "no_execution";
 var extensionPaths = new List<string>();
@@ -212,12 +212,14 @@ object[]? Units(bool fingerprints)
     var unnamed = fingerprints
         ? index.Unnamed(projectOf.Keys.ToList(), projects!.SelectMany(p => p.Trees.Distinct()).GroupBy(t => t).Where(g => g.Count() == 1 && index.PathOf(g.Key) is not null).Select(g => g.Key).ToHashSet())
         : [];
+    // A private method is left out of its file's compilation input (#1172): one of a type with other parts counts here, since they read it.
+    var hiddenOf = fingerprints ? projectOf.Keys.ToDictionary(t => t, t => index.Hidden(t).ToList()) : [];
     var units = projects!.Select(p => (object)new
     {
         id = unitOf[p.Compilation],
         files = p.Trees.Where(t => !unnamed.Contains(t)).Select(index.PathOf).OfType<string>().Distinct().Order(StringComparer.Ordinal).ToArray(),
         depends_on = p.Compilation.References.OfType<CompilationReference>().Select(r => unitOf.GetValueOrDefault(r.Compilation)).OfType<string>().Distinct().Order(StringComparer.Ordinal).ToArray(),
-        fingerprint = fingerprints ? Hash(p.Trees.Where(t => !unnamed.Contains(t)).Select(t => new { path = index.PathOf(t), input = index.CompilationInputOf(t), parts = parts[t] })) : null,
+        fingerprint = fingerprints ? Hash(p.Trees.Where(t => !unnamed.Contains(t)).Select(t => new { path = index.PathOf(t), input = index.CompilationInputOf(t), parts = parts[t], shared = hiddenOf.GetValueOrDefault(t)?.Where(h => h.Shared).Select(h => h.Declaration) })) : null,
     });
     if (fingerprints)
         units = units
@@ -226,6 +228,20 @@ object[]? Units(bool fingerprints)
             // A file that names a namespace in a `using` imports every file with a type in it, a file no other file reads included (#844): keyed by those files.
             .Concat(projectOf.AsParallel().AsOrdered().Select(t => (Path: index.PathOf(t.Key), Imports: Extractor.UsingImports(t.Value.Compilation.GetSemanticModel(t.Key, ignoreAccessibility: true), index).Select(u => u.Path).ToList()))
                 .Where(u => u.Path is not null && u.Imports.Count > 0).Select(u => (object)new { id = $"usings of {u.Path}", files = new[] { u.Path }, fingerprint = Hash(u.Imports) }));
+    if (fingerprints)
+    {
+        // Any other private method left out is read only by the files that write its name: each is keyed by those it names in other files,
+        // its own being in its content, so an edit that adds one still patches.
+        var hidden = hiddenOf.SelectMany(t => t.Value.Where(h => !h.Shared).Select(h => (h.Name, Tree: t.Key, Declaration: $"{index.PathOf(t.Key)}\n{h.Declaration}")))
+            .ToLookup(h => h.Name, StringComparer.Ordinal);
+        if (hidden.Count > 0)
+            units = units.Concat(projectOf.Keys.AsParallel().AsOrdered()
+                .Select(t => (Path: index.PathOf(t), Read: t.GetRoot().DescendantTokens()
+                    // A method's own name declares it and binds nothing (each generated Razor component declares the same private helper).
+                    .Where(k => k.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.IdentifierToken) && k.Parent is not Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax).Select(k => k.ValueText)
+                    .Where(hidden.Contains).Distinct().Order(StringComparer.Ordinal).SelectMany(n => hidden[n].Where(h => h.Tree != t).Select(h => h.Declaration).Order(StringComparer.Ordinal)).ToList()))
+                .Where(u => u.Path is not null && u.Read.Count > 0).Select(u => (object)new { id = $"private methods named in {u.Path}", files = new[] { u.Path }, fingerprint = Hash(u.Read) }));
+    }
     return units.ToArray();
 }
 
