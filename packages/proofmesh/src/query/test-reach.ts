@@ -138,8 +138,9 @@ export function testReach(db: Database.Database, snapshotId: string, subjects: s
         preloadUp(fresh.map((r) => r.src))
         sortEdgeRows(db, fresh)
         for (const r of fresh) {
-          // A call that is not virtual (`base.X()`) does not reach a member through the one it overrides, so it adds nothing at a member reached by dispatch.
-          const from = at.get(r.dst)!.filter((s) => meets(s.closed, r.closed) && !(r.non_virtual && s.peer && s.via === s.node))
+          // A call that is not virtual (`base.X()`) does not reach a member through the one it overrides, so it adds nothing at a member reached by dispatch;
+          // nor does a framework dispatch, which lands on a base member only for the handler of its own request (FR11116).
+          const from = at.get(r.dst)!.filter((s) => meets(s.closed, r.closed) && !((r.non_virtual || r.type === 'dispatches_to') && s.peer && s.via === s.node))
           if (!from.length) continue
           if (r.inferred) sawInferred = true
           if (observedOnly && r.inferred) continue

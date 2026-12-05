@@ -1,6 +1,7 @@
 // The areas of a snapshot and the dependencies between them, counted over every file and relationship with no row cap (#1100, FR11060 to FR11063):
 // query_graph holds at most 1000 rows and sees only resolved relationships, so `proofmesh docs` asks here instead.
 import type { Catalog, SnapshotRow } from '../meshstore/catalog.js'
+import { siteCols } from '../meshstore/order.js'
 import { openSnapshot } from '../meshstore/snapshot.js'
 import { inferredSql } from './basis.js'
 import { areaOf } from './galaxy.js'
@@ -29,26 +30,30 @@ export function areaFacts(catalog: Catalog, snapshot: SnapshotRow): { areas: Are
       if (a) a.files++
       else byArea.set(area, { area, files: 1, first: f.path })
     }
-    const groups = new Map<string, AreaDependency>()
-    const rows = db.prepare(`select a.type, sf.path as sp, tf.path as tp, json_extract(a.detail, '$.package') as pkg, ${inferredSql('a')} as inferred,
-        (select ef.path from assertion_evidence ae join evidence e on e.id = ae.evidence_id join file ef on ef.id = e.file_id where ae.assertion_id = a.id order by e.start_byte limit 1) as at,
-        (select e.start_line from assertion_evidence ae join evidence e on e.id = ae.evidence_id where ae.assertion_id = a.id order by e.start_byte limit 1) as line
+    // Millions of import rows on a large repository (#1100 follow-up, FR11111): each row reads only its own columns, its files' areas are
+    // worked out once a file, and only the first site of each group is looked up for its line, not every row's.
+    const fileOf = new Map((db.prepare('select id, path from file').all() as Array<{ id: string; path: string }>).map((f) => [f.id, { area: areaOf(f.path, 2), test: isTestPath(f.path), path: f.path }]))
+    const groups = new Map<string, AreaDependency & { id: string; byte: number }>()
+    const rows = db.prepare(`select a.id, a.type, case a.source_kind when 'file' then a.source_id else (select file_id from symbol where id = a.source_id) end as sf,
+        case a.target_kind when 'file' then a.target_id when 'symbol' then (select file_id from symbol where id = a.target_id) end as tf,
+        json_extract(a.detail, '$.package') as pkg, ${inferredSql('a')} as inferred, ${siteCols(db)}
       from assertion a
-      left join symbol ss on ss.id = a.source_id left join symbol ts on ts.id = a.target_id
-      join file sf on sf.id = case a.source_kind when 'file' then a.source_id else ss.file_id end
-      left join file tf on tf.id = case a.target_kind when 'file' then a.target_id when 'symbol' then ts.file_id end
       where a.type in ('imports', 'depends_on') and (a.resolution = 'resolved' or (a.resolution in ('candidate', 'ambiguous') and json_extract(a.detail, '$.rule') = 'go_import_path' and json_extract(a.detail, '$.package') is not null))`)
-    for (const r of rows.iterate() as Iterable<{ type: string; sp: string; tp: string | null; pkg: string | null; inferred: number; at: string | null; line: number | null }>) {
-      const to = r.tp ? areaOf(r.tp, 2) : r.pkg !== null ? dirArea(r.pkg) : null, from = areaOf(r.sp, 2)
-      if (to === null || to === from || isTestPath(r.sp) || (r.tp && isTestPath(r.tp))) continue
+    for (const r of rows.iterate() as Iterable<{ id: string; type: string; sf: string; tf: string | null; pkg: string | null; inferred: number; _path: string | null; _byte: number | null }>) {
+      const s = fileOf.get(r.sf), t = r.tf ? fileOf.get(r.tf) : undefined
+      if (!s) continue
+      const to = t ? t.area : r.pkg !== null ? dirArea(r.pkg) : null, from = s.area
+      if (to === null || to === from || s.test || t?.test) continue
       const basis = r.inferred ? 'inferred' : 'observed', key = [from, to, r.type, basis].join('\u0000')
-      const path = r.at ?? r.sp, line = r.line ?? 1, g = groups.get(key)
-      if (!g) groups.set(key, { from, to, type: r.type, basis, sites: 1, path, line })
+      const path = r._path || s.path, byte = r._path ? r._byte ?? 0 : -1, g = groups.get(key)
+      if (!g) groups.set(key, { from, to, type: r.type, basis, sites: 1, path, line: 1, id: r.id, byte })
       else {
         g.sites++
-        if (cmp(path, g.path) < 0 || (path === g.path && line < g.line)) { g.path = path; g.line = line }
+        if (cmp(path, g.path) < 0 || (path === g.path && byte < g.byte)) { g.path = path; g.byte = byte; g.id = r.id }
       }
     }
-    return { areas: [...byArea.values()].sort((a, b) => cmp(a.area, b.area)), dependencies: [...groups.values()] }
+    const lineOf = db.prepare('select e.start_line as line from assertion_evidence ae join evidence e on e.id = ae.evidence_id where ae.assertion_id = ? order by e.start_byte limit 1')
+    const dependencies = [...groups.values()].map(({ id, byte, ...g }) => ({ ...g, line: byte < 0 ? 1 : (lineOf.get(id) as { line: number } | undefined)?.line ?? 1 }))
+    return { areas: [...byArea.values()].sort((a, b) => cmp(a.area, b.area)), dependencies }
   } finally { db.close() }
 }

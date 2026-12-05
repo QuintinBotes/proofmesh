@@ -7112,6 +7112,33 @@
     "FR11072": [
       "packages/proofmesh/test/declaration-share-624.test.ts"
     ],
+    "FR11114": [
+      "packages/proofmesh/test/csharp.dispatch-base-handle-impact.test.ts"
+    ],
+    "FR11115": [
+      "packages/proofmesh/test/csharp.dispatch-base-handle-impact.test.ts"
+    ],
+    "FR11116": [
+      "packages/proofmesh/test/csharp.dispatch-base-handle-impact.test.ts"
+    ],
+    "FR11117": [
+      "packages/proofmesh/test/csharp.dispatch-base-handle-impact.test.ts"
+    ],
+    "FR11118": [
+      "packages/proofmesh/test/csharp.dispatch-base-handle-impact.test.ts"
+    ],
+    "FR11110": [
+      "packages/proofmesh/test/docs-tables-scale.test.ts"
+    ],
+    "FR11111": [
+      "packages/proofmesh/test/docs-tables-scale.test.ts"
+    ],
+    "FR11112": [
+      "packages/proofmesh/test/docs-tables-scale.test.ts"
+    ],
+    "FR11113": [
+      "packages/proofmesh/test/docs-tables-scale.test.ts"
+    ],
     "FR10680": [
       "packages/proofmesh/test/csharp.bus-consumers-1042.test.ts"
     ],
