@@ -11,7 +11,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.47'
+const VERSION = '0.2.48'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -391,8 +391,9 @@ function buildProjects(): void {
   for (const { p, project, sf } of indexed) { use(project); globalSites.set(p, syntacticSites(sf)) }
   const sites = () => [...globalSites.values()].reduce((n, s) => n + s.length, 0), before = sites()
   // With a store, what the checker can read for each file's declarations is worked out from the outlines first (declarationKey).
-  const store = storeDir ? readStore() : undefined
+  const store = storeDir ? readStore() : share ? new Map<string, string>() : undefined
   let units = store ? closureParts(lap, progress, outlineProgress) : undefined
+  const shared = share && store && units ? shareDeclarations(indexed, store, units, declarationProgress, lap) : new Map<string, string>()
   const kept = new Map<string, string>()
   // In path order, not program order, so the file that declares a table or an endpoint several files name is the smallest path, whatever
   // programs the files fall in: the owner then depends on which files name it, not on the rest of the workspace (#687).
@@ -400,7 +401,7 @@ function buildProjects(): void {
     declarationProgress()
     use(project)
     if (!store || !units) { indexDeclarations(sf); continue }
-    const key = declarationKey(p, sf, project, units), raw = store.get(key)
+    const key = declarationKey(p, sf, project, units), raw = store.get(key) ?? shared.get(key)
     try {
       const entry = raw === undefined ? undefined : parseEntry(p, raw)
       // The file's part of the pass as it was: its writes replayed, its tables claimed now, as other files may have claimed them first.
@@ -412,7 +413,7 @@ function buildProjects(): void {
       kept.set(key, storeEntry(p, tape.answers, writes, made!))
     } catch (e) {
       // Only a store changed outside the adapter disagrees with the file it was kept for: it is removed, so the next index reads none.
-      if (e instanceof StoreMismatch) fs.rmSync(path.join(storeDir, STORE_FILE), { force: true })
+      if (e instanceof StoreMismatch && storeDir) fs.rmSync(path.join(storeDir, STORE_FILE), { force: true })
       throw e
     } finally { tape = undefined }
   }
@@ -431,7 +432,51 @@ function buildProjects(): void {
     use(projectOf.get(p)!)
     unitKeys.set(p, createHash('sha256').update(units.global).update(`${has('pulumi')}${has('prisma')}`).update(JSON.stringify(symbolsByFile.get(p) ?? [])).update(part).digest('hex'))
   }
-  if (store && (kept.size !== store.size || [...kept.keys()].some((k) => !store.has(k)))) writeStore(kept)
+  if (storeDir && store && (kept.size !== store.size || [...kept.keys()].some((k) => !store.has(k)))) writeStore(kept)
+}
+
+const sleeper = new Int32Array(new SharedArrayBuffer(4))
+/**
+ * This process's share of the declaration pass (see share), each file's part as the store keeps it, left in the share directory; then
+ * the other processes' shares, waited for at most as long again as this one took. The state the pass wrote is cleared, so the pass replays
+ * every share in path order, as from a store, and works out what no share holds itself (#624).
+ */
+function shareDeclarations(indexed: Array<{ p: string; project: Project; sf: TS.SourceFile }>, store: Map<string, string>, units: { global: string; parts?: Map<string, string> }, progress: () => void, lap: (name: string) => void): Map<string, string> {
+  const { directory, part, parts } = share!, entries = new Map<string, string>()
+  const written = [...STATE, symbolsByFile, declaredTables], size = (c: (typeof written)[number]) => (Array.isArray(c) ? c.length : c.size)
+  if (written.some(size)) return entries
+  const started = performance.now()
+  indexed.forEach(({ p, project, sf }, i) => {
+    if (i % parts !== part) return
+    progress()
+    use(project)
+    const key = declarationKey(p, sf, project, units)
+    if (store.has(key)) return
+    tape = { answers: [], at: 0, replay: false }
+    try {
+      let made: ReturnType<typeof indexDeclarations> | undefined
+      const writes = recordWrites(sf, () => { made = indexDeclarations(sf) })
+      entries.set(key, storeEntry(p, tape.answers, writes, made!))
+    } finally { tape = undefined }
+  })
+  for (const c of written) if (Array.isArray(c)) c.length = 0; else c.clear()
+  try {
+    const tmp = path.join(directory, `${part}.${process.pid}.tmp`)
+    fs.writeFileSync(tmp, [...entries].map(([k, v]) => `${k}\t${v}`).join('\n'))
+    fs.renameSync(tmp, path.join(directory, String(part)))
+  } catch { /* the others work these files out themselves */ }
+  lap('declaration share')
+  const until = 2 * performance.now() - started
+  for (let q = 0; q < parts; q++) {
+    if (q === part) continue
+    const file = path.join(directory, String(q))
+    while (!fs.existsSync(file) && performance.now() < until) { progress(); Atomics.wait(sleeper, 0, 0, 2) }
+    try {
+      for (const line of fs.readFileSync(file, 'utf8').split('\n')) { const tab = line.indexOf('\t'); if (tab > 0) entries.set(line.slice(0, tab), line.slice(tab + 1)) }
+    } catch { /* not there in time: the pass works its files out */ }
+  }
+  lap('declaration wait')
+  return entries
 }
 
 /**
@@ -962,6 +1007,11 @@ function ask<T>(live: () => T): T {
 
 /** The directory the host keeps for this adapter and repository between indexes (protocol 1.7); empty when it gives none. */
 let storeDir = ''
+/**
+ * When several processes of this adapter load the same project at once (config `declaration_share`), each works out the declarations
+ * of every `parts`-th file from `part` and leaves them, as store entries, in `directory` for the others to replay (#624).
+ */
+let share: { directory: string; part: number; parts: number } | undefined
 const STORE_FILE = 'typescript-declarations.json'
 /** Answers are kept for this adapter's own code and this TypeScript: another build of either may ask other questions. */
 const storeVersion = () => `${createHash('sha256').update(fs.readFileSync(new URL(import.meta.url))).digest('hex')} ${ts.version}`
@@ -3070,6 +3120,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       repoRoot = capturedOnly ? '' : req.params.repository_root ?? ''
       files = req.params.files
       storeDir = typeof req.params.store_directory === 'string' ? req.params.store_directory : ''
+      const s = req.params.config?.declaration_share
+      share = typeof s?.directory === 'string' && Number.isInteger(s.part) && Number.isInteger(s.parts) && s.part >= 0 && s.part < s.parts ? s : undefined
       // Built now, not at the first analyze, so the manifest lists exactly the packages the analysis reads.
       buildProjects()
       send({ jsonrpc: '2.0', id: req.id, result: {
