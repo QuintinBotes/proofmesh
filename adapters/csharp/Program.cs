@@ -33,7 +33,7 @@ Heartbeat.Start(TimeSpan.FromSeconds(10), () =>
     if (current.Busy) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"working: {current.Message}" } });
 });
 
-const string AdapterVersion = "0.1.31";
+const string AdapterVersion = "0.1.32";
 CapturedWorkspace? workspace = null;
 string mode = "no_execution";
 var extensionPaths = new List<string>();
@@ -65,6 +65,7 @@ async Task EnsureLoadedAsync()
             // A linked tree may appear in several compilations. Keep the first owner, as in the analysis response.
             if (!projectOf.TryAdd(tree, p)) continue;
             Progress($"indexing declarations in {p.Name}");
+            if (p.Static?.IsTest == true) index.MarkTestProject(tree);
             index.IndexDeclarations(p.Compilation.GetSemanticModel(tree, ignoreAccessibility: true), tree);
             InitializeProgress("declarations", projectOf.Count, treeByPath.Count);
         }

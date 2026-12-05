@@ -47,7 +47,10 @@ export function check(relative: string, value: unknown): string | undefined {
   const v = validator(relative)
   if (v(value)) return undefined
   const e = v.errors?.[0]
+  if (e?.keyword === 'enum') return `${e.instancePath || '(root)'} must be one of: ${(e.params as { allowedValues: unknown[] }).allowedValues.join(', ')}; got ${JSON.stringify(valueAt(value, e.instancePath))}`
   return e ? `${e.instancePath || '(root)'} ${e.message ?? 'is invalid'}` : 'is invalid'
 }
+
+const valueAt = (root: unknown, pointer: string): unknown => pointer.split('/').slice(1).reduce<any>((o, k) => o?.[k.replace(/~1/g, '/').replace(/~0/g, '~')], root)
 
 export const readSql = (relative: string): string => fs.readFileSync(path.join(schemasDir(), relative), 'utf8')
