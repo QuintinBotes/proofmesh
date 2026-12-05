@@ -6,6 +6,9 @@ import { MAX_RECEIVERS, RECEIVER_SQL, type ReceiverTypes, receiverTypes } from '
 export type TraceOptions = {
   source: string
   target: string
+  /** Further start and end nodes, such as the symbols a file declares: the search runs from all of `source` and `sources`, to any of `target` and `targets`. */
+  sources?: string[]
+  targets?: string[]
   types: string[]
   resolutions: string[]
   maxDepth: number
@@ -86,12 +89,13 @@ export class SqliteEdges implements EdgeSource {
 export function trace(edges: EdgeSource, o: TraceOptions): TraceResult {
   const levels: Level[] = []
   const parents = new Map<string, Array<{ from: string; assertion: string }>>()
-  const seen = new Set<string>([o.source])
+  const starts = [...new Set([o.source, ...(o.sources ?? [])])], goals = new Set([o.target, ...(o.targets ?? [])]), startSet = new Set(starts)
+  const seen = new Set<string>(starts)
   const expanded: string[] = []
   const explored: TraceResult['explored'] = []
   let exploredTruncated = false
-  let frontier = [o.source]
-  let found = o.source === o.target
+  let frontier = [...starts]
+  let found = starts.some((n) => goals.has(n))
   let stopped: TraceResult['stopped_by'] = null
   let depth = 0
   const unexplored = new Map<string, number>()
@@ -106,7 +110,7 @@ export function trace(edges: EdgeSource, o: TraceOptions): TraceResult {
     }
     return out
   }
-  let ends = found ? [o.source] : []
+  let ends = found ? starts.filter((n) => goals.has(n)) : []
   while (!found && frontier.length) {
     if (depth >= o.maxDepth || Date.now() > o.deadline) {
       // A frontier node with nothing left to follow was searched to the end: it counts as expanded, and only the others are where a limit stopped the search.
@@ -136,7 +140,7 @@ export function trace(edges: EdgeSource, o: TraceOptions): TraceResult {
       list.push({ from, assertion: e.assertion_id })
       parents.set(to, list)
     }
-    ends = next.filter((s) => idOf(s) === o.target)
+    ends = next.filter((s) => goals.has(idOf(s)))
     if (ends.length) found = true
     frontier = next
   }
@@ -144,7 +148,7 @@ export function trace(edges: EdgeSource, o: TraceOptions): TraceResult {
   if (found) {
     const build = (node: string, nodes: string[], assertions: string[]) => {
       if (paths.length > o.maxRows) return
-      if (node === o.source) { paths.push({ nodes: [node, ...nodes], assertions: [...assertions] }); return }
+      if (startSet.has(node)) { paths.push({ nodes: [node, ...nodes], assertions: [...assertions] }); return }
       for (const p of parents.get(node) ?? []) build(p.from, [idOf(node), ...nodes], [p.assertion, ...assertions])
     }
     for (const end of ends) build(end, [], [])

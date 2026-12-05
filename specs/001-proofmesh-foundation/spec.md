@@ -3124,3 +3124,5 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR11362: MUST give FR11360 and FR11361 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`; syntax adapter 0.8.12.
 - FR11340: MUST, in the TypeScript adapter, record a JSX element that names a `lazy(() => import(...))` constant as a `renders` of that constant too, from the rendering component, beside the `renders` of the loaded component, so the constant has an inbound use and `find_unused` does not list it (#1151).
 - FR11341: MUST give FR11340 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR11390: MUST, in `trace_paths`, start a `source_path` file from its module symbol and every symbol the file declares, and end a `target_path` file at any of them, the same expansion `find_tests` makes for `paths`, so a file whose functions reach the target answers the path (#1160); the expansion is capped at `limits.max_rows` symbols and a capped file says so in a `# ` line.
+- FR11391: MUST give FR11390 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

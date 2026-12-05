@@ -1063,15 +1063,26 @@ function symbolsNamed(db: Database.Database, name: string): string[] {
   return hits.map((s) => s.id)
 }
 
+/** Every symbol a file declares, its module symbol included, in source order: what a file subject stands for in find_tests and trace_paths. */
+const fileDeclared = (db: Database.Database, fileId: string): string[] => (db.prepare('select id from symbol where file_id = ? order by start_byte, id').all(fileId) as Array<{ id: string }>).map((r) => r.id)
+
 /** trace_paths over this snapshot, and with a workspace over the member sides of its link files too (FR1261, FR1262). */
 function tracePaths(ctx: Ctx, input: Record<string, unknown>, ws: Workspace | null): Partial {
   // The snapshot that holds a node or an assertion: this one, or a member's side of the link file.
   const sideOf = (id: string) => (ws && !id.startsWith('ext_') ? ws.sideOf(id) : null)
   const dbOf = (id: string) => sideOf(id)?.db ?? ctx.db
+  const limitations: string[] = [], group: Record<string, string[]> = {}
   const end = (id: unknown, file: unknown, name: string) => {
     if (id === undefined && file === undefined) throw new ProofmeshError('INVALID_ARGUMENT', `give ${name}_id or ${name}_path`)
-    // A file is traced as its module symbol, from which its top-level calls go.
-    if (file !== undefined) { const f = fileAt(ctx, String(file)).id; return fileAlias(ctx.db, f) ?? f }
+    // A file is traced as its module symbol, from which its top-level calls go, and as every symbol it declares (FR11390).
+    if (file !== undefined) {
+      const f = fileAt(ctx, String(file)).id, main = fileAlias(ctx.db, f) ?? f
+      const all = fileDeclared(ctx.db, f)
+      const more = all.slice(0, ctx.limits.max_rows)
+      if (all.length > more.length) limitations.push(`${name}_path ${String(file)} declares ${all.length} symbols: only the first ${more.length} were traced (limits.max_rows).`)
+      group[name] = more.filter((x) => x !== main)
+      return main
+    }
     if (!ctx.db.prepare('select 1 from symbol where id = ?').get(id) && !sideOf(String(id))) throw new ProofmeshError('NOT_FOUND', `symbol ${String(id)} is not in snapshot ${ctx.snapshot.id}${ws ? ' nor in a linked workspace member' : ''}`)
     return String(id)
   }
@@ -1084,7 +1095,7 @@ function tracePaths(ctx: Ctx, input: Record<string, unknown>, ws: Workspace | nu
   const one = (id: string) => moduleOf.get(id) ?? id
   const source = end(input.source_id, input.source_path, 'source'), target = end(input.target_id, input.target_path, 'target')
   if (ctx.diagram) ctx.diagram.traceEnds = [source, target]
-  const follow = resolveFollow(ctx.db, input.include_inferred, [source, target].filter((id) => !sideOf(id)))
+  const follow = resolveFollow(ctx.db, input.include_inferred, [source, target, ...(group.source ?? []), ...(group.target ?? [])].filter((id) => !sideOf(id)))
   const sqlite = new SqliteEdges(ctx.db, follow.on ? (nodes) => candidatesFrom(ctx.db, nodes, types) : undefined)
   const withFiles = (nodes: string[]) => [...nodes, ...nodes.flatMap((n) => fileOf.get(n) ?? [])]
   // A hop into another member: the site's assertion, with the link's basis and the repository it enters.
@@ -1107,7 +1118,7 @@ function tracePaths(ctx: Ctx, input: Record<string, unknown>, ws: Workspace | nu
     },
   }
   const rank = (id: string) => runtime?.hops.has(id) ? id : (id.startsWith('as_') ? assertionKey(dbOf(id), id) : nodeKey(dbOf(id), id))
-  const t = trace(edges, { source, target, types, resolutions, maxDepth: ctx.limits.max_depth, maxRows: ctx.limits.max_rows, deadline: ctx.started + ctx.limits.timeout_ms, rank })
+  const t = trace(edges, { source, target, types, resolutions, sources: group.source, targets: group.target, maxDepth: ctx.limits.max_depth, maxRows: ctx.limits.max_rows, deadline: ctx.started + ctx.limits.timeout_ms, rank })
   // Boundaries and candidate notes are this snapshot's: a member's unresolved sites are its own.
   const expanded = withFiles(t.expanded.filter((n) => !sideOf(n)))
   const boundaries = expanded.length
@@ -1115,10 +1126,10 @@ function tracePaths(ctx: Ctx, input: Record<string, unknown>, ws: Workspace | nu
     ? boundariesFrom(ctx.db, types, `a.source_id in (${expanded.map(() => '?').join(',')})${follow.on ? ` and not (a.resolution in ('candidate', 'ambiguous') and a.type in (${CANDIDATE_TYPES.map((x) => `'${x}'`).join(',')}) and json_extract(a.detail, '$.more') is null)` : ''}`, ctx.limits.max_rows, ...expanded)
     : NO_BOUNDARIES
   const conclusion = t.paths.length ? 'path_found' : t.stopped_by ? 'no_path_within_bounds' : boundaries.count ? 'no_resolved_path' : 'no_path_exhaustive'
-  const limitations = conclusion === 'no_path_within_bounds' ? ['No path was found within the limits. This is not evidence that no path exists.']
+  limitations.unshift(...(conclusion === 'no_path_within_bounds' ? ['No path was found within the limits. This is not evidence that no path exists.']
     : conclusion === 'no_resolved_path' ? ['Unresolved call sites in the explored region could lead to the target.']
     : conclusion === 'no_path_exhaustive' ? ['Exhaustive only for the declared relationship types and resolutions in this snapshot.', 'Calls made from code outside the repository, such as library callbacks, are not modelled.']
-    : []
+    : []))
   const hopType = (a: string) => runtime?.hops.has(a) ? 'runtime' : (dbOf(a).prepare('select type from assertion where id = ?').get(a) as { type: string }).type
   const isDispatch = (type: string) => (DISPATCH_TYPES as readonly string[]).includes(type)
   // Lean states the dispatch caveat only when the path it shows has a dispatch hop, and says when it shows one of several paths.
@@ -2282,9 +2293,9 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const files: string[] = []
     for (const raw of (input.paths as string[] | undefined) ?? []) {
       const f = fileAt(ctx, raw)
-      const rows = ctx.db.prepare('select s.id from symbol s where s.file_id = ?').all(f.id) as Array<{ id: string }>
+      const rows = fileDeclared(ctx.db, f.id)
       if (!rows.length) throw new ProofmeshError('NOT_FOUND', `no symbols in ${f.path} in snapshot ${ctx.snapshot.id}`)
-      ids.push(...rows.map((r) => r.id))
+      ids.push(...rows)
       files.push(f.id)
     }
     if (!ids.length) throw new ProofmeshError('INVALID_ARGUMENT', 'name at least one symbol or path')
