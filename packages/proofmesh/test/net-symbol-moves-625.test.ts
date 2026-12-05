@@ -29,13 +29,13 @@ describe('#625 a patch moves each symbol row at most once', () => {
     const d = fresh(repo)
     fs.appendFileSync(path.join(repo, LATE), DROPPED)
     const base = index(d, repo)
-    const [{ r }] = query<{ r: number }>(d, base.id, "select rowid r from symbol where name = 'dropMe'")
+    const { r } = query<{ r: number }>(d, base.id, "select rowid r from symbol where name = 'dropMe'")[0]!
     fs.writeFileSync(path.join(repo, LATE), fs.readFileSync(path.join(repo, LATE), 'utf8').replace(DROPPED, ''))
     fs.appendFileSync(path.join(repo, EARLY), '\nexport function addMe(): number { return 2 }\n')
     const next = index(d, repo)
     expect(next.patched).toBe(true)
     // The new symbol takes rowid `a`: the rows from there to the removed one move up a place, and none behind it moves.
-    const [{ a }] = query<{ a: number }>(d, next.id, "select rowid a from symbol where name = 'addMe'")
+    const { a } = query<{ a: number }>(d, next.id, "select rowid a from symbol where name = 'addMe'")[0]!
     const between = r - a
     expect(between).toBeGreaterThan(3)
     expect(query<{ n: number }>(d, next.id, "select count(*) n from symbol where rowid >= ?", r)[0]!.n).toBeGreaterThan(2)
