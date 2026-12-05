@@ -25,6 +25,7 @@ import { type Measuring, METRICS_VERSION, startMetrics } from './metrics.js'
 import { fileTermWriter, fillTerms, precomputeTerms, TERMS_VERSION } from './terms.js'
 import { idleWork } from './idle.js'
 import { adapterBudget, AdapterBudgetError, adapterLastRead, AdapterProcess, AdapterProtocolError, PROTOCOL_VERSION } from './adapter-host.js'
+import { warmAdapter, warmWanted } from './warm.js'
 import { assemble, FactCache, fileKeys, replayFacts, splitByFile, type FileFacts, type ReplayFact } from './fact-cache.js'
 import { effectiveScope } from './scope.js'
 import { analysisConfig, checkoutCommit, discoverAsync, gitInfoAsync, type Discovered } from './discovery.js'
@@ -289,7 +290,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       if (!lastAdapters.includes(spec.id) || !spec.entry()) continue
       // An extension that fails its check stops the index only if the adapter is used, as before: that adapter is started later, and checked then.
       try { catalog.verifyExtensions(spec.id) } catch { continue }
-      early.set(spec.id, new AdapterProcess(spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), spec.id, undefined, adapterBudget(catalog.adapterConfig(repo.id, spec.id)).mb))
+      const mb = adapterBudget(catalog.adapterConfig(repo.id, spec.id)).mb
+      early.set(spec.id, new AdapterProcess(spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), spec.id, undefined, mb, spec.warm && warmWanted() ? await warmAdapter(dataDir, repo.id, spec.entry()!, mb) : undefined))
       log('debug', 'adapter started before discovery', { adapter: spec.id })
     }
     progress({ phase: 'discover', done: 0, total: 0 })
@@ -326,7 +328,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       if (early.has(run.spec.id)) continue
       try { catalog.verifyExtensions(run.spec.id) } catch { continue }
       const start = () => new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb)
-      early.set(run.spec.id, start())
+      // A warm adapter (#625) is reached or started here too, so the first index leaves one for the next.
+      const warm = run.spec.warm && warmWanted() ? await warmAdapter(dataDir, repo.id, run.spec.entry()!, run.budgetMb) : undefined
+      early.set(run.spec.id, warm ? new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb, warm) : start())
       spare.set(run.spec.id, Array.from({ length: analysisWorkers(run.spec.id, run.sources.length) - 1 }, start))
     }
 
@@ -402,6 +406,12 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       })
       if (run.helpers.length) log('debug', 'analysis helpers started', { adapter: run.spec.id, helpers: run.helpers.length, files })
     }
+    // A warm adapter the last snapshot did not use, as on a repository's first index, is reached or started now (#625).
+    if (warmWanted()) for (const run of runs) {
+      if (!run.spec.warm || early.has(run.spec.id)) continue
+      const warm = await warmAdapter(dataDir, repo.id, run.spec.entry()!, run.budgetMb)
+      if (warm) early.set(run.spec.id, new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb, warm))
+    }
     const started = runs.map((run) => {
       catalog.verifyExtensions(run.spec.id)
       run.process = early.get(run.spec.id) ?? new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb)
@@ -423,7 +433,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       if (share) void Promise.allSettled([answered, ...run.helpers!.map((h) => h.ready)]).then(() => fs.rmSync(share.directory, { recursive: true, force: true }))
       return { run, answered: answered.then((init) => ({ init }), (error: unknown) => ({ error })) }
     })
-    for (const p of [...early.values(), ...[...spare.values()].flat()]) p.killNow()
+    for (const p of [...early.values(), ...[...spare.values()].flat()]) p.discard()
     early.clear()
     spare.clear()
     // The adapters take their time to load the project; the validators for what they send are compiled meanwhile (#625).
@@ -1203,7 +1213,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     throw e
   } finally {
     cache?.close()
-    for (const p of [...early.values(), ...[...spare.values()].flat()]) p.killNow()
+    for (const p of [...early.values(), ...[...spare.values()].flat()]) p.discard()
     for (const r of runs) { stopHelpers(r); await Promise.all((r.helpers ?? []).map((h) => h.closing)); await (r.closing ?? r.process?.shutdown()) }
     if (jobDir) fs.rmSync(jobDir, { recursive: true, force: true })
     // The outcome is recorded before the lock is free: a reader that finds the lock free and the job still running knows it was interrupted (#130).

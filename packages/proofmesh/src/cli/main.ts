@@ -128,7 +128,7 @@ Usage: proofmesh [--data-dir DIR] <command>
   snapshot export <repository> [--snapshot <id>] --out <file> [--include-source] [--writer NAME]   write a snapshot built here, with a manifest of its commit, adapters and file hashes, and optional source
   snapshot import <repository> <file>   start from a snapshot built elsewhere for the same commit: verified against its hashes, the adapters here and the working tree, refused when anything does not match, and never over a snapshot the repository has
   mcp-config [--client claude-code|codex|cursor|vscode|gemini] [--scope project|user] [--write [<file>]]   print the client registration; --write adds it to the client's project file, keeping its other servers
-  index <repository-id or path> [--rev <commit-ish>] [--no-wait] [--allow-partial] [--timings]   capture, analyse, seal, and publish a snapshot; --timings prints the milliseconds each stage took; --rev indexes a commit without touching the working tree; one index per repository at a time: a second waits, or with --no-wait exits INDEX_IN_PROGRESS; progress on stderr
+  index <repository-id or path> [--rev <commit-ish>] [--no-wait] [--allow-partial] [--timings] [--warm]   capture, analyse, seal, and publish a snapshot; --timings prints the milliseconds each stage took; --warm keeps the TypeScript adapter running for the repository's next index (it leaves after 15 idle minutes); --rev indexes a commit without touching the working tree; one index per repository at a time: a second waits, or with --no-wait exits INDEX_IN_PROGRESS; progress on stderr
   watch <repository> [--interval S] [--quiet-ms MS] [--poll]   keep the snapshot current; --poll ignores file notifications
   cquery add|deps|status <repository>   import and query a configured Bazel graph
   generates add|status <repository>   import and inspect a generated-source mapping
@@ -623,7 +623,9 @@ export async function main(argv: string[]): Promise<number> {
       case 'index': {
         const opts = [...rest]
         const jobFlag = take(opts, '--job'), rev = take(opts, '--rev'), keepCurrent = has(opts, '--keep-current'), noWait = has(opts, '--no-wait'), allowPartial = has(opts, '--allow-partial'), timings = has(opts, '--timings')
-        if (!opts[0]) throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh index <repository-id or path> [--rev <commit-ish> [--keep-current]] [--no-wait] [--allow-partial] [--timings]')
+        // The adapters that can are kept warm for the next index, which then parses only what changed (#625); the host inherits the variable.
+        if (has(opts, '--warm')) process.env.PROOFMESH_WARM = '1'
+        if (!opts[0]) throw new ProofmeshError('INVALID_ARGUMENT', 'usage: proofmesh index <repository-id or path> [--rev <commit-ish> [--keep-current]] [--no-wait] [--allow-partial] [--timings] [--warm]')
         const jobs = Catalog.open(dataDir)
         let jobId: string
         // Every index is a job row, so status and get_job see it; one the MCP server spawned names its row with --job.

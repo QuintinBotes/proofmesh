@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import { builtinModules, createRequire } from 'node:module'
+import net from 'node:net'
 import path from 'node:path'
 import readline from 'node:readline'
 import type * as TS from 'typescript'
@@ -11,7 +12,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.50'
+const VERSION = '0.2.51'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -26,6 +27,8 @@ let capturedOnly = false
 let clientRules: ClientRule[] = []
 let externalInputs: string[] = []
 let files: Array<{ path: string; language: string }> = []
+/** A warm process, kept between indexes (see serveAt). */
+const serving = process.argv[2] === '--serve'
 /** One program per set of project configurations with equal options; `program` and `checker` are those of the project whose file is being read. */
 type Project = { program: TS.Program; checker: TS.TypeChecker; host: TS.CompilerHost; byName: boolean }
 const projects: Project[] = []
@@ -230,6 +233,10 @@ const DEFAULT_OPTIONS: TS.CompilerOptions = { allowJs: true, noEmit: true, skipL
  * them: a workspace member's sources are read by every project that imports it by name (#751).
  */
 const sourceFiles = new Map<string, TS.SourceFile>()
+/** The keys of sourceFiles this index has read (warm process only). */
+const readNow = new Set<string>()
+/** The programs' option groups of the last index in a warm process: when they change, no file it kept is read again. */
+let lastGroups: string | undefined
 const registry = ts.createDocumentRegistry()
 const resolutionCaches = new Map<string, TS.ModuleResolutionCache>()
 /** Options that name a project's own output or configuration file and do not change how a module resolves. */
@@ -269,10 +276,13 @@ function createProject(rootNames: string[], options: TS.CompilerOptions, progres
     const parsed = `${typeof languageVersion === 'object' ? `${languageVersion.languageVersion}|${languageVersion.impliedNodeFormat}` : languageVersion}|${fileName.endsWith('.d.ts') ? '' : settings}`
     const key = `${fileName}|${parsed}`
     let sf = sourceFiles.get(key)
+    // A warm process checks each file it kept against the text it reads now, once an index (#625): a changed or removed file is read again.
+    if (sf && serving && !readNow.has(key) && host.readFile(fileName) !== sf.text) { sourceFiles.delete(key); sf = undefined }
     if (!sf) {
       sf = parseSource(fileName, languageVersion, parsed, host) ?? getSourceFile(fileName, languageVersion, onError, shouldCreate)
       if (sf) { sourceFiles.set(key, sf); parseKeys.set(sf, `${rel(fileName)}|${parsed}`) }
     }
+    if (sf && serving) readNow.add(key)
     return sf
   }
   if (sfcs.size) {
@@ -373,6 +383,11 @@ function buildProjects(): void {
   // Reading members by name may at most add MEMBER_READS times the workspace's sources to what the programs read, largest program first.
   // Past that a program is built without them: its imports of members stay unresolved, as before #712, and the load stays bounded (#751).
   let allowance = MEMBER_READS * files.length
+  // A file is bound once and shared by programs as they are made (sourceFiles); a warm process shares it with a later index only while the
+  // programs' options are the same, so a file is never bound under options a cold index would not first bind it with.
+  const groupsNow = JSON.stringify([...groups.keys()])
+  if (serving && groupsNow !== lastGroups) sourceFiles.clear()
+  lastGroups = groupsNow
   for (const { options, rootNames, mine } of [...groups.values()].sort((a, b) => b.mine.length - a.mine.length)) {
     let project: Project
     const roots = new Set(rootNames)
@@ -525,7 +540,8 @@ const blankKey = (parseKey: string, text: string) => `b${createHash('sha256').up
 const blankable = (fileName: string) => /\.(ts|tsx|mts|cts)$/.test(fileName) && !/\.d\.[cm]?ts$/.test(fileName) && inWorkspace(fileName) && !sfcs.has(fileName)
 /** A workspace source as the compiler host would parse it, with its blank bodies (see Blanks) when the store has them; undefined leaves it to the host. */
 function parseSource(fileName: string, languageVersion: TS.ScriptTarget | TS.CreateSourceFileOptions, parsed: string, host: TS.CompilerHost): TS.SourceFile | undefined {
-  if (!outlineStore || share || !blankable(fileName)) return undefined
+  // A warm process parses whole: a file it keeps may be analysed by a later index, and whole is what blank bodies stand in for.
+  if (!outlineStore || share || serving || !blankable(fileName)) return undefined
   let text: string | undefined
   try { text = host.readFile(fileName) } catch { return undefined }
   if (text === undefined) return undefined
@@ -3312,12 +3328,15 @@ function analyze(paths: string[]) {
   return pieces
 }
 
-const send = (msg: unknown) => process.stdout.write(JSON.stringify(msg) + '\n')
-readline.createInterface({ input: process.stdin }).on('line', (line) => {
+/** Where replies go: stdout, or the connection a warm process is serving (#625). */
+let out: { write(s: string): unknown } = process.stdout
+const send = (msg: unknown) => out.write(JSON.stringify(msg) + '\n')
+function handle(line: string, done: () => void): void {
   let req: { id: number; method: string; params: any }
   try { req = JSON.parse(line) } catch { return }
   try {
     if (req.method === 'initialize') {
+      if (serving) reset()
       workspace = req.params.workspace
       capturedOnly = req.params.config?.captured_only === true
       clientRules = Array.isArray(req.params.config?.clients) ? req.params.config.clients : []
@@ -3344,10 +3363,13 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       const pieces = analyze(req.params.paths)
       send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `phase analyze ${Math.round(performance.now() - started)} ms` } })
       let chunk = `{"jsonrpc":"2.0","id":${JSON.stringify(req.id)},"result":`
-      for (const p of pieces) { chunk += p; if (chunk.length >= 1 << 20) { process.stdout.write(chunk); chunk = '' } }
-      process.stdout.write(`${chunk}}\n`)
+      for (const p of pieces) { chunk += p; if (chunk.length >= 1 << 20) { out.write(chunk); chunk = '' } }
+      out.write(`${chunk}}\n`)
     } else if (req.method === 'shutdown') {
       send({ jsonrpc: '2.0', id: req.id, result: {} })
+      done()
+    } else if (req.method === 'exit') {
+      // A warm process another build of the adapter replaces (#625).
       process.exit(0)
     } else {
       send({ jsonrpc: '2.0', id: req.id, error: { code: -32601, message: `unknown method ${req.method}` } })
@@ -3355,4 +3377,64 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   } catch (e) {
     send({ jsonrpc: '2.0', id: req.id, error: { code: -32603, message: e instanceof Error ? e.message : String(e) } })
   }
-})
+}
+
+/**
+ * Everything an index builds, cleared before the next one in a warm process (#625). Only parsed and bound files are kept (sourceFiles,
+ * and what is worked out from a file's text alone: parseKeys, textDigests); every other input is read again as a cold process reads it.
+ */
+function reset(): void {
+  for (const c of [projectOf, declLocal, navigationByFile, navigationKeys, overloadOrdinals, overloadedSymbols, declarationKeys, constructorOf, resourceLocal, declaredTables, prismaTables, routeFacts, symbolsByFile, globalSites,
+    unitKeys, named, refNames, localFunctions, byteMaps, sfcs, components, relOf, resolutionCaches, resolverOf, blankedFiles, parseWhole, siteBlanks, outlinesKept, programDigests, libraries, declaredEndpoints, nextKeys, nextRoots]) c.clear()
+  projects.length = routeSites.length = resolverRoots.length = 0
+  program = undefined
+  externalInputs = []
+  outlineDigest = ''
+  outlineStore = outlineVocab = tape = share = undefined
+  reparsing = false
+  // Files no program of the last index read are dropped, so the process holds one working tree's files, not every tree it has seen.
+  if (readNow.size) for (const key of sourceFiles.keys()) if (!readNow.has(key)) sourceFiles.delete(key)
+  readNow.clear()
+}
+
+/**
+ * A warm process (#625): the host starts this adapter with `--serve <socket>` and connects to it for each index of one repository, one at
+ * a time, instead of starting it. Between indexes it keeps the parsed and bound files, so an index parses and binds only those whose text
+ * changed. It leaves when idle for PROOFMESH_WARM_IDLE_MS, or after an index that left it over PROOFMESH_WARM_MAX_MB resident.
+ */
+const serveAt = process.argv[2] === '--serve' ? process.argv[3] : undefined
+if (!serveAt) readline.createInterface({ input: process.stdin }).on('line', (line) => handle(line, () => process.exit(0)))
+else {
+  const idleMs = Number(process.env.PROOFMESH_WARM_IDLE_MS) || 15 * 60_000, maxMb = Number(process.env.PROOFMESH_WARM_MAX_MB) || 4096
+  let busy = false, idle: NodeJS.Timeout | undefined, settle: NodeJS.Timeout | undefined
+  const leave = () => process.exit(0)
+  const arm = () => { clearTimeout(idle); idle = setTimeout(leave, idleMs) }
+  const server = net.createServer((socket) => {
+    // One index of a repository runs at a time; a second connection is refused, and the host starts the adapter cold for it.
+    if (busy) { socket.destroy(); return }
+    busy = true
+    clearTimeout(idle)
+    out = socket
+    socket.on('error', () => {})
+    readline.createInterface({ input: socket }).on('line', (line) => handle(line, () => socket.end()))
+    socket.on('close', () => {
+      out = process.stdout
+      reset()
+      busy = false
+      arm()
+      // Measured once the index that just ended has sealed (a collection beside it would slow it), and only if no other index came.
+      clearTimeout(settle)
+      settle = setTimeout(() => {
+        if (busy) return
+        ;(globalThis as { gc?: () => void }).gc?.()
+        if (process.memoryUsage().rss > maxMb * 1048576) leave()
+      }, 5000)
+    })
+  })
+  server.on('error', () => process.exit(1))
+  server.listen(serveAt, () => {
+    fs.chmodSync(serveAt, 0o600)
+    process.on('exit', () => { for (const f of [serveAt, `${serveAt}.pid`]) try { fs.rmSync(f, { force: true }) } catch { /* gone */ } })
+    arm()
+  })
+}

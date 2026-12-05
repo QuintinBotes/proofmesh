@@ -7238,6 +7238,28 @@
     "FR11281": [
       "packages/proofmesh/test/cold-build.test.ts"
     ],
+    "FR11220": [
+      "packages/proofmesh/test/typescript-warm-625.test.ts"
+    ],
+    "FR11221": [
+      "packages/proofmesh/test/typescript-warm-625.test.ts"
+    ],
+    "FR11222": [
+      "packages/proofmesh/test/typescript-warm-625.test.ts"
+    ],
+    "FR11223": [
+      "packages/proofmesh/test/typescript-warm-625.test.ts"
+    ],
+    "FR11224": [
+      "packages/proofmesh/test/typescript-warm-625.test.ts"
+    ],
+    "FR11225": [
+      "packages/proofmesh/test/plugin.test.ts"
+    ],
+    "FR11226": [
+      "packages/proofmesh/test/typescript-warm-625.test.ts",
+      "packages/proofmesh/test/plugin.test.ts"
+    ],
     "FR11110": [
       "packages/proofmesh/test/docs-tables-scale.test.ts"
     ],

@@ -55,7 +55,8 @@ describe('A13 the Claude Code plugin: skill, MCP registration, commands, and hoo
     const state = tmpDir('pm-plugin-state-')
     // The quiet period outlasts the gap between the two hook calls below even on a loaded machine (each spawns Node and the CLI), so
     // the second edit lands while the runner waits, which is what the single-index assertion is about.
-    const env = { PATH: `${shim}:${process.env.PATH}`, PROOFMESH_DATA_DIR: dataDir, PROOFMESH_HOOK_QUIET_MS: '10000', PROOFMESH_HOOK_STATE: state }
+    // Debug logs show how each background index reached the TypeScript adapter (#625); the warm process it leaves stops soon after.
+    const env = { PATH: `${shim}:${process.env.PATH}`, PROOFMESH_DATA_DIR: dataDir, PROOFMESH_HOOK_QUIET_MS: '10000', PROOFMESH_HOOK_STATE: state, PROOFMESH_LOG_LEVEL: 'debug', PROOFMESH_WARM_IDLE_MS: '5000' }
     const fresh = () => JSON.parse(cli(['--data-dir', dataDir, 'status', repoId, '--fresh', '--json']).stdout) as { current: boolean; changed_count: number; snapshot_id: string }
     const current = () => { const c = Catalog.open(dataDir); try { return c.currentSnapshot(repoId)!.id } finally { c.close() } }
 
@@ -81,6 +82,10 @@ describe('A13 the Claude Code plugin: skill, MCP registration, commands, and hoo
     expect(hook('session', { cwd: repo }, env)?.additionalContext).toBe(`Proofmesh's snapshot ${before} of ${path.basename(repo)} is behind the working tree: 1 files changed. A background index has started; until it publishes, answers are as of that snapshot.`)
     await until(() => current() !== before && !fs.existsSync(path.join(state, `${repoId}.lock`)))
     expect(fresh().current).toBe(true)
+    // FR11225 (FR11226): the runner indexes with a warm TypeScript adapter: the first background index starts it, the next one connects to it.
+    const log = fs.readFileSync(path.join(state, `${repoId}.log`), 'utf8')
+    expect(log.indexOf('"warm adapter started"')).toBeGreaterThanOrEqual(0)
+    expect(log.indexOf('"warm adapter connected"')).toBeGreaterThan(log.indexOf('"warm adapter started"'))
   }, 600000)
 
   it('A13 an edit outside every registered repository, or without Proofmesh installed, does nothing', async () => {
