@@ -6880,6 +6880,33 @@
     "FR10804": [
       "packages/proofmesh/test/write-overlap-624.test.ts"
     ],
+    "FR10940": [
+      "packages/proofmesh/test/oss-retest8-1092.test.ts"
+    ],
+    "FR10941": [
+      "packages/proofmesh/test/oss-retest8-1092.test.ts"
+    ],
+    "FR10942": [
+      "packages/proofmesh/test/oss-retest8-1092.test.ts"
+    ],
+    "FR10943": [
+      "packages/proofmesh/test/oss-retest8-1092.test.ts"
+    ],
+    "FR10944": [
+      "packages/proofmesh/test/oss-retest8-1092.test.ts"
+    ],
+    "FR10945": [
+      "packages/proofmesh/test/oss-retest8-1092.test.ts"
+    ],
+    "FR10946": [
+      "packages/proofmesh/test/oss-retest8-1092.test.ts"
+    ],
+    "FR10947": [
+      "packages/proofmesh/test/oss-retest8-1092.test.ts"
+    ],
+    "FR10948": [
+      "packages/proofmesh/test/oss-retest8-1092.test.ts"
+    ],
     "FR10960": [
       "packages/proofmesh/test/go-routeregister-1094.test.ts"
     ],

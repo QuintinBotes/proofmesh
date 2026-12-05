@@ -16,6 +16,7 @@
 import type { AnalyzeResponse } from '../core/generated.js'
 import { CAP } from './constrained/common.js'
 import { route, routeScore } from '../links/index.js'
+import { isTestPath } from '../query/tests.js'
 
 type Rel = AnalyzeResponse['relationships'][number]
 type Range = Rel['site']['range']
@@ -70,7 +71,9 @@ export function linkHttp<P extends { id: string }>(code: CodeSym[], endpoints: E
   }
   // Declared endpoints: the symbols of an API description; one that code serves is the same operation, one a unique operationId names is served by that function.
   const functions = new Map<string, string[]>()
-  for (const c of code) if (c.kind === 'function' || c.kind === 'method') functions.set(normalName(c.name), [...(functions.get(normalName(c.name)) ?? []), refOf(c.producer, c.local_id)])
+  // A function in test code is no handler for a described endpoint: a name match there is a helper that shares the operationId (#1100); Go keeps no test-named directories in its test rule, so a test or e2e directory counts here too.
+  const testCode = (path?: string) => !!path && (isTestPath(path) || /(^|\/)(tests?|e2e|testing)\//.test(path))
+  for (const c of code) if ((c.kind === 'function' || c.kind === 'method') && !testCode(c.path)) functions.set(normalName(c.name), [...(functions.get(normalName(c.name)) ?? []), refOf(c.producer, c.local_id)])
   const declared = endpoints.filter((e) => e.producer === 'build').sort((a, b) => (a.path === b.path ? a.range.start_byte - b.range.start_byte : a.path < b.path ? -1 : 1))
   for (const d of declared) {
     const o = op(d.qualified_name)

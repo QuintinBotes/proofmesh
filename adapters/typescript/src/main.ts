@@ -11,7 +11,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.46'
+const VERSION = '0.2.45'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -2010,7 +2010,7 @@ const NEST_VERBS = new Map([['Get', 'GET'], ['Post', 'POST'], ['Put', 'PUT'], ['
 /** A call that may register an Express route (a path and a handler) or mount a router, or a class that may be a NestJS controller. */
 function isRouteSite(n: TS.Node): n is TS.CallExpression | TS.ClassDeclaration {
   if (ts.isClassDeclaration(n)) return !!ts.getDecorators(n)?.length
-  if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && VSCODE_CALLS.has(n.expression.text)) return true
+  if (ts.isCallExpression(n) && vscodeCallee(n)) return true
   if (!ts.isCallExpression(n) || !ts.isPropertyAccessExpression(n.expression)) return false
   // `app.get('env')` reads a setting: a route has a path and at least one handler.
   // Hono mounts a sub-app with `app.route(prefix, sub)`.
@@ -2362,7 +2362,10 @@ function indexAngular(progress: () => void): void {
   }
 }
 
-const VSCODE_CALLS = new Set(['registerSingleton', 'registerAction2'])
+const VSCODE_CALLS = new Set(['registerSingleton', 'registerAction2', 'registerWorkbenchContribution2'])
+/** `registerWorkbenchContribution2(id, C, phase)`, or the older `Registry.as<...>(...).registerWorkbenchContribution(C, phase)`: the call's name, else undefined (#1092). */
+const vscodeCallee = (n: TS.CallExpression): string | undefined =>
+  ts.isIdentifier(n.expression) && VSCODE_CALLS.has(n.expression.text) ? n.expression.text : ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === 'registerWorkbenchContribution' ? 'registerWorkbenchContribution' : undefined
 
 /**
  * VS Code's wiring (FR10620 to FR10626). `registerSingleton(IFoo, Foo, ...)`, where `IFoo` is made by `createDecorator<IFoo>('foo')`, makes `Foo`
@@ -2384,7 +2387,8 @@ function indexVscode(progress: () => void): void {
     return sym?.declarations ?? []
   }
   for (const node of routeSites) {
-    if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression) || !VSCODE_CALLS.has(node.expression.text)) continue
+    const callee = ts.isCallExpression(node) ? vscodeCallee(node) : undefined
+    if (!ts.isCallExpression(node) || !callee) continue
     progress()
     const sf = node.getSourceFile(), file = rel(sf.fileName)
     use(projectOf.get(file)!)
@@ -2392,7 +2396,20 @@ function indexVscode(progress: () => void): void {
     const site = { path: file, range: range(sf, node.getStart(sf), node.getEnd()) }, facts = routeFacts.get(file) ?? routeFacts.set(file, []).get(file)!
     const [first, secondArg] = node.arguments
     const second = secondArg && ts.isNewExpression(secondArg) && ts.isIdentifier(secondArg.expression) && secondArg.expression.text === 'SyncDescriptor' && secondArg.arguments?.[0] ? secondArg.arguments[0] : secondArg
-    if (node.expression.text === 'registerSingleton') {
+    if (callee === 'registerWorkbenchContribution2' || callee === 'registerWorkbenchContribution') {
+      // The class is the first argument of the old form and the second of the new one, which starts with an id.
+      const classArg = callee === 'registerWorkbenchContribution' ? first : secondArg, phaseArg = node.arguments[callee === 'registerWorkbenchContribution' ? 1 : 2]
+      const impl = classArg && (ts.isIdentifier(classArg) || ts.isPropertyAccessExpression(classArg)) ? resolveCall(classArg) : undefined
+      const implId = impl?.resolution === 'resolved' && impl.target && 'symbol' in impl.target ? impl.target.symbol : undefined
+      if (!implId) continue
+      const cname = classArg!.getText(sf), id = (callee === 'registerWorkbenchContribution2' ? stringOf(first) : undefined) ?? cname
+      const name = `contribution ${id}`, local = `fw#endpoint#${name}`
+      if (!declaredEndpoints.has(local)) { declaredEndpoints.add(local); symbolsByFile.get(file)!.push({ local_id: local, path: file, kind: 'endpoint', name: id, qualified_name: name, range: site.range, signature: null }) }
+      const phase = phaseArg?.getText(sf).replace(/^.*\./, '')
+      facts.push({ type: 'registered_as', origin: 'framework_adapter', source: { symbol: implId }, site, resolution: 'resolved', target: { symbol: local }, detail: { rule: 'vscode_contribution', ...(phase ? { phase } : {}) } })
+      continue
+    }
+    if (callee === 'registerSingleton') {
       if (!first || !second || !ts.isIdentifier(first)) continue
       const service = declsOf(first), made = service.find((d) => ts.isVariableDeclaration(d) && d.initializer && ts.isCallExpression(d.initializer) && ts.isIdentifier(d.initializer.expression) && d.initializer.expression.text === 'createDecorator')
       if (!made) continue

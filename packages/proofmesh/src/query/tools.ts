@@ -723,6 +723,12 @@ const typeWithItsConstructors = (hits: SymbolRow[]): SymbolRow | undefined => {
   return type && hits.every((s) => s === type || (s.kind === 'constructor' && s.qualified_name.startsWith(`${type.qualified_name}.`)) || (s.kind === 'job' && s.qualified_name === type.qualified_name)) ? type : undefined
 }
 
+/** The type among a same-named variable and one type-like declaration: TypeScript declaration merging, as `const IFoo = createDecorator<IFoo>()` beside `interface IFoo` (#1098). */
+const variableAndType = (hits: SymbolRow[]): SymbolRow | undefined => {
+  const types = hits.filter((s) => ['class', 'interface', 'type_alias', 'enum'].includes(s.kind))
+  return hits.length === 2 && types.length === 1 && hits.some((s) => s.kind === 'variable') ? types[0] : undefined
+}
+
 /** The symbol a `{ name, path }` names: its lean name, else its plain name, else the dotted tail of its lean name, unique in that file (FR100, FR3221). */
 function symbolNamed(db: Database.Database, named: { name: string; path: string }): string {
   const inFile = db.prepare(`${SYMBOL_SQL} where f.path = ? order by s.start_line, s.start_byte, s.qualified_name, s.kind, s.id`).all(named.path) as SymbolRow[]
@@ -731,7 +737,7 @@ function symbolNamed(db: Database.Database, named: { name: string; path: string 
   if (part) return part
   const hits = exact.length ? exact : inFile.some((s) => s.name === named.name) ? inFile.filter((s) => s.name === named.name) : inFile.filter((s) => endsWithName(s, named.name))
   if (hits.length === 1) return hits[0]!.id
-  const type = typeWithItsConstructors(hits)
+  const type = typeWithItsConstructors(hits) ?? variableAndType(hits)
   if (type) return type.id
   if (!hits.length) throw new ProofmeshError('NOT_FOUND', `no symbol named ${named.name} in ${named.path}${inFile.length ? '' : ' (no symbols in that file)'}`)
   const candidates = hits.map((s) => symbolRow(s, true))
@@ -1947,7 +1953,17 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
 
   find_clusters(ctx, input) {
     if (input.subject_id && input.path) throw new ProofmeshError('INVALID_ARGUMENT', 'give subject_id or path')
-    let path = input.path === undefined ? undefined : fileAt(ctx, String(input.path)).path
+    let dir: string[] | undefined
+    let path: string | undefined
+    if (input.path !== undefined) {
+      try { path = fileAt(ctx, String(input.path)).path } catch (e) {
+        // A directory is the clusters of the indexed files under it (#1099).
+        if (!(e instanceof ProofmeshError) || e.details.detail !== 'path_not_indexed' || e.details.disposition !== 'not found') throw e
+        const prefix = `${String(e.details.path).replace(/\/+$/, '')}/`
+        dir = (ctx.db.prepare("select path from file where disposition = 'indexed' and substr(path, 1, ?) = ?").all(prefix.length, prefix) as Array<{ path: string }>).map((r) => r.path)
+        if (!dir.length) throw e
+      }
+    }
     if (input.subject_id) {
       const row = ctx.db.prepare(`select path from file where disposition='indexed' and id=coalesce((select file_id from symbol where id=?),?)`).get(input.subject_id, input.subject_id) as { path: string } | undefined
       if (!row) throw new ProofmeshError('NOT_FOUND', 'subject has no indexed file in this snapshot')
@@ -1956,7 +1972,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     const result = fileClusters(ctx.db, ctx.snapshot.id, input)
     const cluster = path === undefined ? undefined : result.byPath.get(path)
     const shared = path === undefined ? result.shared : result.shared.filter(f => f.path === path)
-    const groups = path === undefined ? result.clusters.filter(c => c.files > 1 || result.tiny || input.include_singletons) : cluster ? [cluster] : []
+    const dirClusters = dir ? [...new Map(dir.flatMap(p => result.byPath.get(p) ?? []).map(c => [c.id, c])).values()] : undefined
+    const groups = dirClusters ?? (path === undefined ? result.clusters.filter(c => c.files > 1 || result.tiny || input.include_singletons) : cluster ? [cluster] : [])
     const members = cluster ? result.members.get(cluster.id)! : []
     const boundaries = cluster ? [...result.boundaries.get(cluster.id)!].sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1)).map(([target, edges]) => ({ target, edges })) : []
     const offset = ctx.page.offset, limit = ctx.limits.max_rows
@@ -1971,7 +1988,8 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
     return { data, total, more, shrink: path === undefined ? 'clusters' : 'members',
       stop_reasons: more || shared.length > limit || boundaries.length > limit ? ['max_rows'] : [],
       limitations: [...(result.tiny ? ['Fewer than 20 indexed files in scope. All form one cluster.'] : []),
-        ...(path && !cluster && !shared.length ? ['The subject is excluded by the file filters.'] : [])],
+        ...(path && !cluster && !shared.length ? ['The subject is excluded by the file filters.'] : []),
+        ...(dir ? [`The path is a directory: these are the clusters of its ${dir.length} indexed files. A cluster can span far more files than the directory.`] : [])],
       lean: d => [...(d.clusters as typeof data.clusters).map(c => `${quote(c.label)} ${quote(c.representative)} files=${c.files} cohesion=${c.cohesion} id=${c.id}`),
         ...(d.members as typeof data.members).map(m => `${quote(m.path)} internal_degree=${m.internal_degree}`),
         ...(d.boundaries as typeof data.boundaries).map(b => `to=${b.target} edges=${b.edges}`),
