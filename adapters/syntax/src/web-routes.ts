@@ -56,7 +56,7 @@ export async function webRouteFacts(deps: RouteDeps) {
       try {
         const range = (n: Node, o = at) => ({ start_byte: o[n.startIndex]!, end_byte: Math.max(o[n.endIndex]!, o[n.startIndex]! + 1), start_line: n.startPosition.row + 1, end_line: n.endPosition.row + 1 })
         // `draw(:name)` reads config/routes/name.rb (FR11360): its own parse stays open until this file's routes are made.
-        const dir = file.replace(/routes\.rb$/, 'routes/'), loaded = new Map<string, { root: Node; file: string }>(), texts = new Map<string, number[]>()
+        const dir = file.replace(/routes\.rb$/, 'routes/'), loaded = new Map<string, { root: Node; file: string }>(), texts = new Map<string, Uint32Array>()
         if (language === 'ruby') for (const f of files.filter((g) => g.startsWith(dir) && g.endsWith('.rb'))) {
           const t = deps.read(f), p = await deps.parse('ruby', t)
           closers.push(p.done); loaded.set(f.slice(dir.length, -3), { root: p.root, file: f }); texts.set(f, byteOffsets(t))
