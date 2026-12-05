@@ -7291,6 +7291,15 @@
     "FR11302": [
       "packages/proofmesh/test/rebuild-checkers-1144.test.ts"
     ],
+    "FR11370": [
+      "packages/proofmesh/test/enum-errors-1155.test.ts"
+    ],
+    "FR11371": [
+      "packages/proofmesh/test/enum-errors-1155.test.ts"
+    ],
+    "FR11372": [
+      "packages/proofmesh/test/enum-errors-1155.test.ts"
+    ],
     "FR11110": [
       "packages/proofmesh/test/docs-tables-scale.test.ts"
     ],
