@@ -7281,6 +7281,12 @@
     "FR11391": [
       "packages/proofmesh/test/trace-file-source-1160.test.ts"
     ],
+    "FR11480": [
+      "packages/proofmesh/test/find-symbols-rank-1176.test.ts"
+    ],
+    "FR11481": [
+      "packages/proofmesh/test/find-symbols-rank-1176.test.ts"
+    ],
     "FR11310": [
       "packages/proofmesh/test/ts-fallback-callee-1145.test.ts"
     ],
