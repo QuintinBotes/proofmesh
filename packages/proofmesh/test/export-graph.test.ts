@@ -87,7 +87,7 @@ describe('FR2103 FR2104 snapshot graph exports', () => {
     const sealed = path.join(dir, 'snapshots', index.snapshotId + '.db')
     fs.chmodSync(sealed, 0o600)
     const db = new Database(sealed)
-    db.exec("drop index symbol_by_key; drop index assertion_unresolved_by_callee; alter table assertion drop column detail; update symbol set stable_key = 'shared' where name in ('entry', 'target')")
+    db.exec("drop index symbol_by_key; drop index assertion_unresolved_by_callee; drop index if exists assertion_overload_declaration; drop index if exists assertion_overload_use; alter table assertion drop column detail; update symbol set stable_key = 'shared' where name in ('entry', 'target')")
     db.close()
     const catalog = new Database(path.join(dir, 'catalog.db'))
     catalog.prepare('update snapshot set store_digest = ? where id = ?').run(sha256File(sealed), index.snapshotId)

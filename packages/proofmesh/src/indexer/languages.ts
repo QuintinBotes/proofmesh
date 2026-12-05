@@ -28,6 +28,8 @@ export type AdapterSpec = {
   sha256?: string
   /** The syntax tier reads this adapter's files when it is unavailable, fails on a file, or dies (FR311, FR313). */
   fallback?: boolean
+  /** The adapter can serve indexes from a warm process (`--serve <socket>`, warm.ts). */
+  warm?: boolean
   /** Settings the core passes at initialize, beside the repository's own configuration for the adapter. */
   config?: () => Record<string, unknown>
 }
@@ -86,7 +88,7 @@ const resolved = (name: string): string => found.get(name) ?? found.set(name, cr
 export const BUILT_IN: AdapterSpec[] = [
   {
     // Vue and Svelte components are TypeScript or JavaScript in a container: their script blocks join the project (FR2280).
-    id: 'typescript', languages: new Set(['typescript', 'javascript', 'vue', 'svelte', 'astro']), extensions: TS, fallback: true,
+    id: 'typescript', languages: new Set(['typescript', 'javascript', 'vue', 'svelte', 'astro']), extensions: TS, fallback: true, warm: true,
     // Prisma schemas name the tables Prisma Client code queries (A36); the syntax tier still analyses them as sources.
     // An Angular component's `templateUrl` names any HTML file (`app.html` as much as `app.component.html`), so every HTML file is captured with the adapter's configuration (#882).
     isConfig: (name) => /^(tsconfig|jsconfig)(\..+)?\.json$/.test(name) || name === 'package.json' || /\.prisma$/i.test(name) || isHtml(name),
