@@ -143,11 +143,14 @@ export function boundaryAreas(policy: Policy, db: Database.Database) {
     return membership
   }
   for (const row of db.prepare('select path from file').iterate() as Iterable<{ path: string }>) areaOf(row.path)
-  const generated = generatedPaths(db)
-  return (from: string, to: string, test = false, typeOnly = false) => {
+  const generated = generatedPaths(db), testPaths = new Map<string, boolean>()
+  // A check asks of millions of relationships between far fewer files (#1078).
+  const testPath = (file: string) => { let t = testPaths.get(file); if (t === undefined) testPaths.set(file, t = isTestPath(file)); return t }
+  const siblings = policy.rules.some(r => r.deny_siblings)
+  const denied = (from: string, to: string, test = false, typeOnly = false) => {
     const a = areaOf(from), b = to.startsWith('package:') ? null : areaOf(to)
     if (generated.has(from) || generated.has(to)) return []
-    const testing = test || isTestPath(from) || isTestPath(to)
+    const testing = test || testPath(from) || testPath(to)
     return policy.rules.filter(r => {
       if ((testing && !r.include_tests) || (typeOnly && r.ignore_type_only)) return false
       if (r.may_use) return to === r.may_use && !(a && r.only!.includes(a.name))
@@ -157,4 +160,8 @@ export function boundaryAreas(policy: Policy, db: Database.Database) {
       return !!b && r.deny!.includes(b.name)
     })
   }
+  // Files of one class get the same rules from `denied` at either end: their area, sibling where a rule compares them, test path and generated
+  // (and the path itself where it reads as a package's).
+  const classOf = (file: string) => { const a = areaOf(file); return JSON.stringify([a?.name ?? null, siblings ? a?.sibling ?? null : null, testPath(file), generated.has(file), file.startsWith('package:') ? file : null]) }
+  return Object.assign(denied, { classOf })
 }

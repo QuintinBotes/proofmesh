@@ -6631,6 +6631,24 @@
     "FR10656": [
       "packages/proofmesh/test/go-method-sets-1013.test.ts"
     ],
+    "FR10900": [
+      "packages/proofmesh/test/go-boundaries-1090.test.ts"
+    ],
+    "FR10901": [
+      "packages/proofmesh/test/go-boundaries-1090.test.ts"
+    ],
+    "FR10902": [
+      "packages/proofmesh/test/go-boundaries-1090.test.ts"
+    ],
+    "FR10903": [
+      "packages/proofmesh/test/go-boundaries-1090.test.ts"
+    ],
+    "FR10904": [
+      "packages/proofmesh/test/go-boundaries-1090.test.ts"
+    ],
+    "FR10905": [
+      "packages/proofmesh/test/go-boundaries-1090.test.ts"
+    ],
     "FR10492": [
       "packages/proofmesh/test/backstage-router-factory-1015.test.ts"
     ],
@@ -6796,6 +6814,33 @@
     "FR10783": [
       "packages/proofmesh/test/typescript-store-writes-687.test.ts"
     ],
+    "FR10844": [
+      "packages/proofmesh/test/ts-enum-members-1075.test.ts"
+    ],
+    "FR10845": [
+      "packages/proofmesh/test/ts-enum-members-1075.test.ts"
+    ],
+    "FR10846": [
+      "packages/proofmesh/test/ts-enum-members-1075.test.ts"
+    ],
+    "FR10847": [
+      "packages/proofmesh/test/ts-enum-members-1075.test.ts"
+    ],
+    "FR10848": [
+      "packages/proofmesh/test/ts-enum-members-1075.test.ts"
+    ],
+    "FR10840": [
+      "packages/proofmesh/test/ts-destructured-exports-1074.test.ts"
+    ],
+    "FR10841": [
+      "packages/proofmesh/test/ts-destructured-exports-1074.test.ts"
+    ],
+    "FR10842": [
+      "packages/proofmesh/test/ts-destructured-exports-1074.test.ts"
+    ],
+    "FR10843": [
+      "packages/proofmesh/test/ts-destructured-exports-1074.test.ts"
+    ],
     "FR10824": [
       "packages/proofmesh/test/duplicates-cap-1073.test.ts"
     ],
@@ -6834,6 +6879,84 @@
     ],
     "FR10804": [
       "packages/proofmesh/test/write-overlap-624.test.ts"
+    ],
+    "FR10870": [
+      "packages/proofmesh/test/boundaries-1078.test.ts",
+      "packages/proofmesh/test/boundaries.test.ts"
+    ],
+    "FR10871": [
+      "packages/proofmesh/test/boundaries-1078.test.ts"
+    ],
+    "FR10872": [
+      "packages/proofmesh/test/entry-points-950-952-953.test.ts",
+      "packages/proofmesh/test/structure-tools.test.ts"
+    ],
+    "FR10873": [
+      "packages/proofmesh/test/graph-query.test.ts",
+      "packages/proofmesh/test/docs.test.ts"
+    ],
+    "FR10875": [
+      "packages/proofmesh/test/boundaries-1078.test.ts"
+    ],
+    "FR10940": [
+      "packages/proofmesh/test/oss-retest8-1092.test.ts"
+    ],
+    "FR10941": [
+      "packages/proofmesh/test/oss-retest8-1092.test.ts"
+    ],
+    "FR10942": [
+      "packages/proofmesh/test/oss-retest8-1092.test.ts"
+    ],
+    "FR10943": [
+      "packages/proofmesh/test/oss-retest8-1092.test.ts"
+    ],
+    "FR10944": [
+      "packages/proofmesh/test/oss-retest8-1092.test.ts"
+    ],
+    "FR10945": [
+      "packages/proofmesh/test/oss-retest8-1092.test.ts"
+    ],
+    "FR10946": [
+      "packages/proofmesh/test/oss-retest8-1092.test.ts"
+    ],
+    "FR10947": [
+      "packages/proofmesh/test/oss-retest8-1092.test.ts"
+    ],
+    "FR10948": [
+      "packages/proofmesh/test/oss-retest8-1092.test.ts"
+    ],
+    "FR10960": [
+      "packages/proofmesh/test/go-routeregister-1094.test.ts"
+    ],
+    "FR10961": [
+      "packages/proofmesh/test/go-routeregister-1094.test.ts"
+    ],
+    "FR10962": [
+      "packages/proofmesh/test/go-routeregister-1094.test.ts"
+    ],
+    "FR10963": [
+      "packages/proofmesh/test/go-routeregister-1094.test.ts"
+    ],
+    "FR10964": [
+      "packages/proofmesh/test/go-routeregister-1094.test.ts"
+    ],
+    "FR10980": [
+      "packages/proofmesh/test/spring-di-1093.test.ts"
+    ],
+    "FR10981": [
+      "packages/proofmesh/test/spring-di-1093.test.ts"
+    ],
+    "FR10982": [
+      "packages/proofmesh/test/spring-di-1093.test.ts"
+    ],
+    "FR10983": [
+      "packages/proofmesh/test/spring-di-1093.test.ts"
+    ],
+    "FR10984": [
+      "packages/proofmesh/test/spring-di-1093.test.ts"
+    ],
+    "FR10985": [
+      "packages/proofmesh/test/spring-di-1093.test.ts"
     ],
     "FR10815": [
       "packages/proofmesh/test/patch-evidence-kind-1065.test.ts"
@@ -7051,6 +7174,7 @@
     "FR3036": "A maintainer runs node bench/agent/run.mjs --arms builtin,serena,proofmesh --runs 3 with PROOFMESH_AGENT_CAP_USD set; it runs one headless Claude Sonnet session per task, arm and repetition over the TypeORM parity fixture, stops before a run that could pass the cap, and writes bench/agent/out/results.md with pass rate, tokens and cost per arm (bench/agent/results.md records the run for #35).",
     "FR7405": "A maintainer indexes a shallow clone of kubernetes (about a million call sites) into a scratch data directory, starts proofmesh mcp and times find_symbols, get_symbol and get_relationships (inbound) for Scheduler, Kubelet and Framework three times each, then times the same calls from a fresh process each; the p95 of each is under 300 ms. The pull request that closes #705 records the table, the machine and its load.",
     "FR2307": "A maintainer indexes the TypeORM parity fixture (bench/parity/fixture.sh builds it at commit 3d55188c), copies the sealed snapshot, drops the five metric columns from the copy, vacuums both and compares their sizes: the growth stays within 1% (bench/parity/README.md records the run).",
+    "FR10874": "A maintainer copies the data directory of a dotnet/roslyn index (35,511 files, 9.2 million relationships) and of a kubernetes index, registers four layer rules for each, and times proofmesh check, proofmesh docs, and check_boundaries and find_entry_points over proofmesh mcp: check and docs finish within 60 s and the two tools within the default timeout_ms, with the answers of the build before. The pull request that closes #1078 records the times before and after and the machine's load.",
     "FR10023": "A maintainer follows RELEASING.md for a release: packs from the tag, dry-runs and smoke-installs each tarball, and publishes from their own npm login; .github/workflows has no publish step."
   },
   "FR10854": [

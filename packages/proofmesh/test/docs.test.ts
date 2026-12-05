@@ -30,7 +30,7 @@ const read = (dir: string, file: string) => fs.readFileSync(path.join(dir, file)
 /** The bullets of a document outside its Limits section. */
 const bullets = (text: string) => text.split('\n## Limits')[0]!.split('\n').filter((l) => /^\s*- /.test(l))
 
-describe('FR5700 FR5701 FR5702 FR5703 FR5704 FR5705 FR5706 FR5707 proofmesh docs', () => {
+describe('FR5700 FR5701 FR5702 FR5703 FR5704 FR5705 FR5706 FR5707 FR10873 proofmesh docs', () => {
   let r: ReturnType<typeof repository>
   let out: string
   beforeAll(() => { r = repository(); out = tmpDir('pm-docs-out-'); r.render(out) }, 600000)

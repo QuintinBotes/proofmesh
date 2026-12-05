@@ -189,6 +189,14 @@ export function resolveJava(m: Model, rels: Rel[], added: Rel[] = []): Map<Rel, 
       else if (!found.types.length && found.hidden.length) out.set(rel, undeclared(rel, found.hidden))
       continue
     }
+    // A Spring bean's interface, a `@Bean` method's return type and an injected parameter or field name a type the file sees (#1093).
+    if (rel.detail?.rule === 'spring_bean' && rel.detail.name) {
+      const found = resolveType(from, rel.detail.name)
+      const right = found.types.filter((t) => (rel.detail!.form === 'interface' ? t.kind === 'interface' : true))
+      if (right.length) out.set(rel, bind(rel, right, found.rule))
+      else if (!found.types.length && found.hidden.length) out.set(rel, undeclared(rel, found.hidden))
+      continue
+    }
     // `X.class` names a type, as `new X()` does (#968).
     if (rel.type === 'references' && rel.detail?.form === 'class_literal' && rel.detail.name) {
       const found = resolveType(from, rel.detail.name)

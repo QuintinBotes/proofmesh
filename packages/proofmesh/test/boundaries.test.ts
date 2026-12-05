@@ -15,7 +15,7 @@ const check = (...flags: string[]) => run('check', index.repoId, ...flags)
 const register = (arg?: string) => run('repo', 'boundaries', index.repoId, ...(arg ? [arg] : []))
 const ask = (args = {}) => tool(index.dataDir, 'check_boundaries', args).data as unknown as CheckBoundariesData
 
-describe('FR2120 FR2121 FR2122 FR2123 FR2124 FR2125 FR2126 FR2127 architecture rules', () => {
+describe('FR2120 FR2121 FR2122 FR2123 FR2124 FR2125 FR2126 FR2127 FR10870 architecture rules', () => {
   beforeAll(async () => {
     fs.cpSync(fixtureRepo('boundaries'), repo, { recursive: true })
     source = fs.readFileSync(policy, 'utf8')

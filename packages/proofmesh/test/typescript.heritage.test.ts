@@ -119,7 +119,7 @@ describe('FR083 FR084 FR085 FR086 FR087 TypeScript heritage edge cases (fixtures
   it('FR086 one reference per user and target, at its first site, with every use in detail.use; enums are symbols; a shorthand property is a value use', () => {
     const refs = (subject: string) => (tool(dataDir, 'get_relationships', { subject_id: symbolId(dataDir, subject), direction: 'out', types: ['references'] }).data.relationships as Array<Row & { detail: { use: string } }>)
       .map((x) => `${short(x.other.qualified_name)} ${x.site.start_line} ${x.detail.use}`).sort()
-    expect(refs('src/members:kindOf')).toEqual(['Kind 35 type,value'])
+    expect(refs('src/members:kindOf')).toEqual(['Kind 35 type,value', 'Kind.A 36 value'])
     expect(refs('src/members:start')).toEqual(['Job 28 type', 'Plain 28 type', 'Runner 28 type', 'Shape 28 type'])
     expect(refs('src/members:registry')).toEqual(['Counter 38 value'])
   })

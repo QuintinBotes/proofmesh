@@ -5,6 +5,9 @@
  */
 export type Basis = 'observed' | 'inferred'
 
+/** A Go import path that names a package of this module, by its go.mod path and directory, is exact although it lists the package's files as candidates (FR10901). */
+const EXACT_RULE = 'go_import_path'
+
 /** Origins whose assertions suggest a relationship rather than prove it. */
 const INFERRING_ORIGINS = ['contract_match', 'documentation', 'model_hypothesis']
 
@@ -13,13 +16,13 @@ const INFERRING_ORIGINS = ['contract_match', 'documentation', 'model_hypothesis'
  * in the query that reads it.
  */
 export const inferredSql = (a = 'a') =>
-  `(${a}.resolution in ('candidate', 'ambiguous') or ${a}.origin in (${INFERRING_ORIGINS.map((o) => `'${o}'`).join(', ')}) or json_extract(${a}.detail, '$.inferred') is not null)`
+  `((${a}.resolution in ('candidate', 'ambiguous') and coalesce(json_extract(${a}.detail, '$.rule'), '') <> '${EXACT_RULE}') or ${a}.origin in (${INFERRING_ORIGINS.map((o) => `'${o}'`).join(', ')}) or json_extract(${a}.detail, '$.inferred') is not null)`
 
 /** The basis of an assertion; undefined for an unresolved boundary, which is not a relationship. */
 export function basisOf(a: { resolution: string; origin: string; detail: string | Record<string, unknown> | null }): Basis | undefined {
   if (a.resolution === 'unresolved') return undefined
-  if (a.resolution === 'candidate' || a.resolution === 'ambiguous' || INFERRING_ORIGINS.includes(a.origin)) return 'inferred'
   const detail = typeof a.detail === 'string' ? (JSON.parse(a.detail) as Record<string, unknown>) : a.detail
+  if (INFERRING_ORIGINS.includes(a.origin) || ((a.resolution === 'candidate' || a.resolution === 'ambiguous') && detail?.rule !== EXACT_RULE)) return 'inferred'
   return detail?.inferred != null ? 'inferred' : 'observed'
 }
 
