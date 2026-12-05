@@ -12,7 +12,7 @@ const QUIET_MS = Number(process.env.PROOFMESH_HOOK_QUIET_MS ?? 4000)
 const STATE = process.env.PROOFMESH_HOOK_STATE ?? path.join(os.tmpdir(), `proofmesh-hooks-${os.userInfo().uid}`)
 const INSTALL = 'npm i -g proofmesh (until the first release is on npm, build it from a clone: git clone https://github.com/QuintinBotes/proofmesh && cd proofmesh && pnpm install --frozen-lockfile && pnpm build && cd packages/proofmesh && npm link)'
 let installed = true
-const proofmesh = (args) => { const r = spawnSync('proofmesh', args, { encoding: 'utf8' }); if (r.error?.code === 'ENOENT') installed = false; return r }
+const proofmesh = (args, env) => { const r = spawnSync('proofmesh', args, { encoding: 'utf8', ...(env && { env: { ...process.env, ...env } }) }); if (r.error?.code === 'ENOENT') installed = false; return r }
 const file = (id, kind) => path.join(STATE, `${id}.${kind}`)
 // `toPerson` also shows the line to the person (systemMessage); additionalContext alone reaches only Claude.
 const say = (event, text, toPerson) => process.stdout.write(JSON.stringify({ ...(toPerson && { systemMessage: text }), hookSpecificOutput: { hookEventName: event, additionalContext: text } }))
@@ -66,7 +66,8 @@ async function run(id) {
     try {
       for (let wait = edited() + QUIET_MS - Date.now(); wait > 0; wait = edited() + QUIET_MS - Date.now()) await sleep(wait)
       started = Date.now()
-      const r = proofmesh(['index', id])
+      // The TypeScript adapter stays warm between these indexes, so the next one parses only what changed (#625); a CLI without warm adapters ignores the variable.
+      const r = proofmesh(['index', id], { PROOFMESH_WARM: '1' })
       fs.appendFileSync(file(id, 'log'), `${new Date().toISOString()} index exit ${r.status}\n${r.stdout}${r.stderr}`)
     } finally {
       fs.rmSync(file(id, 'lock'), { force: true })

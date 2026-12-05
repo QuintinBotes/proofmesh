@@ -1,4 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { EventEmitter } from 'node:events'
+import type net from 'node:net'
+import { PassThrough } from 'node:stream'
 import { psOutput } from '../core/ps.js'
 import { createRequire } from 'node:module'
 import path from 'node:path'
@@ -53,9 +56,31 @@ export function typescriptAdapterPath(): string {
   return createRequire(import.meta.url).resolve('@proofmesh/adapter-typescript')
 }
 
+/** The environment an adapter process starts with: only what it and the tools it runs read. */
+export const adapterEnv = (budgetMb: number | undefined): NodeJS.ProcessEnv => ({ PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', PROOFMESH_LOG_LEVEL: process.env.PROOFMESH_LOG_LEVEL ?? 'info', DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_NOLOGO: '1', ...(budgetMb ? { DOTNET_GCHeapHardLimit: `0x${(budgetMb * 1048576).toString(16)}` } : {}), ...(process.env.DOTNET_ROOT ? { DOTNET_ROOT: process.env.DOTNET_ROOT } : {}), ...(process.env.NUGET_PACKAGES ? { NUGET_PACKAGES: process.env.NUGET_PACKAGES } : {}), ...(process.env.NODE_COMPILE_CACHE ? { NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE } : {}) })
+
+/** A connection to an adapter's warm process (warm.ts) and that process's id, which leads its own process group. */
+export type WarmConnection = { socket: net.Socket; pid: number }
+/** A warm process as AdapterProcess drives a child: its connection is the adapter's input and output, and its end is the adapter's exit. */
+class WarmChild extends EventEmitter {
+  readonly stdin: net.Socket
+  readonly stdout: net.Socket
+  readonly stderr = new PassThrough()
+  readonly pid: number
+  /** Set once it answered shutdown: it stays for the next index. */
+  released = false
+  constructor({ socket, pid }: WarmConnection) {
+    super()
+    this.stdin = this.stdout = socket
+    this.pid = pid
+    socket.once('close', () => { this.stderr.end(); this.emit('exit', 0, null); this.emit('close', 0, null) })
+  }
+  kill(): boolean { this.stdin.destroy(); return true }
+}
+
 /** .NET adapters run under `dotnet`; JavaScript adapters run under this Node. */
 /** A .dll runs on .NET, a JavaScript file on this Node, and anything else as an executable, so an adapter can be written in any language. */
-const launcher = (entry: string, budgetMb?: number): [string, string[]] => (entry.endsWith('.dll') ? ['dotnet', [entry]] : /\.[cm]?js$/.test(entry) ? [process.execPath, [...NODE_GC_FLAGS, ...(budgetMb ? [`--max-old-space-size=${budgetMb}`] : []), entry]] : [entry, []])
+export const launcher = (entry: string, budgetMb?: number): [string, string[]] => (entry.endsWith('.dll') ? ['dotnet', [entry]] : /\.[cm]?js$/.test(entry) ? [process.execPath, [...NODE_GC_FLAGS, ...(budgetMb ? [`--max-old-space-size=${budgetMb}`] : []), entry]] : [entry, []])
 
 /**
  * Every running adapter, and the signal handlers that exist only while one runs. Adapters are detached, so the terminal's
@@ -104,7 +129,8 @@ export class AdapterProcess {
   phaseMs: Record<string, number> = {}
 
   /** `budgetMb`: the most resident memory the adapter may use; the host stops it past that, and passes the limit to the engine where it can (Node, .NET). */
-  constructor(private readonly entry: string, private readonly timeoutMs = 60000, private readonly rssSampleMs = 3000, private readonly name = path.basename(entry), private readonly maxReplyBytes = MAX_REPLY_LINE_BYTES, private readonly budgetMb: number | undefined = adapterBudgetMb({})) {
+  /** `warm`: a connection to the adapter's warm process (warm.ts), used instead of starting it. */
+  constructor(private readonly entry: string, private readonly timeoutMs = 60000, private readonly rssSampleMs = 3000, private readonly name = path.basename(entry), private readonly maxReplyBytes = MAX_REPLY_LINE_BYTES, private readonly budgetMb: number | undefined = adapterBudgetMb({}), private warm?: WarmConnection) {
     this.start()
   }
 
@@ -149,11 +175,14 @@ export class AdapterProcess {
     this.loading = true
     clearInterval(this.rssTimer)
     const [command, args] = launcher(this.entry, this.budgetMb)
-    const child = this.child = spawn(command, args, {
+    // A warm process is used once: a restart, after a crash or a failure, starts the adapter cold.
+    const warm = this.warm
+    this.warm = undefined
+    const child = this.child = warm ? new WarmChild(warm) as unknown as ChildProcess : spawn(command, args, {
       stdio: ['pipe', 'pipe', 'pipe'],
       // Its own process group, so a stop reaches what the adapter started (such as MSBuild nodes) and not only the adapter.
       detached: process.platform !== 'win32',
-      env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', PROOFMESH_LOG_LEVEL: process.env.PROOFMESH_LOG_LEVEL ?? 'info', DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_NOLOGO: '1', ...(this.budgetMb ? { DOTNET_GCHeapHardLimit: `0x${(this.budgetMb * 1048576).toString(16)}` } : {}), ...(process.env.DOTNET_ROOT ? { DOTNET_ROOT: process.env.DOTNET_ROOT } : {}), ...(process.env.NUGET_PACKAGES ? { NUGET_PACKAGES: process.env.NUGET_PACKAGES } : {}), ...(process.env.NODE_COMPILE_CACHE ? { NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE } : {}) },
+      env: adapterEnv(this.budgetMb),
     })
     let hostKilled: string | undefined, exit: { code: number | null; signal: NodeJS.Signals | null } | undefined, settled = false
     let inputTimer: NodeJS.Timeout | undefined, drainTimer: NodeJS.Timeout | undefined
@@ -242,6 +271,12 @@ export class AdapterProcess {
 
   /** SIGKILL to the adapter's process group (the adapter and what it started); the adapter alone where groups do not exist. */
   private killGroup(child: ChildProcess): void {
+    // A warm process that answered shutdown stays for the next index: only the connection closes. Any other stop ends it.
+    if (child instanceof WarmChild) {
+      if (!child.released) try { process.kill(-child.pid, 'SIGKILL') } catch { /* already gone */ }
+      child.kill()
+      return
+    }
     try {
       if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, 'SIGKILL')
       else child.kill('SIGKILL')
@@ -250,6 +285,12 @@ export class AdapterProcess {
 
   /** Stops the adapter's process group at once; used when the index process itself is being stopped. */
   killNow(): void { this.killGroup(this.child) }
+
+  /** Lets go of an adapter the index did not use: a warm process that was asked nothing stays for the next index; any other is stopped. */
+  discard(): void {
+    if (this.child instanceof WarmChild && this.nextId === 1) this.child.released = true
+    this.killGroup(this.child)
+  }
 
   private stopChild: (why: string) => void = () => {}
 
@@ -280,6 +321,7 @@ export class AdapterProcess {
     if (!p) return
     this.pending.delete(msg.id!)
     clearTimeout(p.timer)
+    if (p.method === 'shutdown' && !msg.error && this.child instanceof WarmChild) this.child.released = true
     if (msg.error) p.reject(new AdapterProtocolError(msg.error.message))
     else p.resolve(msg.result)
   }
@@ -308,6 +350,18 @@ export class AdapterProcess {
   }
 
   async initialize(params: InitializeRequest, onProgress?: (p: InitializeProgress) => void): Promise<InitializeResponse> {
+    const old = this.child
+    try { return await this.initializeOnce(params, onProgress) } catch (e) {
+      // Any doubt about a warm process is settled by starting the adapter cold, as an index without one does (#625).
+      if (!(old instanceof WarmChild)) throw e
+      log('warning', 'warm adapter failed; starting it cold', { adapter: this.name, error: (e as Error).message })
+      if (!this.exited) { const closed = new Promise((resolve) => old.once('close', resolve)); this.killGroup(old); await closed }
+      this.start()
+      return this.initializeOnce(params, onProgress)
+    }
+  }
+
+  private async initializeOnce(params: InitializeRequest, onProgress?: (p: InitializeProgress) => void): Promise<InitializeResponse> {
     this.initParams = params
     // Adapters compile the whole workspace here, which can take minutes without a chance to report progress.
     const result = await this.request('initialize', params, Math.max(this.timeoutMs, INITIALIZE_SILENCE_MS), 'initializing', onProgress)

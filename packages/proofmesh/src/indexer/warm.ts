@@ -1,0 +1,81 @@
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import { createRequire } from 'node:module'
+import net from 'node:net'
+import path from 'node:path'
+import { sha256, sha256File } from '../core/hash.js'
+import { log } from '../core/log.js'
+import { adapterEnv, launcher, type WarmConnection } from './adapter-host.js'
+
+/**
+ * Warm adapters (#625). With PROOFMESH_WARM=1 (`proofmesh index --warm`, which the plugin's re-index hook runs), an adapter that can serve
+ * (AdapterSpec.warm) is started once per repository and data directory as a process of its own that outlives the index, listening on a
+ * socket in `/tmp/proofmesh-<uid>` (a socket path must be short); each later index connects to it instead of starting the adapter. The process keeps what it parsed and bound,
+ * so an index parses only what changed; its answers are those of a cold process. Without the variable, or on any doubt (no socket, a
+ * process that does not answer, fails or dies), the adapter starts cold as before.
+ */
+export const warmWanted = (): boolean => process.env.PROOFMESH_WARM === '1'
+
+/** How long a new warm process has to start listening. */
+const START_MS = 10_000
+
+const connect = (at: string): Promise<net.Socket | undefined> => new Promise((resolve) => {
+  const s = net.createConnection(at)
+  s.once('connect', () => { s.removeAllListeners('error'); resolve(s) })
+  s.once('error', () => { s.destroy(); resolve(undefined) })
+})
+
+/** What a warm process was started with beside its entry file: TypeScript is loaded from beside the adapter, not bundled. */
+function besideEntry(entry: string): unknown {
+  try { const f = createRequire(entry).resolve('typescript'); const s = fs.statSync(f); return [f, s.size, s.mtimeMs, s.ino] } catch { return null }
+}
+
+/**
+ * A connection to the warm process of `entry` for this repository, started now if none runs; undefined to start the adapter cold. A process is
+ * reused only by an index that would start the same one: the same entry file and its hash, Node, flags, environment and budget. Another
+ * build's process for the repository is asked to leave.
+ */
+export async function warmAdapter(dataDir: string, repoId: string, entry: string, budgetMb: number | undefined): Promise<WarmConnection | undefined> {
+  if (process.platform === 'win32' || !/\.[cm]?js$/.test(entry)) return undefined
+  try {
+    // Only this user may reach the sockets: a warm process reads the repository for whoever connects.
+    const dir = `/tmp/proofmesh-${process.getuid?.()}`
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+    const st = fs.lstatSync(dir)
+    if (!st.isDirectory() || st.uid !== process.getuid?.() || st.mode & 0o077) return undefined
+    const [command, launch] = launcher(entry, budgetMb)
+    const args = [...launch.slice(0, -1), '--expose-gc', ...launch.slice(-1)]
+    const env = { ...adapterEnv(budgetMb), ...(process.env.PROOFMESH_WARM_IDLE_MS ? { PROOFMESH_WARM_IDLE_MS: process.env.PROOFMESH_WARM_IDLE_MS } : {}), ...(process.env.PROOFMESH_WARM_MAX_MB ? { PROOFMESH_WARM_MAX_MB: process.env.PROOFMESH_WARM_MAX_MB } : {}) }
+    const repoKey = sha256(JSON.stringify([fs.realpathSync(dataDir), repoId])).slice(0, 16)
+    const socket = path.join(dir, `${repoKey}-${sha256(JSON.stringify([command, args, env, sha256File(entry), besideEntry(entry)])).slice(0, 16)}.sock`)
+    let conn = fs.existsSync(socket) ? await connect(socket) : undefined
+    if (!conn) {
+      for (const f of fs.readdirSync(dir)) {
+        if (!f.startsWith(`${repoKey}-`) || !f.endsWith('.sock') || path.join(dir, f) === socket) continue
+        const other = await connect(path.join(dir, f))
+        if (other) other.end(`${JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'exit', params: {} })}\n`)
+        else fs.rmSync(path.join(dir, f), { force: true })
+      }
+      fs.rmSync(socket, { force: true })
+      const child = spawn(command, [...args, '--serve', socket], { detached: true, stdio: 'ignore', env })
+      child.unref()
+      if (!child.pid) return undefined
+      fs.writeFileSync(`${socket}.pid`, String(child.pid))
+      const until = Date.now() + START_MS
+      while (!conn && Date.now() < until && child.exitCode === null) {
+        await new Promise((r) => setTimeout(r, 10))
+        if (fs.existsSync(socket)) conn = await connect(socket)
+      }
+      if (!conn) { try { process.kill(-child.pid, 'SIGKILL') } catch { /* gone */ } return undefined }
+      log('debug', 'warm adapter started', { entry, pid: child.pid })
+    } else log('debug', 'warm adapter connected', { entry })
+    let pid = NaN
+    try { pid = Number(fs.readFileSync(`${socket}.pid`, 'utf8')) } catch { /* not known */ }
+    // Without its process id it could not be measured against the budget or stopped: the adapter starts cold.
+    if (!(pid > 0)) { conn.destroy(); return undefined }
+    return { socket: conn, pid }
+  } catch (e) {
+    log('debug', 'no warm adapter; it starts cold', { error: String(e) })
+    return undefined
+  }
+}
