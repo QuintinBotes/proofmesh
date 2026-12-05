@@ -6484,6 +6484,18 @@
     "FR11093": [
       "packages/proofmesh/test/patch-scoped-625.test.ts"
     ],
+    "FR11150": [
+      "packages/proofmesh/test/typescript.tanstack-routes.test.ts"
+    ],
+    "FR11151": [
+      "packages/proofmesh/test/typescript.tanstack-routes.test.ts"
+    ],
+    "FR11152": [
+      "packages/proofmesh/test/typescript.tanstack-routes.test.ts"
+    ],
+    "FR11153": [
+      "packages/proofmesh/test/typescript.tanstack-routes.test.ts"
+    ],
     "FR10730": [
       "packages/proofmesh/test/patch-row-check-625.test.ts"
     ],

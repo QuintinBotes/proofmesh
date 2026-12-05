@@ -1,0 +1,1 @@
+{ "compilerOptions": { "jsx": "preserve", "module": "esnext", "moduleResolution": "bundler", "target": "es2020", "strict": true }, "include": ["src"] }
