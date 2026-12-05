@@ -15,7 +15,8 @@ const FILES: Record<string, string> = {
   'lib/core.py': CORE,
   'app/__init__.py': '',
   'app/api.py': 'from fastapi import FastAPI\nfrom lib.core import NAMES, Box, plain, typed\n\napp = FastAPI()\n\n\n@app.get("/items")\ndef items():\n    return plain(1) + typed(2) + Box().area() + len(NAMES)\n',
-  'app/other.py': 'from lib.core import typed\n\n\ndef other():\n    return typed(3)\n',
+  // It names Other and cached: a definition no other file names is not observed at all (#1166).
+  'app/other.py': 'from lib.core import Other, cached, typed\n\n\ndef other():\n    return typed(3) + cached(1), Other\n',
   'solo.py': 'def solo():\n    return 1\n',
   // Two paths with the same bytes share their evidence, filed under one of them (#842); each reads the variable.
   'envs/a/config.py': 'import os\n\n\ndef per_user():\n    return os.getenv("ITEMS_PER_USER")\n',
