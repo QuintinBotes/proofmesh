@@ -7127,6 +7127,15 @@
     "FR11118": [
       "packages/proofmesh/test/csharp.dispatch-base-handle-impact.test.ts"
     ],
+    "FR11170": [
+      "packages/proofmesh/test/typescript-outline-store-687.test.ts"
+    ],
+    "FR11171": [
+      "packages/proofmesh/test/typescript-outline-store-687.test.ts"
+    ],
+    "FR11172": [
+      "packages/proofmesh/test/typescript-outline-store-687.test.ts"
+    ],
     "FR11110": [
       "packages/proofmesh/test/docs-tables-scale.test.ts"
     ],

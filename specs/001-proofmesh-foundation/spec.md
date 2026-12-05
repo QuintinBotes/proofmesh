@@ -3062,3 +3062,6 @@ From #730. One `get_table_reach` on a C# repository of tens of thousands of file
 - FR11116: MUST NOT, likewise, reach a test in `find_tests` through a `dispatches_to` into a member reached upward from the subject.
 - FR11117: MUST list in inbound `get_relationships` (`calls`, `dispatches_to`) of a handler's override the senders of its own request only.
 - FR11118: MUST give each of FR11114 to FR11117 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR11170: MUST keep in the TypeScript adapter's store, for each workspace file its outlines read, the file's outline as the cache units read it (its digest, whether other files see it without an import, its shape, and the words of its text), under a key holding its program, path, text, how it parsed, the sites in it a pass over every file reads (`globalSites`), and where each of its imports resolves; and MUST read that record back on a later index instead of walking the file again.
+- FR11171: MUST keep, after an index that read records back, under each key the record a cold index of the same tree works out, and seal what that index seals, also when an edit adds or removes the file an unchanged file's import resolves to, or makes a call in an unchanged file a route.
+- FR11172: MUST give each of FR11170 and FR11171 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

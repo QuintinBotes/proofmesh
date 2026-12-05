@@ -102,6 +102,8 @@ const packageOf = (file: string): string | undefined => {
 }
 /** A workspace path under node_modules, read from the repository's own node_modules instead: packages are never captured. */
 const installedPath = (abs: string): string | undefined => {
+  // Most reads are of sources: a path naming no node_modules is never under one (#687).
+  if (!repoRoot || !abs.includes('node_modules')) return undefined
   const r = path.relative(workspace, abs)
   return repoRoot && !r.startsWith('..') && !path.isAbsolute(r) && r.split(path.sep).includes('node_modules') ? path.join(repoRoot, r) : undefined
 }
@@ -433,6 +435,10 @@ function buildProjects(): void {
     unitKeys.set(p, createHash('sha256').update(units.global).update(`${has('pulumi')}${has('prisma')}`).update(JSON.stringify(symbolsByFile.get(p) ?? [])).update(part).digest('hex'))
   }
   if (storeDir && store && (kept.size !== store.size || [...kept.keys()].some((k) => !store.has(k)))) writeStore(kept)
+  if (storeDir && outlineStore && (outlinesKept.size !== outlineStore.size - 1 || [...outlinesKept.keys()].some((k) => !outlineStore!.has(k)))) {
+    outlinesKept.set(VOCAB_KEY, JSON.stringify([...outlineVocab!.keys()]))
+    writeStore(outlinesKept, OUTLINE_FILE)
+  }
 }
 
 const sleeper = new Int32Array(new SharedArrayBuffer(4))
@@ -480,6 +486,32 @@ function shareDeclarations(indexed: Array<{ p: string; project: Project; sf: TS.
 }
 
 /**
+ * Each workspace file's outline as closureParts reads it (#687): its digest (o), whether others see it without an import (s, null when this
+ * TypeScript cannot say), its shape, and the words of its whole text (w); words are ids into the store's vocabulary. Kept in the store by
+ * outlineKey, which holds all that it is worked out from, so an unchanged file is not walked again.
+ */
+type Outline = { o: string; s: boolean | null; shape: Shape; w: number[] }
+const OUTLINE_FILE = 'typescript-outlines.json'
+let outlineStore: Map<string, string> | undefined
+const outlinesKept = new Map<string, string>()
+/** The words outline records name by id: the store's, in order, then any a file read now adds. */
+// shortcut: the vocabulary only grows until the adapter's build changes (a new store); rebuild it from the kept records if it grows large.
+let outlineVocab: Map<string, number> | undefined
+const VOCAB_KEY = 'vocab'
+function wordsOf(records: Map<string, string> | undefined): Map<string, number> {
+  const vocab = new Map<string, number>()
+  try { for (const w of JSON.parse(records?.get(VOCAB_KEY) ?? '[]') as string[]) vocab.set(w, vocab.size) } catch { records?.clear() }
+  return vocab
+}
+const parseOutline = (raw: string | undefined): Outline | undefined => { try { return raw === undefined ? undefined : JSON.parse(raw) } catch { return undefined } }
+/** Everything a file's outline is worked out from: its program, path, text, how it parsed, the sites in it a pass over every file reads (globalSites), and where its imports resolve. */
+function outlineKey(i: number, sf: TS.SourceFile, resolved: Array<{ pos: number; token: string }>): string {
+  const parsed = [sf.languageVersion, sf.languageVariant, (sf as { scriptKind?: number }).scriptKind, sf.impliedNodeFormat ?? null, ts.isExternalModule(sf), sf.isDeclarationFile]
+  // JSON text holds no raw \0, so the text after one is not confused with the rest.
+  return createHash('sha256').update(JSON.stringify([i, rel(sf.fileName), parsed, globalSites.get(rel(sf.fileName)) ?? [], resolved])).update('\0').update(sf.text).digest('hex')
+}
+
+/**
  * What each analysed file can read of the workspace (#31): its imports' outlines, as unitKeys reads them, and the outlines of every file
  * whose declarations any file can see without an import (`global`). No parts where this TypeScript does not say which modules a file imports.
  */
@@ -489,10 +521,11 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
   const listed = new Set(files.map((f) => f.path))
   // The paths of the files are not part of it: a file's unit reads how its own imports resolve instead (#735).
   const global = createHash('sha256')
-  const outlines = new Map<TS.SourceFile, string>(), shapes = new Map<TS.SourceFile, Shape>()
+  const outlines = new Map<TS.SourceFile, string>(), shapes = new Map<TS.SourceFile, Shape>(), words = new Map<TS.SourceFile, number[]>()
   // A file shared by several projects is read once, as the project that owns it sees it, else as the first that reads it (#751).
   const views = new Map<TS.SourceFile, Project>()
-  const vocab = new Map<string, number>()
+  const records = storeDir ? (outlineStore ??= readStore(OUTLINE_FILE)) : undefined
+  const vocab = outlineVocab ??= wordsOf(records)
   let bounded = true
   projects.forEach((project, i) => {
     for (const sf of [...project.program.getSourceFiles()].filter((f) => inWorkspace(f.fileName)).sort((a, b) => (a.fileName < b.fileName ? -1 : 1))) {
@@ -500,14 +533,21 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
       if (views.has(sf) || (owner && owner !== project && owner.program.getSourceFile(sf.fileName) === sf)) continue
       views.set(sf, project)
       outlineProgress()
-      const cuts = cutsOf(sf)
-      const o = createHash('sha256').update(`\0${i}\0${rel(sf.fileName)}\0${cuts ? textOf(sf.text, 0, sf.text.length, cuts) : sf.text}`).digest('hex')
-      outlines.set(sf, o)
-      shapes.set(sf, shapeOf(sf, `${i}\0${rel(sf.fileName)}`, cuts, vocab, resolutionsOf(project, sf, listed).filter((r) => !cuts?.some(([a, b]) => r.pos >= a && r.pos < b))))
-      digest.update(o)
-      const scope = globalScope(sf)
-      if (scope === undefined) bounded = false
-      else if (scope) global.update(o)
+      const resolved = resolutionsOf(project, sf, listed)
+      const key = records && outlineKey(i, sf, resolved)
+      let record = key ? parseOutline(records!.get(key)) : undefined
+      if (!record) {
+        const cuts = cutsOf(sf)
+        const shape = shapeOf(sf, `${i}\0${rel(sf.fileName)}`, cuts, vocab, resolved.filter((r) => !cuts?.some(([a, b]) => r.pos >= a && r.pos < b)))
+        record = { o: createHash('sha256').update(`\0${i}\0${rel(sf.fileName)}\0${cuts ? textOf(sf.text, 0, sf.text.length, cuts) : sf.text}`).digest('hex'), s: globalScope(sf) ?? null, shape, w: [...new Set(tokenIds(sf.text, vocab))] }
+      }
+      if (key) outlinesKept.set(key, JSON.stringify(record))
+      outlines.set(sf, record.o)
+      shapes.set(sf, record.shape)
+      words.set(sf, record.w)
+      digest.update(record.o)
+      if (record.s === null) bounded = false
+      else if (record.s) global.update(record.o)
     }
   })
   outlineDigest = digest.digest('hex')
@@ -602,7 +642,7 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
     // The declarations of the closure only this file's own text names: added to the cycle's, then taken out again.
     const added: number[] = [], extra: number[] = []
     const demand = (tokens: number[]) => { for (const t of tokens) if (t < demanded.length && !demanded[t]) { demanded[t] = 1; added.push(t); queue.push(t) } }
-    demand(tokenIds(root.text, vocab))
+    demand(words.get(root)!)
     while (queue.length) for (const c of chunksNamed.get(queue.pop()!) ?? []) if (seen[chunkFile[c]!] && !whole[chunkFile[c]!] && !included[c]) { included[c] = 1; extra.push(c); demand(chunkTokens[c]!) }
     const own = extra.sort((a, b) => a - b).map((c) => chunkHash[c]).join('')
     for (const t of added) demanded[t] = 0
@@ -1021,10 +1061,10 @@ const storeVersion = () => `${createHash('sha256').update(fs.readFileSync(new UR
  */
 type StoreEntry = { a: unknown[]; w?: unknown[][]; o?: Array<Record<string, unknown>>; t?: number[] }
 /** The store is its version line, then a `key<TAB>entry` line per file: an entry is parsed only when its file is indexed, and kept as read. */
-function readStore(): Map<string, string> {
+function readStore(file = STORE_FILE): Map<string, string> {
   const entries = new Map<string, string>()
   try {
-    const lines = fs.readFileSync(path.join(storeDir, STORE_FILE), 'utf8').split('\n')
+    const lines = fs.readFileSync(path.join(storeDir, file), 'utf8').split('\n')
     if (JSON.parse(lines[0]!)?.version !== storeVersion()) return entries
     for (const line of lines.slice(1)) { const tab = line.indexOf('\t'); if (tab > 0) entries.set(line.slice(0, tab), line.slice(tab + 1)) }
   } catch { /* no store, or not one this adapter wrote: every file is indexed */ }
@@ -1032,12 +1072,12 @@ function readStore(): Map<string, string> {
 }
 const parseEntry = (p: string, raw: string): StoreEntry | undefined => { try { return JSON.parse(raw.replaceAll('\x01', JSON.stringify(noExt(p)).slice(1, -1))) } catch { return undefined } }
 /** Written whole and renamed into place, so an index running beside this one reads either store, never a part of one. */
-function writeStore(entries: Map<string, string>): void {
+function writeStore(entries: Map<string, string>, file = STORE_FILE): void {
   try {
     fs.mkdirSync(storeDir, { recursive: true })
-    const tmp = path.join(storeDir, `${STORE_FILE}.${process.pid}.tmp`)
+    const tmp = path.join(storeDir, `${file}.${process.pid}.tmp`)
     fs.writeFileSync(tmp, [JSON.stringify({ version: storeVersion() }), ...[...entries].map(([k, v]) => `${k}\t${v}`)].join('\n'))
-    fs.renameSync(tmp, path.join(storeDir, STORE_FILE))
+    fs.renameSync(tmp, path.join(storeDir, file))
   } catch { /* the store only saves time: an index without it reads the checker */ }
 }
 /**
@@ -1401,7 +1441,7 @@ function has(library: 'pulumi' | 'prisma'): boolean {
  */
 function syntacticSites(sf: TS.SourceFile): number[] {
   const sites: number[] = [], pulumi = has('pulumi'), prisma = has('prisma')
-  if (!pulumi && !prisma && ![...GRAPHQL_ROOTS].some((r) => sf.text.includes(r))) return sites
+  if (!pulumi && !prisma && !GRAPHQL_KEY.test(sf.text)) return sites
   const visit = (n: TS.Node): void => {
     if ((ts.isPropertyAssignment(n) && GRAPHQL_ROOTS.has(keyName(n.name, sf))) || (ts.isNewExpression(n) && pulumi) || (prismaShape(n) && prisma)) sites.push(n.pos)
     ts.forEachChild(n, visit)
@@ -2513,6 +2553,8 @@ function indexVscode(progress: () => void): void {
 }
 
 const GRAPHQL_ROOTS = new Set(['Query', 'Mutation', 'Subscription'])
+/** Text every property keyed by a GraphQL root holds: the name, whole and maybe quoted, then trivia and the colon (or a comment's slash); a superset, so a file without it has none (#687). */
+const GRAPHQL_KEY = /(?<![\p{L}\p{M}_$\\\u200c\u200d])(?:Query|Mutation|Subscription)['"]?\s*[:/]/u
 const keyName = (n: TS.PropertyName, sf: TS.SourceFile) => n.getText(sf).replace(/^['"]|['"]$/g, '')
 
 /**
