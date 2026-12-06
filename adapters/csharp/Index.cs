@@ -29,6 +29,7 @@ public sealed class DeclarationIndex
     public string? PathOfId(string id) => pathById.GetValueOrDefault(id);
     public string? ModuleOf(string path) => moduleByPath.GetValueOrDefault(path);
     public bool Has(SyntaxTree tree) => files.ContainsKey(tree);
+    public bool Indexed(SyntaxTree tree) => indexed.Contains(tree);
     internal string? CompilationInputOf(SyntaxTree tree) => files[tree].CompilationInput;
 
     // Namespace membership and symbol binding can differ between compilations, even for the same linked file.
@@ -387,6 +388,38 @@ public sealed class DeclarationIndex
         // Every symbol of a file in a test project is test code (FR11380).
         if (testTrees.Contains(tree))
             for (var i = 0; i < list.Count; i++) if (list[i].Roles is null) list[i] = list[i] with { Roles = ["test_support"] };
+    }
+
+    /// <summary>
+    /// Readies an index a warm process kept (#1194) for one whose trees are <paramref name="current"/>: the files and declarations of a tree
+    /// that is gone (a changed, deleted or Razor file) are dropped, so <see cref="IndexDeclarations"/> reads only the trees it has not read.
+    /// A file's declarations read only its own tree, but the parts of a type declared in several files meet in one, so when a dropped or
+    /// new tree holds such a type every declaration is read again. Symbols of the last index's compilations are let go: a lookup goes
+    /// through the declaring syntax, which the kept trees share. Returns how many trees keep their declarations.
+    /// </summary>
+    internal int Keep(IReadOnlySet<SyntaxTree> current, Func<SyntaxTree, SemanticModel> model)
+    {
+        var gone = files.Keys.Where(t => !current.Contains(t)).ToList();
+        var shared = gone.Any(t => partsOf.Values.Any(p => p.Count > 1 && p.Any(n => n.SyntaxTree == t)))
+            || current.Where(t => !indexed.Contains(t)).Any(t => t.GetRoot().DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax or TypeDeclarationSyntax)
+                .OfType<BaseTypeDeclarationSyntax>().Any(d => model(t).GetDeclaredSymbol(d) is { DeclaringSyntaxReferences.Length: > 1 }));
+        var gonePaths = gone.Select(t => files[t].Path).ToHashSet();
+        foreach (var t in gone) files.Remove(t);
+        bySymbol.Clear(); namespaceImports.Clear(); lookups = null;
+        if (shared)
+        {
+            byNode.Clear(); symbolsByPath.Clear(); moduleByPath.Clear(); indexed.Clear(); pathById.Clear(); idsMade.Clear(); partsOf.Clear(); testTrees.Clear();
+            return 0;
+        }
+        foreach (var t in gone) { indexed.Remove(t); testTrees.Remove(t); }
+        foreach (var n in byNode.Keys.Where(n => !files.ContainsKey(n.SyntaxTree)).ToList()) byNode.Remove(n);
+        // A changed file keeps its path: what its old tree declared goes, and its new tree is read as a new file.
+        foreach (var path in gonePaths)
+        {
+            foreach (var s in symbolsByPath.GetValueOrDefault(path) ?? []) { pathById.Remove(s.LocalId); partsOf.Remove(s.LocalId); idsMade.Remove(s.LocalId[..s.LocalId.LastIndexOf('#')]); }
+            symbolsByPath.Remove(path); moduleByPath.Remove(path);
+        }
+        return indexed.Count;
     }
 
     private readonly HashSet<SyntaxTree> testTrees = [];

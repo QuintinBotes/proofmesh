@@ -7708,5 +7708,23 @@
   ],
   "FR11524": [
     "packages/proofmesh/test/warm-cap-1192.test.ts"
+  ],
+  "FR11530": [
+    "packages/proofmesh/test/csharp-warm-decls-1194.test.ts"
+  ],
+  "FR11531": [
+    "packages/proofmesh/test/csharp-warm-decls-1194.test.ts"
+  ],
+  "FR11532": [
+    "packages/proofmesh/test/csharp-warm-decls-1194.test.ts"
+  ],
+  "FR11533": [
+    "packages/proofmesh/test/csharp-warm-decls-1194.test.ts"
+  ],
+  "FR11534": [
+    "packages/proofmesh/test/csharp-warm-decls-1194.test.ts"
+  ],
+  "FR11535": [
+    "packages/proofmesh/test/csharp-warm-decls-1194.test.ts"
   ]
 }

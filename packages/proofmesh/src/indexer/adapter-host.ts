@@ -318,6 +318,8 @@ export class AdapterProcess {
         const { initialize, level, message } = msg.params as LogNotification
         const phase = level === 'debug' ? /^phase (.+) (\d+) ms$/.exec(message) : null
         if (phase) this.phaseMs[phase[1]!] = (this.phaseMs[phase[1]!] ?? 0) + Number(phase[2])
+        // A warm adapter's stderr goes to the index that started it, so what it says goes here (#1194).
+        else if (!initialize) log('debug', 'adapter log', { adapter: this.name, level, message })
         for (const [id, request] of this.pending) {
           this.arm(id)
           if (initialize && initialize.done <= initialize.total) request.onInitializeProgress?.(initialize)
