@@ -7604,6 +7604,24 @@
     ],
     "FR11434": [
       "packages/proofmesh/test/py-unseen-1166.test.ts"
+    ],
+    "FR11560": [
+      "packages/proofmesh/test/patch-fixed-costs-625.test.ts"
+    ],
+    "FR11561": [
+      "packages/proofmesh/test/patch-fixed-costs-625.test.ts"
+    ],
+    "FR11562": [
+      "packages/proofmesh/test/patch-fixed-costs-625.test.ts"
+    ],
+    "FR11563": [
+      "packages/proofmesh/test/patch-fixed-costs-625.test.ts"
+    ],
+    "FR11564": [
+      "packages/proofmesh/test/patch-fixed-costs-625.test.ts"
+    ],
+    "FR11565": [
+      "packages/proofmesh/test/patch-fixed-costs-625.test.ts"
     ]
   },
   "manual": {
