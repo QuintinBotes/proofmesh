@@ -7622,6 +7622,21 @@
     ],
     "FR11565": [
       "packages/proofmesh/test/patch-fixed-costs-625.test.ts"
+    ],
+    "FR11570": [
+      "packages/proofmesh/test/java-patch-625.test.ts"
+    ],
+    "FR11571": [
+      "packages/proofmesh/test/java-patch-625.test.ts"
+    ],
+    "FR11572": [
+      "packages/proofmesh/test/java-patch-625.test.ts"
+    ],
+    "FR11573": [
+      "packages/proofmesh/test/java-patch-625.test.ts"
+    ],
+    "FR11574": [
+      "packages/proofmesh/test/java-patch-625.test.ts"
     ]
   },
   "manual": {

@@ -33,7 +33,7 @@ import { analysisConfig, checkoutCommit, discoverAsync, gitInfoAsync, type Disco
 import { CONTRACT_NAME, isHtml, registryFor, templateUrls, type AdapterSpec, type Registry } from './languages.js'
 import { dependencyFingerprint } from './dependency-fingerprint.js'
 import { buildCensus } from './census.js'
-import { aggregateFiles, changedGoSites, changedRows, dropUncited, goSource, mergeDisambiguated, NotPatchable, planPatch, readSide, reownShared, writeSide, type PatchSide } from './patch.js'
+import { aggregateFiles, changedGoSites, changedRows, dropUncited, bySite, mergeDisambiguated, NotPatchable, planPatch, readSide, reownShared, writeSide, type PatchSide } from './patch.js'
 import { GENERATED_POLICY } from './generated-vendored.js'
 import { vendoredGoImports } from './vendored-imports.js'
 import { constrain, RESOLUTION_VERSION, type Sym } from './constrained/index.js'
@@ -526,10 +526,10 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     catalog.beginStaging(snapshotId, repo.id, sha256(identityJson), analysisMode)
     const stagingFile = path.join(stagingDir(dataDir, snapshotId), 'snapshot.db')
     const resume = resumable(stagingFile)
-    // Eligible TypeScript, Python, C# and Go edits patch a copy of the repository's newest snapshot (#31, #511).
+    // Eligible TypeScript, Python, C#, Go, Java, Kotlin, PHP and Ruby edits patch a copy of the repository's newest snapshot (#31, #511, #625).
     // The copy is the repository's one whole sealed snapshot, which is the current one unless a revert made an older one current again.
     let patch: { base: SnapshotRow; adapter: string; files: Set<string>; meta: Map<string, string>; same: Map<string, string>; side: PatchSide; go: boolean; shared: Set<string>; fellBack: Set<string>; added: string[]; removed: string[] } | undefined
-    const hasGo = runs.some((r) => r.sources.some((s) => goSource(r.spec.id, s.path)))
+    const hasBySite = runs.some((r) => r.sources.some((s) => bySite(r.spec.id, s.path)))
     const earlier = [...(previous ? [previous] : []), ...catalog.publishedSnapshots(repo.id)]
     const skip = resume ? 'an interrupted index is resumed' : lock.whole ? lock.why ?? 'the patch was given up' : retry ? 'an earlier index of these inputs failed' : headMeta && headMeta('dependencies') !== dependencies ? 'the installed dependencies changed' : undefined
     const base = skip ? undefined : earlier.find((s) => fs.existsSync(sealedPath(dataDir, s.id)))
@@ -1009,7 +1009,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           if (patch!.go) writer.replaceGoSymbols(patched.symbols, producer, pFileIds, order)
           const old = patch!.go ? [] : writer.patchSymbols(patched.symbols, producer, pFileIds, order)
           const pSymbols = patch!.go ? new Set<string>() : new Set(writer.idsOf(patched.symbols))
-          if (hasGo) relationships = writer.relationshipDigests(linked)
+          if (hasBySite) relationships = writer.relationshipDigests(linked)
           const sites = patch!.go ? changedGoSites(patch!.side.relationships!, relationships!, rewritten) : new Set<string>()
           if (patch!.go && [...files, ...sites].some((file) => patch!.shared.has(file))) throw new NotPatchable('a rewritten file shares its evidence with another path')
           for (const site of sites) if (!files.has(site)) evidenceFiles.push(fileId(site))
@@ -1054,7 +1054,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           writer.relationships(touched, writeProgress)
         })()
       } else {
-        if (hasGo) relationships = writer.relationshipDigests(linked)
+        if (hasBySite) relationships = writer.relationshipDigests(linked)
         statusAndMetrics()
         db.transaction(() => {
           writer.referencedDeclarations()
@@ -1320,8 +1320,8 @@ class FactWriter {
     const hashes = new Map<string, Hash>()
     for (const { rel, producer, qualified } of items) {
       if (SEAMS.includes(producer.id)) continue
-      // Outside the Go syntax tier, one digest per adapter: one written again whole (#740) may change without another changing.
-      const file = goSource(producer.id, rel.site.path) ? rel.site.path : `\n${producer.id}`
+      // Outside the syntax tier's by-site files, one digest per adapter: one written again whole (#740) may change without another changing.
+      const file = bySite(producer.id, rel.site.path) ? rel.site.path : `\n${producer.id}`
       let hash = hashes.get(file)
       if (!hash) hashes.set(file, hash = createHash('sha256'))
       const symbol = (local: string | undefined) => local && this.localToSymbol.get(qualified ? local : `${producer.id}:${local}`)
@@ -1536,30 +1536,30 @@ class FactWriter {
       const old = oldAt.all(file) as Old[]
       const first = old[0]?.rowid, last = old.at(-1)?.rowid
       const modules = fresh.filter((s) => s.kind === 'module')
-      // A Go file declares its module at least, so one with no symbols is removed, and one with no rows is added (#740).
+      // A by-site file declares its module at least, so one with no symbols is removed, and one with no rows is added (#740).
       if (!fresh.length && !old.some((s) => s.extractor !== producer.id)) {
         for (const s of old) {
-          if (!dropFts.run(s.rowid, s.id).changes) throw new NotPatchable('a Go file has out of order full-text rows')
+          if (!dropFts.run(s.rowid, s.id).changes) throw new NotPatchable('a by-site file has out of order full-text rows')
           dropSymbol.run(s.rowid)
         }
         continue
       }
       if (!old.length && modules.length === 1) {
-        // A clean index leaves free rowids after each Go declaration, so an added file of fewer usually fits after the file before it.
+        // A clean index leaves free rowids after each by-site declaration, so an added file of fewer usually fits after the file before it.
         const at = this.slot(fresh[0]!.path, order)
-        if (at.symbol !== at.fts || at.room.symbol < fresh.length || at.room.fts < fresh.length) throw new NotPatchable('an added Go file has no free rows where a clean index writes it')
+        if (at.symbol !== at.fts || at.room.symbol < fresh.length || at.room.fts < fresh.length) throw new NotPatchable('an added by-site file has no free rows where a clean index writes it')
         this.symbols(fresh, producer, at.symbol)
         continue
       }
       const priorModules = old.filter((s) => s.kind === 'module')
       if (first === undefined || last === undefined || old.some((s) => s.extractor !== producer.id) ||
           modules.length !== 1 || priorModules.length !== 1 || this.symbolId(modules[0]!) !== priorModules[0]!.id) {
-        throw new NotPatchable('a Go file changed its module or has symbols from another pass')
+        throw new NotPatchable('a by-site file changed its module or has symbols from another pass')
       }
       const next = nextAt.get(last) as number | null
-      if ((next !== null && first + fresh.length > next) || interleaved.get(first, last, file)) throw new NotPatchable('a Go file cannot keep its symbol rows in order')
+      if ((next !== null && first + fresh.length > next) || interleaved.get(first, last, file)) throw new NotPatchable('a by-site file cannot keep its symbol rows in order')
       for (const s of old) {
-        if (!dropFts.run(s.rowid, s.id).changes) throw new NotPatchable('a Go file has out of order full-text rows')
+        if (!dropFts.run(s.rowid, s.id).changes) throw new NotPatchable('a by-site file has out of order full-text rows')
         dropSymbol.run(s.rowid)
       }
       this.symbols(fresh, producer, first)
@@ -1708,9 +1708,9 @@ class FactWriter {
       const ev = this.evidence(s.path, s.range, this.configPaths.has(s.path) ? 'configuration' : 'declaration', p)
       const overloads = s.detail?.overloads?.map(range => this.evidence(s.path, range, 'declaration', p))
       const detail = s.detail && { ...(s.detail.scip !== undefined ? { scip: s.detail.scip } : {}), ...(s.detail.conditional ? { conditional: s.detail.conditional } : {}), ...(overloads ? { overload_evidence_ids: overloads } : {}) }
-      // Leave space for new Go declarations without moving other files' rows.
+      // Leave space for new by-site (Go, Java, Kotlin, PHP, Ruby) declarations without moving other files' rows.
       this.lastSymbolRowid ??= Number(this.db.prepare('select max(rowid) from symbol').pluck().get())
-      const rowid = firstRowid ?? this.lastSymbolRowid + (goSource(p.id, s.path) ? 64 : 1)
+      const rowid = firstRowid ?? this.lastSymbolRowid + (bySite(p.id, s.path) ? 64 : 1)
       if (firstRowid !== undefined) firstRowid++
       this.lastSymbolRowid = rowid
       this.stmt.symbol!.run(rowid, id, this.fileId(s.path), s.kind, s.name, s.qualified_name, s.range.start_byte, s.range.end_byte, s.range.start_line, s.range.end_line, s.signature, stableKeys.get(s)!, ev, s.roles?.length ? JSON.stringify([...new Set(s.roles)].sort()) : null, detail && Object.keys(detail).length ? JSON.stringify(detail) : null)

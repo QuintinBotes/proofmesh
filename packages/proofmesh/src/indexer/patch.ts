@@ -43,11 +43,13 @@ export function writeSide(dataDir: string, side: PatchSide): void {
 
 /** The adapters a patch rewrites by symbol reachability, which holds because constrained resolution does not read their facts (Python only with Pyright on). */
 const PATCHING = new Set(['typescript', 'python', 'csharp'])
-export const goSource = (adapter: string, file: string): boolean => adapter === 'syntax' && file.endsWith('.go')
+/** The syntax-tier sources a patch rewrites file by file (#511, #625): their relationships are digested by site and a clean index leaves free rowids after their symbols. */
+export const BY_SITE = /\.(go|java|kt|php|rb)$/
+export const bySite = (adapter: string, file: string): boolean => adapter === 'syntax' && BY_SITE.test(file)
 
 /**
  * The files to re-analyse and rewrite when the snapshot `prev` can be patched into this index's, or why it cannot. It can when its
- * identity differs only in the manifest, the files it shares with this index are in the same order, and only Go, C#, Python or TypeScript sources changed or need
+ * identity differs only in the manifest, the files it shares with this index are in the same order, and only by-site syntax (Go, Java, Kotlin, PHP, Ruby), C#, Python or TypeScript sources changed or need
  * analysing again: a file whose content or cache key differs from the one `prev` replayed, or whose facts are no longer cached. A file
  * added or removed (#740, #860) is a source the patching adapter analyses or analysed: `added` and `removed` name them, and a
  * removed one is in `files` as a re-analysed file that declares nothing.
@@ -100,7 +102,7 @@ export function planPatch(prev: Database.Database, a: {
     const tier = r.content_hash === null ? undefined : (JSON.parse(r.capabilities) as { tier?: string }).tier
     const by = tier?.startsWith('precise:') ? tier.slice('precise:'.length) : undefined
     if (by && PATCHING.has(by) && !constrained.has(by) && (adapter ?? by) === by) { removed.add(r.path); adapter = by }
-    else if (tier === 'syntax' && a.hasGoDigests && r.path.endsWith('.go')) goRemoved.add(r.path)
+    else if (tier === 'syntax' && a.hasGoDigests && BY_SITE.test(r.path)) goRemoved.add(r.path)
     else return `the files differ: ${added.length} added${added[0] ? ` (${added[0]})` : ''}, ${gone.length} removed (${r.path})`
   }
   if (canonicalJson((JSON.parse(meta.get('doc_links') ?? '{}') as { docs?: unknown }).docs ?? {}) !== canonicalJson(a.docs)) return 'a doc changed'
@@ -126,7 +128,7 @@ export function planPatch(prev: Database.Database, a: {
         continue
       }
       if (failedWith.get(`${run.id}\n${p}`) === key && a.cached(key)) { stillFailed.add(p); continue }
-      if (a.hasGoDigests && goSource(run.id, p)) { goFiles.add(p); continue }
+      if (a.hasGoDigests && bySite(run.id, p)) { goFiles.add(p); continue }
       if (adapter && adapter !== run.id) return `${run.id} analyses ${p} again`
       if (!PATCHING.has(run.id) || run.constrained || (run.id === 'csharp' && !run.rekey)) return `${run.id} analyses ${p} again`
       // For C#, an edit patches when it changes only the file's own evidence, every compilation input staying the same; an added or removed file re-analyses the files its key rule names (#860).
@@ -151,7 +153,7 @@ export function planPatch(prev: Database.Database, a: {
   for (const p of added) if (!files.has(p) && !goFiles.has(p)) return `the files differ: ${p} is added and no patching adapter analyses it`
   for (const p of removed) files.add(p)
   for (const p of goRemoved) goFiles.add(p)
-  if (goFiles.size && files.size) return 'Go and another adapter both analyse files again'
+  if (goFiles.size && files.size) return 'the syntax tier and another adapter both analyse files again'
   if (!files.size && !goFiles.size) return 'no file is analysed again'
   const same = new Map(replay.filter((r) => r.adapter === adapter && files.has(r.path) && content.get(r.path) === a.hashes.get(r.path)).map((r) => [r.path, r.object]))
   // Evidence IDs are content-derived. When two paths share bytes, a whole write decides
@@ -174,11 +176,11 @@ export function planPatch(prev: Database.Database, a: {
 /** Rebinding can change an untouched caller even when its new target is outside the edited file. */
 export function changedGoSites(before: Record<string, string>, after: Record<string, string>, rewritten = new Set<string>()): Set<string> {
   const files = new Set([...Object.keys(before), ...Object.keys(after)])
-  // Keys of relationships outside the Go syntax tier are `\n` and their adapter (a patch record before #740 has one, '').
+  // Keys of relationships outside the syntax tier's by-site files are `\n` and their adapter (a patch record before #740 has one, '').
   for (const key of files) {
     if (key !== '' && !key.startsWith('\n')) continue
     files.delete(key)
-    if (before[key] !== after[key] && !rewritten.has(key.slice(1))) throw new NotPatchable('relationships outside the Go syntax tier changed')
+    if (before[key] !== after[key] && !rewritten.has(key.slice(1))) throw new NotPatchable('relationships outside the by-site syntax files changed')
   }
   return new Set([...files].filter((file) => before[file] !== after[file]))
 }
