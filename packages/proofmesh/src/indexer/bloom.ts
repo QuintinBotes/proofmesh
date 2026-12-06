@@ -2,6 +2,7 @@
 // query's trigrams all present is necessary for a match, never sufficient, so the scan of the candidates stays the source of truth.
 import type Database from 'better-sqlite3'
 import type { EvidenceStore } from '../evidence/store.js'
+import { inOnly, onlyArgs } from './only.js'
 
 const K = 3
 
@@ -39,8 +40,9 @@ export const mayContain = (bloom: Buffer, grams: string[]): boolean => grams.eve
 
 /** Writes the filter of each indexed file that has none, and drops those of files no longer indexed; `only` restricts the files written (a patch). */
 export function fillBlooms(db: Database.Database, store: EvidenceStore, only?: Set<string>): void {
-  db.exec("delete from content_bloom where file_id not in (select id from file where disposition = 'indexed' and content_hash is not null)")
-  const files = (db.prepare("select id, content_hash from file where disposition = 'indexed' and content_hash is not null and id not in (select file_id from content_bloom) order by id").all() as Array<{ id: string; content_hash: string }>).filter((f) => !only || only.has(f.id))
+  // A patch has removed the filters of the files it rewrote, and every other file is indexed as in the snapshot it copied (#625).
+  if (!only) db.exec("delete from content_bloom where file_id not in (select id from file where disposition = 'indexed' and content_hash is not null)")
+  const files = (db.prepare(`select id, content_hash from file where disposition = 'indexed' and content_hash is not null${inOnly(only)} and not exists (select 1 from content_bloom b where b.file_id = file.id) order by id`).all(...onlyArgs(only)) as Array<{ id: string; content_hash: string }>)
   const put = db.prepare('insert into content_bloom (file_id, bloom) values (?, ?)')
   db.transaction(() => {
     for (const f of files) { const content = store.read(f.content_hash); if (content) put.run(f.id, buildBloom(content.toString('utf8')).toString('base64')) }

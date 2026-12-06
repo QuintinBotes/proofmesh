@@ -189,7 +189,22 @@ export function changedGoSites(before: Record<string, string>, after: Record<str
  * The rows a patch wrote (trackChanges logs their keys), each as the snapshot it copied (`base`) held it and as it is now, or undefined for
  * a table whose rows are not logged. A row the patch inserted has no `was`, one it removed no `now`.
  */
-export function changedRows(db: Database.Database, base: Database.Database, table: string): Array<{ was?: Record<string, unknown>; now?: Record<string, unknown> }> | undefined {
+export function changedRows(db: Database.Database, base: Database.Database, table: string): ChangedRows | undefined {
+  const memo = settled.get(db)
+  if (memo?.has(table)) return memo.get(table)!
+  const rows = readChangedRows(db, base, table)
+  if (rows && memo?.tables.has(table)) memo.set(table, rows)
+  return rows
+}
+
+type ChangedRows = Array<{ was?: Record<string, unknown>; now?: Record<string, unknown> }>
+const settled = new WeakMap<Database.Database, Map<string, ChangedRows> & { tables: Set<string> }>()
+/** Says the patch writes no more rows of these tables: their changed rows are read once and kept for each pass that asks again (#625). */
+export function settleRows(db: Database.Database, tables: string[]): void {
+  settled.set(db, Object.assign(new Map<string, ChangedRows>(), { tables: new Set(tables) }))
+}
+
+function readChangedRows(db: Database.Database, base: Database.Database, table: string): ChangedRows | undefined {
   if (!db.prepare("select 1 from temp.sqlite_master where type = 'trigger' and name = ?").get(`changed_insert_${table}`)) return undefined
   const pk = (db.prepare(`pragma main.table_info("${table}")`).all() as Array<{ name: string; pk: number }>).filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => `"${c.name}" = ?`).join(' and ')
   const [was, now] = [base, db].map((d) => d.prepare(`select * from main."${table}" where ${pk}`))

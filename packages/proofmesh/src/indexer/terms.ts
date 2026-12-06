@@ -1,6 +1,7 @@
 // The term index of concept search (FR581): the words of each indexed file, by line, filled at seal time from the captured text.
 import type Database from 'better-sqlite3'
 import type { EvidenceStore } from '../evidence/store.js'
+import { inOnly, onlyArgs } from './only.js'
 
 /** The version of the term extraction, part of snapshot identity: a change to it rebuilds the next index. */
 export const TERMS_VERSION = 1
@@ -120,7 +121,7 @@ export function fillTerms(db: Database.Database, store: EvidenceStore, only?: Se
   const early = db.prepare("select file_id from term_file where file_id not in (select id from file where disposition = 'indexed' and content_hash is not null)").pluck().all() as string[]
   if (early.length) db.prepare('delete from term where file_id in (select value from json_each(?))').run(JSON.stringify(early))
   if (early.length) db.prepare('delete from term_file where file_id in (select value from json_each(?))').run(JSON.stringify(early))
-  const files = (db.prepare("select id, path, content_hash from file where disposition = 'indexed' and content_hash is not null and id not in (select file_id from term_file) order by id").all() as Array<{ id: string; path: string; content_hash: string }>).filter((f) => !only || only.has(f.id))
+  const files = (db.prepare(`select id, path, content_hash from file where disposition = 'indexed' and content_hash is not null${inOnly(only)} and id not in (select file_id from term_file) order by id`).all(...onlyArgs(only)) as Array<{ id: string; path: string; content_hash: string }>)
   progress?.(0, files.length)
   const write = fileTermWriter(db, store, ready)
   db.transaction(() => {
