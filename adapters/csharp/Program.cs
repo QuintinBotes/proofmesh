@@ -39,7 +39,7 @@ Heartbeat.Start(TimeSpan.FromSeconds(10), () =>
     catch (Exception) when (warm is not null) { }
 });
 
-const string AdapterVersion = "0.1.34";
+const string AdapterVersion = "0.1.35";
 CapturedWorkspace? workspace = null;
 string mode = "no_execution";
 var extensionPaths = new List<string>();
@@ -331,7 +331,7 @@ if (args is not ["--serve", var socketPath])
 
 // A warm process (#1164), as the TypeScript adapter's (#625): the host starts it with `--serve <socket>` and connects to it for each index
 // of one repository, one at a time; a second connection is refused, and the host starts the adapter cold for it. It leaves when idle for
-// PROOFMESH_WARM_IDLE_MS, after an index that left it over PROOFMESH_WARM_MAX_MB resident, and after an index that loaded extensions,
+// PROOFMESH_WARM_IDLE_MS, after an index that left it over PROOFMESH_WARM_MAX_MB resident (the host sets it to the adapter's memory budget, #1192), and after an index that loaded extensions,
 // which a process cannot load again once they change.
 var idle = TimeSpan.FromMilliseconds(int.TryParse(Environment.GetEnvironmentVariable("PROOFMESH_WARM_IDLE_MS"), out var idleMs) && idleMs > 0 ? idleMs : 15 * 60_000);
 var maxBytes = (long.TryParse(Environment.GetEnvironmentVariable("PROOFMESH_WARM_MAX_MB"), out var maxMb) && maxMb > 0 ? maxMb : 4096) * 1048576;
@@ -375,7 +375,8 @@ for (Socket? connection = null; connection is not null || connections.TryTake(ou
     connection = null;
     if (connections.TryTake(out connection, 5000)) continue;
     GC.Collect();
-    if (Environment.WorkingSet > maxBytes) break;
+    // Why it leaves, for the next index to say at info level (#1192).
+    if (Environment.WorkingSet is var resident && resident > maxBytes) { try { File.WriteAllText($"{socketPath}.left", $"{{\"resident_mb\":{resident / 1048576},\"cap_mb\":{maxBytes / 1048576}}}"); } catch (IOException) { } break; }
 }
 // Exit, not return: closing the listener would wait on the thread blocked in Accept.
 Environment.Exit(0);

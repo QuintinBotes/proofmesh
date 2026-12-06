@@ -7693,5 +7693,20 @@
   ],
   "FR11504": [
     "packages/proofmesh/test/adapter-sleep-1181.test.ts"
+  ],
+  "FR11520": [
+    "packages/proofmesh/test/warm-cap-1192.test.ts"
+  ],
+  "FR11521": [
+    "packages/proofmesh/test/warm-cap-1192.test.ts"
+  ],
+  "FR11522": [
+    "packages/proofmesh/test/warm-cap-1192.test.ts"
+  ],
+  "FR11523": [
+    "packages/proofmesh/test/warm-cap-1192.test.ts"
+  ],
+  "FR11524": [
+    "packages/proofmesh/test/warm-cap-1192.test.ts"
   ]
 }

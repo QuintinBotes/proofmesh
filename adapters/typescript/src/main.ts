@@ -12,7 +12,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.54'
+const VERSION = '0.2.55'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -3445,7 +3445,7 @@ function reset(): void {
 /**
  * A warm process (#625): the host starts this adapter with `--serve <socket>` and connects to it for each index of one repository, one at
  * a time, instead of starting it. Between indexes it keeps the parsed and bound files, so an index parses and binds only those whose text
- * changed. It leaves when idle for PROOFMESH_WARM_IDLE_MS, or after an index that left it over PROOFMESH_WARM_MAX_MB resident.
+ * changed. It leaves when idle for PROOFMESH_WARM_IDLE_MS, or after an index that left it over PROOFMESH_WARM_MAX_MB resident (the host sets it to the adapter's memory budget, #1192).
  */
 const serveAt = process.argv[2] === '--serve' ? process.argv[3] : undefined
 if (!serveAt) readline.createInterface({ input: process.stdin }).on('line', (line) => handle(line, () => process.exit(0)))
@@ -3472,7 +3472,9 @@ else {
       settle = setTimeout(() => {
         if (busy) return
         ;(globalThis as { gc?: () => void }).gc?.()
-        if (process.memoryUsage().rss > maxMb * 1048576) leave()
+        const rss = process.memoryUsage().rss
+        // Why it leaves, for the next index to say at info level (#1192).
+        if (rss > maxMb * 1048576) { try { fs.writeFileSync(`${serveAt}.left`, JSON.stringify({ resident_mb: Math.round(rss / 1048576), cap_mb: maxMb })) } catch { /* gone */ } leave() }
       }, 5000)
     })
   })

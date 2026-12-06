@@ -55,17 +55,25 @@ export async function warmAdapter(dataDir: string, repoId: string, adapterId: st
     if (!st.isDirectory() || st.uid !== process.getuid?.() || st.mode & 0o077) return undefined
     const [command, launch] = launcher(entry, budgetMb)
     const args = entry.endsWith('.dll') ? launch : [...launch.slice(0, -1), '--expose-gc', ...launch.slice(-1)]
-    const env = { ...adapterEnv(budgetMb), ...(process.env.PROOFMESH_WARM_IDLE_MS ? { PROOFMESH_WARM_IDLE_MS: process.env.PROOFMESH_WARM_IDLE_MS } : {}), ...(process.env.PROOFMESH_WARM_MAX_MB ? { PROOFMESH_WARM_MAX_MB: process.env.PROOFMESH_WARM_MAX_MB } : {}) }
+    // The resident size a warm process may keep after an index (#1192): PROOFMESH_WARM_MAX_MB, else the adapter's own memory budget (half of
+    // this machine's memory, 8 to 32 GB, or its setting), which an index already lets it reach; a fixed 4 GB sent a large solution's adapter away every time.
+    const env = { ...adapterEnv(budgetMb), ...(process.env.PROOFMESH_WARM_IDLE_MS ? { PROOFMESH_WARM_IDLE_MS: process.env.PROOFMESH_WARM_IDLE_MS } : {}), ...(process.env.PROOFMESH_WARM_MAX_MB || budgetMb ? { PROOFMESH_WARM_MAX_MB: process.env.PROOFMESH_WARM_MAX_MB || String(budgetMb) } : {}) }
     // Each adapter of a repository has its own: a C# one never asks the TypeScript one to leave (#1164).
     const repoKey = sha256(JSON.stringify([fs.realpathSync(dataDir), repoId, adapterId])).slice(0, 16)
     const socket = path.join(dir, `${repoKey}-${sha256(JSON.stringify([command, args, env, sha256File(entry), besideEntry(entry)])).slice(0, 16)}.sock`)
     let conn = fs.existsSync(socket) ? await connect(socket) : undefined
     if (!conn) {
+      // A process that left for its resident cap wrote why beside its socket: said at info level, since this index loads the adapter from nothing.
+      const left = `${socket}.left`
+      if (fs.existsSync(left)) {
+        try { log('info', 'warm adapter left after the last index, over its resident cap; this index starts it again and loads cold', { adapter: adapterId, ...JSON.parse(fs.readFileSync(left, 'utf8')) }) } catch { /* unreadable */ }
+        fs.rmSync(left, { force: true })
+      }
       for (const f of fs.readdirSync(dir)) {
         if (!f.startsWith(`${repoKey}-`) || !f.endsWith('.sock') || path.join(dir, f) === socket) continue
         const other = await connect(path.join(dir, f))
         if (other) other.end(`${JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'exit', params: {} })}\n`)
-        else fs.rmSync(path.join(dir, f), { force: true })
+        else for (const gone of [f, `${f}.left`]) fs.rmSync(path.join(dir, gone), { force: true })
       }
       fs.rmSync(socket, { force: true })
       const child = spawn(command, [...args, '--serve', socket], { detached: true, stdio: 'ignore', env })
