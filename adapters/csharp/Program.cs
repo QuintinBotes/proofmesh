@@ -39,7 +39,7 @@ Heartbeat.Start(TimeSpan.FromSeconds(10), () =>
     catch (Exception) when (warm is not null) { }
 });
 
-const string AdapterVersion = "0.1.35";
+const string AdapterVersion = "0.1.36";
 CapturedWorkspace? workspace = null;
 string mode = "no_execution";
 var extensionPaths = new List<string>();
@@ -66,16 +66,22 @@ async Task EnsureLoadedAsync()
         : NoExecutionLoader.Load(workspace, index, treeByPath, loadDiagnostics, Progress, externalInputs, TreeLoaded, warm);
     warm?.End();
     InitializeProgress("declarations", 0, treeByPath.Count);
-    foreach (var p in projects)
-        foreach (var tree in p.Trees)
+    // A linked tree may appear in several compilations. Keep the first owner, as in the analysis response.
+    foreach (var p in projects) foreach (var tree in p.Trees) projectOf.TryAdd(tree, p);
+    // A warm process reads the declarations of only the trees it has not read (#1194).
+    var kept = warm is null ? 0 : index.Keep(projectOf.Keys.Concat(treeByPath.Values).ToHashSet(), t => projectOf[t].Compilation.GetSemanticModel(t, ignoreAccessibility: true));
+    var done = 0;
+    foreach (var (tree, p) in projectOf)
+    {
+        if (!index.Indexed(tree))
         {
-            // A linked tree may appear in several compilations. Keep the first owner, as in the analysis response.
-            if (!projectOf.TryAdd(tree, p)) continue;
             Progress($"indexing declarations in {p.Name}");
             if (p.Static?.IsTest == true) index.MarkTestProject(tree);
             index.IndexDeclarations(p.Compilation.GetSemanticModel(tree, ignoreAccessibility: true), tree);
-            InitializeProgress("declarations", projectOf.Count, treeByPath.Count);
         }
+        InitializeProgress("declarations", ++done, treeByPath.Count);
+    }
+    if (warm is not null) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"declarations read in {projectOf.Count - kept} of {projectOf.Count} files" } });
     Extractor.ProjectFacts(projects, workspace!, index, pendingProjectFacts);
     var extractors = Frameworks.BuiltIn(conventions, clients).Concat(ExtensionLoader.Load(extensionPaths, loadDiagnostics)).ToList();
     var declared = new HashSet<string>(StringComparer.Ordinal);
@@ -272,6 +278,8 @@ async Task<bool> Serve(TextReader reader)
                     clients = p["config"]?["clients"]?.DeepClone();
                     // A warm process keeps nothing when what shapes the projects changed since its last index (#1164).
                     warm?.Begin(WarmCache.ShapeOf(mode, workspace, p["config"]?.ToJsonString()));
+                    // The declarations a warm process read are kept with its trees (#1194); a trusted build reads every tree anew.
+                    if (warm is not null && mode == "no_execution") index = warm.Index ??= new();
                     var toolchain = new Dictionary<string, string> { ["roslyn"] = roslynVersion ?? "unknown", ["dotnet"] = Environment.Version.ToString() };
                     if (Toolchain.PackDirectory("Microsoft.NETCore.App.Ref") is { } core) toolchain["netcore_ref"] = Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(core))!)!;
                     // The adapter's own build is part of snapshot identity, so changed rules never reuse a snapshot built by older ones.
@@ -312,6 +320,8 @@ async Task<bool> Serve(TextReader reader)
         {
             // A parallel step wraps what failed: the error names the first failure, as a sequential one did.
             var cause = ex is AggregateException { InnerExceptions: [var first, ..] } ? first : ex;
+            // What a failed request half built is not kept for the next index (#1194).
+            warm?.Clear();
             Send(new { jsonrpc = "2.0", id, error = new { code = -32603, message = $"{cause.GetType().Name}: {cause.Message}" } });
         }
         finally

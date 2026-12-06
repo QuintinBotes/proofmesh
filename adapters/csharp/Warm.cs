@@ -15,13 +15,17 @@ namespace Proofmesh.Adapter.CSharp;
 public sealed class WarmCache
 {
     private string shape = "";
-    private Dictionary<string, (byte[] Hash, CSharpParseOptions Parse, SyntaxTree Tree)> trees = new(StringComparer.Ordinal), treesNow = new(StringComparer.Ordinal);
+    private Dictionary<string, (byte[] Hash, CSharpParseOptions Parse, SyntaxTree Tree, string? Stamp)> trees = new(StringComparer.Ordinal), treesNow = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (string Stamp, MetadataReference Reference)> references = new(StringComparer.Ordinal);
     private Dictionary<string, Compilation> compilations = new(StringComparer.Ordinal), compilationsNow = new(StringComparer.Ordinal);
+
+    /// <summary>The declaration index of the last index, kept with its trees (#1194).</summary>
+    public DeclarationIndex? Index;
 
     public void Clear()
     {
         shape = "";
+        Index = null;
         trees.Clear(); treesNow.Clear(); references.Clear(); compilations.Clear(); compilationsNow.Clear();
     }
 
@@ -58,12 +62,26 @@ public sealed class WarmCache
     }
 
     /// <summary>The tree of a file: the last index's when the bytes and parse options are the same, else <paramref name="parse"/>'s.</summary>
-    public SyntaxTree Tree(string path, byte[] bytes, CSharpParseOptions options, Func<SyntaxTree> parse)
+    public SyntaxTree Tree(string path, byte[] bytes, CSharpParseOptions options, Func<SyntaxTree> parse, string? stamp = null)
     {
         var hash = SHA256.HashData(bytes);
         var tree = trees.TryGetValue(path, out var kept) && kept.Parse.Equals(options) && kept.Hash.AsSpan().SequenceEqual(hash) ? kept.Tree : parse();
-        treesNow[path] = (hash, options, tree);
+        treesNow[path] = (hash, options, tree, stamp);
         return tree;
+    }
+
+    /// <summary>
+    /// A file's size and time when they say its bytes are those last read (#1194), else null. Taken before the read, so a write during it
+    /// shows next time; and null for a file written within two seconds of now, which a second write in the same tick could leave alike.
+    /// </summary>
+    public static string? Stamp(string file) => new FileInfo(file) is { Exists: true } f && f.LastWriteTimeUtc < DateTime.UtcNow.AddSeconds(-2) ? $"{f.Length} {f.LastWriteTimeUtc.Ticks}" : null;
+
+    /// <summary>The last index's tree of a file whose size and time are those it was read at, with the same parse options; null to read it.</summary>
+    public SyntaxTree? Unread(string path, string file, CSharpParseOptions options)
+    {
+        if (!trees.TryGetValue(path, out var kept) || kept.Stamp is null || !kept.Parse.Equals(options) || Stamp(file) != kept.Stamp) return null;
+        treesNow[path] = kept;
+        return kept.Tree;
     }
 
     /// <summary>A reference assembly, read again when it or its documentation file changed on disk.</summary>

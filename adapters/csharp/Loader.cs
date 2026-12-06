@@ -286,14 +286,21 @@ public static class NoExecutionLoader
     private static SyntaxTree Tree(CapturedWorkspace ws, string rel, DeclarationIndex index, Dictionary<string, SyntaxTree> treeByPath, CSharpParseOptions parse, Action? treeLoaded, WarmCache? warm, StaticProject? owner = null)
     {
         if (treeByPath.TryGetValue(rel, out var existing)) return existing;
-        var bytes = File.ReadAllBytes(System.IO.Path.Combine(ws.Root, rel));
+        var full = System.IO.Path.Combine(ws.Root, rel);
         SyntaxTree tree;
-        if (Razor.IsRazor(rel)) tree = RazorTree(ws, rel, bytes, index, parse, owner);
+        // A warm process does not read again a file whose size and time are those it read, once it has its declarations (#1194).
+        if (!Razor.IsRazor(rel) && warm?.Unread(rel, full, parse) is { } kept && index.Has(kept)) tree = kept;
         else
         {
-            SyntaxTree Parsed() => CSharpSyntaxTree.ParseText(SourceText.From(bytes, bytes.Length, Encoding.UTF8, canBeEmbedded: false), parse, System.IO.Path.Combine(ws.Root, rel));
-            tree = warm is null ? Parsed() : warm.Tree(rel, bytes, parse, Parsed);
-            index.AddTree(tree, rel, bytes, fingerprint: true);
+            var stamp = warm is null ? null : WarmCache.Stamp(full);
+            var bytes = File.ReadAllBytes(full);
+            if (Razor.IsRazor(rel)) tree = RazorTree(ws, rel, bytes, index, parse, owner);
+            else
+            {
+                SyntaxTree Parsed() => CSharpSyntaxTree.ParseText(SourceText.From(bytes, bytes.Length, Encoding.UTF8, canBeEmbedded: false), parse, full);
+                tree = warm is null ? Parsed() : warm.Tree(rel, bytes, parse, Parsed, stamp);
+                if (!index.Has(tree)) index.AddTree(tree, rel, bytes, fingerprint: true);
+            }
         }
         treeByPath[rel] = tree;
         treeLoaded?.Invoke();
