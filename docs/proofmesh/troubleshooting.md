@@ -85,15 +85,15 @@ Every tool and CLI failure carries one of these codes and a message. `details` n
 | `<path> fell back and its inputs changed` | A file that fell back to the syntax tier changed. |
 | `<path> is no longer captured` / `<path> was not indexed` / `<path> changed` | A file's capture or content changed outside the patch. |
 | `no file is analysed again` | Nothing changed that an adapter must read. |
-| `Go and another adapter both analyse files again` | A patch covers one adapter at a time. |
+| `the syntax tier and another adapter both analyse files again` | A patch covers one adapter at a time. |
 | `adapter <id> failed <path>` / `adapter <id> failed on a batch` | An adapter failed during the patch. |
 | `the workspace facts of <id> changed` | A project or workspace file changed. |
 | `evidence is left with a path that no longer has its bytes` / `a rewritten file shares its evidence with another path` | Two paths share bytes. |
 | `a re-analysed file moves a symbol` / `a new symbol takes the id of another row` | A symbol's id changed. |
 | `csharp compilation inputs changed or facts are missing for <path>` | A C# project input changed, so the files that see it are read again. |
 | `the files differ: <path> is added and no patching adapter analyses it` | A new file no patching adapter reads. |
-| `relationships outside the Go syntax tier changed` / `a Go file changed its module or has symbols from another pass` | A Go edit reached beyond its own file. |
-| `a Go file has out of order full-text rows` / `a Go file cannot keep its symbol rows in order` / `an added Go file has no free rows where a clean index writes it` | The patched Go rows would not match a clean index's order. |
+| `relationships outside the by-site syntax files changed` / `a by-site file changed its module or has symbols from another pass` | A Go, Java, Kotlin, PHP or Ruby edit reached beyond the syntax tier's own files. |
+| `a by-site file has out of order full-text rows` / `a by-site file cannot keep its symbol rows in order` / `an added by-site file has no free rows where a clean index writes it` | The patched Go, Java, Kotlin, PHP or Ruby rows would not match a clean index's order. |
 | `the disambiguated keys are not in file order` / `a removed symbol has out of order full-text rows` / `an added file has no row to be placed by` | The patched rows would not match a clean index's order. |
 | `evidence of <extractor> is shared between paths` | Two paths share bytes, so their evidence cannot be rewritten alone. |
 | `an adapter did not analyse every file` | An adapter returned fewer files than it was given. |
