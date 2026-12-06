@@ -39,7 +39,7 @@ Heartbeat.Start(TimeSpan.FromSeconds(10), () =>
     catch (Exception) when (warm is not null) { }
 });
 
-const string AdapterVersion = "0.1.36";
+const string AdapterVersion = "0.1.37";
 CapturedWorkspace? workspace = null;
 string mode = "no_execution";
 var extensionPaths = new List<string>();
@@ -65,6 +65,11 @@ async Task EnsureLoadedAsync()
         ? await TrustedLoader.LoadAsync(workspace, index, treeByPath, loadDiagnostics, Progress, TreeLoaded)
         : NoExecutionLoader.Load(workspace, index, treeByPath, loadDiagnostics, Progress, externalInputs, TreeLoaded, warm);
     warm?.End();
+    // A warm process keeps its last framework stage when what changed was only the bodies of files no fact cites, and the rules read each such
+    // file alone the same before and after (#1196). The file as it was is read here, while the index still holds its declarations.
+    var lastRun = mode == "no_execution" && extensionPaths.Count == 0 ? warm?.Framework : null;
+    var changed = lastRun?.Changed(projects, index);
+    var before = changed?.ToDictionary(p => p, p => FrameworkRun.Probe(lastRun!.Files[p].Project, lastRun.Files[p].Tree, index, Frameworks.BuiltIn(conventions, clients).ToList()));
     InitializeProgress("declarations", 0, treeByPath.Count);
     // A linked tree may appear in several compilations. Keep the first owner, as in the analysis response.
     foreach (var p in projects) foreach (var tree in p.Trees) projectOf.TryAdd(tree, p);
@@ -83,6 +88,18 @@ async Task EnsureLoadedAsync()
     }
     if (warm is not null) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"declarations read in {projectOf.Count - kept} of {projectOf.Count} files" } });
     Extractor.ProjectFacts(projects, workspace!, index, pendingProjectFacts);
+    InitializeProgress("framework", 0, 1);
+    // A type split across files, whose declarations were all read again, runs the whole stage.
+    if (changed is not null && kept > 0 && changed.All(p => before![p] is { } was && FrameworkRun.Probe(projectOf[treeByPath[p]], treeByPath[p], index, Frameworks.BuiltIn(conventions, clients).ToList()) == was))
+    {
+        extensionFacts.Symbols.AddRange(lastRun!.Facts.Symbols); extensionFacts.Relationships.AddRange(lastRun.Facts.Relationships);
+        loadDiagnostics.AddRange(lastRun.Diagnostics);
+        warm!.Framework = FrameworkRun.Of(extensionFacts, lastRun.Diagnostics, projects, index);
+        FrameworkBound(changed.Count);
+        InitializeProgress("framework", 1, 1);
+        return;
+    }
+    var diagnosticsBefore = loadDiagnostics.Count;
     var extractors = Frameworks.BuiltIn(conventions, clients).Concat(ExtensionLoader.Load(extensionPaths, loadDiagnostics)).ToList();
     var declared = new HashSet<string>(StringComparer.Ordinal);
     var registry = new ServiceRegistry();
@@ -132,6 +149,13 @@ async Task EnsureLoadedAsync()
         try { x.Finish(); }
         catch (Exception ex) { loadDiagnostics.Add(new Proofmesh.Adapter.CSharp.Diagnostic("error", $"extension {x.Id} failed to finish: {ex.GetType().Name}: {ex.Message}")); }
         InitializeProgress("framework", ++frameworkDone, frameworkTotal);
+    }
+    if (warm is not null && mode == "no_execution" && extensionPaths.Count == 0) warm.Framework = FrameworkRun.Of(extensionFacts, loadDiagnostics[diagnosticsBefore..], projects, index);
+    FrameworkBound(projectOf.Count);
+
+    void FrameworkBound(int files)
+    {
+        if (warm is not null) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"framework bound in {files} of {projectOf.Count} files" } });
     }
 }
 
