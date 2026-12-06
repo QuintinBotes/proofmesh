@@ -12,6 +12,8 @@ const TEST = 'test', SUPPORT = 'test_support'
 // each file is analysed alone; the unit of a file depends on the files whose classes its bases name (see unitDependencies), so a change there reanalyses it.
 type Decl = { base: string; path: string }
 const repoClasses = new Map<string, Decl[]>(), cfgTestModules = new Map<string, string>()
+/** The classes each file declares, by language and path: a file's dependencies are found from its own, not from every class of the repository (#625). */
+const fileClasses = new Map<string, Decl[]>()
 const simple = (n: string) => n.replace(/<.*$/, '').split(/::|\.|\\/).filter(Boolean).at(-1) ?? ''
 const CLASS_DECLARATION: Record<string, RegExp> = {
   php: /\bclass\s+(\w+)(?:\s+extends\s+([\\\w]+))?/g,
@@ -28,7 +30,7 @@ const moduleFiles = (parent: string, name: string) => {
 }
 /** Reads the repository once: the classes each file declares with their base, and the Rust modules marked #[cfg(test)], transitively. */
 export function scanRepository(files: Array<{ path: string; language: string }>, read: (p: string) => string): void {
-  repoClasses.clear(); cfgTestModules.clear()
+  repoClasses.clear(); cfgTestModules.clear(); fileClasses.clear()
   const known = new Set(files.map((f) => f.path))
   const rust: string[] = []
   for (const f of files) {
@@ -36,7 +38,11 @@ export function scanRepository(files: Array<{ path: string; language: string }>,
     if (f.language === 'rust') rust.push(f.path)
     if (!re) continue
     const text = read(f.path)
-    for (const m of text.matchAll(re)) repoClasses.set(`${f.language}:${m[1]}`, [...(repoClasses.get(`${f.language}:${m[1]}`) ?? []), { base: m[2] ?? '', path: f.path }])
+    for (const m of text.matchAll(re)) {
+      const d = { base: m[2] ?? '', path: f.path }, k = `${f.language}:${m[1]}`, own = `${f.language}:${f.path}`
+      repoClasses.get(k)?.push(d) ?? repoClasses.set(k, [d])
+      fileClasses.get(own)?.push(d) ?? fileClasses.set(own, [d])
+    }
   }
   const marked = (p: string) => [...read(p).matchAll(CFG_TEST_MODULE)].flatMap((m) => moduleFiles(p, m[1]!)).filter((c) => known.has(c)).map((c) => [c, p] as const)
   // A module declared under a test module is test code too, so the files are followed from every file already known to be one.
@@ -52,12 +58,11 @@ export const isCfgTestModule = (file: string) => cfgTestModules.has(file)
 export function unitDependencies(file: string, language: string): string[] {
   const out = new Set<string>()
   if (language === 'rust' && cfgTestModules.has(file)) out.add(cfgTestModules.get(file)!)
-  const own = [...repoClasses.entries()].filter(([k, ds]) => k.startsWith(`${language}:`) && ds.some((d) => d.path === file))
   const walk = (base: string, hops: number) => {
     if (hops === 0 || !base) return
     for (const d of repoClasses.get(`${language}:${simple(base)}`) ?? []) { out.add(d.path); if (d.base) walk(d.base, hops - 1) }
   }
-  for (const [, ds] of own) for (const d of ds.filter((x) => x.path === file)) walk(d.base, HOPS)
+  for (const d of fileClasses.get(`${language}:${file}`) ?? []) walk(d.base, HOPS)
   out.delete(file)
   return [...out].sort()
 }

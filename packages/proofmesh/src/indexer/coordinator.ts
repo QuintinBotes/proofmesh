@@ -14,7 +14,7 @@ import { acquireIndexLock, type HeldLock } from '../meshstore/index-lock.js'
 import { changedKeys, trackChanges } from '../meshstore/delta.js'
 import { analyseOnThread, startValidation, type Validation } from './validate.js'
 import { capturedFileHashes, cloneStagingStore, readThrough, READ_THROUGH_MAX_BYTES, createStagingStore, deferIndexes, faultPoint, FORMAT_VERSION, metaValue, openSnapshot, openStagingStore, restoreIndexes, sealAndPublish, sealedPath, stagingDir } from '../meshstore/snapshot.js'
-import { CAPS, computeSummary } from '../query/summary.js'
+import { CAPS, computeSummary, patchUnresolved, unresolvedCounts } from '../query/summary.js'
 import { fillAggregates } from '../query/overview.js'
 import { readSql, warmAdapterSchemas } from '../core/schemas.js'
 import { effectiveCodeowners, ownerRule, OWNERSHIP_VERSION, parseCodeowners, type OwnerRule } from './ownership.js'
@@ -33,7 +33,7 @@ import { analysisConfig, checkoutCommit, discoverAsync, gitInfoAsync, type Disco
 import { CONTRACT_NAME, isHtml, registryFor, templateUrls, type AdapterSpec, type Registry } from './languages.js'
 import { dependencyFingerprint } from './dependency-fingerprint.js'
 import { buildCensus } from './census.js'
-import { aggregateFiles, changedGoSites, dropUncited, goSource, mergeDisambiguated, NotPatchable, planPatch, readSide, reownShared, writeSide, type PatchSide } from './patch.js'
+import { aggregateFiles, changedGoSites, changedRows, dropUncited, goSource, mergeDisambiguated, NotPatchable, planPatch, readSide, reownShared, writeSide, type PatchSide } from './patch.js'
 import { GENERATED_POLICY } from './generated-vendored.js'
 import { vendoredGoImports } from './vendored-imports.js'
 import { constrain, RESOLUTION_VERSION, type Sym } from './constrained/index.js'
@@ -41,7 +41,7 @@ import { type EndpointSym, linkHttp, SEAMS_VERSION } from './seams-http.js'
 import { isContract, linkSchemas, SCHEMA_SEAMS_VERSION } from './seams-schema.js'
 import { ffiCensus, FFI_PRODUCER, FFI_SEAMS_VERSION, linkFfi } from './seams-ffi.js'
 import { expandRawDdl, RAW_DDL_VERSION } from './raw-ddl.js'
-import { moduleCycles } from './module-cycles.js'
+import { cyclePairs, moduleCycles, patchPairs } from './module-cycles.js'
 import { CLIENT_ADAPTERS, clientsFor } from './clients.js'
 import { DOC_LINKS_VERSION, isDoc, resolveMentions, scanDoc, staleMentions, type Mention, type Stale } from './doc-links.js'
 import { DOC_COMMENTS_VERSION, fillDocComments, type DocRef } from './doc-comments.js'
@@ -1020,9 +1020,12 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
             union select id from assertion where target_id in (select value from json_each(@named)) and adapter not in ('codeowners', 'env-vars')
             union select assertion_id from assertion_candidate where symbol_id in (select value from json_each(@old))
             union select assertion_id from assertion_evidence where evidence_id in (select id from evidence where file_id in (select value from json_each(@files)))`
+          // An assertion's site is its first evidence's file, so the sited ones are found from that file's evidence, not by reading every syntax assertion (#625).
+          const goSites = new Set([...sites, ...files])
           if (patch!.go) staleIds = db.prepare(`${stalePasses}
-            union select id from assertion where adapter = 'syntax' and site_path in (select value from json_each(@sites))`)
-            .pluck().all({ passes, sites: list(new Set([...sites, ...files])) }) as string[]
+            union select a.id from json_each(@siteFiles) j cross join evidence e on e.file_id = j.value cross join assertion_evidence ae on ae.evidence_id = e.id
+              cross join assertion a on a.id = ae.assertion_id where a.adapter = 'syntax' and a.site_path in (select value from json_each(@sites))`)
+            .pluck().all({ passes, sites: list(goSites), siteFiles: list([...goSites].map(fileId)) }) as string[]
           else {
             const touchedIds = new Set(db.prepare(named).pluck().all({ named: list([...old, ...pFileIds]), old: list(old), files: list(pFileIds) }) as string[])
             staleIds = [...new Set([...(db.prepare(stalePasses).pluck().all({ passes }) as string[]), ...touchedIds])]
@@ -1130,7 +1133,9 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       if (patch?.removed.length && db.prepare('select 1 from evidence where file_id in (select value from json_each(@f)) union all select 1 from symbol where file_id in (select value from json_each(@f)) limit 1').get({ f: JSON.stringify(patch.removed.map(fileId)) })) throw new NotPatchable('a row still cites a removed file')
       // Build modules a syntax-tier edge ties into a cycle, in an ecosystem whose builds forbid one (FR178).
       writeProgress('module cycles')()
-      const cycles = moduleCycles(db)
+      // A patch counts the module pairs its rewritten assertions bind against those the copy was sealed with, not every assertion again (#625).
+      const was = patch?.side.cycle_pairs
+      const { cycles, pairs: cyclePairsNow } = moduleCycles(db, was ? () => withBase((base) => patchPairs(db, base, was, (t) => changedRows(db, base, t))) ?? cyclePairs(db) : undefined)
       db.prepare("insert into meta (key, value) values ('ffi_seams', ?)").run(ffiCensus(ffi))
       if (cycles.length) db.prepare("insert into meta (key, value) values ('module_cycles', ?)").run(canonicalJson(cycles))
       const validate = () => { progress({ phase: 'check', stage: 'validate', done: 0, total: 0 }); validation = startValidation(db, store, !!patch) }
@@ -1155,7 +1160,14 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       if (patch) validate()
       const metaRows: Array<[string, string]> = []
       progress({ phase: 'check', stage: 'summary and census', done: 0, total: 0 })
-      metaRows.push(['summary', canonicalJson(computeSummary(db))])
+      // A patch counts the unresolved assertions it rewrote or removed against the counts the copy was sealed with, not every one again (#625).
+      const counted = patch?.side.unresolved
+      const unresolvedNow = (counted && withBase((base) => {
+        const rows = changedRows(db, base, 'assertion')
+        const ids = rows && [...new Set(rows.flatMap((r) => [r.was?.id, r.now?.id]).filter((x): x is string => typeof x === 'string'))]
+        return ids && patchUnresolved(counted, unresolvedCounts(base, ids), unresolvedCounts(db, ids))
+      })) || unresolvedCounts(db)
+      metaRows.push(['summary', canonicalJson(computeSummary(db, unresolvedNow))])
       // The language census (FR136): every discovered file in exactly one row, from the final disposition of each.
       const labels = new Map(discovered.map((d) => [d.path, d.census!]))
       const censusFiles = (db.prepare('select path, disposition, disposition_detail as detail, capabilities from file').all() as Array<{ path: string; disposition: string; detail: string | null; capabilities: string }>)
@@ -1193,7 +1205,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       progress({ phase: 'seal', stage: 'patch record', done: 0, total: 0 })
       fs.rmSync(stagingDir(dataDir, snapshotId), { recursive: true, force: true })
       // What the next index needs to patch this snapshot; a snapshot without it is built whole.
-      try { writeSide(dataDir, { v: 1, snapshot: snapshotId, workspace: workspaceDigests, shapes: workspaceShapes, uncontained: workspaceUncontained, core: workspaceCore, sites: workspaceSites, doc_refs: Object.fromEntries(refsByFile), relationships }) } catch (e) { log('warning', 'patch record not written; the next index builds whole', { error: String(e) }) }
+      try { writeSide(dataDir, { v: 1, snapshot: snapshotId, workspace: workspaceDigests, shapes: workspaceShapes, uncontained: workspaceUncontained, core: workspaceCore, sites: workspaceSites, doc_refs: Object.fromEntries(refsByFile), relationships, ...(cyclePairsNow ? { cycle_pairs: cyclePairsNow } : {}), unresolved: unresolvedNow }) } catch (e) { log('warning', 'patch record not written; the next index builds whole', { error: String(e) }) }
       progress({ phase: 'seal', stage: 'cache prune', done: 0, total: 0 })
       for (const run of runs) cache.prune(repo.id, run.spec.id, run.keys!.values())
       return settle({ snapshotId, status: 'published', analysisMode, counts, reuse: lock.reuse ?? reuse, ...(builtWhole && !patch ? { built_whole: builtWhole.replace(/\s+/g, ' ') } : {}), ...(patch ? { patched: true as const } : {}), commit: checkout?.git.commit, adapterPeakRssKb: await peaks(), adapterPhaseMs: phases(), adapterBudgets, ...(memoryRestarts.length ? { memoryRestarts } : {}), ...(fallbacks.length ? { fallbacks } : {}), ...(batches.done ? { resumed: batches } : {}), ...(partialResult ? { partial: partialResult } : {}) })

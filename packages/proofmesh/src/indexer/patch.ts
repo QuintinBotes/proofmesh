@@ -4,6 +4,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type Database from 'better-sqlite3'
+import type { CyclePair } from './module-cycles.js'
+import type { UnresolvedRow } from '../query/summary.js'
 import { canonicalJson, derivedId } from '../core/hash.js'
 import type { DocRef } from './doc-comments.js'
 
@@ -14,7 +16,7 @@ export class NotPatchable extends Error {
 }
 
 /** What a patch needs of a snapshot that the snapshot does not hold, kept beside it in the cache and never part of it. */
-export type PatchSide = { v: 1; snapshot: string; workspace: Record<string, string>; doc_refs: Record<string, DocRef[]>; relationships?: Record<string, string>; /** Each workspace digest without its relationships (#740). */ shapes?: Record<string, string>; /** And without its `contains` relationships (#860). */ uncontained?: Record<string, string>; /** And without its ORM sites, which are kept by file (#955). */ core?: Record<string, string>; sites?: Record<string, Record<string, string>> }
+export type PatchSide = { v: 1; snapshot: string; workspace: Record<string, string>; doc_refs: Record<string, DocRef[]>; relationships?: Record<string, string>; /** Each workspace digest without its relationships (#740). */ shapes?: Record<string, string>; /** And without its `contains` relationships (#860). */ uncontained?: Record<string, string>; /** And without its ORM sites, which are kept by file (#955). */ core?: Record<string, string>; sites?: Record<string, Record<string, string>>; /** The module pairs the syntax tier binds, which module cycles are found in (#625). */ cycle_pairs?: CyclePair[]; /** The unresolved assertions counted as the summary counts them (#625). */ unresolved?: UnresolvedRow[] }
 const sideFile = (dataDir: string, id: string) => path.join(dataDir, 'cache', 'patch', `${id}.json`)
 
 export function readSide(dataDir: string, id: string): PatchSide | undefined {
