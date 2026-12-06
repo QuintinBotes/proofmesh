@@ -39,7 +39,7 @@ Heartbeat.Start(TimeSpan.FromSeconds(10), () =>
     catch (Exception) when (warm is not null) { }
 });
 
-const string AdapterVersion = "0.1.37";
+const string AdapterVersion = "0.1.38";
 CapturedWorkspace? workspace = null;
 string mode = "no_execution";
 var extensionPaths = new List<string>();
@@ -87,6 +87,7 @@ async Task EnsureLoadedAsync()
         InitializeProgress("declarations", ++done, treeByPath.Count);
     }
     if (warm is not null) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"declarations read in {projectOf.Count - kept} of {projectOf.Count} files" } });
+    if (index.FullRead is { } why && warm is not null) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"declarations read in all files: {why}" } });
     Extractor.ProjectFacts(projects, workspace!, index, pendingProjectFacts);
     InitializeProgress("framework", 0, 1);
     // A type split across files, whose declarations were all read again, runs the whole stage.

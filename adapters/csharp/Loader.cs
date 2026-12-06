@@ -294,7 +294,7 @@ public static class NoExecutionLoader
         {
             var stamp = warm is null ? null : WarmCache.Stamp(full);
             var bytes = File.ReadAllBytes(full);
-            if (Razor.IsRazor(rel)) tree = RazorTree(ws, rel, bytes, index, parse, owner);
+            if (Razor.IsRazor(rel)) tree = RazorTree(ws, rel, bytes, index, parse, owner, warm);
             else
             {
                 SyntaxTree Parsed() => CSharpSyntaxTree.ParseText(SourceText.From(bytes, bytes.Length, Encoding.UTF8, canBeEmbedded: false), parse, full);
@@ -311,7 +311,7 @@ public static class NoExecutionLoader
     /// The tree of a .razor or .cshtml file (#881): its C# as <see cref="Razor"/> generates it, in the namespace of the project's root and the
     /// file's folders, with the `@using` lines of the imports files from the project's folder down to the file's.
     /// </summary>
-    private static SyntaxTree RazorTree(CapturedWorkspace ws, string rel, byte[] bytes, DeclarationIndex index, CSharpParseOptions parse, StaticProject? owner)
+    private static SyntaxTree RazorTree(CapturedWorkspace ws, string rel, byte[] bytes, DeclarationIndex index, CSharpParseOptions parse, StaticProject? owner, WarmCache? warm = null)
     {
         var bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
         var text = Encoding.UTF8.GetString(bytes, bom, bytes.Length - bom);
@@ -322,8 +322,10 @@ public static class NoExecutionLoader
         var imports = Razor.IsImports(rel) ? [] : ImportsFiles(ws, rel, root);
         foreach (var file in imports) inherited.AddRange(Razor.UsingLines(File.ReadAllText(System.IO.Path.Combine(ws.Root, file))));
         var razor = Razor.Generate(relative, text, rootNamespace, inherited);
-        var tree = CSharpSyntaxTree.ParseText(razor.Code, parse, System.IO.Path.Combine(ws.Root, rel));
-        index.AddRazorTree(tree, rel, bytes, text, razor);
+        SyntaxTree Parsed() => CSharpSyntaxTree.ParseText(razor.Code, parse, System.IO.Path.Combine(ws.Root, rel));
+        // A warm process keeps the last tree of a file whose bytes and generated text are the same (#1198), so it stays an unchanged tree.
+        var tree = warm is null ? Parsed() : warm.Tree(rel, [.. bytes, 0, .. Encoding.UTF8.GetBytes(razor.Code)], parse, Parsed);
+        if (!index.Has(tree)) index.AddRazorTree(tree, rel, bytes, text, razor);
         return tree;
     }
 

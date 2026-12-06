@@ -397,12 +397,18 @@ public sealed class DeclarationIndex
     /// new tree holds such a type every declaration is read again. Symbols of the last index's compilations are let go: a lookup goes
     /// through the declaring syntax, which the kept trees share. Returns how many trees keep their declarations.
     /// </summary>
+    /// <summary>Why the last <see cref="Keep"/> read every declaration again, or null when it did not.</summary>
+    internal string? FullRead { get; private set; }
+
     internal int Keep(IReadOnlySet<SyntaxTree> current, Func<SyntaxTree, SemanticModel> model)
     {
         var gone = files.Keys.Where(t => !current.Contains(t)).ToList();
-        var shared = gone.Any(t => partsOf.Values.Any(p => p.Count > 1 && p.Any(n => n.SyntaxTree == t)))
-            || current.Where(t => !indexed.Contains(t)).Any(t => t.GetRoot().DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax or TypeDeclarationSyntax)
-                .OfType<BaseTypeDeclarationSyntax>().Any(d => model(t).GetDeclaredSymbol(d) is { DeclaringSyntaxReferences.Length: > 1 }));
+        // What forces every declaration to be read again, for the debug log (#1198): a tree that goes or comes, and the split type it holds part of.
+        FullRead = gone.Select(t => partsOf.FirstOrDefault(p => p.Value.Count > 1 && p.Value.Any(n => n.SyntaxTree == t)) is { Value: not null } p ? $"{files[t].Path} holds part of {p.Key}" : null)
+            .Concat(current.Where(t => !indexed.Contains(t)).Select(t => t.GetRoot().DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax or TypeDeclarationSyntax)
+                .OfType<BaseTypeDeclarationSyntax>().Select(d => model(t).GetDeclaredSymbol(d)).FirstOrDefault(s => s is { DeclaringSyntaxReferences.Length: > 1 }) is { } s ? $"{PathOf(t) ?? t.FilePath} holds part of {s.ToDisplayString()}" : null))
+            .FirstOrDefault(r => r is not null);
+        var shared = FullRead is not null;
         var gonePaths = gone.Select(t => files[t].Path).ToHashSet();
         foreach (var t in gone) files.Remove(t);
         bySymbol.Clear(); namespaceImports.Clear(); lookups = null;

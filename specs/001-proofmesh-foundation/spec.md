@@ -3194,3 +3194,7 @@ FR11504: MUST give FR11500 to FR11503 entries in `policy/traceability.json` and 
 - FR11544: MUST run the whole framework stage when the rules read a changed file differently, such as a body edit that adds a registration.
 - FR11545: MUST report the C# adapter at version 0.1.37 or later.
 - FR11546: MUST give each of FR11540 to FR11545 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR11550: MUST, in a warm C# adapter (#1198), keep the generated tree of a .razor or .cshtml file whose bytes and generated C# text are those of the last index, so the file counts as unchanged: it neither forces every declaration to be read again because its class is split with a code-behind, nor has its own declarations read again, nor runs the whole framework stage; an edit to an unrelated .cs file reads that file's declarations only, and the index seals what a cold index seals.
+- FR11551: MUST read every declaration again when an edited Razor file's class is split with a code-behind, and MUST log at debug level which file and which type forced the full read (`declarations read in all files: <path> holds part of <type>`).
+- FR11552: MUST read a Razor file again when an imports file above it changes its generated text.
+- FR11553: MUST report the C# adapter at version 0.1.38 or later, and give each of FR11550 to FR11553 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
