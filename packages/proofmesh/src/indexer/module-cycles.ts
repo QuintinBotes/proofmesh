@@ -8,24 +8,81 @@ export type ModuleCycle = { ecosystem: string; modules: string[]; edges: Array<{
 
 const FORBIDDEN: Array<[RegExp, string]> = [[/^pom\.xml$/, 'maven'], [/^(settings|build)\.gradle(\.kts)?$/, 'gradle'], [/^go\.mod$/, 'go modules'], [/^Cargo\.toml$/, 'cargo'], [/\.(cs|fs|vb)proj$/, '.net']]
 
-export function moduleCycles(db: Database.Database): ModuleCycle[] {
-  const projects = new Map((db.prepare("select s.id, s.name, f.path from symbol s join file f on f.id = s.file_id where s.kind = 'project'").all() as Array<{ id: string; name: string; path: string }>)
-    .flatMap((p) => { const eco = FORBIDDEN.find(([re]) => re.test(path.posix.basename(p.path)))?.[1]; return eco ? [[p.id, { name: p.name, eco }] as const] : [] }))
-  if (projects.size < 2) return []
-  // Each syntax-tier edge that binds a source to a symbol or file, as a pair of modules; the lowest assertion of a pair is its sample.
-  // Both sets are materialized first: with a snapshot's statistics the planner otherwise joined every module to every module before
-  // looking for an edge, seconds on a few thousand files with no syntax-tier edge at all (#831).
-  const pairs = db.prepare(`
+/** A pair of modules a syntax-tier edge binds, by type: how many sites bind it and the lowest assertion of them. */
+export type CyclePair = { src: string; dst: string; type: string; sites: number; assertion_id: string }
+
+/**
+ * Each syntax-tier edge that binds a source to a symbol or file, as a pair of modules, one row a site (an assertion with candidates binds each);
+ * with `ids`, only those assertions'. Both sets are materialized first: with a snapshot's statistics the planner otherwise joined every module
+ * to every module before looking for an edge, seconds on a few thousand files with no syntax-tier edge at all (#831).
+ */
+function bindings(db: Database.Database, ids?: string[]): Array<{ src: string; dst: string; type: string; id: string }> {
+  return db.prepare(`
     with owner as materialized (select s.file_id as file_id, e.src as project from edge e join symbol s on s.id = e.dst and s.kind = 'module' join symbol p on p.id = e.src and p.kind = 'project' where e.type = 'contains'),
     bound as materialized (
       select a.id, a.type, case a.source_kind when 'file' then a.source_id else (select file_id from symbol where id = a.source_id) end as src_file,
         case when a.resolution = 'resolved' then case a.target_kind when 'file' then a.target_id else (select file_id from symbol where id = a.target_id) end else (select file_id from symbol where id = c.symbol_id) end as dst_file
-      from assertion a left join assertion_candidate c on c.assertion_id = a.id
+      from ${ids ? 'json_each(@ids) j cross join assertion a on a.id = j.value' : 'assertion a'} left join assertion_candidate c on c.assertion_id = a.id
       where a.origin = 'syntax' and a.type in ('calls', 'imports', 'inherits', 'implements') and a.resolution in ('resolved', 'candidate', 'ambiguous') and (a.resolution <> 'resolved' or a.target_kind in ('file', 'symbol'))
     )
-    select so.project as src, d.project as dst, b.type as type, count(*) as sites, min(b.id) as assertion_id
-    from bound b join owner so on so.file_id = b.src_file join owner d on d.file_id = b.dst_file where so.project <> d.project
-    group by so.project, d.project, b.type order by so.project, d.project, b.type`).all() as Array<{ src: string; dst: string; type: string; sites: number; assertion_id: string }>
+    select so.project as src, d.project as dst, b.type as type, b.id as id
+    from bound b join owner so on so.file_id = b.src_file join owner d on d.file_id = b.dst_file where so.project <> d.project`).all(ids ? { ids: JSON.stringify(ids) } : {}) as Array<{ src: string; dst: string; type: string; id: string }>
+}
+
+const pairKey = (p: { src: string; dst: string; type: string }) => `${p.src}\n${p.dst}\n${p.type}`
+const byKey = (a: CyclePair, b: CyclePair) => (a.src < b.src ? -1 : a.src > b.src ? 1 : a.dst < b.dst ? -1 : a.dst > b.dst ? 1 : a.type < b.type ? -1 : a.type > b.type ? 1 : 0)
+
+/** Every pair of modules the syntax tier binds, in module and type order. */
+export function cyclePairs(db: Database.Database): CyclePair[] {
+  const pairs = new Map<string, CyclePair>()
+  for (const b of bindings(db)) {
+    const p = pairs.get(pairKey(b))
+    if (!p) pairs.set(pairKey(b), { src: b.src, dst: b.dst, type: b.type, sites: 1, assertion_id: b.id })
+    else { p.sites++; if (b.id < p.assertion_id) p.assertion_id = b.id }
+  }
+  return [...pairs.values()].sort(byKey)
+}
+
+/**
+ * The pairs a patch leaves, from those of the snapshot it copied (`was`): the bindings of the assertions it wrote or removed, as the copy held
+ * them, taken away, and as they are now, added (#625). Undefined, for a whole recount, when the modules files belong to may have changed (a
+ * `contains` edge, a module or project symbol, a symbol that moved file), or when a removed binding was the lowest of its pair.
+ */
+export function patchPairs(db: Database.Database, base: Database.Database, was: CyclePair[], changed: (table: string) => Array<{ was?: Record<string, unknown>; now?: Record<string, unknown> }> | undefined): CyclePair[] | undefined {
+  const [assertions, candidates, symbols, edges] = ['assertion', 'assertion_candidate', 'symbol', 'edge'].map(changed)
+  if (!assertions || !candidates || !symbols || !edges) return undefined
+  if (edges.some((r) => r.was?.type === 'contains' || r.now?.type === 'contains')) return undefined
+  // A symbol written again as it was (a Go file's module is) changes no owner.
+  const owning = (s?: Record<string, unknown>) => s?.kind === 'module' || s?.kind === 'project'
+  if (symbols.some((r) => (r.was && r.now) ? r.was.file_id !== r.now.file_id || r.was.kind !== r.now.kind : owning(r.was) || owning(r.now))) return undefined
+  const ids = [...new Set([...assertions.flatMap((r) => [r.was?.id, r.now?.id]), ...candidates.flatMap((r) => [r.was?.assertion_id, r.now?.assertion_id])].filter((x): x is string => typeof x === 'string'))]
+  // A binding the patch rewrote as it was is neither taken away nor added.
+  const delta = new Map<string, { b: { src: string; dst: string; type: string; id: string }; n: number }>()
+  for (const [rows, n] of [[bindings(base, ids), -1], [bindings(db, ids), 1]] as const) {
+    for (const b of rows) { const k = `${pairKey(b)}\n${b.id}`; const d = delta.get(k) ?? delta.set(k, { b, n: 0 }).get(k)!; d.n += n }
+  }
+  const pairs = new Map(was.map((p) => [pairKey(p), { ...p }]))
+  for (const { b, n } of delta.values()) {
+    if (n >= 0) continue
+    const p = pairs.get(pairKey(b))
+    if (!p || p.assertion_id === b.id || p.sites + n < 0) return undefined
+    if ((p.sites += n) === 0) pairs.delete(pairKey(b))
+  }
+  for (const { b, n } of delta.values()) {
+    if (n <= 0) continue
+    const p = pairs.get(pairKey(b))
+    if (!p) pairs.set(pairKey(b), { src: b.src, dst: b.dst, type: b.type, sites: n, assertion_id: b.id })
+    else { p.sites += n; if (b.id < p.assertion_id) p.assertion_id = b.id }
+  }
+  return [...pairs.values()].sort(byKey)
+}
+
+/** The cycles, and the pairs they were found in (none when fewer than two modules forbid cycles, and nothing was counted). `pairsOf` counts them, by default whole. */
+export function moduleCycles(db: Database.Database, pairsOf: () => CyclePair[] = () => cyclePairs(db)): { cycles: ModuleCycle[]; pairs?: CyclePair[] } {
+  const projects = new Map((db.prepare("select s.id, s.name, f.path from symbol s join file f on f.id = s.file_id where s.kind = 'project'").all() as Array<{ id: string; name: string; path: string }>)
+    .flatMap((p) => { const eco = FORBIDDEN.find(([re]) => re.test(path.posix.basename(p.path)))?.[1]; return eco ? [[p.id, { name: p.name, eco }] as const] : [] }))
+  if (projects.size < 2) return { cycles: [] }
+  const pairs = pairsOf()
   const edges = pairs.filter((p) => projects.has(p.src) && projects.has(p.dst) && projects.get(p.src)!.eco === projects.get(p.dst)!.eco)
   // Strongly connected components of the module graph; any of more than one module is a cycle.
   const out = new Map<string, string[]>()
@@ -42,7 +99,7 @@ export function moduleCycles(db: Database.Database): ModuleCycle[] {
   }
   for (const v of [...new Set(edges.map((e) => e.src))].sort()) if (!index.has(v)) visit(v)
   const site = db.prepare('select f.path as path, e.start_line as line from assertion_evidence ae join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id where ae.assertion_id = ? order by e.start_byte limit 1')
-  return components.map((c) => {
+  const cycles = components.map((c) => {
     const inside = new Set(c)
     return {
       ecosystem: projects.get(c[0]!)!.eco,
@@ -51,4 +108,5 @@ export function moduleCycles(db: Database.Database): ModuleCycle[] {
         .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : a.to < b.to ? -1 : a.to > b.to ? 1 : a.type < b.type ? -1 : 1)),
     }
   }).sort((a, b) => (a.modules.join() < b.modules.join() ? -1 : 1))
+  return { cycles, pairs }
 }

@@ -31,7 +31,47 @@ export function hubsOf(db: Database.Database, includeGenerated: boolean): Snapsh
     order by e.inbound desc, s.qualified_name, f.path, s.start_byte, e.dst limit 12`).all() as SnapshotSummary['hubs']
 }
 
-export function computeSummary(db: Database.Database): SnapshotSummary {
+/** How many unresolved assertions there are by reason, by whether they are calls, and by the packages a missing dependency names. */
+export type UnresolvedRow = { reason: string; call: number; p: string | null; n: number }
+/** The unresolved assertions counted, all of them or (`ids`) those of the ids. */
+export function unresolvedCounts(db: Database.Database, ids?: string[]): UnresolvedRow[] {
+  return db.prepare(`select a.reason, a.type = 'calls' as call, case when a.reason = 'dependency_missing' then coalesce(json_extract(a.detail, '$.packages'), '(unnamed)') end as p, count(*) as n
+    from ${ids ? 'json_each(@ids) j cross join assertion a on a.id = j.value' : 'assertion a'} where a.resolution = 'unresolved' group by a.reason, call, p`).all(ids ? { ids: JSON.stringify(ids) } : {}) as UnresolvedRow[]
+}
+/**
+ * The counts a patch leaves (FR11563): those of the snapshot it copied, less those of the assertions it rewrote or removed as the copy held them
+ * (`gone`), plus theirs now (`added`). Undefined when a count would fall below zero, which only counts that do not belong to the copy can give.
+ */
+export function patchUnresolved(was: UnresolvedRow[], gone: UnresolvedRow[], added: UnresolvedRow[]): UnresolvedRow[] | undefined {
+  const key = (r: UnresolvedRow) => JSON.stringify([r.reason, r.call, r.p])
+  const rows = new Map(was.map((r) => [key(r), { ...r }]))
+  for (const [list, sign] of [[gone, -1], [added, 1]] as const) for (const r of list) { const at = rows.get(key(r)) ?? rows.set(key(r), { ...r, n: 0 }).get(key(r))!; at.n += sign * r.n }
+  if ([...rows.values()].some((r) => r.n < 0)) return undefined
+  return [...rows.values()].filter((r) => r.n > 0)
+}
+
+/**
+ * The first unresolved assertions by site (the path and byte of each one's first evidence), the line that evidence starts on, and the
+ * id after them. The calls are read in that order from their partial index and the few other kinds sorted, rather than every unresolved
+ * assertion joined to its evidence and sorted: seconds on a large snapshot, every index (FR11562). A snapshot from before the site
+ * columns reads them the old way.
+ */
+function unresolvedSample(db: Database.Database): SnapshotSummary['unresolved']['sample'] {
+  if (!db.prepare("select 1 from sqlite_master where type = 'index' and name = 'assertion_unresolved_by_site'").get()) {
+    return db.prepare(`select a.id as assertion_id, a.reason, f.path as file, e.start_line as line from assertion a
+      join assertion_evidence ae on ae.assertion_id = a.id join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id
+      where a.resolution = 'unresolved' group by a.id order by f.path, e.start_byte limit 20`).all() as SnapshotSummary['unresolved']['sample']
+  }
+  // An assertion without evidence has an empty site and was never sampled.
+  const first = db.prepare(`select id, reason, site_path, site_byte from (
+      select * from (select id, reason, site_path, site_byte from assertion indexed by assertion_unresolved_by_site where type = 'calls' and resolution = 'unresolved' and site_path > '' order by site_path, site_byte, id limit 20)
+      union all select * from (select id, reason, site_path, site_byte from assertion where resolution = 'unresolved' and type <> 'calls' and site_path > '' order by site_path, site_byte, id limit 20))
+    order by site_path, site_byte, id limit 20`).all() as Array<{ id: string; reason: string; site_path: string; site_byte: number }>
+  const line = db.prepare('select e.start_line from assertion_evidence ae join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id where ae.assertion_id = ? and f.path = ? and e.start_byte = ? limit 1').pluck()
+  return first.map((a) => ({ assertion_id: a.id, reason: a.reason, file: a.site_path, line: line.get(a.id, a.site_path, a.site_byte) as number })) as SnapshotSummary['unresolved']['sample']
+}
+
+export function computeSummary(db: Database.Database, unresolvedRows: UnresolvedRow[] = unresolvedCounts(db)): SnapshotSummary {
   const files = db.prepare('select path, language, disposition, capabilities from file').all() as Array<{ path: string; language: string | null; disposition: string; capabilities: string }>
   const dispositions = { indexed: 0, excluded_by_rule: 0, unsupported: 0, failed: 0, pending: 0 }
   for (const f of files) dispositions[f.disposition as keyof typeof dispositions]++
@@ -44,12 +84,9 @@ export function computeSummary(db: Database.Database): SnapshotSummary {
     return [k, 'partial']
   })) as SnapshotSummary['capabilities']
   // One pass over the unresolved assertions gives the three counts below, each by reason: all of them, the calls among them, and the packages a missing dependency names.
-  const unresolvedRows = db.prepare("select reason, type = 'calls' as call, case when reason = 'dependency_missing' then coalesce(json_extract(detail, '$.packages'), '(unnamed)') end as p, count(*) as n from assertion where resolution = 'unresolved' group by reason, call, p").all() as Array<{ reason: string; call: number; p: string | null; n: number }>
   const tally = (rows: Array<{ reason: string; n: number }>) => Object.fromEntries([...rows.reduce((m, r) => m.set(r.reason, (m.get(r.reason) ?? 0) + r.n), new Map<string, number>())].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)))
   const by_reason = tally(unresolvedRows)
-  const sample = (db.prepare(`select a.id as assertion_id, a.reason, f.path as file, e.start_line as line from assertion a
-    join assertion_evidence ae on ae.assertion_id = a.id join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id
-    where a.resolution = 'unresolved' group by a.id order by f.path, e.start_byte limit 20`).all() as SnapshotSummary['unresolved']['sample'])
+  const sample = unresolvedSample(db)
   const hubs = hubsOf(db, false)
   // Only C# and Razor have conditional regions that go unread; another language's partial file is not blamed on #if (#954).
   const partialPaths = files.filter((f) => f.disposition === 'indexed' && (f.language === 'csharp' || f.language === 'razor') && (JSON.parse(f.capabilities) as Record<string, string>).symbols === 'partial').map((f) => f.path).sort()
