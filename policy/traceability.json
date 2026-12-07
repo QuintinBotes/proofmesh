@@ -7697,6 +7697,15 @@
     ],
     "FR11602": [
       "packages/proofmesh/test/index-timings.test.ts"
+    ],
+    "FR11610": [
+      "packages/proofmesh/test/ts-union-keys-1205.test.ts"
+    ],
+    "FR11611": [
+      "packages/proofmesh/test/ts-union-keys-1205.test.ts"
+    ],
+    "FR11612": [
+      "packages/proofmesh/test/ts-union-keys-1205.test.ts"
     ]
   },
   "manual": {
