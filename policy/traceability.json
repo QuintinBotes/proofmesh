@@ -7707,6 +7707,15 @@
     "FR11612": [
       "packages/proofmesh/test/ts-union-keys-1205.test.ts"
     ],
+    "FR11620": [
+      "packages/proofmesh/test/typescript-warm-units-687.test.ts"
+    ],
+    "FR11621": [
+      "packages/proofmesh/test/typescript-warm-units-687.test.ts"
+    ],
+    "FR11622": [
+      "packages/proofmesh/test/typescript-warm-units-687.test.ts"
+    ],
     "FR11640": [
       "packages/proofmesh/test/ts-operand-targets-1210.test.ts"
     ],

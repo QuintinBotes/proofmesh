@@ -417,6 +417,7 @@ function buildProjects(): void {
   const sites = () => [...globalSites.values()].reduce((n, s) => n + s.length, 0), before = sites()
   // With a store, what the checker can read for each file's declarations is worked out from the outlines first (declarationKey).
   const store = storeDir ? readStore() : share ? new Map<string, string>() : undefined
+  unitCall = 0
   let units = store ? closureParts(lap, progress, outlineProgress) : undefined
   const shared = share && store && units ? shareDeclarations(indexed, store, units, declarationProgress, lap) : new Map<string, string>()
   const kept = new Map<string, string>()
@@ -432,6 +433,7 @@ function buildProjects(): void {
     const whole = indexed.filter(({ p, sf }) => !entries.get(p)!.entry?.w && blankedFiles.get(sf.fileName) === sf).map(({ sf }) => sf.fileName)
     if (whole.length) { parseWholly(whole); indexed = sourcesOf() }
   }
+  let worked = 0
   // In path order, not program order, so the file that declares a table or an endpoint several files name is the smallest path, whatever
   // programs the files fall in: the owner then depends on which files name it, not on the rest of the workspace (#687).
   for (const { p, project, sf } of indexed) {
@@ -443,6 +445,7 @@ function buildProjects(): void {
       // The file's part of the pass as it was: its writes replayed, its tables claimed now, as other files may have claimed them first.
       if (entry?.w) { replayWrites(sf, entry.w); claimTables(p, entry.o!, entry.t!); kept.set(key, raw!); continue }
       tape = { answers: entry?.a ?? [], at: 0, replay: !!entry }
+      worked++
       let made: ReturnType<typeof indexDeclarations> | undefined
       const writes = recordWrites(sf, () => { made = indexDeclarations(sf) })
       if (tape.at !== tape.answers.length && tape.replay) throw new StoreMismatch('a stored declaration answer is left over')
@@ -453,6 +456,8 @@ function buildProjects(): void {
       throw e
     } finally { tape = undefined }
   }
+  // How many files' part of the pass ran rather than replayed, for `--timings` readers and tests (#687).
+  if (store && units) send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `declarations worked out ${worked} of ${indexed.length} files` } })
   lap('declarations')
   indexRoutes(declarationProgress)
   indexNextRoutes(declarationProgress)
@@ -642,6 +647,15 @@ function outlineKey(i: number, sf: TS.SourceFile, resolved: Array<{ pos: number;
 }
 
 /**
+ * A warm process's cache units of its last closureParts call (#687): each outline entry's print (its outlineKey, which holds everything
+ * the entry is worked out from, and whether this index lists it), and each root's part with its own print. A part worked out from a
+ * closure is a function of the prints of the files in it, so a root none of whose files' prints changed keeps its part; one past MAX_CLOSURE
+ * (no part kept) reaches as many files as before, and its part is read from this call's reach digests. Kept by the call's place in
+ * the index: the second call, after routes, reads the sites the first did not, so each is compared with the same call of the last index.
+ */
+const lastUnits: Array<{ prints: Set<string>; parts: Map<string, { print: string; part?: string }> } | undefined> = []
+let unitCall = 0
+/**
  * What each analysed file can read of the workspace (#31): its imports' outlines, as unitKeys reads them, and the outlines of every file
  * whose declarations any file can see without an import (`global`). No parts where this TypeScript does not say which modules a file imports.
  */
@@ -653,7 +667,7 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
   const global = createHash('sha256')
   const outlines = new Map<TS.SourceFile, string>(), shapes = new Map<TS.SourceFile, Shape>(), words = new Map<TS.SourceFile, number[]>()
   // A file shared by several projects is read once, as the project that owns it sees it, else as the first that reads it (#751).
-  const views = new Map<TS.SourceFile, Project>()
+  const views = new Map<TS.SourceFile, Project>(), prints = new Map<TS.SourceFile, string>()
   const records = storeDir ? (outlineStore ??= readStore(OUTLINE_FILE)) : undefined
   const vocab = outlineVocab ??= wordsOf(records)
   let bounded = true
@@ -672,7 +686,7 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
         const shape = shapeOf(sf, `${i}\0${rel(sf.fileName)}`, cuts, vocab, resolved.filter((r) => !cuts?.some(([a, b]) => r.pos >= a && r.pos < b)))
         record = { o: createHash('sha256').update(`\0${i}\0${rel(sf.fileName)}\0${cuts ? textOf(sf.text, 0, sf.text.length, cuts) : sf.text}`).digest('hex'), s: globalScope(sf) ?? null, shape, w: [...new Set(tokenIds(sf.text, vocab))] }
       }
-      if (key) outlinesKept.set(key, read ? raw! : JSON.stringify(record))
+      if (key) { outlinesKept.set(key, read ? raw! : JSON.stringify(record)); prints.set(sf, `${key}${Number(listed.has(rel(sf.fileName)))}`) }
       const parseKey = records && blankable(sf.fileName) ? parseKeys.get(sf) : undefined
       if (parseKey) {
         const b = blankKey(parseKey, sf.text), kept = records!.get(b)
@@ -689,6 +703,8 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
   })
   outlineDigest = digest.digest('hex')
   lap('outlines')
+  const slot = unitCall++, memo = serving && records ? lastUnits[slot] ?? lastUnits[slot - 1] : undefined
+  lastUnits[slot] = undefined
   if (!bounded) return { global: '' }
   // Each file's unit is keyed by what it can read of the workspace files it imports, directly or through others, and by the outlines of
   // every file whose declarations any file can see without an import (FR1122). Of an imported file that is its outline less the top-level
@@ -728,6 +744,19 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
   // Files that import each other in a cycle read the same files: what they read is worked out once per cycle, and each file adds only the
   // declarations its own text names (#751). The key is the same function of what the file can read as when it was worked out per file.
   const cycle = cyclesOf(order.length, (i) => depsOf(order[i]!).map(([d]) => d))
+  // A warm process works out again only the parts of roots that reach a file whose print is new: a file whose closure held a changed
+  // file reaches it still, through files that did not change and so import as they did (#687).
+  const print = order.map((sf) => prints.get(sf)!)
+  const stale = new Uint8Array(order.length)
+  if (memo) {
+    const importers: number[][] = order.map(() => [])
+    order.forEach((_, i) => { for (const [d] of edges[i]!) importers[d]!.push(i) })
+    const stack = order.flatMap((_, i) => (memo.prints.has(print[i]!) ? [] : [i]))
+    for (const i of stack) stale[i] = 1
+    while (stack.length) for (const j of importers[stack.pop()!]!) if (!stale[j]) { stale[j] = 1; stack.push(j) }
+  }
+  const nextParts = new Map<string, { print: string; part?: string }>()
+  let worked = 0
   // A cycle's files in a row, so each cycle's closure is worked out once.
   const roots = [...projectOf].flatMap(([p, project]) => {
     const root = project.program.getSourceFile(path.join(workspace, p))
@@ -738,12 +767,17 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
   const listedAt = order.map((sf) => Number(listed.has(rel(sf.fileName))))
   let base: { at: number; closure: number[]; wholes: number[]; includes: number[]; demands: number[]; digest?: string } | undefined
   let reach: string[] | undefined
+  // shortcut: past MAX_CLOSURE files the key is every outline the file reaches that any closure could read, so a signature edit re-analyses every file that reaches it, not only those naming it; work out the names incrementally if that costs too much.
+  const reachOf = (r: number) => `reach:${(reach ??= reachDigests(order.length, cycle, (i) => edges[i]!.map(([d]) => d), readable(order, shapes, words, fileChunks, chunkHash, edges, listedAt)))[cycle[r]!]}`
   for (const { p, project, root, at } of roots) {
     progress('Computing TypeScript cache units')
+    const r = number.get(root)!, kept = memo && !stale[r] ? memo.parts.get(p) : undefined
+    if (kept && kept.print === print[r]) { parts.set(p, kept.part ?? reachOf(r)); nextParts.set(p, kept); continue }
+    worked++
     const queue: number[] = []
     if (base?.at !== at) {
       if (base) { for (const i of base.closure) seen[i] = 0; for (const i of base.wholes) whole[i] = 0; for (const c of base.includes) included[c] = 0; for (const t of base.demands) demanded[t] = 0 }
-      const r = number.get(root)!, closure = [r], stack = [root]
+      const closure = [r], stack = [root]
       seen[r] = 1
       while (stack.length && closure.length <= MAX_CLOSURE) for (const [d] of depsOf(stack.pop()!)) if (!seen[d]) { seen[d] = 1; closure.push(d); stack.push(order[d]!) }
       base = { at, closure, wholes: [], includes: [], demands: [] }
@@ -770,12 +804,7 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
         base.digest = digest.digest('hex')
       }
     }
-    if (base.digest === undefined) {
-      // shortcut: past MAX_CLOSURE files the key is every outline the file reaches that any closure could read, so a signature edit re-analyses every file that reaches it, not only those naming it; work out the names incrementally if that costs too much.
-      reach ??= reachDigests(order.length, cycle, (i) => edges[i]!.map(([d]) => d), readable(order, shapes, words, fileChunks, chunkHash, edges, listedAt))
-      parts.set(p, `reach:${reach[cycle[number.get(root)!]!]}`)
-      continue
-    }
+    if (base.digest === undefined) { parts.set(p, reachOf(r)); nextParts.set(p, { print: print[r]! }); continue }
     // The declarations of the closure only this file's own text names: added to the cycle's, then taken out again.
     const added: number[] = [], extra: number[] = []
     const demand = (tokens: number[]) => { for (const t of tokens) if (t < demanded.length && !demanded[t]) { demanded[t] = 1; added.push(t); queue.push(t) } }
@@ -785,7 +814,11 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
     for (const t of added) demanded[t] = 0
     for (const c of extra) included[c] = 0
     parts.set(p, `${base.digest}${own}`)
+    nextParts.set(p, { print: print[r]!, part: `${base.digest}${own}` })
   }
+  if (serving && records) lastUnits[slot] = { prints: new Set(print), parts: nextParts }
+  // How many roots' parts were worked out rather than kept, for `--timings` readers and tests (#687).
+  send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `cache units worked out ${worked} of ${roots.length} files` } })
   lap('cache units')
   return { global: globalDigest, parts }
 }
@@ -1227,13 +1260,27 @@ const storeVersion = () => `${createHash('sha256').update(fs.readFileSync(new UR
  * read (w, see STATE), and its declarations (o) with the places of the tables it names (t), which claimTables decides on each index.
  */
 type StoreEntry = { a: unknown[]; w?: unknown[][]; o?: Array<Record<string, unknown>>; t?: number[] }
+/** A warm process's stores as it last read or wrote them, by path, with the file's size, time and inode then: one unchanged since is not read again (#687). */
+const storesHeld = new Map<string, { at: string; entries: Map<string, string> }>()
+const stampOf = (f: string) => { const s = fs.statSync(f); return `${s.size} ${s.mtimeMs} ${s.ino}` }
+const hold = (f: string, at: string, entries: Map<string, string>) => { if (serving) storesHeld.set(f, { at, entries: new Map(entries) }) }
 /** The store is its version line, then a `key<TAB>entry` line per file: an entry is parsed only when its file is indexed, and kept as read. */
 function readStore(file = STORE_FILE): Map<string, string> {
   const entries = new Map<string, string>()
   try {
-    const lines = fs.readFileSync(path.join(storeDir, file), 'utf8').split('\n')
-    if (JSON.parse(lines[0]!)?.version !== storeVersion()) return entries
-    for (const line of lines.slice(1)) { const tab = line.indexOf('\t'); if (tab > 0) entries.set(line.slice(0, tab), line.slice(tab + 1)) }
+    const full = path.join(storeDir, file), at = stampOf(full), held = storesHeld.get(full)
+    if (held?.at === at) return new Map(held.entries)
+    // Line by line from the bytes: a large repository's store is longer than the longest string this runtime holds (#687).
+    const bytes = fs.readFileSync(full)
+    let i = bytes.indexOf(10)
+    if (JSON.parse(bytes.toString('utf8', 0, i < 0 ? bytes.length : i))?.version === storeVersion()) {
+      while (i >= 0) {
+        const next = bytes.indexOf(10, i + 1), line = bytes.toString('utf8', i + 1, next < 0 ? bytes.length : next), tab = line.indexOf('\t')
+        if (tab > 0) entries.set(line.slice(0, tab), line.slice(tab + 1))
+        i = next
+      }
+    }
+    hold(full, at, entries)
   } catch { /* no store, or not one this adapter wrote: every file is indexed */ }
   return entries
 }
@@ -1243,8 +1290,15 @@ function writeStore(entries: Map<string, string>, file = STORE_FILE): void {
   try {
     fs.mkdirSync(storeDir, { recursive: true })
     const tmp = path.join(storeDir, `${file}.${process.pid}.tmp`)
-    fs.writeFileSync(tmp, [JSON.stringify({ version: storeVersion() }), ...[...entries].map(([k, v]) => `${k}\t${v}`)].join('\n'))
-    fs.renameSync(tmp, path.join(storeDir, file))
+    // A line at a time: joined, a large repository's store was longer than the longest string this runtime holds, so it was never written (#687).
+    const fd = fs.openSync(tmp, 'w')
+    try {
+      fs.writeSync(fd, JSON.stringify({ version: storeVersion() }))
+      for (const [k, v] of entries) fs.writeSync(fd, `\n${k}\t${v}`)
+    } finally { fs.closeSync(fd) }
+    const full = path.join(storeDir, file)
+    fs.renameSync(tmp, full)
+    hold(full, stampOf(full), entries)
   } catch { /* the store only saves time: an index without it reads the checker */ }
 }
 /**
