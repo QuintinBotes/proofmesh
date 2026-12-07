@@ -7706,6 +7706,15 @@
     ],
     "FR11612": [
       "packages/proofmesh/test/ts-union-keys-1205.test.ts"
+    ],
+    "FR11640": [
+      "packages/proofmesh/test/ts-operand-targets-1210.test.ts"
+    ],
+    "FR11641": [
+      "packages/proofmesh/test/ts-operand-targets-1210.test.ts"
+    ],
+    "FR11642": [
+      "packages/proofmesh/test/ts-operand-targets-1210.test.ts"
     ]
   },
   "manual": {
