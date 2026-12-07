@@ -7658,6 +7658,15 @@
     ],
     "FR11586": [
       "packages/proofmesh/test/patch-per-edit-625.test.ts"
+    ],
+    "FR11590": [
+      "packages/proofmesh/test/index-timings.test.ts"
+    ],
+    "FR11591": [
+      "packages/proofmesh/test/index-timings.test.ts"
+    ],
+    "FR11592": [
+      "packages/proofmesh/test/index-timings.test.ts"
     ]
   },
   "manual": {
