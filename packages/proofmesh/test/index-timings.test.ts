@@ -73,8 +73,8 @@ describe('#625 index --timings: an initialize wait is charged to the adapter tha
     const timer = stageTimer()
     expect((await indexRepository(d, repo, timer.update, registry)).status).toBe('published')
     const stages = Object.fromEntries(timer.stop().map((s) => [s.stage, s.ms]))
-    // The slow adapter answers its initialize after 800 ms, the others at once; the staged one says it is loading while the host waits on the slow one.
-    expect(stages['initialize slowinit']).toBeGreaterThanOrEqual(700)
+    // The slow adapter answers its initialize after 2000 ms (part of it can pass before the host waits, since adapters start early), the others at once; the staged one says it is loading while the host waits on the slow one.
+    expect(stages['initialize slowinit']).toBeGreaterThanOrEqual(1000)
     expect(stages['initialize linelang']).toBeLessThan(400)
     expect(stages['initialize stagedinit: loading'] ?? 0).toBeLessThan(400)
     expect(stages).toHaveProperty('prepare: snapshot plan')
