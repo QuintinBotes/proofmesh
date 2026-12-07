@@ -14,7 +14,8 @@ const SCHEMA = `
   create index edge_by_dst on edge (dst, type, src);
   create table file_link (src_file text not null, dst_file text not null, type text not null, n integer not null, primary key (src_file, dst_file, type)) without rowid;
   create table file_stat (file_id text primary key, symbols integer not null, entries integer not null) without rowid;
-  create table evidence (id text primary key, file_id text not null, extractor text not null);
+  create table evidence (id text primary key, file_id text not null, extractor text not null, object_hash text not null default 'h_before');
+  create table file (id text primary key, content_hash text);
   create table assertion (id text primary key, detail text, target_kind text, target_id text);
   create table assertion_evidence (assertion_id text not null, evidence_id text not null, primary key (assertion_id, evidence_id));
   create table navigation_declaration (extractor text not null, stable_key text not null, evidence_id text not null, primary key (extractor, stable_key));
@@ -28,7 +29,7 @@ const pair = (extra = '') => {
   const db = new Database(file)
   db.exec(SCHEMA + ';' + extra)
   for (const f of ['a', 'b', 'c']) {
-    db.prepare("insert into evidence values (?, ?, 'typescript')").run(`ev_${f}`, `file_${f}`)
+    db.prepare("insert into evidence (id, file_id, extractor) values (?, ?, 'typescript')").run(`ev_${f}`, `file_${f}`)
     db.prepare("insert into symbol values (?, ?, 'module', ?, null), (?, ?, 'function', ?, null)").run(`sym_${f}_m`, `file_${f}`, `ev_${f}`, `sym_${f}_f`, `file_${f}`, `ev_${f}`)
   }
   db.exec("insert into edge values ('sym_b_f', 'calls', 'sym_a_f', 'resolved', 'as_1'), ('sym_c_f', 'calls', 'sym_a_f', 'resolved', 'as_2'), ('file_c', 'imports', 'file_a', 'resolved', 'as_3')")
@@ -67,10 +68,21 @@ describe('#625 a patch works from the rows it wrote', () => {
 
   it('FR11091: only the evidence the patch wrote or uncited is dropped; evidence it left alone is not looked at', () => {
     // ev_old was cited by a symbol the patch removed; ev_left is in the same file, uncited in the copy and untouched by the patch.
-    const { db: now, base: was } = pair("insert into evidence values ('ev_old', 'file_b', 'typescript'), ('ev_left', 'file_b', 'typescript'); insert into symbol values ('sym_b_old', 'file_b', 'variable', 'ev_old', null)")
+    const { db: now, base: was } = pair("insert into evidence (id, file_id, extractor) values ('ev_old', 'file_b', 'typescript'), ('ev_left', 'file_b', 'typescript'); insert into symbol values ('sym_b_old', 'file_b', 'variable', 'ev_old', null)")
     now.exec("delete from symbol where id = 'sym_b_old'")
     dropUncited(now, ['file_b'], [], was)
     expect(now.prepare("select id from evidence where file_id = 'file_b' order by id").pluck().all()).toEqual(['ev_b', 'ev_left'])
+  })
+
+  it('FR11703: an uncited row over bytes a file still has is looked for among the rows the patch kept; one over bytes no file has is dropped', () => {
+    // The patch removed the assertion citing ev_doc and ev_gone; a symbol it kept cites ev_doc in its documentation.
+    const extra = "insert into evidence (id, file_id, extractor) values ('ev_doc', 'file_b', 'typescript'), ('ev_gone', 'file_b', 'typescript'); insert into assertion values ('as_doc', null, null, null); insert into assertion_evidence values ('as_doc', 'ev_doc'), ('as_doc', 'ev_gone'); insert into symbol values ('sym_b_doc', 'file_b', 'variable', 'ev_b', '{\"doc\":{\"evidence_id\":\"ev_doc\"}}')"
+    for (const [bytes, left] of [['h_before', ['ev_b', 'ev_doc']], ['h_after', ['ev_b']]] as const) {
+      const { db: now, base: was } = pair(`${extra}; insert into file values ('file_b', '${bytes}')`)
+      now.exec("delete from assertion_evidence where assertion_id = 'as_doc'; delete from assertion where id = 'as_doc'")
+      dropUncited(now, ['file_b'], [], was)
+      expect(now.prepare("select id from evidence where file_id = 'file_b' order by id").pluck().all()).toEqual(left)
+    }
   })
 
   it('FR11092: a one-edit index that moves a call to another file and drops a function seals the snapshot a clean index seals', () => {
