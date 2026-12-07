@@ -70,8 +70,11 @@ public sealed class MediatR : IExtractor
     public void Finish()
     {
         if (registry is null) return;
+        var at = 0;
         foreach (var d in registry.Dispatches)
         {
+            // What a dispatch reads and relates is its call's, for a warm process's scoped stage (#1196).
+            registry.Trace?.Enter(at++);
             if (registry.Handlers.TryGetValue(d.Request, out var found))
             {
                 foreach (var handler in found) d.Context.Relate("dispatches_to", d.Caller, d.Site, handler, Rule(d.Rule));

@@ -15,7 +15,7 @@ namespace Proofmesh.Adapter.CSharp;
 /// template without them selects only the controller and action its defaults name. An area controller needs an {area} template.
 /// Other route tokens, and routes, templates, or group prefixes that are not constants, stay unresolved.
 /// </summary>
-public sealed class AspNetCore : IExtractor
+public sealed class AspNetCore : IExtractor, IGathers
 {
     public string Id => "aspnet_core";
 
@@ -126,6 +126,9 @@ public sealed class AspNetCore : IExtractor
         var name = Argument("name") is { } n ? Text(model, n.Expression) ?? "" : "";
         conventional.Add(new Conventional(context, name, Argument("pattern") is { } p ? Text(model, p.Expression) : null, defaults, parts, invocation));
     }
+
+    /// <summary>The conventional routes and the actions they route, which relate nothing without such an action (#1196).</summary>
+    public IEnumerable<(bool Live, object State)> Parts => [(unrouted.Count > 0, (conventional, unrouted))];
 
     public void Finish()
     {

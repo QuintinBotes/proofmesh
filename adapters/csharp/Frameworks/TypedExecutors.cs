@@ -38,6 +38,8 @@ public sealed class TypedExecutors(DeclaredClients? declared = null) : IExtracto
                             if (method is null || context.LocalIdOf(method) is not { } methodId) continue;
                             if (!handlers.TryGetValue(requestId, out var known)) handlers[requestId] = known = [];
                             known.Add((classId, methodId));
+                            // Handlers and calls meet by request, as MediatR's do: a warm process follows the key (#1196).
+                            context.Trace?.Touch("req", requestId);
                         }
                         break;
                     case InvocationExpressionSyntax invocation when model.GetSymbolInfo(invocation).Symbol is IMethodSymbol method && declared?.Covers(method) != true && context.OwnerOf(invocation) is { } caller:
@@ -48,7 +50,11 @@ public sealed class TypedExecutors(DeclaredClients? declared = null) : IExtracto
                             if (parameter?.Type is INamedTypeSymbol { TypeKind: TypeKind.Interface } contract && !InNamespace(contract, "System") && !InNamespace(contract, "Microsoft")
                                 && model.GetTypeInfo(arguments[i].Expression).Type is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct } argument
                                 && context.LocalIdOf(argument) is { } requestId && argument.AllInterfaces.Any(c => SymbolEqualityComparer.Default.Equals(c, contract)))
+                            {
                                 calls.Add((context, caller, invocation, requestId));
+                                context.Trace?.Touch("req", requestId);
+                                context.Trace?.Entry(("typed", calls.Count - 1));
+                            }
                         }
                         break;
                 }
@@ -60,8 +66,11 @@ public sealed class TypedExecutors(DeclaredClients? declared = null) : IExtracto
     {
         if (registry is null) return;
         var dispatched = registry.Dispatches.Select(d => d.Site).ToHashSet();
+        var at = 0;
         foreach (var (context, caller, site, request) in calls)
         {
+            registry.Trace?.Enter(("typed", at++));
+            registry.Trace?.Touch("req", request);
             if (dispatched.Contains(site) || !handlers.TryGetValue(request, out var found) || found.Select(f => f.Class).Distinct().Count() != 1) continue;
             // A recognised rule may already know the handler (a class named *Handler); else this one declares it.
             if (!registry.Handlers.ContainsKey(request))
@@ -71,6 +80,7 @@ public sealed class TypedExecutors(DeclaredClients? declared = null) : IExtracto
             }
             else if (!registry.Handlers[request].Contains(found[0].Class)) continue;
             registry.Dispatches.Add((context, caller, site, request, "typed-executor"));
+            registry.Trace?.Entry(registry.Dispatches.Count - 1);
             dispatched.Add(site);
         }
     }

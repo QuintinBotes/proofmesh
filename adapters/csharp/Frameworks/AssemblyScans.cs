@@ -14,7 +14,7 @@ namespace Proofmesh.Adapter.CSharp;
 /// so may match) get an <c>assembly_scan_match</c> record. A filter that cannot be read leaves every class of the scanned assemblies possible. A helper that takes the
 /// assembly as a parameter is not a scan site itself; its call sites carry the assemblies, and the helper's filter.
 /// </summary>
-public sealed class AssemblyScans : IExtractor
+public sealed class AssemblyScans : IExtractor, IGathers
 {
     public string Id => "assembly_scans";
 
@@ -39,6 +39,9 @@ public sealed class AssemblyScans : IExtractor
     private readonly List<Declared> classes = [];
     // A scan inside a helper whose assembly is a parameter: the filter it reads (null: unrestricted), or the helper it hands the parameter on to.
     private readonly Dictionary<string, List<(HashSet<string>? Atoms, string? Via)>> helpers = new(StringComparer.Ordinal);
+
+    /// <summary>The scans and helpers, live when there is one; the classes, which match nothing without a scan (#1196).</summary>
+    public IEnumerable<(bool Live, object State)> Parts => [(scans.Count > 0 || helpers.Count > 0, (scans, helpers)), (scans.Count > 0 || helpers.Count > 0, classes)];
 
     public void Extract(ExtractionContext context)
     {

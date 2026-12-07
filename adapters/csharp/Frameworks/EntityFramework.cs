@@ -12,7 +12,7 @@ namespace Proofmesh.Adapter.CSharp;
 /// from constants and <c>c.ClrType.Name</c> is evaluated; one built from <c>Helper(c.ClrType).Name</c> is taken as the entity's own name
 /// and marked inferred, because the helper may map a type to another; anything else stays unresolved.
 /// </summary>
-public sealed class EntityFramework : IExtractor
+public sealed class EntityFramework : IExtractor, IGathers
 {
     public string Id => "entity_framework";
 
@@ -96,6 +96,9 @@ public sealed class EntityFramework : IExtractor
             }
         }
     }
+
+    /// <summary>The entities, conventions and table names that wait on a constant; the constructions, which only such a name reads (#1196).</summary>
+    public IEnumerable<(bool Live, object State)> Parts => [(pending.Count > 0 || conventions.Count > 0, (conventions, explicitlyMapped, unpluralizedContexts, customConventionContexts, lightweight, pending)), (pending.Count > 0, creations)];
 
     public void Finish()
     {
