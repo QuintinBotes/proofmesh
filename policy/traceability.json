@@ -7715,6 +7715,15 @@
     ],
     "FR11622": [
       "packages/proofmesh/test/typescript-warm-units-687.test.ts"
+    ],
+    "FR11640": [
+      "packages/proofmesh/test/ts-operand-targets-1210.test.ts"
+    ],
+    "FR11641": [
+      "packages/proofmesh/test/ts-operand-targets-1210.test.ts"
+    ],
+    "FR11642": [
+      "packages/proofmesh/test/ts-operand-targets-1210.test.ts"
     ]
   },
   "manual": {

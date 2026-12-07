@@ -12,7 +12,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.57'
+const VERSION = '0.2.58'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -2147,7 +2147,7 @@ function contextualProperty(name: TS.PropertyName, literal: TS.ObjectLiteralExpr
     // Each operand's property, in path and position order, rather than the one member subtype reduction kept by type id (#1205).
     const found = operands.flatMap(t => t.getNonNullableType().getProperty(key)?.declarations ?? [])
       .filter(d => ts.isPropertySignature(d) || ts.isPropertyDeclaration(d))
-      .sort((a, b) => (a.getSourceFile().fileName < b.getSourceFile().fileName ? -1 : a.getSourceFile().fileName > b.getSourceFile().fileName ? 1 : a.pos - b.pos))
+      .sort(inSourceOrder)
     return [...new Set(found.map(d => declLocal.get(keyOf(d))).filter((t): t is string => !!t))]
   }
   const contextual = checker.getContextualType(literal)?.getNonNullableType()
@@ -2160,19 +2160,18 @@ function contextualProperty(name: TS.PropertyName, literal: TS.ObjectLiteralExpr
   return local ? [local] : []
 }
 
-/**
- * The parameter type an object literal argument takes from each operand of a `c ? a : b`, `a ?? b` or `a || b` receiver, as in
- * `(c ? a : b).push({ k })`. The receiver's own type is reduced to the operand types the checker created first, so its contextual type names
- * one operand's declarations in one index and the other's in the next (#1205).
- */
-// shortcut: only a literal that is itself an argument of a method called on such a receiver; a receiver held in a variable first, or a literal
-// nested in another, keeps the reduced contextual type. Follow the variable's initializer if one of those turns up order-dependent.
-function operandContexts(literal: TS.ObjectLiteralExpression): TS.Type[] | undefined {
-  let arg: TS.Node = literal
-  while (ts.isParenthesizedExpression(arg.parent)) arg = arg.parent
-  const call = arg.parent
-  if (!ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression)) return undefined
-  const index = call.arguments.indexOf(arg as TS.Expression), method = call.expression.name.text
+const inSourceOrder = (a: TS.Node, b: TS.Node) => (a.getSourceFile().fileName < b.getSourceFile().fileName ? -1 : a.getSourceFile().fileName > b.getSourceFile().fileName ? 1 : a.pos - b.pos)
+
+/** The initializer of the const local an expression names, else the expression, unwrapped. */
+function heldBy(e: TS.Expression): TS.Expression {
+  e = unwrap(e)!
+  const d = ts.isIdentifier(e) ? aliased(checker.getSymbolAtLocation(e))?.valueDeclaration : undefined
+  return d && ts.isVariableDeclaration(d) && d.initializer && ts.isVariableDeclarationList(d.parent) && d.parent.flags & ts.NodeFlags.Const ? unwrap(d.initializer)! : e
+}
+
+/** The operands of a `c ? a : b`, `a ?? b` or `a || b`, also one a const local holds, when there are at least two. */
+function operandsOf(e: TS.Expression): TS.Expression[] | undefined {
+  e = heldBy(e)
   const operands: TS.Expression[] = []
   const collect = (e: TS.Expression): void => {
     while (ts.isParenthesizedExpression(e)) e = e.expression
@@ -2180,12 +2179,47 @@ function operandContexts(literal: TS.ObjectLiteralExpression): TS.Type[] | undef
     else if (ts.isBinaryExpression(e) && (e.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken || e.operatorToken.kind === ts.SyntaxKind.BarBarToken)) { collect(e.left); collect(e.right) }
     else operands.push(e)
   }
-  collect(call.expression.expression)
-  if (index < 0 || operands.length < 2) return undefined
+  collect(e)
+  return operands.length > 1 ? operands : undefined
+}
+
+/**
+ * The parameter type an object literal argument takes from each operand of a `c ? a : b`, `a ?? b` or `a || b` receiver or callee, as in
+ * `(c ? a : b).push({ k })` or `const f = a ?? b(); f({ k })`. The receiver's or callee's own type is reduced to the operand types the checker
+ * created first, so its contextual type names one operand's declarations in one index and the other's in the next (#1205, #1210).
+ */
+// shortcut: only a literal that is itself an argument of such a call; a literal nested in another keeps the reduced contextual type. Walk
+// out through the enclosing literals if one of those turns up order-dependent.
+function operandContexts(literal: TS.ObjectLiteralExpression): TS.Type[] | undefined {
+  let arg: TS.Node = literal
+  while (ts.isParenthesizedExpression(arg.parent)) arg = arg.parent
+  const call = arg.parent
+  if (!ts.isCallExpression(call)) return undefined
+  const index = call.arguments.indexOf(arg as TS.Expression)
+  const method = ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : undefined
+  const operands = operandsOf(ts.isPropertyAccessExpression(call.expression) ? call.expression.expression : call.expression)
+  if (index < 0 || !operands) return undefined
   return operands.flatMap(o => {
-    const m = checker.getTypeAtLocation(o).getNonNullableType().getProperty(method)
-    return m ? checker.getTypeOfSymbolAtLocation(m, call).getNonNullableType().getCallSignatures().map(s => s.getTypeParameterAtPosition(index)) : []
+    const type = checker.getTypeAtLocation(o).getNonNullableType()
+    const callee = method === undefined ? type : (m => m && checker.getTypeOfSymbolAtLocation(m, call).getNonNullableType())(type.getProperty(method))
+    return callee ? callee.getCallSignatures().map(s => s.getTypeParameterAtPosition(index)) : []
   })
+}
+
+/**
+ * Every operand's member a call on a generic call's result names, as `part.layout` after `const part = create(c ? A : B)`: the checker infers
+ * T from each operand and keeps the one it created first, so the call named A's member in one index and B's in the next (#1210). Undefined
+ * unless the checker's own pick is among them and they are more than one.
+ */
+function operandMembers(access: TS.PropertyAccessExpression, picked: readonly TS.Declaration[]): TS.Declaration[] | undefined {
+  const receiver = heldBy(access.expression)
+  if (!ts.isCallExpression(receiver) && !ts.isNewExpression(receiver)) return undefined
+  const operands = (receiver.arguments ?? []).flatMap(a => operandsOf(a) ?? [])
+  const found = new Set(operands.flatMap(o => {
+    const type = checker.getTypeAtLocation(o).getNonNullableType(), constructs = type.getConstructSignatures()
+    return (constructs.length ? constructs.map(s => s.getReturnType()) : [type]).flatMap(t => t.getProperty(access.name.text)?.declarations ?? [])
+  }))
+  return found.size > 1 && picked.every(p => found.has(p)) ? [...found].sort(inSourceOrder) : undefined
 }
 
 /** Whether an expression is assigned (`=` or a compound assignment), incremented, decremented or deleted. */
@@ -2961,8 +2995,9 @@ function resolveCall(callee: TS.Expression, localCaller = false): { resolution: 
   if (sym && sym.flags & ts.SymbolFlags.Alias) {
     try { sym = checker.getAliasedSymbol(sym) } catch { /* keep the alias */ }
   }
-  const decls = sym?.declarations ?? []
+  let decls = sym?.declarations ?? []
   if (!sym || !decls.length) return { resolution: 'unresolved', reason: classify(callee) }
+  if (ts.isPropertyAccessExpression(callee)) decls = operandMembers(callee, decls) ?? decls
   const member = boundMember(sym.valueDeclaration)
   if (member) return { resolution: 'resolved', target: { symbol: member } }
   const first = decls[0]!
