@@ -7934,5 +7934,14 @@
   ],
   "FR11553": [
     "packages/proofmesh/test/csharp-warm-razor-1198.test.ts"
+  ],
+  "FR11820": [
+    "packages/proofmesh/test/seal-compaction-after-publish-1226.test.ts"
+  ],
+  "FR11821": [
+    "packages/proofmesh/test/find-symbols-tests-last-1230.test.ts"
+  ],
+  "FR11822": [
+    "packages/proofmesh/test/warm-unchanged-1230.test.ts"
   ]
 }
