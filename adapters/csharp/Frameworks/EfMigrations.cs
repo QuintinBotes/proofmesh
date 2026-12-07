@@ -13,7 +13,7 @@ namespace Proofmesh.Adapter.CSharp;
 /// Read from syntax, so it needs no EF package; a name that is not a string literal, a lambda or <c>new[] { ... }</c> of them is skipped. The migration's
 /// place in the order is the digits that begin its <c>[Migration("20240101000000_Name")]</c> id. <c>Down</c> is not read. A <c>Sql(...)</c> call is passed to the core to read as DDL (#659). An index is concurrent when an <c>.Annotation("...:Online" or "...:CreatedConcurrently", true)</c> is chained to it, and an added column has a default when it names <c>defaultValue</c>, <c>defaultValueSql</c> or <c>computedColumnSql</c> or carries an identity annotation (#666).
 /// </summary>
-public sealed class EfMigrations : IExtractor
+public sealed class EfMigrations : IExtractor, IGathers
 {
     public string Id => "ef_migrations";
 
@@ -54,6 +54,9 @@ public sealed class EfMigrations : IExtractor
     }
 
     /// <summary>A change to a table the run declares a symbol for (from a CreateTable, or the model a DbContext maps) is a resolved edge to it; any other stays unresolved and is matched by the table's name.</summary>
+    /// <summary>The table changes of migrations, which relate nothing without one (#1196).</summary>
+    public IEnumerable<(bool Live, object State)> Parts => [(pending.Count > 0, pending)];
+
     public void Finish()
     {
         var tables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

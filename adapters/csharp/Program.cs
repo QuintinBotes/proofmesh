@@ -39,7 +39,7 @@ Heartbeat.Start(TimeSpan.FromSeconds(10), () =>
     catch (Exception) when (warm is not null) { }
 });
 
-const string AdapterVersion = "0.1.38";
+const string AdapterVersion = "0.1.39";
 CapturedWorkspace? workspace = null;
 string mode = "no_execution";
 var extensionPaths = new List<string>();
@@ -65,11 +65,11 @@ async Task EnsureLoadedAsync()
         ? await TrustedLoader.LoadAsync(workspace, index, treeByPath, loadDiagnostics, Progress, TreeLoaded)
         : NoExecutionLoader.Load(workspace, index, treeByPath, loadDiagnostics, Progress, externalInputs, TreeLoaded, warm);
     warm?.End();
-    // A warm process keeps its last framework stage when what changed was only the bodies of files no fact cites, and the rules read each such
-    // file alone the same before and after (#1196). The file as it was is read here, while the index still holds its declarations.
+    // A warm process reads again only the files an edit reaches and keeps the rest of its last framework stage (#1196). What they are is
+    // worked out here, while the index still holds the declarations of the changed files as they were.
+    List<IExtractor> Rules() => Frameworks.BuiltIn(conventions, clients).ToList();
     var lastRun = mode == "no_execution" && extensionPaths.Count == 0 ? warm?.Framework : null;
-    var changed = lastRun?.Changed(projects, index);
-    var before = changed?.ToDictionary(p => p, p => FrameworkRun.Probe(lastRun!.Files[p].Project, lastRun.Files[p].Tree, index, Frameworks.BuiltIn(conventions, clients).ToList()));
+    var scope = lastRun?.Plan(projects, index, Rules);
     InitializeProgress("declarations", 0, treeByPath.Count);
     // A linked tree may appear in several compilations. Keep the first owner, as in the analysis response.
     foreach (var p in projects) foreach (var tree in p.Trees) projectOf.TryAdd(tree, p);
@@ -91,26 +91,33 @@ async Task EnsureLoadedAsync()
     Extractor.ProjectFacts(projects, workspace!, index, pendingProjectFacts);
     InitializeProgress("framework", 0, 1);
     // A type split across files, whose declarations were all read again, runs the whole stage.
-    if (changed is not null && kept > 0 && changed.All(p => before![p] is { } was && FrameworkRun.Probe(projectOf[treeByPath[p]], treeByPath[p], index, Frameworks.BuiltIn(conventions, clients).ToList()) == was))
+    if (scope is not null && kept > 0 && lastRun!.Run(scope, projects, index, Rules, Bind, Pressed, out var boundFiles) is { } run)
     {
-        extensionFacts.Symbols.AddRange(lastRun!.Facts.Symbols); extensionFacts.Relationships.AddRange(lastRun.Facts.Relationships);
-        loadDiagnostics.AddRange(lastRun.Diagnostics);
-        warm!.Framework = FrameworkRun.Of(extensionFacts, lastRun.Diagnostics, projects, index);
-        FrameworkBound(changed.Count);
+        extensionFacts.Symbols.AddRange(run.Facts.Symbols); extensionFacts.Relationships.AddRange(run.Facts.Relationships);
+        warm!.Framework = run;
+        FrameworkBound(boundFiles);
         InitializeProgress("framework", 1, 1);
         return;
     }
+    if (lastRun?.Why is { } stopped && warm is not null) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"framework bound in all files: {stopped}" } });
     var diagnosticsBefore = loadDiagnostics.Count;
     var extractors = Frameworks.BuiltIn(conventions, clients).Concat(ExtensionLoader.Load(extensionPaths, loadDiagnostics)).ToList();
     var declared = new HashSet<string>(StringComparer.Ordinal);
-    var registry = new ServiceRegistry();
-    var dispatches = new DispatchRegistry();
+    // A warm process records where each fact came from, so its next index can read again only the files an edit reaches (#1196).
+    var trace = warm is not null && mode == "no_execution" && extensionPaths.Count == 0 ? new FrameworkTrace(index) : null;
+    var registry = new ServiceRegistry { Trace = trace };
+    var dispatches = new DispatchRegistry { Trace = trace };
     // Each tree is bound once, then read by every rule.
     var frameworkTotal = projects.Sum(p => p.Trees.Count) * (extractors.Count + 1) + extractors.Count;
     var frameworkDone = 0;
     InitializeProgress("framework", frameworkDone, frameworkTotal);
-    foreach (var p in projects)
+    void AddSymbol(FactSymbol s) { extensionFacts.Symbols.Add(s); trace?.Symbol(s); }
+    void AddRelationship(FactRelationship r) { extensionFacts.Relationships.Add(r); trace?.Relationship(r); }
+    for (var pi = 0; pi < projects.Count; pi++)
     {
+        var p = projects[pi];
+        var places = new Dictionary<SyntaxTree, int>();
+        if (trace is not null) for (var i = 0; i < p.Trees.Count; i++) places.TryAdd(p.Trees[i], i);
         // Every rule reads the same bodies: they share one model per tree, bound up front on every core (#627). Binding answers the same in any order.
         // Under memory pressure (#799) a tree is not bound up front: each rule binds its own model of it and lets it go, one tree at a time.
         var models = new System.Collections.Concurrent.ConcurrentDictionary<SyntaxTree, SemanticModel>();
@@ -127,14 +134,17 @@ async Task EnsureLoadedAsync()
             lock (models) InitializeProgress("framework", ++bound, frameworkTotal);
         });
         frameworkDone += p.Trees.Count;
-        foreach (var x in extractors)
+        for (var ri = 0; ri < extractors.Count; ri++)
         {
+            var x = extractors[ri];
             Progress($"framework rules {x.Id} in {p.Name}");
             var start = frameworkDone;
-            var context = new ExtractionContext(p.Compilation, new ProjectFacts(p.Name, p.ProjectPath, p.Directory), p.Trees, index, extensionFacts.Symbols.Add, extensionFacts.Relationships.Add, declared, registry, dispatches)
+            trace?.Extracting(pi, ri, places);
+            var context = new ExtractionContext(p.Compilation, new ProjectFacts(p.Name, p.ProjectPath, p.Directory), p.Trees, index, AddSymbol, AddRelationship, declared, registry, dispatches)
             {
                 Models = models,
                 TreeFinished = done => InitializeProgress("framework", start + done, frameworkTotal),
+                Trace = trace,
             };
             try { x.Extract(context); }
             catch (Exception ex) { loadDiagnostics.Add(new Proofmesh.Adapter.CSharp.Diagnostic("error", $"extension {x.Id} failed on {p.Name}: {ex.GetType().Name}: {ex.Message}")); }
@@ -145,13 +155,18 @@ async Task EnsureLoadedAsync()
         // Rules keep their contexts until Finish: the bound bodies are let go here, so only one project's are held at a time.
         models.Clear();
     }
-    foreach (var x in extractors)
+    // Which parts of what rules gathered across files can relate anything, read before a Finish lets any go.
+    var live = trace is null ? [] : FrameworkRun.Parts(extractors).Select(p => p.Live).ToArray();
+    for (var ri = 0; ri < extractors.Count; ri++)
     {
+        var x = extractors[ri];
+        trace?.Finishing(ri);
         try { x.Finish(); }
         catch (Exception ex) { loadDiagnostics.Add(new Proofmesh.Adapter.CSharp.Diagnostic("error", $"extension {x.Id} failed to finish: {ex.GetType().Name}: {ex.Message}")); }
         InitializeProgress("framework", ++frameworkDone, frameworkTotal);
     }
-    if (warm is not null && mode == "no_execution" && extensionPaths.Count == 0) warm.Framework = FrameworkRun.Of(extensionFacts, loadDiagnostics[diagnosticsBefore..], projects, index);
+    // A stage a rule failed in is not kept: what the failure left out is not known.
+    if (trace is not null) warm!.Framework = loadDiagnostics.Count == diagnosticsBefore ? FrameworkRun.Of(trace, projects, index, live) : null;
     FrameworkBound(projectOf.Count);
 
     void FrameworkBound(int files)

@@ -94,11 +94,15 @@ public sealed class DependencyInjection : IExtractor
     {
         if (registry is null) return;
         foreach (var (id, (context, type)) in registry.Constructed)
+        {
+            // What an entry reads and relates is the registration's, for a warm process's scoped stage (#1196).
+            registry.Trace?.Enter(id);
             // A MEF class's imports are the parameters of its [ImportingConstructor] constructor alone.
             foreach (var constructor in Importing(type) ?? type.InstanceConstructors.Where(c => !c.IsImplicitlyDeclared))
                 foreach (var parameter in constructor.Parameters)
                     if (context.LocalIdOf(parameter.Type) is { } service && registry.Services.Contains(service) && parameter.DeclaringSyntaxReferences is [var syntax, ..])
                         context.Relate("injects", id, syntax.GetSyntax(), service, Rule("constructor"));
+        }
     }
 
     private static IEnumerable<IMethodSymbol>? Importing(INamedTypeSymbol type)

@@ -11,7 +11,7 @@ namespace Proofmesh.Adapter.CSharp;
 /// <c>AddRefitClient&lt;T&gt;(httpClientName: "orders")</c> names the service its calls go to: each call to a method of T calls that service,
 /// from the code that makes it. A name that is not a compile-time constant stays unresolved on the registering code.
 /// </summary>
-public sealed class RefitClients : IExtractor
+public sealed class RefitClients : IExtractor, IGathers
 {
     public string Id => "refit";
 
@@ -60,6 +60,9 @@ public sealed class RefitClients : IExtractor
         else if (method.ContainingType is { TypeKind: TypeKind.Interface } type && method.GetAttributes().Any(a => a.AttributeClass is { } c && Namespace(c) == "Refit" && Verbs.ContainsKey(c.Name)))
             calls.Add((context, caller, invocation, DeclarationIndex.Qualified(type.OriginalDefinition)));
     }
+
+    /// <summary>The client names and the calls through clients, which relate nothing without a call (#1196).</summary>
+    public IEnumerable<(bool Live, object State)> Parts => [(calls.Count > 0, (services, calls))];
 
     public void Finish()
     {
