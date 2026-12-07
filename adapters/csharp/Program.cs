@@ -39,7 +39,7 @@ Heartbeat.Start(TimeSpan.FromSeconds(10), () =>
     catch (Exception) when (warm is not null) { }
 });
 
-const string AdapterVersion = "0.1.40";
+const string AdapterVersion = "0.1.41";
 CapturedWorkspace? workspace = null;
 string mode = "no_execution";
 var extensionPaths = new List<string>();
