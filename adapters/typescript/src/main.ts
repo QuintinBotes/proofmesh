@@ -12,7 +12,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.60'
+const VERSION = '0.2.61'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -302,7 +302,26 @@ function createProject(rootNames: string[], options: TS.CompilerOptions, progres
     return literals.map((l) => ({ resolvedModule: resolveModule(l.text, file, own.options, host, own.cache, redirected, ts.getModeForUsageLocation(sf, l, own.options)) }))
   }
   const p = ts.createProgram(rootNames, options, host)
-  return { program: p, checker: p.getTypeChecker(), host, byName }
+  return { program: p, checker: seeded(p), host, byName }
+}
+
+/**
+ * The program's checker, with every workspace class's and interface's types made in path and position order. The checker reduces a union of
+ * structurally identical types, as `c ? MobilePart : Part`, to the one it made first, so an inferred signature named the class of whichever
+ * file was read first (#1219).
+ */
+// shortcut: top-level declarations only; walk namespaces and nested classes too if their reductions show up in a warm-vs-cold diff.
+function seeded(p: TS.Program): TS.TypeChecker {
+  const c = p.getTypeChecker()
+  for (const sf of p.getSourceFiles().filter((f) => inWorkspace(f.fileName)).sort((a, b) => (a.fileName < b.fileName ? -1 : a.fileName > b.fileName ? 1 : 0))) {
+    for (const s of sf.statements) {
+      const sym = (ts.isClassDeclaration(s) || ts.isInterfaceDeclaration(s)) && s.name ? c.getSymbolAtLocation(s.name) : undefined
+      if (!sym) continue
+      c.getDeclaredTypeOfSymbol(sym)
+      if (ts.isClassDeclaration(s)) c.getTypeOfSymbol(sym)
+    }
+  }
+  return c
 }
 
 /** A component as the checker reads it: its scripts at their own offsets, with the default export its compiler gives it when no script writes one (FR2280). */
@@ -614,7 +633,7 @@ function parseWholly(fileNames: Iterable<string>): void {
     for (const project of projects) {
       if (![...now].some((f) => project.program.getSourceFile(f))) continue
       project.program = ts.createProgram({ rootNames: project.program.getRootFileNames(), options: project.program.getCompilerOptions(), host: project.host, oldProgram: project.program })
-      project.checker = project.program.getTypeChecker()
+      project.checker = seeded(project.program)
     }
   } finally { reparsing = false }
   if (current) use(current)
