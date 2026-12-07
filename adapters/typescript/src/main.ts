@@ -2252,7 +2252,7 @@ function operandMembers(access: TS.PropertyAccessExpression, picked: readonly TS
  * arguments (a generic call returns what it is given) and a callback argument's returns, and a property read or a destructured const from an
  * object literal or what a repository function returns.
  */
-function operandSources(e: TS.Expression, depth = 6): TS.Expression[] {
+function operandSources(e: TS.Expression, depth = 8): TS.Expression[] {
   const own = operandsOf(e)
   if (own || !depth) return own ?? []
   e = heldBy(e)
@@ -2272,7 +2272,9 @@ function memberSources(e: TS.Expression, name: string, depth: number): TS.Expres
   e = heldBy(e)
   if (ts.isAwaitExpression(e)) e = heldBy(e.expression)
   if (ts.isObjectLiteralExpression(e)) {
-    const p = e.properties.find(p => p.name && ts.isIdentifier(p.name) && p.name.text === name)
+    // The last property or spread that supplies `name` gives its value, as at run time (`{ ...ui, ...services }`, #1217).
+    const p = [...e.properties].reverse().find(p => p.name ? ts.isIdentifier(p.name) && p.name.text === name : ts.isSpreadAssignment(p) && !!checker.getTypeAtLocation(p.expression).getProperty(name))
+    if (p && ts.isSpreadAssignment(p)) return memberSources(p.expression, name, depth - 1)
     const value = p && ts.isShorthandPropertyAssignment(p) ? constInit(checker.getShorthandAssignmentValueSymbol(p)?.valueDeclaration) : p && ts.isPropertyAssignment(p) ? p.initializer : undefined
     return value ? operandSources(value, depth - 1) : []
   }
