@@ -5,7 +5,7 @@ import type Database from 'better-sqlite3'
 import { ProofmeshError } from '../core/errors.js'
 import { log } from '../core/log.js'
 import type { EvidenceStore } from '../evidence/store.js'
-import { patchedViolation } from './patch-validate.js'
+import { patchedRowLinks, patchedViolation, type PatchedHints } from './patch-validate.js'
 import { linkCheck, pageCheck, rowLinkCheck } from './validate-checks.js'
 
 const WORKER = fileURLToPath(new URL('./validate-worker.mjs', import.meta.url))
@@ -43,18 +43,22 @@ export type Validation = {
  *
  * A patched copy checks the rows written since it was copied (see patchedViolation): the rest is a sealed snapshot's own, which passed everything
  * when it was sealed, and the page structure of the copy is that file's, so quick_check's read of every page is left out too. Its row links
- * (rowLinkCheck) read whole tables, and run on a thread as the whole checks do.
+ * are checked from the rows it changed (patchedRowLinks); where they cannot be, rowLinkCheck reads whole tables on a thread as the whole checks do.
  */
-export function startValidation(db: Database.Database, store: EvidenceStore, patched = false): Validation {
+export function startValidation(db: Database.Database, store: EvidenceStore, patched = false, hints?: PatchedHints): Validation {
   const none: Validation = { finish: async () => {}, stop: () => {} }
   if ((db.prepare("select count(*) n from file where disposition = 'pending'").get() as { n: number }).n) fail('files still pending')
   if (patched && db.pragma('ignore_check_constraints', { simple: true })) fail('check constraints ignored while writing')
   let narrow: string | undefined | null = null
   // A check that cannot run is the whole check, never a skipped one.
-  if (patched) try { narrow = patchedViolation(db, store) } catch (e) { log('warning', 'patched validation fell back to the whole check', { error: String(e) }) }
+  if (patched) try { narrow = patchedViolation(db, store, hints) } catch (e) { log('warning', 'patched validation fell back to the whole check', { error: String(e) }) }
   if (narrow) fail(narrow)
   if (narrow !== null) {
-    // The row links read whole tables, so a patch checks them on a thread beside the stages that follow too (#625).
+    // A patch checks the row links of the assertions it wrote or left naming a removed row (FR11702); where it cannot, it reads whole tables on a thread beside the stages that follow (#625).
+    let links: string | undefined | null = null
+    try { links = patchedRowLinks(db) } catch (e) { log('warning', 'patched row links fell back to the whole check', { error: String(e) }) }
+    if (links) fail(links)
+    if (links === undefined) { log('debug', 'snapshot validated', { narrow: true }); return none }
     if (!fs.existsSync(WORKER)) {
       const bad = rowLinkCheck(db)
       if (bad) fail(bad)

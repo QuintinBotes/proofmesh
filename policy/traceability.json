@@ -7757,6 +7757,22 @@
     ],
     "FR11665": [
       "packages/proofmesh/test/patch-symbols-625.test.ts"
+    ],
+    "FR11700": [
+      "packages/proofmesh/test/patch-tail-625.test.ts"
+    ],
+    "FR11701": [
+      "packages/proofmesh/test/patch-tail-625.test.ts"
+    ],
+    "FR11702": [
+      "packages/proofmesh/test/patch-tail-625.test.ts"
+    ],
+    "FR11703": [
+      "packages/proofmesh/test/patch-tail-625.test.ts",
+      "packages/proofmesh/test/patch-scoped-625.test.ts"
+    ],
+    "FR11704": [
+      "packages/proofmesh/test/patch-tail-625.test.ts"
     ]
   },
   "manual": {
