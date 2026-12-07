@@ -7791,6 +7791,18 @@
     ],
     "FR11783": [
       "packages/proofmesh/test/csharp-warm-framework-spans-1223.test.ts"
+    ],
+    "FR11760": [
+      "packages/proofmesh/test/bloom-precompute-624.test.ts"
+    ],
+    "FR11761": [
+      "packages/proofmesh/test/bloom-precompute-624.test.ts"
+    ],
+    "FR11762": [
+      "packages/proofmesh/test/bloom-precompute-624.test.ts"
+    ],
+    "FR11763": [
+      "packages/proofmesh/test/bloom-precompute-624.test.ts"
     ]
   },
   "manual": {
