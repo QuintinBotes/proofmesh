@@ -7724,6 +7724,15 @@
     ],
     "FR11642": [
       "packages/proofmesh/test/ts-operand-targets-1210.test.ts"
+    ],
+    "FR11680": [
+      "packages/proofmesh/test/ts-operand-flow-1213.test.ts"
+    ],
+    "FR11681": [
+      "packages/proofmesh/test/ts-operand-flow-1213.test.ts"
+    ],
+    "FR11682": [
+      "packages/proofmesh/test/ts-operand-flow-1213.test.ts"
     ]
   },
   "manual": {

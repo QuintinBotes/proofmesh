@@ -12,7 +12,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.58'
+const VERSION = '0.2.59'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -1974,9 +1974,13 @@ function referenceOf(id: TS.Identifier): { target: string; use: string; access?:
     : ts.isTypeQueryNode(at) ? 'typeof' : ts.isTypeReferenceNode(at) || ts.isImportTypeNode(at) ? 'type' : ts.isNewExpression(at) && at.expression === n ? 'create' : 'value'
   // A name that is both a value and a type (a constant and the type inferred from it) means the value outside type positions.
   const sym = aliased(ts.isShorthandPropertyAssignment(p) ? checker.getShorthandAssignmentValueSymbol(p) : checker.getSymbolAtLocation(id))
+  // A receiver whose value comes from operands of types the checker reduced to the one it made first reads every operand's property, as a
+  // union does (#1213).
+  const operands = ts.isPropertyAccessExpression(p) && p.name === id && sym?.declarations ? operandMembers(p, sym.declarations) : undefined
   // A union can expose several unrelated properties under one spelling.
-  if (ts.isPropertyAccessExpression(p) && p.name === id && sym?.declarations && new Set(sym.declarations).size > 1 &&
-      sym.declarations.some(d => ts.isPropertySignature(d) && ts.isTypeLiteralNode(d.parent))) return undefined
+  const named = operands ?? sym?.declarations
+  if (ts.isPropertyAccessExpression(p) && p.name === id && named && new Set(named).size > 1 &&
+      named.some(d => ts.isPropertySignature(d) && ts.isTypeLiteralNode(d.parent))) return undefined
   const member = use === 'value' ? boundMember(sym?.valueDeclaration) : undefined
   if (member) return { target: member, use }
   const decls = use === 'value' || use === 'create' || use === 'typeof' ? [sym?.valueDeclaration] : declarationsOf(sym) ?? []
@@ -1993,7 +1997,7 @@ function referenceOf(id: TS.Identifier): { target: string; use: string; access?:
     while (ts.isPropertyAccessExpression(init)) init = init.expression
     return ts.isCallExpression(init) && ts.isIdentifier(init.expression) && init.expression.text === 'require'
   })
-  for (const d of [...(declarationsOf(sym) ?? []), ...required]) {
+  for (const d of [...(operands ?? declarationsOf(sym) ?? []), ...required]) {
     const local = declLocal.get(keyOf(d))
     const kind = local && /^(variable|function|method|property|field)#/.exec(local.slice(rel(d.getSourceFile().fileName).length + 1))?.[1]
     // A property is used through `x.name`; a parameter property's bare name in its constructor is the parameter.
@@ -2162,11 +2166,14 @@ function contextualProperty(name: TS.PropertyName, literal: TS.ObjectLiteralExpr
 
 const inSourceOrder = (a: TS.Node, b: TS.Node) => (a.getSourceFile().fileName < b.getSourceFile().fileName ? -1 : a.getSourceFile().fileName > b.getSourceFile().fileName ? 1 : a.pos - b.pos)
 
+/** A const local's initializer, unwrapped. */
+const constInit = (d: TS.Node | undefined) =>
+  d && ts.isVariableDeclaration(d) && d.initializer && ts.isVariableDeclarationList(d.parent) && d.parent.flags & ts.NodeFlags.Const ? unwrap(d.initializer) : undefined
+
 /** The initializer of the const local an expression names, else the expression, unwrapped. */
 function heldBy(e: TS.Expression): TS.Expression {
   e = unwrap(e)!
-  const d = ts.isIdentifier(e) ? aliased(checker.getSymbolAtLocation(e))?.valueDeclaration : undefined
-  return d && ts.isVariableDeclaration(d) && d.initializer && ts.isVariableDeclarationList(d.parent) && d.parent.flags & ts.NodeFlags.Const ? unwrap(d.initializer)! : e
+  return (ts.isIdentifier(e) && constInit(aliased(checker.getSymbolAtLocation(e))?.valueDeclaration)) || e
 }
 
 /** The operands of a `c ? a : b`, `a ?? b` or `a || b`, also one a const local holds, when there are at least two. */
@@ -2207,19 +2214,64 @@ function operandContexts(literal: TS.ObjectLiteralExpression): TS.Type[] | undef
 }
 
 /**
- * Every operand's member a call on a generic call's result names, as `part.layout` after `const part = create(c ? A : B)`: the checker infers
- * T from each operand and keeps the one it created first, so the call named A's member in one index and B's in the next (#1210). Undefined
- * unless the checker's own pick is among them and they are more than one.
+ * Every operand's member `x.m` names when x's value comes from a `?:`, `??` or `||` (operandSources), as `part.layout` after
+ * `const part = create(c ? A : B)` or `const { part } = harness()`, or `auth.token` after `const auth = c ? await a() : await b()`: the checker
+ * keeps the operand type it created first, so the access named A's member in one index and B's in the next (#1210, #1213). Undefined unless
+ * the checker's own pick is among them and they are more than one.
  */
 function operandMembers(access: TS.PropertyAccessExpression, picked: readonly TS.Declaration[]): TS.Declaration[] | undefined {
-  const receiver = heldBy(access.expression)
-  if (!ts.isCallExpression(receiver) && !ts.isNewExpression(receiver)) return undefined
-  const operands = (receiver.arguments ?? []).flatMap(a => operandsOf(a) ?? [])
+  const operands = operandSources(access.expression)
   const found = new Set(operands.flatMap(o => {
     const type = checker.getTypeAtLocation(o).getNonNullableType(), constructs = type.getConstructSignatures()
     return (constructs.length ? constructs.map(s => s.getReturnType()) : [type]).flatMap(t => t.getProperty(access.name.text)?.declarations ?? [])
   }))
   return found.size > 1 && picked.every(p => found.has(p)) ? [...found].sort(inSourceOrder) : undefined
+}
+
+/**
+ * The `?:`, `??` or `||` operands an expression's value comes from, a few steps back: its own or a const local's, through `await`, a call's
+ * arguments (a generic call returns what it is given) and a callback argument's returns, and a property read or a destructured const from an
+ * object literal or what a repository function returns.
+ */
+function operandSources(e: TS.Expression, depth = 6): TS.Expression[] {
+  const own = operandsOf(e)
+  if (own || !depth) return own ?? []
+  e = heldBy(e)
+  if (ts.isAwaitExpression(e)) return operandSources(e.expression, depth - 1)
+  if (ts.isArrowFunction(e) || ts.isFunctionExpression(e)) return returnsOf(e).flatMap(r => operandSources(r, depth - 1))
+  if (ts.isCallExpression(e) || ts.isNewExpression(e)) return (e.arguments ?? []).flatMap(a => operandSources(a, depth - 1))
+  if (ts.isPropertyAccessExpression(e)) return memberSources(e.expression, e.name.text, depth - 1)
+  const d = ts.isIdentifier(e) ? aliased(checker.getSymbolAtLocation(e))?.valueDeclaration : undefined
+  if (!d || !ts.isBindingElement(d) || !ts.isObjectBindingPattern(d.parent)) return []
+  const name = d.propertyName ?? d.name, init = constInit(d.parent.parent)
+  return init && ts.isIdentifier(name) ? memberSources(init, name.text, depth - 1) : []
+}
+
+/** The operandSources of the property `name` of an object literal an expression holds, or of the values a repository function it calls returns. */
+function memberSources(e: TS.Expression, name: string, depth: number): TS.Expression[] {
+  if (!depth) return []
+  e = heldBy(e)
+  if (ts.isAwaitExpression(e)) e = heldBy(e.expression)
+  if (ts.isObjectLiteralExpression(e)) {
+    const p = e.properties.find(p => p.name && ts.isIdentifier(p.name) && p.name.text === name)
+    const value = p && ts.isShorthandPropertyAssignment(p) ? constInit(checker.getShorthandAssignmentValueSymbol(p)?.valueDeclaration) : p && ts.isPropertyAssignment(p) ? p.initializer : undefined
+    return value ? operandSources(value, depth - 1) : []
+  }
+  if (!ts.isCallExpression(e)) return []
+  const fn = aliased(checker.getSymbolAtLocation(ts.isPropertyAccessExpression(e.expression) ? e.expression.name : e.expression))?.valueDeclaration
+  return fn && ts.isFunctionLike(fn) ? returnsOf(fn).flatMap(r => memberSources(r, name, depth - 1)) : []
+}
+
+/** The values a function returns: its expression body, or the expressions of its own return statements. */
+function returnsOf(fn: TS.SignatureDeclaration): TS.Expression[] {
+  const body = (fn as TS.FunctionLikeDeclaration).body
+  if (!body || !ts.isBlock(body)) return body ? [body] : []
+  const found: TS.Expression[] = []
+  const visit = (n: TS.Node): void => {
+    if (ts.isReturnStatement(n)) { if (n.expression) found.push(n.expression) } else if (!ts.isFunctionLike(n) && !ts.isClassLike(n)) ts.forEachChild(n, visit)
+  }
+  visit(body)
+  return found
 }
 
 /** Whether an expression is assigned (`=` or a compound assignment), incremented, decremented or deleted. */
