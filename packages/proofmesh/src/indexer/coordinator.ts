@@ -14,15 +14,15 @@ import { acquireIndexLock, type HeldLock } from '../meshstore/index-lock.js'
 import { changedKeys, trackChanges } from '../meshstore/delta.js'
 import { analyseOnThread, startValidation, type Validation } from './validate.js'
 import { capturedFileHashes, cloneStagingStore, readThrough, READ_THROUGH_MAX_BYTES, createStagingStore, deferIndexes, faultPoint, FORMAT_VERSION, metaValue, openSnapshot, openStagingStore, restoreIndexes, sealAndPublish, sealedPath, stagingDir } from '../meshstore/snapshot.js'
-import { CAPS, computeSummary, patchUnresolved, unresolvedCounts } from '../query/summary.js'
+import { CAPS, computeSummary, patchSample, patchUnresolved, unresolvedCounts } from '../query/summary.js'
 import { fillAggregates } from '../query/overview.js'
 import { readSql, warmAdapterSchemas } from '../core/schemas.js'
 import { effectiveCodeowners, ownerRule, OWNERSHIP_VERSION, parseCodeowners, type OwnerRule } from './ownership.js'
 import { EvidenceStore } from '../evidence/store.js'
-import { assignRuns, manifestHash, unstable } from './freshness.js'
+import { assignRuns, manifestHash, unchangedSince, unstable } from './freshness.js'
 import { bodyHasher, fillBodyHashes } from './body-hash.js'
 import { type Measuring, METRICS_VERSION, startMetrics } from './metrics.js'
-import { fileTermWriter, fillTerms, precomputeTerms, TERMS_VERSION } from './terms.js'
+import { fileTerms, fileTermWriter, fillTerms, precomputeTerms, TERMS_VERSION } from './terms.js'
 import { fillBlooms } from './bloom.js'
 import { idleWork } from './idle.js'
 import { adapterBudget, AdapterBudgetError, adapterLastRead, AdapterProcess, AdapterProtocolError, PROTOCOL_VERSION } from './adapter-host.js'
@@ -33,7 +33,7 @@ import { analysisConfig, checkoutCommit, discoverAsync, gitInfoAsync, type Disco
 import { CONTRACT_NAME, isHtml, registryFor, templateUrls, type AdapterSpec, type Registry } from './languages.js'
 import { dependencyFingerprint } from './dependency-fingerprint.js'
 import { buildCensus } from './census.js'
-import { aggregateFiles, changedGoSites, changedRows, dropUncited, bySite, mergeDisambiguated, NotPatchable, planPatch, readSide, reownShared, writeSide, type PatchSide } from './patch.js'
+import { aggregateFiles, changedGoSites, changedRows, dropUncited, settleRows, bySite, mergeDisambiguated, NotPatchable, planPatch, readSide, reownShared, writeSide, type PatchSide } from './patch.js'
 import { GENERATED_POLICY } from './generated-vendored.js'
 import { vendoredGoImports } from './vendored-imports.js'
 import { constrain, RESOLUTION_VERSION, type Sym } from './constrained/index.js'
@@ -45,7 +45,7 @@ import { cyclePairs, moduleCycles, patchPairs } from './module-cycles.js'
 import { CLIENT_ADAPTERS, clientsFor } from './clients.js'
 import { DOC_LINKS_VERSION, isDoc, resolveMentions, scanDoc, staleMentions, type Mention, type Stale } from './doc-links.js'
 import { DOC_COMMENTS_VERSION, fillDocComments, type DocRef } from './doc-comments.js'
-import { envFile, envRows, ENV_VARS_VERSION, envCandidate, isEnvDefiner, READ_LANGUAGES, type EnvRow } from './env-vars.js'
+import { envFile, envRows, ENV_VARS_VERSION, envCandidate, isEnvDefiner, READ_LANGUAGES, reads, type EnvRow } from './env-vars.js'
 import { capturedBytes, SECRETS_VERSION } from './secrets.js'
 
 export type IndexResult = {
@@ -347,11 +347,17 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     const redacted: Record<string, Record<string, number>> = {}
     // The HTML files some source names as a templateUrl: the only ones whose edit can change a TypeScript fact (#938, FR9860).
     const templated = new Set<string>()
-    const capture = (d: Discovered) => { const c = capturedBytes(d.path, d.language, fs.readFileSync(path.join(root, d.path))); if (Object.keys(c.rules).length) redacted[d.path] = c.rules; return c.bytes }
+    // Each file's status as it was read, so the check after analysis need not hash again a file no write has touched since (#625).
+    const statted = new Map<string, fs.BigIntStats>(), captureStart = Date.now()
+    const readAt = (p: string) => {
+      const fd = fs.openSync(path.join(root, p), 'r')
+      try { statted.set(p, fs.fstatSync(fd, { bigint: true })); return fs.readFileSync(fd) } finally { fs.closeSync(fd) }
+    }
+    const capture = (d: Discovered) => { const c = capturedBytes(d.path, d.language, readAt(d.path)); if (Object.keys(c.rules).length) redacted[d.path] = c.rules; return c.bytes }
     for (const [i, d] of discovered.entries()) {
       if (i && i % 1000 === 0) progress({ phase: 'capture', done: i, total: discovered.length })
       if (isDoc(d)) docs.push({ path: d.path, hash: store.put(capture(d), 'later'), ...(d.generated ? { generated: d.generated } : {}) })
-      else if (isEnvDefiner(d) || (d.status === 'capture' && d.language === 'deploy' && envCandidate(d.path))) { const e = envFile(d.path, fs.readFileSync(path.join(root, d.path))); if (e) envFiles.push({ path: d.path, hash: store.put(e.blob, 'later'), defs: e.defs }) }
+      else if (isEnvDefiner(d) || (d.status === 'capture' && d.language === 'deploy' && envCandidate(d.path))) { const e = envFile(d.path, readAt(d.path)); if (e) envFiles.push({ path: d.path, hash: store.put(e.blob, 'later'), defs: e.defs }) }
       if (d.status !== 'capture') continue
       const bytes = capture(d)
       if (d.role === 'source') for (const t of templateUrls(d.path, bytes)) templated.add(t)
@@ -367,6 +373,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     // What follows capture has its own stage line: a crash must show where it stopped, not only that capture had ended.
     progress({ phase: 'prepare', done: 0, total: 0 })
     const hashOf = new Map([...envFiles, ...captured, ...docs].map((c) => [c.path, c.hash]))
+    const capturedAt = new Map(captured.map((c) => [c.path, c]))
     // A build manifest is a source of the build adapter, and still configuration as evidence (FR129).
     const configPaths = new Set(captured.filter((c) => c.role === 'config' || (c.role === 'source' && (c.language === 'deploy' || registry!.manifestLanguage(path.posix.basename(c.path))) && !CONTRACT_NAME.test(c.path))).map((c) => c.path))
     const manifest = manifestHash(discovered, (p) => hashOf.get(p))
@@ -912,7 +919,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const factsDurable = cache.flush()
       factsDurable.catch(() => {})
       // A file edited after capture would make the snapshot a mix of two trees, so it is not published (FR013).
-      const moved = [...unstable(root, [...captured, ...docs]), ...envFiles.filter((e) => { try { return envFile(e.path, fs.readFileSync(path.join(root, e.path)))?.hash !== e.hash } catch { return true } }).map((e) => e.path)]
+      const untouched = (p: string) => unchangedSince(path.join(root, p), statted.get(p), captureStart)
+      const moved = [...unstable(root, [...captured, ...docs], untouched), ...envFiles.filter((e) => { if (untouched(e.path)) return false; try { return envFile(e.path, fs.readFileSync(path.join(root, e.path)))?.hash !== e.hash } catch { return true } }).map((e) => e.path)]
       if (moved.length) throw new ProofmeshError('UNSTABLE_WORKTREE', `${moved.length} file${moved.length === 1 ? '' : 's'} changed while indexing (${moved.slice(0, 3).join(', ')}); index again when the tree is quiet`, { detail: 'changed_during_capture', paths: moved.slice(0, 20) })
       const writeProgress = (stage: string) => (done = 0, total = 0) => progress({ phase: 'write', stage, done, total })
       if (!patch) progress({ phase: 'write', done: 0, total: pending.length })
@@ -982,6 +990,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       let relationships: Record<string, string> | undefined
       let staleIds: string[] = []
       let envWas = new Set<string>()
+      let envKept = false
       let reownAfter: ((check: boolean) => string[]) | undefined
       // Evidence a patch gave to another path: the sites of the assertions citing it are filled again.
       const movedEvidence: string[] = []
@@ -995,6 +1004,13 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         envWas = new Set((db.prepare("select distinct f.path, f.content_hash from evidence e join file f on f.id = e.file_id where e.extractor = 'env-vars'").raw().all() as Array<[string, string | null]>).flat().filter((x): x is string => !!x))
         // Paths with the same bytes share their evidence: the rows of a rewritten path that another path still cites go to that path before the patch writes (#842).
         const wasHash = new Map(db.prepare('select path, content_hash from file where content_hash is not null').raw().all() as Array<[string, string]>)
+        // A by-site patch whose files neither read nor read an environment variable leaves those rows as the copy holds them (#625): every other
+        // file and its symbols are unchanged, and a by-site file is never a wrapper or a wrapper's caller (both are precise-tier). An added or removed file
+        // could take rowids after them, so it writes them again.
+        envKept = patch.go && !patch.added.length && !patch.removed.length && [...files].every((f) => {
+          const c = capturedAt.get(f), bytes = c && store.read(c.hash)
+          return !envWas.has(f) && ![wasHash.get(f), hashOf.get(f)].some((h) => h && envWas.has(h)) && !!c && !!bytes && !(c.language && READ_LANGUAGES.has(c.language) && reads(f, c.language, bytes.toString('utf8')).length)
+        })
         const groups = (hashes: Map<string, string>) => { const m = new Map<string, string[]>(); for (const [p, h] of hashes) m.set(h, [...(m.get(h) ?? []), p]); return m }
         const [byOld, byNew] = [groups(wasHash), groups(hashOf)]
         const touchedHashes = new Set([...files].flatMap((f) => [wasHash.get(f), hashOf.get(f)]).filter((h): h is string => h !== undefined))
@@ -1002,7 +1018,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           members: new Map([...touchedHashes].map((h) => [h, (groupOf.get(h) ?? []).filter(keep)])), scan: [...new Set([...touchedHashes].flatMap((h) => [...(byOld.get(h) ?? []), ...(byNew.get(h) ?? [])]))],
           order: new Map(runs.find((r) => r.spec.id === producer.id)!.sources.map((x, i) => [x.path, i])), producer: producer.id, fileId, hashOf: (p) => hashOf.get(p), check })
         db.transaction(() => {
-          writer.clearEnvVars()
+          if (!envKept) writer.clearEnvVars()
           // The sources of the patching adapter in the order a clean index writes them, which places an added file's rows.
           const order = runs.find((r) => r.spec.id === producer.id)!.sources.map((x) => x.path)
           if (touchedHashes.size && !patch!.go) { movedEvidence.push(...reowning(byOld, (p) => !files.has(p), false)); reownAfter = (check) => reowning(byNew, () => true, check) }
@@ -1026,7 +1042,11 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
             union select a.id from json_each(@siteFiles) j cross join evidence e on e.file_id = j.value cross join assertion_evidence ae on ae.evidence_id = e.id
               cross join assertion a on a.id = ae.assertion_id where a.adapter = 'syntax' and a.site_path in (select value from json_each(@sites))`)
             .pluck().all({ passes, sites: list(goSites), siteFiles: list([...goSites].map(fileId)) }) as string[]
-          else {
+          // As for the other patches (#864), a doc link no rewritten file cites is written again only when what it says changed (#625).
+          if (patch!.go) {
+            const cites = new Set(db.prepare('select ae.assertion_id from json_each(?) j cross join evidence e on e.file_id = j.value cross join assertion_evidence ae on ae.evidence_id = e.id').pluck().all(list(pFileIds)) as string[])
+            writer.keepMentions(new Set((db.prepare("select id from assertion where adapter in ('doc-links', 'doc-comments')").pluck().all() as string[]).filter((id) => !cites.has(id))))
+          } else {
             const touchedIds = new Set(db.prepare(named).pluck().all({ named: list([...old, ...pFileIds]), old: list(old), files: list(pFileIds) }) as string[])
             staleIds = [...new Set([...(db.prepare(stalePasses).pluck().all({ passes }) as string[]), ...touchedIds])]
             // A doc link no re-analysed file names or cites is written again only when what it says changed (#864).
@@ -1086,20 +1106,21 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         writer.mentions(mentions.recorded.filter((m) => !m.source), { id: 'doc-links', version: DOC_LINKS_VERSION, mode: 'no_execution' })
         writer.mentions(mentions.recorded.filter((m) => m.source && m.target?.id !== m.source), docComments)
       })()
-      if (patch) log('debug', 'patch left doc links as they were', { left: writer.left, written: mentions.recorded.length - writer.left })
+      if (patch) log('debug', 'patch left doc links as they were', { left: writer.left.size, written: mentions.recorded.length - writer.left.size })
       // Hashing needs each file's captured text and the declared spans, so it follows the last write and costs adapters nothing (FR130).
       // The assertions a patch did not write again are gone before the environment variables read the calls of the wrappers.
       db.transaction(() => writer.dropUnwritten(staleIds))()
       // Environment variables: who reads each and where the repository sets it (FR2260 to FR2266). A patch wrote none yet: the files it re-analysed and the ones that had any are read again, and a file with none has none to read.
-      const envSources = captured.filter((c) => c.role === 'source' && c.language && READ_LANGUAGES.has(c.language) && !notUtf8.has(c.path) && fileResults.get(c.path)?.status === 'ok' && (!patch || patch.files.has(c.path) || envWas.has(c.path) || envWas.has(c.hash))).map((c) => ({ path: c.path, language: c.language!, hash: c.hash }))
-      const env = envRows(db, envSources, envFiles, (h) => store.read(h))
-      if (env.rows.length || envFiles.length) {
+      const envSources = envKept ? [] : captured.filter((c) => c.role === 'source' && c.language && READ_LANGUAGES.has(c.language) && !notUtf8.has(c.path) && fileResults.get(c.path)?.status === 'ok' && (!patch || patch.files.has(c.path) || envWas.has(c.path) || envWas.has(c.hash))).map((c) => ({ path: c.path, language: c.language!, hash: c.hash }))
+      const env = envKept ? { rows: [], incomplete: [] } : envRows(db, envSources, envFiles, (h) => store.read(h))
+      if (envKept) { const was = patch!.meta.get('env_vars'); if (was !== undefined) db.prepare("insert into meta (key, value) values ('env_vars', ?)").run(was) }
+      else if (env.rows.length || envFiles.length) {
         db.transaction(() => writer.envVars(env.rows, { id: 'env-vars', version: ENV_VARS_VERSION, mode: 'no_execution' }))()
         db.prepare("insert into meta (key, value) values ('env_vars', ?)").run(canonicalJson({ files: Object.fromEntries(envFiles.map((e) => [e.path, e.hash])), incomplete: env.incomplete }))
       }
       if (reownAfter) movedEvidence.push(...db.transaction(() => reownAfter!(false))())
       const citing = movedEvidence.length ? db.prepare('select distinct assertion_id from assertion_evidence where evidence_id in (select value from json_each(?))').pluck().all(JSON.stringify(movedEvidence)) as string[] : []
-      fillSites(db, writeProgress('relationship sites'), patch ? [...writer.written, ...citing] : undefined)
+      fillSites(db, writeProgress('relationship sites'), patch ? [...[...writer.written].filter((id) => !writer.left.has(id)), ...citing] : undefined)
       // Teams written again are hashed again, in the ownership file.
       const hashed = patchedFiles && new Set([...patchedFiles, ...(reown && ownersFile ? [fileId(ownersFile)] : []), ...(db.prepare("select distinct file_id from symbol where kind = 'env_var'").pluck().all() as string[])])
       const unreadable = fillBodyHashes(db, store, hashed, writeProgress('body hashes'))
@@ -1117,7 +1138,21 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       db.prepare("insert into meta (key, value) values ('doc_links', ?)").run(canonicalJson({ docs: Object.fromEntries(docs.map((d) => [d.path, d.hash])), stale }))
       if (Object.keys(redacted).length) db.prepare("insert into meta (key, value) values ('secrets_redacted', ?)").run(canonicalJson(redacted))
       if (unreadable.length) db.prepare("insert into meta (key, value) values ('body_hash_missing', ?)").run(canonicalJson({ count: unreadable.length, paths: unreadable.slice(0, 20) }))
-      if (patch) for (const table of ['term', 'term_file']) db.prepare(`delete from ${table} where file_id in (select value from json_each(?))`).run(JSON.stringify(pFileIds))
+      // A rewritten file's terms are those of the content the copied snapshot had for it (a file it did not index has none), so they are removed
+      // by their key, not by reading every term (#625).
+      if (patch) {
+        const base = openSnapshot(catalog, patch.base)
+        let was: Map<string, string | null>
+        try { was = new Map(base.prepare('select path, content_hash from file where path in (select value from json_each(?))').raw().all(JSON.stringify([...patch.files])) as Array<[string, string | null]>) } finally { base.close() }
+        const drop = db.prepare('delete from term where term = ? and file_id = ?'), unread: string[] = []
+        for (const [p, hash] of was) {
+          const bytes = hash ? store.read(hash) : undefined
+          if (bytes) for (const t of fileTerms(p, bytes.toString('utf8')).keys()) drop.run(t, fileId(p))
+          else if (hash) unread.push(fileId(p))
+        }
+        if (unread.length) db.prepare('delete from term where file_id in (select value from json_each(?))').run(JSON.stringify(unread))
+        db.prepare('delete from term_file where file_id in (select value from json_each(?))').run(JSON.stringify(pFileIds))
+      }
       if (patch) db.prepare('delete from content_bloom where file_id in (select value from json_each(?))').run(JSON.stringify(pFileIds))
       fillTerms(db, store, patchedFiles, writeProgress('search terms'), ready)
       fillBlooms(db, store, patchedFiles)
@@ -1128,6 +1163,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       if (patch) writeProgress('uncited evidence')()
       // The snapshot a patch copied says what each row it wrote was, so the passes below look only at what the patch changed (#625).
       const withBase = <T>(use: (base: Database.Database) => T): T => { const base = openSnapshot(catalog, patch!.base); try { return use(base) } finally { base.close() } }
+      // Past here a patch writes no symbol, edge or assertion: the passes below share what it changed of them.
+      if (patch) settleRows(db, ['symbol', 'edge', 'assertion'])
       if (patch) db.transaction(() => { withBase((base) => dropUncited(db, evidenceFiles, [...SEAMS, ...MENTIONS, ...rewritten, ...(reown ? ['codeowners'] : [])], base)); reownAfter?.(true) })()
       // A removed file's rows are gone once nothing cites them; one still cited would name a file the snapshot does not hold.
       if (patch?.removed.length && db.prepare('select 1 from evidence where file_id in (select value from json_each(@f)) union all select 1 from symbol where file_id in (select value from json_each(@f)) limit 1').get({ f: JSON.stringify(patch.removed.map(fileId)) })) throw new NotPatchable('a row still cites a removed file')
@@ -1162,12 +1199,15 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       progress({ phase: 'check', stage: 'summary and census', done: 0, total: 0 })
       // A patch counts the unresolved assertions it rewrote or removed against the counts the copy was sealed with, not every one again (#625).
       const counted = patch?.side.unresolved
+      let sampleNow: ReturnType<typeof patchSample>
       const unresolvedNow = (counted && withBase((base) => {
         const rows = changedRows(db, base, 'assertion')
         const ids = rows && [...new Set(rows.flatMap((r) => [r.was?.id, r.now?.id]).filter((x): x is string => typeof x === 'string'))]
+        // And samples them against the copy's sample, not every unresolved assertion again.
+        if (ids) sampleNow = patchSample(db, (JSON.parse(patch!.meta.get('summary') ?? '{}') as { unresolved?: { sample?: Parameters<typeof patchSample>[1] } }).unresolved?.sample, ids)
         return ids && patchUnresolved(counted, unresolvedCounts(base, ids), unresolvedCounts(db, ids))
       })) || unresolvedCounts(db)
-      metaRows.push(['summary', canonicalJson(computeSummary(db, unresolvedNow))])
+      metaRows.push(['summary', canonicalJson(computeSummary(db, unresolvedNow, sampleNow))])
       // The language census (FR136): every discovered file in exactly one row, from the final disposition of each.
       const labels = new Map(discovered.map((d) => [d.path, d.census!]))
       const censusFiles = (db.prepare('select path, disposition, disposition_detail as detail, capabilities from file').all() as Array<{ path: string; disposition: string; detail: string | null; capabilities: string }>)
@@ -1266,8 +1306,8 @@ class FactWriter {
   private cleared = new Set<string>()
   /** Patching (#864): the doc links of the copy a patch may keep as they are. */
   private kept = new Set<string>()
-  /** How many doc links the patch left as they were. */
-  left = 0
+  /** The doc links the patch left as they were: their sites are too (#625). */
+  readonly left = new Set<string>()
 
   constructor(
     private readonly db: Database.Database,
@@ -1843,7 +1883,7 @@ class FactWriter {
       if (this.kept.has(id) && this.sameMention(id, target ? 'resolved' : 'ambiguous', target?.kind ?? null, detail, m.candidates ?? [], this.evidenceId(m.path, range, p))) {
         this.seenAssertion.add(id)
         this.written.add(id)
-        this.left++
+        this.left.add(id)
         continue
       }
       const ev = this.evidence(m.path, range, 'reference_site', p)

@@ -2,6 +2,7 @@
 import type Database from 'better-sqlite3'
 import { sha256 } from '../core/hash.js'
 import type { EvidenceStore } from '../evidence/store.js'
+import { inOnly, onlyArgs } from './only.js'
 
 /** Stands where the symbol's own simple name was; no source text holds it. */
 const PLACEHOLDER = '\u0001'
@@ -78,7 +79,7 @@ function declarationText(content: Buffer, start: number, end: number): string {
  * the symbol. Returns the paths of files with symbols whose content was missing: their symbols stay null, and the snapshot says so.
  */
 export function fillBodyHashes(db: Database.Database, store: EvidenceStore, only?: Set<string>, progress?: (done: number, total: number) => void): string[] {
-  const files = (db.prepare('select id, path, content_hash from file where content_hash is not null order by id').all() as Array<{ id: string; path: string; content_hash: string }>).filter((f) => !only || only.has(f.id))
+  const files = (db.prepare(`select id, path, content_hash from file where content_hash is not null${inOnly(only)} order by id`).all(...onlyArgs(only)) as Array<{ id: string; path: string; content_hash: string }>)
   progress?.(0, files.length)
   // A whole build hashed most symbols while the adapters analysed (#624): only those without a hash are left, and a file that kept no content keeps no hash. A patch hashes its files whole.
   if (!only) db.prepare('update symbol set body_hash = null, body_tokens = null where file_id in (select id from file where content_hash is null) and body_hash is not null').run()

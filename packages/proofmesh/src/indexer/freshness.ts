@@ -91,12 +91,24 @@ export function changes(captured: Map<string, string | null>, now: Map<string, s
 }
 
 /** Captured files whose content changed between capture and the end of analysis (FR013). */
-export function unstable(root: string, captured: Array<{ path: string; hash: string; language?: string | null }>): string[] {
+export function unstable(root: string, captured: Array<{ path: string; hash: string; language?: string | null }>, untouched: (path: string) => boolean = () => false): string[] {
   return captured.filter((c) => {
+    if (untouched(c.path)) return false
     try {
       return sha256(capturedBytes(c.path, c.language, fs.readFileSync(path.join(root, c.path))).bytes) !== c.hash
     } catch {
       return true
     }
   }).map((c) => c.path)
+}
+
+/**
+ * Whether the file at `abs` is still the one `was` described when it was read (#625): the same inode, size, mtime and ctime. Any write moves
+ * the ctime, which no tool can set back, so it differs unless the write fell in the same clock tick as the last one before the read: a file
+ * changed less than two seconds before `since` (the capture's start, in milliseconds) is never trusted on its status, as git treats a racily clean file.
+ */
+export function unchangedSince(abs: string, was: fs.BigIntStats | undefined, since: number): boolean {
+  if (!was || was.ctimeNs >= BigInt(since - 2000) * 1000000n) return false
+  const now = fs.statSync(abs, { bigint: true, throwIfNoEntry: false })
+  return !!now && now.ino === was.ino && now.dev === was.dev && now.size === was.size && now.mtimeNs === was.mtimeNs && now.ctimeNs === was.ctimeNs
 }

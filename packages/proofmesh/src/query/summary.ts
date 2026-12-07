@@ -67,11 +67,33 @@ function unresolvedSample(db: Database.Database): SnapshotSummary['unresolved'][
       select * from (select id, reason, site_path, site_byte from assertion indexed by assertion_unresolved_by_site where type = 'calls' and resolution = 'unresolved' and site_path > '' order by site_path, site_byte, id limit 20)
       union all select * from (select id, reason, site_path, site_byte from assertion where resolution = 'unresolved' and type <> 'calls' and site_path > '' order by site_path, site_byte, id limit 20))
     order by site_path, site_byte, id limit 20`).all() as Array<{ id: string; reason: string; site_path: string; site_byte: number }>
-  const line = db.prepare('select e.start_line from assertion_evidence ae join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id where ae.assertion_id = ? and f.path = ? and e.start_byte = ? limit 1').pluck()
-  return first.map((a) => ({ assertion_id: a.id, reason: a.reason, file: a.site_path, line: line.get(a.id, a.site_path, a.site_byte) as number })) as SnapshotSummary['unresolved']['sample']
+  return withLines(db, first)
 }
 
-export function computeSummary(db: Database.Database, unresolvedRows: UnresolvedRow[] = unresolvedCounts(db)): SnapshotSummary {
+type Sample = SnapshotSummary['unresolved']['sample']
+
+/**
+ * The sample after a patch that wrote or removed the assertions `changed` (#625): the first 20 by site of the copy's sample and of those of `changed`
+ * that are unresolved now. That is the whole snapshot's first 20 while every assertion of the copy's sample is one the patch left alone, as no other
+ * can rank before them; otherwise undefined, and the sample is read whole.
+ */
+export function patchSample(db: Database.Database, was: Sample | undefined, changed: string[]): Sample | undefined {
+  const touched = new Set(changed)
+  if (!was || was.some((s) => touched.has(s.assertion_id))) return undefined
+  const row = db.prepare("select id, reason, site_path, site_byte from assertion where id = ? and resolution = 'unresolved' and site_path > ''")
+  const rows = [...new Set([...was.map((s) => s.assertion_id), ...changed])].flatMap((id) => (row.all(id) as Array<{ id: string; reason: string; site_path: string; site_byte: number }>))
+  // Ordered as SQLite orders text, by its UTF-8 bytes.
+  const text = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b))
+  rows.sort((a, b) => text(a.site_path, b.site_path) || a.site_byte - b.site_byte || text(a.id, b.id))
+  return withLines(db, rows.slice(0, 20))
+}
+
+function withLines(db: Database.Database, first: Array<{ id: string; reason: string; site_path: string; site_byte: number }>): Sample {
+  const line = db.prepare('select e.start_line from assertion_evidence ae join evidence e on e.id = ae.evidence_id join file f on f.id = e.file_id where ae.assertion_id = ? and f.path = ? and e.start_byte = ? limit 1').pluck()
+  return first.map((a) => ({ assertion_id: a.id, reason: a.reason, file: a.site_path, line: line.get(a.id, a.site_path, a.site_byte) as number })) as Sample
+}
+
+export function computeSummary(db: Database.Database, unresolvedRows: UnresolvedRow[] = unresolvedCounts(db), patchedSample?: Sample): SnapshotSummary {
   const files = db.prepare('select path, language, disposition, capabilities from file').all() as Array<{ path: string; language: string | null; disposition: string; capabilities: string }>
   const dispositions = { indexed: 0, excluded_by_rule: 0, unsupported: 0, failed: 0, pending: 0 }
   for (const f of files) dispositions[f.disposition as keyof typeof dispositions]++
@@ -86,7 +108,7 @@ export function computeSummary(db: Database.Database, unresolvedRows: Unresolved
   // One pass over the unresolved assertions gives the three counts below, each by reason: all of them, the calls among them, and the packages a missing dependency names.
   const tally = (rows: Array<{ reason: string; n: number }>) => Object.fromEntries([...rows.reduce((m, r) => m.set(r.reason, (m.get(r.reason) ?? 0) + r.n), new Map<string, number>())].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)))
   const by_reason = tally(unresolvedRows)
-  const sample = unresolvedSample(db)
+  const sample = patchedSample ?? unresolvedSample(db)
   const hubs = hubsOf(db, false)
   // Only C# and Razor have conditional regions that go unread; another language's partial file is not blamed on #if (#954).
   const partialPaths = files.filter((f) => f.disposition === 'indexed' && (f.language === 'csharp' || f.language === 'razor') && (JSON.parse(f.capabilities) as Record<string, string>).symbols === 'partial').map((f) => f.path).sort()

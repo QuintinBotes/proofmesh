@@ -7637,6 +7637,27 @@
     ],
     "FR11574": [
       "packages/proofmesh/test/java-patch-625.test.ts"
+    ],
+    "FR11580": [
+      "packages/proofmesh/test/patch-per-edit-625.test.ts"
+    ],
+    "FR11581": [
+      "packages/proofmesh/test/patch-per-edit-625.test.ts"
+    ],
+    "FR11582": [
+      "packages/proofmesh/test/patch-per-edit-625.test.ts"
+    ],
+    "FR11583": [
+      "packages/proofmesh/test/patch-per-edit-625.test.ts"
+    ],
+    "FR11584": [
+      "packages/proofmesh/test/patch-per-edit-625.test.ts"
+    ],
+    "FR11585": [
+      "packages/proofmesh/test/patch-per-edit-625.test.ts"
+    ],
+    "FR11586": [
+      "packages/proofmesh/test/patch-per-edit-625.test.ts"
     ]
   },
   "manual": {

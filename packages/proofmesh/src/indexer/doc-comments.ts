@@ -5,6 +5,7 @@
 import type Database from 'better-sqlite3'
 import type { EvidenceStore } from '../evidence/store.js'
 import type { Raw } from './doc-links.js'
+import { inOnly, onlyArgs } from './only.js'
 
 /** Part of snapshot identity: a change to the attachment, summary or marker rules indexes again. */
 export const DOC_COMMENTS_VERSION = '2'
@@ -170,7 +171,7 @@ export type DocRef = Raw & { source: string }
  * the message in `detail.deprecated`; answers the names its comment links to, for the caller to match as mentions are matched.
  */
 export function fillDocComments(db: Database.Database, store: EvidenceStore, evidence: (path: string, range: { start_byte: number; end_byte: number; start_line: number; end_line: number }) => string, only?: Set<string>, progress?: (done: number, total: number) => void): DocRef[] {
-  const files = (db.prepare("select id, path, language, content_hash from file where disposition = 'indexed' and content_hash is not null order by path").all() as Array<{ id: string; path: string; language: string | null; content_hash: string }>).filter((f) => !only || only.has(f.id))
+  const files = (db.prepare(`select id, path, language, content_hash from file where disposition = 'indexed' and content_hash is not null${inOnly(only)} order by path`).all(...onlyArgs(only)) as Array<{ id: string; path: string; language: string | null; content_hash: string }>)
   progress?.(0, files.length)
   const symbols = db.prepare('select id, kind, start_byte, end_byte, roles, detail from symbol where file_id = ? order by start_byte, id')
   const set = db.prepare('update symbol set roles = ?, detail = ? where id = ?')

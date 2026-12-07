@@ -62,7 +62,9 @@ export function resolveMentions(db: Database.Database, raws: Raw[]): { recorded:
   if (!raws.length) return { recorded: [], unmatched: [] }
   const files = new Map((db.prepare("select id, path from file where disposition <> 'excluded_by_rule' and path not like '%/'").all() as Array<{ id: string; path: string }>).map((f) => [f.path, f.id]))
   const byName = new Map<string, Named[]>()
-  for (const s of db.prepare("select id, kind, name, qualified_name from symbol where kind not in ('module', 'project', 'package') order by qualified_name, id").all() as Array<{ id: string; kind: string; name: string; qualified_name: string }>) {
+  // The environment-variable rows are written after the mentions, so a patch that keeps them names none of them, as a clean index cannot (#625).
+  for (const s of db.prepare(`select id, kind, name, qualified_name from symbol where kind not in ('module', 'project', 'package', 'env_var')
+    and not (kind = 'config_key' and evidence_id in (select id from evidence where extractor = 'env-vars')) order by qualified_name, id`).all() as Array<{ id: string; kind: string; name: string; qualified_name: string }>) {
     const named = { id: s.id, kind: s.kind, qualified_name: s.qualified_name, segs: s.qualified_name.replace(/\(.*$/, '').split(/::|[:.#/\\]/).filter(Boolean) }
     byName.set(named.segs.at(-1) ?? s.name, [...(byName.get(named.segs.at(-1) ?? s.name) ?? []), named])
   }
