@@ -17,14 +17,15 @@ export type CyclePair = { src: string; dst: string; type: string; sites: number;
  * to every module before looking for an edge, seconds on a few thousand files with no syntax-tier edge at all (#831).
  */
 function bindings(db: Database.Database, ids?: string[]): Array<{ src: string; dst: string; type: string; id: string }> {
+  // With `ids`, only the files those assertions bind are looked up among the modules, not every module of the snapshot (FR11700).
   return db.prepare(`
-    with owner as materialized (select s.file_id as file_id, e.src as project from edge e join symbol s on s.id = e.dst and s.kind = 'module' join symbol p on p.id = e.src and p.kind = 'project' where e.type = 'contains'),
-    bound as materialized (
+    with bound as materialized (
       select a.id, a.type, case a.source_kind when 'file' then a.source_id else (select file_id from symbol where id = a.source_id) end as src_file,
         case when a.resolution = 'resolved' then case a.target_kind when 'file' then a.target_id else (select file_id from symbol where id = a.target_id) end else (select file_id from symbol where id = c.symbol_id) end as dst_file
       from ${ids ? 'json_each(@ids) j cross join assertion a on a.id = j.value' : 'assertion a'} left join assertion_candidate c on c.assertion_id = a.id
       where a.origin = 'syntax' and a.type in ('calls', 'imports', 'inherits', 'implements') and a.resolution in ('resolved', 'candidate', 'ambiguous') and (a.resolution <> 'resolved' or a.target_kind in ('file', 'symbol'))
-    )
+    ),
+    owner as materialized (select s.file_id as file_id, e.src as project from ${ids ? '(select src_file as f from bound union select dst_file from bound) b cross join symbol s on s.file_id = b.f and s.kind = \'module\' cross join edge e on e.dst = s.id' : 'edge e join symbol s on s.id = e.dst and s.kind = \'module\''} join symbol p on p.id = e.src and p.kind = 'project' where e.type = 'contains')
     select so.project as src, d.project as dst, b.type as type, b.id as id
     from bound b join owner so on so.file_id = b.src_file join owner d on d.file_id = b.dst_file where so.project <> d.project`).all(ids ? { ids: JSON.stringify(ids) } : {}) as Array<{ src: string; dst: string; type: string; id: string }>
 }
@@ -46,12 +47,15 @@ export function cyclePairs(db: Database.Database): CyclePair[] {
 /**
  * The pairs a patch leaves, from those of the snapshot it copied (`was`): the bindings of the assertions it wrote or removed, as the copy held
  * them, taken away, and as they are now, added (#625). Undefined, for a whole recount, when the modules files belong to may have changed (a
- * `contains` edge, a module or project symbol, a symbol that moved file), or when a removed binding was the lowest of its pair.
+ * project's `contains` edge, a module or project symbol, a symbol that moved file), or when a removed binding was the lowest of its pair.
  */
 export function patchPairs(db: Database.Database, base: Database.Database, was: CyclePair[], changed: (table: string) => Array<{ was?: Record<string, unknown>; now?: Record<string, unknown> }> | undefined): CyclePair[] | undefined {
   const [assertions, candidates, symbols, edges] = ['assertion', 'assertion_candidate', 'symbol', 'edge'].map(changed)
   if (!assertions || !candidates || !symbols || !edges) return undefined
-  if (edges.some((r) => r.was?.type === 'contains' || r.now?.type === 'contains')) return undefined
+  // Only a project's `contains` edge says which module a file belongs to, and only one added or removed changes it: one written again as it
+  // was has the same ends (FR11700).
+  const project = [base, db].map((d) => d.prepare("select 1 from symbol where id = ? and kind = 'project'").pluck())
+  if (edges.some((r) => !(r.was && r.now) && [r.was, r.now].some((e) => e?.type === 'contains' && project.some((p) => p.get(e.src))))) return undefined
   // A symbol written again as it was (a Go file's module is) changes no owner.
   const owning = (s?: Record<string, unknown>) => s?.kind === 'module' || s?.kind === 'project'
   if (symbols.some((r) => (r.was && r.now) ? r.was.file_id !== r.now.file_id || r.was.kind !== r.now.kind : owning(r.was) || owning(r.now))) return undefined

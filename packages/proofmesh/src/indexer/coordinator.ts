@@ -14,7 +14,7 @@ import { acquireIndexLock, type HeldLock } from '../meshstore/index-lock.js'
 import { changedKeys, trackChanges } from '../meshstore/delta.js'
 import { analyseOnThread, startValidation, type Validation } from './validate.js'
 import { capturedFileHashes, cloneStagingStore, readThrough, READ_THROUGH_MAX_BYTES, createStagingStore, deferIndexes, faultPoint, FORMAT_VERSION, metaValue, openSnapshot, openStagingStore, restoreIndexes, sealAndPublish, sealedPath, stagingDir } from '../meshstore/snapshot.js'
-import { CAPS, computeSummary, patchSample, patchUnresolved, unresolvedCounts } from '../query/summary.js'
+import { CAPS, computeSummary, patchHubs, patchSample, patchUnresolved, unresolvedCounts, type SnapshotSummary } from '../query/summary.js'
 import { fillAggregates } from '../query/overview.js'
 import { readSql, warmAdapterSchemas } from '../core/schemas.js'
 import { effectiveCodeowners, ownerRule, OWNERSHIP_VERSION, parseCodeowners, type OwnerRule } from './ownership.js'
@@ -1193,7 +1193,11 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const { cycles, pairs: cyclePairsNow } = moduleCycles(db, was ? () => withBase((base) => patchPairs(db, base, was, (t) => changedRows(db, base, t))) ?? cyclePairs(db) : undefined)
       db.prepare("insert into meta (key, value) values ('ffi_seams', ?)").run(ffiCensus(ffi))
       if (cycles.length) db.prepare("insert into meta (key, value) values ('module_cycles', ?)").run(canonicalJson(cycles))
-      const validate = () => { progress({ phase: 'check', stage: 'validate', done: 0, total: 0 }); validation = startValidation(db, store, !!patch) }
+      const validate = () => { progress({ phase: 'check', stage: 'validate', done: 0, total: 0 }); validation = startValidation(db, store, !!patch, patch && {
+        wasHashes: (ids) => withBase((base) => base.prepare('select distinct object_hash from evidence where id in (select value from json_each(?))').pluck().all(JSON.stringify(ids)) as string[]),
+        // The symbols it moved, from the rows the passes above shared (FR11702).
+        same: () => withBase((base) => (changedRows(db, base, 'symbol') ?? []).filter(({ was, now }) => was && now && Object.keys(was).every((c) => was[c] === now[c])).map((r) => JSON.stringify([r.now!.id]))),
+      }) }
       // A whole build's whole-file checks take longest, so they start first; ANALYZE stays on this thread there, beside them.
       if (!patch) validate()
       progress({ phase: 'check', stage: 'aggregates', done: 0, total: 0 })
@@ -1225,7 +1229,23 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         if (ids) sampleNow = patchSample(db, (JSON.parse(patch!.meta.get('summary') ?? '{}') as { unresolved?: { sample?: Parameters<typeof patchSample>[1] } }).unresolved?.sample, ids)
         return ids && patchUnresolved(counted, unresolvedCounts(base, ids), unresolvedCounts(db, ids))
       })) || unresolvedCounts(db)
-      metaRows.push(['summary', canonicalJson(computeSummary(db, unresolvedNow, sampleNow))])
+      // And counts the hubs and call sites from the copy's, through the edges, symbols and assertions it changed (FR11701, FR11702).
+      // A symbol a patch moved, or wrote again as it was, keeps its rank; an edge written again as it was keeps its count.
+      const RANKED = ['id', 'kind', 'name', 'qualified_name', 'file_id', 'start_byte']
+      const inbound = (e?: Record<string, unknown>) => (e?.resolution === 'resolved' && e.type !== 'mentions' ? 1 : 0)
+      const summaryWas = patch && JSON.parse(patch.meta.get('summary') ?? '{}') as Partial<SnapshotSummary>
+      const summaryNow = summaryWas && withBase((base) => {
+        const [edges, symbols, files, assertions] = ['edge', 'symbol', 'file', 'assertion'].map((t) => changedRows(db, base, t))
+        const generated = (f?: Record<string, unknown>) => typeof f?.capabilities === 'string' && (JSON.parse(f.capabilities) as { generated?: unknown }).generated === 'true'
+        const hubs = summaryWas.hubs && edges && symbols && files && !files.some((r) => r.was && r.now && generated(r.was) !== generated(r.now))
+          ? patchHubs(db, base, summaryWas.hubs, [...edges.filter((r) => r.was?.resolution !== r.now?.resolution).flatMap((r) => [r.was?.dst, r.now?.dst]),
+            ...symbols.filter((r) => RANKED.some((c) => r.was?.[c] !== r.now?.[c])).flatMap((r) => [r.was?.id, r.now?.id])].filter((x): x is string => typeof x === 'string'),
+            edges.reduce((m, r) => { const dst = String((r.was ?? r.now)!.dst); return m.set(dst, (m.get(dst) ?? 0) + inbound(r.now) - inbound(r.was)) }, new Map<string, number>())) : undefined
+        const calls = (row?: Record<string, unknown>) => (row?.type === 'calls' ? 1 : 0)
+        const call_sites = summaryWas.call_sites !== undefined && assertions ? assertions.reduce((n, r) => n + calls(r.now) - calls(r.was), summaryWas.call_sites) : undefined
+        return { hubs, call_sites }
+      })
+      metaRows.push(['summary', canonicalJson(computeSummary(db, unresolvedNow, sampleNow, summaryNow || undefined))])
       // The language census (FR136): every discovered file in exactly one row, from the final disposition of each.
       const labels = new Map(discovered.map((d) => [d.path, d.census!]))
       const censusFiles = (db.prepare('select path, disposition, disposition_detail as detail, capabilities from file').all() as Array<{ path: string; disposition: string; detail: string | null; capabilities: string }>)

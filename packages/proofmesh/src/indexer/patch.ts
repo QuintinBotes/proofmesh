@@ -234,6 +234,10 @@ export function aggregateFiles(db: Database.Database, base: Database.Database): 
   return [...files]
 }
 
+const detail = (row: Record<string, unknown>) => (typeof row.detail === 'string' ? JSON.parse(row.detail) as Record<string, unknown> : {})
+/** The evidence a symbol row names: its own, its overloads' and its documentation comment's. */
+const symbolCites = (s: Record<string, unknown>): unknown[] => { const d = detail(s); return [s.evidence_id, ...(Array.isArray(d.overload_evidence_ids) ? d.overload_evidence_ids : []), (d.doc as { evidence_id?: unknown } | undefined)?.evidence_id] }
+
 /**
  * The evidence a patch may have left uncited: rows it wrote, and rows a row it wrote, replaced or removed cites or cited. In the snapshot it
  * copied every evidence row is cited (a clean index writes none uncited, and each patch drops what it uncited), so a row outside these is
@@ -244,13 +248,17 @@ function orphanable(db: Database.Database, base: Database.Database): string[] | 
   const from = (table: string, cited: (row: Record<string, unknown>) => unknown[]) => {
     const rows = changedRows(db, base, table)
     if (!rows) return false
-    for (const r of rows) for (const row of [r.was, r.now]) if (row) for (const id of cited(row)) if (typeof id === 'string') ids.add(id)
+    for (const r of rows) {
+      // A row written again citing what it cited (a symbol a patch moved) leaves nothing uncited (FR11703).
+      const [was, now] = [r.was, r.now].map((row) => row && cited(row))
+      if (was && now && JSON.stringify(was) === JSON.stringify(now)) continue
+      for (const id of [...was ?? [], ...now ?? []]) if (typeof id === 'string') ids.add(id)
+    }
     return true
   }
-  const detail = (row: Record<string, unknown>) => (typeof row.detail === 'string' ? JSON.parse(row.detail) as Record<string, unknown> : {})
   const ok = [
     from('evidence', (e) => [e.id]),
-    from('symbol', (s) => { const d = detail(s); return [s.evidence_id, ...(Array.isArray(d.overload_evidence_ids) ? d.overload_evidence_ids : []), (d.doc as { evidence_id?: unknown } | undefined)?.evidence_id] }),
+    from('symbol', symbolCites),
     from('assertion', (a) => { const d = detail(a); return [d.overload_declaration, d.overload_use] }),
     ...['assertion_evidence', 'navigation_declaration', 'navigation_use', 'local_binding', 'local_use'].map((t) => from(t, (r) => [r.evidence_id])),
   ]
@@ -266,19 +274,43 @@ export function dropUncited(db: Database.Database, fileIds: string[], producers:
   const files = JSON.stringify(fileIds)
   db.exec('create temp table if not exists patch_candidate (id text primary key) without rowid; create temp table if not exists patch_cited (id text primary key) without rowid; delete from patch_candidate; delete from patch_cited')
   const scoped = base && orphanable(db, base)
-  if (scoped) db.prepare('insert into patch_candidate select id from evidence where id in (select value from json_each(?)) and (file_id in (select value from json_each(?)) or extractor in (select value from json_each(?)))').run(JSON.stringify(scoped), files, JSON.stringify(producers))
+  // Each id is looked up by its key; the planner otherwise read every row of the files and producers (FR11703).
+  if (scoped) db.prepare('insert into patch_candidate select e.id from json_each(?) j cross join evidence e on e.id = j.value where e.file_id in (select value from json_each(?)) or e.extractor in (select value from json_each(?))').run(JSON.stringify(scoped), files, JSON.stringify(producers))
   else db.prepare('insert into patch_candidate select id from evidence where file_id in (select value from json_each(?)) union select e.id from json_each(?) p cross join evidence e on e.extractor = p.value').run(files, JSON.stringify(producers))
   const cite = (sql: string, ...args: unknown[]) => db.prepare(`insert or ignore into patch_cited ${sql}`).run(...args)
-  cite('select evidence_id from symbol where evidence_id in (select id from patch_candidate)')
-  cite("select j.value from symbol s, json_each(s.detail, '$.overload_evidence_ids') j where s.detail like '%overload_evidence_ids%'")
-  cite("select json_extract(detail, '$.doc.evidence_id') from symbol where detail like '%\"doc\"%' and json_extract(detail, '$.doc.evidence_id') is not null")
   cite('select evidence_id from assertion_evidence where evidence_id in (select id from patch_candidate)')
-  for (const key of ['overload_declaration', 'overload_use']) cite(`select json_extract(detail, '$.${key}') from assertion where detail like '%${key}%' and json_extract(detail, '$.${key}') is not null`)
-  cite('select evidence_id from navigation_declaration where evidence_id in (select id from patch_candidate)')
   // Uses and local bindings cite evidence in their own file.
   for (const table of ['navigation_use', 'local_binding', 'local_use']) cite(`select evidence_id from ${table} where file_id in (select value from json_each(?))`, files)
+  // A scoped patch first takes the citations it can find without reading every symbol, assertion or declaration: the assertions' overloads by
+  // their indexes, and the symbols and declarations it wrote. Only when a candidate over bytes a file still has is uncited are the others read
+  // whole, as a row the patch kept may cite it (FR11703).
+  let whole = !scoped
+  if (scoped) {
+    // `+c.id` has no affinity, as the indexed expression has none, so each candidate is looked up in the overload index.
+    for (const key of ['overload_declaration', 'overload_use']) cite(`select distinct c.id from patch_candidate c cross join assertion a on json_extract(a.detail, '$.${key}') = +c.id where a.detail like '%${key}%'`)
+    const put = db.prepare('insert or ignore into patch_cited values (?)')
+    const symbols = changedRows(db, base!, 'symbol'), declarations = changedRows(db, base!, 'navigation_declaration')
+    for (const r of symbols ?? []) if (r.now) for (const id of symbolCites(r.now)) if (typeof id === 'string') put.run(id)
+    for (const r of declarations ?? []) if (typeof r.now?.evidence_id === 'string') put.run(r.now.evidence_id)
+    // An uncited row over bytes no file has now (the rewritten file's content before the edit) is in no clean index, whoever cites it.
+    const current = db.prepare('select 1 from file where content_hash = ? limit 1').pluck()
+    whole = !symbols || !declarations || (db.prepare('select distinct e.object_hash from patch_candidate c join evidence e on e.id = c.id where c.id not in (select id from patch_cited)').pluck().all() as string[]).some((h) => current.get(h))
+  }
+  if (whole) {
+    cite('select evidence_id from symbol where evidence_id in (select id from patch_candidate)')
+    cite("select j.value from symbol s, json_each(s.detail, '$.overload_evidence_ids') j where s.detail like '%overload_evidence_ids%'")
+    cite("select json_extract(detail, '$.doc.evidence_id') from symbol where detail like '%\"doc\"%' and json_extract(detail, '$.doc.evidence_id') is not null")
+    for (const key of ['overload_declaration', 'overload_use']) cite(`select json_extract(detail, '$.${key}') from assertion where detail like '%${key}%' and json_extract(detail, '$.${key}') is not null`)
+    cite('select evidence_id from navigation_declaration where evidence_id in (select id from patch_candidate)')
+  }
   db.exec('delete from evidence where id in (select id from patch_candidate) and id not in (select id from patch_cited)')
-  db.exec("delete from external_symbol where not exists (select 1 from assertion where target_id = external_symbol.id and target_kind = 'external')")
+  // An external symbol can lose its last assertion only where the patch wrote or removed one naming it (FR11703).
+  const [assertions, externals] = base && scoped ? ['assertion', 'external_symbol'].map((t) => changedRows(db, base, t)) : []
+  if (assertions && externals) {
+    const named = new Set<unknown>(externals.flatMap((r) => [r.was?.id, r.now?.id]))
+    for (const r of assertions) for (const a of [r.was, r.now]) if (a?.target_kind === 'external') named.add(a.target_id)
+    db.prepare("delete from external_symbol where id in (select value from json_each(?)) and not exists (select 1 from assertion where target_id = external_symbol.id and target_kind = 'external')").run(JSON.stringify([...named].filter((x) => typeof x === 'string')))
+  } else db.exec("delete from external_symbol where not exists (select 1 from assertion where target_id = external_symbol.id and target_kind = 'external')")
 }
 
 /**

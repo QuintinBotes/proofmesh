@@ -31,6 +31,27 @@ export function hubsOf(db: Database.Database, includeGenerated: boolean): Snapsh
     order by e.inbound desc, s.qualified_name, f.path, s.start_byte, e.dst limit 12`).all() as SnapshotSummary['hubs']
 }
 
+/**
+ * The hubs a patch leaves (FR11701): the copy's hubs (`was`) and the symbols the patch may have ranked differently (`ids`: the targets of the
+ * edges it changed and the symbols it changed, in files whose generated flag it did not change), ranked as hubsOf ranks. A hub of the copy
+ * keeps its count changed by what the edges the patch changed add to it (`added`, by target); the others are counted by their own edges.
+ * Any other symbol keeps its count and its place behind every hub of the copy, so the hubs are among these while each hub of the copy keeps
+ * its name, path and place in its file and loses no inbound edge. Undefined, for a whole count, when one does not.
+ */
+export function patchHubs(db: Database.Database, base: Database.Database, was: SnapshotSummary['hubs'], ids: string[], added: Map<string, number>): SnapshotSummary['hubs'] | undefined {
+  type Hub = SnapshotSummary['hubs'][number] & { start_byte: number }
+  const hubs = new Map(was.map((h) => [h.id, h]))
+  const counts: Array<[string, number]> = [...hubs.values()].map((h) => [h.id, h.inbound + (added.get(h.id) ?? 0)])
+  const others = [...new Set(ids)].filter((id) => !hubs.has(id))
+  counts.push(...db.prepare("select edge.dst, count(*) from json_each(?) j cross join edge on edge.dst = j.value where edge.resolution = 'resolved' and edge.type <> 'mentions' group by edge.dst").raw().all(JSON.stringify(others)) as Array<[string, number]>)
+  const now = db.prepare(`select s.id, s.kind, s.name, s.qualified_name, f.path, j.value ->> '$[1]' as inbound, s.start_byte from json_each(?) j cross join symbol s on s.id = j.value ->> '$[0]'
+    join file f on f.id = s.file_id where inbound > 0 and ${excludeGeneratedSql()} order by inbound desc, s.qualified_name, f.path, s.start_byte, s.id`).all(JSON.stringify(counts)) as Hub[]
+  const before = new Map((base.prepare('select s.id, s.qualified_name, f.path, s.start_byte from json_each(?) j cross join symbol s on s.id = j.value join file f on f.id = s.file_id').all(JSON.stringify([...hubs.keys()])) as Hub[]).map((h) => [h.id, h]))
+  const after = new Map(now.map((h) => [h.id, h]))
+  if ([...hubs.values()].some((h) => { const a = after.get(h.id), b = before.get(h.id); return !a || !b || a.inbound < h.inbound || a.qualified_name !== b.qualified_name || a.path !== b.path || a.start_byte !== b.start_byte })) return undefined
+  return now.slice(0, 12).map(({ start_byte: _, ...h }) => h)
+}
+
 /** How many unresolved assertions there are by reason, by whether they are calls, and by the packages a missing dependency names. */
 export type UnresolvedRow = { reason: string; call: number; p: string | null; n: number }
 /** The unresolved assertions counted, all of them or (`ids`) those of the ids. */
@@ -93,7 +114,7 @@ function withLines(db: Database.Database, first: Array<{ id: string; reason: str
   return first.map((a) => ({ assertion_id: a.id, reason: a.reason, file: a.site_path, line: line.get(a.id, a.site_path, a.site_byte) as number })) as Sample
 }
 
-export function computeSummary(db: Database.Database, unresolvedRows: UnresolvedRow[] = unresolvedCounts(db), patchedSample?: Sample): SnapshotSummary {
+export function computeSummary(db: Database.Database, unresolvedRows: UnresolvedRow[] = unresolvedCounts(db), patchedSample?: Sample, patched?: { hubs?: SnapshotSummary['hubs']; call_sites?: number }): SnapshotSummary {
   const files = db.prepare('select path, language, disposition, capabilities from file').all() as Array<{ path: string; language: string | null; disposition: string; capabilities: string }>
   const dispositions = { indexed: 0, excluded_by_rule: 0, unsupported: 0, failed: 0, pending: 0 }
   for (const f of files) dispositions[f.disposition as keyof typeof dispositions]++
@@ -109,7 +130,7 @@ export function computeSummary(db: Database.Database, unresolvedRows: Unresolved
   const tally = (rows: Array<{ reason: string; n: number }>) => Object.fromEntries([...rows.reduce((m, r) => m.set(r.reason, (m.get(r.reason) ?? 0) + r.n), new Map<string, number>())].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)))
   const by_reason = tally(unresolvedRows)
   const sample = patchedSample ?? unresolvedSample(db)
-  const hubs = hubsOf(db, false)
+  const hubs = patched?.hubs ?? hubsOf(db, false)
   // Only C# and Razor have conditional regions that go unread; another language's partial file is not blamed on #if (#954).
   const partialPaths = files.filter((f) => f.disposition === 'indexed' && (f.language === 'csharp' || f.language === 'razor') && (JSON.parse(f.capabilities) as Record<string, string>).symbols === 'partial').map((f) => f.path).sort()
   const partialSymbols = { count: partialPaths.length, paths: partialPaths.slice(0, 5) }
@@ -123,7 +144,7 @@ export function computeSummary(db: Database.Database, unresolvedRows: Unresolved
   const total = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0)
   const adapters = JSON.parse((db.prepare("select value from meta where key = 'adapters'").get() as { value: string } | undefined)?.value ?? '[]') as Array<{ external_inputs?: string[] }>
   const missing_inputs = adapters.flatMap((a) => (a.external_inputs ?? []).filter((i) => i.endsWith(' missing'))).sort()
-  return { files_discovered: files.length, dispositions, capabilities, unresolved: { count: total(by_reason), sample, by_reason }, unresolved_calls: { count: total(calls), by_reason: calls, dependency_missing_by_package: byPackage }, missing_inputs, call_sites: (db.prepare("select count(*) as n from assertion where type = 'calls'").get() as { n: number }).n, hubs, partial_symbols: partialSymbols }
+  return { files_discovered: files.length, dispositions, capabilities, unresolved: { count: total(by_reason), sample, by_reason }, unresolved_calls: { count: total(calls), by_reason: calls, dependency_missing_by_package: byPackage }, missing_inputs, call_sites: patched?.call_sites ?? (db.prepare("select count(*) as n from assertion where type = 'calls'").get() as { n: number }).n, hubs, partial_symbols: partialSymbols }
 }
 
 const memo = new Map<string, SnapshotSummary>()
