@@ -7733,6 +7733,24 @@
     ],
     "FR11682": [
       "packages/proofmesh/test/ts-operand-flow-1213.test.ts"
+    ],
+    "FR11660": [
+      "packages/proofmesh/test/patch-symbols-625.test.ts"
+    ],
+    "FR11661": [
+      "packages/proofmesh/test/patch-symbols-625.test.ts"
+    ],
+    "FR11662": [
+      "packages/proofmesh/test/patch-symbols-625.test.ts"
+    ],
+    "FR11663": [
+      "packages/proofmesh/test/patch-symbols-625.test.ts"
+    ],
+    "FR11664": [
+      "packages/proofmesh/test/patch-symbols-625.test.ts"
+    ],
+    "FR11665": [
+      "packages/proofmesh/test/patch-symbols-625.test.ts"
     ]
   },
   "manual": {

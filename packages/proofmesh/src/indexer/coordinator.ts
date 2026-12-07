@@ -79,6 +79,7 @@ export type IndexResult = {
 type Mode = 'no_execution' | 'trusted_build'
 type Captured = Discovered & { hash: string }
 type Rel = AnalyzeResponse['relationships'][number]
+type NavigationKey = { extractor: string; stable_key: string }
 type AdapterRun = { spec: AdapterSpec; sources: Discovered[]; configs: Discovered[]; process?: AdapterProcess; /** Set once the adapter has answered every batch and been asked to leave. */ closing?: Promise<void>; manifest?: InitializeResponse['adapter']; inputs?: string[]; mode: Mode; units?: InitializeResponse['units']; keys?: Map<string, string>; /** The key a file has when no other source is read with it: what a fallback decided by the file's own inputs is recorded with (#841). */ alone?: (path: string) => string; rekey?: (hashes: Map<string, string>) => Map<string, string>; entrySha256?: string; budgetMb?: number; budgetSource?: 'setting' | 'machine'; config?: Record<string, unknown>; unstartable?: AdapterBudgetError; /** The failure an adapter died with: files it has no cached facts for are not asked of it again. */ dead?: AdapterProtocolError; cap?: number; streak?: number; /** Why a fallback adapter could not start or answer workspace: it is not asked again, and its files go to the syntax tier. */ initFailure?: AdapterProtocolError; /** Extra processes of the same adapter that analyse a share of the files, once their project has loaded (`ready` says whether it did). */ helpers?: Array<{ proc: AdapterProcess; ready: Promise<boolean>; dead?: boolean; closing?: Promise<void> }> }
 type Producer = { id: string; version: string; mode: Mode }
 type Relationship = { rel: Rel; producer: Producer; qualified?: boolean }
@@ -1076,10 +1077,16 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           for (const k of was) if (!now.has(k) && !usedElsewhere(k)) db.prepare('delete from navigation_declaration where extractor = ? and stable_key = ?').run(...(JSON.parse(k) as string[]))
           writer.positionFacts(patched.results, producer)
           if (added.some((k) => !writer.staged(...(JSON.parse(k) as [string, string])))) throw new NotPatchable('a re-analysed file uses a declaration no file used')
-          writer.referencedDeclarations()
+          // A staged key a re-analysed file uses is used; the others are looked up in the other files' uses at once, not a key at a time.
+          writer.referencedDeclarations((staged) => {
+            const rest = staged.filter((k) => !now.has(key(k.extractor, k.stable_key)))
+            const elsewhere = new Set(rest.length ? (db.prepare('select distinct extractor, stable_key from navigation_use where stable_key in (select value from json_each(?))').all(list(rest.map((k) => k.stable_key))) as NavigationKey[]).map((k) => key(k.extractor, k.stable_key)) : [])
+            return staged.filter((k) => now.has(key(k.extractor, k.stable_key)) || elsewhere.has(key(k.extractor, k.stable_key)))
+          })
+          const names = writer.names(pSymbols, files)
           const touched = linked.filter((i) => SEAMS.includes(i.producer.id) || rewritten.has(i.producer.id) ||
             (patch!.go ? i.producer.id === 'syntax' && (files.has(i.rel.site.path) || sites.has(i.rel.site.path))
-              : files.has(i.rel.site.path) || writer.names(i, pSymbols, files)))
+              : files.has(i.rel.site.path) || names(i)))
 
           writer.cleanKinds(linked, touched)
           writer.relationships(touched, writeProgress)
@@ -1132,8 +1139,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       if (reownAfter) movedEvidence.push(...db.transaction(() => reownAfter!(false))())
       const citing = movedEvidence.length ? db.prepare('select distinct assertion_id from assertion_evidence where evidence_id in (select value from json_each(?))').pluck().all(JSON.stringify(movedEvidence)) as string[] : []
       fillSites(db, writeProgress('relationship sites'), patch ? [...[...writer.written].filter((id) => !writer.left.has(id)), ...citing] : undefined)
-      // Teams written again are hashed again, in the ownership file.
-      const hashed = patchedFiles && new Set([...patchedFiles, ...(reown && ownersFile ? [fileId(ownersFile)] : []), ...(db.prepare("select distinct file_id from symbol where kind = 'env_var'").pluck().all() as string[])])
+      // Teams written again are hashed again, in the ownership file, and the variables, found in the files the pass's evidence is in (#625).
+      const hashed = patchedFiles && new Set([...patchedFiles, ...(reown && ownersFile ? [fileId(ownersFile)] : []), ...(db.prepare("select distinct file_id from symbol where file_id in (select file_id from evidence where extractor = 'env-vars') and kind = 'env_var'").pluck().all() as string[])])
       const unreadable = fillBodyHashes(db, store, hashed, writeProgress('body hashes'))
       writeProgress('metrics')()
       const unmeasured = await measuring!.finish(writeProgress('metrics'))
@@ -1334,7 +1341,6 @@ class FactWriter {
     db.exec('create temp table navigation_input (extractor text, stable_key text, path text, name text, kind text, symbol_id text, start_byte integer, end_byte integer, start_line integer, end_line integer, primary key(extractor,stable_key)) without rowid')
     this.stmt = {
       navigationInput: db.prepare('insert into navigation_input values (?,?,?,?,?,?,?,?,?,?)'),
-      usedNavigationKeys: db.prepare('select distinct extractor,stable_key from navigation_use order by extractor,stable_key'),
       navigationAtKey: db.prepare('select * from navigation_input where extractor=? and stable_key=?'),
       overloadDeclaration: db.prepare('select json_extract(detail, ?) from symbol where id=?').pluck(),
       navigationDeclaration: db.prepare('insert into navigation_declaration (extractor,stable_key,evidence_id,name,kind,symbol_id) values (?,?,?,?,?,?)'),
@@ -1368,17 +1374,24 @@ class FactWriter {
 
   /** Track resolved input, including a candidate whose local ID now names a different symbol. */
   relationshipDigests(items: Relationship[]): Record<string, string> {
-    const hashes = new Map<string, Hash>()
+    // Each digest is fed what it was fed a relationship at a time, `JSON.stringify([producer, rel, source, target, candidates])`, but a
+    // megabyte at a time, with each producer written once (#625): millions of relationships made it seconds of a one-edit patch.
+    const hashes = new Map<string, { hash: Hash; parts: string[]; size: number }>(), producers = new Map<Producer, string>()
+    const json = (v: unknown) => (v === undefined ? 'null' : JSON.stringify(v))
     for (const { rel, producer, qualified } of items) {
       if (SEAMS.includes(producer.id)) continue
       // Outside the syntax tier's by-site files, one digest per adapter: one written again whole (#740) may change without another changing.
       const file = bySite(producer.id, rel.site.path) ? rel.site.path : `\n${producer.id}`
-      let hash = hashes.get(file)
-      if (!hash) hashes.set(file, hash = createHash('sha256'))
+      let at = hashes.get(file)
+      if (!at) hashes.set(file, at = { hash: createHash('sha256'), parts: [], size: 0 })
+      let p = producers.get(producer)
+      if (p === undefined) producers.set(producer, p = JSON.stringify(producer))
       const symbol = (local: string | undefined) => local && this.localToSymbol.get(qualified ? local : `${producer.id}:${local}`)
-      hash.update(JSON.stringify([producer, rel, symbol(rel.source.symbol), symbol(rel.target?.symbol), rel.candidates?.map(symbol)]))
+      const text = `[${p},${JSON.stringify(rel)},${json(symbol(rel.source.symbol))},${json(symbol(rel.target?.symbol))},${json(rel.candidates?.map(symbol))}]`
+      at.parts.push(text)
+      if ((at.size += text.length) > 1 << 20) { at.hash.update(at.parts.join('')); at.parts = []; at.size = 0 }
     }
-    return Object.fromEntries([...hashes].map(([file, hash]) => [file, hash.digest('hex')]))
+    return Object.fromEntries([...hashes].map(([file, at]) => [file, at.hash.update(at.parts.join('')).digest('hex')]))
   }
 
   private assertion(id: string, ...row: unknown[]): void {
@@ -1433,13 +1446,18 @@ class FactWriter {
     // Rows move once, at the end (#625): each removal and insertion is recorded as a move of the rows behind it, and composed, so a symbol
     // removed from one file and one added to another move only the rows between the two. Until then rows keep their rowids, and inserted ones wait at free ones.
     const moves: Record<'symbol' | 'symbol_fts', Array<(r: number) => number>> = { symbol: [], symbol_fts: [] }
+    // No row below the lowest place a removal or insertion changes moves, so only the rows from there on are read (#625).
+    const low = { symbol: Infinity, symbol_fts: Infinity }
     const waiting: Array<{ table: 'symbol' | 'symbol_fts'; which: 'symbol' | 'fts'; temp: number; i: number }> = []
     if (gone.length) {
       const dropped = this.removeSymbols(gone, symbols.map((s) => this.symbolId(s)))
-      for (const table of ['symbol', 'symbol_fts'] as const) moves[table].push((r) => r - dropped[table].filter((d) => d < r).length)
+      for (const table of ['symbol', 'symbol_fts'] as const) {
+        moves[table].push((r) => r - dropped[table].filter((d) => d < r).length)
+        low[table] = Math.min(low[table], ...dropped[table])
+      }
     }
     const moved = (table: 'symbol' | 'symbol_fts', r: number) => moves[table].reduce((x, f) => f(x), r)
-    const fts = new Map((this.db.prepare('select rowid, symbol_id from symbol_fts where symbol_id in (select value from json_each(?))').all(JSON.stringify(old.map((o) => o.id))) as Array<{ rowid: number; symbol_id: string }>).map((r) => [r.symbol_id, r.rowid]))
+    const fts = new Map(this.ftsRows(old).map((r) => [r.symbol_id, r.rowid]))
     const set = this.db.prepare(`update symbol set id = ?, file_id = ?, start_byte = ?, end_byte = ?, start_line = ?, end_line = ?, signature = ?, evidence_id = ?, roles = ?, detail = ?,
       body_hash = null, body_tokens = null, lines = null, statements = null, cyclomatic = null, max_nesting = null, params = null where rowid = ?`)
     const moveFts = this.db.prepare('update symbol_fts set symbol_id = ? where rowid = ?')
@@ -1465,11 +1483,12 @@ class FactWriter {
     // Every row from `from` on moves up a place.
     const shift = (table: 'symbol' | 'symbol_fts', which: 'symbol' | 'fts', from: number, by = 1) => {
       moves[table].push((r) => (r >= from ? r + by : r))
+      low[table] = Math.min(low[table], from)
       place[which].forEach((r, i) => { if (r >= from) place[which][i] = r + by })
     }
     const settle = () => {
-      for (const table of ['symbol', 'symbol_fts'] as const) this.moveRows(table, moves[table], waiting.filter((w) => w.table === table).map((w) => ({ temp: w.temp, to: place[w.which][w.i]! })))
-      moves.symbol = []; moves.symbol_fts = []; waiting.length = 0
+      for (const table of ['symbol', 'symbol_fts'] as const) this.moveRows(table, moves[table], waiting.filter((w) => w.table === table).map((w) => ({ temp: w.temp, to: place[w.which][w.i]! })), low[table])
+      moves.symbol = []; moves.symbol_fts = []; waiting.length = 0; low.symbol = Infinity; low.symbol_fts = Infinity
     }
     // The places a file placed by `slot` made for its later symbols.
     let room = 0
@@ -1515,24 +1534,42 @@ class FactWriter {
   }
 
   /**
-   * Moves each row of `table` to where `moves`, applied in turn, take its rowid, and each waiting row to its place: a run of rows that move
-   * by the same amount in one statement, negated first so no row meets the one it moves onto. Rows that end where they are are not written.
+   * Moves each row of `table` from `low` on to where `moves`, applied in turn, take its rowid, and each waiting row to its place. The rows that
+   * move, in runs that move by the same amount, are copied aside, deleted and inserted at their places: each row is written once, where an
+   * update of its rowid wrote it twice to pass over the rows it moves onto (#625). Rows that end where they are are not written.
    */
-  private moveRows(table: 'symbol' | 'symbol_fts', moves: Array<(r: number) => number>, waiting: Array<{ temp: number; to: number }>): void {
+  private moveRows(table: 'symbol' | 'symbol_fts', moves: Array<(r: number) => number>, waiting: Array<{ temp: number; to: number }>, low: number): void {
     if (!moves.length && !waiting.length) return
     const temps = new Set(waiting.map((w) => w.temp))
-    const rows = (this.db.prepare(`select rowid from ${table} order by rowid`).pluck().all() as number[]).filter((r) => !temps.has(r))
+    const rows = Number.isFinite(low) ? (this.db.prepare(`select rowid from ${table} where rowid >= ? order by rowid`).pluck().all(low) as number[]).filter((r) => !temps.has(r)) : []
     const by = rows.map((r) => moves.reduce((x, f) => f(x), r) - r)
-    const move = this.db.prepare(`update ${table} set rowid = -(rowid + cast(? as integer)) where rowid between ? and ?`)
+    const runs: Array<[number, number, number]> = waiting.map((w) => [w.temp, w.temp, w.to - w.temp])
     let moved = 0
     for (let i = 0, j = 0; i < rows.length; i = j) {
       for (j = i + 1; j < rows.length && by[j] === by[i]; j++);
-      if (by[i]) { move.run(by[i], rows[i], rows[j - 1]); moved += j - i }
+      if (by[i]) { runs.push([rows[i]!, rows[j - 1]!, by[i]!]); moved += j - i }
     }
-    const put = this.db.prepare(`update ${table} set rowid = cast(? as integer) where rowid = ?`)
-    for (const w of waiting) put.run(-w.to, w.temp)
-    this.db.prepare(`update ${table} set rowid = -rowid where rowid < 0`).run()
+    if (!runs.length) return
+    const names = table === 'symbol' ? this.db.prepare("select name from pragma_table_info('symbol')").pluck().all() as string[] : ['symbol_id', 'name', 'qualified_name']
+    const cols = names.join(', ')
+    this.db.prepare(`create temp table patch_moved as select t.rowid + (r.value->>2) as moved_to, ${names.map((c) => `t.${c}`).join(', ')}
+      from json_each(?) r cross join ${table} t on t.rowid between r.value->>0 and r.value->>1`).run(JSON.stringify(runs))
+    const drop = this.db.prepare(`delete from ${table} where rowid between ? and ?`)
+    for (const [from, to] of runs) drop.run(from, to)
+    this.db.exec(`insert into ${table} (rowid, ${cols}) select moved_to, ${cols} from patch_moved order by moved_to; drop table patch_moved`)
     log('debug', 'patch moved symbol rows', { table, moved, inserted: waiting.length })
+  }
+
+  /**
+   * The full-text row of each of these symbols: at the symbol's own rowid, where a clean index writes it, and found by reading the index only
+   * for a symbol whose row is not there (#625).
+   */
+  private ftsRows(symbols: Array<{ rowid: number; id: string }>): Array<{ rowid: number; symbol_id: string }> {
+    const at = this.db.prepare('select symbol_id from symbol_fts where rowid = ?').pluck()
+    const found = symbols.filter((s) => at.get(s.rowid) === s.id).map((s) => ({ rowid: s.rowid, symbol_id: s.id }))
+    if (found.length === symbols.length) return found
+    const placed = new Set(found.map((f) => f.symbol_id))
+    return [...found, ...this.db.prepare('select rowid, symbol_id from symbol_fts where symbol_id in (select value from json_each(?))').all(JSON.stringify(symbols.filter((s) => !placed.has(s.id)).map((s) => s.id))) as Array<{ rowid: number; symbol_id: string }>]
   }
 
   /**
@@ -1543,7 +1580,7 @@ class FactWriter {
   private removeSymbols(gone: Array<{ rowid: number; id: string }>, declared: string[]): { symbol: number[]; symbol_fts: number[] } {
     const ids = new Set(gone.map((g) => g.id))
     if (declared.some((id) => ids.has(id))) throw new NotPatchable('a re-analysed file moves a symbol')
-    const ftsRows = this.db.prepare('select rowid from symbol_fts where symbol_id in (select value from json_each(?))').pluck().all(JSON.stringify([...ids])) as number[]
+    const ftsRows = this.ftsRows(gone).map((r) => r.rowid)
     if (ftsRows.length !== gone.length) throw new NotPatchable('a removed symbol has out of order full-text rows')
     this.db.prepare('delete from symbol_fts where rowid in (select value from json_each(?))').run(JSON.stringify(ftsRows))
     this.db.prepare('delete from symbol where rowid in (select value from json_each(?))').run(JSON.stringify(gone.map((g) => g.rowid)))
@@ -1626,11 +1663,23 @@ class FactWriter {
     return this.stmt.navigationAtKey!.get(extractor, key) !== undefined
   }
 
-  /** Whether a relationship names one of these symbols or files, as its source, its target or a candidate. */
-  names(item: { rel: Rel; producer: Producer; qualified?: boolean }, symbols: Set<string>, files: Set<string>): boolean {
-    const sym = (local: string) => symbols.has(this.localToSymbol.get(item.qualified ? local : `${item.producer.id}:${local}`) ?? '')
-    const r = item.rel, hit = (ref: Rel['source'] | undefined) => !!ref && ((!!ref.symbol && sym(ref.symbol)) || (!!ref.file && files.has(ref.file)))
-    return hit(r.source) || hit(r.target) || (r.candidates ?? []).some(sym)
+  /**
+   * Whether a relationship names one of these symbols or files, as its source, its target or a candidate. The test is made once for every
+   * relationship of the repository, so it looks each local name up among the few that name these symbols, by producer, and builds no key (#625).
+   */
+  names(symbols: Set<string>, files: Set<string>): (item: Relationship) => boolean {
+    const keys = [...this.localToSymbol].filter(([, id]) => symbols.has(id)).map(([k]) => k)
+    const qualified = new Set(keys), byProducer = new Map<string, Set<string>>()
+    const local = (item: Relationship): Set<string> => {
+      let set = byProducer.get(item.producer.id)
+      if (!set) byProducer.set(item.producer.id, set = new Set(keys.filter((k) => k.startsWith(`${item.producer.id}:`)).map((k) => k.slice(item.producer.id.length + 1))))
+      return set
+    }
+    const hit = (named: Set<string>, ref: Rel['source'] | undefined) => !!ref && ((!!ref.symbol && named.has(ref.symbol)) || (!!ref.file && files.has(ref.file)))
+    return (item) => {
+      const named = item.qualified ? qualified : local(item), r = item.rel
+      return hit(named, r.source) || hit(named, r.target) || !!r.candidates?.some((c) => named.has(c))
+    }
   }
 
   private capturedHash(filePath: string, range: { start_byte: number; end_byte: number }): string {
@@ -1670,10 +1719,14 @@ class FactWriter {
     }
   }
 
-  /** Only declarations reachable from an indexed use need a sealed row and evidence. A partial index can omit the target. */
-  referencedDeclarations(): void {
+  /**
+   * Only declarations reachable from an indexed use need a sealed row and evidence. A partial index can omit the target. A patch, which
+   * staged only its files' declarations, says which of those a use reaches (`used`), so every use is not read and sorted (#625).
+   */
+  referencedDeclarations(used?: (staged: NavigationKey[]) => NavigationKey[]): void {
     type Input = AnalyzeResponse['symbols'][number]['range'] & { path: string; name: string; kind: string; symbol_id: string | null }
-    const keys = this.stmt.usedNavigationKeys!.all() as Array<{ extractor: string; stable_key: string }>
+    const keys = used ? used(this.db.prepare('select extractor,stable_key from navigation_input order by extractor,stable_key').all() as NavigationKey[])
+      : this.db.prepare('select distinct extractor,stable_key from navigation_use order by extractor,stable_key').all() as NavigationKey[]
     for (const { extractor, stable_key } of keys) {
       const d = this.stmt.navigationAtKey!.get(extractor, stable_key) as Input | undefined
       if (!d) continue
@@ -1809,20 +1862,26 @@ class FactWriter {
     return { kind: null, id: null }
   }
 
-  /** Removes what `envVars` wrote, so a patch writes it again as a clean index does, last (#797). Its edges all end at a variable, so they are found by that index (#625). */
+  /**
+   * Removes what `envVars` wrote, so a patch writes it again as a clean index does, last (#797). Nothing here reads every symbol, edge or
+   * full-text row (#625): only `envVars` declares a variable, and it and each configuration key of its own cite the pass's evidence in their
+   * file, so they are found by that evidence's files; its edges end where its assertions do, so they are found by those targets; and the
+   * full-text rows are found by rowid.
+   */
   clearEnvVars(): void {
+    const declared = this.db.prepare(`select rowid, id from symbol where file_id in (select distinct file_id from evidence where extractor = 'env-vars')
+      and (kind = 'env_var' or (kind = 'config_key' and evidence_id in (select id from evidence where extractor = 'env-vars')))`).all() as Array<{ rowid: number; id: string }>
     this.db.exec(`create temp table patch_env (id text primary key) without rowid;
       insert into patch_env select id from assertion where adapter = 'env-vars';
-      delete from edge where dst in (select id from symbol where kind = 'env_var') and assertion_id in (select id from patch_env);
-      delete from edge where dst in (select id from symbol where kind = 'config_key') and assertion_id in (select id from patch_env);
+      delete from edge where dst in (select a.target_id from patch_env p cross join assertion a on a.id = p.id cross join symbol s on s.id = a.target_id where s.kind in ('env_var', 'config_key'))
+        and assertion_id in (select id from patch_env);
       delete from assertion_evidence where assertion_id in (select id from patch_env);
       delete from assertion where id in (select id from patch_env);
-      delete from symbol_fts where symbol_id in (select id from symbol where kind = 'env_var');
-      delete from symbol where kind = 'env_var';
-      delete from symbol_fts where symbol_id in (select id from symbol where kind = 'config_key' and evidence_id in (select id from evidence where extractor = 'env-vars'));
-      delete from symbol where kind = 'config_key' and evidence_id in (select id from evidence where extractor = 'env-vars');
-      delete from evidence where extractor = 'env-vars';
       drop table patch_env`)
+    const fts = this.db.prepare('delete from symbol_fts where rowid = ?')
+    for (const r of this.ftsRows(declared)) fts.run(r.rowid)
+    this.db.prepare('delete from symbol where rowid in (select value from json_each(?))').run(JSON.stringify(declared.map((d) => d.rowid)))
+    this.db.exec("delete from evidence where extractor = 'env-vars'")
   }
 
   /** Removes what `ownership` wrote, teams included, so a patch writes it again as a clean index does: the teams last, in the order it makes them. */
