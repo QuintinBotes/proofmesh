@@ -53,9 +53,9 @@ describe('#624 index --timings: a per-stage breakdown of a cold index', () => {
   })
 })
 
-// FR11590 to FR11592 (#625): every adapter loads its project at once, and the stage that waits names the adapter it waits on.
+// FR11600 to FR11602 (#625): every adapter loads its project at once, and the stage that waits names the adapter it waits on.
 describe('#625 index --timings: an initialize wait is charged to the adapter that takes it', () => {
-  it('FR11590 FR11591: a slow adapter listed first is charged its own load, not the adapter that announced its initialize last, and the host work around analysis has stages of its own', async () => {
+  it('FR11600 FR11601: a slow adapter listed first is charged its own load, not the adapter that announced its initialize last, and the host work around analysis has stages of its own', async () => {
     const fake = (f: string) => path.join(import.meta.dirname, 'fake-adapters', f)
     const registry = new Registry([
       { id: 'slowinit', languages: new Set(['slowlang']), extensions: { '.slow': 'slowlang' }, isConfig: () => false, entry: () => fake('slow-init.mjs'), unavailable: () => 'adapter_unavailable:slowinit' },
@@ -81,7 +81,7 @@ describe('#625 index --timings: an initialize wait is charged to the adapter tha
     expect(stages).toHaveProperty('analyze: tree check')
   })
 
-  it('FR11591: the progress lines print a phase that comes back once, and the phases line adds it up', () => {
+  it('FR11601: the progress lines print a phase that comes back once, and the phases line adds it up', () => {
     const lines: string[] = []
     const reporter = progressReporter((l) => lines.push(l.replace(/^\[\d+s\] /, '')), 60000)
     for (const adapter of ['typescript', 'syntax', 'typescript', 'syntax']) reporter.update({ phase: 'initialize', adapter, done: 0, total: 1 })
