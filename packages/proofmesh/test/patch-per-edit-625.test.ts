@@ -42,8 +42,9 @@ describe('#625 a one-file Go patch does no whole-snapshot pass for environment v
     // A file changed within two seconds of capture is hashed again whatever its status says.
     await new Promise((r) => setTimeout(r, Math.max(0, written + 2500 - Date.now())))
     fs.appendFileSync(path.join(repo, 'b/b.go'), '\nfunc D() int {\n\treturn 4\n}\n')
-    const read = fs.readFileSync, byPath: string[] = []
-    fs.readFileSync = ((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => { if (typeof file === 'string' && file.startsWith(repo)) byPath.push(path.relative(repo, file)); return (read as (...a: unknown[]) => unknown)(file, ...rest) }) as typeof fs.readFileSync
+    // The index reads the repository at its real path (macOS's temporary directory is a link to /private/var).
+    const roots = [repo, fs.realpathSync(repo)], read = fs.readFileSync, byPath: string[] = []
+    fs.readFileSync = ((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => { const root = typeof file === 'string' && roots.find((r) => file.startsWith(r + path.sep)); if (root) byPath.push(path.relative(root, file as string)); return (read as (...a: unknown[]) => unknown)(file, ...rest) }) as typeof fs.readFileSync
     const write = process.stderr.write.bind(process.stderr), logged: string[] = []
     process.stderr.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => { logged.push(String(chunk)); return (write as (...a: unknown[]) => boolean)(chunk, ...rest) }) as typeof process.stderr.write
     let result: Awaited<ReturnType<typeof indexRepository>> | undefined
@@ -51,8 +52,10 @@ describe('#625 a one-file Go patch does no whole-snapshot pass for environment v
     try { sql = await statements(async () => { result = await indexRepository(dataDir, repoId) }) } finally { fs.readFileSync = read; process.stderr.write = write }
     expect(result!.patched).toBe(true)
     expect(sql.filter((s) => WHOLE.some((r) => r.test(s)))).toEqual([])
-    // Only the edited file is read again after analysis: the others' status is the one they had when captured.
-    expect(byPath.filter((p) => p !== 'b/b.go' && !p.endsWith('go.mod'))).toEqual([])
+    // Capture reads through a descriptor; after analysis only the edited file, changed within two seconds of capture, is read again by its path.
+    // The other captured files keep the status they had when captured. (Configuration and lockfile probes read other paths, not captured files.)
+    expect(byPath).toContain('b/b.go')
+    expect(byPath.filter((p) => p in FILES && p !== 'b/b.go')).toEqual([])
     const left = /"msg":"patch left doc links as they were","left":(\d+),"written":(\d+)/.exec(logged.join(''))
     expect(left && Number(left[1])).toBeGreaterThan(0)
     expect(left && Number(left[2])).toBe(0)
