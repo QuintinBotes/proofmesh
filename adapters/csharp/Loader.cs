@@ -151,7 +151,10 @@ public static class NoExecutionLoader
     public static List<LoadedProject> Load(CapturedWorkspace ws, DeclarationIndex index, Dictionary<string, SyntaxTree> treeByPath, List<Diagnostic> diagnostics, Action<string> progress, SortedSet<string> inputs, Action? treeLoaded = null, WarmCache? warm = null)
     {
         // A warm process (#1164) reads a reference assembly again only when it changed.
-        MetadataReference Reference(string dll) => warm is null ? Declarations.Reference(dll) : warm.Reference(dll);
+        // A cold load reads each assembly once too (#1222): projects that share a package share its reference, as in a warm process, so a
+        // type from a package whose dependency is missing is the same symbol in every project and binds the same way in both.
+        var read = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
+        MetadataReference Reference(string dll) => warm is not null ? warm.Reference(dll) : read.TryGetValue(dll, out var r) ? r : read[dll] = Declarations.Reference(dll);
         var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var unevaluated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var projects = new List<StaticProject>();
