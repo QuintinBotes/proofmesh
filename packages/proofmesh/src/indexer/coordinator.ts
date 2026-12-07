@@ -23,7 +23,7 @@ import { assignRuns, manifestHash, unchangedSince, unstable } from './freshness.
 import { bodyHasher, fillBodyHashes } from './body-hash.js'
 import { type Measuring, METRICS_VERSION, startMetrics } from './metrics.js'
 import { fileTerms, fileTermWriter, fillTerms, precomputeTerms, TERMS_VERSION } from './terms.js'
-import { fillBlooms } from './bloom.js'
+import { fillBlooms, precomputeBlooms } from './bloom.js'
 import { idleWork } from './idle.js'
 import { adapterBudget, AdapterBudgetError, adapterLastRead, AdapterProcess, AdapterProtocolError, PROTOCOL_VERSION } from './adapter-host.js'
 import { warmAdapter, warmWanted } from './warm.js'
@@ -453,6 +453,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     warmAdapterSchemas()
     // And the terms of the captured files are worked out, for the rows a whole build writes later (#624).
     const readyTerms = precomputeTerms(captured.filter((c) => !notUtf8.has(c.path)), (h) => store.read(h), Promise.all(started.map((s) => s.answered))).catch(() => undefined)
+    // Then their content filters, which the search-term stage would otherwise build one file after another (#624).
+    const readyBlooms = readyTerms.then(() => precomputeBlooms(captured.filter((c) => !notUtf8.has(c.path)).map((c) => c.hash), (h) => store.read(h), Promise.all(started.map((s) => s.answered)))).catch(() => undefined)
     // While the adapters load, the cached facts of the files whose content the current snapshot already had are read ahead (#625).
     cache = new FactCache(dataDir)
     if (headMeta) {
@@ -1173,7 +1175,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       }
       if (patch) db.prepare('delete from content_bloom where file_id in (select value from json_each(?))').run(JSON.stringify(pFileIds))
       fillTerms(db, store, patchedFiles, writeProgress('search terms'), ready)
-      fillBlooms(db, store, patchedFiles)
+      fillBlooms(db, store, patchedFiles, patch ? undefined : await readyBlooms)
       restoreIndexes(db, writeProgress('database indexes'))
       // A key the core had to disambiguate means an adapter named two declarations alike: recorded, never silent (FR147).
       const disambiguated = patch ? mergeDisambiguated((JSON.parse(patch.meta.get('key_disambiguated') ?? '{"keys":[]}') as { keys: Array<[string, string]> }).keys, writer.disambiguated, patch.files, runs.flatMap((r) => r.sources.map((x) => x.path))) : writer.disambiguated
