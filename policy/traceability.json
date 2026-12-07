@@ -7734,6 +7734,12 @@
     "FR11682": [
       "packages/proofmesh/test/ts-operand-flow-1213.test.ts"
     ],
+    "FR11720": [
+      "packages/proofmesh/test/ts-operand-flow-1217.test.ts"
+    ],
+    "FR11721": [
+      "packages/proofmesh/test/ts-operand-flow-1217.test.ts"
+    ],
     "FR11660": [
       "packages/proofmesh/test/patch-symbols-625.test.ts"
     ],
