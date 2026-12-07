@@ -420,6 +420,10 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const warm = await warmAdapter(dataDir, repo.id, run.spec.id, run.spec.entry()!, run.budgetMb)
       if (warm) early.set(run.spec.id, new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb, warm))
     }
+    // The adapter the host waits on: another adapter's initialize progress is held until the host waits on it, so the wait is charged to
+    // the adapter that takes it, not to whichever adapter last said where its load is (#625).
+    let waitingOn = runs[0]?.spec.id
+    const heldInit = new Map<string, Progress>()
     const started = runs.map((run) => {
       catalog.verifyExtensions(run.spec.id)
       run.process = early.get(run.spec.id) ?? new AdapterProcess(run.spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), run.spec.id, undefined, run.budgetMb)
@@ -431,7 +435,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       const parts = head ? 1 : analysisWorkers(run.spec.id, run.sources.length)
       const share = parts > 1 ? { directory: fs.mkdtempSync(path.join(dataDir, 'staging', 'share-')), part: 0, parts } : undefined
       if (!head) startHelpers(run, run.sources.length, share)
-      const answered = run.process.initialize(request(run, share), (p) => progress({ ...initialization, ...p })).catch((e) => {
+      const answered = run.process.initialize(request(run, share), (p) => { if (waitingOn === run.spec.id) progress({ ...initialization, ...p }); else heldInit.set(run.spec.id, { ...initialization, ...p }) }).catch((e) => {
         // An adapter that cannot even start within its budget fails its own files, rather than the index; asking it again would pass the same budget.
         if (e instanceof AdapterBudgetError) { run.unstartable = e; memoryRestarts.push({ adapter: run.spec.id, ...peakOf(e), files: run.sources.length, action: 'adapter_failed' }); return undefined }
         // A fallback adapter that cannot start gives its files to the syntax tier; every later call of it fails with the same reason.
@@ -456,6 +460,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       void cache.preload(replayed.filter((r) => runs.some((run) => run.spec.id === r.adapter) && hashOf.get(r.path) === r.content).map((r) => r.object))
     }
     for (const { run, answered } of started) {
+      waitingOn = run.spec.id
+      progress(heldInit.get(run.spec.id) ?? { phase: 'initialize', adapter: run.spec.id, language: languagesOf(run), done: 0, total: run.sources.length + run.configs.length })
       const settled = await answered
       if ('error' in settled) throw settled.error
       const init = settled.init
@@ -529,6 +535,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         cache!.adopt(repo.id, run.spec.id, replay, run.keys, producer, hashOf)
       }
     }
+    progress({ phase: 'prepare', stage: 'snapshot plan', done: 0, total: 0 })
     for (const run of runs) prepareKeys(run, configs[run.spec.id]!)
     catalog.beginStaging(snapshotId, repo.id, sha256(identityJson), analysisMode)
     const stagingFile = path.join(stagingDir(dataDir, snapshotId), 'snapshot.db')
@@ -918,6 +925,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       // Every fact object is written now, and most are already durable: each batch's were synced while analysis went on, since the stages below hold the main thread (#624).
       const factsDurable = cache.flush()
       factsDurable.catch(() => {})
+      // The host's own work after the last adapter's analyze has stages of its own, so it is not charged to that adapter (#625).
+      progress({ phase: 'analyze', stage: 'tree check', done: 0, total: 0 })
       // A file edited after capture would make the snapshot a mix of two trees, so it is not published (FR013).
       const untouched = (p: string) => unchangedSince(path.join(root, p), statted.get(p), captureStart)
       const moved = [...unstable(root, [...captured, ...docs], untouched), ...envFiles.filter((e) => { if (untouched(e.path)) return false; try { return envFile(e.path, fs.readFileSync(path.join(root, e.path)))?.hash !== e.hash } catch { return true } }).map((e) => e.path)]
@@ -934,6 +943,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       }
       // A patch registers the re-analysed files' symbols only when it rewrites them, below: they are delivered, not lost (#841 with #843).
       if (lossy.size) pending = writer.withoutLost(pending, lossy, new Set(patched.producer ? patched.symbols.map((s) => `${patched.producer!.id}:${s.local_id}`) : []))
+      if (patch) progress({ phase: 'analyze', stage: 'bindings and seams', done: 0, total: 0 })
       const bound = vendoredGoImports(constrain(declared, pending, readCaptured, (p) => generatedPaths.has(p)), discovered, (p) => fs.readFileSync(path.join(root, p), 'utf8'))
       // A call across a foreign-function interface is bound to the other side by its mechanism's naming rule (FR460); the other seam passes read the rows as the adapters wrote them.
       const ffi = linkFfi(declared, bound, readCaptured, { id: FFI_PRODUCER, version: FFI_SEAMS_VERSION, mode: analysisMode })
@@ -998,6 +1008,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         if (memoryRestarts.length || partial.size || fellAgain.size !== patch.fellBack.size || runs.some((r) => r.dead || r.unstartable || r.initFailure) || patched.results.length !== patch.files.size - patch.removed.length || patched.results.some((f) => f.status !== 'ok')) throw new NotPatchable('an adapter did not analyse every file')
         const producer = patched.producer!, files = patch.files
         log('debug', 'patch writes the files whose facts changed', { files: files.size })
+        progress({ phase: 'analyze', stage: 'patched symbols', done: 0, total: 0 })
         const list = (xs: Iterable<string>) => JSON.stringify([...xs])
         // The environment-variable rows are written again whole after everything else, as a clean index writes them (#797): the files that had any are scanned again with the re-analysed ones.
         // A path with the bytes of one that had any reads what it reads, though its evidence is filed under the other (#842): their content hashes are in the set too.

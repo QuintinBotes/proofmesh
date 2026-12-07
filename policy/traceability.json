@@ -7659,16 +7659,45 @@
     "FR11586": [
       "packages/proofmesh/test/patch-per-edit-625.test.ts"
     ],
-    "FR11587": ["packages/proofmesh/test/csharp-warm-framework-deps-1196.test.ts"],
-    "FR11588": ["packages/proofmesh/test/csharp-warm-framework-deps-1196.test.ts"],
-    "FR11589": ["packages/proofmesh/test/csharp-warm-framework-deps-1196.test.ts"],
-    "FR11590": ["packages/proofmesh/test/csharp-warm-framework-deps-1196.test.ts"],
-    "FR11591": ["packages/proofmesh/test/csharp-warm-framework-deps-1196.test.ts"],
-    "FR11592": ["packages/proofmesh/test/csharp-warm-framework-deps-1196.test.ts"],
-    "FR11593": ["packages/proofmesh/test/csharp-warm-framework-deps-1196.test.ts"],
-    "FR11594": ["packages/proofmesh/test/csharp-warm-framework-deps-1196.test.ts"],
-    "FR11595": ["packages/proofmesh/test/csharp-warm-framework-deps-1196.test.ts"],
-    "FR11596": ["packages/proofmesh/test/csharp-warm-framework-deps-1196.test.ts"]
+    "FR11587": [
+      "packages/proofmesh/test/csharp-warm-framework-deps-1196.test.ts"
+    ],
+    "FR11588": [
+      "packages/proofmesh/test/csharp-warm-framework-deps-1196.test.ts"
+    ],
+    "FR11589": [
+      "packages/proofmesh/test/csharp-warm-framework-deps-1196.test.ts"
+    ],
+    "FR11590": [
+      "packages/proofmesh/test/csharp-warm-framework-deps-1196.test.ts"
+    ],
+    "FR11591": [
+      "packages/proofmesh/test/csharp-warm-framework-deps-1196.test.ts"
+    ],
+    "FR11592": [
+      "packages/proofmesh/test/csharp-warm-framework-deps-1196.test.ts"
+    ],
+    "FR11593": [
+      "packages/proofmesh/test/csharp-warm-framework-deps-1196.test.ts"
+    ],
+    "FR11594": [
+      "packages/proofmesh/test/csharp-warm-framework-deps-1196.test.ts"
+    ],
+    "FR11595": [
+      "packages/proofmesh/test/csharp-warm-framework-deps-1196.test.ts"
+    ],
+    "FR11596": [
+      "packages/proofmesh/test/csharp-warm-framework-deps-1196.test.ts"
+    ],
+    "FR11600": [
+      "packages/proofmesh/test/index-timings.test.ts"
+    ],
+    "FR11601": [
+      "packages/proofmesh/test/index-timings.test.ts"
+    ],
+    "FR11602": [
+      "packages/proofmesh/test/index-timings.test.ts"
+    ]
   },
   "manual": {
     "AC34": "Maintainer approves the Trace view screenshots written by e2e/trace.spec.ts (trace-dark.png, trace-light.png). Approved on 2026-11-12 (ADR revision 20); the baselines are in docs/proofmesh/milestones/ac34/.",

@@ -24,7 +24,8 @@ export function adapterLine(p: Progress, runMs: number): AdapterLine | undefined
 
 /**
  * Writes a line when the phase changes and repeats the latest progress every interval, so a long phase is never silent.
- * stop() returns how long each phase took, in the order they ran.
+ * stop() returns how long each phase took, in the order they first ran; a phase that comes back adds up and prints no new line, as when the
+ * index waits on one adapter's load after another's (#625).
  */
 export function progressReporter(write: (line: string) => void, intervalMs = 5000, onTick?: () => void): { update: (p: Progress) => void; current: () => AdapterLine | undefined; stop: () => Array<{ phase: string; ms: number }> } {
   const started = Date.now(), phases: Array<{ phase: string; ms: number }> = []
@@ -42,10 +43,10 @@ export function progressReporter(write: (line: string) => void, intervalMs = 500
   // The timer covers phases that wait on an adapter; a phase that blocks the event loop, such as the write transaction, cannot fire
   // it, so an update a whole interval after the last line prints too.
   const timer = setInterval(() => { if (latest) say(`${line(latest, true)} (still running)`); onTick?.() }, intervalMs).unref()
-  const close = () => { if (latest) phases.push({ phase: phaseLabel(latest), ms: Date.now() - since }) }
+  const close = () => { if (!latest) return; const phase = phaseLabel(latest), seen = phases.find((x) => x.phase === phase); if (seen) seen.ms += Date.now() - since; else phases.push({ phase, ms: Date.now() - since }) }
   return {
     update(p) {
-      if (!latest || phaseLabel(latest) !== phaseLabel(p)) { close(); since = Date.now(); say(line(p)) }
+      if (!latest || phaseLabel(latest) !== phaseLabel(p)) { close(); since = Date.now(); if (!phases.some((x) => x.phase === phaseLabel(p))) say(line(p)) }
       else if (p.phase === 'initialize' && latest.stage !== p.stage) say(line(p))
       else if (Date.now() - printed >= intervalMs) { latest = p; say(line(p, true)) }
       latest = p

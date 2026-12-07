@@ -1,5 +1,10 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { stageTimer } from '../src/cli/progress.js'
+import { progressReporter, stageTimer } from '../src/cli/progress.js'
+import { indexRepository } from '../src/indexer/coordinator.js'
+import { Registry } from '../src/indexer/languages.js'
+import { Catalog, initDataDir } from '../src/meshstore/catalog.js'
 import { cli, copyFixture, tmpDir } from './helpers.js'
 
 // FR3300 to FR3304 (#624): `proofmesh index --timings` says where an index spent its time.
@@ -45,5 +50,43 @@ describe('#624 index --timings: a per-stage breakdown of a cold index', () => {
     expect(snapshot(timed.stdout)).toBe(snapshot(plain.stdout))
     const adapter = timed.stdout.split('adapter typescript phases in milliseconds, within the stages above\n')[1]!.split('\n')
     expect(adapter.map((l) => l.trim().split(' ').slice(0, -1).join(' '))).toEqual(expect.arrayContaining(['create programs', 'declarations', 'analyze']))
+  })
+})
+
+// FR11600 to FR11602 (#625): every adapter loads its project at once, and the stage that waits names the adapter it waits on.
+describe('#625 index --timings: an initialize wait is charged to the adapter that takes it', () => {
+  it('FR11600 FR11601: a slow adapter listed first is charged its own load, not the adapter that announced its initialize last, and the host work around analysis has stages of its own', async () => {
+    const fake = (f: string) => path.join(import.meta.dirname, 'fake-adapters', f)
+    const registry = new Registry([
+      { id: 'slowinit', languages: new Set(['slowlang']), extensions: { '.slow': 'slowlang' }, isConfig: () => false, entry: () => fake('slow-init.mjs'), unavailable: () => 'adapter_unavailable:slowinit' },
+      { id: 'stagedinit', languages: new Set(['stagedlang']), extensions: { '.staged': 'stagedlang' }, isConfig: () => false, entry: () => fake('staged-init.mjs'), unavailable: () => 'adapter_unavailable:stagedinit' },
+      { id: 'linelang', languages: new Set(['linelang']), extensions: { '.fake': 'linelang' }, isConfig: () => false, entry: () => fake('linelang.mjs'), unavailable: () => 'adapter_unavailable:linelang' },
+    ])
+    const repo = tmpDir('pm-timings-'), d = tmpDir()
+    fs.writeFileSync(path.join(repo, 'a.slow'), 'x\n')
+    fs.writeFileSync(path.join(repo, 'b.staged'), 'x\n')
+    fs.writeFileSync(path.join(repo, 'c.fake'), 'def f\n')
+    initDataDir(d)
+    const c = Catalog.open(d)
+    c.addRepository(repo)
+    c.close()
+    const timer = stageTimer()
+    expect((await indexRepository(d, repo, timer.update, registry)).status).toBe('published')
+    const stages = Object.fromEntries(timer.stop().map((s) => [s.stage, s.ms]))
+    // The slow adapter answers its initialize after 2000 ms (part of it can pass before the host waits, since adapters start early), the others at once; the staged one says it is loading while the host waits on the slow one.
+    expect(stages['initialize slowinit']).toBeGreaterThanOrEqual(1000)
+    expect(stages['initialize linelang']).toBeLessThan(400)
+    expect(stages['initialize stagedinit: loading'] ?? 0).toBeLessThan(400)
+    expect(stages).toHaveProperty('prepare: snapshot plan')
+    expect(stages).toHaveProperty('analyze: tree check')
+  })
+
+  it('FR11601: the progress lines print a phase that comes back once, and the phases line adds it up', () => {
+    const lines: string[] = []
+    const reporter = progressReporter((l) => lines.push(l.replace(/^\[\d+s\] /, '')), 60000)
+    for (const adapter of ['typescript', 'syntax', 'typescript', 'syntax']) reporter.update({ phase: 'initialize', adapter, done: 0, total: 1 })
+    reporter.update({ phase: 'analyze', adapter: 'typescript', done: 0, total: 1 })
+    expect(lines).toEqual(['initialize typescript 0/1', 'initialize syntax 0/1', 'analyze typescript 0/1'])
+    expect(reporter.stop().map((p) => p.phase)).toEqual(['initialize typescript', 'initialize syntax', 'analyze typescript'])
   })
 })
