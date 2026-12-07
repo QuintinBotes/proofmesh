@@ -14,6 +14,9 @@ namespace Proofmesh.Adapter.CSharp;
 /// project that references it, as ASP.NET Core's application parts do: {controller}, {action}, and {area} are filled in, and a
 /// template without them selects only the controller and action its defaults name. An area controller needs an {area} template.
 /// Other route tokens, and routes, templates, or group prefixes that are not constants, stay unresolved.
+/// A controller's View or PartialView call renders the .cshtml view its name finds in the project's Views/&lt;Controller&gt;/ then Views/Shared/
+/// folders (an area's own folders first), or the action's name when none is given, or the ~/ path it names (#1229). The link rests on that
+/// convention, so it is inferred; a name that finds no view, or is not a constant, stays unresolved.
 /// </summary>
 public sealed class AspNetCore : IExtractor, IGathers
 {
@@ -49,6 +52,7 @@ public sealed class AspNetCore : IExtractor, IGathers
 
     public void Extract(ExtractionContext context)
     {
+        Dictionary<string, (string Id, string Path)>? views = null;
         foreach (var tree in context.VisitTrees())
         {
             var model = context.Model(tree);
@@ -60,6 +64,9 @@ public sealed class AspNetCore : IExtractor, IGathers
                         foreach (var method in declaration.Members.OfType<MethodDeclarationSyntax>())
                             if (model.GetDeclaredSymbol(method) is IMethodSymbol action && IsAction(action) && context.LocalIdOf(action) is { } actionId)
                                 Action(context, controller, action, method, actionId);
+                        break;
+                    case InvocationExpressionSyntax invocation when InvocationName(invocation) is "View" or "PartialView":
+                        View(context, model, invocation, ref views);
                         break;
                     case InvocationExpressionSyntax invocation when InvocationName(invocation) == "MapControllerRoute":
                         Register(context, model, invocation);
@@ -104,6 +111,59 @@ public sealed class AspNetCore : IExtractor, IGathers
                 foreach (var verb in selector.Verbs) Expose(context, verb, route, selector.Site, actionId, "attribute_route");
             }
     }
+
+    private const string ViewConvention = "a view is found by its name in the MVC view folders, a convention";
+
+    // shortcut: [ActionName] and custom view locations (IViewLocationExpander, Pages/Shared) are not modelled; add them when a repository relies on them.
+    private static void View(ExtractionContext context, SemanticModel model, InvocationExpressionSyntax invocation, ref Dictionary<string, (string Id, string Path)>? views)
+    {
+        if (model.GetOperation(invocation) is not IInvocationOperation { TargetMethod.ContainingType: var type } operation || !IsType(type, Mvc, "Controller")
+            || invocation.FirstAncestorOrSelf<MethodDeclarationSyntax>() is not { } declaration || model.GetDeclaredSymbol(declaration) is not { ContainingType: { } controller } action
+            || context.OwnerOf(invocation) is not { } caller) return;
+        var detail = Rule("mvc_view");
+        var named = operation.Arguments.FirstOrDefault(a => a is { Parameter.Name: "viewName", ArgumentKind: ArgumentKind.Explicit });
+        var name = named is null ? Trim(action.Name, "Async") : Text(model, (named.Syntax as ArgumentSyntax)?.Expression);
+        if (name is null)
+        {
+            context.Unresolved("renders", caller, invocation, "outside_capability", Rule("mvc_view", "the view name is not a compile-time constant"));
+            return;
+        }
+        var known = views ??= Views(context);
+        var area = BaseTypes(controller).SelectMany(t => t.GetAttributes()).FirstOrDefault(a => IsType(a.AttributeClass, Mvc, "AreaAttribute"))?.ConstructorArguments.FirstOrDefault().Value as string;
+        var folder = Trim(controller.Name, "Controller");
+        List<string> candidates = name.StartsWith("~/", StringComparison.Ordinal) || name.StartsWith('/') ? [name.TrimStart('~', '/')]
+            : area is null ? [$"Views/{folder}/{name}.cshtml", $"Views/Shared/{name}.cshtml"]
+            : [$"Areas/{area}/Views/{folder}/{name}.cshtml", $"Areas/{area}/Views/Shared/{name}.cshtml", $"Views/Shared/{name}.cshtml"];
+        var root = context.Project.Directory.Length > 0 ? context.Project.Directory + "/" : "";
+        if (candidates.FirstOrDefault(c => known.ContainsKey(root + c)) is { } found)
+        {
+            var (view, file) = known[root + found];
+            detail["inferred"] = ViewConvention;
+            context.Relate("renders", caller, invocation, view, detail);
+            // The controller's file uses the view's, so a change to the view reaches it through imports, as a file subject is followed.
+            var path = context.PathOf(invocation.SyntaxTree)!;
+            context.AddRelationship(new FactRelationship("imports", "framework_adapter", FactRef.OfFile(path), new FactSite(path, context.RangeOf(invocation)), "resolved", FactRef.OfFile(file), Detail: detail));
+        }
+        else
+        {
+            detail["name"] = name;
+            detail["why"] = $"no view is found at {string.Join(", ", candidates)}";
+            context.Unresolved("renders", caller, invocation, "unknown_name", detail);
+        }
+    }
+
+    /// <summary>The generated class of each .cshtml file, by its path: from every tree of the compilation, since a warm process reads only some.</summary>
+    private static Dictionary<string, (string Id, string Path)> Views(ExtractionContext context)
+    {
+        var views = new Dictionary<string, (string Id, string Path)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var tree in context.Compilation.SyntaxTrees)
+            if (context.PathOf(tree) is { } path && path.EndsWith(".cshtml", StringComparison.OrdinalIgnoreCase)
+                && tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>().FirstOrDefault() is { } declaration
+                && context.Model(tree).GetDeclaredSymbol(declaration) is { } symbol && context.LocalIdOf(symbol) is { } id) views.TryAdd(path, (id, path));
+        return views;
+    }
+
+    private static string Trim(string name, string suffix) => name.Length > suffix.Length && name.EndsWith(suffix, StringComparison.Ordinal) ? name[..^suffix.Length] : name;
 
     // shortcut: MapDefaultControllerRoute, MapAreaControllerRoute, and [ActionName] are not modelled; add them when a repository relies on them.
     private void Register(ExtractionContext context, SemanticModel model, InvocationExpressionSyntax invocation)

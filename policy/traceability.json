@@ -7791,6 +7791,25 @@
     ],
     "FR11763": [
       "packages/proofmesh/test/bloom-precompute-624.test.ts"
+    ],
+    "FR11840": [
+      "packages/proofmesh/test/csharp.mvc-views-1229.test.ts"
+    ],
+    "FR11841": [
+      "packages/proofmesh/test/csharp.mvc-views-1229.test.ts"
+    ],
+    "FR11842": [
+      "packages/proofmesh/test/csharp.mvc-views-1229.test.ts"
+    ],
+    "FR11843": [
+      "packages/proofmesh/test/csharp.di-facade-1228.test.ts"
+    ],
+    "FR11844": [
+      "packages/proofmesh/test/csharp.di-facade-1228.test.ts"
+    ],
+    "FR11845": [
+      "packages/proofmesh/test/csharp.di-facade-1228.test.ts",
+      "packages/proofmesh/test/csharp.mvc-views-1229.test.ts"
     ]
   },
   "manual": {
