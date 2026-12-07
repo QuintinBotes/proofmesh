@@ -7934,5 +7934,14 @@
   ],
   "FR11553": [
     "packages/proofmesh/test/csharp-warm-razor-1198.test.ts"
+  ],
+  "FR11800": [
+    "packages/proofmesh/test/csharp-warm-packages-1222.test.ts"
+  ],
+  "FR11801": [
+    "packages/proofmesh/test/csharp-warm-packages-1222.test.ts"
+  ],
+  "FR11802": [
+    "packages/proofmesh/test/csharp-warm-packages-1222.test.ts"
   ]
 }
