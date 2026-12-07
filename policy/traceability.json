@@ -7767,6 +7767,12 @@
     ],
     "FR11704": [
       "packages/proofmesh/test/patch-tail-625.test.ts"
+    ],
+    "FR11740": [
+      "packages/proofmesh/test/ts-signature-order-1219.test.ts"
+    ],
+    "FR11741": [
+      "packages/proofmesh/test/ts-signature-order-1219.test.ts"
     ]
   },
   "manual": {
