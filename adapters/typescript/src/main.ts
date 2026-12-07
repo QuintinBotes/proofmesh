@@ -12,7 +12,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.55'
+const VERSION = '0.2.56'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -2016,8 +2016,13 @@ function lexicalBindings(sf: TS.SourceFile, file: string) {
     if (!decl || !binding(decl) || !ts.isIdentifier(decl.name) || decl.getSourceFile() !== sf || declLocal.has(keyOf(decl))) return
     // A parameter's call may navigate to a declared signature rather than to the variable holding the callable.
     if ((ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression === id) {
-      const signature = checker.getResolvedSignature(parent)?.declaration
-      if (signature && !ts.isFunctionTypeNode(signature) && !functionTypeOperand(decl)) return
+      // A union's resolved signature is its first member's by type id, so by which files the checker read first: every member must agree (#1205).
+      const type = checker.getTypeAtLocation(id).getNonNullableType()
+      const signature = type.isUnion() ? undefined : checker.getResolvedSignature(parent)?.declaration
+      const declared = type.isUnion()
+        ? type.types.every(t => (ts.isNewExpression(parent) ? t.getConstructSignatures() : t.getCallSignatures()).every(s => !!s.declaration && !ts.isFunctionTypeNode(s.declaration)))
+        : !!signature && !ts.isFunctionTypeNode(signature)
+      if (declared && !functionTypeOperand(decl)) return
     }
     const uses = declarations.get(decl) ?? []
     uses.push(range(sf, id.getStart(sf), id.end))
@@ -2080,15 +2085,53 @@ function libraryReference(node: TS.Identifier | TS.StringLiteralLike): Ref | und
 }
 
 /** The property written by a typed object literal. Shorthand also keeps its ordinary value reference. */
-function contextualProperty(name: TS.PropertyName, literal: TS.ObjectLiteralExpression): string | undefined {
-  if ((!ts.isIdentifier(name) && !ts.isStringLiteral(name)) || !refNames.has(name.text)) return undefined
+function contextualProperty(name: TS.PropertyName, literal: TS.ObjectLiteralExpression): string[] {
+  if ((!ts.isIdentifier(name) && !ts.isStringLiteral(name)) || !refNames.has(name.text)) return []
+  const key = name.text
+  const operands = operandContexts(literal)
+  if (operands) {
+    // Each operand's property, in path and position order, rather than the one member subtype reduction kept by type id (#1205).
+    const found = operands.flatMap(t => t.getNonNullableType().getProperty(key)?.declarations ?? [])
+      .filter(d => ts.isPropertySignature(d) || ts.isPropertyDeclaration(d))
+      .sort((a, b) => (a.getSourceFile().fileName < b.getSourceFile().fileName ? -1 : a.getSourceFile().fileName > b.getSourceFile().fileName ? 1 : a.pos - b.pos))
+    return [...new Set(found.map(d => declLocal.get(keyOf(d))).filter((t): t is string => !!t))]
+  }
   const contextual = checker.getContextualType(literal)?.getNonNullableType()
-  const declarations = contextual?.getProperty(name.text)?.declarations
+  const declarations = contextual?.getProperty(key)?.declarations
   // A union or merged declaration can bind the same spelling to several different properties.
   const declaration = declarations?.[0]
-  if (!declaration || declarations?.some(d => d !== declaration)) return undefined
-  if (!ts.isPropertySignature(declaration) && !ts.isPropertyDeclaration(declaration)) return undefined
-  return declLocal.get(keyOf(declaration))
+  if (!declaration || declarations?.some(d => d !== declaration)) return []
+  if (!ts.isPropertySignature(declaration) && !ts.isPropertyDeclaration(declaration)) return []
+  const local = declLocal.get(keyOf(declaration))
+  return local ? [local] : []
+}
+
+/**
+ * The parameter type an object literal argument takes from each operand of a `c ? a : b`, `a ?? b` or `a || b` receiver, as in
+ * `(c ? a : b).push({ k })`. The receiver's own type is reduced to the operand types the checker created first, so its contextual type names
+ * one operand's declarations in one index and the other's in the next (#1205).
+ */
+// shortcut: only a literal that is itself an argument of a method called on such a receiver; a receiver held in a variable first, or a literal
+// nested in another, keeps the reduced contextual type. Follow the variable's initializer if one of those turns up order-dependent.
+function operandContexts(literal: TS.ObjectLiteralExpression): TS.Type[] | undefined {
+  let arg: TS.Node = literal
+  while (ts.isParenthesizedExpression(arg.parent)) arg = arg.parent
+  const call = arg.parent
+  if (!ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression)) return undefined
+  const index = call.arguments.indexOf(arg as TS.Expression), method = call.expression.name.text
+  const operands: TS.Expression[] = []
+  const collect = (e: TS.Expression): void => {
+    while (ts.isParenthesizedExpression(e)) e = e.expression
+    if (ts.isConditionalExpression(e)) { collect(e.whenTrue); collect(e.whenFalse) }
+    else if (ts.isBinaryExpression(e) && (e.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken || e.operatorToken.kind === ts.SyntaxKind.BarBarToken)) { collect(e.left); collect(e.right) }
+    else operands.push(e)
+  }
+  collect(call.expression.expression)
+  if (index < 0 || operands.length < 2) return undefined
+  return operands.flatMap(o => {
+    const m = checker.getTypeAtLocation(o).getNonNullableType().getProperty(method)
+    return m ? checker.getTypeOfSymbolAtLocation(m, call).getNonNullableType().getCallSignatures().map(s => s.getTypeParameterAtPosition(index)) : []
+  })
 }
 
 /** Whether an expression is assigned (`=` or a compound assignment), incremented, decremented or deleted. */
@@ -3304,8 +3347,7 @@ function analyze(paths: string[]) {
       if (ts.isClassDeclaration(node) || ts.isInterfaceDeclaration(node)) relationships.push(...heritageFacts(node, p, sf))
       if (ts.isVariableDeclaration(node)) relationships.push(...literalFacts(node, p, sf))
       if ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) && ts.isObjectLiteralExpression(node.parent)) {
-        const property = contextualProperty(node.name, node.parent)
-        if (property) {
+        for (const property of contextualProperty(node.name, node.parent)) {
           const user = owner(node) ?? declLocal.get(keyOf(sf))!
           refer(user, property, node.name.getStart(sf), node.name.getEnd(), 'property_key', 'write')
         }
