@@ -140,6 +140,8 @@ public sealed class FrameworkTrace(DeclarationIndex index)
     public List<(FactRelationship Fact, Origin From)> Relationships { get; } = [];
     /// <summary>Each file's touched keys, as "kind\0key"; "" holds those of a Finish that names no file.</summary>
     public Dictionary<string, HashSet<string>> Touches { get; } = new(StringComparer.Ordinal);
+    /// <summary>The numbers of the rules that touched each key, for the debug log (#1224).</summary>
+    public Dictionary<string, SortedSet<int>> Rules { get; } = new(StringComparer.Ordinal);
     private readonly Dictionary<object, Origin> entries = [];
     private IReadOnlyDictionary<SyntaxTree, int> places = new Dictionary<SyntaxTree, int>();
     private int project, rule, seq, unknown;
@@ -175,6 +177,7 @@ public sealed class FrameworkTrace(DeclarationIndex index)
     {
         if (!Touches.TryGetValue(file ?? "", out var keys)) Touches[file ?? ""] = keys = new(StringComparer.Ordinal);
         keys.Add($"{kind}\0{key}");
+        (Rules.TryGetValue($"{kind}\0{key}", out var by) ? by : Rules[$"{kind}\0{key}"] = []).Add(rule);
     }
 
     internal void Symbol(FactSymbol s) => Symbols.Add((s, new(file, Next())));
@@ -262,13 +265,17 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         }
         // A fact that cites a file read again is emitted again, by the file whose reading emitted it; one a Finish emitted over all it gathered is not.
         var read = new HashSet<string>(probed, StringComparer.Ordinal);
+        var ids = rules().Select(x => x.Id).ToList();
+        string? fan = null;
         bool Cites(string? path) => path is not null && probed.Contains(path);
         string? Home(FactRef? r) => r?.File ?? (r?.Symbol is { } id ? index.PathOfId(id) : null);
-        foreach (var (s, from) in Trace.Symbols)
-            if (Cites(s.Path)) { if (from.File is null) return Stop<Scope>($"a Finish over all a rule gathered cites {s.Path}"); read.Add(from.File); }
-        foreach (var (r, from) in Trace.Relationships)
-            if (Cites(r.Site.Path) || Cites(Home(r.Source)) || Cites(Home(r.Target))) { if (from.File is null) return Stop<Scope>($"a Finish over all a rule gathered cites {r.Site.Path}"); read.Add(from.File); }
-        if (read.Count * 2 > files.Count) return Stop<Scope>($"an edit reaches {read.Count} files");
+        foreach (var (cited, from) in Trace.Symbols.Select(s => (Cited: s.Fact.Path, s.From)).Concat(Trace.Relationships.Select(r => (Cited: new[] { r.Fact.Site.Path, Home(r.Fact.Source), Home(r.Fact.Target) }.FirstOrDefault(Cites), r.From))))
+        {
+            if (!Cites(cited)) continue;
+            if (from.File is null) return Stop<Scope>($"a Finish over all a rule gathered cites {cited} (rule {ids[RuleOf(from)]})");
+            if (read.Add(from.File)) fan ??= $"{from.File}, whose facts of rule {ids[RuleOf(from)]} cite {cited}";
+        }
+        if (read.Count * 2 > files.Count) return Stop<Scope>($"an edit reaches more than half the files ({read.Count} of {files.Count}), first {fan ?? $"{probed.First()}, which writes a name the edit changed"}");
         var before = new Dictionary<string, (string Dump, bool Live)[]>(StringComparer.Ordinal);
         foreach (var path in probed)
             if (Dumps(Files[path].Project, [Files[path].Tree], index, rules()) is { } dumps) before[path] = dumps;
@@ -291,8 +298,12 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         // registered is registered again unread, and only its readers follow a registration that comes or goes.
         static bool Shares(string key) => key.StartsWith("ctor\0", StringComparison.Ordinal) || key.StartsWith("req\0", StringComparison.Ordinal) || key.StartsWith("fw\0", StringComparison.Ordinal) || key.StartsWith("ver\0", StringComparison.Ordinal);
         var read = new HashSet<string>(scope.Read, StringComparer.Ordinal);
+        // The key that brought each file read again, for the debug log (#1224).
+        var via = new Dictionary<string, string>(StringComparer.Ordinal);
         var parts = index.PartIds();
         var template = rules();
+        var ids = template.Select(x => x.Id).ToList();
+        string Key(string k) => $"{k.Replace((char)0, (char)32)} (rule {string.Join(", ", Trace.Rules[k].Select(r => ids[r]))})";
         var gathering = Enumerable.Range(0, template.Count).Where(i => Gathers(template[i])).ToList();
         var models = new System.Collections.Concurrent.ConcurrentDictionary<SyntaxTree, SemanticModel>();
         var readTrees = new HashSet<SyntaxTree>();
@@ -308,11 +319,11 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
                         if (Shares(k))
                             foreach (var g in touchers[k])
                             {
-                                if (g.Length == 0) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {k.Replace((char)0, (char)32)}");
-                                grew |= read.Add(g);
+                                if (g.Length == 0) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {Key(k)}");
+                                if (read.Add(g)) (grew, via[g]) = (true, k);
                             }
             }
-            if (read.Count * 2 > scope.Files.Count || read.Any(p => !scope.Files.TryGetValue(p, out var f) || Razor.IsRazor(p) || scope.Shared.Contains(p) || parts.Contains(f.Tree))) return Stop<FrameworkRun>($"an edit reaches {read.Count} files, a Razor file, a shared file or a split type");
+            if (Reach() is { } why) return Stop<FrameworkRun>(why);
             var seeded = registered.Where(k => touchers[$"svc+\0{k}"].Any(f => !read.Contains(f))).ToList();
             if (Rerun(read, seeded) is not { } run) return null;
             now = run;
@@ -321,15 +332,15 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
                 if (Shares(k) && touchers.TryGetValue(k, out var others))
                     foreach (var g in others)
                     {
-                        if (g.Length == 0) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {k.Replace((char)0, (char)32)}");
-                        more |= read.Add(g);
+                        if (g.Length == 0) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {Key(k)}");
+                        if (read.Add(g)) (more, via[g]) = (true, k);
                     }
             var registeredNow = seeded.Concat(now.Touches.Values.SelectMany(v => v).Where(k => k.StartsWith("svc+\0", StringComparison.Ordinal)).Select(k => k[5..])).ToHashSet(StringComparer.Ordinal);
             foreach (var k in registered.Concat(registeredNow).Where(k => registered.Contains(k) != registeredNow.Contains(k)))
                 foreach (var g in touchers.GetValueOrDefault($"svc?\0{k}") ?? [])
                 {
-                    if (g.Length == 0) return Stop<FrameworkRun>($"a Finish over all a rule gathered looks up service {k}");
-                    more |= read.Add(g);
+                    if (g.Length == 0) return Stop<FrameworkRun>($"a Finish over all a rule gathered looks up {Key($"svc?\0{k}")}");
+                    if (read.Add(g)) (more, via[g]) = (true, $"svc?\0{k}");
                 }
             if (!more) break;
             if (round == 3) return Stop<FrameworkRun>("the files to read again did not settle");
@@ -340,6 +351,7 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         if (kinds.Any(k => touchers.ContainsKey($"fwkind\0{k}"))) return Stop<FrameworkRun>("a Finish lists every framework symbol of a kind the edit declares");
         // A rule that gathers across files gathers from each file read alone what it gathered before, and nothing when a declaration changed
         // (its symbols may mean other things); a part of what it gathers that relates nothing in the whole run, nor in the file, is not compared.
+        var owners = template.Where(Gathers).SelectMany(x => x is IGathers g ? g.Parts.Select(_ => x.Id) : [x.Id]).ToList();
         foreach (var path in scope.Probed)
         {
             var (tree, project) = scope.Files[path];
@@ -349,7 +361,7 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
             for (var i = 0; i < after.Length; i++)
             {
                 if (!Live[i] && !was[i].Live && !after[i].Live) continue;
-                if (after[i].Dump != was[i].Dump || empty is { } e && after[i].Dump != e[i].Dump) return Stop<FrameworkRun>($"a rule that gathers across files gathers from {path} what it did not");
+                if (after[i].Dump != was[i].Dump || empty is { } e && after[i].Dump != e[i].Dump) return Stop<FrameworkRun>($"a rule that gathers across files gathers from {path} what it did not (rule {owners[i]})");
             }
         }
         var merged = new FrameworkTrace(index);
@@ -357,11 +369,25 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         merged.Relationships.AddRange(Trace.Relationships.Where(r => r.From.File is null || !read.Contains(r.From.File)).Concat(now.Relationships).OrderBy(r => r.From.Order, FrameworkTrace.InOrder));
         foreach (var (file, keys) in Trace.Touches) if (!read.Contains(file)) merged.Touches[file] = keys;
         foreach (var (file, keys) in now.Touches) merged.Touches[file] = keys;
+        foreach (var (k, r) in now.Rules.Concat(Trace.Rules)) (merged.Rules.TryGetValue(k, out var by) ? by : merged.Rules[k] = []).UnionWith(r);
         bound = readTrees.Count;
         var facts = new AnalyzeResult();
         facts.Symbols.AddRange(merged.Symbols.Select(s => s.Fact));
         facts.Relationships.AddRange(merged.Relationships.Select(r => r.Fact));
         return new(facts, merged, scope.Files, scope.Projects, scope.Shared, Live);
+
+        // Which condition, if any, makes the files read again run the whole stage: the first file that meets it and the key that brought it in.
+        string? Reach()
+        {
+            var hit = read.FirstOrDefault(p => !scope.Files.TryGetValue(p, out var f) || Razor.IsRazor(p) || scope.Shared.Contains(p) || parts.Contains(f.Tree));
+            if (hit is null && read.Count * 2 <= scope.Files.Count) return null;
+            // More than half: the key that brought in the most files.
+            var key = hit is null ? via.Values.GroupBy(k => k).MaxBy(g => g.Count())?.Key : via.GetValueOrDefault(hit);
+            var first = hit ?? via.FirstOrDefault(v => v.Value == key).Key ?? read.First();
+            var condition = hit is null ? $"more than half the files ({read.Count} of {scope.Files.Count})" : !scope.Files.ContainsKey(hit) ? "a file outside the stage"
+                : Razor.IsRazor(hit) ? "a Razor file" : scope.Shared.Contains(hit) ? "a file in several projects" : "a split type";
+            return $"an edit reaches {condition}, first {first}" + (key is null ? "" : $", through {Key(key)}");
+        }
 
         // Every rule reads the files read again, in a whole run's order; a rule that gathers across files keeps its Finish from the last run.
         FrameworkTrace? Rerun(HashSet<string> read, List<string> seeded)
@@ -410,6 +436,9 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
     /// <summary>Why the last <see cref="Plan"/> or <see cref="Run"/> gave up, for the debug log.</summary>
     public string? Why { get; private set; }
 
+    // The rule a fact came from: the place of its Extract ([0, project, rule, ...]) or its Finish ([1, rule, ...]) in a run.
+    private static int RuleOf(FrameworkTrace.Origin from) => from.Order[0] == 0 ? from.Order[2] : from.Order[1];
+
     private T? Stop<T>(string why) where T : class
     {
         Why = why;
@@ -441,7 +470,11 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
     internal static IEnumerable<(bool Live, object State)> Parts(IEnumerable<IExtractor> rules) =>
         rules.Where(Gathers).SelectMany(x => x is IGathers g ? g.Parts : [(true, (object)x)]);
 
-    /// <summary>Each part of what the rules that gather across files hold after reading these trees of a project alone, with every place; null when a rule failed.</summary>
+    /// <summary>
+    /// Each part of what the rules that gather across files hold after reading these trees of a project alone, with every file but no
+    /// span, so a body edit that shifts what follows it compares the same (#1223); null when a rule failed. A Finish fact that cites a
+    /// span cites its file, and one that cites a file read again runs the whole stage (<see cref="Plan"/>).
+    /// </summary>
     internal static (string Dump, bool Live)[]? Dumps(LoadedProject p, IReadOnlyList<SyntaxTree> trees, DeclarationIndex index, List<IExtractor> fresh)
     {
         var context = new ExtractionContext(p.Compilation, new ProjectFacts(p.Name, p.ProjectPath, p.Directory), trees, index, _ => { }, _ => { }, new HashSet<string>(StringComparer.Ordinal), new ServiceRegistry(), new DispatchRegistry());
@@ -450,7 +483,7 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         return Parts(fresh).Select(part => { var text = new StringBuilder(); Write(text, part.State, new HashSet<object>(ReferenceEqualityComparer.Instance), 0); return (text.ToString(), part.Live); }).ToArray();
     }
 
-    // Writes a rule's state: symbols by name and place, syntax by place and text, and the compilations, models, contexts and registries it holds left out.
+    // Writes a rule's state: symbols by name and file, syntax by file and text, and the compilations, models, contexts and registries it holds left out.
     private static void Write(StringBuilder text, object? value, HashSet<object> seen, int depth)
     {
         switch (value)
@@ -458,8 +491,8 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
             case null: text.Append("null;"); return;
             case string or Enum or decimal: text.Append(value).Append(';'); return;
             case var primitive when primitive.GetType().IsPrimitive: text.Append(primitive).Append(';'); return;
-            case ISymbol symbol: text.Append(symbol.Kind).Append(' ').Append(symbol.ToDisplayString()).Append(symbol.Locations.FirstOrDefault() is { IsInSource: true } l ? $" {l.SourceTree!.FilePath}{l.SourceSpan}" : "").Append(';'); return;
-            case SyntaxNode node: text.Append(node.Kind()).Append(' ').Append(node.SyntaxTree.FilePath).Append(node.Span).Append(' ').Append(node).Append(';'); return;
+            case ISymbol symbol: text.Append(symbol.Kind).Append(' ').Append(symbol.ToDisplayString()).Append(symbol.Locations.FirstOrDefault() is { IsInSource: true } l ? $" {l.SourceTree!.FilePath}" : "").Append(';'); return;
+            case SyntaxNode node: text.Append(node.Kind()).Append(' ').Append(node.SyntaxTree.FilePath).Append(' ').Append(node).Append(';'); return;
             case System.Text.Json.Nodes.JsonNode json: text.Append(json.ToJsonString()).Append(';'); return;
             case ExtractionContext or SemanticModel or Compilation or SyntaxTree or Delegate or Type or ServiceRegistry or DispatchRegistry or FrameworkTrace: text.Append("-;"); return;
         }

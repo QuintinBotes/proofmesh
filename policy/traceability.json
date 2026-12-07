@@ -7779,6 +7779,18 @@
     ],
     "FR11741": [
       "packages/proofmesh/test/ts-signature-order-1219.test.ts"
+    ],
+    "FR11780": [
+      "packages/proofmesh/test/csharp-warm-framework-spans-1223.test.ts"
+    ],
+    "FR11781": [
+      "packages/proofmesh/test/csharp-warm-framework-spans-1223.test.ts"
+    ],
+    "FR11782": [
+      "packages/proofmesh/test/csharp-warm-framework-spans-1223.test.ts"
+    ],
+    "FR11783": [
+      "packages/proofmesh/test/csharp-warm-framework-spans-1223.test.ts"
     ]
   },
   "manual": {
