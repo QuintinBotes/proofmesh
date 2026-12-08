@@ -197,8 +197,10 @@ public sealed class FrameworkTrace(DeclarationIndex index)
 /// symbol, an endpoint's versions), or reads a key that a changed file, or one that binds a changed declaration, writes (a view location
 /// list, a view forwarder's or DI wrapper's body, which a reader binds from the compilation itself, so a reader reaches no writer: #1252), or looks up a service whose registration comes or goes. Their facts are emitted again, every other
 /// fact is kept. EF models and Refit clients relate each mapping and call to the file that registered it and share keys by entity, context
-/// and client, so their Finish runs again over the files read again (#1196). A rule whose Finish reads what it gathered across files
-/// (assembly scans, conventional routes, EF migrations) must gather from those files what it gathered before, and nothing when a
+/// and client, so their Finish runs again over the files read again (#1196). Conventional routes and assembly scans relate each action's
+/// routes and each class's matches to its file, which reads every route or scan it rests on again with it ("gather?"); a route or scan
+/// whose provision changed ("gather+") reads every action or class again. A rule whose Finish reads what it gathered across files
+/// (EF migrations) must gather from those files what it gathered before, and nothing when a
 /// declaration changed; its Finish is kept, and a file read again that a fact of it cites or a key of it touches runs the whole stage. Anything else (a project or its references changed, a file in several projects or moved between them, a Razor file other than one
 /// whose edit kept its generated C# outside method bodies, a split type, a rule that failed, more than half the files) runs the whole stage.
 /// </summary>
@@ -223,7 +225,7 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
     }
 
     /// <summary>A rule whose Finish reads what it gathered itself, rather than only the keys the trace follows (dependency injection, MediatR, typed executors).</summary>
-    internal static bool Gathers(IExtractor x) => x is not (DependencyInjection or MediatR or TypedExecutors or EntityFramework or RefitClients) && x.GetType().GetMethod("Finish", Type.EmptyTypes) is { } finish && finish.DeclaringType == x.GetType();
+    internal static bool Gathers(IExtractor x) => x is not (DependencyInjection or MediatR or TypedExecutors or EntityFramework or RefitClients or AspNetCore or AssemblyScans) && x.GetType().GetMethod("Finish", Type.EmptyTypes) is { } finish && finish.DeclaringType == x.GetType();
 
     /// <summary>What an index reads again of this run, worked out while the index still holds the declarations of the files as they were.</summary>
     public sealed record Scope(Dictionary<string, (SyntaxTree Tree, LoadedProject Project)> Files, List<(string Project, List<string?> Paths, List<MetadataReference> Metadata)> Projects, HashSet<string> Shared,
@@ -326,6 +328,13 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         string? Joins(string key, string file) => Shares(key) ? key : key.StartsWith("fw+\0", StringComparison.Ordinal) && scope.Probed.Contains(file) ? $"fw?\0{key[4..]}" : null;
         // A constructor whose calls a Finish over all a rule gathered reads (an EF table name built from its argument): only that Finish follows it.
         static bool Watched(string key) => key.StartsWith("efnew\0", StringComparison.Ordinal);
+        // A file whose Finish facts rest on every file that provides a set ("gather?\0set": an action on the conventional routes, a class on
+        // the assembly scans of its assembly) reads them all again with it; a provider ("gather+\0set\0what it provides") whose provision
+        // changed brings in every file that rests on the set, and only then (#1196).
+        static string? Provided(string key) => key.StartsWith("gather+\0", StringComparison.Ordinal) ? key[8..key.IndexOf('\0', 8)] : null;
+        var providers = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var (file, keys) in Trace.Touches) foreach (var k in keys) if (Provided(k) is { } set) (providers.TryGetValue(set, out var l) ? l : providers[set] = new(StringComparer.Ordinal)).Add(file);
+        IEnumerable<string> Gather(string key) => key.StartsWith("gather?\0", StringComparison.Ordinal) ? providers.GetValueOrDefault(key[8..]) ?? [] : [];
         var read = new HashSet<string>(scope.Read, StringComparer.Ordinal);
         // The key that brought each file read again, for the debug log (#1224).
         var via = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -346,7 +355,7 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         var parts = index.PartIds();
         var template = rules();
         var ids = template.Select(x => x.Id).ToList();
-        string Key(string k) => $"{k.Replace((char)0, (char)32)} (rule {string.Join(", ", Trace.Rules[k].Select(r => ids[r]))})";
+        string Key(string k) => $"{k.Replace((char)0, (char)32)} (rule {string.Join(", ", (Trace.Rules.GetValueOrDefault(k) ?? []).Select(r => ids[r]))})";
         var gathering = Enumerable.Range(0, template.Count).Where(i => Gathers(template[i])).ToList();
         // Each file's place in its project, when a file was added or removed (null when no project's files changed).
         var places = scope.Projects.Select(p => p.Paths).SequenceEqual(Projects.Select(p => p.Paths), PathsEqual) ? null
@@ -369,11 +378,13 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
                                 if (g.Length == 0) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {Key(j)}{Chain(f, k)}");
                                 if (read.Add(g)) (grew, via[g], from[g]) = (true, k, f);
                             }
+                        else foreach (var g in Gather(k)) if (read.Add(g)) (grew, via[g], from[g]) = (true, k, f);
             }
             if (Reach() is { } why) return Stop<FrameworkRun>(why);
             var seeded = registered.Where(k => touchers[$"svc+\0{k}"].Any(f => !read.Contains(f))).ToList();
             if (Rerun(read, seeded) is not { } run) return null;
             now = run;
+            var ran = read.ToList();
             var more = false;
             foreach (var (f, keys) in now.Touches)
                 foreach (var k in keys)
@@ -384,6 +395,15 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
                             if (g.Length == 0) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {Key(j)}{Chain(f, k)}");
                             if (read.Add(g)) (more, via[g], from[g]) = (true, k, f);
                         }
+                    else foreach (var g in Gather(k)) if (read.Add(g)) (more, via[g], from[g]) = (true, k, f);
+            foreach (var f in ran)
+            {
+                var provided = (Trace.Touches.GetValueOrDefault(f) ?? []).Where(k => Provided(k) is not null).ToHashSet(StringComparer.Ordinal);
+                provided.SymmetricExceptWith((now.Touches.GetValueOrDefault(f) ?? []).Where(k => Provided(k) is not null));
+                foreach (var k in provided)
+                    foreach (var g in touchers.GetValueOrDefault($"gather?\0{Provided(k)}") ?? [])
+                        if (read.Add(g)) (more, via[g], from[g]) = (true, $"gather?\0{Provided(k)}", f);
+            }
             var registeredNow = seeded.Concat(now.Touches.Values.SelectMany(v => v).Where(k => k.StartsWith("svc+\0", StringComparison.Ordinal)).Select(k => k[5..])).ToHashSet(StringComparer.Ordinal);
             foreach (var k in registered.Concat(registeredNow).Where(k => registered.Contains(k) != registeredNow.Contains(k)))
                 foreach (var g in touchers.GetValueOrDefault($"svc?\0{k}") ?? [])

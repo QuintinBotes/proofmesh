@@ -102,14 +102,15 @@ describe('#1196 a warm C# adapter reads again only the files a framework fact de
     expect(same(warm, repo)).toEqual([2, 15])
   }, 600_000)
 
-  it('FR11593 an assembly scan gathers every class, so a class declared beside it runs the whole stage', () => {
+  it('FR11593 an assembly scan is read again with a class declared beside it or edited, not the whole stage (#1196 FR12082)', () => {
     const repo = repoWith('foreach (var t in typeof(Startup).Assembly.GetTypes()) { }')
     const warm = fresh(repo)
     expect(same(warm, repo)).toEqual([12, 12])
+    // A class declared beside the scan: its file and the scan's file.
     write(repo, 'src/App/Widget.cs', 'namespace App;\npublic class Widget { public int Size() => 1; }\npublic class Sprocket { }\n')
-    expect(same(warm, repo)).toEqual([12, 12])
-    // A body edit that leaves every class where it was keeps what the scan gathered: the edited file alone is read again.
+    expect(same(warm, repo)).toEqual([2, 12])
+    // A body edit: the edited file and the scan's file, which every class of the assembly it scans reads again with it.
     write(repo, 'src/App/Gadget.cs', 'namespace App;\npublic class Gadget { public int Weight() => 3; }\n')
-    expect(same(warm, repo)).toEqual([1, 12])
+    expect(same(warm, repo)).toEqual([2, 12])
   }, 600_000)
 })

@@ -57,16 +57,17 @@ describe('#1223 #1224 a warm C# framework stage compares gathered state without 
     const repo = repoWith()
     const warm = fresh(repo)
     expect(same(warm, repo).bound).toEqual([5, 5])
-    // FR11780 a statement added inside Weight() shifts Gizmo, which the scan gathered: Gadget.cs alone is read again.
+    // FR11780 a statement added inside Weight() shifts Gizmo, which the scan finds: Gadget.cs and the scan's file, which every class of
+    // the assembly it scans reads again with it (#1196), are read again.
     write(repo, 'src/App/Gadget.cs', gadget('{ var x = 1; return x + 1; }'))
-    expect(same(warm, repo).bound).toEqual([1, 5])
+    expect(same(warm, repo).bound).toEqual([2, 5])
     write(repo, 'src/App/Gadget.cs', gadget('{ return 2; }'))
-    expect(same(warm, repo).bound).toEqual([1, 5])
-    // FR11781 a class declared beside the scan changes what it gathered: the reason names the file and the rule.
-    write(repo, 'src/App/Widget.cs', 'namespace App;\npublic class Widget { public int Size() => 1; }\npublic class Sprocket { }\n')
+    expect(same(warm, repo).bound).toEqual([2, 5])
+    // FR11781 a migration added changes what EF migrations gathered, a rule that still gathers across files: the reason names the file and the rule.
+    write(repo, 'src/App/AddSize.cs', 'namespace App;\npublic class MigrationBuilder { public void AddColumn(string name, string table) { } }\npublic class AddSize { protected void Up(MigrationBuilder migrationBuilder) { migrationBuilder.AddColumn(name: "size", table: "gizmos"); } }\n')
     const added = same(warm, repo)
-    expect(added.bound).toEqual([5, 5])
-    expect(added.why).toBe('a rule that gathers across files gathers from src/App/Widget.cs what it did not (rule assembly_scans)')
+    expect(added.bound).toEqual([6, 6])
+    expect(added.why).toBe('a rule that gathers across files gathers from src/App/AddSize.cs what it did not (rule ef_migrations)')
   }, 600_000)
 
   it('FR11782 an edit that reaches more than half the files names the first file and the key that fanned out, with its rules', () => {
