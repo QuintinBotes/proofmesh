@@ -45,13 +45,13 @@ const repoWith = () => {
 }
 
 describe('#1228 a warm C# adapter reads a facade call again when an outer wrapper changes', () => {
-  it('FR11846 the outer wrapper switches from a scoped to a singleton inner wrapper: the call site (and the inner wrappers, which share its keys) is read again and warm equals cold', () => {
+  it('FR11846 the outer wrapper switches from a scoped to a singleton inner wrapper: the call site is read again (not the inner wrappers, whose bodies it reads but does not write: #1252) and warm equals cold', () => {
     const repo = repoWith()
     const warm = fresh(repo)
     expect(same(warm, repo)).toEqual([9, 9])
     write(repo, 'src/App/Facade.cs', outer('Single'))
-    expect(same(warm, repo)).toEqual([3, 9])
+    expect(same(warm, repo)).toEqual([2, 9])
     write(repo, 'src/App/Facade.cs', outer('Scoped'))
-    expect(same(warm, repo)).toEqual([3, 9])
+    expect(same(warm, repo)).toEqual([2, 9])
   }, 600000)
 })
