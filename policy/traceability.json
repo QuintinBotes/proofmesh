@@ -7966,6 +7966,18 @@
   "FR10854": [
     "packages/proofmesh/test/external-uninstalled-1076.test.ts"
   ],
+    "FR12040": [
+      "packages/proofmesh/test/csharp.mvc-wrapper-1254.test.ts"
+    ],
+    "FR12041": [
+      "packages/proofmesh/test/csharp.mvc-wrapper-1254.test.ts"
+    ],
+    "FR12042": [
+      "packages/proofmesh/test/csharp.mvc-wrapper-1254.test.ts"
+    ],
+    "FR12043": [
+      "packages/proofmesh/test/csharp.mvc-wrapper-1254.test.ts"
+    ],
   "FR10855": [
     "packages/proofmesh/test/external-uninstalled-1076.test.ts"
   ],
