@@ -21,7 +21,8 @@ export function patchedViolation(db: Database.Database, store: EvidenceStore, hi
   // A row written again as the copy held it (a symbol a patch moved) names what it named there; a parent it names that the patch removed is
   // found below with the removed keys (FR11702).
   db.exec('drop table if exists temp.patch_same; create temp table patch_same (tbl text, k text, primary key (tbl, k)) without rowid')
-  if (hints) { const put = db.prepare("insert or ignore into patch_same values ('symbol', ?)"); for (const k of hints.same()) put.run(k) }
+  // One statement each: a row at a time, outside a transaction, each insert into a temporary table was a journal of its own (#1253).
+  if (hints) db.prepare("insert or ignore into patch_same select 'symbol', value from json_each(?)").run(JSON.stringify(hints.same()))
   const tables = db.prepare("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' and name not like 'symbol\\_fts%' escape '\\'").pluck().all() as string[]
   const pk = (t: string) => (db.prepare(`pragma table_info(${q(t)})`).all() as Array<{ name: string; pk: number }>).filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name)
   /** The condition that `alias` is the row whose key `k.k` (a changed_key row) holds. */
@@ -49,8 +50,7 @@ export function patchedViolation(db: Database.Database, store: EvidenceStore, hi
     const gone = db.prepare(`select k.k from changed_key k where k.tbl = ? and not exists (select 1 from ${q(fk.parent)} p where ${at('p', parentKey)})`).pluck().all(fk.parent) as string[]
     if (!gone.length) continue
     db.exec(`drop table if exists temp.patch_gone; create temp table patch_gone (${fk.from.map((_, i) => `k${i}`).join(', ')}, primary key (${fk.from.map((_, i) => `k${i}`).join(', ')})) without rowid`)
-    const put = db.prepare(`insert or ignore into patch_gone values (${fk.from.map((_, i) => `json_extract(@k, '$[${i}]')`).join(', ')})`)
-    for (const key of gone) put.run({ k: key })
+    db.prepare(`insert or ignore into patch_gone select ${fk.from.map((_, i) => `json_extract(value, '$[${i}]')`).join(', ')} from json_each(?)`).run(`[${gone.join(',')}]`)
     // A row with a file cites evidence over its own file's bytes, and a row the patch kept cites what it cited in the copy, so with the bytes the
     // removed evidence rows were over (`wasHashes`), only the rows of the files that have those bytes now can name one (FR11702).
     const files = fk.parent === 'evidence' && wasHashes && (db.prepare(`pragma table_info(${q(fk.table)})`).all() as Array<{ name: string }>).some((c) => c.name === 'file_id')

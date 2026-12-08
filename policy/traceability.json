@@ -7944,6 +7944,21 @@
     ],
     "FR12006": [
       "packages/proofmesh/test/csharp-warm-framework-gathers-1196.test.ts"
+    ],
+    "FR12060": [
+      "packages/proofmesh/test/patch-write-scale-1253.test.ts"
+    ],
+    "FR12061": [
+      "packages/proofmesh/test/patch-write-scale-1253.test.ts"
+    ],
+    "FR12062": [
+      "packages/proofmesh/test/patch-write-scale-1253.test.ts"
+    ],
+    "FR12063": [
+      "packages/proofmesh/test/patch-write-scale-1253.test.ts"
+    ],
+    "FR12064": [
+      "packages/proofmesh/test/patch-write-scale-1253.test.ts"
     ]
   },
   "manual": {
