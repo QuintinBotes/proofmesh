@@ -7945,6 +7945,21 @@
     "FR12006": [
       "packages/proofmesh/test/csharp-warm-framework-gathers-1196.test.ts"
     ],
+    "FR12060": [
+      "packages/proofmesh/test/patch-write-scale-1253.test.ts"
+    ],
+    "FR12061": [
+      "packages/proofmesh/test/patch-write-scale-1253.test.ts"
+    ],
+    "FR12062": [
+      "packages/proofmesh/test/patch-write-scale-1253.test.ts"
+    ],
+    "FR12063": [
+      "packages/proofmesh/test/patch-write-scale-1253.test.ts"
+    ],
+    "FR12064": [
+      "packages/proofmesh/test/patch-write-scale-1253.test.ts"
+    ],
     "FR12020": [
       "packages/proofmesh/test/csharp-warm-view-locations-1252.test.ts"
     ],
@@ -7997,18 +8012,18 @@
   "FR10854": [
     "packages/proofmesh/test/external-uninstalled-1076.test.ts"
   ],
-    "FR12040": [
-      "packages/proofmesh/test/csharp.mvc-wrapper-1254.test.ts"
-    ],
-    "FR12041": [
-      "packages/proofmesh/test/csharp.mvc-wrapper-1254.test.ts"
-    ],
-    "FR12042": [
-      "packages/proofmesh/test/csharp.mvc-wrapper-1254.test.ts"
-    ],
-    "FR12043": [
-      "packages/proofmesh/test/csharp.mvc-wrapper-1254.test.ts"
-    ],
+  "FR12040": [
+    "packages/proofmesh/test/csharp.mvc-wrapper-1254.test.ts"
+  ],
+  "FR12041": [
+    "packages/proofmesh/test/csharp.mvc-wrapper-1254.test.ts"
+  ],
+  "FR12042": [
+    "packages/proofmesh/test/csharp.mvc-wrapper-1254.test.ts"
+  ],
+  "FR12043": [
+    "packages/proofmesh/test/csharp.mvc-wrapper-1254.test.ts"
+  ],
   "FR10855": [
     "packages/proofmesh/test/external-uninstalled-1076.test.ts"
   ],

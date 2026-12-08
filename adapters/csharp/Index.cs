@@ -206,9 +206,9 @@ public sealed class DeclarationIndex
     /// other than as the name a member, variable or parameter declares, a namespace a `using` imports or a namespace declaration. A member is
     /// reached through its type's name, so adding, editing or removing such a tree changes the facts of no other file but the trees that write
     /// one of its names, which a unit of the writing tree's own keys by it, and the imports of a `using` that names its namespace, which a unit
-    /// of the using file's own keys (#844).
+    /// of the using file's own keys (#844). For each tree of <paramref name="report"/> that stays in, <c>Kept</c> says why (#1253).
     /// </summary>
-    internal (HashSet<SyntaxTree> Trees, Dictionary<SyntaxTree, List<SyntaxTree>> Named) Unnamed(IReadOnlyList<SyntaxTree> trees, IReadOnlySet<SyntaxTree> candidates)
+    internal (HashSet<SyntaxTree> Trees, Dictionary<SyntaxTree, List<SyntaxTree>> Named, Dictionary<SyntaxTree, string> Kept) Unnamed(IReadOnlyList<SyntaxTree> trees, IReadOnlySet<SyntaxTree> candidates, IReadOnlySet<SyntaxTree>? report = null)
     {
         // A .razor file names a component by its tag, which is no C# token (#881).
         var read = trees.AsParallel().AsOrdered().Select(t => (Tree: t, Root: (CompilationUnitSyntax)t.GetRoot())).Select(t => (t.Tree, t.Root,
@@ -222,18 +222,29 @@ public sealed class DeclarationIndex
         bool Elsewhere(Dictionary<string, SyntaxTree?> seen, string key, SyntaxTree tree) => seen.TryGetValue(key, out var by) && by != tree;
         foreach (var r in read) { Note(names, r.Names, r.Tree); Note(exposed, r.Exposed, r.Tree); Note(namespaces, r.Namespaces, r.Tree); }
         var left = new HashSet<SyntaxTree>();
+        var kept = new Dictionary<SyntaxTree, string>();
         // Each name a tree left out declares that other trees write, with the trees that declare it.
         var declaring = new Dictionary<string, List<SyntaxTree>>(StringComparer.Ordinal);
         foreach (var r in read)
         {
-            if (!candidates.Contains(r.Tree) || Ambient(r.Root)) continue;
+            if (!candidates.Contains(r.Tree)) continue;
+            if (Ambient(r.Root))
+            {
+                if (report?.Contains(r.Tree) == true) kept[r.Tree] = "it holds an extension method, a global using, an assembly attribute, a top-level statement or a syntax error, which other files read without writing a name";
+                continue;
+            }
             var written = r.Root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).Where(n => n is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax).SelectMany(type =>
             {
                 var name = type is BaseTypeDeclarationSyntax t ? t.Identifier.ValueText : ((DelegateDeclarationSyntax)type).Identifier.ValueText;
                 // `[Route]` names RouteAttribute.
                 return name.EndsWith("Attribute", StringComparison.Ordinal) ? [name, name[..^"Attribute".Length]] : new[] { name };
             }).Concat(r.Namespaces.Where(ns => !Elsewhere(namespaces, ns, r.Tree)).Select(ns => ns[(ns.LastIndexOf('.') + 1)..])).Distinct().ToList();
-            if (written.Any(w => Elsewhere(exposed, w, r.Tree))) continue;
+            if (written.FirstOrDefault(w => Elsewhere(exposed, w, r.Tree)) is { } outside)
+            {
+                // The one other tree that writes it, or the first of several.
+                if (report?.Contains(r.Tree) == true) kept[r.Tree] = $"{outside} is written outside a body in {PathOf(exposed[outside] ?? read.First(o => o.Tree != r.Tree && o.Exposed.Contains(outside)).Tree)}";
+                continue;
+            }
             left.Add(r.Tree);
             foreach (var w in written.Where(w => Elsewhere(names, w, r.Tree))) (declaring.TryGetValue(w, out var by) ? by : declaring[w] = []).Add(r.Tree);
         }
@@ -243,7 +254,7 @@ public sealed class DeclarationIndex
                 foreach (var name in r.Names)
                     if (declaring.TryGetValue(name, out var by))
                         foreach (var d in by.Where(d => d != r.Tree)) (named.TryGetValue(r.Tree, out var of) ? of : named[r.Tree] = []).Add(d);
-        return (left, named);
+        return (left, named, kept);
 
         // The name a member, variable or parameter declares binds nothing.
         static bool Declares(SyntaxToken k) => k.Parent is MethodDeclarationSyntax or PropertyDeclarationSyntax or EventDeclarationSyntax or EnumMemberDeclarationSyntax or VariableDeclaratorSyntax or ParameterSyntax;

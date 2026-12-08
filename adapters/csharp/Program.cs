@@ -47,6 +47,8 @@ JsonNode? conventions = null, clients = null;
 var index = new DeclarationIndex();
 var treeByPath = new Dictionary<string, SyntaxTree>();
 var projectOf = new Dictionary<SyntaxTree, LoadedProject>();
+// The trees a warm process read the declarations of again in this index, after a first that read them all (#1253).
+var readAgain = new HashSet<SyntaxTree>();
 List<LoadedProject>? projects = null;
 var pendingProjectFacts = new AnalyzeResult();
 var loadDiagnostics = new List<Proofmesh.Adapter.CSharp.Diagnostic>();
@@ -76,10 +78,12 @@ async Task EnsureLoadedAsync()
     // A warm process reads the declarations of only the trees it has not read (#1194).
     var kept = warm is null ? 0 : index.Keep(projectOf.Keys.Concat(treeByPath.Values).ToHashSet(), t => projectOf[t].Compilation.GetSemanticModel(t, ignoreAccessibility: true));
     var done = 0;
+    readAgain.Clear();
     foreach (var (tree, p) in projectOf)
     {
         if (!index.Indexed(tree))
         {
+            if (kept > 0) readAgain.Add(tree);
             Progress($"indexing declarations in {p.Name}");
             if (p.Static?.IsTest == true) index.MarkTestProject(tree);
             index.IndexDeclarations(p.Compilation.GetSemanticModel(tree, ignoreAccessibility: true), tree);
@@ -259,9 +263,12 @@ object[]? Units(bool fingerprints)
     string Hash<T>(T value) => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
     // A file no other file can read is left out of its project's unit and keyed by its own content and the project's unit, so adding it re-analyses only it (#800).
     // A file whose types other files name only in bodies is left out too, and each of those files is keyed by it (#1241). A file linked into several projects is never left out.
-    var (unnamed, named) = fingerprints
-        ? index.Unnamed(projectOf.Keys.ToList(), projects!.SelectMany(p => p.Trees.Distinct()).GroupBy(t => t).Where(g => g.Count() == 1 && index.PathOf(g.Key) is not null).Select(g => g.Key).ToHashSet())
-        : ([], []);
+    var (unnamed, named, kept) = fingerprints
+        ? index.Unnamed(projectOf.Keys.ToList(), projects!.SelectMany(p => p.Trees.Distinct()).GroupBy(t => t).Where(g => g.Count() == 1 && index.PathOf(g.Key) is not null).Select(g => g.Key).ToHashSet(), readAgain)
+        : ([], [], []);
+    // Why a file a warm process read again (one added or edited) stays in its project's unit, which re-keys the project and those that reference it (#1253).
+    foreach (var (tree, why) in kept.OrderBy(k => index.PathOf(k.Key), StringComparer.Ordinal))
+        Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"{index.PathOf(tree)} stays in its project's unit: {why}" } });
     // A private method is left out of its file's compilation input (#1172): one of a type with other parts counts here, since they read it.
     var hiddenOf = fingerprints ? projectOf.Keys.ToDictionary(t => t, t => index.Hidden(t).ToList()) : [];
     var units = projects!.Select(p => (object)new
