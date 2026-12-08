@@ -199,33 +199,54 @@ public sealed class DeclarationIndex
     };
 
     /// <summary>
-    /// The trees no other tree can read (#800), of <paramref name="candidates"/>: no other tree writes the name of a type they declare outside
-    /// a type, each namespace they declare is declared elsewhere, and they hold nothing another file reads without writing its name (an
-    /// extension method, a global using, an assembly attribute, a top-level statement) and no syntax error. A member is reached through its
-    /// type's name, so adding, editing or removing such a tree changes no other file's facts but the imports of a `using` that names its
-    /// namespace, which a unit of the using file's own keys (#844).
+    /// The trees no other tree can read (#800), of <paramref name="candidates"/>, with, for each tree, the trees left out whose names it writes
+    /// (#1241). A tree is left out when it holds nothing another file reads without writing its name (an extension method, a global using, an
+    /// assembly attribute, a top-level statement) and no syntax error, and no other tree writes a name it declares (a type outside a type, a
+    /// type named `XAttribute` also as `X`, a namespace no other tree declares or encloses) where a third file could reach it: outside a body,
+    /// other than as the name a member, variable or parameter declares, a namespace a `using` imports or a namespace declaration. A member is
+    /// reached through its type's name, so adding, editing or removing such a tree changes the facts of no other file but the trees that write
+    /// one of its names, which a unit of the writing tree's own keys by it, and the imports of a `using` that names its namespace, which a unit
+    /// of the using file's own keys (#844).
     /// </summary>
-    internal HashSet<SyntaxTree> Unnamed(IReadOnlyList<SyntaxTree> trees, IReadOnlySet<SyntaxTree> candidates)
+    internal (HashSet<SyntaxTree> Trees, Dictionary<SyntaxTree, List<SyntaxTree>> Named) Unnamed(IReadOnlyList<SyntaxTree> trees, IReadOnlySet<SyntaxTree> candidates)
     {
         // A .razor file names a component by its tag, which is no C# token (#881).
         var read = trees.AsParallel().AsOrdered().Select(t => (Tree: t, Root: (CompilationUnitSyntax)t.GetRoot())).Select(t => (t.Tree, t.Root,
             Names: t.Root.DescendantTokens().Where(k => k.IsKind(SyntaxKind.IdentifierToken)).Select(k => k.ValueText).Concat(RazorOf(t.Tree)?.Tags.Select(g => g.Name.Split('.')[^1]) ?? []).ToHashSet(),
+            Exposed: t.Root.DescendantTokens(n => !IsBody(n) && n is not UsingDirectiveSyntax { Alias: null, StaticKeyword.RawKind: 0 } && !(n.Parent is BaseNamespaceDeclarationSyntax ns && ns.Name == n))
+                .Where(k => k.IsKind(SyntaxKind.IdentifierToken) && !Declares(k)).Select(k => k.ValueText).ToHashSet(),
             Namespaces: t.Root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).OfType<BaseNamespaceDeclarationSyntax>().SelectMany(n => Prefixes(NamespaceOf(n))).ToHashSet())).ToList();
         // Each key, with the one tree that writes it, or null when several do.
-        Dictionary<string, SyntaxTree?> names = [], namespaces = [];
+        Dictionary<string, SyntaxTree?> names = [], exposed = [], namespaces = [];
         static void Note(Dictionary<string, SyntaxTree?> seen, IEnumerable<string> keys, SyntaxTree tree) { foreach (var k in keys) seen[k] = seen.TryGetValue(k, out var by) && by != tree ? null : tree; }
         bool Elsewhere(Dictionary<string, SyntaxTree?> seen, string key, SyntaxTree tree) => seen.TryGetValue(key, out var by) && by != tree;
-        foreach (var r in read) { Note(names, r.Names, r.Tree); Note(namespaces, r.Namespaces, r.Tree); }
-        return read.Where(r => candidates.Contains(r.Tree) && !Ambient(r.Root)
-            && r.Namespaces.All(ns => Elsewhere(namespaces, ns, r.Tree))
-            && r.Root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).Where(n => n is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax).All(type =>
+        foreach (var r in read) { Note(names, r.Names, r.Tree); Note(exposed, r.Exposed, r.Tree); Note(namespaces, r.Namespaces, r.Tree); }
+        var left = new HashSet<SyntaxTree>();
+        // Each name a tree left out declares that other trees write, with the trees that declare it.
+        var declaring = new Dictionary<string, List<SyntaxTree>>(StringComparer.Ordinal);
+        foreach (var r in read)
+        {
+            if (!candidates.Contains(r.Tree) || Ambient(r.Root)) continue;
+            var written = r.Root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).Where(n => n is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax).SelectMany(type =>
             {
                 var name = type is BaseTypeDeclarationSyntax t ? t.Identifier.ValueText : ((DelegateDeclarationSyntax)type).Identifier.ValueText;
                 // `[Route]` names RouteAttribute.
-                var written = name.EndsWith("Attribute", StringComparison.Ordinal) ? [name, name[..^"Attribute".Length]] : new[] { name };
-                return !written.Any(w => Elsewhere(names, w, r.Tree));
-            })).Select(r => r.Tree).ToHashSet();
+                return name.EndsWith("Attribute", StringComparison.Ordinal) ? [name, name[..^"Attribute".Length]] : new[] { name };
+            }).Concat(r.Namespaces.Where(ns => !Elsewhere(namespaces, ns, r.Tree)).Select(ns => ns[(ns.LastIndexOf('.') + 1)..])).Distinct().ToList();
+            if (written.Any(w => Elsewhere(exposed, w, r.Tree))) continue;
+            left.Add(r.Tree);
+            foreach (var w in written.Where(w => Elsewhere(names, w, r.Tree))) (declaring.TryGetValue(w, out var by) ? by : declaring[w] = []).Add(r.Tree);
+        }
+        var named = new Dictionary<SyntaxTree, List<SyntaxTree>>();
+        if (declaring.Count > 0)
+            foreach (var r in read)
+                foreach (var name in r.Names)
+                    if (declaring.TryGetValue(name, out var by))
+                        foreach (var d in by.Where(d => d != r.Tree)) (named.TryGetValue(r.Tree, out var of) ? of : named[r.Tree] = []).Add(d);
+        return (left, named);
 
+        // The name a member, variable or parameter declares binds nothing.
+        static bool Declares(SyntaxToken k) => k.Parent is MethodDeclarationSyntax or PropertyDeclarationSyntax or EventDeclarationSyntax or EnumMemberDeclarationSyntax or VariableDeclaratorSyntax or ParameterSyntax;
         static string NamespaceOf(BaseNamespaceDeclarationSyntax n) => string.Join('.', n.AncestorsAndSelf().OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(x => string.Join('.', x.Name.DescendantTokens().Where(k => k.IsKind(SyntaxKind.IdentifierToken)).Select(k => k.ValueText))));
         static IEnumerable<string> Prefixes(string ns) => ns.Split('.').Select((_, i) => string.Join('.', ns.Split('.')[..(i + 1)]));
         static bool Ambient(CompilationUnitSyntax root) =>

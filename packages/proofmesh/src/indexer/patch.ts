@@ -132,10 +132,11 @@ export function planPatch(prev: Database.Database, a: {
       if (adapter && adapter !== run.id) return `${run.id} analyses ${p} again`
       if (!PATCHING.has(run.id) || run.constrained || (run.id === 'csharp' && !run.rekey)) return `${run.id} analyses ${p} again`
       // For C#, an edit patches when it changes only the file's own evidence, every compilation input staying the same; an added or removed file re-analyses the files its key rule names (#860).
+      // An edited file is analysed again whatever its own units say: an input it changes for another file changes that file's key, refused here (#1241).
       if (run.id === 'csharp' && !added.length && !gone.length) {
         priorKeys ??= run.rekey!(content)
         if (prior === undefined || prior === key) return `csharp facts are missing for ${p}`
-        if (prior !== priorKeys.get(p)) return `csharp compilation inputs changed for ${p}: ${changedInput(run.units ?? [], p, (f) => content.get(f) !== a.hashes.get(f))}`
+        if (prior !== priorKeys.get(p) && content.get(p) === a.hashes.get(p)) return `csharp compilation inputs changed for ${p}: ${changedInput(run.units ?? [], p, (f) => content.get(f) !== a.hashes.get(f))}`
       }
       adapter = run.id
       files.add(p)

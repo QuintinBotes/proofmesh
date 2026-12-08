@@ -258,10 +258,10 @@ object[]? Units(bool fingerprints)
     var parts = index.PartIds();
     string Hash<T>(T value) => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
     // A file no other file can read is left out of its project's unit and keyed by its own content and the project's unit, so adding it re-analyses only it (#800).
-    // A file linked into several projects is never left out.
-    var unnamed = fingerprints
+    // A file whose types other files name only in bodies is left out too, and each of those files is keyed by it (#1241). A file linked into several projects is never left out.
+    var (unnamed, named) = fingerprints
         ? index.Unnamed(projectOf.Keys.ToList(), projects!.SelectMany(p => p.Trees.Distinct()).GroupBy(t => t).Where(g => g.Count() == 1 && index.PathOf(g.Key) is not null).Select(g => g.Key).ToHashSet())
-        : [];
+        : ([], []);
     // A private method is left out of its file's compilation input (#1172): one of a type with other parts counts here, since they read it.
     var hiddenOf = fingerprints ? projectOf.Keys.ToDictionary(t => t, t => index.Hidden(t).ToList()) : [];
     var units = projects!.Select(p => (object)new
@@ -274,6 +274,8 @@ object[]? Units(bool fingerprints)
     if (fingerprints)
         units = units
             .Concat(unnamed.OrderBy(t => index.PathOf(t), StringComparer.Ordinal).Select(t => (object)new { id = $"unnamed {index.PathOf(t)}", files = new[] { index.PathOf(t) }, depends_on = new[] { unitOf[projectOf[t].Compilation] } }))
+            .Concat(named.Select(n => (Path: index.PathOf(n.Key), Read: n.Value.Distinct().Select(t => new { path = index.PathOf(t), input = index.CompilationInputOf(t) }).OrderBy(t => t.path, StringComparer.Ordinal).ToList()))
+                .Where(n => n.Path is not null).OrderBy(n => n.Path, StringComparer.Ordinal).Select(n => (object)new { id = $"types named in {n.Path}", files = new[] { n.Path }, fingerprint = Hash(n.Read) }))
             .Concat(Extractor.NameMatches(projectOf.Keys, index).Select(m => (object)new { id = $"name matches of {index.PathOf(m.Tree)}", files = new[] { index.PathOf(m.Tree) }, fingerprint = Hash(m.Answers) }))
             // A file that names a namespace in a `using` imports every file with a type in it, a file no other file reads included (#844): keyed by those files.
             .Concat(projectOf.AsParallel().AsOrdered().Select(t => (Path: index.PathOf(t.Key), Imports: Extractor.UsingImports(t.Value.Compilation.GetSemanticModel(t.Key, ignoreAccessibility: true), index).Select(u => u.Path).ToList()))
