@@ -173,7 +173,7 @@ public sealed class AspNetCore : IExtractor, IGathers
             }
         }
         // A method named like the framework's that forwards nowhere is a view the rules cannot see; any other helper is not a view call.
-        return found.Count > 0 ? found : ViewKinds.Contains(target.Name) ? [new(target.Name, null, $"{target.Name} of the repository's controller does not pass a view name to Controller.{target.Name}", false)] : null;
+        return found.Count > 0 ? found : ViewKinds.Contains(target.Name) ? [new(target.Name, null, $"{target.Name} of the repository's controller reaches no Controller.{target.Name} call the forwarder walk follows: the view name passes through a field or object, or past two methods, which it does not follow", false)] : null;
     }
 
     // shortcut: [ActionName] and IViewLocationExpander are not modelled, and a format added with a non-constant string only notes it in the reason; add them when a repository relies on them.
