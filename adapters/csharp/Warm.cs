@@ -189,13 +189,13 @@ public sealed class FrameworkTrace(DeclarationIndex index)
 /// <summary>
 /// The framework stage of a warm process's last index (#1196): its facts with their trace, each file's tree and project, each project's files
 /// and reference assemblies in order. The next index reads again only the files an edit reaches (<see cref="Plan"/>, <see cref="Run"/>):
-/// the changed files; the files that bind against a declaration they changed, followed by name (<see cref="Surfaces"/>); the files whose
+/// the changed files, a .cs file added or removed among them, read against an empty file; the files that bind against a declaration they changed, followed by name (<see cref="Surfaces"/>); the files whose
 /// facts cite one of those; and every file that shares a key with one read again (a constructed implementation, a request, a framework
 /// symbol, an endpoint's versions), or looks up a service whose registration comes or goes. Their facts are emitted again, every other
 /// fact is kept. A rule whose Finish reads what it gathered across files (assembly scans, conventional routes, EF models and migrations,
 /// Refit clients, typed executors) must gather from those files what it gathered before, and nothing when a declaration changed; its Finish
-/// is kept. Anything else (a file added, removed or in several projects, a Razor file, a split type, a rule that failed, more than half
-/// the files) runs the whole stage.
+/// is kept. Anything else (a project or its references changed, a file in several projects or moved between them, a Razor file, a split
+/// type, a rule that failed, more than half the files) runs the whole stage.
 /// </summary>
 public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dictionary<string, (SyntaxTree Tree, LoadedProject Project)> Files, List<(string Project, List<string?> Paths, List<MetadataReference> Metadata)> Projects, HashSet<string> Shared, bool[] Live)
 {
@@ -228,30 +228,42 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
     public Scope? Plan(List<LoadedProject> projects, DeclarationIndex index, Func<List<IExtractor>> rules)
     {
         var (files, shapes, shared) = Layout(projects, index);
-        if (shapes.Count != Projects.Count || files.Count != Files.Count) return Stop<Scope>("the projects changed");
+        if (shapes.Count != Projects.Count) return Stop<Scope>("the projects changed");
         for (var i = 0; i < Projects.Count; i++)
-            if (shapes[i].Project != Projects[i].Project || !shapes[i].Paths.SequenceEqual(Projects[i].Paths) || !shapes[i].Metadata.SequenceEqual(Projects[i].Metadata)) return Stop<Scope>("the projects changed");
+            if (shapes[i].Project != Projects[i].Project || !shapes[i].Metadata.SequenceEqual(Projects[i].Metadata)) return Stop<Scope>("the projects changed");
+        // A .cs file added or removed is read like a changed one, against an empty file; the files after it in its project move (#1196).
         var changed = new List<string>();
-        foreach (var (path, (tree, _)) in files)
+        foreach (var (path, (tree, project)) in files)
         {
-            if (!Files.TryGetValue(path, out var was)) return Stop<Scope>("a file was added");
-            if (was.Tree != tree) changed.Add(path);
+            if (!Files.TryGetValue(path, out var was)) changed.Add(path);
+            else if (was.Project.Compilation.AssemblyName != project.Compilation.AssemblyName) return Stop<Scope>($"{path} moved to another project");
+            else if (was.Tree != tree) changed.Add(path);
         }
+        changed.AddRange(Files.Keys.Where(p => !files.ContainsKey(p)));
+        if (changed.FirstOrDefault(p => files.ContainsKey(p) != Files.ContainsKey(p) && (Razor.IsRazor(p) || Shared.Contains(p) || shared.Contains(p))) is { } odd)
+            return Stop<Scope>($"{(Razor.IsRazor(odd) ? "a Razor file" : "a file in several projects")} was {(files.ContainsKey(odd) ? "added" : "removed")}: {odd}");
+        (SyntaxTree? Was, SyntaxTree? Now, LoadedProject Project) At(string path) =>
+            (Files.TryGetValue(path, out var w) ? w.Tree : null, files.TryGetValue(path, out var n) ? n.Tree : null, w.Project ?? n.Project);
         // What a fact emitted outside any file's reading rests on is not known.
         if (Trace.Symbols.Any(s => s.From.File is null && s.From.Order[0] == 0) || Trace.Relationships.Any(r => r.From.File is null && r.From.Order[0] == 0)) return Stop<Scope>("a fact was emitted outside any file");
         HashSet<string> types = new(StringComparer.Ordinal), holders = new(StringComparer.Ordinal), members = new(StringComparer.Ordinal);
         var declarations = false;
         foreach (var path in changed)
-            switch (Surfaces.Edit(Files[path].Tree, files[path].Tree, types, holders, members))
+        {
+            var (was, now, project) = At(path);
+            // The other files of its project, as they are where the file is (added) or was (removed).
+            var others = (now is null ? Files : files).Values.Where(f => f.Project.Compilation.AssemblyName == project.Compilation.AssemblyName && f.Tree != (now ?? was)).Select(f => f.Tree);
+            switch (was is null ? Surfaces.Added(now!, others, types, holders, members) : now is null ? Surfaces.Added(was, others, types, holders, members) : Surfaces.Edit(was, now, types, holders, members))
             {
                 case null: return Stop<Scope>("a declaration other files bind without writing its name changed");
                 case true: declarations = true; break;
             }
+        }
         var probed = changed.ToHashSet(StringComparer.Ordinal);
         if (declarations)
         {
             // A file binds a declaration only in its own project or in one that references it, so names in other projects are not reached.
-            var near = changed.Select(p => files[p].Project.Compilation.AssemblyName ?? "").ToHashSet(StringComparer.Ordinal);
+            var near = changed.Select(p => At(p).Project.Compilation.AssemblyName ?? "").ToHashSet(StringComparer.Ordinal);
             for (var grew = true; grew;)
             {
                 grew = false;
@@ -278,7 +290,7 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         if (read.Count * 2 > files.Count) return Stop<Scope>($"an edit reaches more than half the files ({read.Count} of {files.Count}), first {fan ?? $"{probed.First()}, which writes a name the edit changed"}");
         var before = new Dictionary<string, (string Dump, bool Live)[]>(StringComparer.Ordinal);
         foreach (var path in probed)
-            if (Dumps(Files[path].Project, [Files[path].Tree], index, rules()) is { } dumps) before[path] = dumps;
+            if (At(path) is var (was, _, project) && Dumps(project, was is null ? [] : [was], index, rules()) is { } dumps) before[path] = dumps;
             else return Stop<Scope>($"a rule failed on {path}");
         return new(files, shapes, shared, changed, read, probed, declarations, before);
     }
@@ -305,6 +317,9 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         var ids = template.Select(x => x.Id).ToList();
         string Key(string k) => $"{k.Replace((char)0, (char)32)} (rule {string.Join(", ", Trace.Rules[k].Select(r => ids[r]))})";
         var gathering = Enumerable.Range(0, template.Count).Where(i => Gathers(template[i])).ToList();
+        // Each file's place in its project, when a file was added or removed (null when no project's files changed).
+        var places = scope.Projects.Select(p => p.Paths).SequenceEqual(Projects.Select(p => p.Paths), PathsEqual) ? null
+            : scope.Projects.Select(p => { var d = new Dictionary<string, int>(StringComparer.Ordinal); for (var i = 0; i < p.Paths.Count; i++) if (p.Paths[i] is { } path) d.TryAdd(path, i); return d; }).ToList();
         var models = new System.Collections.Concurrent.ConcurrentDictionary<SyntaxTree, SemanticModel>();
         var readTrees = new HashSet<SyntaxTree>();
         var registered = touchers.Keys.Where(k => k.StartsWith("svc+\0", StringComparison.Ordinal)).Select(k => k[5..]).ToHashSet(StringComparer.Ordinal);
@@ -354,8 +369,8 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         var owners = template.Where(Gathers).SelectMany(x => x is IGathers g ? g.Parts.Select(_ => x.Id) : [x.Id]).ToList();
         foreach (var path in scope.Probed)
         {
-            var (tree, project) = scope.Files[path];
-            if (Dumps(project, [tree], index, rules()) is not { } after) return Stop<FrameworkRun>($"a rule failed on {path}");
+            var (tree, project) = scope.Files.TryGetValue(path, out var file) ? file : (null, Files[path].Project);
+            if (Dumps(project, tree is null ? [] : [tree], index, rules()) is not { } after) return Stop<FrameworkRun>($"a rule failed on {path}");
             var was = scope.Before[path];
             var empty = scope.Declarations ? Dumps(project, [], index, rules()) : null;
             for (var i = 0; i < after.Length; i++)
@@ -365,8 +380,8 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
             }
         }
         var merged = new FrameworkTrace(index);
-        merged.Symbols.AddRange(Trace.Symbols.Where(s => s.From.File is null || !read.Contains(s.From.File)).Concat(now.Symbols).OrderBy(s => s.From.Order, FrameworkTrace.InOrder));
-        merged.Relationships.AddRange(Trace.Relationships.Where(r => r.From.File is null || !read.Contains(r.From.File)).Concat(now.Relationships).OrderBy(r => r.From.Order, FrameworkTrace.InOrder));
+        merged.Symbols.AddRange(Trace.Symbols.Where(s => s.From.File is null || !read.Contains(s.From.File)).Select(s => (s.Fact, From: Moved(s.From))).Concat(now.Symbols).OrderBy(s => s.From.Order, FrameworkTrace.InOrder));
+        merged.Relationships.AddRange(Trace.Relationships.Where(r => r.From.File is null || !read.Contains(r.From.File)).Select(r => (r.Fact, From: Moved(r.From))).Concat(now.Relationships).OrderBy(r => r.From.Order, FrameworkTrace.InOrder));
         foreach (var (file, keys) in Trace.Touches) if (!read.Contains(file)) merged.Touches[file] = keys;
         foreach (var (file, keys) in now.Touches) merged.Touches[file] = keys;
         foreach (var (k, r) in now.Rules.Concat(Trace.Rules)) (merged.Rules.TryGetValue(k, out var by) ? by : merged.Rules[k] = []).UnionWith(r);
@@ -376,10 +391,23 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         facts.Relationships.AddRange(merged.Relationships.Select(r => r.Fact));
         return new(facts, merged, scope.Files, scope.Projects, scope.Shared, Live);
 
+        // A kept fact's place, when a file added or removed moved its file in its project: the place of its file ([0, project, rule, place, ...]
+        // for an Extract, [1, rule, 0, project, rule, place, ...] for a Finish entry made in one).
+        FrameworkTrace.Origin Moved(FrameworkTrace.Origin o)
+        {
+            if (places is null || o.File is null) return o;
+            var (p, at) = o.Order[0] == 0 ? (o.Order[1], 3) : o.Order.Length > 5 && o.Order[2] == 0 ? (o.Order[3], 5) : (-1, -1);
+            if (at < 0 || o.Order[at] < 0 || !places[p].TryGetValue(o.File, out var place)) return o;
+            var order = (int[])o.Order.Clone();
+            order[at] = place;
+            return o with { Order = order };
+        }
+
         // Which condition, if any, makes the files read again run the whole stage: the first file that meets it and the key that brought it in.
         string? Reach()
         {
-            var hit = read.FirstOrDefault(p => !scope.Files.TryGetValue(p, out var f) || Razor.IsRazor(p) || scope.Shared.Contains(p) || parts.Contains(f.Tree));
+            // A removed file is read as an empty one.
+            var hit = read.FirstOrDefault(p => scope.Files.TryGetValue(p, out var f) ? Razor.IsRazor(p) || scope.Shared.Contains(p) || parts.Contains(f.Tree) : !Files.ContainsKey(p));
             if (hit is null && read.Count * 2 <= scope.Files.Count) return null;
             // More than half: the key that brought in the most files.
             var key = hit is null ? via.Values.GroupBy(k => k).MaxBy(g => g.Count())?.Key : via.GetValueOrDefault(hit);
@@ -432,6 +460,8 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
             return null;
         }
     }
+
+    private static readonly IEqualityComparer<List<string?>> PathsEqual = EqualityComparer<List<string?>>.Create((a, b) => a!.SequenceEqual(b!), a => a.Count);
 
     /// <summary>Why the last <see cref="Plan"/> or <see cref="Run"/> gave up, for the debug log.</summary>
     public string? Why { get; private set; }
@@ -608,12 +638,18 @@ internal static class Surfaces
         CompilationUnitSyntax a = (CompilationUnitSyntax)before.GetRoot(), b = (CompilationUnitSyntax)after.GetRoot();
         if (a.AttributeLists.ToString() != b.AttributeLists.ToString() || Usings(a, global: true) != Usings(b, global: true)) return null;
         var usings = Usings(a, global: false) != Usings(b, global: false);
-        Dictionary<string, (string Name, string Header, List<string> Members)> was = Declared(a), now = Declared(b);
+        Dictionary<string, (string Name, string Header, List<string> Members, List<string> Extensions)> was = Declared(a), now = Declared(b);
         foreach (var key in was.Keys.Union(now.Keys))
         {
             if (usings || !was.TryGetValue(key, out var x) || !now.TryGetValue(key, out var y) || x.Header != y.Header)
             {
-                AddType(types, was.TryGetValue(key, out var w) ? w.Name : now[key].Name);
+                var type = was.TryGetValue(key, out var w) ? w : now[key];
+                AddType(types, type.Name);
+                // A type added or removed adds or drops its extension methods, which a file calls without writing the type's name.
+                if (!(was.ContainsKey(key) && now.ContainsKey(key)))
+                    foreach (var e in type.Extensions)
+                        if (Patterns.Contains(e)) return null;
+                        else members.Add(e);
                 continue;
             }
             foreach (var m in Except(x.Members, y.Members).Concat(Except(y.Members, x.Members)))
@@ -631,13 +667,33 @@ internal static class Surfaces
 
         static string Usings(CompilationUnitSyntax root, bool global) => string.Join('\n',
             root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).Where(n => n is UsingDirectiveSyntax u ? u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword) == global : n is ExternAliasDirectiveSyntax && !global));
-        static IEnumerable<string> Namespaces(CompilationUnitSyntax root) => root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).OfType<BaseNamespaceDeclarationSyntax>()
-            .Select(n => string.Join('.', n.AncestorsAndSelf().OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(x => x.Name.ToString())));
     }
 
-    private static Dictionary<string, (string Name, string Header, List<string> Members)> Declared(CompilationUnitSyntax root)
+    private static IEnumerable<string> Namespaces(CompilationUnitSyntax root) => root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).OfType<BaseNamespaceDeclarationSyntax>()
+        .Select(n => string.Join('.', n.AncestorsAndSelf().OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(x => x.Name.ToString())));
+
+    /// <summary>
+    /// What a file added or removed changes (#1196): <see cref="Edit"/> against the file with only its namespaces and usings, and each
+    /// namespace name that no other file of its project (<paramref name="others"/>) declares or encloses.
+    /// </summary>
+    public static bool? Added(SyntaxTree tree, IEnumerable<SyntaxTree> others, HashSet<string> types, HashSet<string> holders, HashSet<string> members)
     {
-        var declared = new Dictionary<string, (string Name, string Header, List<string> Members)>(StringComparer.Ordinal);
+        var root = (CompilationUnitSyntax)tree.GetRoot();
+        var stub = root.RemoveNodes(root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+            .Where(n => n is MemberDeclarationSyntax and not BaseNamespaceDeclarationSyntax or AttributeListSyntax || n is UsingDirectiveSyntax u && u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)), SyntaxRemoveOptions.KeepNoTrivia)!;
+        var edit = Edit(CSharpSyntaxTree.Create(stub, (CSharpParseOptions)tree.Options), tree, types, holders, members);
+        if (edit is null) return null;
+        var known = others.SelectMany(t => Namespaces((CompilationUnitSyntax)t.GetRoot())).SelectMany(Prefixes).ToHashSet(StringComparer.Ordinal);
+        var fresh = Namespaces(root).SelectMany(Prefixes).Where(p => !known.Contains(p)).Select(p => p[(p.LastIndexOf('.') + 1)..]).ToList();
+        types.UnionWith(fresh);
+        return fresh.Any(Contextual.Contains) ? null : edit == true || fresh.Count > 0;
+
+        static IEnumerable<string> Prefixes(string ns) => ns.Split('.').Select((_, i) => string.Join('.', ns.Split('.').Take(i + 1)));
+    }
+
+    private static Dictionary<string, (string Name, string Header, List<string> Members, List<string> Extensions)> Declared(CompilationUnitSyntax root)
+    {
+        var declared = new Dictionary<string, (string Name, string Header, List<string> Members, List<string> Extensions)>(StringComparer.Ordinal);
         foreach (var type in TypesOf(root))
         {
             var key = string.Join('.', type.AncestorsAndSelf().Reverse().Select(n => n switch
@@ -649,8 +705,9 @@ internal static class Surfaces
                 _ => null,
             }).OfType<string>());
             var members = MembersOf(type).SelectMany(m => MemberNames(m).Select(n => $"{n}\0{Text(SurfaceOf(m))}")).ToList();
+            var extensions = MembersOf(type).OfType<MethodDeclarationSyntax>().Where(m => m.ParameterList.Parameters.FirstOrDefault()?.Modifiers.Any(SyntaxKind.ThisKeyword) == true).Select(m => m.Identifier.ValueText).ToList();
             // The parts of a partial type in one file are one declaration.
-            declared[key] = declared.TryGetValue(key, out var part) ? (part.Name, $"{part.Header}|{Text(HeaderOf(type))}", [.. part.Members, .. members]) : (NameOf(type), Text(HeaderOf(type)), members);
+            declared[key] = declared.TryGetValue(key, out var part) ? (part.Name, $"{part.Header}|{Text(HeaderOf(type))}", [.. part.Members, .. members], [.. part.Extensions, .. extensions]) : (NameOf(type), Text(HeaderOf(type)), members, extensions);
         }
         return declared;
     }
