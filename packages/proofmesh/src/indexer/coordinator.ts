@@ -562,7 +562,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         const plan = prev && planPatch(prev, {
           identity, paths: discovered.map((d) => d.path), hashes: new Map(captured.map((c) => [c.path, c.hash])),
           docs: Object.fromEntries(docs.map((d) => [d.path, d.hash])), envFiles: Object.fromEntries(envFiles.map((e) => [e.path, e.hash])),
-          runs: runs.map((r) => ({ id: r.spec.id, sources: r.sources.map((s) => s.path), keys: r.keys!, alone: r.alone, rekey: r.rekey, constrained: r.spec.id === 'python' && r.manifest?.toolchain?.pyright === 'off' })), cached: (key) => cache!.has(key), hasGoDigests: !!side?.relationships,
+          runs: runs.map((r) => ({ id: r.spec.id, sources: r.sources.map((s) => s.path), keys: r.keys!, alone: r.alone, rekey: r.rekey, units: r.units, constrained: r.spec.id === 'python' && r.manifest?.toolchain?.pyright === 'off' })), cached: (key) => cache!.has(key), hasGoDigests: !!side?.relationships,
         })
         if (typeof plan === 'string') { builtWhole = plan; log('debug', 'snapshot not patched', { reason: plan }) }
         else if (plan) { patch = { base, ...plan, side: side! }; builtWhole = undefined; log('debug', 'patching snapshot', { from: base.id, files: plan.files.size }) }

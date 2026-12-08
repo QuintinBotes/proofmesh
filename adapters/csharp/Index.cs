@@ -92,7 +92,8 @@ public sealed class DeclarationIndex
         origLine[text.Length] = line;
         var byteAt = razor.Map.Select(k => origByte[k]).ToArray();
         var root = (CompilationUnitSyntax)tree.GetRoot();
-        var input = Convert.ToHexStringLower(root.ContainsDiagnostics ? SHA256.HashData(bytes) : Surface(root));
+        // A syntax error counts the generated C# whole, not the file's bytes: markup the generator leaves out is read by no binder (#1225).
+        var input = Convert.ToHexStringLower(root.ContainsDiagnostics ? SHA256.HashData(Utf8(razor.Code)) : Surface(root));
         files[tree] = new FileEntry(path, bom, byteAt, Math.Max(1, text.EndsWith('\n') ? line - 1 : line), input, new RazorEntry(razor, origByte, origLine));
     }
 
