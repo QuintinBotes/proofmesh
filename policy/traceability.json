@@ -7863,6 +7863,15 @@
     "FR11906": [
       "packages/proofmesh/test/csharp-warm-framework-files-1196.test.ts"
     ],
+    "FR11920": [
+      "packages/proofmesh/test/ts-declare-global-1239.test.ts"
+    ],
+    "FR11921": [
+      "packages/proofmesh/test/ts-declare-global-1239.test.ts"
+    ],
+    "FR11922": [
+      "packages/proofmesh/test/ts-declare-global-1239.test.ts"
+    ],
     "FR11880": [
       "adapters/csharp/test/RazorTests.cs",
       "packages/proofmesh/test/csharp-warm-razor-block-1236.test.ts"

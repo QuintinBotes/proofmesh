@@ -12,7 +12,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.61'
+const VERSION = '0.2.62'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -641,10 +641,11 @@ function parseWholly(fileNames: Iterable<string>): void {
 
 /**
  * Each workspace file's outline as closureParts reads it (#687): its digest (o), whether others see it without an import (s, null when this
- * TypeScript cannot say), its shape, and the words of its whole text (w); words are ids into the store's vocabulary. Kept in the store by
- * outlineKey, which holds all that it is worked out from, so an unchanged file is not walked again.
+ * TypeScript cannot say), the digest of what of it they see (g, when s; see seenUnimported), its shape, and the words of its whole text (w);
+ * words are ids into the store's vocabulary. Kept in the store by outlineKey, which holds all that it is worked out from, so an unchanged
+ * file is not walked again.
  */
-type Outline = { o: string; s: boolean | null; shape: Shape; w: number[] }
+type Outline = { o: string; s: boolean | null; g?: string; shape: Shape; w: number[] }
 const OUTLINE_FILE = 'typescript-outlines.json'
 let outlineStore: Map<string, string> | undefined
 const outlinesKept = new Map<string, string>()
@@ -703,7 +704,8 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
       if (!record) {
         const cuts = cutsOf(sf)
         const shape = shapeOf(sf, `${i}\0${rel(sf.fileName)}`, cuts, vocab, resolved.filter((r) => !cuts?.some(([a, b]) => r.pos >= a && r.pos < b)))
-        record = { o: createHash('sha256').update(`\0${i}\0${rel(sf.fileName)}\0${cuts ? textOf(sf.text, 0, sf.text.length, cuts) : sf.text}`).digest('hex'), s: globalScope(sf) ?? null, shape, w: [...new Set(tokenIds(sf.text, vocab))] }
+        const o = createHash('sha256').update(`\0${i}\0${rel(sf.fileName)}\0${cuts ? textOf(sf.text, 0, sf.text.length, cuts) : sf.text}`).digest('hex'), s = globalScope(sf) ?? null
+        record = { o, s, ...(s ? { g: seenUnimported(sf, o, shape, vocab) } : {}), shape, w: [...new Set(tokenIds(sf.text, vocab))] }
       }
       if (key) { outlinesKept.set(key, read ? raw! : JSON.stringify(record)); prints.set(sf, `${key}${Number(listed.has(rel(sf.fileName)))}`) }
       const parseKey = records && blankable(sf.fileName) ? parseKeys.get(sf) : undefined
@@ -717,7 +719,7 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
       words.set(sf, record.w)
       digest.update(record.o)
       if (record.s === null) bounded = false
-      else if (record.s) global.update(record.o)
+      else if (record.s) global.update(record.g ?? record.o)
     }
   })
   outlineDigest = digest.digest('hex')
@@ -993,6 +995,25 @@ function globalScope(sf: TS.SourceFile): boolean | undefined {
   const internal = sf as unknown as { imports?: unknown; moduleAugmentations?: readonly unknown[]; ambientModuleNames?: readonly string[] }
   if (!Array.isArray(internal.imports) || !internal.moduleAugmentations || !internal.ambientModuleNames || typeof (projects[0]?.program as { getResolvedModule?: unknown } | undefined)?.getResolvedModule !== 'function') return undefined
   return !ts.isExternalModule(sf) || sf.statements.some(ts.isNamespaceExportDeclaration) || internal.moduleAugmentations.length > 0 || internal.ambientModuleNames.length > 0 || (globalSites.get(rel(sf.fileName))?.length ?? 0) > 0
+}
+
+/**
+ * The digest of what other files see of a file without importing it (#1239), given its whole outline digest `o`: a module's `rest` (its
+ * `declare module` blocks and every statement that declares no name) and its `declare global` block, with each top-level declaration
+ * they name, directly or through another such declaration. An export appended beside them is read only by the files that import it. A
+ * script, a JavaScript file and a module whose shape is one `rest` give all of it; a UMD global (`export as namespace`) or a file with a
+ * node a pass over every file reads (globalSites) gives its whole outline.
+ */
+function seenUnimported(sf: TS.SourceFile, o: string, shape: Shape, vocab: Map<string, number>): string {
+  if (sf.statements.some(ts.isNamespaceExportDeclaration) || (globalSites.get(rel(sf.fileName))?.length ?? 0) > 0) return o
+  const named = new Map<number, number[]>()
+  shape.chunks.forEach((c, i) => { for (const n of c.names) named.set(n, [...(named.get(n) ?? []), i]) })
+  // `declare global` is the top-level declaration named `global`.
+  const queue = [...shape.restTokens, ...(vocab.has('global') ? [vocab.get('global')!] : [])], demanded = new Set(queue), taken = new Set<number>()
+  while (queue.length) for (const i of named.get(queue.pop()!) ?? []) if (!taken.has(i)) { taken.add(i); for (const t of shape.chunks[i]!.tokens) if (!demanded.has(t)) { demanded.add(t); queue.push(t) } }
+  const h = createHash('sha256').update(shape.rest)
+  for (const i of [...taken].sort((a, b) => a - b)) h.update(`\0${shape.chunks[i]!.hash}`)
+  return h.digest('hex')
 }
 
 /**
