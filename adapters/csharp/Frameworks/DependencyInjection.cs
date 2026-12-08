@@ -41,7 +41,7 @@ public sealed class DependencyInjection : IExtractor
                     if (model.GetOperation(invocation) is not IInvocationOperation { TargetMethod: var method } operation || !InNamespace(method, "Microsoft.Extensions.DependencyInjection")) continue;
                     // A wrapper's own registration names its type parameters, so it registers nothing itself; its callers read it again.
                     foreach (var wrapper in method.TypeArguments.OfType<ITypeParameterSymbol>().Select(t => t.DeclaringMethod).OfType<IMethodSymbol>().Distinct<IMethodSymbol>(SymbolEqualityComparer.Default))
-                        context.Trace?.Touch("fw", Wrapper(wrapper));
+                        context.Trace?.Touch("fw+", Wrapper(wrapper));
                     Register(context, model, invocation, operation, lifetime);
                 }
                 // Only a call that writes its type arguments can hand a wrapper types it has no argument to infer them from; the rest are not bound.
@@ -60,12 +60,12 @@ public sealed class DependencyInjection : IExtractor
                         if (model.GetEnclosingSymbol(invocation.SpanStart) is { } owner && context.LocalIdOf(owner) is { } ownerId)
                             context.Unresolved("registered_as", ownerId, invocation, "outside_capability", Rule("di_facade", step));
                     }
-                    // A call site shares a key with every wrapper its registrations went through, and a wrapper that hands its own type
-                    // parameters on to one shares its own key with its file, so a warm process reads the call sites again when any of their bodies changes (#1206).
-                    foreach (var m in chain) context.Trace?.Touch("fw", Wrapper(m));
+                    // A call site reads every wrapper its registrations went through, and a wrapper that hands its own type parameters on to one
+                    // writes its own key from its file, so a warm process reads the call sites again when any of their bodies changes (#1206), and only then (#1252).
+                    foreach (var m in chain) context.Trace?.Touch("fw?", Wrapper(m));
                     if (registrations.Any(r => r.Types.Any(t => t is ITypeParameterSymbol)))
                         foreach (var m in called.TypeArguments.OfType<ITypeParameterSymbol>().Select(t => t.DeclaringMethod).OfType<IMethodSymbol>().Distinct<IMethodSymbol>(SymbolEqualityComparer.Default))
-                            context.Trace?.Touch("fw", Wrapper(m));
+                            context.Trace?.Touch("fw+", Wrapper(m));
                     var wrapper = called.ReducedFrom ?? called.OriginalDefinition;
                     foreach (var (name, inner, types) in registrations)
                     {

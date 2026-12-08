@@ -65,9 +65,9 @@ public sealed class AspNetCore : IExtractor, IGathers
                             if (model.GetDeclaredSymbol(method) is IMethodSymbol action && IsAction(action) && context.LocalIdOf(action) is { } actionId)
                                 Action(context, controller, action, method, actionId);
                         break;
-                    // A call that edits a view location list is read by every View call of the project, in any file (#1242).
+                    // A call that edits a view location list is read by every View call of the project, in any file (#1242); it reads none (#1252).
                     case InvocationExpressionSyntax invocation when LocationEdit(invocation) is not null:
-                        context.Trace?.Touch("fw", LocationsKey);
+                        context.Trace?.Touch("fw+", LocationsKey);
                         break;
                     case InvocationExpressionSyntax invocation when InvocationName(invocation) == "MapControllerRoute":
                         Register(context, model, invocation);
@@ -155,8 +155,8 @@ public sealed class AspNetCore : IExtractor, IGathers
             return [new(target.Name, name, name is null ? "the view name is not a compile-time constant" : null, parameter)];
         }
         if (target.DeclaringSyntaxReferences.Length == 0 || !BaseTypes(target.ContainingType).Any(t => IsType(t, Mvc, "Controller"))) return null;
-        // A call site shares a key with its forwarder's body, so a warm process reads the call again when the body changes.
-        context.Trace?.Touch("fw", Forwarder(target));
+        // A call site reads its forwarder's body, so a warm process reads the call again when the body changes, and only then (#1252).
+        context.Trace?.Touch("fw?", Forwarder(target));
         var definition = target.OriginalDefinition;
         var found = new List<ViewCall>();
         if (depth > 0 && !chain.Contains(definition, SymbolEqualityComparer.Default))
@@ -173,7 +173,7 @@ public sealed class AspNetCore : IExtractor, IGathers
             }
         }
         // A method named like the framework's that forwards nowhere is a view the rules cannot see; any other helper is not a view call.
-        return found.Count > 0 ? found : ViewKinds.Contains(target.Name) ? [new(target.Name, null, $"{target.Name} of the repository's controller does not pass a view name to Controller.{target.Name}", false)] : null;
+        return found.Count > 0 ? found : ViewKinds.Contains(target.Name) ? [new(target.Name, null, $"{target.Name} of the repository's controller reaches no Controller.{target.Name} call the forwarder walk follows: the view name passes through a field or object, or past two methods, which it does not follow", false)] : null;
     }
 
     // shortcut: [ActionName] and IViewLocationExpander are not modelled, and a format added with a non-constant string only notes it in the reason; add them when a repository relies on them.
@@ -183,9 +183,9 @@ public sealed class AspNetCore : IExtractor, IGathers
             || invocation.FirstAncestorOrSelf<MethodDeclarationSyntax>() is not { } declaration || model.GetDeclaredSymbol(declaration) is not IMethodSymbol { ContainingType: { } controller } action
             || context.OwnerOf(invocation) is not { } caller) return;
         // The method's own body is a forwarder's, which its callers read again when it changes.
-        context.Trace?.Touch("fw", Forwarder(action));
+        context.Trace?.Touch("fw+", Forwarder(action));
         if (ViewCalls(context, operation, _ => (null, true), Trim(action.Name, "Async"), 2, []) is not { } calls) return;
-        context.Trace?.Touch("fw", LocationsKey);
+        context.Trace?.Touch("fw?", LocationsKey);
         foreach (var call in calls)
         {
             // A forwarder on a base controller is followed from its callers: its own folder is no controller's.
