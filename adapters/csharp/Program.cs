@@ -39,7 +39,7 @@ Heartbeat.Start(TimeSpan.FromSeconds(10), () =>
     catch (Exception) when (warm is not null) { }
 });
 
-const string AdapterVersion = "0.1.45";
+const string AdapterVersion = "0.1.48";
 CapturedWorkspace? workspace = null;
 string mode = "no_execution";
 var extensionPaths = new List<string>();
@@ -171,6 +171,10 @@ async Task EnsureLoadedAsync()
 
     void FrameworkBound(int files)
     {
+        // A facade call that registered nothing (#1243): one line each, in a fixed order, and not part of any snapshot.
+        var notes = new List<string>();
+        while (Proofmesh.Adapter.CSharp.DependencyInjection.Notes.TryDequeue(out var note)) notes.Add(note);
+        foreach (var note in notes.Distinct().Order(StringComparer.Ordinal)) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"DI facade call not followed: {note}" } });
         if (warm is not null) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"framework bound in {files} of {projectOf.Count} files" } });
     }
 }
