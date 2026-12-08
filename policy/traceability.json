@@ -7809,7 +7809,11 @@
     ],
     "FR11845": [
       "packages/proofmesh/test/csharp.di-facade-1228.test.ts",
-      "packages/proofmesh/test/csharp.mvc-views-1229.test.ts"
+      "packages/proofmesh/test/csharp.mvc-views-1229.test.ts",
+      "packages/proofmesh/test/csharp-warm-di-facade-1228.test.ts"
+    ],
+    "FR11846": [
+      "packages/proofmesh/test/csharp-warm-di-facade-1228.test.ts"
     ]
   },
   "manual": {

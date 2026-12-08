@@ -46,11 +46,19 @@ public sealed class DependencyInjection : IExtractor
                 }
                 // Only a call that writes its type arguments can hand a wrapper types it has no argument to infer them from; the rest are not bound.
                 else if (GenericName(invocation) && model.GetSymbolInfo(invocation).Symbol is IMethodSymbol { IsGenericMethod: true } called && called.OriginalDefinition.DeclaringSyntaxReferences.Length > 0)
-                    foreach (var (name, inner, types) in Wrapped(context, called, 2))
+                {
+                    var chain = new List<IMethodSymbol>();
+                    var registrations = Wrapped(context, called, 2, chain).ToList();
+                    // A call site shares a key with every wrapper its registrations went through, and a wrapper that hands its own type
+                    // parameters on to one shares its own key with its file, so a warm process reads the call sites again when any of their bodies changes (#1206).
+                    foreach (var m in chain) context.Trace?.Touch("fw", Wrapper(m));
+                    if (registrations.Any(r => r.Types.Any(t => t is ITypeParameterSymbol)))
+                        foreach (var m in called.TypeArguments.OfType<ITypeParameterSymbol>().Select(t => t.DeclaringMethod).OfType<IMethodSymbol>().Distinct<IMethodSymbol>(SymbolEqualityComparer.Default))
+                            context.Trace?.Touch("fw", Wrapper(m));
+                    var wrapper = called.ReducedFrom ?? called.OriginalDefinition;
+                    foreach (var (name, inner, types) in registrations)
                     {
-                        if (types.FirstOrDefault() is not { } service || context.LocalIdOf(service) is not { } serviceId) continue;
-                        var wrapper = called.ReducedFrom ?? called.OriginalDefinition;
-                        context.Trace?.Touch("fw", Wrapper(wrapper));
+                        if (types.Any(t => t is ITypeParameterSymbol) || types.FirstOrDefault() is not { } service || context.LocalIdOf(service) is not { } serviceId) continue;
                         context.RegisterService(serviceId);
                         var implementation = types.Count > 1 ? types[1] : service;
                         if (implementation is not INamedTypeSymbol type || context.LocalIdOf(type) is not { } implementationId) continue;
@@ -59,6 +67,7 @@ public sealed class DependencyInjection : IExtractor
                         detail["wrapper"] = $"{wrapper.ContainingType.ToDisplayString()}.{wrapper.Name}";
                         context.Relate("registered_as", implementationId, invocation, serviceId, detail);
                     }
+                }
             foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>())
                 if (declaration.AttributeLists.Count > 0) RegisterExports(context, model, declaration);
         }
@@ -114,16 +123,17 @@ public sealed class DependencyInjection : IExtractor
 
     /// <summary>
     /// The registrations a call to a repository method makes through its body, each with the inner method's name, its lifetime and its
-    /// type arguments with the call's substituted for the wrapper's type parameters; a registration that still names a type parameter is
-    /// skipped. Follows wrappers of wrappers up to <paramref name="depth"/> methods deep.
+    /// type arguments with the call's substituted for the wrapper's type parameters (a type parameter the call does not fix stays one).
+    /// Follows wrappers of wrappers up to <paramref name="depth"/> methods deep, adding each wrapper it reads to <paramref name="chain"/>.
     /// </summary>
-    // shortcut: only generic type arguments are followed (not typeof, instances or factories), and a warm process re-reads a call site when its innermost wrapper changes, not an outer one.
-    private static IEnumerable<(string Name, string Lifetime, List<ITypeSymbol> Types)> Wrapped(ExtractionContext context, IMethodSymbol called, int depth)
+    // shortcut: only generic type arguments are followed (not typeof, instances or factories); follow those when a repository's facade takes them.
+    private static IEnumerable<(string Name, string Lifetime, List<ITypeSymbol> Types)> Wrapped(ExtractionContext context, IMethodSymbol called, int depth, List<IMethodSymbol> chain)
     {
         if (depth == 0) yield break;
         // An extension method called on its receiver is the reduced form, whose type parameters are not those its body names.
         if (called.ReducedFrom is { } unreduced) called = unreduced.Construct([.. called.TypeArguments]);
         var definition = called.OriginalDefinition;
+        chain.Add(definition);
         ITypeSymbol Substitute(ITypeSymbol t) => t is ITypeParameterSymbol p && SymbolEqualityComparer.Default.Equals(p.DeclaringMethod, definition) ? called.TypeArguments[p.Ordinal] : t;
         foreach (var reference in definition.DeclaringSyntaxReferences)
         {
@@ -134,10 +144,9 @@ public sealed class DependencyInjection : IExtractor
             {
                 if (model.GetSymbolInfo(invocation).Symbol is not IMethodSymbol { IsGenericMethod: true } inner) continue;
                 var types = inner.TypeArguments.Select(Substitute).ToList();
-                if (types.Any(t => t is ITypeParameterSymbol)) continue;
                 if (Lifetimes.TryGetValue(inner.Name, out var lifetime) && InNamespace(inner, "Microsoft.Extensions.DependencyInjection")) yield return (inner.Name, lifetime, types);
                 else if (inner.OriginalDefinition.DeclaringSyntaxReferences.Length > 0 && !SymbolEqualityComparer.Default.Equals(inner.OriginalDefinition, definition))
-                    foreach (var r in Wrapped(context, inner.OriginalDefinition.Construct([.. types]), depth - 1)) yield return r;
+                    foreach (var r in Wrapped(context, inner.OriginalDefinition.Construct([.. types]), depth - 1, chain)) yield return r;
             }
         }
     }
