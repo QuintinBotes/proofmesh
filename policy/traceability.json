@@ -7944,6 +7944,18 @@
     ],
     "FR12006": [
       "packages/proofmesh/test/csharp-warm-framework-gathers-1196.test.ts"
+    ],
+    "FR12020": [
+      "packages/proofmesh/test/csharp-warm-view-locations-1252.test.ts"
+    ],
+    "FR12021": [
+      "packages/proofmesh/test/csharp-warm-view-locations-1252.test.ts"
+    ],
+    "FR12022": [
+      "packages/proofmesh/test/csharp-warm-view-locations-1252.test.ts"
+    ],
+    "FR12023": [
+      "packages/proofmesh/test/csharp-warm-view-locations-1252.test.ts"
     ]
   },
   "manual": {

@@ -194,7 +194,8 @@ public sealed class FrameworkTrace(DeclarationIndex index)
 /// and reference assemblies in order. The next index reads again only the files an edit reaches (<see cref="Plan"/>, <see cref="Run"/>):
 /// the changed files, a .cs file added or removed among them, read against an empty file; the files that bind against a declaration they changed, followed by name (<see cref="Surfaces"/>); the files whose
 /// facts cite one of those; and every file that shares a key with one read again (a constructed implementation, a request, a framework
-/// symbol, an endpoint's versions), or looks up a service whose registration comes or goes. Their facts are emitted again, every other
+/// symbol, an endpoint's versions), or reads a key that a changed file, or one that binds a changed declaration, writes (a view location
+/// list, a view forwarder's or DI wrapper's body, which a reader binds from the compilation itself, so a reader reaches no writer: #1252), or looks up a service whose registration comes or goes. Their facts are emitted again, every other
 /// fact is kept. EF models and Refit clients relate each mapping and call to the file that registered it and share keys by entity, context
 /// and client, so their Finish runs again over the files read again (#1196). A rule whose Finish reads what it gathered across files
 /// (assembly scans, conventional routes, EF migrations) must gather from those files what it gathered before, and nothing when a
@@ -320,6 +321,9 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         // again unread, and only its readers follow a registration that comes or goes.
         static bool Shares(string key) => key.StartsWith("ctor\0", StringComparison.Ordinal) || key.StartsWith("req\0", StringComparison.Ordinal) || key.StartsWith("fw\0", StringComparison.Ordinal) || key.StartsWith("ver\0", StringComparison.Ordinal)
             || key.StartsWith("ef\0", StringComparison.Ordinal) || key.StartsWith("efctx\0", StringComparison.Ordinal) || key.StartsWith("refit\0", StringComparison.Ordinal);
+        // Keys read across files: a writer ("fw+") brings in every reader ("fw?") of its key only when what it writes may have changed (its file
+        // changed or binds a declaration that did); a writer read again for another key writes what it wrote, and a reader brings in nothing (#1252).
+        string? Joins(string key, string file) => Shares(key) ? key : key.StartsWith("fw+\0", StringComparison.Ordinal) && scope.Probed.Contains(file) ? $"fw?\0{key[4..]}" : null;
         // A constructor whose calls a Finish over all a rule gathered reads (an EF table name built from its argument): only that Finish follows it.
         static bool Watched(string key) => key.StartsWith("efnew\0", StringComparison.Ordinal);
         var read = new HashSet<string>(scope.Read, StringComparer.Ordinal);
@@ -359,10 +363,10 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
                 foreach (var f in read.ToList())
                     foreach (var k in Trace.Touches.GetValueOrDefault(f) ?? [])
                         if (Watched(k) && touchers[k].Contains("")) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {Key(k)}{Chain(f, k)}");
-                        else if (Shares(k))
-                            foreach (var g in touchers[k])
+                        else if (Joins(k, f) is { } j)
+                            foreach (var g in touchers.GetValueOrDefault(j) ?? [])
                             {
-                                if (g.Length == 0) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {Key(k)}{Chain(f, k)}");
+                                if (g.Length == 0) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {Key(j)}{Chain(f, k)}");
                                 if (read.Add(g)) (grew, via[g], from[g]) = (true, k, f);
                             }
             }
@@ -374,10 +378,10 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
             foreach (var (f, keys) in now.Touches)
                 foreach (var k in keys)
                     if (Watched(k) && touchers.TryGetValue(k, out var watching) && watching.Contains("")) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {Key(k)}{Chain(f, k)}");
-                    else if (Shares(k) && touchers.TryGetValue(k, out var others))
+                    else if (Joins(k, f) is { } j && touchers.TryGetValue(j, out var others))
                         foreach (var g in others)
                         {
-                            if (g.Length == 0) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {Key(k)}{Chain(f, k)}");
+                            if (g.Length == 0) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {Key(j)}{Chain(f, k)}");
                             if (read.Add(g)) (more, via[g], from[g]) = (true, k, f);
                         }
             var registeredNow = seeded.Concat(now.Touches.Values.SelectMany(v => v).Where(k => k.StartsWith("svc+\0", StringComparison.Ordinal)).Select(k => k[5..])).ToHashSet(StringComparer.Ordinal);
