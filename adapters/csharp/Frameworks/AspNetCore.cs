@@ -18,7 +18,7 @@ namespace Proofmesh.Adapter.CSharp;
 /// folders (an area's own folders first), or the action's name when none is given, or the ~/ path it names (#1229). The link rests on that
 /// convention, so it is inferred; a name that finds no view, or is not a constant, stays unresolved.
 /// </summary>
-public sealed class AspNetCore : IExtractor, IGathers
+public sealed class AspNetCore : IExtractor
 {
     public string Id => "aspnet_core";
 
@@ -105,6 +105,9 @@ public sealed class AspNetCore : IExtractor, IGathers
                 {
                     var area = BaseTypes(controller).SelectMany(t => t.GetAttributes()).FirstOrDefault(a => IsType(a.AttributeClass, Mvc, "AreaAttribute"))?.ConstructorArguments.FirstOrDefault().Value as string;
                     unrouted.Add(new Unrouted(context, context.Compilation.AssemblyName!, controllerName, actionName, area, selector.Verbs, selector.Site, actionId));
+                    // A warm process reads an action with every conventional route that reaches its project, and relates its routes to the action's file (#1196).
+                    context.Trace?.Touch("gather?", $"route#{context.Compilation.AssemblyName}");
+                    context.Trace?.Entry(("route", unrouted.Count - 1));
                     continue;
                 }
                 var route = Token.Replace(template, m => m.Groups[1].Value.Equals("controller", StringComparison.OrdinalIgnoreCase) ? controllerName : actionName);
@@ -289,17 +292,23 @@ public sealed class AspNetCore : IExtractor, IGathers
                 if (member.NameEquals?.Name.Identifier.Text is { } key && Text(model, member.Expression) is { } value) defaults[key] = value;
         var parts = context.Compilation.References.OfType<CompilationReference>().Select(r => r.Compilation.AssemblyName!).Append(context.Compilation.AssemblyName!).ToHashSet(StringComparer.Ordinal);
         var name = Argument("name") is { } n ? Text(model, n.Expression) ?? "" : "";
-        conventional.Add(new Conventional(context, name, Argument("pattern") is { } p ? Text(model, p.Expression) : null, defaults, parts, invocation));
+        var template = Argument("pattern") is { } p ? Text(model, p.Expression) : null;
+        conventional.Add(new Conventional(context, name, template, defaults, parts, invocation));
+        // What the route gives the actions of each project it reaches, so a warm process reads them again when it changes (#1196); and
+        // that a route exists, which an action no route reaches reads.
+        var gives = $"{name}\u0001{template ?? "\u0002"}\u0001{string.Join(",", defaults.OrderBy(d => d.Key, StringComparer.OrdinalIgnoreCase).Select(d => $"{d.Key}={d.Value}"))}";
+        foreach (var part in parts) context.Trace?.Touch("gather+", $"route#{part}\0{gives}");
+        context.Trace?.Touch("gather+", "route\0");
     }
-
-    /// <summary>The conventional routes and the actions they route, which relate nothing without such an action (#1196).</summary>
-    public IEnumerable<(bool Live, object State)> Parts => [(unrouted.Count > 0, (conventional, unrouted))];
 
     public void Finish()
     {
-        foreach (var a in unrouted)
+        for (var i = 0; i < unrouted.Count; i++)
         {
+            var a = unrouted[i];
+            a.Context.Trace?.Enter(("route", i));
             var reach = conventional.Where(t => t.Parts.Contains(a.Assembly)).ToList();
+            if (reach.Count == 0) a.Context.Trace?.Touch("gather?", "route");
             var routed = false;
             foreach (var t in reach)
             {

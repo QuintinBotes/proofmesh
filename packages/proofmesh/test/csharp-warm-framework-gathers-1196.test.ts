@@ -5,8 +5,8 @@ import { cli, tmpDir } from './helpers.js'
 
 // #1196: EF models and Refit clients relate each table mapping and client call to the file that registered it, and share keys by entity,
 // context and client, so a warm C# adapter's framework stage reads again only the files an edit to an entity, a DbContext or a Refit
-// interface reaches, not every file. A rule whose Finish still reads all it gathered (conventional routes) runs the whole stage when a file
-// read again shares a key with it, and says how the edit reached that key (#1244). Each index seals what a cold index seals. FR12000 to
+// interface reaches, not every file. A rule whose Finish still reads all it gathered (an EF6 table name built from every constructor call)
+// runs the whole stage when a file read again shares a key with it, and says how the edit reached that key (#1244). Each index seals what a cold index seals. FR12000 to
 // FR12005 are the trace; FR12006 lists them.
 const WARM = { PROOFMESH_WARM: '1', PROOFMESH_LOG_LEVEL: 'debug', PROOFMESH_WARM_IDLE_MS: '120000' }
 const started = new Set<number>()
@@ -96,20 +96,21 @@ describe('#1196 a warm C# adapter reads again only what an EF or Refit edit reac
     expect(same(warm, repo).bound).toEqual([3, 14])
   }, 600_000)
 
-  it('FR12005 a file read again that shares an endpoint with a conventional route runs the whole stage and says how the edit reached it', () => {
+  it('FR12005 a file read again that builds an EF6 table name a Finish reads from every constructor call runs the whole stage and says how the edit reached it', () => {
     const repo = tmpDir('pm-cs-fwg-routes-')
     write(repo, 'src/Web/Web.csproj', '<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>\n')
     write(repo, 'src/Web/Program.cs', 'using Microsoft.AspNetCore.Builder;\nvar app = WebApplication.CreateBuilder(args).Build();\napp.MapControllerRoute("default", "{controller}/{action}");\napp.Run();\n')
     write(repo, 'src/Web/HomeController.cs', 'using Microsoft.AspNetCore.Mvc;\nnamespace Web;\npublic class HomeController : Controller { public string Index() => "home"; }\n')
     const ping = (body: string) => `using Microsoft.AspNetCore.Mvc;\nnamespace Web;\npublic class AController : Controller { [HttpGet("Other/Ping")] public string Ping() => "${body}"; }\n`
     write(repo, 'src/Web/A.cs', ping('a'))
-    write(repo, 'src/Web/B.cs', 'using Microsoft.AspNetCore.Mvc;\nnamespace Web;\npublic class BController : Controller { [HttpGet("Other/Ping")] public string Ping() => "b"; [Route("Home/Index")] public string Index() => "b"; }\n')
+    write(repo, 'src/Web/B.cs', 'using Microsoft.AspNetCore.Mvc;\nnamespace Web;\npublic class BController : Controller { [HttpGet("Other/Ping")] public string Ping() => "b"; [Route("Home/Index")] public string Index() => "b"; }\npublic static class BSetup { public static object Legacy() => new LegacyConfig("legacy"); }\n')
+    write(repo, 'src/Web/Legacy.cs', 'namespace System.Data.Entity.ModelConfiguration { public class EntityTypeConfiguration<T> where T : class { protected void ToTable(string name) { } } }\nnamespace Web { public class Legacy { public int Id { get; set; } }\n  internal class LegacyConfig : System.Data.Entity.ModelConfiguration.EntityTypeConfiguration<Legacy> { public LegacyConfig(string name) { ToTable(name); } } }\n')
     const warm = fresh(repo)
-    expect(same(warm, repo).bound).toEqual([4, 4])
-    // A.cs shares its endpoint with B.cs, and B.cs shares ANY Home/Index with the endpoint the conventional route gives HomeController.Index.
+    expect(same(warm, repo).bound).toEqual([5, 5])
+    // A.cs shares its endpoint with B.cs, which constructs the EF6 configuration whose table name a Finish reads from every constructor call.
     write(repo, 'src/Web/A.cs', ping('a2'))
     const { bound, why } = same(warm, repo)
-    expect(bound).toEqual([4, 4])
-    expect(why).toMatch(/^a Finish over all a rule gathered touches fw fw#endpoint#ANY Home\/Index \(rule aspnet_core\) via A\.cs → fw fw#endpoint#GET Other\/Ping → fw fw#endpoint#ANY Home\/Index$/)
+    expect(bound).toEqual([5, 5])
+    expect(why).toMatch(/^a Finish over all a rule gathered touches efnew Web\.LegacyConfig\.LegacyConfig\(string\) \(rule entity_framework\) via A\.cs → fw fw#endpoint#GET Other\/Ping → efnew Web\.LegacyConfig\.LegacyConfig\(string\)$/)
   }, 600_000)
 })

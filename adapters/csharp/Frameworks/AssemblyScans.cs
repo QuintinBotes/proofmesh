@@ -14,7 +14,7 @@ namespace Proofmesh.Adapter.CSharp;
 /// so may match) get an <c>assembly_scan_match</c> record. A filter that cannot be read leaves every class of the scanned assemblies possible. A helper that takes the
 /// assembly as a parameter is not a scan site itself; its call sites carry the assemblies, and the helper's filter.
 /// </summary>
-public sealed class AssemblyScans : IExtractor, IGathers
+public sealed class AssemblyScans : IExtractor
 {
     public string Id => "assembly_scans";
 
@@ -33,15 +33,14 @@ public sealed class AssemblyScans : IExtractor, IGathers
     ];
 
     private sealed record Scan(ExtractionContext Context, SyntaxNode Node, string Owner, string What, HashSet<string> Assemblies, HashSet<string>? Atoms, string? ViaMethod);
-    private sealed record Declared(INamedTypeSymbol Type, string Id);
+    private sealed record Declared(ExtractionContext Context, INamedTypeSymbol Type, string Id);
 
     private readonly List<Scan> scans = [];
     private readonly List<Declared> classes = [];
     // A scan inside a helper whose assembly is a parameter: the filter it reads (null: unrestricted), or the helper it hands the parameter on to.
     private readonly Dictionary<string, List<(HashSet<string>? Atoms, string? Via)>> helpers = new(StringComparer.Ordinal);
-
-    /// <summary>The scans and helpers, live when there is one; the classes, which match nothing without a scan (#1196).</summary>
-    public IEnumerable<(bool Live, object State)> Parts => [(scans.Count > 0 || helpers.Count > 0, (scans, helpers)), (scans.Count > 0 || helpers.Count > 0, classes)];
+    // The scans (true) and classes (false) by index, in the order they were read.
+    private readonly List<(bool Scan, int At)> read = [];
 
     public void Extract(ExtractionContext context)
     {
@@ -52,7 +51,11 @@ public sealed class AssemblyScans : IExtractor, IGathers
             {
                 if (node is BaseTypeDeclarationSyntax and not InterfaceDeclarationSyntax and not EnumDeclarationSyntax && model.GetDeclaredSymbol(node) is INamedTypeSymbol type && context.LocalIdOf(type) is not null)
                 {
-                    classes.Add(new Declared(type, context.LocalIdOf(type)!));
+                    classes.Add(new Declared(context, type, context.LocalIdOf(type)!));
+                    read.Add((false, classes.Count - 1));
+                    // A warm process reads a class with every scan of its assembly, and relates its matches to the class's file (#1196).
+                    context.Trace?.Touch("gather?", $"scan#{type.ContainingAssembly?.Name}");
+                    context.Trace?.Entry(("class", classes.Count - 1));
                     continue;
                 }
                 ExpressionSyntax? receiver = null;
@@ -113,19 +116,34 @@ public sealed class AssemblyScans : IExtractor, IGathers
                     {
                         if (!helpers.TryGetValue(key, out var list)) helpers[key] = list = [];
                         list.Add((atoms, via));
+                        // The scans that hand their assembly to the helper read its filter (#1196).
+                        context.Trace?.Touch("gather+", $"scanvia#{key}\0{Content(atoms)}\u0001{via}");
                     }
+                    if (via is not null) context.Trace?.Touch("gather?", $"scanvia#{via}");
                     continue;
                 }
                 scans.Add(new Scan(context, node, owner, what, scope, atoms, via));
+                read.Add((true, scans.Count - 1));
+                if (via is not null) context.Trace?.Touch("gather?", $"scanvia#{via}");
+                context.Trace?.Entry(("scan", scans.Count - 1));
             }
         }
     }
 
     public void Finish()
     {
-        foreach (var scan in scans)
+        var resolved = scans.Select(s => s.ViaMethod is null ? s.Atoms : Resolve(s.ViaMethod, 0)).ToList();
+        foreach (var (isScan, i) in read)
         {
-            var atoms = scan.ViaMethod is null ? scan.Atoms : Resolve(scan.ViaMethod, 0);
+            if (!isScan)
+            {
+                Match(classes[i], i, resolved);
+                continue;
+            }
+            var (scan, atoms) = (scans[i], resolved[i]);
+            scan.Context.Trace?.Enter(("scan", i));
+            // What the scan finds in each assembly, so a warm process reads that assembly's classes again when it changes (#1196).
+            foreach (var assembly in scan.Assemblies) scan.Context.Trace?.Touch("gather+", $"scan#{assembly}\0{scan.What}\u0001{Content(atoms)}");
             var detail = new Dictionary<string, string>
             {
                 ["rule"] = "assembly_scan",
@@ -135,19 +153,27 @@ public sealed class AssemblyScans : IExtractor, IGathers
             };
             if (atoms is not null && scan.Assemblies.Count > 0) detail["filter"] = Describe(atoms);
             scan.Context.Unresolved("registered_as", scan.Owner, scan.Node, "outside_capability", detail);
-            if (atoms is null || scan.Assemblies.Count == 0) continue;
-            foreach (var c in classes)
-            {
-                if (c.Type.ContainingAssembly is not { } assembly || !scan.Assemblies.Contains(assembly.Name) || !Matches(c.Type, atoms)) continue;
-                // Sourced on the class, so the records of one scan are not one relationship.
-                scan.Context.Unresolved("registered_as", c.Id, scan.Node, "outside_capability", new Dictionary<string, string>
-                {
-                    ["rule"] = "assembly_scan_match", ["scan"] = scan.What, ["filter"] = Describe(atoms),
-                    ["at"] = $"{scan.Context.PathOf(scan.Node.SyntaxTree)}:{scan.Node.GetLocation().GetLineSpan().StartLinePosition.Line + 1}",
-                });
-            }
         }
     }
+
+    /// <summary>The scans a class matches, related to the class's file in the order of the scans.</summary>
+    private void Match(Declared c, int at, List<HashSet<string>?> resolved)
+    {
+        c.Context.Trace?.Enter(("class", at));
+        for (var i = 0; i < scans.Count; i++)
+        {
+            var (scan, atoms) = (scans[i], resolved[i]);
+            if (atoms is null || c.Type.ContainingAssembly is not { } assembly || !scan.Assemblies.Contains(assembly.Name) || !Matches(c.Type, atoms)) continue;
+            // Sourced on the class, so the records of one scan are not one relationship.
+            scan.Context.Unresolved("registered_as", c.Id, scan.Node, "outside_capability", new Dictionary<string, string>
+            {
+                ["rule"] = "assembly_scan_match", ["scan"] = scan.What, ["filter"] = Describe(atoms),
+                ["at"] = $"{scan.Context.PathOf(scan.Node.SyntaxTree)}:{scan.Node.GetLocation().GetLineSpan().StartLinePosition.Line + 1}",
+            });
+        }
+    }
+
+    private static string Content(HashSet<string>? atoms) => atoms is null ? "\u0002" : string.Join(",", atoms.Order(StringComparer.Ordinal));
 
     private HashSet<string>? Resolve(string key, int depth)
     {

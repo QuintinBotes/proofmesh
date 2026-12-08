@@ -7957,6 +7957,25 @@
     "FR12023": [
       "packages/proofmesh/test/csharp-warm-view-locations-1252.test.ts"
     ]
+,
+    "FR12080": [
+      "packages/proofmesh/test/csharp-warm-routes-scans-1196.test.ts"
+    ],
+    "FR12081": [
+      "packages/proofmesh/test/csharp-warm-routes-scans-1196.test.ts"
+    ],
+    "FR12082": [
+      "packages/proofmesh/test/csharp-warm-routes-scans-1196.test.ts"
+    ],
+    "FR12083": [
+      "packages/proofmesh/test/csharp-warm-routes-scans-1196.test.ts"
+    ],
+    "FR12084": [
+      "packages/proofmesh/test/csharp-warm-routes-scans-1196.test.ts"
+    ],
+    "FR12085": [
+      "packages/proofmesh/test/csharp-warm-routes-scans-1196.test.ts"
+    ]
   },
   "manual": {
     "FR11863": "A maintainer builds the C# adapter (dotnet build adapters/csharp -c Release) twice from the same source, in two checkouts at different paths and at two commits, and compares the SHA-256 of bin/Release/net10.0/Proofmesh.Adapter.CSharp.dll; they are equal. Done for #1227 on 2026-12-08.",
