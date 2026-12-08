@@ -194,8 +194,8 @@ public sealed class FrameworkTrace(DeclarationIndex index)
 /// symbol, an endpoint's versions), or looks up a service whose registration comes or goes. Their facts are emitted again, every other
 /// fact is kept. A rule whose Finish reads what it gathered across files (assembly scans, conventional routes, EF models and migrations,
 /// Refit clients, typed executors) must gather from those files what it gathered before, and nothing when a declaration changed; its Finish
-/// is kept. Anything else (a project or its references changed, a file in several projects or moved between them, a Razor file, a split
-/// type, a rule that failed, more than half the files) runs the whole stage.
+/// is kept. Anything else (a project or its references changed, a file in several projects or moved between them, a Razor file other than one
+/// whose edit kept its generated C# outside method bodies, a split type, a rule that failed, more than half the files) runs the whole stage.
 /// </summary>
 public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dictionary<string, (SyntaxTree Tree, LoadedProject Project)> Files, List<(string Project, List<string?> Paths, List<MetadataReference> Metadata)> Projects, HashSet<string> Shared, bool[] Live)
 {
@@ -222,7 +222,7 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
 
     /// <summary>What an index reads again of this run, worked out while the index still holds the declarations of the files as they were.</summary>
     public sealed record Scope(Dictionary<string, (SyntaxTree Tree, LoadedProject Project)> Files, List<(string Project, List<string?> Paths, List<MetadataReference> Metadata)> Projects, HashSet<string> Shared,
-        List<string> Changed, HashSet<string> Read, HashSet<string> Probed, bool Declarations, Dictionary<string, (string Dump, bool Live)[]> Before);
+        List<string> Changed, HashSet<string> Read, HashSet<string> Probed, bool Declarations, Dictionary<string, (string Dump, bool Live)[]> Before, HashSet<string> Markup);
 
     /// <summary>The files an edit reaches, or null when the whole stage must run again.</summary>
     public Scope? Plan(List<LoadedProject> projects, DeclarationIndex index, Func<List<IExtractor>> rules)
@@ -248,6 +248,8 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         if (Trace.Symbols.Any(s => s.From.File is null && s.From.Order[0] == 0) || Trace.Relationships.Any(r => r.From.File is null && r.From.Order[0] == 0)) return Stop<Scope>("a fact was emitted outside any file");
         HashSet<string> types = new(StringComparer.Ordinal), holders = new(StringComparer.Ordinal), members = new(StringComparer.Ordinal);
         var declarations = false;
+        // The Razor files whose edit left their generated C# the same outside method bodies: markup, and code in `@{ }` blocks and statements (#1240).
+        var markup = new HashSet<string>(StringComparer.Ordinal);
         foreach (var path in changed)
         {
             var (was, now, project) = At(path);
@@ -257,6 +259,7 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
             {
                 case null: return Stop<Scope>("a declaration other files bind without writing its name changed");
                 case true: declarations = true; break;
+                case false when was is not null && now is not null && Razor.IsRazor(path): markup.Add(path); break;
             }
         }
         var probed = changed.ToHashSet(StringComparer.Ordinal);
@@ -281,10 +284,12 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         string? fan = null;
         bool Cites(string? path) => path is not null && probed.Contains(path);
         string? Home(FactRef? r) => r?.File ?? (r?.Symbol is { } id ? index.PathOfId(id) : null);
-        foreach (var (cited, from) in Trace.Symbols.Select(s => (Cited: s.Fact.Path, s.From)).Concat(Trace.Relationships.Select(r => (Cited: new[] { r.Fact.Site.Path, Home(r.Fact.Source), Home(r.Fact.Target) }.FirstOrDefault(Cites), r.From))))
+        foreach (var (cited, from, view) in Trace.Symbols.Select(s => (Cited: s.Fact.Path, s.From, View: false)).Concat(Trace.Relationships.Select(r => (Cited: new[] { r.Fact.Site.Path, Home(r.Fact.Source), Home(r.Fact.Target) }.FirstOrDefault(Cites), r.From, View: r.Fact.Detail?.GetValueOrDefault("rule") == "mvc_view"))))
         {
             if (!Cites(cited)) continue;
             if (from.File is null) return Stop<Scope>($"a Finish over all a rule gathered cites {cited} (rule {ids[RuleOf(from)]})");
+            // A controller renders a view by the view's path and class, which an edit to the view's markup leaves as they were.
+            if (view && markup.Contains(cited!)) continue;
             if (read.Add(from.File)) fan ??= $"{from.File}, whose facts of rule {ids[RuleOf(from)]} cite {cited}";
         }
         if (read.Count * 2 > files.Count) return Stop<Scope>($"an edit reaches more than half the files ({read.Count} of {files.Count}), first {fan ?? $"{probed.First()}, which writes a name the edit changed"}");
@@ -292,7 +297,7 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         foreach (var path in probed)
             if (At(path) is var (was, _, project) && Dumps(project, was is null ? [] : [was], index, rules()) is { } dumps) before[path] = dumps;
             else return Stop<Scope>($"a rule failed on {path}");
-        return new(files, shapes, shared, changed, read, probed, declarations, before);
+        return new(files, shapes, shared, changed, read, probed, declarations, before, markup);
     }
 
     /// <summary>
@@ -407,7 +412,8 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         string? Reach()
         {
             // A removed file is read as an empty one.
-            var hit = read.FirstOrDefault(p => scope.Files.TryGetValue(p, out var f) ? Razor.IsRazor(p) || scope.Shared.Contains(p) || parts.Contains(f.Tree) : !Files.ContainsKey(p));
+            // A Razor file is read again only when its edit kept its generated C# outside method bodies (#1240).
+            var hit = read.FirstOrDefault(p => scope.Files.TryGetValue(p, out var f) ? Razor.IsRazor(p) && !scope.Markup.Contains(p) || scope.Shared.Contains(p) || parts.Contains(f.Tree) : !Files.ContainsKey(p));
             if (hit is null && read.Count * 2 <= scope.Files.Count) return null;
             // More than half: the key that brought in the most files.
             var key = hit is null ? via.Values.GroupBy(k => k).MaxBy(g => g.Count())?.Key : via.GetValueOrDefault(hit);

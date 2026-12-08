@@ -66,11 +66,11 @@ describe('FR8590 a file no other file can read is analysed alone when it is adde
     expect(await add(added)).toEqual({ again: [], changed: [] })
   })
 
-  it('a file that starts naming it re-analyses the project, and removing it again re-analyses nothing else', async () => {
+  it('a file whose body starts naming it re-analyses only that file (FR11962), and removing it again re-analyses nothing else', async () => {
     const u9 = { 'App/U9.cs': 'public static class U9 { public static int Run() => 9; }\n' }
     const withU9 = { ...files, ...u9 }
     const named = await add({ 'App/U1.cs': files['App/U1.cs']!.replace('Open();', 'Open() + U9.Run();') }, analysed(withU9), withU9)
-    expect(named.again).toEqual(['App/U1.cs', 'App/U2.cs', 'App/U3.cs', 'App/U9.cs'])
+    expect(named.again).toEqual(['App/U1.cs'])
     const removed = await baseline, had = await analysed(withU9)
     expect([...removed].filter(([p, a]) => a.key !== had.get(p)!.key).map(([p]) => p)).toEqual([])
   }, 60000)
@@ -78,11 +78,13 @@ describe('FR8590 a file no other file can read is analysed alone when it is adde
 
 describe('FR8591 a file that another file can read re-analyses the files that can read it when it is added', () => {
   it.each<[string, Record<string, string>, string[], string[]]>([
-    ['a type another file names', { 'App/Missing.cs': 'namespace App;\npublic static class Missing { public static int Value => 1; }\n' }, ALL, ['App/U2.cs']],
+    // U2.cs names it in a body only, so it alone is analysed again (FR11962).
+    ['a type another file names', { 'App/Missing.cs': 'namespace App;\npublic static class Missing { public static int Value => 1; }\n' }, ['App/U2.cs'], ['App/U2.cs']],
     ['an attribute another file writes without its suffix', { 'App/Tagged.cs': 'namespace App;\npublic class TaggedAttribute : System.Attribute { }\n' }, ALL, ['App/U3.cs']],
     ['an extension method', { 'App/More.cs': 'public static class More { public static string Describe(this object o) => ""; }\n' }, ALL, ['App/U3.cs']],
     ['a part of a partial type', { 'Lib/BoxMore.cs': 'namespace Lib;\npublic partial class Box { public int Open(int x) => x; }\n' }, ['App/U1.cs', 'App/U2.cs', 'App/U3.cs', 'Lib/Calc.cs'], []],
-    ['a namespace no other file declares', { 'App/Deep.cs': 'namespace App.Deep;\npublic class Thing { }\n' }, ALL, []],
+    // No file writes Deep or Thing (FR11962).
+    ['a namespace no other file declares', { 'App/Deep.cs': 'namespace App.Deep;\npublic class Thing { }\n' }, [], []],
     ['a global using', { 'App/Usings.cs': 'global using System.Text;\n' }, ALL, []],
     ['an assembly attribute', { 'App/Info.cs': '[assembly: System.Reflection.AssemblyDescription("x")]\npublic class Info { }\n' }, ALL, []],
     ['a top-level statement', { 'App/Program.cs': 'System.Console.WriteLine(1);\n' }, ALL, []],

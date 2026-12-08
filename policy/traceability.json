@@ -8049,5 +8049,29 @@
   ],
   "FR11822": [
     "packages/proofmesh/test/warm-unchanged-1230.test.ts"
+  ],
+  "FR11960": [
+    "packages/proofmesh/test/csharp-warm-razor-newfile-1240.test.ts"
+  ],
+  "FR11961": [
+    "packages/proofmesh/test/csharp-warm-razor-newfile-1240.test.ts"
+  ],
+  "FR11962": [
+    "packages/proofmesh/test/csharp-warm-razor-newfile-1240.test.ts"
+  ],
+  "FR11963": [
+    "packages/proofmesh/test/csharp-warm-razor-newfile-1240.test.ts"
+  ],
+  "FR11964": [
+    "packages/proofmesh/test/csharp-warm-razor-newfile-1240.test.ts"
+  ],
+  "FR11965": [
+    "packages/proofmesh/test/csharp-warm-razor-newfile-1240.test.ts"
+  ],
+  "FR11966": [
+    "packages/proofmesh/test/csharp-reuse.test.ts"
+  ],
+  "FR11967": [
+    "packages/proofmesh/test/csharp-warm-razor-newfile-1240.test.ts"
   ]
 }
