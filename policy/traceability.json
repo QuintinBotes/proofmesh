@@ -7804,6 +7804,21 @@
     "FR11763": [
       "packages/proofmesh/test/bloom-precompute-624.test.ts"
     ],
+    "FR11860": [
+      "packages/proofmesh/test/csharp-razor-markup-1225.test.ts"
+    ],
+    "FR11861": [
+      "packages/proofmesh/test/csharp-razor-markup-1225.test.ts"
+    ],
+    "FR11862": [
+      "packages/proofmesh/test/csharp-razor-markup-1225.test.ts"
+    ],
+    "FR11865": [
+      "packages/proofmesh/test/csharp-warm-rebuilt-1227.test.ts"
+    ],
+    "FR11866": [
+      "packages/proofmesh/test/csharp-warm-rebuilt-1227.test.ts"
+    ],
     "FR11840": [
       "packages/proofmesh/test/csharp.mvc-views-1229.test.ts"
     ],
@@ -7847,9 +7862,23 @@
     ],
     "FR11906": [
       "packages/proofmesh/test/csharp-warm-framework-files-1196.test.ts"
+    ],
+    "FR11880": [
+      "adapters/csharp/test/RazorTests.cs",
+      "packages/proofmesh/test/csharp-warm-razor-block-1236.test.ts"
+    ],
+    "FR11881": [
+      "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR11882": [
+      "packages/proofmesh/test/csharp-warm-razor-block-1236.test.ts"
+    ],
+    "FR11883": [
+      "packages/proofmesh/test/csharp-warm-razor-block-1236.test.ts"
     ]
   },
   "manual": {
+    "FR11863": "A maintainer builds the C# adapter (dotnet build adapters/csharp -c Release) twice from the same source, in two checkouts at different paths and at two commits, and compares the SHA-256 of bin/Release/net10.0/Proofmesh.Adapter.CSharp.dll; they are equal. Done for #1227 on 2026-12-08.",
     "AC34": "Maintainer approves the Trace view screenshots written by e2e/trace.spec.ts (trace-dark.png, trace-light.png). Approved on 2026-11-12 (ADR revision 20); the baselines are in docs/proofmesh/milestones/ac34/.",
     "AC35": "Integrator runs the private-codebase smoke run; results stay in eval/results/.",
     "FR074": "A maintainer reviews that .github/workflows/ci.yml runs on pull_request and push to main (not pull_request_target), with permissions limited to contents: read, no secrets and no release credentials; release signing runs only on tags (docs/proofmesh/release.md).",

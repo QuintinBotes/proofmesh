@@ -63,6 +63,17 @@ public class RazorTests
         Assert.Equal(["A()", "B()", "C()", "D(i)", "E()", "Ok()", "Ok()"], Analyse(razor).Calls);
     }
 
+    // FR11880 FR11881: a line's tag after `@Html.X()` in a code block is markup.
+    [Fact]
+    public void A_line_that_starts_with_a_tag_after_an_expression_in_a_code_block_is_markup()
+    {
+        var razor = "@using (Html.BeginForm())\n{\n    @Html.AntiForgeryToken()\n    <input type=\"text\" name=\"Name\" />\n    <button type=\"submit\">Send</button>\n}\n";
+
+        var tree = Razor.Generate("Views/Home/Contact.cshtml", razor, "App", []);
+
+        Assert.Empty(CSharpSyntaxTree.ParseText(tree.Code).GetDiagnostics());
+    }
+
     [Fact]
     public void An_escaped_at_an_address_and_a_comment_are_text()
     {

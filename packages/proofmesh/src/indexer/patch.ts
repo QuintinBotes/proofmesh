@@ -62,7 +62,7 @@ export function planPatch(prev: Database.Database, a: {
   hashes: Map<string, string>
   docs: Record<string, string>
   envFiles: Record<string, string>
-  runs: Array<{ id: string; sources: string[]; keys: Map<string, string>; alone?: (path: string) => string; rekey?: (hashes: Map<string, string>) => Map<string, string>; /** Constrained resolution reads its facts (Python with Pyright off), so it is never patched. */ constrained?: boolean }>
+  runs: Array<{ id: string; sources: string[]; keys: Map<string, string>; alone?: (path: string) => string; rekey?: (hashes: Map<string, string>) => Map<string, string>; units?: Array<{ id: string; files: string[]; depends_on?: string[] }>; /** Constrained resolution reads its facts (Python with Pyright off), so it is never patched. */ constrained?: boolean }>
   cached: (key: string) => boolean
   hasGoDigests?: boolean
 }): { adapter: string; files: Set<string>; meta: Map<string, string>; same: Map<string, string>; go: boolean; shared: Set<string>; fellBack: Set<string>; added: string[]; removed: string[] } | string {
@@ -134,7 +134,8 @@ export function planPatch(prev: Database.Database, a: {
       // For C#, an edit patches when it changes only the file's own evidence, every compilation input staying the same; an added or removed file re-analyses the files its key rule names (#860).
       if (run.id === 'csharp' && !added.length && !gone.length) {
         priorKeys ??= run.rekey!(content)
-        if (prior === undefined || prior === key || prior !== priorKeys.get(p)) return `csharp compilation inputs changed or facts are missing for ${p}`
+        if (prior === undefined || prior === key) return `csharp facts are missing for ${p}`
+        if (prior !== priorKeys.get(p)) return `csharp compilation inputs changed for ${p}: ${changedInput(run.units ?? [], p, (f) => content.get(f) !== a.hashes.get(f))}`
       }
       adapter = run.id
       files.add(p)
@@ -171,6 +172,20 @@ export function planPatch(prev: Database.Database, a: {
     }
   }
   return { adapter: adapter ?? 'syntax', files: goFiles.size ? goFiles : files, meta, same, go: goFiles.size > 0, shared, fellBack, added, removed: [...removed, ...goRemoved] }
+}
+
+/** Which input of `file`'s units changed: an edited file a unit of it (or a unit that one depends on) holds, else the units themselves. */
+function changedInput(units: Array<{ id: string; files: string[]; depends_on?: string[] }>, file: string, edited: (path: string) => boolean): string {
+  const byId = new Map(units.map((u) => [u.id, u]))
+  const seen = new Set<string>(), queue = units.filter((u) => u.files.includes(file))
+  for (const u of queue) {
+    if (seen.has(u.id)) continue
+    seen.add(u.id)
+    const f = u.files.find((x) => x !== file && edited(x))
+    if (f) return `${f} changed what other files read of it (unit ${u.id})`
+    queue.push(...(u.depends_on ?? []).flatMap((d) => byId.get(d) ?? []))
+  }
+  return 'its units changed'
 }
 
 /** Rebinding can change an untouched caller even when its new target is outside the edited file. */

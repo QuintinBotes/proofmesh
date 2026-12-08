@@ -90,7 +90,8 @@ Every tool and CLI failure carries one of these codes and a message. `details` n
 | `the workspace facts of <id> changed` | A project or workspace file changed. |
 | `evidence is left with a path that no longer has its bytes` / `a rewritten file shares its evidence with another path` | Two paths share bytes. |
 | `a re-analysed file moves a symbol` / `a new symbol takes the id of another row` | A symbol's id changed. |
-| `csharp compilation inputs changed or facts are missing for <path>` | A C# project input changed, so the files that see it are read again. |
+| `csharp compilation inputs changed for <path>: <file> changed what other files read of it (unit <unit>)` | An edit to `<file>` changed what other files of its project can read of it, so the files that see it are read again. Markup a Razor view's generated C# leaves out is not such a change. When no edited file is in the file's units, the reason ends `its units changed`: the files or projects a unit holds changed. |
+| `csharp facts are missing for <path>` | The cached facts for the file are gone, so the snapshot is built whole. |
 | `the files differ: <path> is added and no patching adapter analyses it` | A new file no patching adapter reads. |
 | `relationships outside the by-site syntax files changed` / `a by-site file changed its module or has symbols from another pass` | A Go, Java, Kotlin, PHP or Ruby edit reached beyond the syntax tier's own files. |
 | `a by-site file has out of order full-text rows` / `a by-site file cannot keep its symbol rows in order` / `an added by-site file has no free rows where a clean index writes it` | The patched Go, Java, Kotlin, PHP or Ruby rows would not match a clean index's order. |

@@ -478,7 +478,7 @@ public static class Razor
 
         /// <summary>
         /// C# from i, just after an opening brace, to the brace that closes it: its text is kept, and an element or `@:` line in it is markup.
-        /// shortcut: a `&lt;` after one of `{ } ; : &gt;` opens markup, as Razor reads it; a generic or comparison is not at a statement's start.
+        /// shortcut: a `&lt;` after one of `{ } ; : &gt;`, or first on its line, opens markup, as Razor reads it (after `@Html.AntiForgeryToken()` a line's tag is still markup, #1236); a generic or comparison is not at a statement's start.
         /// </summary>
         private void CodeBody(bool close)
         {
@@ -506,7 +506,9 @@ public static class Razor
                     return;
                 }
                 if (c == '@' && i + 1 < t.Length && t[i + 1] == ':') { Flush(i); i += 2; Markup(Mode.Line); run = i; previous = ';'; continue; }
-                if (c == '<' && i + 1 < t.Length && char.IsLetter(t[i + 1]) && previous is '{' or '}' or ';' or ':' or '>')
+                // `@Html.AntiForgeryToken()` in a block writes an expression: a statement of its own, which the compiler binds (#1236).
+                if (c == '@' && i + 1 < t.Length && IdentStart(t[i + 1]) && !char.IsLetterOrDigit(t[i - 1])) { Flush(i); var end = ImplicitEnd(i + 1); Expression(i + 1, end); i = end; run = i; previous = ';'; continue; }
+                if (c == '<' && i + 1 < t.Length && char.IsLetter(t[i + 1]) && (previous is '{' or '}' or ';' or ':' or '>' || LineStart(i)))
                 {
                     Flush(i); Markup(Mode.Element); run = i; previous = '>';
                     continue;
