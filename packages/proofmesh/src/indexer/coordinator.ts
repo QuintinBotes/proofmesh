@@ -289,11 +289,12 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     let lastAdapters: string[] = []
     try { lastAdapters = last?.state === 'published' ? (JSON.parse(metaValue(catalog, last, 'adapters') ?? '[]') as Array<{ id: string }>).map((a) => a.id) : [] } catch { /* none start early */ }
     for (const spec of registry.specs) {
-      if (!lastAdapters.includes(spec.id) || !spec.entry()) continue
+      // A warm adapter is reached or started once discovery shows work to analyse, so an unchanged tree starts none (#1230).
+      if (!lastAdapters.includes(spec.id) || !spec.entry() || (spec.warm && warmWanted())) continue
       // An extension that fails its check stops the index only if the adapter is used, as before: that adapter is started later, and checked then.
       try { catalog.verifyExtensions(spec.id) } catch { continue }
       const mb = adapterBudget(catalog.adapterConfig(repo.id, spec.id)).mb
-      early.set(spec.id, new AdapterProcess(spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), spec.id, undefined, mb, spec.warm && warmWanted() ? await warmAdapter(dataDir, repo.id, spec.id, spec.entry()!, mb) : undefined))
+      early.set(spec.id, new AdapterProcess(spec.entry()!, undefined, testMs('PROOFMESH_TEST_ADAPTER_RSS_SAMPLE_MS', 50, 2000), spec.id, undefined, mb))
       log('debug', 'adapter started before discovery', { adapter: spec.id })
     }
     progress({ phase: 'discover', done: 0, total: 0 })

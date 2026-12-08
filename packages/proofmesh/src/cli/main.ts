@@ -22,7 +22,7 @@ import { runWorkspaceLink } from './workspace-link.js'
 import { runServices } from './services.js'
 import { runDocs } from './docs.js'
 import { sha256File } from '../core/hash.js'
-import { normalizedDumpChunks, openSnapshot } from '../meshstore/snapshot.js'
+import { normalizedDumpChunks, openSnapshot, settleCompactions } from '../meshstore/snapshot.js'
 import { indexRepository, testMs } from '../indexer/coordinator.js'
 import { watch } from '../indexer/watch.js'
 import { BUILT_IN, Registry, registryFor } from '../indexer/languages.js'
@@ -738,6 +738,7 @@ export async function main(argv: string[]): Promise<number> {
         if (perFile.length) console.log(`adapter seconds per file ${perFile.join(', ')}`)
         const peaks = Object.entries(r.adapterPeakRssKb)
         if (peaks.length) console.log(`adapter peak memory ${peaks.map(([id, kb]) => `${id} ${kb >= 1048576 ? `${(kb / 1048576).toFixed(1)} GiB` : `${Math.round(kb / 1024)} MiB`}`).join(', ')}`)
+        await settleCompactions()
         return 0
       }
       case 'watch': {
