@@ -7841,6 +7841,19 @@
     ],
     "FR11846": [
       "packages/proofmesh/test/csharp-warm-di-facade-1228.test.ts"
+    ],
+    "FR11880": [
+      "adapters/csharp/test/RazorTests.cs",
+      "packages/proofmesh/test/csharp-warm-razor-block-1236.test.ts"
+    ],
+    "FR11881": [
+      "adapters/csharp/test/RazorTests.cs"
+    ],
+    "FR11882": [
+      "packages/proofmesh/test/csharp-warm-razor-block-1236.test.ts"
+    ],
+    "FR11883": [
+      "packages/proofmesh/test/csharp-warm-razor-block-1236.test.ts"
     ]
   },
   "manual": {

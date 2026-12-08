@@ -3284,3 +3284,7 @@ FR11504: MUST give FR11500 to FR11503 entries in `policy/traceability.json` and 
 - FR11863: MUST build the C# adapter so the same source gives the same assembly bytes in any checkout and at any commit (#1227): deterministic, with no source-control queries (Source Link wrote the commit and the checkout path into the PDB whose ID the assembly holds) and the project directory mapped to `/_/`.
 - FR11865: MUST make a warm C# process leave once its assembly's or its .deps.json's bytes differ from those it started with, checking their size and time about once a second while it waits and before it serves a connection, which it then refuses, so a rebuilt adapter costs one whole build, not two.
 - FR11866: MUST report the C# adapter at version 0.1.43 or later, and give each of FR11860 to FR11865 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR11880: MUST read a line that starts with an HTML tag inside a Razor C# block (`@using (...) { }`, `@if`, `@foreach`) as markup even when the previous token is `)` or an identifier, as the Razor compiler does, so the view's generated C# has no syntax error (#1236).
+- FR11881: MUST keep `@expr` and `@(...)` inside that markup, and a line's `@Html.X()` before it, read as C#.
+- FR11882: MUST patch a warm C# index after a markup-only edit inside such a block, sealing the snapshot id and `debug dump --normalized` output of a cold index.
+- FR11883: MUST give FR11880 to FR11882 entries in `policy/traceability.json` and a line in `CHANGELOG.md`.

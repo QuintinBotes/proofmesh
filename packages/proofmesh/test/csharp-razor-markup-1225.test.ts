@@ -3,7 +3,7 @@ import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { cli, tmpDir } from './helpers.js'
 
-// #1225: a Razor view whose generated C# has a syntax error (an `@using (...) { }` block whose markup is read as C#) counted its file's bytes
+// #1225: a Razor view whose generated C# has a syntax error (plain text inside an `@using (...) { }` block, which Razor reads as C#) counted its file's bytes
 // as its compilation input, so a markup-only edit re-keyed every file of its project and a warm index built whole. It now counts the
 // generated C#, which markup the generator leaves out does not change; an edit that does change it names the file. FR11860 to FR11862 are the trace.
 const WARM = { PROOFMESH_WARM: '1', PROOFMESH_LOG_LEVEL: 'debug', PROOFMESH_WARM_IDLE_MS: '120000' }
@@ -36,14 +36,14 @@ describe('#1225 a markup-only edit to a Razor view patches a warm C# index', () 
     const repo = tmpDir('pm-cs-markup-repo-')
     write(repo, 'src/Web/Web.csproj', '<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>\n')
     write(repo, 'src/Web/Controllers/HomeController.cs', 'using Microsoft.AspNetCore.Mvc;\nnamespace Web.Controllers;\npublic class HomeController : Controller { public IActionResult Index() => View(); }\n')
-    write(repo, VIEW, view('<input name="q" />'))
+    write(repo, VIEW, view('Search here'))
     const warm = fresh(repo)
     same(warm, repo)
     // FR11860 FR11861 markup appended after the block is in no generated C#: only the view is analysed again, as a cold index seals it.
     fs.appendFileSync(path.join(repo, VIEW), '<!-- note -->\n')
     expect(same(warm, repo)).toBeUndefined()
-    // FR11862 markup inside the block is copied into the generated class, which other files of the project read: the reason names the view.
-    write(repo, VIEW, view('<input name="query" />') + '<!-- note -->\n')
+    // FR11862 text inside the block is copied into the generated class, which other files of the project read: the reason names the view.
+    write(repo, VIEW, view('Search there') + '<!-- note -->\n')
     expect(same(warm, repo)).toMatch(/^csharp compilation inputs changed for src\/Web\/Controllers\/HomeController\.cs: src\/Web\/Views\/Home\/Index\.cshtml changed what other files read of it \(unit src\/Web\/Web\.csproj\)$/)
   }, 600_000)
 })
