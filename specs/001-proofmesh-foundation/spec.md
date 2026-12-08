@@ -3278,3 +3278,7 @@ FR11504: MUST give FR11500 to FR11503 entries in `policy/traceability.json` and 
 - FR11844: MUST count a service registered through a wrapper of FR11843 as registered for constructor injection, and an implementation the wrapper registers by type as one the container constructs.
 - FR11845: MUST give each of FR11840 to FR11844 and FR11846 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR11846: MUST, in a warm C# adapter's framework stage (#1196, #1206), key a call registered through wrappers (FR11843) on every wrapper it went through, and key a wrapper that hands its own type parameters on to a registration on itself, so an edit to the body of any wrapper in the chain, the outer one included, reads the call site again and the warm index seals what a cold one seals.
+- FR11880: MUST read a line that starts with an HTML tag inside a Razor C# block (`@using (...) { }`, `@if`, `@foreach`) as markup even when the previous token is `)` or an identifier, as the Razor compiler does, so the view's generated C# has no syntax error (#1236).
+- FR11881: MUST keep `@expr` and `@(...)` inside that markup, and a line's `@Html.X()` before it, read as C#.
+- FR11882: MUST patch a warm C# index after a markup-only edit inside such a block, sealing the snapshot id and `debug dump --normalized` output of a cold index.
+- FR11883: MUST give FR11880 to FR11882 entries in `policy/traceability.json` and a line in `CHANGELOG.md`.
