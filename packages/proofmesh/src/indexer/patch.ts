@@ -56,6 +56,9 @@ export const bySite = (adapter: string, file: string): boolean => adapter === 's
  * `same` holds, for each of those files whose content `prev` holds, the facts object it replayed: a file whose new facts are that
  * object again is written as `prev` holds it, as if replayed, however many files are analysed again.
  */
+/** A patch that analyses again more than this share of its adapter's files, and at least this many, is built whole instead (#1253). */
+const PATCH_MAX_SHARE = 0.05, PATCH_MIN_FILES = 100
+
 export function planPatch(prev: Database.Database, a: {
   identity: Record<string, unknown>
   paths: string[]
@@ -157,6 +160,10 @@ export function planPatch(prev: Database.Database, a: {
   for (const p of goRemoved) goFiles.add(p)
   if (goFiles.size && files.size) return 'the syntax tier and another adapter both analyse files again'
   if (!files.size && !goFiles.size) return 'no file is analysed again'
+  // A patch rewrites each changed row with every index and the change log in place, about ten times what a whole build pays for one; past a
+  // share of the patching adapter's files a whole build, which reads every other file's facts from the cache, writes sooner (#1253).
+  const again = goFiles.size || files.size, of = a.runs.find((r) => r.id === (goFiles.size ? 'syntax' : adapter))?.sources.length ?? a.paths.length
+  if (again >= (Number(process.env.PROOFMESH_TEST_PATCH_MIN_FILES) || PATCH_MIN_FILES) && again > of * PATCH_MAX_SHARE) return `${again} of ${of} files are analysed again, more than the ${PATCH_MAX_SHARE * 100}% a patch writes faster than a whole build`
   const same = new Map(replay.filter((r) => r.adapter === adapter && files.has(r.path) && content.get(r.path) === a.hashes.get(r.path)).map((r) => [r.path, r.object]))
   // Evidence IDs are content-derived. When two paths share bytes, a whole write decides
   // which path owns their common evidence by write order.

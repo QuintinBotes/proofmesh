@@ -576,6 +576,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     // A whole build checks each row's CHECK constraints once, in validate's quick_check, not per insert: an IN list is built again for every row an insert writes (#624).
     if (!patch) db.pragma('ignore_check_constraints = ON')
     if (patch) trackChanges(db)
+    // A patch's writes stay in the WAL until the seal folds them in once: a checkpoint every thousand pages wrote and synced the same hot pages again and again (#1253).
+    if (patch) db.pragma('wal_autocheckpoint = 0')
     let analysed = false
     let measuring: Measuring | undefined
     let validation: Validation | undefined
@@ -1166,11 +1168,14 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         let was: Map<string, string | null>
         try { was = new Map(base.prepare('select path, content_hash from file where path in (select value from json_each(?))').raw().all(JSON.stringify([...patch.files])) as Array<[string, string | null]>) } finally { base.close() }
         const drop = db.prepare('delete from term where term = ? and file_id = ?'), unread: string[] = []
-        for (const [p, hash] of was) {
-          const bytes = hash ? store.read(hash) : undefined
-          if (bytes) for (const t of fileTerms(p, bytes.toString('utf8')).keys()) drop.run(t, fileId(p))
-          else if (hash) unread.push(fileId(p))
-        }
+        // In one transaction: a delete at a time committed each on its own (#1253).
+        db.transaction(() => {
+          for (const [p, hash] of was) {
+            const bytes = hash ? store.read(hash) : undefined
+            if (bytes) for (const t of fileTerms(p, bytes.toString('utf8')).keys()) drop.run(t, fileId(p))
+            else if (hash) unread.push(fileId(p))
+          }
+        })()
         if (unread.length) db.prepare('delete from term where file_id in (select value from json_each(?))').run(JSON.stringify(unread))
         db.prepare('delete from term_file where file_id in (select value from json_each(?))').run(JSON.stringify(pFileIds))
       }
