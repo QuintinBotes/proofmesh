@@ -7780,6 +7780,18 @@
     "FR11741": [
       "packages/proofmesh/test/ts-signature-order-1219.test.ts"
     ],
+    "FR11780": [
+      "packages/proofmesh/test/csharp-warm-framework-spans-1223.test.ts"
+    ],
+    "FR11781": [
+      "packages/proofmesh/test/csharp-warm-framework-spans-1223.test.ts"
+    ],
+    "FR11782": [
+      "packages/proofmesh/test/csharp-warm-framework-spans-1223.test.ts"
+    ],
+    "FR11783": [
+      "packages/proofmesh/test/csharp-warm-framework-spans-1223.test.ts"
+    ],
     "FR11760": [
       "packages/proofmesh/test/bloom-precompute-624.test.ts"
     ],
@@ -7806,6 +7818,29 @@
     ],
     "FR11866": [
       "packages/proofmesh/test/csharp-warm-rebuilt-1227.test.ts"
+    ],
+    "FR11840": [
+      "packages/proofmesh/test/csharp.mvc-views-1229.test.ts"
+    ],
+    "FR11841": [
+      "packages/proofmesh/test/csharp.mvc-views-1229.test.ts"
+    ],
+    "FR11842": [
+      "packages/proofmesh/test/csharp.mvc-views-1229.test.ts"
+    ],
+    "FR11843": [
+      "packages/proofmesh/test/csharp.di-facade-1228.test.ts"
+    ],
+    "FR11844": [
+      "packages/proofmesh/test/csharp.di-facade-1228.test.ts"
+    ],
+    "FR11845": [
+      "packages/proofmesh/test/csharp.di-facade-1228.test.ts",
+      "packages/proofmesh/test/csharp.mvc-views-1229.test.ts",
+      "packages/proofmesh/test/csharp-warm-di-facade-1228.test.ts"
+    ],
+    "FR11846": [
+      "packages/proofmesh/test/csharp-warm-di-facade-1228.test.ts"
     ]
   },
   "manual": {
@@ -7962,5 +7997,23 @@
   ],
   "FR11553": [
     "packages/proofmesh/test/csharp-warm-razor-1198.test.ts"
+  ],
+  "FR11800": [
+    "packages/proofmesh/test/csharp-warm-packages-1222.test.ts"
+  ],
+  "FR11801": [
+    "packages/proofmesh/test/csharp-warm-packages-1222.test.ts"
+  ],
+  "FR11802": [
+    "packages/proofmesh/test/csharp-warm-packages-1222.test.ts"
+  ],
+  "FR11820": [
+    "packages/proofmesh/test/seal-compaction-after-publish-1226.test.ts"
+  ],
+  "FR11821": [
+    "packages/proofmesh/test/find-symbols-tests-last-1230.test.ts"
+  ],
+  "FR11822": [
+    "packages/proofmesh/test/warm-unchanged-1230.test.ts"
   ]
 }

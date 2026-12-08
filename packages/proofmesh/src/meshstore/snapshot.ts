@@ -79,8 +79,14 @@ export function faultPoint(name: string): void {
   }
 }
 
+const compactions = new Set<Promise<void>>()
+/** Resolves once every compaction a seal left running has finished; the index command waits for it before it exits. */
+export async function settleCompactions(): Promise<void> {
+  while (compactions.size) await Promise.all([...compactions])
+}
+
 /**
- * Seal a validated staging file and publish it. A crash before the catalog commit leaves the previous pointer in place. `patched` names the
+ * Seal a validated staging file and publish it. A crash before the catalog commit leaves the previous pointer in place. The replaced snapshots are compacted after the publish; see `settleCompactions`. `patched` names the
  * snapshot a patched file was copied from and the keys written since (`trackChanges`), so that snapshot's delta reads only those rows.
  */
 export async function sealAndPublish(catalog: Catalog, db: Database.Database, staging: string, snapshotId: string, repositoryId: string, keepCurrent = false, patched?: { base: string; keys: ChangedKeys }): Promise<string> {
@@ -91,7 +97,6 @@ export async function sealAndPublish(catalog: Catalog, db: Database.Database, st
   // One that could not be compacted once is not diffed again on every seal (#625), unless it is the snapshot this one replaces, which a revert may have made current again.
   const previous = catalog.currentSnapshot(repositoryId)?.id
   const tried = keepCurrent ? [] : catalog.publishedSnapshots(repositoryId).map((s) => s.id).filter((id) => id !== snapshotId && (id === previous || !fs.existsSync(keptWholeMarker(catalog.dataDir, id))))
-  const diffs = tried.map((id) => startCompaction(catalog.dataDir, id, snapshotId, [staging, target], id === patched?.base ? patched.keys : undefined))
   fsyncPath(staging)
   const digest = sha256File(staging)
   fs.chmodSync(staging, 0o444)
@@ -104,13 +109,18 @@ export async function sealAndPublish(catalog: Catalog, db: Database.Database, st
   // An earlier life of this id, kept as a delta, is not the file just sealed.
   fs.rmSync(deltaPath(catalog.dataDir, snapshotId), { force: true })
   catalog.publish(snapshotId, repositoryId, digest, keepCurrent)
-  // A snapshot that cannot be compacted stays whole, which costs space and nothing else.
-  const done = await Promise.all(diffs)
-  tried.forEach((id, i) => {
-    let compacted = false
-    try { compacted = finishCompaction(catalog.dataDir, done[i]) } catch { /* kept whole */ }
-    if (!compacted && fs.existsSync(sealedPath(catalog.dataDir, id))) try { fs.mkdirSync(path.dirname(keptWholeMarker(catalog.dataDir, id)), { recursive: true }); fs.writeFileSync(keptWholeMarker(catalog.dataDir, id), '') } catch { /* tried again next seal */ }
-  })
+  // The publish is complete. Compacting the replaced snapshots (a whole build diffs two large files, a minute or more) runs after it, off the critical path (#1226):
+  // a reader sees either the whole file or the finished delta, since the delta is renamed into place before the whole file goes, and a crash leaves the whole file.
+  const dataDir = catalog.dataDir
+  const run: Promise<void> = Promise.all(tried.map((id) => startCompaction(dataDir, id, snapshotId, [target], id === patched?.base ? patched.keys : undefined))).then((done) => {
+    // A snapshot that cannot be compacted stays whole, which costs space and nothing else.
+    tried.forEach((id, i) => {
+      let compacted = false
+      try { compacted = finishCompaction(dataDir, done[i]) } catch { /* kept whole */ }
+      if (!compacted && fs.existsSync(sealedPath(dataDir, id))) try { fs.mkdirSync(path.dirname(keptWholeMarker(dataDir, id)), { recursive: true }); fs.writeFileSync(keptWholeMarker(dataDir, id), '') } catch { /* tried again next seal */ }
+    })
+  }).catch(() => { /* kept whole */ }).finally(() => { compactions.delete(run) })
+  compactions.add(run)
   return digest
 }
 

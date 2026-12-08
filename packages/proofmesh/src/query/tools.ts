@@ -1392,6 +1392,7 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
       ${input.include_tests === false ? `and pm_is_test(f.path, ${rolesSql(ctx.db)}) = 0` : ''}
       ${prefix ? "and f.path like @path escape '\\'" : ''}
       order by case when lower(s.name) = @lower then 0 when lower(s.name) like @prefix escape '\\' then 1 when lower(s.name) like @like escape '\\' then 2 else 3 end,
+        ${input.include_tests === false ? '' : `pm_is_test(f.path, ${rolesSql(ctx.db)}),`}
         case when lower(s.name) = @lower and s.kind <> 'module' and s.kind <> 'project' and exists (select 1 from symbol p where p.file_id = s.file_id and p.kind in ('function', 'method', 'constructor')
             and p.qualified_name = substr(s.qualified_name, 1, length(s.qualified_name) - length(s.name) - 1)) then 5
           else case s.kind when 'project' then 0 when 'module' then 4 when 'method' then 3 when 'function' then 3 when 'property' then 3 when 'field' then 3

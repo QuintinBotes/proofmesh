@@ -63,19 +63,26 @@ describe('#1192 a warm adapter keeps a resident cap set from the machine', () =>
     const repo = tmpDir('pm-warm-cap-repo-')
     fs.cpSync(fixtureRepo(fixture), repo, { recursive: true })
     const d = fresh(repo)
+    // An index of an unchanged tree reaches no warm adapter (#1230), so each index after the first follows an edit.
+    const edit = fs.readdirSync(repo, { recursive: true, encoding: 'utf8' }).find((f) => f.endsWith(dll ? '.cs' : '.ts') && !f.includes('node_modules'))!
+    let n = 0
+    const touch = () => fs.appendFileSync(path.join(repo, edit), `\n// edit ${++n}\n`)
     const first = warmIndex(d, repo, dll)
     expect(first.how).toBe('started')
     // Past the 5 s after an index when it measures itself, it is still there, and the next index connects to it.
     await new Promise((r) => setTimeout(r, 7000))
     expect(alive(first.pid)).toBe(true)
+    touch()
     const second = warmIndex(d, repo, dll)
     expect(second.how).toBe('connected')
     expect(second.stderr).not.toContain('over its resident cap')
     // Over PROOFMESH_WARM_MAX_MB it leaves; the next index with the same cap names it, its resident size and the cap at info level, and starts it again.
+    touch()
     const capped = warmIndex(d, repo, dll, { PROOFMESH_WARM_MAX_MB: '1' })
     expect(capped.how).toBe('started')
     await waitFor(() => !alive(capped.pid), 20_000)
     expect(alive(capped.pid)).toBe(false)
+    touch()
     const after = warmIndex(d, repo, dll, { PROOFMESH_WARM_MAX_MB: '1' })
     expect(after.how).toBe('started')
     const line = after.stderr.split('\n').filter((l) => l.includes('over its resident cap')).map((l) => JSON.parse(l))

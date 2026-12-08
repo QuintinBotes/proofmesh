@@ -10,7 +10,9 @@ namespace Proofmesh.Adapter.CSharp;
 /// instance and factory forms, and typed HttpClients. Each links its implementation to its service. The implementation of an instance or
 /// factory registration is the static type of the instance or of what the factory returns, when that is a concrete class; otherwise the
 /// registration stays unresolved on its service. A constructor parameter of an implementation the container constructs whose type is a
-/// registered service, in any project, is an injection.
+/// registered service, in any project, is an injection. A call to a generic method of the repository whose body registers its own type
+/// parameters (<c>Register&lt;TService, TImpl&gt;() =&gt; inner.AddScoped&lt;TService, TImpl&gt;()</c>), up to two such wrappers deep, registers the
+/// call's type arguments with the inner call's lifetime, cited at the call (#1228).
 /// </summary>
 public sealed class DependencyInjection : IExtractor
 {
@@ -34,9 +36,38 @@ public sealed class DependencyInjection : IExtractor
         {
             var model = context.Model(tree);
             foreach (var invocation in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
-                if (Lifetimes.TryGetValue(InvocationName(invocation), out var lifetime)
-                    && model.GetOperation(invocation) is IInvocationOperation { TargetMethod: var method } operation && InNamespace(method, "Microsoft.Extensions.DependencyInjection"))
+                if (Lifetimes.TryGetValue(InvocationName(invocation), out var lifetime))
+                {
+                    if (model.GetOperation(invocation) is not IInvocationOperation { TargetMethod: var method } operation || !InNamespace(method, "Microsoft.Extensions.DependencyInjection")) continue;
+                    // A wrapper's own registration names its type parameters, so it registers nothing itself; its callers read it again.
+                    foreach (var wrapper in method.TypeArguments.OfType<ITypeParameterSymbol>().Select(t => t.DeclaringMethod).OfType<IMethodSymbol>().Distinct<IMethodSymbol>(SymbolEqualityComparer.Default))
+                        context.Trace?.Touch("fw", Wrapper(wrapper));
                     Register(context, model, invocation, operation, lifetime);
+                }
+                // Only a call that writes its type arguments can hand a wrapper types it has no argument to infer them from; the rest are not bound.
+                else if (GenericName(invocation) && model.GetSymbolInfo(invocation).Symbol is IMethodSymbol { IsGenericMethod: true } called && called.OriginalDefinition.DeclaringSyntaxReferences.Length > 0)
+                {
+                    var chain = new List<IMethodSymbol>();
+                    var registrations = Wrapped(context, called, 2, chain).ToList();
+                    // A call site shares a key with every wrapper its registrations went through, and a wrapper that hands its own type
+                    // parameters on to one shares its own key with its file, so a warm process reads the call sites again when any of their bodies changes (#1206).
+                    foreach (var m in chain) context.Trace?.Touch("fw", Wrapper(m));
+                    if (registrations.Any(r => r.Types.Any(t => t is ITypeParameterSymbol)))
+                        foreach (var m in called.TypeArguments.OfType<ITypeParameterSymbol>().Select(t => t.DeclaringMethod).OfType<IMethodSymbol>().Distinct<IMethodSymbol>(SymbolEqualityComparer.Default))
+                            context.Trace?.Touch("fw", Wrapper(m));
+                    var wrapper = called.ReducedFrom ?? called.OriginalDefinition;
+                    foreach (var (name, inner, types) in registrations)
+                    {
+                        if (types.Any(t => t is ITypeParameterSymbol) || types.FirstOrDefault() is not { } service || context.LocalIdOf(service) is not { } serviceId) continue;
+                        context.RegisterService(serviceId);
+                        var implementation = types.Count > 1 ? types[1] : service;
+                        if (implementation is not INamedTypeSymbol type || context.LocalIdOf(type) is not { } implementationId) continue;
+                        context.RegisterService(serviceId, type);
+                        var detail = Detail(name, inner);
+                        detail["wrapper"] = $"{wrapper.ContainingType.ToDisplayString()}.{wrapper.Name}";
+                        context.Relate("registered_as", implementationId, invocation, serviceId, detail);
+                    }
+                }
             foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>())
                 if (declaration.AttributeLists.Count > 0) RegisterExports(context, model, declaration);
         }
@@ -89,6 +120,46 @@ public sealed class DependencyInjection : IExtractor
         if (supplied is null) context.RegisterService(serviceId, type);
         context.Relate("registered_as", implementationId, site, serviceId, Detail(method.Name, lifetime));
     }
+
+    /// <summary>
+    /// The registrations a call to a repository method makes through its body, each with the inner method's name, its lifetime and its
+    /// type arguments with the call's substituted for the wrapper's type parameters (a type parameter the call does not fix stays one).
+    /// Follows wrappers of wrappers up to <paramref name="depth"/> methods deep, adding each wrapper it reads to <paramref name="chain"/>.
+    /// </summary>
+    // shortcut: only generic type arguments are followed (not typeof, instances or factories); follow those when a repository's facade takes them.
+    private static IEnumerable<(string Name, string Lifetime, List<ITypeSymbol> Types)> Wrapped(ExtractionContext context, IMethodSymbol called, int depth, List<IMethodSymbol> chain)
+    {
+        if (depth == 0) yield break;
+        // An extension method called on its receiver is the reduced form, whose type parameters are not those its body names.
+        if (called.ReducedFrom is { } unreduced) called = unreduced.Construct([.. called.TypeArguments]);
+        var definition = called.OriginalDefinition;
+        chain.Add(definition);
+        ITypeSymbol Substitute(ITypeSymbol t) => t is ITypeParameterSymbol p && SymbolEqualityComparer.Default.Equals(p.DeclaringMethod, definition) ? called.TypeArguments[p.Ordinal] : t;
+        foreach (var reference in definition.DeclaringSyntaxReferences)
+        {
+            var body = reference.GetSyntax();
+            if (Compilation(context, body.SyntaxTree) is not { } compilation) continue;
+            var model = compilation == context.Compilation ? context.Model(body.SyntaxTree) : compilation.GetSemanticModel(body.SyntaxTree, ignoreAccessibility: true);
+            foreach (var invocation in body.DescendantNodes().OfType<InvocationExpressionSyntax>().Where(GenericName))
+            {
+                if (model.GetSymbolInfo(invocation).Symbol is not IMethodSymbol { IsGenericMethod: true } inner) continue;
+                var types = inner.TypeArguments.Select(Substitute).ToList();
+                if (Lifetimes.TryGetValue(inner.Name, out var lifetime) && InNamespace(inner, "Microsoft.Extensions.DependencyInjection")) yield return (inner.Name, lifetime, types);
+                else if (inner.OriginalDefinition.DeclaringSyntaxReferences.Length > 0 && !SymbolEqualityComparer.Default.Equals(inner.OriginalDefinition, definition))
+                    foreach (var r in Wrapped(context, inner.OriginalDefinition.Construct([.. types]), depth - 1, chain)) yield return r;
+            }
+        }
+    }
+
+    /// <summary>The compilation that holds a tree: the project's own, or one it references.</summary>
+    private static Compilation? Compilation(ExtractionContext context, SyntaxTree tree) =>
+        context.Compilation.ContainsSyntaxTree(tree) ? context.Compilation
+        : context.Compilation.References.OfType<CompilationReference>().Select(r => r.Compilation).FirstOrDefault(c => c.ContainsSyntaxTree(tree));
+
+    private static bool GenericName(InvocationExpressionSyntax invocation) =>
+        invocation.Expression is GenericNameSyntax or MemberAccessExpressionSyntax { Name: GenericNameSyntax } or MemberBindingExpressionSyntax { Name: GenericNameSyntax };
+
+    private static string Wrapper(IMethodSymbol method) => $"fw#di_wrapper#{method.OriginalDefinition.ToDisplayString()}";
 
     public void Finish()
     {
