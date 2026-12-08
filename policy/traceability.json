@@ -7863,6 +7863,27 @@
     "FR11906": [
       "packages/proofmesh/test/csharp-warm-framework-files-1196.test.ts"
     ],
+    "FR11940": [
+      "packages/proofmesh/test/csharp.mvc-forwarders-1245.test.ts"
+    ],
+    "FR11941": [
+      "packages/proofmesh/test/csharp.mvc-forwarders-1245.test.ts"
+    ],
+    "FR11942": [
+      "packages/proofmesh/test/csharp.mvc-forwarders-1245.test.ts"
+    ],
+    "FR11943": [
+      "packages/proofmesh/test/csharp.mvc-forwarders-1245.test.ts"
+    ],
+    "FR11944": [
+      "packages/proofmesh/test/csharp-warm-mvc-forwarder-1245.test.ts"
+    ],
+    "FR11945": [
+      "packages/proofmesh/test/csharp-warm-mvc-forwarder-1245.test.ts"
+    ],
+    "FR11946": [
+      "packages/proofmesh/test/csharp.mvc-forwarders-1245.test.ts"
+    ],
     "FR11880": [
       "adapters/csharp/test/RazorTests.cs",
       "packages/proofmesh/test/csharp-warm-razor-block-1236.test.ts"

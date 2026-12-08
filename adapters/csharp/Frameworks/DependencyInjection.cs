@@ -152,7 +152,7 @@ public sealed class DependencyInjection : IExtractor
     }
 
     /// <summary>The compilation that holds a tree: the project's own, or one it references.</summary>
-    private static Compilation? Compilation(ExtractionContext context, SyntaxTree tree) =>
+    internal static Compilation? Compilation(ExtractionContext context, SyntaxTree tree) =>
         context.Compilation.ContainsSyntaxTree(tree) ? context.Compilation
         : context.Compilation.References.OfType<CompilationReference>().Select(r => r.Compilation).FirstOrDefault(c => c.ContainsSyntaxTree(tree));
 
