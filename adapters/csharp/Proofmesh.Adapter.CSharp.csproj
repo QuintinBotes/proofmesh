@@ -8,6 +8,10 @@
     <!-- The build hash is part of snapshot identity, so it must change with the adapter, not with the commit it was built at. -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Deterministic>true</Deterministic>
+    <!-- The assembly names its PDB, whose ID hashes its content: Source Link wrote the commit and checkout path there, and the compiler the
+         build path, so the same source built at another commit or in another checkout hashed differently (#1227). -->
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <PathMap>$(MSBuildProjectDirectory)=/_/</PathMap>
     <!-- Background GC let the heap grow while every core bound bodies: 2.5 GiB against 1.8 GiB blocking on the synthetic large tier, at the same speed (#799). -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>

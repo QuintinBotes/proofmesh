@@ -392,6 +392,30 @@ listener.Listen();
 AppDomain.CurrentDomain.ProcessExit += (_, _) => { foreach (var f in new[] { socketPath, $"{socketPath}.pid" }) try { File.Delete(f); } catch (IOException) { } };
 var busy = 0;
 var connections = new System.Collections.Concurrent.BlockingCollection<Socket>();
+// The files the host names this process by (warm.ts): once a build replaces them an index starts another process, so this one leaves rather
+// than serve one more index with the old code (#1227). Their bytes are hashed only when their size or time changes.
+var own = typeof(WorkState).Assembly.Location;
+string[] ownFiles = [own, Path.ChangeExtension(own, ".deps.json")];
+string Stamp() => string.Join('\n', ownFiles.Select(f => new FileInfo(f) is { Exists: true } i ? $"{i.Length} {i.LastWriteTimeUtc.Ticks}" : ""));
+string Bytes() => string.Join('\n', ownFiles.Select(f => { try { return Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(f))); } catch (Exception) { return ""; } }));
+var (builtStamp, builtBytes, rebuilt) = (Stamp(), Bytes(), false);
+bool Rebuilt()
+{
+    if (rebuilt || Stamp() is var now && now == builtStamp) return rebuilt;
+    builtStamp = now;
+    return rebuilt = Bytes() != builtBytes;
+}
+var tick = TimeSpan.FromMilliseconds(Math.Min(1000, idle.TotalMilliseconds));
+// The next index's connection, or none once idle for PROOFMESH_WARM_IDLE_MS or rebuilt.
+Socket? Next(TimeSpan wait)
+{
+    for (var waited = TimeSpan.Zero; waited < wait; waited += tick)
+    {
+        if (Rebuilt()) return null;
+        if (connections.TryTake(out var s, tick)) return s;
+    }
+    return null;
+}
 new Thread(() =>
 {
     while (true)
@@ -403,8 +427,9 @@ new Thread(() =>
     }
 }) { IsBackground = true, Name = "accept" }.Start();
 var cleanStdout = stdout;
-for (Socket? connection = null; connection is not null || connections.TryTake(out connection, idle); )
+for (var connection = Next(idle); connection is not null; )
 {
+    if (Rebuilt()) { connection.Dispose(); break; }
     var answered = false;
     using (var stream = new NetworkStream(connection, ownsSocket: true))
     {
@@ -422,11 +447,12 @@ for (Socket? connection = null; connection is not null || connections.TryTake(ou
     if (leave) break;
     Volatile.Write(ref busy, 0);
     // Measured once the index that just ended has sealed (a collection beside it would slow it), and only if no other index came.
-    connection = null;
-    if (connections.TryTake(out connection, 5000)) continue;
+    if ((connection = Next(TimeSpan.FromSeconds(5))) is not null) continue;
+    if (Rebuilt()) break;
     GC.Collect();
     // Why it leaves, for the next index to say at info level (#1192).
     if (Environment.WorkingSet is var resident && resident > maxBytes) { try { File.WriteAllText($"{socketPath}.left", $"{{\"resident_mb\":{resident / 1048576},\"cap_mb\":{maxBytes / 1048576}}}"); } catch (IOException) { } break; }
+    connection = Next(idle);
 }
 // Exit, not return: closing the listener would wait on the thread blocked in Accept.
 Environment.Exit(0);
