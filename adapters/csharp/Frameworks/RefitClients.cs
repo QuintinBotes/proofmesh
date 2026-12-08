@@ -11,7 +11,7 @@ namespace Proofmesh.Adapter.CSharp;
 /// <c>AddRefitClient&lt;T&gt;(httpClientName: "orders")</c> names the service its calls go to: each call to a method of T calls that service,
 /// from the code that makes it. A name that is not a compile-time constant stays unresolved on the registering code.
 /// </summary>
-public sealed class RefitClients : IExtractor, IGathers
+public sealed class RefitClients : IExtractor
 {
     public string Id => "refit";
 
@@ -54,19 +54,29 @@ public sealed class RefitClients : IExtractor, IGathers
         if (method.Name == "AddRefitClient" && Namespace(method) == "Refit" && method.TypeArguments is [var client])
         {
             if (operation.Arguments.FirstOrDefault(a => a.Parameter is { Name: "httpClientName" })?.Value is not { } named || named.ConstantValue is { HasValue: true, Value: null }) return;
-            if (named.ConstantValue is { HasValue: true, Value: string name }) services[DeclarationIndex.Qualified(client)] = name;
+            if (named.ConstantValue is { HasValue: true, Value: string name })
+            {
+                services[DeclarationIndex.Qualified(client)] = name;
+                context.Trace?.Touch("refit", DeclarationIndex.Qualified(client));
+            }
             else context.Unresolved("calls_service", caller, invocation, "outside_capability", Rule("refit_client_name", "the client name is not a compile-time constant"));
         }
         else if (method.ContainingType is { TypeKind: TypeKind.Interface } type && method.GetAttributes().Any(a => a.AttributeClass is { } c && Namespace(c) == "Refit" && Verbs.ContainsKey(c.Name)))
+        {
+            // A warm process reads a client's calls and registrations together, and relates each call's service to the file that makes it (#1196).
             calls.Add((context, caller, invocation, DeclarationIndex.Qualified(type.OriginalDefinition)));
+            context.Trace?.Touch("refit", DeclarationIndex.Qualified(type.OriginalDefinition));
+            context.Trace?.Entry(("refit", calls.Count - 1));
+        }
     }
-
-    /// <summary>The client names and the calls through clients, which relate nothing without a call (#1196).</summary>
-    public IEnumerable<(bool Live, object State)> Parts => [(calls.Count > 0, (services, calls))];
 
     public void Finish()
     {
-        foreach (var (context, caller, site, type) in calls)
+        for (var i = 0; i < calls.Count; i++)
+        {
+            var (context, caller, site, type) = calls[i];
+            context.Trace?.Enter(("refit", i));
             if (services.TryGetValue(type, out var name)) context.Relate("calls_service", caller, site, context.Declare("service", name, site), Rule("refit_client_name"));
+        }
     }
 }

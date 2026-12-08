@@ -12,7 +12,7 @@ namespace Proofmesh.Adapter.CSharp;
 /// from constants and <c>c.ClrType.Name</c> is evaluated; one built from <c>Helper(c.ClrType).Name</c> is taken as the entity's own name
 /// and marked inferred, because the helper may map a type to another; anything else stays unresolved.
 /// </summary>
-public sealed class EntityFramework : IExtractor, IGathers
+public sealed class EntityFramework : IExtractor
 {
     public string Id => "entity_framework";
 
@@ -48,17 +48,18 @@ public sealed class EntityFramework : IExtractor, IGathers
                     case PropertyDeclarationSyntax property
                         when model.GetDeclaredSymbol(property) is IPropertySymbol { ContainingType: { } dbContext, Type: INamedTypeSymbol type, Name: var propertyName }
                              && (DbSetFlavor(type) ?? UnboundFlavor(type, dbContext)) is { } ef6 && type.TypeArguments[0] is INamedTypeSymbol entity && context.LocalIdOf(entity) is { } entityId:
-                        conventions.Add(new Convention(context, entity, entityId, dbContext, property, propertyName, ef6, Unbound: type.TypeKind == TypeKind.Error));
+                        Add(context, new Convention(context, entity, entityId, dbContext, property, propertyName, ef6, Unbound: type.TypeKind == TypeKind.Error));
                         break;
                     case ObjectCreationExpressionSyntax { ArgumentList.Arguments.Count: > 0 } creation when model.GetSymbolInfo(creation).Symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } ctor && ctor.DeclaringSyntaxReferences.Length > 0:
                         if (!creations.TryGetValue(ctor.OriginalDefinition.ToDisplayString(), out var sites)) creations[ctor.OriginalDefinition.ToDisplayString()] = sites = [];
                         sites.Add((model, creation));
+                        context.Trace?.Touch("efnew", ctor.OriginalDefinition.ToDisplayString());
                         break;
                     case AttributeSyntax attribute
                         when model.GetSymbolInfo(attribute).Symbol is IMethodSymbol { ContainingType: var attributeType } && IsType(attributeType, "System.ComponentModel.DataAnnotations.Schema", "TableAttribute")
                              && attribute.Parent?.Parent is TypeDeclarationSyntax declaration && model.GetDeclaredSymbol(declaration) is { } entity && context.LocalIdOf(entity) is { } entityId:
                     {
-                        explicitlyMapped.Add(Key((ITypeSymbol)entity));
+                        Explicit(context, (ITypeSymbol)entity);
                         var arguments = attribute.ArgumentList?.Arguments ?? default;
                         var name = arguments.FirstOrDefault(a => a.NameEquals is null) is { } first ? model.GetConstantValue(first.Expression).Value as string : null;
                         var schema = arguments.FirstOrDefault(a => a.NameEquals?.Name.Identifier.Text == "Schema") is { } s ? model.GetConstantValue(s.Expression).Value as string : null;
@@ -68,21 +69,25 @@ public sealed class EntityFramework : IExtractor, IGathers
                     case InvocationExpressionSyntax invocation when model.GetSymbolInfo(invocation).Symbol is IMethodSymbol method && IsEf(method.ContainingNamespace):
                         if (method.Name == "Remove" && method.TypeArguments is [{ Name: "PluralizingTableNameConvention" }]
                             && model.GetEnclosingSymbol(invocation.SpanStart)?.ContainingType is { } owner)
+                        {
                             unpluralizedContexts.Add(Key(owner));
+                            context.Trace?.Touch("efctx", Key(owner));
+                        }
                         // shortcut: only lightweight Types() conventions are seen; add Conventions.Add when a custom IStoreModelConvention shows up.
                         // A lightweight convention that never calls ToTable, such as one that only ignores properties, names no table.
                         else if (method is { Name: "Types", ContainingType.Name: "DbModelBuilder" } && model.GetEnclosingSymbol(invocation.SpanStart)?.ContainingType is { } configured && NamesTables(invocation))
                         {
                             customConventionContexts.Add(Key(configured));
+                            context.Trace?.Touch("efctx", Key(configured));
                             if (LightweightTable(model, invocation, method) is { } naming) lightweight.TryAdd(Key(configured), naming);
                         }
                         else if (method is { Name: "Entity", Arity: 1, ContainingType.Name: "ModelBuilder" } && method.TypeArguments[0] is INamedTypeSymbol fluent && context.LocalIdOf(fluent) is { } fluentId
                                  && model.GetEnclosingSymbol(invocation.SpanStart)?.ContainingType is { } registrar && invocation.Parent is not MemberAccessExpressionSyntax)
                             // A bare builder.Entity<T>() registers an entity the context has no DbSet for; a chained call is a configuration, handled above or below.
-                            conventions.Add(new Convention(context, fluent, fluentId, registrar, null, fluent.Name, false, invocation));
+                            Add(context, new Convention(context, fluent, fluentId, registrar, null, fluent.Name, false, invocation));
                         else if (method.Name == "ToTable" && BuilderEntity(Receiver(model, invocation, method)) is { } mapped && context.LocalIdOf(mapped) is { } mappedId)
                         {
-                            explicitlyMapped.Add(Key((ITypeSymbol)mapped));
+                            Explicit(context, mapped);
                             var arguments = invocation.ArgumentList.Arguments;
                             var nameArgument = arguments.FirstOrDefault(a => a.NameColon?.Name.Identifier.Text is "name" or "tableName") ?? arguments.FirstOrDefault();
                             var schemaArgument = arguments.FirstOrDefault(a => a.NameColon?.Name.Identifier.Text is "schema" or "schemaName") ?? (arguments.Count > 1 && arguments[1].NameColon is null ? arguments[1] : null);
@@ -97,20 +102,32 @@ public sealed class EntityFramework : IExtractor, IGathers
         }
     }
 
-    /// <summary>The entities, conventions and table names that wait on a constant; the constructions, which only such a name reads (#1196).</summary>
-    public IEnumerable<(bool Live, object State)> Parts => [(pending.Count > 0 || conventions.Count > 0, (conventions, explicitlyMapped, unpluralizedContexts, customConventionContexts, lightweight, pending)), (pending.Count > 0, creations)];
+    // A warm process follows an entity's mappings by its key ("ef"), a context's conventions by its own and its bases' keys ("efctx"), and
+    // relates each convention's table to the file that registered it (#1196).
+    private void Add(ExtractionContext context, Convention c)
+    {
+        conventions.Add(c);
+        context.Trace?.Touch("ef", Key(c.Entity));
+        if (c.Ef6) foreach (var t in BaseTypes(c.DbContext).Where(t => t.Locations.Any(l => l.IsInSource))) context.Trace?.Touch("efctx", Key(t));
+        context.Trace?.Entry(("ef", conventions.Count - 1));
+    }
+
+    private void Explicit(ExtractionContext context, ITypeSymbol entity)
+    {
+        explicitlyMapped.Add(Key(entity));
+        context.Trace?.Touch("ef", Key(entity));
+    }
 
     public void Finish()
     {
-        foreach (var p in pending)
-        {
-            var name = Evaluate(p.Context, p.Model, p.Name, 0);
-            Map(p.Context, p.EntityId, p.Site, name, p.Schema is null ? null : Evaluate(p.Context, p.Model, p.Schema, 0), "ToTable", name is null ? null : "the name is built from a constructor argument; every call site in the repository passes the same constant", p.Entity);
-        }
+        // An explicit mapping wins, then an entity's first DbSet, then its first bare Entity<T>(); each maps in the order it was registered.
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var c in conventions.Where(c => !explicitlyMapped.Contains(Key(c.Entity))).OrderBy(c => c.Property is null))
+        var maps = conventions.Where(c => !explicitlyMapped.Contains(Key(c.Entity))).OrderBy(c => c.Property is null).Where(c => seen.Add(Key(c.Entity))).ToHashSet<object>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < conventions.Count; i++)
         {
-            if (!seen.Add(Key(c.Entity))) continue;
+            var c = conventions[i];
+            if (!maps.Contains(c)) continue;
+            c.Context.Trace?.Enter(("ef", i));
             if (!c.Ef6) Map(c.Context, c.EntityId, c.Site, c.PropertyName, null, c.Rule, c.Unbound ? "the EF package is not restored, so DbSet<T> did not bind; matched by name on a context class" : null, c.Entity);
             else if (BaseTypes(c.DbContext).Select(Key).FirstOrDefault(customConventionContexts.Contains) is { } configured)
             {
@@ -125,6 +142,13 @@ public sealed class EntityFramework : IExtractor, IGathers
             }
             else if (BaseTypes(c.DbContext).Select(Key).Any(unpluralizedContexts.Contains)) Map(c.Context, c.EntityId, c.Site, c.Entity.Name, null, c.Rule, entity: c.Entity);
             else Map(c.Context, c.EntityId, c.Site, Pluralize(c.Entity.Name), null, c.Rule, "EF6 pluralizes the entity name; the plural is inferred by a simple rule, so an irregular noun may differ", c.Entity);
+        }
+        // A name built from every constructor call of the repository relates to no one file: a warm process reads it again in a whole stage.
+        if (pending.Count > 0) pending[0].Context.Trace?.Gathered();
+        foreach (var p in pending)
+        {
+            var name = Evaluate(p.Context, p.Model, p.Name, 0);
+            Map(p.Context, p.EntityId, p.Site, name, p.Schema is null ? null : Evaluate(p.Context, p.Model, p.Schema, 0), "ToTable", name is null ? null : "the name is built from a constructor argument; every call site in the repository passes the same constant", p.Entity);
         }
     }
 
@@ -203,7 +227,10 @@ public sealed class EntityFramework : IExtractor, IGathers
                     else return null;
                 return text.ToString();
             case IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax }:
-                switch (model.GetSymbolInfo(e).Symbol)
+                var read = model.GetSymbolInfo(e).Symbol;
+                // A warm process runs the whole stage when a file read again constructs what this reads, or declares the field (#1196).
+                if (read is IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.Constructor } constructor }) context.Trace?.Touch("efnew", constructor.OriginalDefinition.ToDisplayString());
+                switch (read)
                 {
                     case IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.Constructor } ctor } parameter when creations.TryGetValue(ctor.OriginalDefinition.ToDisplayString(), out var sites):
                         string? agreed = null;
@@ -217,6 +244,7 @@ public sealed class EntityFramework : IExtractor, IGathers
                         return agreed;
                     case IFieldSymbol { IsConst: false } field when field.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is VariableDeclaratorSyntax declarator:
                         var tree = declarator.SyntaxTree;
+                        if (context.PathOf(tree) is { } fieldPath) context.Trace?.Touch("effile", fieldPath);
                         if (!context.Trees.Contains(tree)) return null;
                         var fieldModel = context.Model(tree);
                         var values = new List<ExpressionSyntax>();
