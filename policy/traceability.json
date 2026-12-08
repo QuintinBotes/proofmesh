@@ -7923,6 +7923,27 @@
     ],
     "FR11946": [
       "packages/proofmesh/test/csharp.mvc-forwarders-1245.test.ts"
+    ],
+    "FR12000": [
+      "packages/proofmesh/test/csharp-warm-framework-gathers-1196.test.ts"
+    ],
+    "FR12001": [
+      "packages/proofmesh/test/csharp-warm-framework-gathers-1196.test.ts"
+    ],
+    "FR12002": [
+      "packages/proofmesh/test/csharp-warm-framework-gathers-1196.test.ts"
+    ],
+    "FR12003": [
+      "packages/proofmesh/test/csharp-warm-framework-gathers-1196.test.ts"
+    ],
+    "FR12004": [
+      "packages/proofmesh/test/csharp-warm-framework-gathers-1196.test.ts"
+    ],
+    "FR12005": [
+      "packages/proofmesh/test/csharp-warm-framework-gathers-1196.test.ts"
+    ],
+    "FR12006": [
+      "packages/proofmesh/test/csharp-warm-framework-gathers-1196.test.ts"
     ]
   },
   "manual": {

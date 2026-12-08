@@ -171,6 +171,9 @@ public sealed class FrameworkTrace(DeclarationIndex index)
         seq = 0;
     }
 
+    /// <summary>A Finish relates what follows to all it gathered, not to one file.</summary>
+    internal void Gathered() => (file, at, seq) = (null, [1, rule, int.MaxValue], 0);
+
     internal void Entry(object entry) => entries[entry] = new(file, Next());
 
     internal void Touch(string kind, string key)
@@ -192,9 +195,10 @@ public sealed class FrameworkTrace(DeclarationIndex index)
 /// the changed files, a .cs file added or removed among them, read against an empty file; the files that bind against a declaration they changed, followed by name (<see cref="Surfaces"/>); the files whose
 /// facts cite one of those; and every file that shares a key with one read again (a constructed implementation, a request, a framework
 /// symbol, an endpoint's versions), or looks up a service whose registration comes or goes. Their facts are emitted again, every other
-/// fact is kept. A rule whose Finish reads what it gathered across files (assembly scans, conventional routes, EF models and migrations,
-/// Refit clients, typed executors) must gather from those files what it gathered before, and nothing when a declaration changed; its Finish
-/// is kept. Anything else (a project or its references changed, a file in several projects or moved between them, a Razor file other than one
+/// fact is kept. EF models and Refit clients relate each mapping and call to the file that registered it and share keys by entity, context
+/// and client, so their Finish runs again over the files read again (#1196). A rule whose Finish reads what it gathered across files
+/// (assembly scans, conventional routes, EF migrations) must gather from those files what it gathered before, and nothing when a
+/// declaration changed; its Finish is kept, and a file read again that a fact of it cites or a key of it touches runs the whole stage. Anything else (a project or its references changed, a file in several projects or moved between them, a Razor file other than one
 /// whose edit kept its generated C# outside method bodies, a split type, a rule that failed, more than half the files) runs the whole stage.
 /// </summary>
 public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dictionary<string, (SyntaxTree Tree, LoadedProject Project)> Files, List<(string Project, List<string?> Paths, List<MetadataReference> Metadata)> Projects, HashSet<string> Shared, bool[] Live)
@@ -218,7 +222,7 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
     }
 
     /// <summary>A rule whose Finish reads what it gathered itself, rather than only the keys the trace follows (dependency injection, MediatR, typed executors).</summary>
-    internal static bool Gathers(IExtractor x) => x is not (DependencyInjection or MediatR or TypedExecutors) && x.GetType().GetMethod("Finish", Type.EmptyTypes) is { } finish && finish.DeclaringType == x.GetType();
+    internal static bool Gathers(IExtractor x) => x is not (DependencyInjection or MediatR or TypedExecutors or EntityFramework or RefitClients) && x.GetType().GetMethod("Finish", Type.EmptyTypes) is { } finish && finish.DeclaringType == x.GetType();
 
     /// <summary>What an index reads again of this run, worked out while the index still holds the declarations of the files as they were.</summary>
     public sealed record Scope(Dictionary<string, (SyntaxTree Tree, LoadedProject Project)> Files, List<(string Project, List<string?> Paths, List<MetadataReference> Metadata)> Projects, HashSet<string> Shared,
@@ -311,9 +315,13 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         var touchers = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var (file, keys) in Trace.Touches) foreach (var k in keys) (touchers.TryGetValue(k, out var l) ? l : touchers[k] = []).Add(file);
         // Keys whose readers depend on every file that touches them: a constructed implementation's first registration, a request's
-        // handlers and dispatches, a framework symbol's first declaration, an endpoint's versions. A service is a set: what other files
-        // registered is registered again unread, and only its readers follow a registration that comes or goes.
-        static bool Shares(string key) => key.StartsWith("ctor\0", StringComparison.Ordinal) || key.StartsWith("req\0", StringComparison.Ordinal) || key.StartsWith("fw\0", StringComparison.Ordinal) || key.StartsWith("ver\0", StringComparison.Ordinal);
+        // handlers and dispatches, a framework symbol's first declaration, an endpoint's versions, an EF entity's mappings, an EF6
+        // context's conventions, a Refit client's registrations and calls. A service is a set: what other files registered is registered
+        // again unread, and only its readers follow a registration that comes or goes.
+        static bool Shares(string key) => key.StartsWith("ctor\0", StringComparison.Ordinal) || key.StartsWith("req\0", StringComparison.Ordinal) || key.StartsWith("fw\0", StringComparison.Ordinal) || key.StartsWith("ver\0", StringComparison.Ordinal)
+            || key.StartsWith("ef\0", StringComparison.Ordinal) || key.StartsWith("efctx\0", StringComparison.Ordinal) || key.StartsWith("refit\0", StringComparison.Ordinal);
+        // A constructor whose calls a Finish over all a rule gathered reads (an EF table name built from its argument): only that Finish follows it.
+        static bool Watched(string key) => key.StartsWith("efnew\0", StringComparison.Ordinal);
         var read = new HashSet<string>(scope.Read, StringComparer.Ordinal);
         // The key that brought each file read again, for the debug log (#1224).
         var via = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -350,7 +358,8 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
                 grew = false;
                 foreach (var f in read.ToList())
                     foreach (var k in Trace.Touches.GetValueOrDefault(f) ?? [])
-                        if (Shares(k))
+                        if (Watched(k) && touchers[k].Contains("")) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {Key(k)}{Chain(f, k)}");
+                        else if (Shares(k))
                             foreach (var g in touchers[k])
                             {
                                 if (g.Length == 0) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {Key(k)}{Chain(f, k)}");
@@ -364,7 +373,8 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
             var more = false;
             foreach (var (f, keys) in now.Touches)
                 foreach (var k in keys)
-                    if (Shares(k) && touchers.TryGetValue(k, out var others))
+                    if (Watched(k) && touchers.TryGetValue(k, out var watching) && watching.Contains("")) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {Key(k)}{Chain(f, k)}");
+                    else if (Shares(k) && touchers.TryGetValue(k, out var others))
                         foreach (var g in others)
                         {
                             if (g.Length == 0) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {Key(k)}{Chain(f, k)}");
@@ -380,10 +390,20 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
             if (!more) break;
             if (round == 3) return Stop<FrameworkRun>("the files to read again did not settle");
         }
-        // A Finish that lists every framework symbol of a kind reads every declaration of it.
-        var kinds = Trace.Touches.Where(t => read.Contains(t.Key)).SelectMany(t => t.Value).Concat(now.Touches.Values.SelectMany(v => v))
-            .Where(k => k.StartsWith("fw\0", StringComparison.Ordinal)).Select(k => k.Split('#')[1]).ToHashSet(StringComparer.Ordinal);
-        if (kinds.Any(k => touchers.ContainsKey($"fwkind\0{k}"))) return Stop<FrameworkRun>("a Finish lists every framework symbol of a kind the edit declares");
+        // A file read again that declares a field a Finish over all a rule gathered reads.
+        if (read.FirstOrDefault(p => touchers.ContainsKey($"effile\0{p}")) is { } field) return Stop<FrameworkRun>($"a Finish over all a rule gathered reads a field of {field}");
+        // A Finish that lists every framework symbol of a kind reads every declaration of it: the files read again must declare those they
+        // did (every file that declares one is read again with them), and no two may differ only in case, whose order would then count.
+        static bool Fw(string k) => k.StartsWith("fw\0", StringComparison.Ordinal);
+        var declaredBefore = Trace.Touches.Where(t => read.Contains(t.Key)).SelectMany(t => t.Value).Where(Fw).ToHashSet(StringComparer.Ordinal);
+        var declaredNow = now.Touches.Values.SelectMany(v => v).Where(Fw).ToHashSet(StringComparer.Ordinal);
+        foreach (var kind in declaredBefore.Concat(declaredNow).Select(k => k.Split('#')[1]).Distinct().Where(k => touchers.ContainsKey($"fwkind\0{k}")))
+        {
+            var prefix = $"fw\0fw#{kind}#";
+            if (!declaredBefore.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToHashSet().SetEquals(declaredNow.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)))
+                || touchers.Keys.Concat(declaredNow).Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).Distinct().GroupBy(k => k.ToLowerInvariant()).Any(g => g.Count() > 1))
+                return Stop<FrameworkRun>($"a Finish lists every framework symbol of a kind the edit declares or drops ({kind})");
+        }
         // A rule that gathers across files gathers from each file read alone what it gathered before, and nothing when a declaration changed
         // (its symbols may mean other things); a part of what it gathers that relates nothing in the whole run, nor in the file, is not compared.
         var owners = template.Where(Gathers).SelectMany(x => x is IGathers g ? g.Parts.Select(_ => x.Id) : [x.Id]).ToList();
