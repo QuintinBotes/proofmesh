@@ -48,7 +48,18 @@ public sealed class DependencyInjection : IExtractor
                 else if (GenericName(invocation) && model.GetSymbolInfo(invocation).Symbol is IMethodSymbol { IsGenericMethod: true } called && called.OriginalDefinition.DeclaringSyntaxReferences.Length > 0)
                 {
                     var chain = new List<IMethodSymbol>();
-                    var registrations = Wrapped(context, called, 2, chain).ToList();
+                    var why = new List<string>();
+                    var registrations = Wrapped(context, called, 2, chain, why).ToList();
+                    // A facade whose body names a registration method but yields none is left unfollowed: a debug line names the step, and an unresolved row counts it (#1243).
+                    // A registration still naming type parameters, from a call that fixes every one, did not substitute them.
+                    if (registrations.Count > 0 && !called.TypeArguments.Any(t => t is ITypeParameterSymbol) && registrations.All(r => r.Types.Any(t => t is ITypeParameterSymbol))) why.Add("the facade's type parameters were not matched to the call's type arguments");
+                    if (why.Count > 0 && registrations.All(r => r.Types.Any(t => t is ITypeParameterSymbol)))
+                    {
+                        var step = $"{called.OriginalDefinition.ToDisplayString()} at {context.PathOf(invocation.SyntaxTree)}: {why[0]}";
+                        Notes.Enqueue(step);
+                        if (model.GetEnclosingSymbol(invocation.SpanStart) is { } owner && context.LocalIdOf(owner) is { } ownerId)
+                            context.Unresolved("registered_as", ownerId, invocation, "outside_capability", Rule("di_facade", step));
+                    }
                     // A call site shares a key with every wrapper its registrations went through, and a wrapper that hands its own type
                     // parameters on to one shares its own key with its file, so a warm process reads the call sites again when any of their bodies changes (#1206).
                     foreach (var m in chain) context.Trace?.Touch("fw", Wrapper(m));
@@ -127,26 +138,32 @@ public sealed class DependencyInjection : IExtractor
     /// Follows wrappers of wrappers up to <paramref name="depth"/> methods deep, adding each wrapper it reads to <paramref name="chain"/>.
     /// </summary>
     // shortcut: only generic type arguments are followed (not typeof, instances or factories); follow those when a repository's facade takes them.
-    private static IEnumerable<(string Name, string Lifetime, List<ITypeSymbol> Types)> Wrapped(ExtractionContext context, IMethodSymbol called, int depth, List<IMethodSymbol> chain)
+    private static IEnumerable<(string Name, string Lifetime, List<ITypeSymbol> Types)> Wrapped(ExtractionContext context, IMethodSymbol called, int depth, List<IMethodSymbol> chain, List<string> why)
     {
         if (depth == 0) yield break;
         // An extension method called on its receiver is the reduced form, whose type parameters are not those its body names.
         if (called.ReducedFrom is { } unreduced) called = unreduced.Construct([.. called.TypeArguments]);
         var definition = called.OriginalDefinition;
         chain.Add(definition);
-        ITypeSymbol Substitute(ITypeSymbol t) => t is ITypeParameterSymbol p && SymbolEqualityComparer.Default.Equals(p.DeclaringMethod, definition) ? called.TypeArguments[p.Ordinal] : t;
+        ITypeSymbol Substitute(ITypeSymbol t) => t is ITypeParameterSymbol p && SameMethod(p.DeclaringMethod, definition) ? called.TypeArguments[p.Ordinal] : t;
         foreach (var reference in definition.DeclaringSyntaxReferences)
         {
             var body = reference.GetSyntax();
-            if (Compilation(context, body.SyntaxTree) is not { } compilation) continue;
+            var names = body.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(i => GenericName(i) && Lifetimes.ContainsKey(InvocationName(i)));
+            if (Compilation(context, body.SyntaxTree) is not { } compilation) { if (names) why.Add("no compilation holds the declaring tree"); continue; }
             var model = compilation == context.Compilation ? context.Model(body.SyntaxTree) : compilation.GetSemanticModel(body.SyntaxTree, ignoreAccessibility: true);
             foreach (var invocation in body.DescendantNodes().OfType<InvocationExpressionSyntax>().Where(GenericName))
             {
-                if (model.GetSymbolInfo(invocation).Symbol is not IMethodSymbol { IsGenericMethod: true } inner) continue;
+                if (model.GetSymbolInfo(invocation).Symbol is not IMethodSymbol { IsGenericMethod: true } inner)
+                {
+                    if (Lifetimes.ContainsKey(InvocationName(invocation))) why.Add($"inner symbol of {InvocationName(invocation)} unresolved");
+                    continue;
+                }
                 var types = inner.TypeArguments.Select(Substitute).ToList();
                 if (Lifetimes.TryGetValue(inner.Name, out var lifetime) && InNamespace(inner, "Microsoft.Extensions.DependencyInjection")) yield return (inner.Name, lifetime, types);
+                else if (Lifetimes.ContainsKey(inner.Name)) why.Add($"namespace or assembly mismatch for {inner.Name}: {inner.ContainingNamespace?.ToDisplayString()} in {inner.ContainingAssembly?.Name}");
                 else if (inner.OriginalDefinition.DeclaringSyntaxReferences.Length > 0 && !SymbolEqualityComparer.Default.Equals(inner.OriginalDefinition, definition))
-                    foreach (var r in Wrapped(context, inner.OriginalDefinition.Construct([.. types]), depth - 1, chain)) yield return r;
+                    foreach (var r in Wrapped(context, inner.OriginalDefinition.Construct([.. types]), depth - 1, chain, why)) yield return r;
             }
         }
     }
@@ -158,6 +175,12 @@ public sealed class DependencyInjection : IExtractor
 
     private static bool GenericName(InvocationExpressionSyntax invocation) =>
         invocation.Expression is GenericNameSyntax or MemberAccessExpressionSyntax { Name: GenericNameSyntax } or MemberBindingExpressionSyntax { Name: GenericNameSyntax };
+
+    /// <summary>The steps unfollowed facade calls failed at, for the debug log (#1243); the host drains it after an analysis.</summary>
+    internal static readonly System.Collections.Concurrent.ConcurrentQueue<string> Notes = new();
+
+    // The same method seen through two compilations of its project (a facade project reached through other project references) is two symbols that compare unequal, so its type parameters never matched and no registration got the call's types (#1243).
+    private static bool SameMethod(IMethodSymbol? a, IMethodSymbol b) => SymbolEqualityComparer.Default.Equals(a, b) || a is not null && a.ToDisplayString() == b.ToDisplayString();
 
     private static string Wrapper(IMethodSymbol method) => $"fw#di_wrapper#{method.OriginalDefinition.ToDisplayString()}";
 

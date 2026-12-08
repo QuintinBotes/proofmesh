@@ -405,7 +405,7 @@ public sealed class DeclarationIndex
     {
         var gone = files.Keys.Where(t => !current.Contains(t)).ToList();
         // What forces every declaration to be read again, for the debug log (#1198): a tree that goes or comes, and the split type it holds part of.
-        FullRead = gone.Select(t => partsOf.FirstOrDefault(p => p.Value.Count > 1 && p.Value.Any(n => n.SyntaxTree == t)) is { Value: not null } p ? $"{files[t].Path} holds part of {p.Key}" : null)
+        FullRead = indexed.Count == 0 ? "a new warm process reads every file" : gone.Select(t => partsOf.FirstOrDefault(p => p.Value.Count > 1 && p.Value.Any(n => n.SyntaxTree == t)) is { Value: not null } p ? $"{files[t].Path} holds part of {p.Key}" : null)
             .Concat(current.Where(t => !indexed.Contains(t)).Select(t => t.GetRoot().DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax or TypeDeclarationSyntax)
                 .OfType<BaseTypeDeclarationSyntax>().Select(d => model(t).GetDeclaredSymbol(d)).FirstOrDefault(s => s is { DeclaringSyntaxReferences.Length: > 1 }) is { } s ? $"{PathOf(t) ?? t.FilePath} holds part of {s.ToDisplayString()}" : null))
             .FirstOrDefault(r => r is not null);

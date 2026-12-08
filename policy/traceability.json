@@ -7842,6 +7842,24 @@
     "FR11846": [
       "packages/proofmesh/test/csharp-warm-di-facade-1228.test.ts"
     ],
+    "FR11980": [
+      "packages/proofmesh/test/csharp-di-facade-diagnostics-1243.test.ts"
+    ],
+    "FR11981": [
+      "packages/proofmesh/test/csharp-di-facade-diagnostics-1243.test.ts"
+    ],
+    "FR11982": [
+      "packages/proofmesh/test/csharp-di-facade-diagnostics-1243.test.ts"
+    ],
+    "FR11983": [
+      "packages/proofmesh/test/csharp-di-facade-diagnostics-1243.test.ts"
+    ],
+    "FR11984": [
+      "packages/proofmesh/test/csharp-di-facade-diagnostics-1243.test.ts"
+    ],
+    "FR11985": [
+      "packages/proofmesh/test/csharp-di-facade-diagnostics-1243.test.ts"
+    ],
     "FR11900": [
       "packages/proofmesh/test/csharp-warm-framework-files-1196.test.ts"
     ],

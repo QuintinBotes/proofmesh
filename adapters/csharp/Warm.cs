@@ -312,6 +312,20 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         var read = new HashSet<string>(scope.Read, StringComparer.Ordinal);
         // The key that brought each file read again, for the debug log (#1224).
         var via = new Dictionary<string, string>(StringComparer.Ordinal);
+        // The file that touched that key, for the chain in a fallback reason (#1244).
+        var from = new Dictionary<string, string>(StringComparer.Ordinal);
+        // How an edit reached a key: the edited file, then each key and the file it came through ("via A.cs → fw#type#A → fw#table#A").
+        string Chain(string file, string k)
+        {
+            var steps = new List<string> { k.Replace((char)0, (char)32) };
+            for (var cur = file; cur.Length > 0 && steps.Count < 8; cur = from.GetValueOrDefault(cur) ?? "")
+            {
+                if (scope.Changed.Contains(cur) || !via.TryGetValue(cur, out var through)) { steps.Add(System.IO.Path.GetFileName(cur)); break; }
+                steps.Add(through.Replace((char)0, (char)32));
+            }
+            steps.Reverse();
+            return $" via {string.Join(" → ", steps)}";
+        }
         var parts = index.PartIds();
         var template = rules();
         var ids = template.Select(x => x.Id).ToList();
@@ -334,8 +348,8 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
                         if (Shares(k))
                             foreach (var g in touchers[k])
                             {
-                                if (g.Length == 0) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {Key(k)}");
-                                if (read.Add(g)) (grew, via[g]) = (true, k);
+                                if (g.Length == 0) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {Key(k)}{Chain(f, k)}");
+                                if (read.Add(g)) (grew, via[g], from[g]) = (true, k, f);
                             }
             }
             if (Reach() is { } why) return Stop<FrameworkRun>(why);
@@ -343,13 +357,14 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
             if (Rerun(read, seeded) is not { } run) return null;
             now = run;
             var more = false;
-            foreach (var k in now.Touches.Values.SelectMany(v => v))
-                if (Shares(k) && touchers.TryGetValue(k, out var others))
-                    foreach (var g in others)
-                    {
-                        if (g.Length == 0) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {Key(k)}");
-                        if (read.Add(g)) (more, via[g]) = (true, k);
-                    }
+            foreach (var (f, keys) in now.Touches)
+                foreach (var k in keys)
+                    if (Shares(k) && touchers.TryGetValue(k, out var others))
+                        foreach (var g in others)
+                        {
+                            if (g.Length == 0) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {Key(k)}{Chain(f, k)}");
+                            if (read.Add(g)) (more, via[g], from[g]) = (true, k, f);
+                        }
             var registeredNow = seeded.Concat(now.Touches.Values.SelectMany(v => v).Where(k => k.StartsWith("svc+\0", StringComparison.Ordinal)).Select(k => k[5..])).ToHashSet(StringComparer.Ordinal);
             foreach (var k in registered.Concat(registeredNow).Where(k => registered.Contains(k) != registeredNow.Contains(k)))
                 foreach (var g in touchers.GetValueOrDefault($"svc?\0{k}") ?? [])
