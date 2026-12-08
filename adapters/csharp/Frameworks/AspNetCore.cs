@@ -52,7 +52,7 @@ public sealed class AspNetCore : IExtractor, IGathers
 
     public void Extract(ExtractionContext context)
     {
-        Dictionary<string, (string Id, string Path)>? views = null;
+        ViewSearch? views = null;
         foreach (var tree in context.VisitTrees())
         {
             var model = context.Model(tree);
@@ -65,14 +65,19 @@ public sealed class AspNetCore : IExtractor, IGathers
                             if (model.GetDeclaredSymbol(method) is IMethodSymbol action && IsAction(action) && context.LocalIdOf(action) is { } actionId)
                                 Action(context, controller, action, method, actionId);
                         break;
-                    case InvocationExpressionSyntax invocation when InvocationName(invocation) is "View" or "PartialView":
-                        View(context, model, invocation, ref views);
+                    // A call that edits a view location list is read by every View call of the project, in any file (#1242).
+                    case InvocationExpressionSyntax invocation when LocationEdit(invocation) is not null:
+                        context.Trace?.Touch("fw", LocationsKey);
                         break;
                     case InvocationExpressionSyntax invocation when InvocationName(invocation) == "MapControllerRoute":
                         Register(context, model, invocation);
                         break;
                     case InvocationExpressionSyntax invocation when MapVerbs.TryGetValue(InvocationName(invocation), out var verb):
                         Minimal(context, model, invocation, verb);
+                        break;
+                    // A call named View, or any call in a class with a base type, which may reach a base controller's View overload (#1245).
+                    case InvocationExpressionSyntax invocation when InvocationName(invocation) is "View" or "PartialView" or "ViewComponent" || invocation.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault()?.BaseList is not null:
+                        View(context, model, invocation, ref views);
                         break;
                 }
             }
@@ -113,31 +118,102 @@ public sealed class AspNetCore : IExtractor, IGathers
     }
 
     private const string ViewConvention = "a view is found by its name in the MVC view folders, a convention";
+    private const string LocationsKey = "fw#mvc_view_locations";
+    private static readonly string[] ViewKinds = ["View", "PartialView", "ViewComponent"];
 
-    // shortcut: [ActionName] and custom view locations (IViewLocationExpander, Pages/Shared) are not modelled; add them when a repository relies on them.
-    private static void View(ExtractionContext context, SemanticModel model, InvocationExpressionSyntax invocation, ref Dictionary<string, (string Id, string Path)>? views)
+    /// <summary>The views of a project by path, and the view location formats of its Razor options, in the order the framework searches them.</summary>
+    private sealed record ViewSearch(Dictionary<string, (string Id, string Path)> Views, List<string> Formats, List<string> AreaFormats, bool Dynamic);
+
+    /// <summary>A View, PartialView or ViewComponent a call reaches, with its constant name (null when it has none, and why), and whether the name is a parameter of the enclosing method.</summary>
+    private sealed record ViewCall(string Kind, string? Name, string? Why, bool Parameter);
+
+    private static string Forwarder(IMethodSymbol method) => $"fw#mvc_forwarder#{method.OriginalDefinition.ToDisplayString()}";
+
+    /// <summary>The ViewLocationFormats or AreaViewLocationFormats member a call adds to, inserts into or clears, else null.</summary>
+    private static MemberAccessExpressionSyntax? LocationEdit(InvocationExpressionSyntax invocation) =>
+        invocation.Expression is MemberAccessExpressionSyntax { Name.Identifier.Text: "Add" or "Insert" or "Clear", Expression: MemberAccessExpressionSyntax { Name.Identifier.Text: "ViewLocationFormats" or "AreaViewLocationFormats" } list } ? list : null;
+
+    private static (string? Text, bool Parameter) Value(IOperation value, Func<IParameterSymbol, (string?, bool)> bind)
     {
-        if (model.GetOperation(invocation) is not IInvocationOperation { TargetMethod.ContainingType: var type } operation || !IsType(type, Mvc, "Controller")
-            || invocation.FirstAncestorOrSelf<MethodDeclarationSyntax>() is not { } declaration || model.GetDeclaredSymbol(declaration) is not { ContainingType: { } controller } action
-            || context.OwnerOf(invocation) is not { } caller) return;
-        var detail = Rule("mvc_view");
-        var named = operation.Arguments.FirstOrDefault(a => a is { Parameter.Name: "viewName", ArgumentKind: ArgumentKind.Explicit });
-        var name = named is null ? Trim(action.Name, "Async") : Text(model, (named.Syntax as ArgumentSyntax)?.Expression);
-        if (name is null)
+        while (value is IConversionOperation c) value = c.Operand;
+        return value is IParameterReferenceOperation p ? bind(p.Parameter) : (value.ConstantValue.Value as string, false);
+    }
+
+    /// <summary>
+    /// The views a call renders: the call itself when it is a Controller.View, PartialView or ViewComponent, else the ones the body of a repository
+    /// method on a controller type passes its arguments to, up to two methods deep, a parameter standing for the argument of the call (#1245).
+    /// Null when the call is none of these.
+    /// </summary>
+    private static List<ViewCall>? ViewCalls(ExtractionContext context, IInvocationOperation operation, Func<IParameterSymbol, (string?, bool)> bind, string action, int depth, List<IMethodSymbol> chain)
+    {
+        var target = operation.TargetMethod;
+        if (IsType(target.ContainingType, Mvc, "Controller"))
         {
-            context.Unresolved("renders", caller, invocation, "outside_capability", Rule("mvc_view", "the view name is not a compile-time constant"));
+            if (!ViewKinds.Contains(target.Name)) return null;
+            var named = operation.Arguments.FirstOrDefault(a => a is { Parameter.Name: "viewName" or "componentName", ArgumentKind: ArgumentKind.Explicit });
+            var (name, parameter) = named is not null ? Value(named.Value, bind) : (target.Name == "ViewComponent" ? null : action, false);
+            return [new(target.Name, name, name is null ? "the view name is not a compile-time constant" : null, parameter)];
+        }
+        if (target.DeclaringSyntaxReferences.Length == 0 || !BaseTypes(target.ContainingType).Any(t => IsType(t, Mvc, "Controller"))) return null;
+        // A call site shares a key with its forwarder's body, so a warm process reads the call again when the body changes.
+        context.Trace?.Touch("fw", Forwarder(target));
+        var definition = target.OriginalDefinition;
+        var found = new List<ViewCall>();
+        if (depth > 0 && !chain.Contains(definition, SymbolEqualityComparer.Default))
+        {
+            chain.Add(definition);
+            (string?, bool) Bind(IParameterSymbol p) => operation.Arguments.FirstOrDefault(a => SymbolEqualityComparer.Default.Equals(a.Parameter?.OriginalDefinition, p.OriginalDefinition)) is { } a ? Value(a.Value, bind) : (null, false);
+            foreach (var reference in definition.DeclaringSyntaxReferences)
+            {
+                var body = reference.GetSyntax();
+                if (DependencyInjection.Compilation(context, body.SyntaxTree) is not { } compilation) continue;
+                var model = compilation == context.Compilation ? context.Model(body.SyntaxTree) : compilation.GetSemanticModel(body.SyntaxTree, ignoreAccessibility: true);
+                foreach (var invocation in body.DescendantNodes().OfType<InvocationExpressionSyntax>())
+                    if (model.GetOperation(invocation) is IInvocationOperation inner && ViewCalls(context, inner, Bind, action, depth - 1, chain) is { } calls) found.AddRange(calls);
+            }
+        }
+        // A method named like the framework's that forwards nowhere is a view the rules cannot see; any other helper is not a view call.
+        return found.Count > 0 ? found : ViewKinds.Contains(target.Name) ? [new(target.Name, null, $"{target.Name} of the repository's controller does not pass a view name to Controller.{target.Name}", false)] : null;
+    }
+
+    // shortcut: [ActionName] and IViewLocationExpander are not modelled, and a format added with a non-constant string only notes it in the reason; add them when a repository relies on them.
+    private static void View(ExtractionContext context, SemanticModel model, InvocationExpressionSyntax invocation, ref ViewSearch? views)
+    {
+        if (model.GetOperation(invocation) is not IInvocationOperation operation
+            || invocation.FirstAncestorOrSelf<MethodDeclarationSyntax>() is not { } declaration || model.GetDeclaredSymbol(declaration) is not IMethodSymbol { ContainingType: { } controller } action
+            || context.OwnerOf(invocation) is not { } caller) return;
+        // The method's own body is a forwarder's, which its callers read again when it changes.
+        context.Trace?.Touch("fw", Forwarder(action));
+        if (ViewCalls(context, operation, _ => (null, true), Trim(action.Name, "Async"), 2, []) is not { } calls) return;
+        context.Trace?.Touch("fw", LocationsKey);
+        foreach (var call in calls)
+        {
+            // A forwarder on a base controller is followed from its callers: its own folder is no controller's.
+            if (!IsAction(action) && (call.Name is null && call.Parameter || controller.IsAbstract)) continue;
+            Render(context, invocation, caller, controller, call, ref views);
+        }
+    }
+
+    private static void Render(ExtractionContext context, InvocationExpressionSyntax invocation, string caller, INamedTypeSymbol controller, ViewCall call, ref ViewSearch? views)
+    {
+        if (call.Name is not { } name)
+        {
+            context.Unresolved("renders", caller, invocation, "outside_capability", Rule("mvc_view", call.Why));
             return;
         }
-        var known = views ??= Views(context);
+        var detail = Rule("mvc_view");
+        var search = views ??= Search(context);
         var area = BaseTypes(controller).SelectMany(t => t.GetAttributes()).FirstOrDefault(a => IsType(a.AttributeClass, Mvc, "AreaAttribute"))?.ConstructorArguments.FirstOrDefault().Value as string;
         var folder = Trim(controller.Name, "Controller");
+        string Fill(string format) => format.Replace("{0}", name).Replace("{1}", folder).Replace("{2}", area).TrimStart('~', '/');
         List<string> candidates = name.StartsWith("~/", StringComparison.Ordinal) || name.StartsWith('/') ? [name.TrimStart('~', '/')]
-            : area is null ? [$"Views/{folder}/{name}.cshtml", $"Views/Shared/{name}.cshtml"]
-            : [$"Areas/{area}/Views/{folder}/{name}.cshtml", $"Areas/{area}/Views/Shared/{name}.cshtml", $"Views/Shared/{name}.cshtml"];
+            : call.Kind == "ViewComponent" ? (area is null ? [] : new List<string> { $"Areas/{area}/Views/{folder}/Components/{name}/Default.cshtml", $"Areas/{area}/Views/Shared/Components/{name}/Default.cshtml" })
+                .Concat([$"Views/{folder}/Components/{name}/Default.cshtml", $"Views/Shared/Components/{name}/Default.cshtml"]).ToList()
+            : (area is null ? search.Formats : search.AreaFormats).Select(Fill).ToList();
         var root = context.Project.Directory.Length > 0 ? context.Project.Directory + "/" : "";
-        if (candidates.FirstOrDefault(c => known.ContainsKey(root + c)) is { } found)
+        if (candidates.FirstOrDefault(c => search.Views.ContainsKey(root + c)) is { } found)
         {
-            var (view, file) = known[root + found];
+            var (view, file) = search.Views[root + found];
             detail["inferred"] = ViewConvention;
             context.Relate("renders", caller, invocation, view, detail);
             // The controller's file uses the view's, so a change to the view reaches it through imports, as a file subject is followed.
@@ -147,20 +223,49 @@ public sealed class AspNetCore : IExtractor, IGathers
         else
         {
             detail["name"] = name;
-            detail["why"] = $"no view is found at {string.Join(", ", candidates)}";
+            detail["why"] = $"no view is found at {string.Join(", ", candidates)}" + (search.Dynamic ? "; a view location format that is not a constant is also configured" : "");
             context.Unresolved("renders", caller, invocation, "unknown_name", detail);
         }
     }
 
-    /// <summary>The generated class of each .cshtml file, by its path: from every tree of the compilation, since a warm process reads only some.</summary>
-    private static Dictionary<string, (string Id, string Path)> Views(ExtractionContext context)
+    /// <summary>
+    /// The generated class of each .cshtml file, by its path, and the constant formats the project adds to the view engine's location lists, in
+    /// order, a Clear dropping the defaults and what came before: from every tree of the compilation, since a warm process reads only some.
+    /// </summary>
+    private static ViewSearch Search(ExtractionContext context)
     {
         var views = new Dictionary<string, (string Id, string Path)>(StringComparer.OrdinalIgnoreCase);
+        List<string> formats = ["/Views/{1}/{0}.cshtml", "/Views/Shared/{0}.cshtml"], areas = ["/Areas/{2}/Views/{1}/{0}.cshtml", "/Areas/{2}/Views/Shared/{0}.cshtml", "/Views/Shared/{0}.cshtml"];
+        var dynamic = false;
         foreach (var tree in context.Compilation.SyntaxTrees)
-            if (context.PathOf(tree) is { } path && path.EndsWith(".cshtml", StringComparison.OrdinalIgnoreCase)
-                && tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>().FirstOrDefault() is { } declaration
-                && context.Model(tree).GetDeclaredSymbol(declaration) is { } symbol && context.LocalIdOf(symbol) is { } id) views.TryAdd(path, (id, path));
-        return views;
+        {
+            if (context.PathOf(tree) is { } path && path.EndsWith(".cshtml", StringComparison.OrdinalIgnoreCase))
+            {
+                if (tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>().FirstOrDefault() is { } declaration
+                    && context.Model(tree).GetDeclaredSymbol(declaration) is { } symbol && context.LocalIdOf(symbol) is { } id) views.TryAdd(path, (id, path));
+                continue;
+            }
+            if (!tree.GetText().ToString().Contains("ViewLocationFormats", StringComparison.Ordinal)) continue;
+            var model = context.Model(tree);
+            foreach (var call in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
+            {
+                if (LocationEdit(call) is not { } member) continue;
+                if (model.GetSymbolInfo(member).Symbol is IPropertySymbol property && !IsType(property.ContainingType, "Microsoft.AspNetCore.Mvc.Razor", "RazorViewEngineOptions")) continue;
+                var list = member.Name.Identifier.Text == "AreaViewLocationFormats" ? areas : formats;
+                var arguments = call.ArgumentList.Arguments;
+                var text = Text(model, arguments.LastOrDefault()?.Expression);
+                switch (InvocationName(call))
+                {
+                    case "Clear": list.Clear(); break;
+                    case "Add" when arguments.Count == 1: if (text is null) dynamic = true; else list.Add(text); break;
+                    case "Insert" when arguments.Count == 2 && model.GetConstantValue(arguments[0].Expression).Value is int index:
+                        if (text is null) dynamic = true; else list.Insert(Math.Clamp(index, 0, list.Count), text);
+                        break;
+                    default: dynamic = true; break;
+                }
+            }
+        }
+        return new(views, formats, areas, dynamic);
     }
 
     private static string Trim(string name, string suffix) => name.Length > suffix.Length && name.EndsWith(suffix, StringComparison.Ordinal) ? name[..^suffix.Length] : name;

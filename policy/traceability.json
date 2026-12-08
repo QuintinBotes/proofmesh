@@ -7842,6 +7842,24 @@
     "FR11846": [
       "packages/proofmesh/test/csharp-warm-di-facade-1228.test.ts"
     ],
+    "FR11980": [
+      "packages/proofmesh/test/csharp-di-facade-diagnostics-1243.test.ts"
+    ],
+    "FR11981": [
+      "packages/proofmesh/test/csharp-di-facade-diagnostics-1243.test.ts"
+    ],
+    "FR11982": [
+      "packages/proofmesh/test/csharp-di-facade-diagnostics-1243.test.ts"
+    ],
+    "FR11983": [
+      "packages/proofmesh/test/csharp-di-facade-diagnostics-1243.test.ts"
+    ],
+    "FR11984": [
+      "packages/proofmesh/test/csharp-di-facade-diagnostics-1243.test.ts"
+    ],
+    "FR11985": [
+      "packages/proofmesh/test/csharp-di-facade-diagnostics-1243.test.ts"
+    ],
     "FR11900": [
       "packages/proofmesh/test/csharp-warm-framework-files-1196.test.ts"
     ],
@@ -7884,6 +7902,27 @@
     ],
     "FR11883": [
       "packages/proofmesh/test/csharp-warm-razor-block-1236.test.ts"
+    ],
+    "FR11940": [
+      "packages/proofmesh/test/csharp.mvc-forwarders-1245.test.ts"
+    ],
+    "FR11941": [
+      "packages/proofmesh/test/csharp.mvc-forwarders-1245.test.ts"
+    ],
+    "FR11942": [
+      "packages/proofmesh/test/csharp.mvc-forwarders-1245.test.ts"
+    ],
+    "FR11943": [
+      "packages/proofmesh/test/csharp.mvc-forwarders-1245.test.ts"
+    ],
+    "FR11944": [
+      "packages/proofmesh/test/csharp-warm-mvc-forwarder-1245.test.ts"
+    ],
+    "FR11945": [
+      "packages/proofmesh/test/csharp-warm-mvc-forwarder-1245.test.ts"
+    ],
+    "FR11946": [
+      "packages/proofmesh/test/csharp.mvc-forwarders-1245.test.ts"
     ]
   },
   "manual": {
@@ -8058,5 +8097,29 @@
   ],
   "FR11822": [
     "packages/proofmesh/test/warm-unchanged-1230.test.ts"
+  ],
+  "FR11960": [
+    "packages/proofmesh/test/csharp-warm-razor-newfile-1240.test.ts"
+  ],
+  "FR11961": [
+    "packages/proofmesh/test/csharp-warm-razor-newfile-1240.test.ts"
+  ],
+  "FR11962": [
+    "packages/proofmesh/test/csharp-warm-razor-newfile-1240.test.ts"
+  ],
+  "FR11963": [
+    "packages/proofmesh/test/csharp-warm-razor-newfile-1240.test.ts"
+  ],
+  "FR11964": [
+    "packages/proofmesh/test/csharp-warm-razor-newfile-1240.test.ts"
+  ],
+  "FR11965": [
+    "packages/proofmesh/test/csharp-warm-razor-newfile-1240.test.ts"
+  ],
+  "FR11966": [
+    "packages/proofmesh/test/csharp-reuse.test.ts"
+  ],
+  "FR11967": [
+    "packages/proofmesh/test/csharp-warm-razor-newfile-1240.test.ts"
   ]
 }

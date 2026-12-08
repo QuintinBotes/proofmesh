@@ -111,6 +111,7 @@ async function edit(file: string, from: string | RegExp, to: string, also: Recor
 const APP = ['App/Extensions.cs', 'App/Lookup.cs', 'App/Program.cs', 'App/Use.cs']
 const LIB = ['Lib/Box.cs', 'Lib/BoxMore.cs', 'Lib/Calc.cs', 'Lib/Other.cs', 'Lib/Shared.cs']
 const but = (list: string[], file: string) => list.filter((p) => p !== file)
+const USE = ['App/Use.cs']
 
 describe('FR7860 an edit inside a body re-analyses its own file', () => {
   it.each<[string, string, string | RegExp, string]>([
@@ -130,26 +131,27 @@ describe('FR7860 an edit inside a body re-analyses its own file', () => {
 })
 
 describe('FR7861 an edit to what other files read re-analyses the project and the projects that reference it', () => {
-  // Second links Lib/Shared.cs but not the other files, and Other reads nothing, so neither is analysed again.
-  it.each<[string, string, string | RegExp, string, string[]]>([
-    ['a signature', 'Lib/Calc.cs', 'Add(int a, int b)', 'Add(string a, int b)', ['App/Use.cs']],
-    ['an overload that is a better match', 'Lib/Other.cs', '=> "other"; }', '=> "other"; public static string Name() => ""; }', ['App/Use.cs']],
-    ['an overload before one of the same name, which renumbers it', 'Lib/Calc.cs', 'public static int Take(byte small)', 'public static int Take() => 0; public static int Take(byte small)', ['App/Use.cs']],
-    ['a parameter that loses its default', 'Lib/Other.cs', 'int times = 1', 'int times', ['App/Use.cs']],
-    ['a constant the overload of a call depends on', 'Lib/Calc.cs', 'Limit = 5', 'Limit = 500', ['App/Use.cs']],
-    ['a type that moves to another namespace', 'Lib/Other.cs', 'namespace Lib;', 'namespace Lib.Deep;', ['App/Use.cs']],
+  // Second links Lib/Shared.cs but not the other files, and Other reads nothing, so neither is analysed again. Calc.cs and Other.cs declare
+  // types only Use.cs names, inside bodies, so an edit to either re-analyses Use.cs alone (FR11962).
+  it.each<[string, string, string | RegExp, string, string[], string[]?]>([
+    ['a signature', 'Lib/Calc.cs', 'Add(int a, int b)', 'Add(string a, int b)', ['App/Use.cs'], USE],
+    ['an overload that is a better match', 'Lib/Other.cs', '=> "other"; }', '=> "other"; public static string Name() => ""; }', ['App/Use.cs'], USE],
+    ['an overload before one of the same name, which renumbers it', 'Lib/Calc.cs', 'public static int Take(byte small)', 'public static int Take() => 0; public static int Take(byte small)', ['App/Use.cs'], USE],
+    ['a parameter that loses its default', 'Lib/Other.cs', 'int times = 1', 'int times', ['App/Use.cs'], USE],
+    ['a constant the overload of a call depends on', 'Lib/Calc.cs', 'Limit = 5', 'Limit = 500', ['App/Use.cs'], USE],
+    ['a type that moves to another namespace', 'Lib/Other.cs', 'namespace Lib;', 'namespace Lib.Deep;', ['App/Use.cs'], USE],
     ['a partial part that takes the type\'s header', 'Lib/BoxMore.cs', 'public partial class Box {', 'public partial class Box : IShelf { public int Count() => 1;', ['App/Use.cs', 'Lib/Box.cs']],
-    ['an attribute', 'Lib/Calc.cs', 'public static int Twice', '[System.Obsolete("no", true)] public static int Twice', []],
+    ['an attribute', 'Lib/Calc.cs', 'public static int Twice', '[System.Obsolete("no", true)] public static int Twice', [], USE],
     ['an interface member that gets a body', 'Lib/BoxMore.cs', 'int Count();', 'int Count() => 0;', []],
-    ['an enum value', 'Lib/Other.cs', 'High = 2', 'High = 20', []],
-    ['a directive', 'Lib/Other.cs', 'namespace Lib;', '#nullable disable\nnamespace Lib;', []],
-    ['a directive in a body', 'Lib/Calc.cs', 'var sum = a + b;', '\n#pragma warning disable CS0168\n        var sum = a + b;', []],
+    ['an enum value', 'Lib/Other.cs', 'High = 2', 'High = 20', [], USE],
+    ['a directive', 'Lib/Other.cs', 'namespace Lib;', '#nullable disable\nnamespace Lib;', [], USE],
+    ['a directive in a body', 'Lib/Calc.cs', 'var sum = a + b;', '\n#pragma warning disable CS0168\n        var sum = a + b;', [], USE],
     ['a partial method that gets its implementation', 'Lib/BoxMore.cs', 'public int Close()', 'partial void Filled() { } public int Close()', []],
     ['a global using', 'Lib/Other.cs', 'namespace Lib;', 'global using System.Text;\nnamespace Lib;', []],
     ['a syntax error', 'Lib/Other.cs', '=> "other";', '=> "other"', []],
-  ])('%s', async (_, file, from, to, changed) => {
+  ])('%s', async (_, file, from, to, changed, again) => {
     const result = await edit(file, from, to)
-    expect(result.again).toEqual([...APP, ...but(LIB, file)])
+    expect(result.again).toEqual(again ?? [...APP, ...but(LIB, file)])
     for (const p of changed) expect(result.changed).toContain(p)
   })
 
@@ -174,7 +176,8 @@ describe('FR7862 an input from outside the referenced projects has a key of its 
   it('a name match re-analyses the file it answers when its answer changes, and no other file of the project', async () => {
     // Other.csproj is not referenced by App, so only Lookup.cs, whose call it answers, is analysed again.
     expect(await edit('Other/Depot.cs', 'public int Fetch(int id)', 'public int Fetch(int id, int more)')).toEqual({ again: ['App/Lookup.cs'], changed: ['App/Lookup.cs'] })
-    expect(await edit('Other/Depot.cs', 'public class Holder', 'public class Unrelated { public int Fetch(int id) => id; }\npublic class Holder')).toEqual({ again: [], changed: [] })
+    // Lookup.cs writes Depot, a type Depot.cs declares only bodies name, so any change to what Depot.cs declares re-analyses it (FR11962).
+    expect(await edit('Other/Depot.cs', 'public class Holder', 'public class Unrelated { public int Fetch(int id) => id; }\npublic class Holder')).toEqual({ again: ['App/Lookup.cs'], changed: [] })
   })
 
   it('a part of a linked type that moves in the project it is linked from re-analyses the project that only links it', async () => {
@@ -219,14 +222,16 @@ describe('FR7863 a C# body edit patches the snapshot', () => {
     const library = await reindexed(repo, dataDir, 'Lib/Other.cs', repoFiles['Lib/Other.cs'].replace('"other"', '"other!"'))
     expect(library.stdout).toContain('reused the facts of 9 of 10 files')
     expect(library.patched).toBe(true)
-    // Add grows, so Twice moves; the body calls what it did not, and the callers in App keep their facts.
+    // Add grows, so Twice moves; the body calls what it did not, and the callers in App keep their facts. Calc.cs now names Other, a type
+    // only bodies name, which changes a unit of Calc.cs's own: it still patches (FR11966).
     const grown = await reindexed(repo, dataDir, 'Lib/Calc.cs', repoFiles['Lib/Calc.cs'].replace('return a + b;', 'var name = Other.Name();\n        return a + b + name.Length;'))
     expect(grown.stdout).toContain('reused the facts of 9 of 10 files')
     expect(grown.patched).toBe(true)
     expect(withSnapshot(dataDir, (db) => rows(db, 'calls').filter((r) => r.to === 'Lib.Other.Name').map((r) => r.from))).toContain('Lib.Calc.Add')
-    // A signature re-analyses everything that can read it, and the snapshot is built whole.
+    // A signature re-analyses every file that names Calc, and the snapshot is built whole; Other.cs, which does not, keeps its facts (FR11962).
     const signature = await reindexed(repo, dataDir, 'Lib/Calc.cs', repoFiles['Lib/Calc.cs'].replace('int a, int b', 'long a, int b'))
-    expect(signature.stdout).not.toContain('reused the facts')
+    expect(signature.patched).toBe(false)
+    expect(signature.stdout).toContain('reused the facts of 1 of 10 files')
   }, 120000)
 
   it('patches when the edited file had the bytes of another file (#842), to the snapshot a clean index seals', async () => {

@@ -738,7 +738,10 @@ export async function main(argv: string[]): Promise<number> {
         if (perFile.length) console.log(`adapter seconds per file ${perFile.join(', ')}`)
         const peaks = Object.entries(r.adapterPeakRssKb)
         if (peaks.length) console.log(`adapter peak memory ${peaks.map(([id, kb]) => `${id} ${kb >= 1048576 ? `${(kb / 1048576).toFixed(1)} GiB` : `${Math.round(kb / 1024)} MiB`}`).join(', ')}`)
+        const settling = Date.now()
         await settleCompactions()
+        // The wait is after the totals above, so it is its own line (#1244).
+        if (timings) console.log(`  seal: compaction (after publish) ${Date.now() - settling}`)
         return 0
       }
       case 'watch': {
