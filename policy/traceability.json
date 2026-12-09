@@ -8011,6 +8011,24 @@
     "FR12234": [
       "packages/proofmesh/test/csharp-units-cap-1281.test.ts"
     ],
+    "FR12250": [
+      "packages/proofmesh/test/ts-namespace-reach-1271.test.ts"
+    ],
+    "FR12251": [
+      "packages/proofmesh/test/csharp-gaps-1282.test.ts"
+    ],
+    "FR12252": [
+      "packages/proofmesh/test/csharp-gaps-1282.test.ts"
+    ],
+    "FR12253": [
+      "packages/proofmesh/test/csharp-gaps-1282.test.ts"
+    ],
+    "FR12254": [
+      "packages/proofmesh/test/ts-namespace-reach-1271.test.ts"
+    ],
+    "FR12255": [
+      "packages/proofmesh/test/csharp-gaps-1282.test.ts"
+    ],
     "FR12020": [
       "packages/proofmesh/test/csharp-warm-view-locations-1252.test.ts"
     ],
