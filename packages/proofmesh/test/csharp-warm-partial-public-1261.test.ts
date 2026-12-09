@@ -66,19 +66,21 @@ describe('#1261 a public member added to a class a partial class names reads onl
     expect(same(warm, repo)).toMatchObject({ bound: [1, 25], why: undefined, analysed: 1, whole: undefined })
     // FR12120 FR12121 FR12122 the issue's edit: the filter's file, WidgetSource.cs, whose signature names it, and both parts of the
     // controller are bound, not every file; the snapshot is patched, and only the files that can bind the filter are analysed again (those
-    // four and Caller.cs, which reaches it through WidgetSource.Next).
+    // four and Caller.cs, which reaches it through WidgetSource.Next). Since #1290 a file that never writes Probe is keyed by the filter's
+    // surface without it, so only the filter and the controller part that takes it (a part of a split type reads it whole) are analysed again.
     edit(repo, FILTER, 'public int Size', 'public static int Probe => 1; public int Size')
-    expect(same(warm, repo)).toMatchObject({ bound: [4, 25], why: undefined, whole: undefined, analysed: 5 })
+    expect(same(warm, repo)).toMatchObject({ bound: [4, 25], why: undefined, whole: undefined, analysed: 2 })
   }, 600_000)
 
   it('FR12123 a member renamed that a partial part uses reaches that part', () => {
     const repo = repoWith()
     const warm = fresh(repo)
     same(warm, repo)
-    // The part's `filter.Size` no longer resolves: the part is read again, with its sibling, and analysed again.
+    // The part's `filter.Size` no longer resolves: the part is read again, with its sibling, and analysed again. WidgetSource.cs and
+    // Caller.cs write neither Size nor Width, so they are not (#1290).
     edit(repo, FILTER, 'public int Size', 'public int Width')
     const renamed = same(warm, repo)
-    expect(renamed).toMatchObject({ bound: [4, 25], why: undefined, whole: undefined, analysed: 5 })
+    expect(renamed).toMatchObject({ bound: [4, 25], why: undefined, whole: undefined, analysed: 2 })
     expect(renamed.dump).toMatch(/WidgetFilter\.Width/)
     expect(renamed.dump).not.toMatch(/WidgetFilter\.Size/)
   }, 600_000)
@@ -88,10 +90,11 @@ describe('#1261 a public member added to a class a partial class names reads onl
     const warm = fresh(repo)
     const before = same(warm, repo)
     expect(before.dump).not.toMatch(/int Scale\(int n\)/)
-    // Caller's `Scale(5)` now binds Scale(int): Caller is analysed again through WidgetSource.Next, and Filler1 is not.
+    // Caller's `Scale(5)` now binds Scale(int): Caller is analysed again through WidgetSource.Next, and Filler1 is not. WidgetSource.cs,
+    // which never writes Scale, is not either (#1290): the filter, Caller.cs and the controller part that takes the filter are.
     edit(repo, FILTER, 'public int Scale(string s) => 1;', 'public int Scale(string s) => 1; public int Scale(int n) => n;')
     const overload = same(warm, repo)
-    expect(overload).toMatchObject({ why: undefined, whole: undefined, analysed: 5 })
+    expect(overload).toMatchObject({ why: undefined, whole: undefined, analysed: 3 })
     expect(overload.dump).toMatch(/int Scale\(int n\)/)
   }, 600_000)
 })

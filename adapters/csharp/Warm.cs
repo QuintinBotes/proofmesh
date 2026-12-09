@@ -680,7 +680,7 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
 /// </summary>
 internal static class Surfaces
 {
-    internal sealed record Shape(HashSet<string> Names, List<(string Name, HashSet<string> Header)> Types, List<(string? Name, string Type, HashSet<string> Surface)> Members);
+    internal sealed record Shape(HashSet<string> Names, List<(string Name, HashSet<string> Header)> Types, List<(string? Name, string Type, HashSet<string> Surface, bool Pattern)> Members);
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SyntaxTree, Shape> Shapes = new();
 
@@ -702,13 +702,13 @@ internal static class Surfaces
         var root = tree.GetRoot();
         var names = root.DescendantTokens().Where(k => k.IsKind(SyntaxKind.IdentifierToken)).Select(k => k.ValueText).ToHashSet(StringComparer.Ordinal);
         var types = new List<(string, HashSet<string>)>();
-        var members = new List<(string?, string, HashSet<string>)>();
+        var members = new List<(string?, string, HashSet<string>, bool)>();
         foreach (var type in TypesOf(root))
         {
             var name = NameOf(type);
             types.Add((name, Identifiers(HeaderOf(type), name)));
             foreach (var member in MembersOf(type))
-                foreach (var m in MemberNames(member)) members.Add((m, name, Identifiers(SurfaceOf(member), m)));
+                foreach (var m in MemberNames(member)) members.Add((m, name, Identifiers(SurfaceOf(member), m), ByPattern(member, m)));
         }
         return new(names, types, members);
     }
@@ -848,18 +848,22 @@ internal static class Surfaces
     }
 
     /// <summary>Each name, with the type headers and the members (outside bodies) that write it, across <paramref name="files"/>.</summary>
-    public static ILookup<string, (SyntaxTree Tree, string Type, string? Member, bool Header)> Writers(IEnumerable<SyntaxTree> files) =>
-        files.SelectMany(t => Of(t) is var shape ? shape.Types.SelectMany(x => x.Header.Select(n => (n, (t, x.Name, (string?)null, true))))
-            .Concat(shape.Members.SelectMany(m => m.Surface.Select(n => (n, (t, m.Type, m.Name, false))))) : []).ToLookup(x => x.Item1, x => x.Item2, StringComparer.Ordinal);
+    public static ILookup<string, (SyntaxTree Tree, string Type, string? Member, bool Header, bool Pattern)> Writers(IEnumerable<SyntaxTree> files) =>
+        files.SelectMany(t => Of(t) is var shape ? shape.Types.SelectMany(x => x.Header.Select(n => (n, (t, x.Name, (string?)null, true, false))))
+            .Concat(shape.Members.SelectMany(m => m.Surface.Select(n => (n, (t, m.Type, m.Name, false, m.Pattern))))) : []).ToLookup(x => x.Item1, x => x.Item2, StringComparer.Ordinal);
 
     /// <summary>
     /// The names through which a file binds what declares <paramref name="seeds"/>, whatever an edit to it changes (#1261): <see cref="Close"/>
     /// with every seed strongly changed, over the declarations <paramref name="sees"/> lets see it, except that a member bound without its
     /// name (a constructor, operator, conversion or indexer, or a member the language binds by pattern) that writes one changes its type
     /// strongly, as an edit to such a member does. A file that writes none of them binds nothing the seeds' declarations hold. Null once
-    /// they pass <paramref name="limit"/> names, so a walk that floods the solution stops there (#1268).
+    /// they pass <paramref name="limit"/> names, so a walk that floods the solution stops there (#1268). The held names (a type a member that
+    /// writes one is declared in, and a type whose header writes such a type) go to <paramref name="held"/> too, and each member that writes a
+    /// strongly reached name to <paramref name="via"/> as `Type.Member` (#1290); a method named as a property the language binds by pattern
+    /// (`Count`) is bound by its name. <paramref name="sees"/> is asked only of a declaration that
+    /// reaches a name, so a member that merely writes a held name is no binder.
     /// </summary>
-    public static HashSet<string>? Reach(IEnumerable<string> seeds, ILookup<string, (SyntaxTree Tree, string Type, string? Member, bool Header)> writers, Func<SyntaxTree, bool> sees, int limit)
+    public static HashSet<string>? Reach(IEnumerable<string> seeds, ILookup<string, (SyntaxTree Tree, string Type, string? Member, bool Header, bool Pattern)> writers, Func<SyntaxTree, bool> sees, int limit, HashSet<string>? held = null, Dictionary<string, string>? via = null)
     {
         HashSet<string> strong = new(StringComparer.Ordinal), holders = new(StringComparer.Ordinal);
         var queue = new Queue<(string Name, bool Strong)>();
@@ -870,18 +874,31 @@ internal static class Surfaces
         while (queue.TryDequeue(out var next))
             foreach (var w in writers[next.Name])
             {
-                if (!sees(w.Tree)) continue;
-                else if (!next.Strong) { if (w.Header) Hold(w.Type); }
-                else if (w.Header || w.Member is null || Patterns.Contains(w.Member)) Strong(w.Type);
-                else { Strong(w.Member); Hold(w.Type); }
+                if (!next.Strong && !w.Header || !sees(w.Tree)) continue;
+                else if (!next.Strong) Hold(w.Type);
+                else if (w.Header || w.Pattern) Strong(w.Type);
+                else { Strong(w.Member!); Hold(w.Type); via?.TryAdd(w.Member!, $"{w.Type}.{w.Member}"); }
                 if (strong.Count + holders.Count > limit) return null;
             }
         if (strong.Count + holders.Count > limit) return null;
+        held?.UnionWith(holders);
         strong.UnionWith(holders);
         return strong;
 
         static IEnumerable<string> Both(string name) => name.Length > "Attribute".Length && name.EndsWith("Attribute", StringComparison.Ordinal) ? [name, name[..^"Attribute".Length]] : [name];
     }
+
+    /// <summary>
+    /// Whether a file binds a member without writing its name (#1290): a constructor, operator, conversion or indexer, or a member the language
+    /// binds by pattern; a method named as a property the language binds (`Count`, `Length`, `Current`, `IsCompleted`) is not.
+    /// </summary>
+    public static bool BoundWithoutName(MemberDeclarationSyntax member) => MemberNames(member).Any(n => ByPattern(member, n));
+
+    private static bool ByPattern(MemberDeclarationSyntax member, string? n) => n is null || Patterns.Contains(n)
+        && !(member is MethodDeclarationSyntax && n is "Count" or "Length" or "Current" or "IsCompleted");
+
+    /// <summary>An ordinary member's names, none for a constructor, operator, conversion or indexer (#1290).</summary>
+    public static IEnumerable<string> NamesOf(MemberDeclarationSyntax member) => MemberNames(member).OfType<string>();
 
     /// <summary>Whether a name is a contextual keyword, whose meaning a declaration of it changes without the reading file naming it.</summary>
     public static bool IsContextual(string name) => Contextual.Contains(name);
@@ -900,7 +917,7 @@ internal static class Surfaces
                     if (header.Overlaps(types) || header.Overlaps(members)) { AddType(types, name); grew = true; }
                     else if (!holders.Contains(name) && header.Overlaps(holders)) { AddType(holders, name); grew = true; }
                 }
-                foreach (var (name, type, surface) in f.Members)
+                foreach (var (name, type, surface, _) in f.Members)
                     if (surface.Overlaps(types) || surface.Overlaps(members))
                     {
                         if (name is not null && members.Add(name)) grew = true;
