@@ -3,6 +3,7 @@
 All notable changes are listed here. The format follows Keep a Changelog; versions follow semantic versioning.
 
 ## Unreleased
+- A file no adapter reads that is prose, data or binary (Markdown, plain text, YAML, CSV, an image) now records its imports as `unsupported`, not `not_run`, so a consumer can tell a file that cannot import code from unread source whose imports are unknown (#1297, FR12330 to FR12333).
 - A warm C# framework stage logs one line for a key that brings in more than three files read again, with the count and the first three, instead of a line per file (2,300 or more lines per patch on a large solution) (Closes #1292; FR12320 to FR12323; C# adapter 0.1.68).
 - A one-edit patch writes and checks faster: its temporary tables stay in memory, its write-ahead log is copied into the file on threads beside the later stages instead of by its commits, and it reads its changed rows, its pending relationships and each removed parent's keys in one statement each; on the TypeORM fixture a warm edit of a large file goes from about 1360 ms to 1110 ms and an edit of a hub file from about 940 ms to 890 ms (Refs #625; FR12310 to FR12314).
 - A patch of an edit to a file that calls an overloaded function no longer drops the call's overload-use evidence, so its dump matches a cold index again under the same snapshot id (regression from #1277; Closes #1289; FR12280 to FR12282).

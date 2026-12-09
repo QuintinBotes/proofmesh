@@ -3445,3 +3445,7 @@ FR11504: MUST give FR11500 to FR11503 entries in `policy/traceability.json` and 
 - FR12312: MUST open a patched copy with `wal_autocheckpoint = 0` and `temp_store = MEMORY`, so its commits copy no log pages back into the file on the indexing thread and its key log and working tables are not written through a temporary file (#625).
 - FR12313: MUST copy a patched copy's write-ahead log into the file (`wal_checkpoint(PASSIVE)`) on a thread after the patch writes its relationships and again after it drops uncited evidence, wait for those threads before the seal, and stop them when the index fails; the seal's checkpoint copies the rest (#625).
 - FR12314: MUST give each of FR12310 to FR12313 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR12330: MUST record `imports: "unsupported"` for a file no adapter reads whose census kind is prose, data or binary (Markdown, plain text, YAML, CSV, an image), since such a file cannot import code; every other capability of the file stays `not_run`.
+- FR12331: MUST keep `imports: "not_run"` for a file no adapter reads whose census kind is code, template or unknown, since its imports are unknown.
+- FR12332: MUST give a patch that keeps or edits such a file the snapshot id and `debug dump --normalized` of a cold index, and bump the detection revision so a snapshot built before this change is built again.
+- FR12333: MUST give each of FR12330 to FR12332 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
