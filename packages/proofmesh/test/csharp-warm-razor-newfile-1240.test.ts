@@ -91,7 +91,7 @@ describe('#1241 a .cs file added re-analyses only the files that write the names
     expect(same(warm, repo).analysed).toBe(0)
   }, 600_000)
 
-  it('FR11964 FR11965 a type a method body names unresolved reaches that file; one a declaration names re-keys the projects', () => {
+  it('FR11964 FR12121 a type a method body names unresolved reaches that file; one a declaration names reaches the files that can bind it', () => {
     const repo = repoWith()
     write(repo, 'src/Acme.Web/Tax.cs', 'namespace Acme.Web;\npublic class Tax { public int Vat() => Acme.Billing.Rates.Vat(); }\n')
     write(repo, 'src/Acme.Web/Shop.cs', 'namespace Acme.Web;\npublic class Shop { public Acme.Billing.Coupon? Best() => null; }\n')
@@ -102,8 +102,9 @@ describe('#1241 a .cs file added re-analyses only the files that write the names
     const added = same(warm, repo)
     expect(added.analysed).toBe(3)
     expect(added.dump).toMatch(/Acme\.Billing\.Rates\.Vat/)
-    // FR11965 Shop.cs's return type names the new type, so a file that reads Shop can reach it: both projects are analysed again.
+    // FR12121 Shop.cs's return type names the new type, so a file that names Shop or Best can reach it: the new file, Shop.cs and Pay.cs,
+    // whose `using Acme.Billing` imports it, are analysed again, not both projects (FR11965 re-analysed them).
     write(repo, 'src/Acme.Billing/Coupon.cs', 'namespace Acme.Billing;\npublic class Coupon { public int Off() => 5; }\n')
-    expect(same(warm, repo).analysed).toBe('all')
+    expect(same(warm, repo).analysed).toBe(3)
   }, 600_000)
 })

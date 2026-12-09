@@ -135,11 +135,13 @@ export function planPatch(prev: Database.Database, a: {
       if (adapter && adapter !== run.id) return `${run.id} analyses ${p} again`
       if (!PATCHING.has(run.id) || run.constrained || (run.id === 'csharp' && !run.rekey)) return `${run.id} analyses ${p} again`
       // For C#, an edit patches when it changes only the file's own evidence, every compilation input staying the same; an added or removed file re-analyses the files its key rule names (#860).
-      // An edited file is analysed again whatever its own units say: an input it changes for another file changes that file's key, refused here (#1241).
+      // An edited file is analysed again whatever its own units say (#1241). A file an edit re-keys through another unit (one of its own, keyed
+      // by the declarations it binds by name) is analysed again too (#1261); one whose project's unit holds an edited file is refused, as every file of it is re-keyed.
       if (run.id === 'csharp' && !added.length && !gone.length) {
         priorKeys ??= run.rekey!(content)
         if (prior === undefined || prior === key) return `csharp facts are missing for ${p}`
-        if (prior !== priorKeys.get(p) && content.get(p) === a.hashes.get(p)) return `csharp compilation inputs changed for ${p}: ${changedInput(run.units ?? [], p, (f) => content.get(f) !== a.hashes.get(f))}`
+        const input = prior !== priorKeys.get(p) && content.get(p) === a.hashes.get(p) ? changedInput(run.units ?? [], p, (f) => content.get(f) !== a.hashes.get(f)) : undefined
+        if (input) return `csharp compilation inputs changed for ${p}: ${input}`
       }
       adapter = run.id
       files.add(p)
@@ -182,8 +184,8 @@ export function planPatch(prev: Database.Database, a: {
   return { adapter: adapter ?? 'syntax', files: goFiles.size ? goFiles : files, meta, same, go: goFiles.size > 0, shared, fellBack, added, removed: [...removed, ...goRemoved] }
 }
 
-/** Which input of `file`'s units changed: an edited file a unit of it (or a unit that one depends on) holds, else the units themselves. */
-function changedInput(units: Array<{ id: string; files: string[]; depends_on?: string[] }>, file: string, edited: (path: string) => boolean): string {
+/** Which input of `file`'s units changed: an edited file a unit of it (or a unit that one depends on) holds, else undefined, and the file is analysed again. */
+function changedInput(units: Array<{ id: string; files: string[]; depends_on?: string[] }>, file: string, edited: (path: string) => boolean): string | undefined {
   const byId = new Map(units.map((u) => [u.id, u]))
   const seen = new Set<string>(), queue = units.filter((u) => u.files.includes(file))
   for (const u of queue) {
@@ -193,7 +195,7 @@ function changedInput(units: Array<{ id: string; files: string[]; depends_on?: s
     if (f) return `${f} changed what other files read of it (unit ${u.id})`
     queue.push(...(u.depends_on ?? []).flatMap((d) => byId.get(d) ?? []))
   }
-  return 'its units changed'
+  return undefined
 }
 
 /** Rebinding can change an untouched caller even when its new target is outside the edited file. */

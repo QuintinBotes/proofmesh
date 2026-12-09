@@ -202,7 +202,8 @@ public sealed class FrameworkTrace(DeclarationIndex index)
 /// whose provision changed ("gather+") reads every action or class again. A rule whose Finish reads what it gathered across files
 /// (EF migrations) must gather from those files what it gathered before, and nothing when a
 /// declaration changed; its Finish is kept, and a file read again that a fact of it cites or a key of it touches runs the whole stage. Anything else (a project or its references changed, a file in several projects or moved between them, a Razor file other than one
-/// whose edit kept its generated C# outside method bodies, a split type, a rule that failed, more than half the files) runs the whole stage.
+/// whose edit kept its generated C# outside method bodies, a rule that failed, more than half the files) runs the whole stage. A file that holds part of
+/// a type split across files is read again with every other part, so the facts its parts emit together are emitted again in a whole run's order (#1261).
 /// </summary>
 public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dictionary<string, (SyntaxTree Tree, LoadedProject Project)> Files, List<(string Project, List<string?> Paths, List<MetadataReference> Metadata)> Projects, HashSet<string> Shared, bool[] Live)
 {
@@ -356,6 +357,8 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
             return $" via {string.Join(" → ", steps)}";
         }
         var parts = index.PartIds();
+        // The files that hold each split type's parts (#1261).
+        var partFiles = scope.Files.Where(f => parts.Contains(f.Value.Tree)).SelectMany(f => parts[f.Value.Tree].Select(id => (Id: id, Path: f.Key))).ToLookup(x => x.Id, x => x.Path);
         var template = rules();
         var ids = template.Select(x => x.Id).ToList();
         string Key(string k) => $"{k.Replace((char)0, (char)32)} (rule {string.Join(", ", (Trace.Rules.GetValueOrDefault(k) ?? []).Select(r => ids[r]))})";
@@ -373,6 +376,11 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
             {
                 grew = false;
                 foreach (var f in read.ToList())
+                {
+                    if (scope.Files.TryGetValue(f, out var held))
+                        foreach (var id in parts[held.Tree])
+                            foreach (var g in partFiles[id])
+                                if (read.Add(g)) (grew, via[g], from[g]) = (true, $"part\0{id}", f);
                     foreach (var k in Trace.Touches.GetValueOrDefault(f) ?? [])
                         if (Watched(k) && touchers[k].Contains("")) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {Key(k)}{Chain(f, k)}");
                         else if (Joins(k, f) is { } j)
@@ -382,6 +390,7 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
                                 if (read.Add(g)) (grew, via[g], from[g]) = (true, k, f);
                             }
                         else foreach (var g in Gather(k)) if (read.Add(g)) (grew, via[g], from[g]) = (true, k, f);
+                }
             }
             if (Reach() is { } why) return Stop<FrameworkRun>(why);
             var seeded = registered.Where(k => touchers[$"svc+\0{k}"].Any(f => !read.Contains(f))).ToList();
@@ -477,13 +486,13 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         {
             // A removed file is read as an empty one.
             // A Razor file is read again only when its edit kept its generated C# outside method bodies (#1240).
-            var hit = read.FirstOrDefault(p => scope.Files.TryGetValue(p, out var f) ? Razor.IsRazor(p) && !scope.Markup.Contains(p) || scope.Shared.Contains(p) || parts.Contains(f.Tree) : !Files.ContainsKey(p));
+            var hit = read.FirstOrDefault(p => scope.Files.ContainsKey(p) ? Razor.IsRazor(p) && !scope.Markup.Contains(p) || scope.Shared.Contains(p) : !Files.ContainsKey(p));
             if (hit is null && read.Count * 2 <= scope.Files.Count) return null;
             // More than half: the key that brought in the most files.
             var key = hit is null ? via.Values.GroupBy(k => k).MaxBy(g => g.Count())?.Key : via.GetValueOrDefault(hit);
             var first = hit ?? via.FirstOrDefault(v => v.Value == key).Key ?? read.First();
             var condition = hit is null ? $"more than half the files ({read.Count} of {scope.Files.Count})" : !scope.Files.ContainsKey(hit) ? "a file outside the stage"
-                : Razor.IsRazor(hit) ? "a Razor file" : scope.Shared.Contains(hit) ? "a file in several projects" : "a split type";
+                : Razor.IsRazor(hit) ? "a Razor file" : "a file in several projects";
             return $"an edit reaches {condition}, first {first}" + (key is null ? "" : $", through {Key(key)}");
         }
 
@@ -789,6 +798,39 @@ internal static class Surfaces
             if (left.TryGetValue(x, out var n) && n > 0) left[x] = n - 1;
             else yield return x;
     }
+
+    /// <summary>Each name, with the type headers and the members (outside bodies) that write it, across <paramref name="files"/>.</summary>
+    public static ILookup<string, (SyntaxTree Tree, string Type, string? Member, bool Header)> Writers(IEnumerable<SyntaxTree> files) =>
+        files.SelectMany(t => Of(t) is var shape ? shape.Types.SelectMany(x => x.Header.Select(n => (n, (t, x.Name, (string?)null, true))))
+            .Concat(shape.Members.SelectMany(m => m.Surface.Select(n => (n, (t, m.Type, m.Name, false))))) : []).ToLookup(x => x.Item1, x => x.Item2, StringComparer.Ordinal);
+
+    /// <summary>
+    /// The names through which a file binds what declares <paramref name="seeds"/>, whatever an edit to it changes (#1261): <see cref="Close"/>
+    /// with every seed strongly changed, over the declarations <paramref name="sees"/> lets see it, except that a member bound without its
+    /// name (a constructor, operator, conversion or indexer, or a member the language binds by pattern) that writes one changes its type
+    /// strongly, as an edit to such a member does. A file that writes none of them binds nothing the seeds' declarations hold.
+    /// </summary>
+    public static HashSet<string> Reach(IEnumerable<string> seeds, ILookup<string, (SyntaxTree Tree, string Type, string? Member, bool Header)> writers, Func<SyntaxTree, bool> sees)
+    {
+        HashSet<string> strong = new(StringComparer.Ordinal), holders = new(StringComparer.Ordinal);
+        var queue = new Queue<(string Name, bool Strong)>();
+        void Strong(string name) { foreach (var n in Both(name)) if (strong.Add(n)) queue.Enqueue((n, true)); }
+        void Hold(string name) { foreach (var n in Both(name)) if (!strong.Contains(n) && holders.Add(n)) queue.Enqueue((n, false)); }
+        foreach (var seed in seeds) Strong(seed);
+        while (queue.TryDequeue(out var next))
+            foreach (var w in writers[next.Name])
+                if (!sees(w.Tree)) continue;
+                else if (!next.Strong) { if (w.Header) Hold(w.Type); }
+                else if (w.Header || w.Member is null || Patterns.Contains(w.Member)) Strong(w.Type);
+                else { Strong(w.Member); Hold(w.Type); }
+        strong.UnionWith(holders);
+        return strong;
+
+        static IEnumerable<string> Both(string name) => name.Length > "Attribute".Length && name.EndsWith("Attribute", StringComparison.Ordinal) ? [name, name[..^"Attribute".Length]] : [name];
+    }
+
+    /// <summary>Whether a name is a contextual keyword, whose meaning a declaration of it changes without the reading file naming it.</summary>
+    public static bool IsContextual(string name) => Contextual.Contains(name);
 
     /// <summary>Follows changed declarations through every file's declarations, to a fixed point (see the class summary).</summary>
     public static void Close(IReadOnlyList<Shape> files, HashSet<string> types, HashSet<string> holders, HashSet<string> members)
