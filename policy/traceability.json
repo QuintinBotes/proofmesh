@@ -8006,6 +8006,24 @@
     "FR12104": [
       "packages/proofmesh/test/ts-whole-import-1259.test.ts"
     ],
+    "FR12170": [
+      "packages/proofmesh/test/ts-namespace-reach-1271.test.ts"
+    ],
+    "FR12171": [
+      "packages/proofmesh/test/ts-namespace-reach-1271.test.ts"
+    ],
+    "FR12172": [
+      "packages/proofmesh/test/ts-namespace-reach-1271.test.ts"
+    ],
+    "FR12173": [
+      "packages/proofmesh/test/ts-namespace-reach-1271.test.ts"
+    ],
+    "FR12174": [
+      "packages/proofmesh/test/ts-namespace-reach-1271.test.ts"
+    ],
+    "FR12175": [
+      "packages/proofmesh/test/ts-namespace-reach-1271.test.ts"
+    ],
     "FR12120": [
       "packages/proofmesh/test/csharp-warm-partial-public-1261.test.ts"
     ],
