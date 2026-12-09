@@ -8321,5 +8321,17 @@
   ],
   "FR12184": [
     "packages/proofmesh/test/csharp-di-descriptors-logs-1262.test.ts"
+  ],
+  "FR12200": [
+    "packages/proofmesh/test/csharp-warm-scan-body-1263.test.ts"
+  ],
+  "FR12201": [
+    "packages/proofmesh/test/csharp-warm-scan-body-1263.test.ts"
+  ],
+  "FR12202": [
+    "packages/proofmesh/test/csharp-warm-scan-body-1263.test.ts"
+  ],
+  "FR12203": [
+    "packages/proofmesh/test/csharp-warm-scan-body-1263.test.ts"
   ]
 }

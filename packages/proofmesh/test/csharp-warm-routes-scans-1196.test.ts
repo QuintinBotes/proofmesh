@@ -69,12 +69,12 @@ describe('#1196 a warm C# adapter reads again only what a conventional route or 
     expect(first.bound).toEqual([total, total])
     expect(count(first.dump, CONVENTIONAL)).toBe(3)
     expect(first.dump).toContain('ANY Home/Index')
-    // FR12080 a body edit in a conventionally routed controller: the controller, the file that maps the route, and the scan's file,
-    // which every class of the assembly it scans reads again with it.
+    // FR12080 a body edit in a conventionally routed controller: the controller and the file that maps the route; not the scan's
+    // file, whose matches of the controller the body edit leaves as they were (FR12200).
     edit(repo, 'src/Acme/HomeController.cs', '"Home"', '"Home2"')
     const body = same(warm, repo)
     expect(body.why).toBeUndefined()
-    expect(body.bound).toEqual([3, total])
+    expect(body.bound).toEqual([2, total])
     // FR12081 the route template: the route's file, every action it routes and the scan's file, not the attribute-routed controller or plain classes.
     write(repo, 'src/Acme/Program.cs', program('app/{controller}/{action}'))
     const template = same(warm, repo)
@@ -112,11 +112,11 @@ describe('#1196 a warm C# adapter reads again only what a conventional route or 
     expect(removed.why).toBeUndefined()
     expect(removed.bound).toEqual([1, total])
     expect(count(removed.dump, MATCHES)).toBe(2)
-    // FR12084 a body edit in a class the scan finds: the class and the scan's file.
+    // FR12084 a body edit in a class the scan finds: the class alone, which keeps its match (FR12200).
     write(repo, 'src/Acme/AlphaHandler.cs', handler('AlphaHandler', '2'))
     const body = same(warm, repo)
     expect(body.why).toBeUndefined()
-    expect(body.bound).toEqual([2, total])
+    expect(body.bound).toEqual([1, total])
     // A class that stops matching: it and the scan's file.
     write(repo, 'src/Acme/BetaHandler.cs', 'namespace Acme;\npublic class BetaHandler : IAcmeJob { public int Run() => 1; }\n')
     const unmatched = same(warm, repo)

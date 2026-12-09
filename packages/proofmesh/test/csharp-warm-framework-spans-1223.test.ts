@@ -57,12 +57,12 @@ describe('#1223 #1224 a warm C# framework stage compares gathered state without 
     const repo = repoWith()
     const warm = fresh(repo)
     expect(same(warm, repo).bound).toEqual([5, 5])
-    // FR11780 a statement added inside Weight() shifts Gizmo, which the scan finds: Gadget.cs and the scan's file, which every class of
-    // the assembly it scans reads again with it (#1196), are read again.
+    // FR11780 a statement added inside Weight() shifts Gizmo, which the scan finds: Gadget.cs alone is read again, keeping its classes'
+    // matches, not the scan's file (#1263 FR12200).
     write(repo, 'src/App/Gadget.cs', gadget('{ var x = 1; return x + 1; }'))
-    expect(same(warm, repo).bound).toEqual([2, 5])
+    expect(same(warm, repo).bound).toEqual([1, 5])
     write(repo, 'src/App/Gadget.cs', gadget('{ return 2; }'))
-    expect(same(warm, repo).bound).toEqual([2, 5])
+    expect(same(warm, repo).bound).toEqual([1, 5])
     // FR11781 a migration added changes what EF migrations gathered, a rule that still gathers across files: the reason names the file and the rule.
     write(repo, 'src/App/AddSize.cs', 'namespace App;\npublic class MigrationBuilder { public void AddColumn(string name, string table) { } }\npublic class AddSize { protected void Up(MigrationBuilder migrationBuilder) { migrationBuilder.AddColumn(name: "size", table: "gizmos"); } }\n')
     const added = same(warm, repo)
