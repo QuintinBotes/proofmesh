@@ -8306,5 +8306,20 @@
   ],
   "FR12146": [
     "packages/proofmesh/test/csharp-di-descriptors-logs-1262.test.ts"
+  ],
+  "FR12180": [
+    "packages/proofmesh/test/answer-wording-1272.test.ts"
+  ],
+  "FR12181": [
+    "packages/proofmesh/test/csharp-di-descriptors-logs-1262.test.ts"
+  ],
+  "FR12182": [
+    "packages/proofmesh/test/csharp.mvc-wrapper-1254.test.ts"
+  ],
+  "FR12183": [
+    "packages/proofmesh/test/csharp.mvc-wrapper-1254.test.ts"
+  ],
+  "FR12184": [
+    "packages/proofmesh/test/csharp-di-descriptors-logs-1262.test.ts"
   ]
 }

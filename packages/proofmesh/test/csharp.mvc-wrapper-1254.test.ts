@@ -17,6 +17,7 @@ const viewClass = () => withSnapshot(d, (db) => (db.prepare("select s.name from 
 describe('FR12040 a view call the forwarder walk cannot follow says what it saw', () => {
   it('names the field or object and the depth, not a missing view name', () => {
     const rows = (tool(d, 'get_relationships', { types: ['renders'], subject_id: classId('Print', CONTROLLERS), direction: 'out' }).data as unknown as { relationships: Array<{ resolution: string; detail: { why: string } }> }).relationships
+    expect((tool(d, 'get_relationships', { types: ['renders'], subject_id: classId('Print', CONTROLLERS), direction: 'out', envelope: 'lean' }) as unknown as { text: string }).text).toContain('the view name passes through a field or object, or past two methods')
     expect(rows.map((r) => [r.resolution, r.detail.why])).toEqual([['unresolved', "View of the repository's controller reaches no Controller.View call the forwarder walk follows: the view name passes through a field or object, or past two methods, which it does not follow"]])
   })
 })
@@ -40,7 +41,10 @@ describe('FR12042 an injects answer with no rows says when the class is fetched 
     expect(limits('get_relationships', { types: ['injects'], subject_id: classId('InvoiceLabeler', CONTROLLERS), direction: 'in' }))
       .toContain('No injects row arrives at this class, but 1 file that uses it calls a generic accessor (Get<T>(), Resolve<T>()) with it as the type argument: it is fetched from the container there, not injected through a constructor, and that is no injects row.')
   })
-  it('says nothing for a class no accessor fetches', () => {
+  it('FR12183 says a service fetched through an accessor is not followed, whether or not a generic accessor was seen', () => {
+    expect(limits('get_relationships', { types: ['injects'], subject_id: classId('Footer', CONTROLLERS), direction: 'in' }).some((l) => l.includes('a service fetched through an accessor (a property or method on a component) is not followed'))).toBe(true)
+  })
+  it('says nothing about a generic accessor for a class no accessor fetches', () => {
     expect(limits('get_relationships', { types: ['injects'], subject_id: classId('Footer', CONTROLLERS), direction: 'in' }).filter((l) => l.startsWith('No injects row'))).toEqual([])
   })
 })

@@ -3380,3 +3380,8 @@ FR11504: MUST give FR11500 to FR11503 entries in `policy/traceability.json` and 
 - FR12167: MUST give, for FR12062, the reason `more than 500 files can bind it` for a file FR12160 keeps in by the files that can bind it.
 - FR12168: MUST patch the #1269 repro (Acme.Ledger, and Acme.Other.Tests with `global using Acme.Other.Workers;` and no reference to it): a rename of a method and its caller and a body edit analyse at most three files again, log no `stays in` line, and seal what a cold index seals.
 - FR12169: MUST report the C# adapter at version 0.1.59 or later, and give each of FR12160 to FR12168 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR12180: MUST answer a `{ name, path }` of the form `Owner.method` that matches no symbol, where `Owner` is a variable in that file, with the owner named: the method of an object literal is no symbol of its own, trace from the owner (#1272).
+- FR12181: MUST, in the C# adapter's `<path> stays in its project's unit` debug line for a .razor or .cshtml file whose generated C# carries a diagnostic, say `its generated C# has errors without build evaluation`, not `a syntax error` (#1272).
+- FR12182: MUST, in a lean get_relationships answer, give the reason of an unresolved `renders` row (the view name passes through a field or object, or past two methods) as a `#` line (#1272).
+- FR12183: MUST, in a get_relationships `injects` answer with no rows on a C# class, say in a `#` line that a service fetched through an accessor (a property or method on a component) is not followed (#1272).
+- FR12184: MUST report the C# adapter at version 0.1.60 or later, and give each of FR12180 to FR12183 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
