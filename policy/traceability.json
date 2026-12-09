@@ -8052,14 +8052,20 @@
     "FR12274": [
       "packages/proofmesh/test/ts-declared-dependency-1285.test.ts"
     ],
-    "FR12280": [
-      "packages/proofmesh/test/patch-overload-evidence-1289.test.ts"
+    "FR12290": [
+      "packages/proofmesh/test/csharp-member-rename-1290.test.ts"
     ],
-    "FR12281": [
-      "packages/proofmesh/test/patch-overload-evidence-1289.test.ts"
+    "FR12291": [
+      "packages/proofmesh/test/csharp-member-rename-1290.test.ts"
     ],
-    "FR12282": [
-      "packages/proofmesh/test/patch-overload-evidence-1289.test.ts"
+    "FR12292": [
+      "packages/proofmesh/test/csharp-units-1268-1269.test.ts"
+    ],
+    "FR12293": [
+      "packages/proofmesh/test/csharp-member-rename-1290.test.ts"
+    ],
+    "FR12294": [
+      "packages/proofmesh/test/csharp-member-rename-1290.test.ts"
     ],
     "FR12020": [
       "packages/proofmesh/test/csharp-warm-view-locations-1252.test.ts"
@@ -8191,6 +8197,15 @@
     ],
     "FR12234": [
       "packages/proofmesh/test/csharp-units-cap-1281.test.ts"
+    ],
+    "FR12280": [
+      "packages/proofmesh/test/patch-overload-evidence-1289.test.ts"
+    ],
+    "FR12281": [
+      "packages/proofmesh/test/patch-overload-evidence-1289.test.ts"
+    ],
+    "FR12282": [
+      "packages/proofmesh/test/patch-overload-evidence-1289.test.ts"
     ]
   },
   "manual": {

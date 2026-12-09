@@ -39,7 +39,7 @@ Heartbeat.Start(TimeSpan.FromSeconds(10), () =>
     catch (Exception) when (warm is not null) { }
 });
 
-const string AdapterVersion = "0.1.66";
+const string AdapterVersion = "0.1.67";
 CapturedWorkspace? workspace = null;
 string mode = "no_execution";
 var extensionPaths = new List<string>();
@@ -275,11 +275,11 @@ object[]? Units(bool fingerprints)
     if (fingerprints) { InitializeProgress("units", 0, 1); Progress("units: the files other files can bind"); }
     var unitsStarted = Stopwatch.GetTimestamp();
     // A warm process keeps the step's last result and reuses it while nothing it read changed (#1282): each tree's own assembly and those it sees fix what `sees` answers for it.
-    var (unnamed, named, kept) = fingerprints
+    var (unnamed, named, kept, byNames) = fingerprints
         ? index.Unnamed(projectOf.Keys.ToList(), projects!.SelectMany(p => p.Trees.Distinct()).GroupBy(t => t).Where(g => g.Count() == 1 && index.PathOf(g.Key) is not null).Select(g => g.Key).ToHashSet(), readAgain,
             (reader, declaring) => !visible.TryGetValue(reader, out var v) || v.Contains(projectOf[declaring].Compilation.AssemblyName ?? ""),
             warm is null ? null : (SyntaxTree t) => $"{projectOf[t].Compilation.AssemblyName}\0{string.Join(',', (visible.GetValueOrDefault(t) ?? []).Order(StringComparer.Ordinal))}")
-        : ([], [], []);
+        : ([], [], [], []);
     if (fingerprints)
         Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"units: {unnamed.Count} files left out of their projects' units, {named.Count} files keyed by them ({named.Sum(n => n.Value.Count)} keys), in {(long)Stopwatch.GetElapsedTime(unitsStarted).TotalMilliseconds} ms" } });
     if (fingerprints && index.UnitsReused) Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = "units reused from the last index" } });
@@ -298,7 +298,7 @@ object[]? Units(bool fingerprints)
     if (fingerprints)
         units = units
             .Concat(unnamed.OrderBy(t => index.PathOf(t), StringComparer.Ordinal).Select(t => (object)new { id = $"unnamed {index.PathOf(t)}", files = new[] { index.PathOf(t) }, depends_on = new[] { unitOf[projectOf[t].Compilation] } }))
-            .Concat(named.Select(n => (Path: index.PathOf(n.Key), Read: n.Value.Distinct().Select(t => new { path = index.PathOf(t), input = index.CompilationInputOf(t) }).OrderBy(t => t.path, StringComparer.Ordinal).ToList()))
+            .Concat(named.Select(n => (Path: index.PathOf(n.Key), Read: n.Value.Distinct().Select(t => new { path = index.PathOf(t), input = byNames.Contains((n.Key, t)) ? index.CompilationInputOf(t, n.Key) : index.CompilationInputOf(t) }).OrderBy(t => t.path, StringComparer.Ordinal).ToList()))
                 .Where(n => n.Path is not null).OrderBy(n => n.Path, StringComparer.Ordinal).Select(n => (object)new { id = $"types named in {n.Path}", files = new[] { n.Path }, fingerprint = Hash(n.Read) }))
             .Concat(Extractor.NameMatches(projectOf.Keys, index).Select(m => (object)new { id = $"name matches of {index.PathOf(m.Tree)}", files = new[] { index.PathOf(m.Tree) }, fingerprint = Hash(m.Answers) }))
             // A file that names a namespace in a `using` imports every file with a type in it, a file no other file reads included (#844): keyed by those files.
