@@ -3449,3 +3449,7 @@ FR11504: MUST give FR11500 to FR11503 entries in `policy/traceability.json` and 
 - FR12331: MUST keep `imports: "not_run"` for a file no adapter reads whose census kind is code, template or unknown, since its imports are unknown.
 - FR12332: MUST give a patch that keeps or edits such a file the snapshot id and `debug dump --normalized` of a cold index, and bump the detection revision so a snapshot built before this change is built again.
 - FR12333: MUST give each of FR12330 to FR12332 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR12340: MUST write each object a `snapshot export` attaches gzip-compressed, with `encoding: "gzip"` in its manifest entry, `bytes` the stored length and `sha256` the digest of the expanded bytes, while the store's bytes stay uncompressed so a reader of the store's byte range is unaffected (#1303).
+- FR12341: MUST make `snapshot import` expand each such object, check the digest of the expanded bytes, and refuse with nothing changed an object that does not expand to its digest or expands past 1 GiB; an entry with no `encoding` is read as stored.
+- FR12342: MUST describe `encoding` in `schemas/snapshot-export/0.2.schema.json` and in the layout `docs/proofmesh/operations.md` gives for reading an export without Proofmesh.
+- FR12343: MUST give each of FR12340 to FR12342 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

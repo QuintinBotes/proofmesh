@@ -5,6 +5,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import zlib from 'node:zlib'
 import Database from 'better-sqlite3'
 import { canonicalJson, sha256, sha256File } from '../core/hash.js'
 import { ProofmeshError } from '../core/errors.js'
@@ -24,9 +25,12 @@ const LEGACY_MAGIC = 'proofmesh-snapshot 0.1\n'
 const SCHEMA = `snapshot-export/${SNAPSHOT_EXPORT_VERSION}.schema.json`
 /** The manifest line may be no longer than this; past it the file is not one this build wrote. */
 const MAX_MANIFEST = 256 * 1024 * 1024
+/** An attached object expands to no more than this, so a small compressed one cannot fill the disk. */
+const MAX_OBJECT = 1 << 30
 
 type Adapter = { id: string; version: string; entry_sha256: string }
-type Part = { sha256: string; bytes: number }
+/** `bytes` is the length in the file; an object with `encoding` gzip is stored compressed and `sha256` names the bytes it expands to (#1303). */
+type Part = { sha256: string; bytes: number; encoding?: 'gzip' }
 type Manifest = {
   schema_version: string; snapshot: { id: string; format_version: string; analysis_mode: 'no_execution' | 'trusted_build'; identity_hash: string }; commit: string
   adapters: Adapter[]; files: Record<string, string>; origin: ImportedSnapshot['origin']; store: Part; objects?: Part[]; include_source?: boolean; manifest_sha256: string
@@ -91,10 +95,15 @@ export function exportSnapshot(dataDir: string, repositoryIdOrPath: string, snap
     const evidence = new EvidenceStore(dataDir)
     const hashes = new Set(replay.map(row => row.object))
     if (includeSource) for (const hash of files.values()) hashes.add(hash)
-    const objects = [...hashes].sort().map(hash => {
-      const bytes = evidence.size(hash)
-      if (bytes === undefined) throw new ProofmeshError('INVALID_ARGUMENT', `snapshot object ${hash} is unavailable for export`)
-      return { sha256: hash, bytes }
+    // shortcut: gzip at the default level, whole object in memory (replay objects are under 2 MB); the bytes follow the zlib in use, so a Node with another zlib may write a different file for the same snapshot.
+    const packed = new Map<string, Buffer>()
+    const objects: Part[] = [...hashes].sort().map(hash => {
+      if (evidence.size(hash) === undefined) throw new ProofmeshError('INVALID_ARGUMENT', `snapshot object ${hash} is unavailable for export`)
+      const raw = fs.readFileSync(evidence.objectPath(hash))
+      if (sha256(raw) !== hash) throw new ProofmeshError('INVALID_ARGUMENT', `snapshot export digest mismatch for ${hash}`)
+      const gz = zlib.gzipSync(raw)
+      packed.set(hash, gz)
+      return { sha256: hash, bytes: gz.length, encoding: 'gzip' }
     })
     const body = {
       schema_version: SNAPSHOT_EXPORT_VERSION, include_source: includeSource, objects,
@@ -116,7 +125,7 @@ export function exportSnapshot(dataDir: string, repositoryIdOrPath: string, snap
         } finally { fs.closeSync(input) }
       }
       copy(store, body.store)
-      for (const part of objects) copy(evidence.objectPath(part.sha256), part)
+      for (const part of objects) fs.writeSync(fd, packed.get(part.sha256)!)
       fs.fsyncSync(fd)
     } catch (e) {
       fs.closeSync(fd)
@@ -287,7 +296,14 @@ export async function importSnapshot(dataDir: string, repositoryIdOrPath: string
     for (const part of parts) {
       const dest = fs.openSync(path.join(work, part.sha256), 'wx', 0o600)
       try {
-        if (copyBytes(fd, offset, dest, part.bytes) !== part.sha256) throw corrupt('an attached object does not match its digest')
+        if (part.encoding === 'gzip') {
+          const raw = Buffer.alloc(part.bytes)
+          if (fs.readSync(fd, raw, 0, part.bytes, offset) !== part.bytes) throw corrupt('an attached object ends before its declared size')
+          let plain: Buffer
+          try { plain = zlib.gunzipSync(raw, { maxOutputLength: MAX_OBJECT }) } catch { throw corrupt('an attached object does not match its digest') }
+          if (sha256(plain) !== part.sha256) throw corrupt('an attached object does not match its digest')
+          fs.writeSync(dest, plain)
+        } else if (copyBytes(fd, offset, dest, part.bytes) !== part.sha256) throw corrupt('an attached object does not match its digest')
       } finally { fs.closeSync(dest) }
       const paths = factPaths.get(part.sha256)
       if (paths) {
