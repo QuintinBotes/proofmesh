@@ -45,7 +45,7 @@ import { cyclePairs, moduleCycles, patchPairs } from './module-cycles.js'
 import { CLIENT_ADAPTERS, clientsFor } from './clients.js'
 import { DOC_LINKS_VERSION, isDoc, resolveMentions, scanDoc, staleMentions, type Mention, type Stale } from './doc-links.js'
 import { DOC_COMMENTS_VERSION, fillDocComments, type DocRef } from './doc-comments.js'
-import { envFile, envRows, ENV_VARS_VERSION, envCandidate, isEnvDefiner, READ_LANGUAGES, reads, type EnvRow } from './env-vars.js'
+import { envFile, envRows, envStale, ENV_VARS_VERSION, envCandidate, isEnvDefiner, READ_LANGUAGES, reads, type EnvRow } from './env-vars.js'
 import { capturedBytes, SECRETS_VERSION } from './secrets.js'
 
 export type IndexResult = {
@@ -1028,7 +1028,10 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         // A by-site patch whose files neither read nor read an environment variable leaves those rows as the copy holds them (#625): every other
         // file and its symbols are unchanged, and a by-site file is never a wrapper or a wrapper's caller (both are precise-tier). An added or removed file
         // could take rowids after them, so it writes them again.
-        envKept = patch.go && !patch.added.length && !patch.removed.length && [...files].every((f) => {
+        // Outside Go the same holds while the definer files are as they were (#1293). A re-analysed file that now holds a hosting resource or
+        // calls a wrapper is caught once its rows are written (`envStale`), and the rows are then written again.
+        const envMeta = patch.meta.get('env_vars'), definersWere = envMeta === undefined ? {} : (JSON.parse(envMeta) as { files?: Record<string, string> }).files ?? {}
+        envKept = !patch.added.length && !patch.removed.length && (patch.go || canonicalJson(definersWere) === canonicalJson(Object.fromEntries(envFiles.map((e) => [e.path, e.hash])))) && [...files].every((f) => {
           const c = capturedAt.get(f), bytes = c && store.read(c.hash)
           return !envWas.has(f) && ![wasHash.get(f), hashOf.get(f)].some((h) => h && envWas.has(h)) && !!c && !!bytes && !(c.language && READ_LANGUAGES.has(c.language) && reads(f, c.language, bytes.toString('utf8')).length)
         })
@@ -1139,8 +1142,10 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       // The assertions a patch did not write again are gone before the environment variables read the calls of the wrappers.
       db.transaction(() => writer.dropUnwritten(staleIds))()
       // Environment variables: who reads each and where the repository sets it (FR2260 to FR2266). A patch wrote none yet: the files it re-analysed and the ones that had any are read again, and a file with none has none to read.
+      if (envKept && !patch!.go && envStale(db, [...patch!.files].map(fileId))) { log('debug', 'patch writes the environment variables again', { reason: 'a re-analysed file holds a hosting resource or calls a wrapper' }); envKept = false; db.transaction(() => writer.clearEnvVars())() }
       const envSources = envKept ? [] : captured.filter((c) => c.role === 'source' && c.language && READ_LANGUAGES.has(c.language) && !notUtf8.has(c.path) && fileResults.get(c.path)?.status === 'ok' && (!patch || patch.files.has(c.path) || envWas.has(c.path) || envWas.has(c.hash))).map((c) => ({ path: c.path, language: c.language!, hash: c.hash }))
       const env = envKept ? { rows: [], incomplete: [] } : envRows(db, envSources, envFiles, (h) => store.read(h))
+      if (envKept) log('debug', 'patch left the environment variables as they were', { go: patch!.go })
       if (envKept) { const was = patch!.meta.get('env_vars'); if (was !== undefined) db.prepare("insert into meta (key, value) values ('env_vars', ?)").run(was) }
       else if (env.rows.length || envFiles.length) {
         db.transaction(() => writer.envVars(env.rows, { id: 'env-vars', version: ENV_VARS_VERSION, mode: 'no_execution' }))()

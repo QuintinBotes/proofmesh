@@ -3436,6 +3436,10 @@ FR11504: MUST give FR11500 to FR11503 entries in `policy/traceability.json` and 
 - FR12321: MUST log each file of a key that brought in three or fewer as its own `framework also bound <file> read again through <key>` line, as before.
 - FR12322: MUST report the C# adapter at version 0.1.68 or later.
 - FR12323: MUST give each of FR12320 to FR12322 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR12300: MUST, in a patch outside Go as in a Go one, leave the environment-variable and configuration rows as the copy holds them when no file is added or removed, the definer files are as they were, and no re-analysed file reads, defines or had a variable, and log `patch left the environment variables as they were` (#1293).
+- FR12301: MUST write those rows again, logging `patch writes the environment variables again`, when a re-analysed file holds a resource or calls a function that reads a variable through a dynamic name (a wrapper).
+- FR12302: MUST give each such patch, left or written again, the snapshot id and `debug dump --normalized` of a cold index of the same tree.
+- FR12303: MUST give each of FR12300 to FR12302 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR12310: MUST, in a patched snapshot's validation, read each parent table's removed keys once, however many child tables name that parent, and keep them in a keyed temporary table with planner statistics, so a child with an index on its reference is looked up a removed key at a time instead of read whole (#625).
 - FR12311: MUST, in a patch, read the rows of a table's logged keys from the copied snapshot and from the copy in one statement each, and the copy's rows of the relationships the patch gathered in one statement, not one statement a key, with the same rows paired to each key (#625).
 - FR12312: MUST open a patched copy with `wal_autocheckpoint = 0` and `temp_store = MEMORY`, so its commits copy no log pages back into the file on the indexing thread and its key log and working tables are not written through a temporary file (#625).
