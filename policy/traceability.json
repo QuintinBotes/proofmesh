@@ -8206,6 +8206,18 @@
     ],
     "FR12282": [
       "packages/proofmesh/test/patch-overload-evidence-1289.test.ts"
+    ],
+    "FR12320": [
+      "packages/proofmesh/test/csharp-framework-log-1292.test.ts"
+    ],
+    "FR12321": [
+      "packages/proofmesh/test/csharp-framework-log-1292.test.ts"
+    ],
+    "FR12322": [
+      "packages/proofmesh/test/csharp-framework-log-1292.test.ts"
+    ],
+    "FR12323": [
+      "packages/proofmesh/test/csharp-framework-log-1292.test.ts"
     ]
   },
   "manual": {

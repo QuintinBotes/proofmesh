@@ -506,8 +506,15 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         foreach (var (file, keys) in Trace.Touches) if (!read.Contains(file)) merged.Touches[file] = keys;
         foreach (var (file, keys) in now.Touches) merged.Touches[file] = keys;
         foreach (var (k, r) in now.Rules.Concat(Trace.Rules)) (merged.Rules.TryGetValue(k, out var by) ? by : merged.Rules[k] = []).UnionWith(r);
-        // Each file read again that the edit did not name, with the key that brought it in, for the debug log (#1263).
-        foreach (var g in read.Where(g => !scope.Read.Contains(g) && via.ContainsKey(g)).Order(StringComparer.Ordinal)) Bound.Enqueue($"{g} read again through {(via[g].StartsWith("fw+\0", StringComparison.Ordinal) ? "fw?" + via[g][3..] : via[g]).Replace((char)0, (char)32)}");
+        // Each file read again that the edit did not name, with the key that brought it in, for the debug log (#1263); a key that brought in
+        // more than three is one line with the count and the first three, so a widely read key does not log a line per file (#1292).
+        string Through(string key) => (key.StartsWith("fw+\0", StringComparison.Ordinal) ? "fw?" + key[3..] : key).Replace((char)0, (char)32);
+        foreach (var byKey in read.Where(g => !scope.Read.Contains(g) && via.ContainsKey(g)).Order(StringComparer.Ordinal).GroupBy(g => via[g]).OrderBy(k => k.First(), StringComparer.Ordinal))
+        {
+            var files = byKey.ToList();
+            if (files.Count <= 3) foreach (var g in files) Bound.Enqueue($"{g} read again through {Through(byKey.Key)}");
+            else Bound.Enqueue($"{files.Count} files read again through {Through(byKey.Key)}, first {string.Join(", ", files.Take(3))}");
+        }
         bound = readTrees.Count;
         var facts = new AnalyzeResult();
         facts.Symbols.AddRange(merged.Symbols.Select(s => s.Fact));
