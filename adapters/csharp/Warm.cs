@@ -228,9 +228,13 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
     /// <summary>A rule whose Finish reads what it gathered itself, rather than only the keys the trace follows (dependency injection, MediatR, typed executors).</summary>
     internal static bool Gathers(IExtractor x) => x is not (DependencyInjection or MediatR or TypedExecutors or EntityFramework or RefitClients or AspNetCore or AssemblyScans) && x.GetType().GetMethod("Finish", Type.EmptyTypes) is { } finish && finish.DeclaringType == x.GetType();
 
-    /// <summary>What an index reads again of this run, worked out while the index still holds the declarations of the files as they were.</summary>
+    /// <summary>
+    /// What an index reads again of this run, worked out while the index still holds the declarations of the files as they were. <paramref name="Writes"/>
+    /// holds, for each file read because it writes a name the edit changed, that name and the edited file that declares it (#1270).
+    /// </summary>
     public sealed record Scope(Dictionary<string, (SyntaxTree Tree, LoadedProject Project)> Files, List<(string Project, List<string?> Paths, List<MetadataReference> Metadata)> Projects, HashSet<string> Shared,
-        List<string> Changed, HashSet<string> Read, HashSet<string> Probed, bool Declarations, Dictionary<string, (string Dump, bool Live)[]> Before, HashSet<string> Markup);
+        List<string> Changed, HashSet<string> Read, HashSet<string> Probed, bool Declarations, Dictionary<string, (string Dump, bool Live)[]> Before, HashSet<string> Markup,
+        Dictionary<string, (string Edited, string Name)>? Writes = null);
 
     /// <summary>The files an edit reaches, or null when the whole stage must run again.</summary>
     public Scope? Plan(List<LoadedProject> projects, DeclarationIndex index, Func<List<IExtractor>> rules)
@@ -271,6 +275,8 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
             }
         }
         var probed = changed.ToHashSet(StringComparer.Ordinal);
+        // For each file read because it writes a name the edit changed, that name and the edited file that declares it, for the chain in a fallback reason (#1270).
+        var writes = new Dictionary<string, (string Edited, string Name)>(StringComparer.Ordinal);
         if (declarations)
         {
             // A file binds a declaration only in its own project or in one that references it, so names in other projects are not reached.
@@ -284,7 +290,12 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
             var reached = files.Where(f => near.Contains(f.Value.Project.Compilation.AssemblyName ?? "")).ToList();
             Surfaces.Close(reached.Select(f => Surfaces.Of(f.Value.Tree)).ToList(), types, holders, members);
             var named = types.Concat(holders).Concat(members).ToList();
-            foreach (var (path, (tree, _)) in reached) if (Surfaces.Of(tree).Names.Overlaps(named)) probed.Add(path);
+            foreach (var (path, (tree, _)) in reached)
+                if (named.FirstOrDefault(Surfaces.Of(tree).Names.Contains) is { } name)
+                {
+                    probed.Add(path);
+                    writes.TryAdd(path, (changed.FirstOrDefault(c => At(c) is var (cw, cn, _) && (cn ?? cw) is { } ct && (Surfaces.Of(ct).Types.Any(x => x.Name == name) || Surfaces.Of(ct).Members.Any(x => x.Name == name))) ?? changed[0], name));
+                }
         }
         // A fact that cites a file read again is emitted again, by the file whose reading emitted it; one a Finish emitted over all it gathered is not.
         var read = new HashSet<string>(probed, StringComparer.Ordinal);
@@ -305,7 +316,7 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         foreach (var path in probed)
             if (At(path) is var (was, _, project) && Dumps(project, was is null ? [] : [was], index, rules()) is { } dumps) before[path] = dumps;
             else return Stop<Scope>($"a rule failed on {path}");
-        return new(files, shapes, shared, changed, read, probed, declarations, before, markup);
+        return new(files, shapes, shared, changed, read, probed, declarations, before, markup, writes);
     }
 
     /// <summary>
@@ -345,13 +356,19 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         var via = new Dictionary<string, string>(StringComparer.Ordinal);
         // The file that touched that key, for the chain in a fallback reason (#1244).
         var from = new Dictionary<string, string>(StringComparer.Ordinal);
-        // How an edit reached a key: the edited file, then each key and the file it came through ("via A.cs → fw#type#A → fw#table#A").
+        // How an edit reached a key: the edited file, then each key and the file it came through ("via A.cs → fw#type#A → fw#table#A"); a file
+        // read because it writes a name the edit changed stands as the edited file and that name ("via A.cs → A → req ...", #1270).
         string Chain(string file, string k)
         {
             var steps = new List<string> { k.Replace((char)0, (char)32) };
             for (var cur = file; cur.Length > 0 && steps.Count < 8; cur = from.GetValueOrDefault(cur) ?? "")
             {
-                if (scope.Changed.Contains(cur) || !via.TryGetValue(cur, out var through)) { steps.Add(System.IO.Path.GetFileName(cur)); break; }
+                if (scope.Changed.Contains(cur) || !via.TryGetValue(cur, out var through))
+                {
+                    if (!scope.Changed.Contains(cur) && scope.Writes is { } byName && byName.TryGetValue(cur, out var wrote)) { steps.Add(wrote.Name); steps.Add(System.IO.Path.GetFileName(wrote.Edited)); }
+                    else steps.Add(System.IO.Path.GetFileName(cur));
+                    break;
+                }
                 steps.Add(through.Replace((char)0, (char)32));
             }
             steps.Reverse();
@@ -521,7 +538,9 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
             var first = hit ?? via.FirstOrDefault(v => v.Value == key).Key ?? read.First();
             var condition = hit is null ? $"more than half the files ({read.Count} of {scope.Files.Count})" : !scope.Files.ContainsKey(hit) ? "a file outside the stage"
                 : Razor.IsRazor(hit) ? "a Razor file" : "a file in several projects";
-            return $"an edit reaches {condition}, first {first}" + (key is null ? "" : $", through {Key(key)}");
+            // A Razor file a key brought in names the chain from the edited declaration to that key (#1270).
+            var chain = hit is not null && key is not null && Razor.IsRazor(hit) && from.TryGetValue(hit, out var origin) ? Chain(origin, key) : "";
+            return $"an edit reaches {condition}, first {first}" + (key is null ? "" : $", through {Key(key)}") + chain;
         }
 
         // Every rule reads the files read again, in a whole run's order; a rule that gathers across files keeps its Finish from the last run.
