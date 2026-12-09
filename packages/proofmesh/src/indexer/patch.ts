@@ -59,7 +59,8 @@ export const bySite = (adapter: string, file: string): boolean => adapter === 's
 /**
  * A patch that analyses again more than this share of its adapter's files, and at least this many, is built whole instead (#1253). Measured
  * on 3,000-file C# and TypeScript synthetics once a patch left the relationships it did not change: a patch of body edits is faster up to
- * 10% to 20% of the files; one that adds a symbol to each file it edits, which moves the symbol rows after it, up to about 5%.
+ * 10% to 20% of the files. One that adds a symbol to each file it edits moved every symbol row behind it and was faster only up to about 5%;
+ * since it moves only its own file's rows, into the free rowids a clean index leaves after each file's symbols (#1278), it is faster up to 10% too.
  */
 const PATCH_MAX_SHARE = 0.1, PATCH_MIN_FILES = 100
 

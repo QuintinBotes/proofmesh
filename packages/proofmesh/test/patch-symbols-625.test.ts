@@ -42,8 +42,9 @@ describe('#625 a one-file TypeScript patch writes its symbols without reading ev
     const sql = await statements(async () => { result = await indexRepository(dataDir, repoId) })
     expect(result!.patched).toBe(true)
     expect(sql.filter((s) => WHOLE.some((r) => r.test(s)))).toEqual([])
-    // The rows after core.ts moved, through the copy aside; the environment-variable rows were cleared to be written again.
-    expect(sql.some((s) => s.startsWith('create temp table patch_moved'))).toBe(true)
+    // The appended function took a free rowid after core.ts's rows, so no row moved (#1278, FR12211); the environment-variable rows were
+    // cleared to be written again.
+    expect(sql.some((s) => s.startsWith('create temp table patch_moved'))).toBe(false)
     expect(sql.some((s) => s.includes("delete from evidence where extractor = 'env-vars'"))).toBe(true)
     const cold = tmpDir('pm-625-symbols-cold-')
     for (const args of [['init'], ['repo', 'add', repo]]) expect(cli(['--data-dir', cold, ...args]).status).toBe(0)

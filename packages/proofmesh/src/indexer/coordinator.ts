@@ -89,6 +89,8 @@ export const analysisVersions = () => ({ format_version: FORMAT_VERSION, format_
 
 /** Import kinds, strongest first: a file that imports another both for its values and for its types depends on it at run time. */
 const IMPORT_KINDS = ['static', 're_export', 'type_only']
+/** The rowids a clean index leaves free before each file's symbols (and each by-site declaration), where a patch writes added symbols (#1278). */
+const SYMBOL_GAP = 64
 
 const BATCH = () => Number(process.env.PROOFMESH_INDEX_BATCH) || 200
 /**
@@ -1416,6 +1418,7 @@ class FactWriter {
   }
 
   private lastSymbolRowid: number | undefined
+  private lastSymbolPath: string | undefined
 
   /** Track resolved input, including a candidate whose local ID now names a different symbol. */
   relationshipDigests(items: Relationship[]): Record<string, string> {
@@ -1520,8 +1523,10 @@ class FactWriter {
 
   /**
    * Rewrites the symbols of re-analysed files over their rows in the snapshot being patched, row for row, so each keeps its place.
-   * A symbol the files declare anew (an appended export) is inserted where a clean index writes it: after the symbol before it in its
-   * file, or before the one after it, the rows behind it moving up a place in the symbol table and in the full-text index. A symbol the files no longer declare has its rows deleted and the gap closed (FR6400).
+   * A symbol the files declare anew (an appended export) is inserted in the order a clean index writes: after the symbol before it in its
+   * file, or before the one after it. Only the rows from its place to the first free rowid behind them move up a place, in the symbol table
+   * and in the full-text index: a clean index leaves free rowids after each file's symbols, so they are its file's own (#1278). A symbol the files no longer declare has its rows deleted:
+   * the rows keep a clean index's order, not its rowids, so the gap is left for the next symbol added there (#1278).
    * A file none of whose rows the copy holds (an added file, #740) goes after the rows of the nearest file before it in `order` that has
    * any, else before those of the nearest one after it, the rows behind it moving up once by its count. Refused (the
    * index then builds whole) when a symbol moves, or changes its kind, names or stable key, when no file of `order` has rows to place
@@ -1541,19 +1546,13 @@ class FactWriter {
       return o
     })
     const gone = old.filter((o) => !was.includes(o))
-    // Rows move once, at the end (#625): each removal and insertion is recorded as a move of the rows behind it, and composed, so a symbol
-    // removed from one file and one added to another move only the rows between the two. Until then rows keep their rowids, and inserted ones wait at free ones.
+    // Rows behind an added file with too few free rowids move once, at the end (#625): each such file is recorded as a move of the rows
+    // behind it, and composed. Until then rows keep their rowids, and inserted ones wait at free ones.
     const moves: Record<'symbol' | 'symbol_fts', Array<(r: number) => number>> = { symbol: [], symbol_fts: [] }
-    // No row below the lowest place a removal or insertion changes moves, so only the rows from there on are read (#625).
+    // No row below the lowest place such a file changes moves, so only the rows from there on are read (#625).
     const low = { symbol: Infinity, symbol_fts: Infinity }
     const waiting: Array<{ table: 'symbol' | 'symbol_fts'; which: 'symbol' | 'fts'; temp: number; i: number }> = []
-    if (gone.length) {
-      const dropped = this.removeSymbols(gone, symbols.map((s) => this.symbolId(s)))
-      for (const table of ['symbol', 'symbol_fts'] as const) {
-        moves[table].push((r) => r - dropped[table].filter((d) => d < r).length)
-        low[table] = Math.min(low[table], ...dropped[table])
-      }
-    }
+    if (gone.length) this.removeSymbols(gone, symbols.map((s) => this.symbolId(s)))
     const moved = (table: 'symbol' | 'symbol_fts', r: number) => moves[table].reduce((x, f) => f(x), r)
     const fts = new Map(this.ftsRows(old).map((r) => [r.symbol_id, r.rowid]))
     const set = this.db.prepare(`update symbol set id = ?, file_id = ?, start_byte = ?, end_byte = ?, start_line = ?, end_line = ?, signature = ?, evidence_id = ?, roles = ?, detail = ?,
@@ -1610,8 +1609,20 @@ class FactWriter {
       } else {
         to = { symbol: before >= 0 ? place.symbol[before]! + 1 : place.symbol[after]!, fts: before >= 0 ? place.fts[before]! + 1 : place.fts[after]! }
         if (!room) {
-          shift('symbol', 'symbol', to.symbol)
-          shift('symbol_fts', 'fts', to.fts)
+          // Every row where it belongs first, then the rows between the new symbol's place and the first free rowid behind them move up one:
+          // a clean index leaves free rowids after each file's symbols, so they are the file's own (#1278).
+          settle()
+          for (const [table, which] of [['symbol', 'symbol'], ['symbol_fts', 'fts']] as const) {
+            const { at, until } = this.makeRoom(table, to[which], before < 0)
+            place[which].forEach((r, j) => { if (r >= at && r < until) place[which][j] = r + 1 })
+            to[which] = at
+          }
+          this.db.prepare('insert into symbol (rowid, id, kind, name, qualified_name, stable_key, file_id, start_byte, end_byte, start_line, end_line, signature, evidence_id, roles, detail) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(to.symbol, id, s.kind, s.name, s.qualified_name, keys.get(s)!, ...values(s))
+          this.db.prepare('insert into symbol_fts (rowid, symbol_id, name, qualified_name) values (?, ?, ?, ?)').run(to.fts, id, s.name, s.qualified_name)
+          place.symbol[i] = to.symbol
+          place.fts[i] = to.fts
+          this.localToSymbol.set(`${p.id}:${s.local_id}`, id)
+          return
         }
       }
       room = Math.max(0, room - 1)
@@ -1627,6 +1638,18 @@ class FactWriter {
     return old.map((o) => o.id)
   }
 
+  /**
+   * Where a row goes that belongs before the row at `t` (#1278): `t - 1` when `early` and it is free, else `t`, once the rows from `t` up to
+   * the first free rowid behind them have moved up one. `until` is that free rowid: the rows in [at, until) moved.
+   */
+  private makeRoom(table: 'symbol' | 'symbol_fts', t: number, early: boolean): { at: number; until: number } {
+    if (early && t > 1 && !this.db.prepare(`select 1 from ${table} where rowid = ?`).get(t - 1)) return { at: t - 1, until: t - 1 }
+    let until = t
+    for (const r of this.db.prepare(`select rowid from ${table} where rowid >= ? order by rowid`).pluck().iterate(t) as Iterable<number>) { if (r !== until) break; until++ }
+    if (until > t) this.moveRows(table, [(r) => (r >= t && r < until ? r + 1 : r)], [], t, until)
+    return { at: t, until }
+  }
+
   private freeRowid(table: 'symbol' | 'symbol_fts'): number {
     return Number(this.db.prepare(`select coalesce(max(rowid), 0) + 1 from ${table}`).pluck().get())
   }
@@ -1636,10 +1659,10 @@ class FactWriter {
    * move, in runs that move by the same amount, are copied aside, deleted and inserted at their places: each row is written once, where an
    * update of its rowid wrote it twice to pass over the rows it moves onto (#625). Rows that end where they are are not written.
    */
-  private moveRows(table: 'symbol' | 'symbol_fts', moves: Array<(r: number) => number>, waiting: Array<{ temp: number; to: number }>, low: number): void {
+  private moveRows(table: 'symbol' | 'symbol_fts', moves: Array<(r: number) => number>, waiting: Array<{ temp: number; to: number }>, low: number, high = Infinity): void {
     if (!moves.length && !waiting.length) return
     const temps = new Set(waiting.map((w) => w.temp))
-    const rows = Number.isFinite(low) ? (this.db.prepare(`select rowid from ${table} where rowid >= ? order by rowid`).pluck().all(low) as number[]).filter((r) => !temps.has(r)) : []
+    const rows = Number.isFinite(low) ? (this.db.prepare(`select rowid from ${table} where rowid >= ? and rowid < ? order by rowid`).pluck().all(low, Number.isFinite(high) ? high : Number.MAX_SAFE_INTEGER) as number[]).filter((r) => !temps.has(r)) : []
     const by = rows.map((r) => moves.reduce((x, f) => f(x), r) - r)
     const runs: Array<[number, number, number]> = waiting.map((w) => [w.temp, w.temp, w.to - w.temp])
     let moved = 0
@@ -1671,18 +1694,17 @@ class FactWriter {
   }
 
   /**
-   * Deletes the symbol and full-text rows of symbols a re-analysed file no longer declares, and returns their rowids: the caller closes the gap
-   * they leave, so the rows behind them keep the consecutive order a clean index writes. What cited them (relationships, candidates, evidence)
-   * is dropped by the caller. Refused when a symbol the file still declares takes the id of one removed: that is a move.
+   * Deletes the symbol and full-text rows of symbols a re-analysed file no longer declares; the rows behind them stay where they are, in the
+   * order a clean index writes (#1278). What cited them (relationships, candidates, evidence) is dropped by the caller. Refused when a symbol
+   * the file still declares takes the id of one removed: that is a move.
    */
-  private removeSymbols(gone: Array<{ rowid: number; id: string }>, declared: string[]): { symbol: number[]; symbol_fts: number[] } {
+  private removeSymbols(gone: Array<{ rowid: number; id: string }>, declared: string[]): void {
     const ids = new Set(gone.map((g) => g.id))
     if (declared.some((id) => ids.has(id))) throw new NotPatchable('a re-analysed file moves a symbol')
     const ftsRows = this.ftsRows(gone).map((r) => r.rowid)
     if (ftsRows.length !== gone.length) throw new NotPatchable('a removed symbol has out of order full-text rows')
     this.db.prepare('delete from symbol_fts where rowid in (select value from json_each(?))').run(JSON.stringify(ftsRows))
     this.db.prepare('delete from symbol where rowid in (select value from json_each(?))').run(JSON.stringify(gone.map((g) => g.rowid)))
-    return { symbol: gone.map((g) => g.rowid), symbol_fts: ftsRows }
   }
 
   /**
@@ -1912,11 +1934,13 @@ class FactWriter {
       const ev = this.evidence(s.path, s.range, this.configPaths.has(s.path) ? 'configuration' : 'declaration', p)
       const overloads = s.detail?.overloads?.map(range => this.evidence(s.path, range, 'declaration', p))
       const detail = s.detail && { ...(s.detail.scip !== undefined ? { scip: s.detail.scip } : {}), ...(s.detail.conditional ? { conditional: s.detail.conditional } : {}), ...(overloads ? { overload_evidence_ids: overloads } : {}) }
-      // Leave space for new by-site (Go, Java, Kotlin, PHP, Ruby) declarations without moving other files' rows.
+      // Leave space for new by-site (Go, Java, Kotlin, PHP, Ruby) declarations, and before each other file's symbols for the symbols a patch
+      // appends to the file before it (#1278), without moving other files' rows.
       this.lastSymbolRowid ??= Number(this.db.prepare('select max(rowid) from symbol').pluck().get())
-      const rowid = firstRowid ?? this.lastSymbolRowid + (bySite(p.id, s.path) ? 64 : 1)
+      const rowid = firstRowid ?? this.lastSymbolRowid + (bySite(p.id, s.path) || s.path !== this.lastSymbolPath ? SYMBOL_GAP : 1)
       if (firstRowid !== undefined) firstRowid++
       this.lastSymbolRowid = rowid
+      this.lastSymbolPath = s.path
       this.stmt.symbol!.run(rowid, id, this.fileId(s.path), s.kind, s.name, s.qualified_name, s.range.start_byte, s.range.end_byte, s.range.start_line, s.range.end_line, s.signature, stableKeys.get(s)!, ev, s.roles?.length ? JSON.stringify([...new Set(s.roles)].sort()) : null, detail && Object.keys(detail).length ? JSON.stringify(detail) : null)
       this.stmt.fts!.run(rowid, id, s.name, s.qualified_name)
       this.localToSymbol.set(key, id)
