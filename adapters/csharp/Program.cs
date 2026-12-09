@@ -271,10 +271,15 @@ object[]? Units(bool fingerprints)
         var sees = p.Compilation.References.OfType<CompilationReference>().Select(r => r.Compilation.AssemblyName ?? "").Append(p.Compilation.AssemblyName ?? "").ToHashSet(StringComparer.Ordinal);
         foreach (var t in p.Trees) (visible.TryGetValue(t, out var v) ? v : visible[t] = new(StringComparer.Ordinal)).UnionWith(sees);
     }
+    // The unit step has its own label, so a slow one is not reported under the last framework rule (#1268).
+    if (fingerprints) { InitializeProgress("units", 0, 1); Progress("units: the files other files can bind"); }
+    var unitsStarted = Stopwatch.GetTimestamp();
     var (unnamed, named, kept) = fingerprints
         ? index.Unnamed(projectOf.Keys.ToList(), projects!.SelectMany(p => p.Trees.Distinct()).GroupBy(t => t).Where(g => g.Count() == 1 && index.PathOf(g.Key) is not null).Select(g => g.Key).ToHashSet(), readAgain,
             (reader, declaring) => !visible.TryGetValue(reader, out var v) || v.Contains(projectOf[declaring].Compilation.AssemblyName ?? ""))
         : ([], [], []);
+    if (fingerprints)
+        Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"units: {unnamed.Count} files left out of their projects' units, {named.Count} files keyed by them ({named.Sum(n => n.Value.Count)} keys), in {(long)Stopwatch.GetElapsedTime(unitsStarted).TotalMilliseconds} ms" } });
     // Why a file a warm process read again (one added or edited) stays in its project's unit, which re-keys the project and those that reference it (#1253).
     foreach (var (tree, why) in kept.OrderBy(k => index.PathOf(k.Key), StringComparer.Ordinal))
         Send(new { jsonrpc = "2.0", method = "log", @params = new { level = "debug", message = $"{index.PathOf(tree)} stays in its project's unit: {why}" } });

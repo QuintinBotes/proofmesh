@@ -9472,7 +9472,7 @@ message: string
  * Optional counters for work during the initialize request. Counts apply to the named stage.
  */
 initialize?: {
-stage: ("loading" | "declarations" | "framework")
+stage: ("loading" | "declarations" | "framework" | "units")
 done: number
 total: number
 }
