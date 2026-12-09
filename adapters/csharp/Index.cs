@@ -228,9 +228,9 @@ public sealed class DeclarationIndex
         foreach (var r in read)
         {
             if (!candidates.Contains(r.Tree)) continue;
-            if (Ambient(r.Root))
+            if (AmbientCause(r.Root) is { } cause)
             {
-                if (report?.Contains(r.Tree) == true) kept[r.Tree] = "it holds an extension method, a global using, an assembly attribute, a top-level statement or a syntax error, which other files read without writing a name";
+                if (report?.Contains(r.Tree) == true) kept[r.Tree] = $"it holds {cause}, which other files read without writing a name";
                 continue;
             }
             var written = r.Root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).Where(n => n is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax).SelectMany(type =>
@@ -260,10 +260,15 @@ public sealed class DeclarationIndex
         static bool Declares(SyntaxToken k) => k.Parent is MethodDeclarationSyntax or PropertyDeclarationSyntax or EventDeclarationSyntax or EnumMemberDeclarationSyntax or VariableDeclaratorSyntax or ParameterSyntax;
         static string NamespaceOf(BaseNamespaceDeclarationSyntax n) => string.Join('.', n.AncestorsAndSelf().OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(x => string.Join('.', x.Name.DescendantTokens().Where(k => k.IsKind(SyntaxKind.IdentifierToken)).Select(k => k.ValueText))));
         static IEnumerable<string> Prefixes(string ns) => ns.Split('.').Select((_, i) => string.Join('.', ns.Split('.')[..(i + 1)]));
-        static bool Ambient(CompilationUnitSyntax root) =>
-            root.ContainsDiagnostics || root.AttributeLists.Count > 0 || root.Externs.Count > 0 || root.Usings.Any(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword))
-            || root.Members.Any(m => m is GlobalStatementSyntax)
-            || root.DescendantNodes(n => !IsBody(n)).Any(n => n.IsKind(SyntaxKind.ExtensionBlockDeclaration) || n is ParameterSyntax p && p.Modifiers.Any(SyntaxKind.ThisKeyword));
+        // What other files read without writing a name, the first of: a syntax error, an assembly attribute (a view's generated one), an extern alias, a global using, a top-level statement, an extension method (#1263).
+        static string? AmbientCause(CompilationUnitSyntax root) =>
+            root.ContainsDiagnostics ? "a syntax error"
+            : root.AttributeLists.Count > 0 ? "an assembly attribute"
+            : root.Externs.Count > 0 ? "an extern alias"
+            : root.Usings.Any(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)) ? "a global using"
+            : root.Members.Any(m => m is GlobalStatementSyntax) ? "a top-level statement"
+            : root.DescendantNodes(n => !IsBody(n)).Any(n => n.IsKind(SyntaxKind.ExtensionBlockDeclaration) || n is ParameterSyntax p && p.Modifiers.Any(SyntaxKind.ThisKeyword)) ? "an extension method"
+            : null;
     }
 
     /// <summary>

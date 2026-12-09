@@ -311,6 +311,9 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
     /// The stage with the files of <paramref name="scope"/> read again and the facts of every other file kept, or null when it cannot be
     /// scoped. <paramref name="bound"/> is how many files the rules read.
     /// </summary>
+    /// <summary>The files a warm run read again beyond those the edit named, each with the key it reads (#1263); the host drains it into the debug log.</summary>
+    internal static readonly System.Collections.Concurrent.ConcurrentQueue<string> Bound = new();
+
     public FrameworkRun? Run(Scope scope, List<LoadedProject> projects, DeclarationIndex index, Func<List<IExtractor>> rules, Action<SemanticModel> bind, Func<bool> pressed, out int bound)
     {
         bound = 0;
@@ -449,6 +452,8 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         foreach (var (file, keys) in Trace.Touches) if (!read.Contains(file)) merged.Touches[file] = keys;
         foreach (var (file, keys) in now.Touches) merged.Touches[file] = keys;
         foreach (var (k, r) in now.Rules.Concat(Trace.Rules)) (merged.Rules.TryGetValue(k, out var by) ? by : merged.Rules[k] = []).UnionWith(r);
+        // Each file read again that the edit did not name, with the key that brought it in, for the debug log (#1263).
+        foreach (var g in read.Where(g => !scope.Read.Contains(g) && via.ContainsKey(g)).Order(StringComparer.Ordinal)) Bound.Enqueue($"{g} read again through {(via[g].StartsWith("fw+\0", StringComparison.Ordinal) ? "fw?" + via[g][3..] : via[g]).Replace((char)0, (char)32)}");
         bound = readTrees.Count;
         var facts = new AnalyzeResult();
         facts.Symbols.AddRange(merged.Symbols.Select(s => s.Fact));

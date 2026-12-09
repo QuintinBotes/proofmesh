@@ -79,6 +79,17 @@ public sealed class DependencyInjection : IExtractor
                         context.Relate("registered_as", implementationId, invocation, serviceId, detail);
                     }
                 }
+            // A ServiceDescriptor passed to Add, TryAdd, TryAddEnumerable or Replace registers like the Add* call it stands for (#1262).
+            foreach (var node in tree.GetRoot().DescendantNodes().Where(n => n is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax))
+                if (Descriptor(model, node) is { } d)
+                {
+                    foreach (var wrapper in d.Types.OfType<ITypeParameterSymbol>().Select(t => t.DeclaringMethod).OfType<IMethodSymbol>().Distinct<IMethodSymbol>(SymbolEqualityComparer.Default))
+                        context.Trace?.Touch("fw+", Wrapper(wrapper));
+                    if (d.Types[0] is not { } service || context.LocalIdOf(service) is not { } serviceId || d.Types[1] is not INamedTypeSymbol type || context.LocalIdOf(type) is not { } typeId) continue;
+                    context.RegisterService(serviceId);
+                    context.RegisterService(serviceId, type);
+                    context.Relate("registered_as", typeId, node, serviceId, Detail(d.Name, d.Lifetime));
+                }
             foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>())
                 if (declaration.AttributeLists.Count > 0) RegisterExports(context, model, declaration);
         }
@@ -165,7 +176,30 @@ public sealed class DependencyInjection : IExtractor
                 else if (inner.OriginalDefinition.DeclaringSyntaxReferences.Length > 0 && !SymbolEqualityComparer.Default.Equals(inner.OriginalDefinition, definition))
                     foreach (var r in Wrapped(context, inner.OriginalDefinition.Construct([.. types]), depth - 1, chain, why)) yield return r;
             }
+            foreach (var node in body.DescendantNodes().Where(n => n is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax))
+                if (Descriptor(model, node) is { } d) yield return (d.Name, d.Lifetime, d.Types.Select(t => Substitute(t!)).ToList());
         }
+    }
+
+    private static readonly HashSet<string> DescriptorSinks = ["Add", "TryAdd", "TryAddEnumerable", "Replace"];
+
+    /// <summary>
+    /// A ServiceDescriptor built with `ServiceDescriptor.Scoped/Singleton/Transient`, `Describe` or `new ServiceDescriptor` from a service and an
+    /// implementation type (type arguments or typeof), and handed straight to Add, TryAdd, TryAddEnumerable or Replace: its name, lifetime and
+    /// the two types (#1262). shortcut: a descriptor held in a variable, a list or built from a factory or instance is not followed, follow it when a repository does.
+    /// </summary>
+    private static (string Name, string Lifetime, List<ITypeSymbol?> Types)? Descriptor(SemanticModel model, SyntaxNode node)
+    {
+        if (node.Parent is not ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax sink } } || !DescriptorSinks.Contains(InvocationName(sink))) return null;
+        if (model.GetSymbolInfo(node).Symbol is not IMethodSymbol method || method.ContainingType.Name != "ServiceDescriptor" || !InNamespace(method.ContainingType, "Microsoft.Extensions.DependencyInjection")) return null;
+        var name = method.MethodKind == MethodKind.Constructor ? "new ServiceDescriptor" : method.Name;
+        var types = new List<ITypeSymbol?>(method.TypeArguments);
+        var lifetime = Lifetimes.GetValueOrDefault("Add" + name);
+        var arguments = node switch { InvocationExpressionSyntax i => i.ArgumentList.Arguments, BaseObjectCreationExpressionSyntax o => o.ArgumentList?.Arguments ?? default, _ => default };
+        foreach (var argument in arguments)
+            if (argument.Expression is TypeOfExpressionSyntax typeOf) types.Add(model.GetTypeInfo(typeOf.Type).Type);
+            else if (lifetime is null && argument.Expression.ToString().Split('.')[^1] is var l && l is "Singleton" or "Scoped" or "Transient") lifetime = l;
+        return lifetime is not null && types.Count == 2 && types[0] is not null && types[1] is not null ? (name, lifetime, types) : null;
     }
 
     /// <summary>The compilation that holds a tree: the project's own, or one it references.</summary>
