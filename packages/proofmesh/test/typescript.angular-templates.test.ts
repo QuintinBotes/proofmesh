@@ -81,7 +81,7 @@ describe('FR9620 a templateUrl names any HTML file, and one that cannot be read 
   const repoWith = (component: string, html?: string) => {
     const repo = tmpDir('pm-ng-')
     fs.mkdirSync(path.join(repo, 'src'), { recursive: true })
-    fs.writeFileSync(path.join(repo, 'package.json'), '{ "name": "ng", "private": true, "dependencies": { "@angular/core": "18.0.0" } }')
+    fs.writeFileSync(path.join(repo, 'package.json'), '{ "name": "ng", "private": true, "dependencies": { "@angular/core": "20.3.28" } }')
     fs.writeFileSync(path.join(repo, 'tsconfig.json'), '{ "compilerOptions": { "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "experimentalDecorators": true }, "include": ["src"] }')
     fs.writeFileSync(path.join(repo, 'src', 'app.ts'), `import { Component } from '@angular/core'\n\n${component}\nexport class App {\n  save() {}\n}\n`)
     if (html !== undefined) fs.writeFileSync(path.join(repo, 'src', 'app.html'), html)
@@ -109,7 +109,7 @@ describe('FR9620 a template edit changes the patched snapshot as a cold index', 
   it('FR9620 editing app.html (not *.component.html) re-analyses its component: the patched snapshot equals a cold index of the same tree', () => {
     const repo = tmpDir('pm-ng-')
     fs.mkdirSync(path.join(repo, 'src'), { recursive: true })
-    fs.writeFileSync(path.join(repo, 'package.json'), '{ "name": "ng", "private": true, "dependencies": { "@angular/core": "18.0.0" } }')
+    fs.writeFileSync(path.join(repo, 'package.json'), '{ "name": "ng", "private": true, "dependencies": { "@angular/core": "20.3.28" } }')
     fs.writeFileSync(path.join(repo, 'tsconfig.json'), '{ "compilerOptions": { "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "experimentalDecorators": true }, "include": ["src"] }')
     fs.writeFileSync(path.join(repo, 'src', 'app.ts'), "import { Component } from '@angular/core'\n\n@Component({ selector: 'app-root', templateUrl: './app.html' })\nexport class App {\n  save() {}\n  total() {}\n}\n")
     const html = path.join(repo, 'src', 'app.html')
@@ -131,7 +131,7 @@ describe('FR9620 a template edit changes the patched snapshot as a cold index', 
   it('FR9620 a templateUrl outside the workspace is an unresolved reference naming it, not silence', () => {
     const repo = tmpDir('pm-ng-')
     fs.mkdirSync(path.join(repo, 'src'), { recursive: true })
-    fs.writeFileSync(path.join(repo, 'package.json'), '{ "name": "ng", "private": true, "dependencies": { "@angular/core": "18.0.0" } }')
+    fs.writeFileSync(path.join(repo, 'package.json'), '{ "name": "ng", "private": true, "dependencies": { "@angular/core": "20.3.28" } }')
     fs.writeFileSync(path.join(repo, 'tsconfig.json'), '{ "compilerOptions": { "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "experimentalDecorators": true }, "include": ["src"] }')
     fs.writeFileSync(path.join(repo, 'src', 'app.ts'), "import { Component } from '@angular/core'\n\n@Component({ selector: 'app-root', templateUrl: '../../outside.html' })\nexport class App {\n  save() {}\n}\n")
     const d = tmpDir()
@@ -159,7 +159,7 @@ describe('FR9860 only an HTML file a component names invalidates the TypeScript 
     const repo = tmpDir('pm-ng-')
     fs.mkdirSync(path.join(repo, 'src'), { recursive: true })
     fs.mkdirSync(path.join(repo, 'docs'), { recursive: true })
-    fs.writeFileSync(path.join(repo, 'package.json'), '{ "name": "ng", "private": true, "dependencies": { "@angular/core": "18.0.0" } }')
+    fs.writeFileSync(path.join(repo, 'package.json'), '{ "name": "ng", "private": true, "dependencies": { "@angular/core": "20.3.28" } }')
     fs.writeFileSync(path.join(repo, 'tsconfig.json'), '{ "compilerOptions": { "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "experimentalDecorators": true }, "include": ["src"] }')
     fs.writeFileSync(path.join(repo, 'src', 'app.ts'), "import { Component } from '@angular/core'\n\n@Component({ selector: 'app-root', templateUrl: './app.html' })\nexport class App {\n  save() {}\n}\n")
     fs.writeFileSync(path.join(repo, 'src', 'app.html'), '<button (click)="save()">Save</button>\n')
