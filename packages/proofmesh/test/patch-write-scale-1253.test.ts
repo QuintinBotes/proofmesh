@@ -75,6 +75,6 @@ describe('#1253 a warm C# adapter says why a file it read again stays in its pro
     // FR12125 a type a global using names stays in: the line names the name and the using's file.
     write(repo, 'src/Acme.Billing/Rates.cs', 'namespace Acme.Billing;\npublic static class Rates { public static int Vat => 21; }\n')
     write(repo, 'src/Acme.Billing/Usings.cs', 'global using static Acme.Billing.Rates;\n')
-    expect(warmIndex(d, repo)).toEqual(['src/Acme.Billing/Rates.cs stays in its project\'s unit: Rates is named by a global using in src/Acme.Billing/Usings.cs', 'src/Acme.Billing/Usings.cs stays in its project\'s unit: it holds an extension method, a global using, an assembly attribute, a top-level statement or a syntax error, which other files read without writing a name'])
+    expect(warmIndex(d, repo)).toEqual(['src/Acme.Billing/Rates.cs stays in its project\'s unit: Rates is named by a global using in src/Acme.Billing/Usings.cs', 'src/Acme.Billing/Usings.cs stays in its project\'s unit: it holds a global using, which other files read without writing a name'])
   }, 600_000)
 })
