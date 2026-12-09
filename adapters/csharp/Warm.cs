@@ -808,21 +808,27 @@ internal static class Surfaces
     /// The names through which a file binds what declares <paramref name="seeds"/>, whatever an edit to it changes (#1261): <see cref="Close"/>
     /// with every seed strongly changed, over the declarations <paramref name="sees"/> lets see it, except that a member bound without its
     /// name (a constructor, operator, conversion or indexer, or a member the language binds by pattern) that writes one changes its type
-    /// strongly, as an edit to such a member does. A file that writes none of them binds nothing the seeds' declarations hold.
+    /// strongly, as an edit to such a member does. A file that writes none of them binds nothing the seeds' declarations hold. Null once
+    /// they pass <paramref name="limit"/> names, so a walk that floods the solution stops there (#1268).
     /// </summary>
-    public static HashSet<string> Reach(IEnumerable<string> seeds, ILookup<string, (SyntaxTree Tree, string Type, string? Member, bool Header)> writers, Func<SyntaxTree, bool> sees)
+    public static HashSet<string>? Reach(IEnumerable<string> seeds, ILookup<string, (SyntaxTree Tree, string Type, string? Member, bool Header)> writers, Func<SyntaxTree, bool> sees, int limit)
     {
         HashSet<string> strong = new(StringComparer.Ordinal), holders = new(StringComparer.Ordinal);
         var queue = new Queue<(string Name, bool Strong)>();
-        void Strong(string name) { foreach (var n in Both(name)) if (strong.Add(n)) queue.Enqueue((n, true)); }
+        // A held name that turns strong leaves holders, so the two count each name once.
+        void Strong(string name) { foreach (var n in Both(name)) if (strong.Add(n)) { holders.Remove(n); queue.Enqueue((n, true)); } }
         void Hold(string name) { foreach (var n in Both(name)) if (!strong.Contains(n) && holders.Add(n)) queue.Enqueue((n, false)); }
         foreach (var seed in seeds) Strong(seed);
         while (queue.TryDequeue(out var next))
             foreach (var w in writers[next.Name])
+            {
                 if (!sees(w.Tree)) continue;
                 else if (!next.Strong) { if (w.Header) Hold(w.Type); }
                 else if (w.Header || w.Member is null || Patterns.Contains(w.Member)) Strong(w.Type);
                 else { Strong(w.Member); Hold(w.Type); }
+                if (strong.Count + holders.Count > limit) return null;
+            }
+        if (strong.Count + holders.Count > limit) return null;
         strong.UnionWith(holders);
         return strong;
 
