@@ -8200,5 +8200,26 @@
   ],
   "FR11967": [
     "packages/proofmesh/test/csharp-warm-razor-newfile-1240.test.ts"
+  ],
+  "FR12140": [
+    "packages/proofmesh/test/csharp-di-descriptors-logs-1262.test.ts"
+  ],
+  "FR12141": [
+    "packages/proofmesh/test/csharp-di-descriptors-logs-1262.test.ts"
+  ],
+  "FR12142": [
+    "packages/proofmesh/test/csharp-di-descriptors-logs-1262.test.ts"
+  ],
+  "FR12143": [
+    "packages/proofmesh/test/csharp-di-descriptors-logs-1262.test.ts"
+  ],
+  "FR12144": [
+    "packages/proofmesh/test/csharp-di-descriptors-logs-1262.test.ts"
+  ],
+  "FR12145": [
+    "packages/proofmesh/test/csharp-di-descriptors-logs-1262.test.ts"
+  ],
+  "FR12146": [
+    "packages/proofmesh/test/csharp-di-descriptors-logs-1262.test.ts"
   ]
 }

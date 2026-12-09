@@ -684,6 +684,12 @@ function excludedForSize(db: Database.Database, path: string): number {
   return mine ? (db.prepare("select path from file where disposition_detail glob 'max_file_bytes:*'").all() as Array<{ path: string }>).filter((f) => owner(f.path) === mine).length : 0
 }
 
+/** What to say of a file with no symbols that is in the census but skipped for size: it was not read, so it holds none to find (#1263). */
+function excludedFile(db: Database.Database, path: string): string | undefined {
+  const cap = (db.prepare("select disposition_detail as d from file where path = ? and disposition_detail glob 'max_file_bytes:*'").get(path) as { d: string } | undefined)?.d.slice('max_file_bytes:'.length)
+  return cap ? ` (that file is over the size cap of ${cap} bytes and was excluded from the index, not read)` : undefined
+}
+
 const SYMBOL_SQL = 'select s.id, s.kind, s.name, s.qualified_name, f.path, s.start_line, s.end_line, s.signature, s.evidence_id from symbol s join file f on f.id = s.file_id'
 const publicSymbol = ({ evidence_id: _e, ...s }: SymbolRow) => s
 const TEST_RECOGNISED = 'by file convention and project naming, and by the roles an adapter gave each symbol (a test entry point, or code in a test-only scope)'
@@ -749,7 +755,7 @@ function symbolNamed(db: Database.Database, named: { name: string; path: string 
   if (hits.length === 1) return hits[0]!.id
   const type = typeWithItsConstructors(hits) ?? variableAndType(hits)
   if (type) return type.id
-  if (!hits.length) throw new ProofmeshError('NOT_FOUND', `no symbol named ${named.name} in ${named.path}${inFile.length ? '' : ' (no symbols in that file)'}`)
+  if (!hits.length) throw new ProofmeshError('NOT_FOUND', `no symbol named ${named.name} in ${named.path}${inFile.length ? '' : excludedFile(db, named.path) ?? ' (no symbols in that file)'}`)
   const candidates = hits.map((s) => symbolRow(s, true))
   throw new ProofmeshError('INVALID_ARGUMENT', `${named.name} names ${hits.length} symbols in ${named.path}; pass one by id:\n${candidates.join('\n')}`, { detail: 'ambiguous_name', candidates })
 }
