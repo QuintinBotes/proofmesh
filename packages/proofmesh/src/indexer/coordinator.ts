@@ -1143,7 +1143,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       }
       if (reownAfter) movedEvidence.push(...db.transaction(() => reownAfter!(false))())
       const citing = movedEvidence.length ? db.prepare('select distinct assertion_id from assertion_evidence where evidence_id in (select value from json_each(?))').pluck().all(JSON.stringify(movedEvidence)) as string[] : []
-      fillSites(db, writeProgress('relationship sites'), patch ? [...[...writer.written].filter((id) => !writer.left.has(id)), ...citing] : undefined)
+      fillSites(db, writeProgress('relationship sites'), patch ? [...[...writer.written].filter((id) => !writer.left.has(id) && !writer.unchanged.has(id)), ...citing] : undefined)
       // Teams written again are hashed again, in the ownership file, and the variables, found in the files the pass's evidence is in (#625).
       const hashed = patchedFiles && new Set([...patchedFiles, ...(reown && ownersFile ? [fileId(ownersFile)] : []), ...(db.prepare("select distinct file_id from symbol where file_id in (select file_id from evidence where extractor = 'env-vars') and kind = 'env_var'").pluck().all() as string[])])
       const unreadable = fillBodyHashes(db, store, hashed, writeProgress('body hashes'))
@@ -1287,7 +1287,10 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       await validation!.finish()
       await Promise.all([durable, factsDurable])
       progress({ phase: 'seal', stage: 'publish', done: 0, total: 0 })
-      await sealAndPublish(catalog, db, stagingFile, snapshotId, repo.id, keepCurrent, patch && { base: patch.base.id, keys: changedKeys(db) })
+      const keys = patch && changedKeys(db)
+      // The rows a patch wrote or removed, by table: a measure of its work that time on a busy machine is not (#1253).
+      if (keys) log('debug', 'patch changed rows', Object.fromEntries(Object.entries(keys).map(([t, k]) => [t, (JSON.parse(k) as unknown[]).length]).filter(([, n]) => n)))
+      await sealAndPublish(catalog, db, stagingFile, snapshotId, repo.id, keepCurrent, patch && { base: patch.base.id, keys: keys! })
       progress({ phase: 'seal', stage: 'patch record', done: 0, total: 0 })
       fs.rmSync(stagingDir(dataDir, snapshotId), { recursive: true, force: true })
       // What the next index needs to patch this snapshot; a snapshot without it is built whole.
@@ -1332,6 +1335,10 @@ function countDispositions(dispositions: string[]): IndexResult['counts'] {
   return counts
 }
 
+/** An assertion a patch asked for and the rows that go with it, each as its statement takes it (#1253). */
+type Pending = { row: unknown[]; edge: unknown[][]; candidate: unknown[][]; assertionEvidence: unknown[][] }
+const ASSERTION_COLUMNS = ['type', 'origin', 'resolution', 'source_kind', 'source_id', 'target_kind', 'target_id', 'reason', 'detail', 'adapter', 'adapter_version', 'analysis_mode']
+
 /** Turns adapter facts into snapshot rows: IDs, evidence slices, assertions, and traversal edges. */
 class FactWriter {
   private localToSymbol = new Map<string, string>()
@@ -1354,6 +1361,11 @@ class FactWriter {
   private kept = new Set<string>()
   /** The doc links the patch left as they were: their sites are too (#625). */
   readonly left = new Set<string>()
+  /** The relationships a patch left as the copy holds them, sites and all (#1253). */
+  readonly unchanged = new Set<string>()
+  /** While a patch writes relationships, each assertion's rows wait here, and the evidence they cite in the order it was first asked for (#1253). */
+  private pending: Map<string, Pending> | undefined
+  private deferred = new Map<string, unknown[]>()
 
   constructor(
     private readonly db: Database.Database,
@@ -1388,8 +1400,13 @@ class FactWriter {
       candidate: db.prepare('insert or ignore into assertion_candidate (assertion_id, symbol_id, rank, reason) values (?, ?, ?, ?)'),
       moduleOf: db.prepare("select s.id from symbol s where s.file_id = ? and s.kind = 'module' order by s.id limit 1"),
       oldAssertion: db.prepare('select type, source_id, target_id from assertion where id = ?'),
+      copiedAssertion: db.prepare(`select ${ASSERTION_COLUMNS.join(', ')},
+        (select json_group_array(json_array(symbol_id, rank, reason)) from (select symbol_id, rank, reason from assertion_candidate where assertion_id = @id order by symbol_id)) as candidates,
+        (select json_group_array(json_array(id, source_kind)) from (select e.id, e.source_kind from assertion_evidence ae join evidence e on e.id = ae.evidence_id where ae.assertion_id = @id order by e.id)) as evidence
+        from assertion where id = @id`),
       dropEdge: db.prepare('delete from edge where src = ? and type = ? and dst = ? and assertion_id = ?'),
       dropAssertionEvidence: db.prepare('delete from assertion_evidence where assertion_id = ?'),
+      dropCitation: db.prepare('delete from assertion_evidence where assertion_id = ? and evidence_id = ?'),
       dropCandidates: db.prepare('delete from assertion_candidate where assertion_id = ?'),
       dropAssertion: db.prepare('delete from assertion where id = ?'),
       mentionRow: db.prepare(`select resolution, target_kind, detail,
@@ -1423,6 +1440,7 @@ class FactWriter {
   }
 
   private assertion(id: string, ...row: unknown[]): void {
+    if (this.pending) { this.pending.set(id, { row, edge: [], candidate: [], assertionEvidence: [] }); return }
     if (this.patch && !this.cleared.has(id)) this.clear(id)
     this.written.add(id)
     this.stmt.assertion!.run(id, ...row)
@@ -1436,6 +1454,58 @@ class FactWriter {
     if (old.target_id) this.stmt.dropEdge!.run(old.source_id, old.type, old.target_id, id)
     this.stmt.dropAssertionEvidence!.run(id)
     this.stmt.dropCandidates!.run(id)
+  }
+
+  private put(table: 'edge' | 'candidate' | 'assertionEvidence', id: string, ...row: unknown[]): void {
+    const at = this.pending?.get(id)
+    if (at) at[table].push(row)
+    else this.stmt[table]!.run(...row)
+  }
+
+  /**
+   * Writes the relationships a patch gathered, but for those the copy already holds as they are: the same row, candidates and evidence,
+   * each of the kind it would be written with. Those are left, and one that only cites other evidence (a re-analysed file's, whose bytes
+   * changed) has only its citations replaced, so a patch writes the rows that changed, not every row that names what it re-analysed, and
+   * the passes after it read only those (#1253).
+   */
+  private flush(): void {
+    const pending = this.pending!, deferred = this.deferred
+    this.pending = undefined
+    this.deferred = new Map()
+    const writing: Array<[string, Pending, string[] | undefined]> = []
+    for (const [id, a] of pending) {
+      const was = this.copied(id, a)
+      const now = [...new Set(a.assertionEvidence.map((r) => r[1] as string))].sort()
+      if (was && was.length === now.length && was.every(([ev, kind], i) => ev === now[i] && (!deferred.has(ev) || deferred.get(ev)![7] === kind))) { this.unchanged.add(id); this.written.add(id) }
+      else writing.push([id, a, was?.map(([ev]) => ev)])
+    }
+    const cited = new Set(writing.flatMap(([, a]) => a.assertionEvidence.map((r) => r[1] as string)))
+    for (const [id, row] of deferred) if (cited.has(id)) { this.stmt.evidence!.run(...row); this.seenEvidence.add(id) }
+    let cites = 0
+    for (const [id, a, was] of writing) {
+      if (was) {
+        const now = new Set(a.assertionEvidence.map((r) => r[1] as string))
+        for (const ev of was) if (!now.has(ev)) this.stmt.dropCitation!.run(id, ev)
+        for (const row of a.assertionEvidence) this.stmt.assertionEvidence!.run(...row)
+        this.written.add(id)
+        cites++
+        continue
+      }
+      this.assertion(id, ...a.row)
+      for (const table of ['edge', 'candidate', 'assertionEvidence'] as const) for (const row of a[table]) this.stmt[table]!.run(...row)
+    }
+    log('debug', 'patch left relationships as they were', { left: pending.size - writing.length, cited_again: cites, written: writing.length - cites })
+  }
+
+  /** The evidence the copy's row of this assertion cites with each one's kind, by id, when its row and candidates are the ones the patch asks for. */
+  private copied(id: string, a: Pending): Array<[string, string]> | undefined {
+    const old = this.stmt.copiedAssertion!.get({ id }) as Record<string, unknown> & { candidates: string; evidence: string } | undefined
+    if (!old || ASSERTION_COLUMNS.some((c, i) => old[c] !== a.row[i])) return undefined
+    // Candidates and citations are inserted or ignored: the first of each key is the one written.
+    const candidates = new Map<unknown, unknown[]>()
+    for (const [, symbol, rank, reason] of a.candidate) if (!candidates.has(symbol)) candidates.set(symbol, [symbol, rank, reason])
+    if (old.candidates !== JSON.stringify([...candidates.values()].sort((x, y) => (String(x[0]) < String(y[0]) ? -1 : 1)))) return undefined
+    return JSON.parse(old.evidence) as Array<[string, string]>
   }
 
   /** Removes each of these assertions this patch did not write again. */
@@ -1730,7 +1800,9 @@ class FactWriter {
     const hash = this.capturedHash(filePath, range)
     const id = this.evidenceId(filePath, range, p)
     if (!this.seenEvidence.has(id)) {
-      this.stmt.evidence!.run(id, this.fileId(filePath), hash, range.start_byte, range.end_byte, range.start_line, range.end_line, kind, p.id, p.version, p.mode)
+      const row = [id, this.fileId(filePath), hash, range.start_byte, range.end_byte, range.start_line, range.end_line, kind, p.id, p.version, p.mode]
+      if (this.pending) { if (!this.deferred.has(id)) this.deferred.set(id, row); return id }
+      this.stmt.evidence!.run(...row)
       this.seenEvidence.add(id)
     }
     return id
@@ -2093,6 +2165,13 @@ class FactWriter {
   }
 
   relationships(items: Array<{ rel: Rel; producer: Producer; qualified?: boolean }>, progress: (stage: string) => (done: number, total: number) => void): void {
+    if (!this.patch) return this.relationshipRows(items, progress)
+    this.pending = new Map()
+    this.relationshipRows(items, progress)
+    this.flush()
+  }
+
+  private relationshipRows(items: Array<{ rel: Rel; producer: Producer; qualified?: boolean }>, progress: (stage: string) => (done: number, total: number) => void): void {
     const imports = new Map<string, { source: string; target: string | null; targetKind: string | null; resolution: string; reason: string | null; group: string; kind: string; detail?: Record<string, unknown>; evidence: string[]; site?: [string, number]; origin: string; p: Producer }>()
     // Each assertion is written with its site, its first evidence by path then byte, so `fillSites` need not look it up (#624); one given evidence after it was written is looked up again.
     const resite = new Set<string>()
@@ -2151,18 +2230,19 @@ class FactWriter {
         }
         this.assertion(id, r.type, r.origin, r.resolution, source.kind, source.id, target.kind, target.id, reason, detail ? canonicalJson(detail) : null, p.id, p.version, p.mode,
           r.site.path, (r.sites ?? []).reduce((min, s) => Math.min(min, s.start_byte), r.site.range.start_byte))
-        if (target.id) this.stmt.edge!.run(source.id, r.type, target.id, r.resolution, id)
-        ;(r.candidates ?? []).forEach((c, rank) => this.stmt.candidate!.run(id, this.symbol(p, c), rank, r.resolution))
+        if (target.id) this.put('edge', id, source.id, r.type, target.id, r.resolution, id)
+        ;(r.candidates ?? []).forEach((c, rank) => this.put('candidate', id, id, this.symbol(p, c), rank, r.resolution))
         this.seenAssertion.add(id)
       } else if (r.sites?.length) resite.add(id)
-      this.stmt.assertionEvidence!.run(id, ev)
+      this.put('assertionEvidence', id, id, ev)
       // Further sites of the same relationship (protocol 1.3) are more evidence of it: every use, not only the first, has a line.
-      for (const range of r.sites ?? []) this.stmt.assertionEvidence!.run(id, this.evidence(r.site.path, range, this.cleanKind.get(this.siteKey(r.site.path, range, p)) ?? kind, p))
+      for (const range of r.sites ?? []) this.put('assertionEvidence', id, id, this.evidence(r.site.path, range, this.cleanKind.get(this.siteKey(r.site.path, range, p)) ?? kind, p))
     }
     this.qualified = false
     relationships(written, items.length)
     const unsited = this.db.prepare("update assertion set site_path = '', site_byte = 0 where id = ?")
-    for (const id of resite) unsited.run(id)
+    // A patch fills the site of every assertion it writes; one it leaves keeps the copy's (#1253).
+    if (!this.pending) for (const id of resite) unsited.run(id)
     if (!imports.size) return
     const grouped = progress('grouped imports')
     grouped(0, imports.size)
@@ -2172,8 +2252,8 @@ class FactWriter {
       const reason = imp.target ? null : (imp.reason ?? 'import_unresolved')
       const detail = { ...imp.detail, ...(imp.kind ? { kind: imp.kind } : {}) }
       this.assertion(id, 'imports', imp.origin, imp.target ? imp.resolution : 'unresolved', 'file', imp.source, imp.targetKind, imp.target, reason, Object.keys(detail).length ? canonicalJson(detail) : null, imp.p.id, imp.p.version, imp.p.mode, ...imp.site!)
-      for (const ev of imp.evidence) this.stmt.assertionEvidence!.run(id, ev)
-      if (imp.target) this.stmt.edge!.run(imp.source, 'imports', imp.target, imp.resolution, id)
+      for (const ev of imp.evidence) this.put('assertionEvidence', id, id, ev)
+      if (imp.target) this.put('edge', id, imp.source, 'imports', imp.target, imp.resolution, id)
       if (++imported % 25000 === 0) grouped(imported, imports.size)
     }
     if (imported % 25000 !== 0) grouped(imported, imports.size)
