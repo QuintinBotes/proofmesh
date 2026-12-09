@@ -1487,7 +1487,14 @@ class FactWriter {
       if (was && was.length === now.length && was.every(([ev, kind], i) => ev === now[i] && (!deferred.has(ev) || deferred.get(ev)![7] === kind))) { this.unchanged.add(id); this.written.add(id) }
       else writing.push([id, a, was?.map(([ev]) => ev)])
     }
-    const cited = new Set(writing.flatMap(([, a]) => a.assertionEvidence.map((r) => r[1] as string)))
+    // An assertion's detail also names evidence: a call's overload use and declaration, written as a clean index writes them (#1289).
+    const named = (a: Pending): string[] => {
+      const d = a.row[ASSERTION_COLUMNS.indexOf('detail')]
+      if (typeof d !== 'string' || !d.includes('overload_')) return []
+      const { overload_declaration: declaration, overload_use: use } = JSON.parse(d) as Record<string, unknown>
+      return [declaration, use].filter((e): e is string => typeof e === 'string')
+    }
+    const cited = new Set(writing.flatMap(([, a]) => [...a.assertionEvidence.map((r) => r[1] as string), ...named(a)]))
     for (const [id, row] of deferred) if (cited.has(id)) { this.stmt.evidence!.run(...row); this.seenEvidence.add(id) }
     let cites = 0
     for (const [id, a, was] of writing) {

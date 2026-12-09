@@ -3,6 +3,7 @@
 All notable changes are listed here. The format follows Keep a Changelog; versions follow semantic versioning.
 
 ## Unreleased
+- A patch of an edit to a file that calls an overloaded function no longer drops the call's overload-use evidence, so its dump matches a cold index again under the same snapshot id (regression from #1277; Closes #1289; FR12280 to FR12282).
 - A one-edit patch in any language now leaves the environment-variable and configuration rows as they were when the edit cannot change them, instead of clearing and writing them all again (about 23,000 rows on a large TypeScript monorepo); an edit that adds a call of a wrapper or a hosting resource still writes them again (Closes #1293; FR12300 to FR12303).
 - TypeScript adapter 0.2.67: an import of a package the nearest package.json declares but that is not installed resolves to that package as external (resolved_external) and no longer makes the file's imports partial; a package declared nowhere stays import_unresolved (#1285, FR12270 to FR12274).
 - A method-body edit no longer runs the whole C# unit step in a warm index: the adapter keeps what the step read of each file and its last result, reuses it when no name, header or surface changed, and logs `units reused from the last index`; an edit that changes one reads only the changed files again (Refs #1282; FR12260 to FR12264; C# adapter 0.1.66).
