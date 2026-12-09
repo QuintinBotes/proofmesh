@@ -198,7 +198,7 @@ public sealed class DeclarationIndex
         _ => false,
     };
 
-    // The most names a file binds a tree through, and the most files that can bind it, for the tree to leave its project's unit (#1268).
+    // The most files that can bind a tree, for it to leave its project's unit (#1268); the walk through its names stops once more than this many write one (#1281).
     internal const int ReachLimit = 500;
 
     /// <summary>
@@ -213,7 +213,7 @@ public sealed class DeclarationIndex
     /// there, a third file reaches it through the declarations that write it: the names are followed through them (<see cref="Surfaces.Reach"/>,
     /// over the trees <paramref name="sees"/> says can see it), and each tree that writes one is keyed by it (#1261); a tree stays in when a
     /// global using of a project that sees it imports its namespace or names one as a type it imports (#1269), which a file reads without
-    /// writing it, when one is a contextual keyword, or when it is bound through more than <see cref="ReachLimit"/> names or files (#1268). For each tree of
+    /// writing it, when one is a contextual keyword, or when more than <see cref="ReachLimit"/> files can bind it (#1268, #1281). For each tree of
     /// <paramref name="report"/> that stays in, <c>Kept</c> says why (#1253).
     /// </summary>
     internal (HashSet<SyntaxTree> Trees, Dictionary<SyntaxTree, List<SyntaxTree>> Named, Dictionary<SyntaxTree, string> Kept) Unnamed(IReadOnlyList<SyntaxTree> trees, IReadOnlySet<SyntaxTree> candidates, IReadOnlySet<SyntaxTree>? report = null, Func<SyntaxTree, SyntaxTree, bool>? sees = null)
@@ -268,10 +268,14 @@ public sealed class DeclarationIndex
             {
                 writers ??= Surfaces.Writers(trees);
                 var tree = r.Tree;
-                // A tree whose names flood the solution stays in: keying every file it reaches costs the square of the solution (#1268).
-                if (Surfaces.Reach(written, writers, t => t == tree || sees(t, tree), ReachLimit) is not { } reach)
+                // The names are followed until more than ReachLimit other files that see the tree write one (#1281): each of those can bind
+                // it, so it stays in as the bound on readers below keeps it, and keying every file it reaches would cost the square of the
+                // solution (#1268). A bound on the names alone kept in a tree bound through a long chain of names written in one file.
+                var binders = new HashSet<SyntaxTree>();
+                var reach = Surfaces.Reach(written, writers, t => t == tree || sees(t, tree) && binders.Count <= ReachLimit && (binders.Add(t) || true), int.MaxValue)!;
+                if (binders.Count > ReachLimit)
                 {
-                    if (report?.Contains(r.Tree) == true) kept[r.Tree] = $"a file binds it through more than {ReachLimit} names";
+                    if (report?.Contains(r.Tree) == true) kept[r.Tree] = reach.Count > ReachLimit ? $"a file binds it through more than {ReachLimit} names" : $"more than {ReachLimit} files can bind it";
                     continue;
                 }
                 // A global using binds only in its own project, which must see the tree (#1269).

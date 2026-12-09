@@ -3401,3 +3401,8 @@ FR11504: MUST give FR11500 to FR11503 entries in `policy/traceability.json` and 
 - FR12214: MUST give each of FR12210 to FR12213 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR12220: MUST, in a warm C# adapter, when the framework stage runs whole because an edit reaches a Razor file through a shared key, end the reason with the chain from the edited file through the declaration name that a file read for it writes to that key (`via Widget.cs → Widget → req <type>`) (#1270).
 - FR12221: MUST report the C# adapter at version 0.1.62 or later, and give FR12220 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR12230: MUST, in the C# unit step, follow a left-out tree's names through the declarations that write them until more than 500 other files that see the tree write one, not stop after 500 names, so a tree bound through a long chain of names written in a few files still leaves its project's unit (#1281).
+- FR12231: MUST key by such a tree only the files that write one of the names its walk reaches, so a public member added to it patches when those files are few (#1281).
+- FR12232: MUST keep the unit step near-linear in the solution: each tree's walk stops once more than 500 files can bind it (#1268, #1281).
+- FR12233: MUST give a tree kept in by that bound the reason `more than 500 files can bind it`, or `a file binds it through more than 500 names` when its walk also passed 500 names (#1281).
+- FR12234: MUST report the C# adapter at version 0.1.63 or later, and give each of FR12230 to FR12233 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
