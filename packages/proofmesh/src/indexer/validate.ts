@@ -12,7 +12,7 @@ const WORKER = fileURLToPath(new URL('./validate-worker.mjs', import.meta.url))
 const fail = (what: string): never => { throw new ProofmeshError('INTERNAL_ERROR', `snapshot validation failed: ${what}`) }
 
 /** A whole check on another thread: resolves to its failure, undefined when it passes. A thread that cannot run it leaves the check to the caller's thread. */
-function onThread(file: string, check: 'pages' | 'links' | 'rows' | 'analyze', inPlace: () => string | undefined, sql?: string[]): { done: Promise<string | undefined>; worker: Worker } {
+function onThread(file: string, check: 'pages' | 'links' | 'rows' | 'analyze' | 'checkpoint', inPlace: () => string | undefined, sql?: string[]): { done: Promise<string | undefined>; worker: Worker } {
   const worker = new Worker(WORKER, { workerData: { file, check, sql } })
   const done = new Promise<string | undefined>((resolve, reject) => {
     let answered = false
@@ -121,4 +121,15 @@ export function analyseOnThread(db: Database.Database, sql: string[]): Promise<v
   const inPlace = () => { for (const s of sql) db.exec(s); return undefined }
   if (!fs.existsSync(WORKER)) { inPlace(); return Promise.resolve() }
   return onThread(db.name, 'analyze', inPlace, sql).done.then(() => {})
+}
+
+/**
+ * Copies the pages a patch has committed so far from the write-ahead log into the file, on another thread, while the stages after it go on:
+ * a patched copy's own connections leave the log alone (cloneStagingStore), so the seal's checkpoint has only what was written since (#625).
+ * Never needed for the snapshot's content, so without a thread file, or when the thread fails, nothing is copied and the seal copies it all.
+ */
+export function checkpointOnThread(file: string): { done: Promise<void>; stop: () => void } {
+  if (!fs.existsSync(WORKER)) return { done: Promise.resolve(), stop: () => {} }
+  const { done, worker } = onThread(file, 'checkpoint', () => undefined)
+  return { done: done.then(() => {}, () => {}), stop: () => { void worker.terminate() } }
 }

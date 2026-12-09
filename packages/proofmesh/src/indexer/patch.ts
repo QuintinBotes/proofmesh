@@ -236,12 +236,21 @@ export function settleRows(db: Database.Database, tables: string[]): void {
 
 function readChangedRows(db: Database.Database, base: Database.Database, table: string): ChangedRows | undefined {
   if (!db.prepare("select 1 from temp.sqlite_master where type = 'trigger' and name = ?").get(`changed_insert_${table}`)) return undefined
-  const pk = (db.prepare(`pragma main.table_info("${table}")`).all() as Array<{ name: string; pk: number }>).filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => `"${c.name}" = ?`).join(' and ')
-  const [was, now] = [base, db].map((d) => d.prepare(`select * from main."${table}" where ${pk}`))
-  return (db.prepare('select distinct k from changed_key where tbl = ?').pluck().all(table) as string[]).map((k) => {
-    const key = JSON.parse(k) as unknown[]
-    return { was: was!.get(...key) as Record<string, unknown> | undefined, now: now!.get(...key) as Record<string, unknown> | undefined }
-  })
+  const pk = (db.prepare(`pragma main.table_info("${table}")`).all() as Array<{ name: string; pk: number }>).filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c, i) => `t."${c.name}" = json_extract(j.value, '$[${i}]')`).join(' and ')
+  const logged = db.prepare('select distinct k from changed_key where tbl = ?').pluck().all(table) as string[], keys = `[${logged.join(',')}]`
+  // In one statement each, the keys looked up in the table's key index, not a statement a key (#625): j.key is the key's place in the list.
+  const read = (d: Database.Database): Array<Record<string, unknown> | undefined> => {
+    const stmt = d.prepare(`select j.key, t.* from json_each(?) j cross join main."${table}" t on ${pk}`).raw()
+    const columns = stmt.columns().slice(1).map((c) => c.name), rows: Array<Record<string, unknown> | undefined> = []
+    for (const [at, ...values] of stmt.all(keys) as unknown[][]) {
+      const row: Record<string, unknown> = {}
+      columns.forEach((c, i) => { row[c] = values[i] })
+      rows[at as number] = row
+    }
+    return rows
+  }
+  const [was, now] = [read(base), read(db)]
+  return logged.map((_, i) => ({ was: was[i], now: now[i] }))
 }
 
 /**
@@ -324,7 +333,8 @@ export function dropUncited(db: Database.Database, fileIds: string[], producers:
     for (const r of declarations ?? []) if (typeof r.now?.evidence_id === 'string') put.run(r.now.evidence_id)
     // An uncited row over bytes no file has now (the rewritten file's content before the edit) is in no clean index, whoever cites it.
     const current = db.prepare('select 1 from file where content_hash = ? limit 1').pluck()
-    whole = !symbols || !declarations || (db.prepare('select distinct e.object_hash from patch_candidate c join evidence e on e.id = c.id where c.id not in (select id from patch_cited)').pluck().all() as string[]).some((h) => current.get(h))
+    // Each candidate is looked up by its key; the planner otherwise read every evidence row (#625).
+    whole = !symbols || !declarations || (db.prepare('select distinct e.object_hash from patch_candidate c cross join evidence e on e.id = c.id where c.id not in (select id from patch_cited)').pluck().all() as string[]).some((h) => current.get(h))
   }
   if (whole) {
     cite('select evidence_id from symbol where evidence_id in (select id from patch_candidate)')

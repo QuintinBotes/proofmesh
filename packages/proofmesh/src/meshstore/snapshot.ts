@@ -33,7 +33,14 @@ export function cloneStagingStore(from: string, file: string): Database.Database
   cloneFile(from, file)
   readThrough(file)
   fs.chmodSync(file, 0o644)
-  return openStagingStore(file)
+  const db = openStagingStore(file)
+  // A patch's commits leave the write-ahead log alone: a thread copies it into the file beside the later stages (checkpointOnThread), and the
+  // seal the rest, where each commit past a thousand pages copied it on the indexing thread, or on the statistics thread the seal waits for (#625).
+  db.pragma('wal_autocheckpoint = 0')
+  // Its temporary tables (the log of the keys it writes, which a trigger adds to with every row, and the passes' working sets) stay in memory:
+  // through a temporary file they were about half of a one-edit patch's symbol and relationship writes (#625). Set before trackChanges makes any.
+  db.pragma('temp_store = MEMORY')
+  return db
 }
 
 /**

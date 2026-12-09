@@ -3436,3 +3436,8 @@ FR11504: MUST give FR11500 to FR11503 entries in `policy/traceability.json` and 
 - FR12321: MUST log each file of a key that brought in three or fewer as its own `framework also bound <file> read again through <key>` line, as before.
 - FR12322: MUST report the C# adapter at version 0.1.68 or later.
 - FR12323: MUST give each of FR12320 to FR12322 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR12310: MUST, in a patched snapshot's validation, read each parent table's removed keys once, however many child tables name that parent, and keep them in a keyed temporary table with planner statistics, so a child with an index on its reference is looked up a removed key at a time instead of read whole (#625).
+- FR12311: MUST, in a patch, read the rows of a table's logged keys from the copied snapshot and from the copy in one statement each, and the copy's rows of the relationships the patch gathered in one statement, not one statement a key, with the same rows paired to each key (#625).
+- FR12312: MUST open a patched copy with `wal_autocheckpoint = 0` and `temp_store = MEMORY`, so its commits copy no log pages back into the file on the indexing thread and its key log and working tables are not written through a temporary file (#625).
+- FR12313: MUST copy a patched copy's write-ahead log into the file (`wal_checkpoint(PASSIVE)`) on a thread after the patch writes its relationships and again after it drops uncited evidence, wait for those threads before the seal, and stop them when the index fails; the seal's checkpoint copies the rest (#625).
+- FR12314: MUST give each of FR12310 to FR12313 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
