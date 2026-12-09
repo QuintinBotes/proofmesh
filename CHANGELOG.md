@@ -3,6 +3,7 @@
 All notable changes are listed here. The format follows Keep a Changelog; versions follow semantic versioning.
 
 ## Unreleased
+- A method-body edit no longer runs the whole C# unit step in a warm index: the adapter keeps what the step read of each file and its last result, reuses it when no name, header or surface changed, and logs `units reused from the last index`; an edit that changes one reads only the changed files again (Refs #1282; FR12260 to FR12264; C# adapter 0.1.66).
 - The TypeScript adapter's `reach-keyed roots changed` debug line is now printed once for an edit with the count and first three roots, an empty C# `injects` answer on an interface carries the accessor note a class does, and a Razor view change of line endings only no longer builds the whole snapshot (Refs #1282; FR12250 to FR12255).
 - A public member added to a C# type that a long chain of names in a few files binds no longer builds the snapshot whole: the unit step now stops its walk after 500 files that can bind the type, not after 500 names (Closes #1281; FR12230 to FR12234; C# adapter 0.1.63).
 - An unchanged Razor view that a request key, or a name it writes, brings into a warm C# framework stage is now read again under that key, instead of running the whole stage (Refs #1270; FR12240, FR12241; C# adapter 0.1.64).

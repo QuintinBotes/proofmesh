@@ -201,6 +201,17 @@ public sealed class DeclarationIndex
     // The most files that can bind a tree, for it to leave its project's unit (#1268); the walk through its names stops once more than this many write one (#1281).
     internal const int ReachLimit = 500;
 
+    /// <summary>What <see cref="Unnamed"/> reads of one tree, kept with the tree so a warm process reads a tree it kept only once (#1282). <c>Key</c> hashes all of it.</summary>
+    private sealed record TreeRead(CompilationUnitSyntax Root, HashSet<string> Names, HashSet<string> Exposed, HashSet<string> Namespaces, string[] Bound, string Key);
+
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SyntaxTree, TreeRead> treeReads = new();
+
+    // The last result, by the paths of its trees, with the key of all it read (#1282).
+    private (string Key, HashSet<string> Trees, Dictionary<string, List<string>> Named, Dictionary<string, string> Kept)? lastUnits;
+
+    /// <summary>Whether the last <see cref="Unnamed"/> reused the result before it, for the debug log (#1282).</summary>
+    internal bool UnitsReused { get; private set; }
+
     /// <summary>
     /// The trees no other tree can read (#800), of <paramref name="candidates"/>, with, for each tree, the trees left out whose names it writes
     /// (#1241). A tree is left out when it holds nothing another file reads without writing its name (an extension method, a global using, an
@@ -214,17 +225,32 @@ public sealed class DeclarationIndex
     /// over the trees <paramref name="sees"/> says can see it), and each tree that writes one is keyed by it (#1261); a tree stays in when a
     /// global using of a project that sees it imports its namespace or names one as a type it imports (#1269), which a file reads without
     /// writing it, when one is a contextual keyword, or when more than <see cref="ReachLimit"/> files can bind it (#1268, #1281). For each tree of
-    /// <paramref name="report"/> that stays in, <c>Kept</c> says why (#1253).
+    /// <paramref name="report"/> that stays in, <c>Kept</c> says why (#1253). Given <paramref name="scope"/>, a string per tree that fixes what
+    /// <paramref name="sees"/> answers for it, the result is kept with the key of all the step read, and the next call whose key is equal (a
+    /// body edit that changes no name, header or surface) reuses it (#1282); a tree a warm process kept is read once in any case.
     /// </summary>
-    internal (HashSet<SyntaxTree> Trees, Dictionary<SyntaxTree, List<SyntaxTree>> Named, Dictionary<SyntaxTree, string> Kept) Unnamed(IReadOnlyList<SyntaxTree> trees, IReadOnlySet<SyntaxTree> candidates, IReadOnlySet<SyntaxTree>? report = null, Func<SyntaxTree, SyntaxTree, bool>? sees = null)
+    internal (HashSet<SyntaxTree> Trees, Dictionary<SyntaxTree, List<SyntaxTree>> Named, Dictionary<SyntaxTree, string> Kept) Unnamed(IReadOnlyList<SyntaxTree> trees, IReadOnlySet<SyntaxTree> candidates, IReadOnlySet<SyntaxTree>? report = null, Func<SyntaxTree, SyntaxTree, bool>? sees = null, Func<SyntaxTree, string>? scope = null)
     {
         sees ??= (_, _) => true;
-        // A .razor file names a component by its tag, which is no C# token (#881).
-        var read = trees.AsParallel().AsOrdered().Select(t => (Tree: t, Root: (CompilationUnitSyntax)t.GetRoot())).Select(t => (t.Tree, t.Root,
-            Names: t.Root.DescendantTokens().Where(k => k.IsKind(SyntaxKind.IdentifierToken)).Select(k => k.ValueText).Concat(RazorOf(t.Tree)?.Tags.Select(g => g.Name.Split('.')[^1]) ?? []).ToHashSet(),
-            Exposed: t.Root.DescendantTokens(n => !IsBody(n) && n is not UsingDirectiveSyntax { Alias: null, StaticKeyword.RawKind: 0 } && !(n.Parent is BaseNamespaceDeclarationSyntax ns && ns.Name == n))
-                .Where(k => k.IsKind(SyntaxKind.IdentifierToken) && !Declares(k)).Select(k => k.ValueText).ToHashSet(),
-            Namespaces: t.Root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).OfType<BaseNamespaceDeclarationSyntax>().SelectMany(n => Prefixes(NamespaceOf(n))).ToHashSet())).ToList();
+        UnitsReused = false;
+        var read = trees.AsParallel().AsOrdered().Select(t => (Tree: t, Read: treeReads.GetValue(t, ReadTree)))
+            .Select(t => (Tree: t.Tree, Root: t.Read.Root, Names: t.Read.Names, Exposed: t.Read.Exposed, Namespaces: t.Read.Namespaces, Read: t.Read)).ToList();
+        // The trees that hold a part of a type split across trees (#1261): a warm process reads every declaration again when one changes, so none is reported.
+        var split = partsOf.Values.Where(v => v.Select(n => n.SyntaxTree).Distinct().Skip(1).Any()).SelectMany(v => v.Select(n => n.SyntaxTree)).ToHashSet();
+        // The key of all the step reads, when each tree has a path of its own: equal keys give equal results, so the last one is reused (#1282).
+        var paths = read.Select(r => PathOf(r.Tree)).ToList();
+        var key = scope is null || paths.Any(p => p is null) || paths.Distinct().Count() != paths.Count ? null
+            : Convert.ToHexStringLower(SHA256.HashData(Utf8(string.Join('\n', read.Select((r, i) => $"{paths[i]}\t{r.Read.Key}\t{candidates.Contains(r.Tree)}\t{split.Contains(r.Tree)}\t{scope(r.Tree)}")))));
+        if (key is not null && lastUnits is { } last && last.Key == key)
+        {
+            UnitsReused = true;
+            var byPath = read.Select((r, i) => (Path: paths[i]!, Tree: r.Tree)).ToDictionary(x => x.Path, x => x.Tree);
+            return (last.Trees.Select(p => byPath[p]).ToHashSet(),
+                last.Named.ToDictionary(n => byPath[n.Key], n => n.Value.Select(p => byPath[p]).ToList()),
+                last.Kept.Where(k => report?.Contains(byPath[k.Key]) == true).ToDictionary(k => byPath[k.Key], k => k.Value));
+        }
+        // With a key, why each candidate stays in is kept for every candidate, since the next index reads again other trees.
+        bool Reports(SyntaxTree t) => key is not null || report?.Contains(t) == true;
         // Each key, with the one tree that writes it, or null when several do.
         Dictionary<string, SyntaxTree?> names = [], exposed = [], namespaces = [];
         static void Note(Dictionary<string, SyntaxTree?> seen, IEnumerable<string> keys, SyntaxTree tree) { foreach (var k in keys) seen[k] = seen.TryGetValue(k, out var by) && by != tree ? null : tree; }
@@ -234,8 +260,6 @@ public sealed class DeclarationIndex
         var kept = new Dictionary<SyntaxTree, string>();
         // Each name a tree left out declares that other trees write, with the trees that declare it.
         var declaring = new Dictionary<string, List<SyntaxTree>>(StringComparer.Ordinal);
-        // The trees that hold a part of a type split across trees (#1261): a warm process reads every declaration again when one changes, so none is reported.
-        var split = partsOf.Values.Where(v => v.Select(n => n.SyntaxTree).Distinct().Skip(1).Any()).SelectMany(v => v.Select(n => n.SyntaxTree)).ToHashSet();
         // What a global using imports as a whole, with the trees it is in, in order (#1269): the namespace a plain one imports, by its full
         // name, and each type a `using static` or an alias names, by its own name (not a namespace or type that qualifies it).
         var global = new Dictionary<string, List<SyntaxTree>>(StringComparer.Ordinal);
@@ -251,18 +275,13 @@ public sealed class DeclarationIndex
             if (!candidates.Contains(r.Tree)) continue;
             if (AmbientCause(r.Root) is { } cause)
             {
-                if (report?.Contains(r.Tree) == true)
+                if (Reports(r.Tree))
                     kept[r.Tree] = cause == "a syntax error" && files.TryGetValue(r.Tree, out var fe) && fe.Razor is not null
                         ? "its generated C# has errors without build evaluation, so other files may read it without writing a name"
                         : $"it holds {cause}, which other files read without writing a name";
                 continue;
             }
-            var written = r.Root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).Where(n => n is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax).SelectMany(type =>
-            {
-                var name = type is BaseTypeDeclarationSyntax t ? t.Identifier.ValueText : ((DelegateDeclarationSyntax)type).Identifier.ValueText;
-                // `[Route]` names RouteAttribute.
-                return name.EndsWith("Attribute", StringComparison.Ordinal) ? [name, name[..^"Attribute".Length]] : new[] { name };
-            }).Concat(r.Namespaces.Where(ns => !Elsewhere(namespaces, ns, r.Tree)).Select(ns => ns[(ns.LastIndexOf('.') + 1)..])).Distinct().ToList();
+            var written = WrittenTypes(r.Root).Concat(r.Namespaces.Where(ns => !Elsewhere(namespaces, ns, r.Tree)).Select(ns => ns[(ns.LastIndexOf('.') + 1)..])).Distinct().ToList();
             if (split.Contains(r.Tree)) continue;
             if (written.Any(w => Elsewhere(exposed, w, r.Tree)))
             {
@@ -275,29 +294,27 @@ public sealed class DeclarationIndex
                 var reach = Surfaces.Reach(written, writers, t => t == tree || sees(t, tree) && binders.Count <= ReachLimit && (binders.Add(t) || true), int.MaxValue)!;
                 if (binders.Count > ReachLimit)
                 {
-                    if (report?.Contains(r.Tree) == true) kept[r.Tree] = reach.Count > ReachLimit ? $"a file binds it through more than {ReachLimit} names" : $"more than {ReachLimit} files can bind it";
+                    if (Reports(r.Tree)) kept[r.Tree] = reach.Count > ReachLimit ? $"a file binds it through more than {ReachLimit} names" : $"more than {ReachLimit} files can bind it";
                     continue;
                 }
                 // A global using binds only in its own project, which must see the tree (#1269).
                 if (reach.Concat(r.Namespaces.Where(ns => !Elsewhere(namespaces, ns, tree))).Select(n => (Name: n, By: global.GetValueOrDefault(n)?.FirstOrDefault(u => sees(u, tree))))
                     .FirstOrDefault(n => n.By is not null) is { By: { } by } hit)
                 {
-                    if (report?.Contains(r.Tree) == true) kept[r.Tree] = $"{hit.Name} is named by a global using in {PathOf(by)}";
+                    if (Reports(r.Tree)) kept[r.Tree] = $"{hit.Name} is named by a global using in {PathOf(by)}";
                     continue;
                 }
                 if (reach.FirstOrDefault(Surfaces.IsContextual) is { } c)
                 {
-                    if (report?.Contains(r.Tree) == true) kept[r.Tree] = $"{c}, a contextual keyword, is a name a file binds it through";
+                    if (Reports(r.Tree)) kept[r.Tree] = $"{c}, a contextual keyword, is a name a file binds it through";
                     continue;
                 }
                 // A namespace's declaration and a `using` that imports it bind no type or member (a `using` imports through its own unit, #844).
-                byName ??= read.AsParallel().AsOrdered().SelectMany(x => x.Root.DescendantTokens(n => n is not UsingDirectiveSyntax { Alias: null, StaticKeyword.RawKind: 0 } && !(n.Parent is BaseNamespaceDeclarationSyntax ns && ns.Name == n))
-                    .Where(k => k.IsKind(SyntaxKind.IdentifierToken)).Select(k => k.ValueText).Concat(RazorOf(x.Tree)?.Tags.Select(g => g.Name.Split('.')[^1]) ?? []).Distinct().Select(n => (Name: n, x.Tree)))
-                    .ToLookup(x => x.Name, x => x.Tree, StringComparer.Ordinal);
+                byName ??= read.SelectMany(x => x.Read.Bound.Select(n => (Name: n, Tree: x.Tree))).ToLookup(x => x.Name, x => x.Tree, StringComparer.Ordinal);
                 var readers = reach.SelectMany(n => byName[n]).Distinct().Where(reader => reader != tree && sees(reader, tree)).Take(ReachLimit + 1).ToList();
                 if (readers.Count > ReachLimit)
                 {
-                    if (report?.Contains(r.Tree) == true) kept[r.Tree] = $"more than {ReachLimit} files can bind it";
+                    if (Reports(r.Tree)) kept[r.Tree] = $"more than {ReachLimit} files can bind it";
                     continue;
                 }
                 left.Add(r.Tree);
@@ -315,26 +332,65 @@ public sealed class DeclarationIndex
                 foreach (var name in r.Names)
                     if (declaring.TryGetValue(name, out var by))
                         foreach (var d in by.Where(d => d != r.Tree)) (named.TryGetValue(r.Tree, out var of) ? of : named[r.Tree] = []).Add(d);
+        if (key is not null)
+        {
+            lastUnits = (key, left.Select(t => PathOf(t)!).ToHashSet(StringComparer.Ordinal),
+                named.ToDictionary(n => PathOf(n.Key)!, n => n.Value.Select(t => PathOf(t)!).ToList(), StringComparer.Ordinal),
+                kept.ToDictionary(k => PathOf(k.Key)!, k => k.Value, StringComparer.Ordinal));
+            kept = kept.Where(k => report?.Contains(k.Key) == true).ToDictionary(k => k.Key, k => k.Value);
+        }
         return (left, named, kept);
-
-        // The name a member, variable or parameter declares binds nothing.
-        static bool Declares(SyntaxToken k) => k.Parent is MethodDeclarationSyntax or PropertyDeclarationSyntax or EventDeclarationSyntax or EnumMemberDeclarationSyntax or VariableDeclaratorSyntax or ParameterSyntax;
-        static string NamespaceOf(BaseNamespaceDeclarationSyntax n) => string.Join('.', n.AncestorsAndSelf().OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(x => string.Join('.', x.Name.DescendantTokens().Where(k => k.IsKind(SyntaxKind.IdentifierToken)).Select(k => k.ValueText))));
-        static IEnumerable<string> Prefixes(string ns) => ns.Split('.').Select((_, i) => string.Join('.', ns.Split('.')[..(i + 1)]));
-        static IEnumerable<string> Imported(UsingDirectiveSyntax u) => u.Alias is null && u.StaticKeyword.RawKind == 0
-            ? [string.Join('.', u.NamespaceOrType.DescendantTokens().Where(k => k.IsKind(SyntaxKind.IdentifierToken)).Select(k => k.ValueText))]
-            : u.NamespaceOrType.DescendantNodesAndSelf(n => !Qualifies(n)).OfType<SimpleNameSyntax>().Where(n => !Qualifies(n)).Select(n => n.Identifier.ValueText);
-        static bool Qualifies(SyntaxNode n) => n.Parent is QualifiedNameSyntax q && q.Left == n || n.Parent is AliasQualifiedNameSyntax a && a.Alias == n;
-        // What other files read without writing a name, the first of: a syntax error, an assembly attribute (a view's generated one), an extern alias, a global using, a top-level statement, an extension method (#1263).
-        static string? AmbientCause(CompilationUnitSyntax root) =>
-            root.ContainsDiagnostics ? "a syntax error"
-            : root.AttributeLists.Count > 0 ? "an assembly attribute"
-            : root.Externs.Count > 0 ? "an extern alias"
-            : root.Usings.Any(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)) ? "a global using"
-            : root.Members.Any(m => m is GlobalStatementSyntax) ? "a top-level statement"
-            : root.DescendantNodes(n => !IsBody(n)).Any(n => n.IsKind(SyntaxKind.ExtensionBlockDeclaration) || n is ParameterSyntax p && p.Modifiers.Any(SyntaxKind.ThisKeyword)) ? "an extension method"
-            : null;
     }
+
+    /// <summary>
+    /// What <see cref="Unnamed"/> reads of a tree: its identifiers, those a third file could reach, its namespaces, those a reader binds
+    /// through, and a key over these with its declared types, global usings, ambient content and declaration surfaces (<see cref="Surfaces.Of"/>).
+    /// </summary>
+    private TreeRead ReadTree(SyntaxTree tree)
+    {
+        var root = (CompilationUnitSyntax)tree.GetRoot();
+        // A .razor file names a component by its tag, which is no C# token (#881).
+        var tags = RazorOf(tree)?.Tags.Select(g => g.Name.Split('.')[^1]).ToArray() ?? [];
+        var names = root.DescendantTokens().Where(k => k.IsKind(SyntaxKind.IdentifierToken)).Select(k => k.ValueText).Concat(tags).ToHashSet();
+        var exposed = root.DescendantTokens(n => !IsBody(n) && n is not UsingDirectiveSyntax { Alias: null, StaticKeyword.RawKind: 0 } && !(n.Parent is BaseNamespaceDeclarationSyntax ns && ns.Name == n))
+            .Where(k => k.IsKind(SyntaxKind.IdentifierToken) && !Declares(k)).Select(k => k.ValueText).ToHashSet();
+        var namespaces = root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).OfType<BaseNamespaceDeclarationSyntax>().SelectMany(n => Prefixes(NamespaceOf(n))).ToHashSet();
+        // A namespace's declaration and a `using` that imports it bind no type or member (a `using` imports through its own unit, #844).
+        var bound = root.DescendantTokens(n => n is not UsingDirectiveSyntax { Alias: null, StaticKeyword.RawKind: 0 } && !(n.Parent is BaseNamespaceDeclarationSyntax ns && ns.Name == n))
+            .Where(k => k.IsKind(SyntaxKind.IdentifierToken)).Select(k => k.ValueText).Concat(tags).Distinct().ToArray();
+        var shape = Surfaces.Of(tree);
+        var global = root.Usings.Where(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)).SelectMany(Imported);
+        static string Sorted(IEnumerable<string> s) => string.Join('\u0001', s.Order(StringComparer.Ordinal));
+        var key = string.Join('\u0000', Sorted(names), Sorted(exposed), Sorted(namespaces), Sorted(bound), Sorted(WrittenTypes(root)), Sorted(global), AmbientCause(root) ?? "",
+            RazorOf(tree) is null ? "" : "razor", Sorted(shape.Types.Select(t => $"{t.Name}\u0002{Sorted(t.Header)}")), Sorted(shape.Members.Select(m => $"{m.Name}\u0002{m.Type}\u0002{Sorted(m.Surface)}")));
+        return new(root, names, exposed, namespaces, bound, Convert.ToHexStringLower(SHA256.HashData(Utf8(key))));
+    }
+
+    // The names of the types outside a type, with `[Route]` naming RouteAttribute.
+    private static IEnumerable<string> WrittenTypes(CompilationUnitSyntax root) =>
+        root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).Where(n => n is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax).SelectMany(type =>
+        {
+            var name = type is BaseTypeDeclarationSyntax t ? t.Identifier.ValueText : ((DelegateDeclarationSyntax)type).Identifier.ValueText;
+            return name.EndsWith("Attribute", StringComparison.Ordinal) ? [name, name[..^"Attribute".Length]] : new[] { name };
+        });
+
+    // The name a member, variable or parameter declares binds nothing.
+    private static bool Declares(SyntaxToken k) => k.Parent is MethodDeclarationSyntax or PropertyDeclarationSyntax or EventDeclarationSyntax or EnumMemberDeclarationSyntax or VariableDeclaratorSyntax or ParameterSyntax;
+    private static string NamespaceOf(BaseNamespaceDeclarationSyntax n) => string.Join('.', n.AncestorsAndSelf().OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(x => string.Join('.', x.Name.DescendantTokens().Where(k => k.IsKind(SyntaxKind.IdentifierToken)).Select(k => k.ValueText))));
+    private static IEnumerable<string> Prefixes(string ns) => ns.Split('.').Select((_, i) => string.Join('.', ns.Split('.')[..(i + 1)]));
+    private static IEnumerable<string> Imported(UsingDirectiveSyntax u) => u.Alias is null && u.StaticKeyword.RawKind == 0
+        ? [string.Join('.', u.NamespaceOrType.DescendantTokens().Where(k => k.IsKind(SyntaxKind.IdentifierToken)).Select(k => k.ValueText))]
+        : u.NamespaceOrType.DescendantNodesAndSelf(n => !Qualifies(n)).OfType<SimpleNameSyntax>().Where(n => !Qualifies(n)).Select(n => n.Identifier.ValueText);
+    private static bool Qualifies(SyntaxNode n) => n.Parent is QualifiedNameSyntax q && q.Left == n || n.Parent is AliasQualifiedNameSyntax a && a.Alias == n;
+    // What other files read without writing a name, the first of: a syntax error, an assembly attribute (a view's generated one), an extern alias, a global using, a top-level statement, an extension method (#1263).
+    private static string? AmbientCause(CompilationUnitSyntax root) =>
+        root.ContainsDiagnostics ? "a syntax error"
+        : root.AttributeLists.Count > 0 ? "an assembly attribute"
+        : root.Externs.Count > 0 ? "an extern alias"
+        : root.Usings.Any(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)) ? "a global using"
+        : root.Members.Any(m => m is GlobalStatementSyntax) ? "a top-level statement"
+        : root.DescendantNodes(n => !IsBody(n)).Any(n => n.IsKind(SyntaxKind.ExtensionBlockDeclaration) || n is ParameterSyntax p && p.Modifiers.Any(SyntaxKind.ThisKeyword)) ? "an extension method"
+        : null;
 
     /// <summary>
     /// The IDs of the partial types each tree has a part of. A file linked into several projects takes them from the first, which the

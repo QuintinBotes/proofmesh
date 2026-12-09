@@ -3414,3 +3414,8 @@ FR11504: MUST give FR11500 to FR11503 entries in `policy/traceability.json` and 
 - FR12253: MUST report the C# adapter at version 0.1.65 or later and the TypeScript adapter at 0.2.66 or later.
 - FR12254: MUST give each of FR12250 to FR12252 a test that checks a warm index seals the same snapshot and normalized dump as a cold one.
 - FR12255: MUST give each of FR12250 to FR12254 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR12260: MUST, in a warm C# adapter, reuse the unit step's last result when every tree's names, exposed names, namespaces, bound names, declared types, global usings, ambient content and declaration surfaces, the candidates, the split types and what each tree's project sees are as they were (a body-only edit), and log `units reused from the last index` (#1282).
+- FR12261: MUST, when an edit changes any of those, run the unit step again, reading anew only the trees whose text changed, with a result equal to a cold index's.
+- FR12262: MUST give a warm index after a body-only edit and after a public-member edit the snapshot id and `debug dump --normalized` of a cold index of the same tree.
+- FR12263: MUST keep why each candidate stays in its project's unit when the step's result is kept, so a reused result still names the reasons for the files the next index reads again.
+- FR12264: MUST report the C# adapter at version 0.1.66 or later, and give each of FR12260 to FR12263 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

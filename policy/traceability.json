@@ -8021,6 +8021,21 @@
     "FR12255": [
       "packages/proofmesh/test/csharp-gaps-1282.test.ts"
     ],
+    "FR12260": [
+      "packages/proofmesh/test/csharp-units-warm-1282.test.ts"
+    ],
+    "FR12261": [
+      "packages/proofmesh/test/csharp-units-warm-1282.test.ts"
+    ],
+    "FR12262": [
+      "packages/proofmesh/test/csharp-units-warm-1282.test.ts"
+    ],
+    "FR12263": [
+      "packages/proofmesh/test/csharp-units-warm-1282.test.ts"
+    ],
+    "FR12264": [
+      "packages/proofmesh/test/csharp-units-warm-1282.test.ts"
+    ],
     "FR12020": [
       "packages/proofmesh/test/csharp-warm-view-locations-1252.test.ts"
     ],
