@@ -3432,3 +3432,7 @@ FR11504: MUST give FR11500 to FR11503 entries in `policy/traceability.json` and 
 - FR12292: MUST give, for FR12167 and FR12233, the reason `more than 500 files can bind it via <Type>.<Member>`, naming the member that writes a reached name through which most files bind the file, when there is one.
 - FR12293: MUST give a warm index after such an edit the snapshot id and `debug dump --normalized` of a cold index, and keep a file whose holders name a type the left-out file only uses (not one that exposes it) patching as before.
 - FR12294: MUST report the C# adapter at version 0.1.67 or later, and give each of FR12290 to FR12293 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR12320: MUST, in a warm C# adapter's framework stage, log a key that brought in more than three files read again as one `framework also bound <n> files read again through <key>, first <three files>` line (#1292).
+- FR12321: MUST log each file of a key that brought in three or fewer as its own `framework also bound <file> read again through <key>` line, as before.
+- FR12322: MUST report the C# adapter at version 0.1.68 or later.
+- FR12323: MUST give each of FR12320 to FR12322 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
