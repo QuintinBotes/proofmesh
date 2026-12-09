@@ -3406,3 +3406,5 @@ FR11504: MUST give FR11500 to FR11503 entries in `policy/traceability.json` and 
 - FR12232: MUST keep the unit step near-linear in the solution: each tree's walk stops once more than 500 files can bind it (#1268, #1281).
 - FR12233: MUST give a tree kept in by that bound the reason `more than 500 files can bind it`, or `a file binds it through more than 500 names` when its walk also passed 500 names (#1281).
 - FR12234: MUST report the C# adapter at version 0.1.63 or later, and give each of FR12230 to FR12233 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR12240: MUST, in a warm C# adapter, read again under its key a Razor file that the edit did not change and that a key, or a name it writes, brings in, like any other file the framework stage also binds, instead of running the whole stage; only a Razor file the edit changed outside method bodies, or one added or removed, runs the whole stage (#1240, #1270).
+- FR12241: MUST report the C# adapter at version 0.1.64 or later, and give FR12240 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
