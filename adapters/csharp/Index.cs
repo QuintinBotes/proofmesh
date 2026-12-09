@@ -245,7 +245,10 @@ public sealed class DeclarationIndex
             if (!candidates.Contains(r.Tree)) continue;
             if (AmbientCause(r.Root) is { } cause)
             {
-                if (report?.Contains(r.Tree) == true) kept[r.Tree] = $"it holds {cause}, which other files read without writing a name";
+                if (report?.Contains(r.Tree) == true)
+                    kept[r.Tree] = cause == "a syntax error" && files.TryGetValue(r.Tree, out var fe) && fe.Razor is not null
+                        ? "its generated C# has errors without build evaluation, so other files may read it without writing a name"
+                        : $"it holds {cause}, which other files read without writing a name";
                 continue;
             }
             var written = r.Root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).Where(n => n is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax).SelectMany(type =>

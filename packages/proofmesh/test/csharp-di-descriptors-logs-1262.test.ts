@@ -123,7 +123,7 @@ describe('FR12143 FR12144 a warm C# adapter logs each extra file its framework s
     expect(log).toMatch(/"message":"framework also bound src\/App\/PagesController\.cs read again through fw\? fw#mvc_forwarder#App\.BaseController\.Show\(string\)"/)
     write(repo, 'src/App/Views/Pages/Home.cshtml', '@{ int x = ; }\n<p>home again</p>\n')
     const view = same(warm, repo)
-    expect(view).toMatch(/"message":"src\/App\/Views\/Pages\/Home\.cshtml stays in its project's unit: it holds a syntax error, which other files read without writing a name"/)
+    expect(view).toMatch(/"message":"src\/App\/Views\/Pages\/Home\.cshtml stays in its project's unit: its generated C# has errors without build evaluation, so other files may read it without writing a name"/)
     expect(view).not.toContain('a global using, an assembly attribute, a top-level statement or a syntax error')
   }, 300000)
 })

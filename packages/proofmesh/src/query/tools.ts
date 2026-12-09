@@ -755,7 +755,9 @@ function symbolNamed(db: Database.Database, named: { name: string; path: string 
   if (hits.length === 1) return hits[0]!.id
   const type = typeWithItsConstructors(hits) ?? variableAndType(hits)
   if (type) return type.id
-  if (!hits.length) throw new ProofmeshError('NOT_FOUND', `no symbol named ${named.name} in ${named.path}${inFile.length ? '' : excludedFile(db, named.path) ?? ' (no symbols in that file)'}`)
+  // A method inside an exported object literal is no symbol of its own; name its owner (#1272).
+  const owner = named.name.includes('.') ? inFile.find((s) => s.kind === 'variable' && s.name === named.name.split('.')[0]) : undefined
+  if (!hits.length) throw new ProofmeshError('NOT_FOUND', `no symbol named ${named.name} in ${named.path}${inFile.length ? owner ? `; ${named.name.split('.').slice(1).join('.')} is declared inside ${owner.name}, and a method of an object literal is no symbol of its own: trace from ${owner.name}` : '' : excludedFile(db, named.path) ?? ' (no symbols in that file)'}`)
   const candidates = hits.map((s) => symbolRow(s, true))
   throw new ProofmeshError('INVALID_ARGUMENT', `${named.name} names ${hits.length} symbols in ${named.path}; pass one by id:\n${candidates.join('\n')}`, { detail: 'ambiguous_name', candidates })
 }
@@ -3046,6 +3048,9 @@ const IMPL: Record<ToolName, (ctx: Ctx, input: Record<string, unknown>) => Parti
         .filter((f) => f.content_hash && new RegExp(`\\b(?:Get|Resolve|GetService|GetRequiredService|GetInstance)<[^<>()]*\\b${cls.name.replace(/\W/g, '')}\\b[^<>()]*>\\s*\\(`).test(ctx.store.read(f.content_hash)?.toString('utf8') ?? '')).length : 0)(ctx.db.prepare("select name from symbol where id = ? and kind = 'class' and exists (select 1 from file f where f.id = symbol.file_id and f.path like '%.cs')").get(subject) as { name: string } | undefined) : 0
     const limitations = [
       ...(rendersUnfollowed ? [unresolvedRendersNote(rendersUnfollowed)] : []),
+      // A lean row carries no reason text, so an unresolved renders row's reason is a note (#1272).
+      ...(ctx.lean ? [...new Set(relationships.filter((r) => r.type === 'renders' && r.resolution === 'unresolved' && r.detail?.why).map((r) => String(r.detail!.why)))].slice(0, 3) : []),
+      ...(types.includes('injects') && direction !== 'out' && totals.in === 0 && !accessorFetched && !isFile && !isExternal && ctx.db.prepare("select 1 from symbol s join file f on f.id = s.file_id where s.id = ? and s.kind = 'class' and f.path like '%.cs'").get(subject) ? ['An injects answer with no rows is no evidence the class is unused: a service fetched through an accessor (a property or method on a component) is not followed.'] : []),
       ...(accessorFetched ? [`No injects row arrives at this class, but ${accessorFetched} file${accessorFetched === 1 ? '' : 's'} that use${accessorFetched === 1 ? 's' : ''} it call${accessorFetched === 1 ? 's' : ''} a generic accessor (Get<T>(), Resolve<T>()) with it as the type argument: it is fetched from the container there, not injected through a constructor, and that is no injects row.`] : []),
       ...(facadeUnfollowed ? [`${facadeUnfollowed} call${facadeUnfollowed === 1 ? '' : 's'} to a generic registration facade could not be followed to a DI registration (an unresolved registered_as row names the step), so registered_as and injects rows here may be incomplete.`] : []),
       ...(springUnread ? ['Spring wiring read here is a stereotype-annotated class, a @Bean method of a configuration class, constructor and @Autowired injection, @Import class literals and the classes META-INF/spring/*.AutoConfiguration.imports and spring.factories name, in Java and Kotlin; a @Conditional* annotation is shown as the row\'s condition and never evaluated. Component scanning of unannotated classes is not read, so no registered_as or injects row here is not evidence that the class is unregistered or not injected.'] : []),
