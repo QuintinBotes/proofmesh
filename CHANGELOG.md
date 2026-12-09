@@ -3,6 +3,7 @@
 All notable changes are listed here. The format follows Keep a Changelog; versions follow semantic versioning.
 
 ## Unreleased
+- A cold first TypeScript index of several programs now makes, reads and releases one program at a time instead of holding them all, and leaves the analysis helper out: on NestJS (17 programs) the adapter's peak goes from two processes of about 1.85 GB each to one of about 1.1 GB (and a 140 MB helper that declines), for about 6 s more wall time (24 s to 30 s); facts are byte-identical (#1303; FR12350 to FR12353; TypeScript adapter 0.2.68).
 - A snapshot export now stores its attached objects (per-file adapter facts, and source with `--include-source`) gzip-compressed, marked `encoding: "gzip"` in the manifest: on NestJS (2,350 TypeScript files) the objects shrink from 129 MB to 11 MB. The store's bytes are unchanged, and import expands and verifies each object (#1303; FR12340 to FR12343).
 - A file no adapter reads that is prose, data or binary (Markdown, plain text, YAML, CSV, an image) now records its imports as `unsupported`, not `not_run`, so a consumer can tell a file that cannot import code from unread source whose imports are unknown (#1297, FR12330 to FR12333).
 - A warm C# framework stage logs one line for a key that brings in more than three files read again, with the count and the first three, instead of a line per file (2,300 or more lines per patch on a large solution) (Closes #1292; FR12320 to FR12323; C# adapter 0.1.68).

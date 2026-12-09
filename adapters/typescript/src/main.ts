@@ -12,7 +12,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.67'
+const VERSION = '0.2.68'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -29,13 +29,17 @@ let externalInputs: string[] = []
 let files: Array<{ path: string; language: string }> = []
 /** A warm process, kept between indexes (see serveAt). */
 const serving = process.argv[2] === '--serve'
-/** One program per set of project configurations with equal options; `program` and `checker` are those of the project whose file is being read. */
-type Project = { program: TS.Program; checker: TS.TypeChecker; host: TS.CompilerHost; byName: boolean }
+/**
+ * One program per set of project configurations with equal options; `program` and `checker` are those of the project whose file is being
+ * read. A cold index that releases each program once read (#1303) keeps how to make it again (`again`).
+ */
+type Project = { program: TS.Program; checker: TS.TypeChecker; host: TS.CompilerHost; byName: boolean; again?: { roots: string[]; options: TS.CompilerOptions } }
 const projects: Project[] = []
 const projectOf = new Map<string, Project>()
 let program: TS.Program | undefined
 let checker: TS.TypeChecker
-const use = (p: Project) => { program = p.program; checker = p.checker }
+let current: Project | undefined
+const use = (p: Project) => { program = p.program; checker = p.checker; current = p }
 /** Declarations by file and position, not node identity, so a call from one project finds a declaration another project read. */
 const declLocal = new Map<string, string>()
 // Ordinals are local to the target symbol and survive line shifts in a replayed caller.
@@ -302,7 +306,7 @@ function createProject(rootNames: string[], options: TS.CompilerOptions, progres
     return literals.map((l) => ({ resolvedModule: resolveModule(l.text, file, own.options, host, own.cache, redirected, ts.getModeForUsageLocation(sf, l, own.options)) }))
   }
   const p = ts.createProgram(rootNames, options, host)
-  return { program: p, checker: seeded(p), host, byName }
+  return { program: p, checker: seeded(p), host, byName, again: { roots: rootNames, options } }
 }
 
 /**
@@ -345,6 +349,18 @@ function resolveModule(spec: string, file: string, options: TS.CompilerOptions, 
  * nearest configuration above it, as an editor would open it; sources under none share the default options.
  */
 function buildProjects(): void {
+  try { build(true) } catch (e) {
+    if (!(e instanceof OnePerProgramUnsupported)) throw e
+    // A pass this way of reading has no part for, found in a program's files: everything is read again, every program at once.
+    const kept = share
+    reset()
+    sourceFiles.clear()
+    share = kept
+    build(false)
+  }
+}
+class OnePerProgramUnsupported extends Error {}
+function build(onePerProgram: boolean): void {
   // The compiler and cache-key passes are synchronous. Report at work checkpoints so a stalled pass can still time out.
   let lastProgress = performance.now()
   const progress = (message: string) => {
@@ -407,7 +423,7 @@ function buildProjects(): void {
   const groupsNow = JSON.stringify([...groups.keys()])
   if (serving && groupsNow !== lastGroups) sourceFiles.clear()
   lastGroups = groupsNow
-  for (const { options, rootNames, mine } of [...groups.values()].sort((a, b) => b.mine.length - a.mine.length)) {
+  const make = ({ options, rootNames, mine }: { options: TS.CompilerOptions; rootNames: string[]; mine: string[] }): Project => {
     let project: Project
     const roots = new Set(rootNames)
     let extra = 0
@@ -420,9 +436,16 @@ function buildProjects(): void {
     allowance = Math.max(0, allowance - extra)
     projects.push(project)
     for (const p of mine) projectOf.set(p, project)
+    return project
   }
+  const ordered = [...groups.values()].sort((a, b) => b.mine.length - a.mine.length)
+  if (onePerProgram && ordered.length > 1 && onePerProgramReadable()) {
+    readOnePerProgram(ordered, make, { lap, progress, projectProgress, declarationProgress, outlineProgress })
+    return
+  }
+  for (const group of ordered) make(group)
   lap('create programs')
-  externalInputs = packageInputs(() => progress('Reading TypeScript package inputs'))
+  externalInputs = packageInputs(() => progress('Reading TypeScript package inputs'), new Set(projects.flatMap((p) => p.program.getSourceFiles().filter((f) => !p.program.isSourceFileDefaultLibrary(f)).map((f) => f.fileName))))
   for (const f of files.filter((f) => /\.prisma$/i.test(f.path)).sort((a, b) => (a.path < b.path ? -1 : 1))) readPrismaSchema(fs.readFileSync(path.join(workspace, f.path), 'utf8'))
   lap('package inputs')
   // A program that holds Pulumi or Prisma types the `new` and client calls inside bodies, so its files read blank with any are parsed whole (Blanks).
@@ -446,7 +469,7 @@ function buildProjects(): void {
   if (store && units) {
     for (const { p, project, sf } of indexed) {
       use(project)
-      const key = declarationKey(p, sf, project, units), raw = store.get(key) ?? shared.get(key)
+      const key = declarationKey(p, sf.text, project, units), raw = store.get(key) ?? shared.get(key)
       entries.set(p, { key, raw, entry: raw === undefined ? undefined : parseEntry(p, raw) })
     }
     const whole = indexed.filter(({ p, sf }) => !entries.get(p)!.entry?.w && blankedFiles.get(sf.fileName) === sf).map(({ sf }) => sf.fileName)
@@ -488,6 +511,11 @@ function buildProjects(): void {
   // A route found makes its file's outline and scope read more, so the outlines are read again, now with every route site.
   // shortcut: every outline is read again when one file gains a route site; read only those files' outlines again if that costs too much.
   if (!units || sites() !== before) units = closureParts(lap, progress, outlineProgress)
+  keepUnits(units, store, kept)
+}
+
+/** Each analysed file's unit key, and the stores as this index leaves them. */
+function keepUnits(units: { global: string; parts?: Map<string, string> }, store: Map<string, string> | undefined, kept: Map<string, string>): void {
   unitKeys.clear()
   for (const [p, part] of units.parts ?? []) {
     use(projectOf.get(p)!)
@@ -498,6 +526,126 @@ function buildProjects(): void {
     outlinesKept.set(VOCAB_KEY, JSON.stringify([...outlineVocab!.keys()]))
     writeStore(outlinesKept, OUTLINE_FILE)
   }
+}
+
+/**
+ * Whether a cold index reads one program at a time (#1303): a first index, which analyses every file, of a workspace with no component
+ * files and none of the passes that read across programs at once (GraphQL resolver maps, Angular, VS Code registrations), which each
+ * program's files are also checked for as it is read (OnePerProgramUnsupported).
+ */
+function onePerProgramReadable(): boolean {
+  if (serving || !storeDir || sfcs.size || [...(outlineStore ?? new Map()).keys()].some((k) => k !== VOCAB_KEY) || readStore().size) return false
+  return !files.some((f) => {
+    if (f.language !== 'typescript' && f.language !== 'javascript') return false
+    const text = ts.sys.readFile(path.join(workspace, f.path)) ?? ''
+    return GRAPHQL_KEY.test(text) || /@angular\/core|\b(?:registerSingleton|registerAction2|registerWorkbenchContribution2?)\b/.test(text)
+  })
+}
+
+const LIB_DIR = path.dirname(ts.getDefaultLibFilePath({}))
+/** Lets a program go once read: its files leave sourceFiles but those `keep` names (by default the library files every program reads). */
+function release(project: Project, keep?: Set<string>): void {
+  for (const [key, sf] of sourceFiles) if (!(keep ? keep.has(key) : path.dirname(sf.fileName) === LIB_DIR)) sourceFiles.delete(key)
+  Object.assign(project, { program: undefined, checker: undefined })
+  program = current = undefined
+  checker = undefined as unknown as TS.TypeChecker
+  byteMaps.clear()
+}
+
+/**
+ * A cold first index of several programs, one program at a time (#1303): each program is made, read and released before the next, so the
+ * adapter holds one program, not all. Every pass reads what it read with all programs at once and in the same order: the first round makes
+ * each program in turn to declare its files and read its route sites; tables are then claimed in path order. The second makes each again to
+ * name the route handlers it calls, read its Next.js and TanStack routes and its outlines, and analyse its files, whose facts wait for the
+ * host; the endpoints are then declared in path order, as the passes over every file declare them, and the cache units are worked out.
+ */
+function readOnePerProgram(ordered: Array<{ options: TS.CompilerOptions; rootNames: string[]; mine: string[] }>, make: (group: { options: TS.CompilerOptions; rootNames: string[]; mine: string[] }) => Project, steps: { lap: (name: string) => void; progress: (message: string) => void; projectProgress: () => void; declarationProgress: () => void; outlineProgress: () => void }): void {
+  // A helper would hold every program again to analyse a share of the files: it is left out, and this process analyses them all.
+  if (share && share.part > 0) throw new Error('a TypeScript helper does not load for an index that reads one program at a time')
+  const { lap, progress, projectProgress, declarationProgress, outlineProgress } = steps
+  const log = (message: string) => send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message } })
+  const paths = new Map([...projectOf.keys(), ...ordered.flatMap((g) => g.mine)].sort().map((p, i) => [p, i]))
+  const byPath = <T extends { file: string }>(a: T, b: T) => paths.get(a.file)! - paths.get(b.file)!
+  for (const f of files.filter((f) => /\.prisma$/i.test(f.path)).sort((a, b) => (a.path < b.path ? -1 : 1))) readPrismaSchema(fs.readFileSync(path.join(workspace, f.path), 'utf8'))
+  const read = new Set<string>(), keys = new Map<Project, Set<string>>(), made = new Map<string, { out: Array<Record<string, unknown>>; tables: number[] }>()
+  const entries = new Map<string, string>(), texts = new Map<string, string>()
+  const ownedBy = (project: Project, group: { mine: string[] }) => [...group.mine].sort().flatMap((p) => {
+    const sf = project.program.getSourceFile(path.join(workspace, p))
+    return sf ? [{ p, sf }] : []
+  })
+  claimsLater = routesLater = true
+  try {
+    ordered.forEach((group, i) => {
+      const project = make(group)
+      use(project)
+      lap('create programs')
+      const program = project.program
+      for (const sf of program.getSourceFiles()) if (!program.isSourceFileDefaultLibrary(sf)) read.add(sf.fileName)
+      keys.set(project, new Set([...sourceFiles].filter(([, sf]) => program.getSourceFile(sf.fileName) === sf).map(([k]) => k)))
+      viewsOf.set(project, new Map(program.getSourceFiles().filter((sf) => inWorkspace(sf.fileName)).map((sf) => [sf.fileName, parseKeys.get(sf) ?? sf.fileName])))
+      programDigest(project)
+      has('pulumi')
+      const owned = ownedBy(project, group)
+      for (const { p, sf } of owned) globalSites.set(p, syntacticSites(sf))
+      for (const { p, sf } of owned) {
+        declarationProgress()
+        texts.set(p, sf.text)
+        tape = { answers: [], at: 0, replay: false }
+        try {
+          let out: ReturnType<typeof indexDeclarations> | undefined
+          const writes = recordWrites(sf, () => { out = indexDeclarations(sf) })
+          made.set(p, out!)
+          entries.set(p, storeEntry(p, tape.answers, writes, out!))
+        } finally { tape = undefined }
+      }
+      lap('declarations')
+      readRoutes(declarationProgress)
+      if (resolverRoots.length || routeSites.some((n) => (ts.isCallExpression(n) && vscodeCallee(n)) || ngDecl(n))) throw new OnePerProgramUnsupported()
+      routeSites.length = 0
+      lap('routes and resolvers')
+      release(project)
+      log(`program ${i + 1} of ${ordered.length} released after declarations`)
+    })
+  } finally { claimsLater = routesLater = false }
+  for (const [p, { out, tables }] of [...made].sort((a, b) => paths.get(a[0])! - paths.get(b[0])!)) claimTables(p, out, tables)
+  log(`declarations worked out ${made.size} of ${made.size} files`)
+  routesRead.routes.sort(byPath)
+  routesRead.mounts.sort(byPath)
+  externalInputs = packageInputs(() => progress('Reading TypeScript package inputs'), read)
+  lap('package inputs')
+  const outlines = outlineReader(), next: Array<[string, Array<() => void>]> = [], tanstack: Array<[string, Array<() => void>]> = []
+  ordered.forEach((group, i) => {
+    const project = projects[i]!
+    Object.assign(project, createProject(project.again!.roots, project.again!.options, projectProgress, project.byName))
+    use(project)
+    lap('create programs again')
+    for (const r of routesRead.routes) {
+      if (typeof r.handler === 'string' || projectOf.get(r.file) !== project) continue
+      r.handler = namedHandler(nodeAt(project.program.getSourceFile(path.join(workspace, r.file))!, ...r.handler.at) as TS.CallExpression)
+    }
+    try {
+      declaredLater = next
+      indexNextRoutes(declarationProgress, project)
+      declaredLater = tanstack
+      indexTanstackRoutes(declarationProgress, project)
+    } finally { declaredLater = undefined }
+    lap('routes and resolvers')
+    readOutlines(outlines, project, i, outlineProgress)
+    lap('outlines')
+    for (const { p } of ownedBy(project, group)) analysed.set(p, analyzeFile(p))
+    // Files a program the analysis reads but owns none of fail as not_in_program, as when every program is held.
+    for (const p of group.mine) if (!analysed.has(p)) analysed.set(p, analyzeFile(p))
+    lap('analyze')
+    release(project, keys.get(projects[i + 1]!))
+    log(`program ${i + 1} of ${ordered.length} released after analysis`)
+  })
+  declareRoutes(declarationProgress)
+  for (const queue of [next, tanstack]) for (const [, writes] of queue.sort((a, b) => paths.get(a[0])! - paths.get(b[0])!)) for (const w of writes) w()
+  lap('routes and resolvers')
+  unitCall = 0
+  const units = unitParts(outlines, lap, progress, outlineProgress)
+  const kept = new Map([...entries].map(([p, entry]) => { use(projectOf.get(p)!); return [declarationKey(p, texts.get(p)!, projectOf.get(p)!, units), entry] }))
+  keepUnits(units, new Map(), kept)
 }
 
 const sleeper = new Int32Array(new SharedArrayBuffer(4))
@@ -515,7 +663,7 @@ function shareDeclarations(indexed: Array<{ p: string; project: Project; sf: TS.
     if (i % parts !== part) return
     progress()
     use(project)
-    const key = declarationKey(p, sf, project, units)
+    const key = declarationKey(p, sf.text, project, units)
     if (store.has(key)) return
     tape = { answers: [], at: 0, replay: false }
     try {
@@ -680,22 +828,48 @@ let unitCall = 0
  * whose declarations any file can see without an import (`global`). No parts where this TypeScript does not say which modules a file imports.
  */
 function closureParts(lap: (name: string) => void, progress: (message: string) => void, outlineProgress: () => void): { global: string; parts?: Map<string, string> } {
+  const read = outlineReader()
+  projects.forEach((project, i) => readOutlines(read, project, i, outlineProgress))
+  lap('outlines')
+  return unitParts(read, lap, progress, outlineProgress)
+}
+
+/**
+ * A workspace file as closureParts reads it: the file itself, or in a cold index that releases each program its parse key (#1303), the same
+ * for every program that parses it alike, as sourceFiles shares one file between them.
+ */
+type View = unknown
+/** Where each program read each workspace file it holds, as View, by absolute path: kept as each program is released (#1303). */
+const viewsOf = new Map<Project, Map<string, View>>()
+const viewOf = (sf: TS.SourceFile): View => (viewsOf.size ? parseKeys.get(sf) ?? sf : sf)
+/** The View of a file a project holds, or undefined. */
+const viewIn = (project: Project, abs: string): View => viewsOf.get(project)?.get(abs) ?? (viewsOf.size ? undefined : project.program.getSourceFile(abs))
+/** An import of a file as closureParts reads it: the View it resolves to, how, and the names namespaceOf and holderOf read from its text. */
+type ImportOf = { dep: View; edge: Edge; ns?: { text: string; exported: boolean }; holder?: string }
+type OutlineReader = ReturnType<typeof outlineReader>
+function outlineReader() {
   const digest = createHash('sha256').update(JSON.stringify(files.map((f) => f.path).sort()))
   // A file listed here is one importTarget resolves to; one the compiler reads but this index does not hold is `not_indexed` (#735).
   const listed = new Set(files.map((f) => f.path))
   // The paths of the files are not part of it: a file's unit reads how its own imports resolve instead (#735).
   const global = createHash('sha256')
-  const outlines = new Map<TS.SourceFile, string>(), shapes = new Map<TS.SourceFile, Shape>(), words = new Map<TS.SourceFile, number[]>()
+  const outlines = new Map<View, string>(), shapes = new Map<View, Shape>(), words = new Map<View, number[]>()
   // A file shared by several projects is read once, as the project that owns it sees it, else as the first that reads it (#751).
-  const views = new Map<TS.SourceFile, Project>(), prints = new Map<TS.SourceFile, string>()
+  const views = new Set<View>(), prints = new Map<View, string>(), names = new Map<View, string>(), imports = new Map<View, ImportOf[]>()
   const records = storeDir ? (outlineStore ??= readStore(OUTLINE_FILE)) : undefined
   const vocab = outlineVocab ??= wordsOf(records)
-  let bounded = true
-  projects.forEach((project, i) => {
+  return { digest, listed, global, outlines, shapes, words, views, prints, names, imports, records, vocab, bounded: true }
+}
+/** Reads the outlines of the workspace files of one program, the `i`th, that no other program reads as its owner does. */
+function readOutlines(reader: OutlineReader, project: Project, i: number, outlineProgress: () => void): void {
+  const { digest, listed, global, outlines, shapes, words, views, prints, names, imports, records, vocab } = reader
+  {
     for (const sf of [...project.program.getSourceFiles()].filter((f) => inWorkspace(f.fileName)).sort((a, b) => (a.fileName < b.fileName ? -1 : 1))) {
-      const owner = projectOf.get(rel(sf.fileName))
-      if (views.has(sf) || (owner && owner !== project && owner.program.getSourceFile(sf.fileName) === sf)) continue
-      views.set(sf, project)
+      const owner = projectOf.get(rel(sf.fileName)), at = viewOf(sf)
+      if (views.has(at) || (owner && owner !== project && viewIn(owner, sf.fileName) === at)) continue
+      views.add(at)
+      names.set(at, sf.fileName)
+      imports.set(at, importsOf(project, sf))
       outlineProgress()
       const resolved = resolutionsOf(project, sf, listed)
       const key = records && outlineKey(i, sf, resolved)
@@ -707,26 +881,50 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
         const o = createHash('sha256').update(`\0${i}\0${rel(sf.fileName)}\0${cuts ? textOf(sf.text, 0, sf.text.length, cuts) : sf.text}`).digest('hex'), s = globalScope(sf) ?? null
         record = { o, s, ...(s ? { g: seenUnimported(sf, o, shape, vocab) } : {}), shape, w: [...new Set(tokenIds(sf.text, vocab))] }
       }
-      if (key) { outlinesKept.set(key, read ? raw! : JSON.stringify(record)); prints.set(sf, `${key}${Number(listed.has(rel(sf.fileName)))}`) }
+      if (key) { outlinesKept.set(key, read ? raw! : JSON.stringify(record)); prints.set(at, `${key}${Number(listed.has(rel(sf.fileName)))}`) }
       const parseKey = records && blankable(sf.fileName) ? parseKeys.get(sf) : undefined
       if (parseKey) {
         const b = blankKey(parseKey, sf.text), kept = records!.get(b)
         // A file read blank has its record; one read whole is walked for its bodies once.
         if (kept !== undefined || blankedFiles.get(sf.fileName) !== sf) outlinesKept.set(b, kept ?? JSON.stringify(blanksOf(sf)))
       }
-      outlines.set(sf, record.o)
-      shapes.set(sf, record.shape)
-      words.set(sf, record.w)
+      outlines.set(at, record.o)
+      shapes.set(at, record.shape)
+      words.set(at, record.w)
       digest.update(record.o)
-      if (record.s === null) bounded = false
+      if (record.s === null) reader.bounded = false
       else if (record.s) global.update(record.g ?? record.o)
     }
+  }
+}
+/** What a file's imports are, as depsOf reads them: what each resolves to in the program, and the text namespaceOf and holderOf read. */
+function importsOf(project: Project, sf: TS.SourceFile): ImportOf[] {
+  const imports = (sf as unknown as { imports: readonly TS.StringLiteralLike[] }).imports
+  const resolve = (project.program as unknown as { getResolvedModule(f: TS.SourceFile, name: string, mode: TS.ResolutionMode): { resolvedModule?: TS.ResolvedModuleFull } | undefined }).getResolvedModule
+  if (!Array.isArray(imports) || typeof resolve !== 'function') return []
+  return imports.map((lit, i) => {
+    const to = resolve.call(project.program, sf, lit.text, project.program.getModeForResolutionAtIndex(sf, i))?.resolvedModule?.resolvedFileName
+    const dep = to && project.program.getSourceFile(to), edge = edgeOf(lit)
+    if (edge !== 'whole') return { dep: dep && viewOf(dep), edge }
+    // namespaceOf: a top-level `import * as NS` or `export * as NS`, by NS as written.
+    const p = lit.parent as TS.Node | undefined
+    const b = p && p.parent === sf ? (ts.isImportDeclaration(p) ? p.importClause?.namedBindings : ts.isExportDeclaration(p) ? p.exportClause : undefined) : undefined
+    const text = b && (ts.isNamespaceImport(b) || ts.isNamespaceExport(b)) ? b.name.text : undefined
+    const ns = text === undefined ? undefined : { text, exported: ts.isExportDeclaration(p!) || sf.statements.some((s) => ts.isExportDeclaration(s) && !s.moduleSpecifier && !!s.exportClause && ts.isNamedExports(s.exportClause) && s.exportClause.elements.some((e) => !e.propertyName && e.name.text === text)) }
+    // holderOf: the first name of the top-level declaration whose text holds the import.
+    let s: TS.Node = lit
+    while (s.parent && s.parent !== sf) s = s.parent
+    const holder = s.parent === sf ? (hasModifier(s, ts.SyntaxKind.DefaultKeyword) ? [] : declaredNames(s as TS.Statement))[0] : undefined
+    return { dep: dep && viewOf(dep), edge, ns, holder }
   })
+}
+/** Each analysed file's cache unit part, from the outlines read (closureParts). */
+function unitParts(outline: OutlineReader, lap: (name: string) => void, progress: (message: string) => void, outlineProgress: () => void): { global: string; parts?: Map<string, string> } {
+  const { digest, listed, global, outlines, shapes, words, prints, names, imports, records, vocab } = outline
   outlineDigest = digest.digest('hex')
-  lap('outlines')
   const slot = unitCall++, memo = serving && records ? lastUnits[slot] ?? lastUnits[slot - 1] : undefined
   lastUnits[slot] = undefined
-  if (!bounded) return { global: '' }
+  if (!outline.bounded) return { global: '' }
   // Each file's unit is keyed by what it can read of the workspace files it imports, directly or through others, and by the outlines of
   // every file whose declarations any file can see without an import (FR1122). Of an imported file that is its outline less the top-level
   // declarations no name the importer can reach spells: an appended export, or a parameter added to a function, re-analyses the files
@@ -753,19 +951,15 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
   const edges: Array<Array<[number, Edge, number]> | undefined> = [], heldWholes = new Map<number, number[]>()
   // The chunk each top-level `import * as NS` or `export * as NS` adds to its file: NS's id, and whether other files can name it.
   const namespaces = new Map<number, { name: number; exported: boolean }>()
-  const depsOf = (sf: TS.SourceFile): Array<[number, Edge, number]> => {
+  const depsOf = (sf: View): Array<[number, Edge, number]> => {
     const at = number.get(sf)!
     let out = edges[at]
     if (!out) {
-      const project = views.get(sf)!
-      const imports = (sf as unknown as { imports: readonly TS.StringLiteralLike[] }).imports
-      const resolve = (project.program as unknown as { getResolvedModule(f: TS.SourceFile, name: string, mode: TS.ResolutionMode): { resolvedModule?: TS.ResolvedModuleFull } | undefined }).getResolvedModule
-      out = imports.flatMap((lit, i): Array<[number, Edge, number]> => {
-        const to = resolve.call(project.program, sf, lit.text, project.program.getModeForResolutionAtIndex(sf, i))?.resolvedModule?.resolvedFileName
-        const dep = to && project.program.getSourceFile(to)
+      out = imports.get(sf)!.flatMap((lit): Array<[number, Edge, number]> => {
+        const dep = lit.dep
         if (!dep || !number.has(dep)) return []
-        const edge = edgeOf(lit), ns = edge === 'whole' ? namespaceOf(sf, lit) : undefined
-        let held = edge === 'whole' && !ns ? holderOf(at, sf, lit) : -1
+        const edge = lit.edge, ns = edge === 'whole' ? namespaceOf(lit) : undefined
+        let held = edge === 'whole' && !ns ? holderOf(at, lit) : -1
         if (ns) {
           held = chunkFile.push(at) - 1
           chunkHash.push('')
@@ -783,20 +977,13 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
   }
   // The name a top-level `import * as NS` or `export * as NS` binds, when the vocabulary spells it as one word; exported when other files
   // can import NS, as `export { NS }` lets them.
-  const namespaceOf = (sf: TS.SourceFile, lit: TS.StringLiteralLike): { name: number; exported: boolean } | undefined => {
-    const p = lit.parent as TS.Node | undefined
-    if (!p || p.parent !== sf) return undefined
-    const b = ts.isImportDeclaration(p) ? p.importClause?.namedBindings : ts.isExportDeclaration(p) ? p.exportClause : undefined
-    if (!b || !(ts.isNamespaceImport(b) || ts.isNamespaceExport(b))) return undefined
-    const name = vocab.get(b.name.text), text = b.name.text
-    const exported = ts.isExportDeclaration(p) || sf.statements.some((s) => ts.isExportDeclaration(s) && !s.moduleSpecifier && !!s.exportClause && ts.isNamedExports(s.exportClause) && s.exportClause.elements.some((e) => !e.propertyName && e.name.text === text))
-    return name === undefined ? undefined : { name, exported }
+  const namespaceOf = (lit: ImportOf): { name: number; exported: boolean } | undefined => {
+    const name = lit.ns && vocab.get(lit.ns.text)
+    return name === undefined ? undefined : { name, exported: lit.ns!.exported }
   }
   // The chunk of the top-level declaration whose text holds an import, found by its first name as shapeOf names chunks; -1 for one in `rest`.
-  const holderOf = (at: number, sf: TS.SourceFile, lit: TS.Node): number => {
-    let s: TS.Node = lit
-    while (s.parent && s.parent !== sf) s = s.parent
-    const name = s.parent === sf ? (hasModifier(s, ts.SyntaxKind.DefaultKeyword) ? [] : declaredNames(s as TS.Statement))[0] : undefined
+  const holderOf = (at: number, lit: ImportOf): number => {
+    const name = lit.holder
     const id = name === undefined ? undefined : vocab.get(name)
     return (id === undefined ? undefined : chunksNamed.get(id)?.find((c) => chunkFile[c] === at && chunkHash[c])) ?? -1
   }
@@ -818,7 +1005,7 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
   let worked = 0
   // A cycle's files in a row, so each cycle's closure is worked out once.
   const roots = [...projectOf].flatMap(([p, project]) => {
-    const root = project.program.getSourceFile(path.join(workspace, p))
+    const root = viewIn(project, path.join(workspace, p))
     return root && number.has(root) ? [{ p, project, root, at: cycle[number.get(root)!]! }] : []
   }).sort((a, b) => a.at - b.at)
   // One set of arrays for every closure, cleared through the entries a closure set: a closure costs its own size, not the workspace's.
@@ -852,7 +1039,7 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
   const unmark = (m: Marks) => { for (const i of m.wholes) whole[i] = 0; for (const c of m.includes) included[c] = 0; for (const t of m.demands) demanded[t] = 0 }
   // Roots whose key changed in a warm process, by the first file they read whole that changed and the file whose import reads it (#1259).
   const causes = new Map<string, { first: string; n: number }>()
-  const listedAt = order.map((sf) => Number(listed.has(rel(sf.fileName))))
+  const listedAt = order.map((sf) => Number(listed.has(rel(names.get(sf)!))))
   let base: (Marks & { at: number; closure: number[]; digest?: string }) | undefined
   let reach: string[] | undefined, read: ReturnType<typeof readable> | undefined
   // Each file's reach text by its print, a digest of each of its three parts, to compare with the last call's (#1271).
@@ -908,7 +1095,7 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
     const was = memo?.parts.get(p)?.part
     if (was !== undefined && was !== part) {
       const i = base.closure.find((i) => whole[i] && !memo!.prints.has(print[i]!))
-      const why = i === undefined ? undefined : `${rel(order[i]!.fileName)} whole through the import in ${rel(order[wholeVia[i]!]!.fileName)}`
+      const why = i === undefined ? undefined : `${rel(names.get(order[i]!)!)} whole through the import in ${rel(names.get(order[wholeVia[i]!]!)!)}`
       if (why) { const c = causes.get(why); if (c) c.n++; else causes.set(why, { first: p, n: 1 }) }
     }
     unmark(mine)
@@ -937,7 +1124,7 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
         const f = stack.pop()!
         if (seen.has(f)) continue
         seen.add(f)
-        if (!memo.prints.has(print[f]!)) return `${rel(order[x]!.fileName)} reads ${rel(order[f]!.fileName)} whole`
+        if (!memo.prints.has(print[f]!)) return `${rel(names.get(order[x]!)!)} reads ${rel(names.get(order[f]!)!)} whole`
         for (const [g, e, h] of edges[f]!) if (e === 'star' || (e === 'whole' && h >= 0)) stack.push(g)
       }
       return undefined
@@ -951,7 +1138,7 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
     }
     if (changed.length) {
       const x = changed[0]!.x
-      send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `${changed.length} reach-keyed roots changed, first ${changed.slice(0, 3).map((c) => c.p).join(', ')}: ${why(x) ?? `the declarations other files name of ${rel(order[x]!.fileName)} changed`}` } })
+      send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `${changed.length} reach-keyed roots changed, first ${changed.slice(0, 3).map((c) => c.p).join(', ')}: ${why(x) ?? `the declarations other files name of ${rel(names.get(order[x]!)!)} changed`}` } })
     }
     // Text that changed with no change to a file it reads whole: another file names more or fewer of its declarations, or state of this
     // process leaked into it, which a warm index with no edit must never show.
@@ -959,7 +1146,7 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
     if (quiet.length) {
       const x = quiet[0]!, was = memo.texts.get(print[x]!)!, now = texts.get(print[x]!)!
       const part = ['its own outline', 'which of its declarations other files name', 'which files it reads whole'].filter((_, k) => was.slice(16 * k, 16 * k + 16) !== now.slice(16 * k, 16 * k + 16)).join(' and ')
-      send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `reach text of ${quiet.length} files changed with no change to a file they read whole, ${rel(order[x]!.fileName)} first: ${part}` } })
+      send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `reach text of ${quiet.length} files changed with no change to a file they read whole, ${rel(names.get(order[x]!)!)} first: ${part}` } })
     }
   }
   if (serving && records) lastUnits[slot] = { prints: new Set(print), parts: nextParts, ...(texts.size ? { texts } : {}) }
@@ -1001,7 +1188,7 @@ function cyclesOf(n: number, next: (v: number) => number[]): Int32Array {
  * A file imported whole gives every declaration of its own and of each file it re-exports with `export *`, as `all` does in closureParts;
  * one a declaration imports whole, only when that declaration is read.
  */
-function readable(order: TS.SourceFile[], shapes: Map<TS.SourceFile, Shape>, words: Map<TS.SourceFile, number[]>, fileChunks: number[][], chunkHash: string[], chunkTokens: number[][], edges: Array<Array<[number, Edge, number]> | undefined>, listedAt: number[], namespaces: Map<number, { name: number; exported: boolean }>): { text: (i: number) => [string, string, string]; whole: (d: number) => string } {
+function readable(order: View[], shapes: Map<View, Shape>, words: Map<View, number[]>, fileChunks: number[][], chunkHash: string[], chunkTokens: number[][], edges: Array<Array<[number, Edge, number]> | undefined>, listedAt: number[], namespaces: Map<number, { name: number; exported: boolean }>): { text: (i: number) => [string, string, string]; whole: (d: number) => string } {
   const spelling = new Map<number, number>()
   for (const sf of order) for (const t of words.get(sf)!) spelling.set(t, (spelling.get(t) ?? 0) + 1)
   const wholes = new Map<number, string>()
@@ -1127,7 +1314,7 @@ function tokenIds(text: string, vocab: Map<string, number>): number[] {
  */
 function globalScope(sf: TS.SourceFile): boolean | undefined {
   const internal = sf as unknown as { imports?: unknown; moduleAugmentations?: readonly unknown[]; ambientModuleNames?: readonly string[] }
-  if (!Array.isArray(internal.imports) || !internal.moduleAugmentations || !internal.ambientModuleNames || typeof (projects[0]?.program as { getResolvedModule?: unknown } | undefined)?.getResolvedModule !== 'function') return undefined
+  if (!Array.isArray(internal.imports) || !internal.moduleAugmentations || !internal.ambientModuleNames || typeof ((program ?? projects[0]?.program) as { getResolvedModule?: unknown } | undefined)?.getResolvedModule !== 'function') return undefined
   return !ts.isExternalModule(sf) || sf.statements.some(ts.isNamespaceExportDeclaration) || internal.moduleAugmentations.length > 0 || internal.ambientModuleNames.length > 0 || (globalSites.get(rel(sf.fileName))?.length ?? 0) > 0
 }
 
@@ -1191,12 +1378,12 @@ function installed(dir: string, name: string): boolean {
 }
 
 /** Every installed package the program read, by name and version, and every declared dependency that is not installed (A2). */
-function packageInputs(progress: () => void): string[] {
+function packageInputs(progress: () => void, read: Iterable<string>): string[] {
   if (!repoRoot) return []
   const out = new Set<string>()
-  for (const sf of new Set(projects.flatMap((p) => p.program.getSourceFiles().filter((f) => !p.program.isSourceFileDefaultLibrary(f))))) {
+  for (const fileName of read) {
     progress()
-    const r = path.relative(workspace, sf.fileName).split(path.sep).join('/')
+    const r = path.relative(workspace, fileName).split(path.sep).join('/')
     const pkg = packageOf(r)
     if (!pkg || r.startsWith('..')) continue
     const dir = r.slice(0, r.lastIndexOf('node_modules/') + 'node_modules/'.length) + pkg
@@ -1538,9 +1725,9 @@ function programDigest(project: Project): string {
  * and files outside the workspace. Signatures print independently of what was checked before (#873), so this is all they depend on.
  * With the Prisma models, which name the tables the pass reads, it is all the pass's writes depend on, besides which tables are claimed.
  */
-function declarationKey(p: string, sf: TS.SourceFile, project: Project, units: { global: string; parts?: Map<string, string> }): string {
+function declarationKey(p: string, text: string, project: Project, units: { global: string; parts?: Map<string, string> }): string {
   const part = units.parts?.get(p) ?? `outline:${outlineDigest}`
-  return createHash('sha256').update(JSON.stringify([p, sf.text, sfcs.get(sf.fileName)?.text ?? null, units.global, part, has('pulumi'), has('prisma'), programDigest(project), [...prismaTables]])).digest('hex')
+  return createHash('sha256').update(JSON.stringify([p, text, sfcs.get(path.join(workspace, p))?.text ?? null, units.global, part, has('pulumi'), has('prisma'), programDigest(project), [...prismaTables]])).digest('hex')
 }
 
 function indexDeclarations(sf: TS.SourceFile): { out: Array<Record<string, unknown>>; tables: number[] } {
@@ -1800,10 +1987,13 @@ function indexDeclarations(sf: TS.SourceFile): { out: Array<Record<string, unkno
   }
   resources(sf)
   navigationByFile.set(p, navigation)
-  claimTables(p, out, tables)
+  // A cold index that releases each program claims tables in path order once every program is read; later passes push onto out (#1303).
+  if (claimsLater) symbolsByFile.set(p, out)
+  else claimTables(p, out, tables)
   return { out, tables }
 }
 
+let claimsLater = false
 /** A file's declarations, with each table it names that no smaller path has declared, at its first site (A9, A36; #687). */
 function claimTables(p: string, out: Array<Record<string, unknown>>, tables: number[]): void {
   const elsewhere = new Set<number>()
@@ -1821,13 +2011,14 @@ const PULUMI_BASES = new Set(['CustomResource', 'ComponentResource'])
  * call a Prisma Client access, so neither is typed. Typing every `new` cost a second of each index of TypeORM (#31), and typing a node
  * inside a body another file cannot observe could change how a later signature prints (union members are ordered by when their types were made).
  */
-const libraries = new Map<TS.Program, { pulumi: boolean; prisma: boolean }>()
+// By project, not program: a program made again from the one before holds the same files, and a released program's answer is kept (#1303).
+const libraries = new Map<Project, { pulumi: boolean; prisma: boolean }>()
 function has(library: 'pulumi' | 'prisma'): boolean {
-  if (!libraries.has(program!)) {
+  if (!libraries.has(current!)) {
     const files = program!.getSourceFiles()
-    libraries.set(program!, { pulumi: files.some((f) => packageOf(f.fileName) === '@pulumi/pulumi'), prisma: files.some((f) => f.text.includes('PrismaClient')) })
+    libraries.set(current!, { pulumi: files.some((f) => packageOf(f.fileName) === '@pulumi/pulumi'), prisma: files.some((f) => f.text.includes('PrismaClient')) })
   }
-  return libraries.get(program!)![library]
+  return libraries.get(current!)![library]
 }
 
 /**
@@ -2739,7 +2930,7 @@ function unreadReceiver(e: TS.Expression): string | undefined {
 }
 
 /** The code an Express route runs: its last handler, named or inline (an inline one becomes a function symbol, as A5 makes function-valued variables), else the code that registers it. */
-function expressHandler(call: TS.CallExpression, file: string): string {
+function expressHandler(call: TS.CallExpression, file: string): RouteSite['handler'] {
   const last = call.arguments[call.arguments.length - 1]!, sf = call.getSourceFile()
   if (isFunctionLike(last)) {
     const known = declLocal.get(keyOf(last))
@@ -2750,12 +2941,20 @@ function expressHandler(call: TS.CallExpression, file: string): string {
     symbolsByFile.get(file)!.push({ local_id: local, path: file, kind: 'function', name, qualified_name: qualified, range: r, signature: signatureOf(name, last as TS.ArrowFunction) })
     return local
   }
-  const named = resolveCall(last)
+  // A cold index that releases each program names it once every program's declarations are known (#1303).
+  return routesLater ? { at: [call.pos, call.end, call.kind] as [number, number, number] } : namedHandler(call)
+}
+function namedHandler(call: TS.CallExpression): string {
+  const named = resolveCall(call.arguments[call.arguments.length - 1]!)
   return named.resolution === 'resolved' && named.target && 'symbol' in named.target ? named.target.symbol : owner(call)!
 }
+/** Whether a named route handler is left for later (expressHandler). */
+let routesLater = false
 
-/** A route as written: its site, verb, paths (undefined when not literal), the receiver whose mounts prefix it, and the code it runs. */
-type RouteSite = { file: string; site: TS.Node; verb: string; paths: string[] | undefined; receiver?: string; handler: string; rule: 'express_route' | 'nestjs_route'; unread?: string }
+/** A route as written: its site, verb, paths (undefined when not literal), the receiver whose mounts prefix it, and the code it runs (or where its call is, to name it later). */
+type RouteSite = { file: string; range: Range; verb: string; paths: string[] | undefined; receiver?: string; handler: string | { at: [number, number, number] }; rule: 'express_route' | 'nestjs_route'; unread?: string }
+/** The routes, receivers and mounts read from route sites, in path order, until indexRoutes declares their endpoints. */
+const routesRead = { routes: [] as RouteSite[], receivers: new Map<string, 'app' | 'router'>(), mounts: [] as Array<{ file: string; parent: string; child: string; prefixes: string[] | undefined }> }
 
 /** NestJS: each verb decorator on a method of a `@Controller` class, under each of the controller's paths. */
 function nestRoutes(cls: TS.ClassDeclaration, file: string): RouteSite[] {
@@ -2771,7 +2970,8 @@ function nestRoutes(cls: TS.ClassDeclaration, file: string): RouteSite[] {
       const route = importedDecorator(d, '@nestjs/common'), verb = route && NEST_VERBS.get(route.name)
       if (!route || !verb) return []
       const paths = pathsOf(route.call)
-      return [{ file, site: route.call, verb, paths: prefixes && paths && prefixes.flatMap((pre) => paths.map((p) => joinPath(pre, p))), handler, rule: 'nestjs_route' }]
+      const sf = route.call.getSourceFile()
+      return [{ file, range: range(sf, route.call.getStart(sf), route.call.getEnd()), verb, paths: prefixes && paths && prefixes.flatMap((pre) => paths.map((p) => joinPath(pre, p))), handler, rule: 'nestjs_route' }]
     })
   })
 }
@@ -2796,8 +2996,12 @@ function backendBase(n: TS.Node): string {
 // shortcut: `app.route(path).get(...)`, receivers that are parameters or properties, an app or router another file hands over other than as `module.exports = x`, and NestJS's global
 // prefix and RouterModule are not modelled; add them when a repository relies on them.
 function indexRoutes(progress: () => void): void {
-  const routes: RouteSite[] = [], receivers = new Map<string, 'app' | 'router'>()
-  const mounts: Array<{ parent: string; child: string; prefixes: string[] | undefined }> = []
+  readRoutes(progress)
+  declareRoutes(progress)
+}
+/** The routes, receivers and mounts of the route sites in routeSites (indexRoutes). */
+function readRoutes(progress: () => void): void {
+  const { routes, receivers, mounts } = routesRead
   for (const node of routeSites) {
     progress()
     const file = rel(node.getSourceFile().fileName)
@@ -2812,15 +3016,16 @@ function indexRoutes(progress: () => void): void {
     const unread = !recv && access.name.text !== 'use' && access.name.text !== 'route' && (literalPaths(args[0]!) !== undefined || !!(checker.getTypeAtLocation(args[0]!).flags & ts.TypeFlags.StringLike)) ? unreadReceiver(access.expression) : undefined
     if (!recv && !unread) continue
     globalSites.get(file)!.push(node.pos)
-    if (!recv) { routes.push({ file, site: node, verb: EXPRESS_VERBS.get(access.name.text)!, paths: undefined, handler: expressHandler(node, file), rule: 'express_route', unread }); continue }
+    const sf = node.getSourceFile(), at = () => range(sf, node.getStart(sf), node.getEnd())
+    if (!recv) { routes.push({ file, range: at(), verb: EXPRESS_VERBS.get(access.name.text)!, paths: undefined, handler: expressHandler(node, file), rule: 'express_route', unread }); continue }
     receivers.set(recv.key, recv.kind)
     if (access.name.text === 'route') {
       const child = expressReceiver(args[1]!)
-      if (child) { receivers.set(child.key, child.kind); mounts.push({ parent: recv.key, child: child.key, prefixes: literalPaths(args[0]!) }) }
+      if (child) { receivers.set(child.key, child.kind); mounts.push({ file, parent: recv.key, child: child.key, prefixes: literalPaths(args[0]!) }) }
       continue
     }
     if (access.name.text !== 'use') {
-      routes.push({ file, site: node, verb: EXPRESS_VERBS.get(access.name.text)!, paths: literalPaths(args[0]!), receiver: recv.key, handler: expressHandler(node, file), rule: 'express_route' })
+      routes.push({ file, range: at(), verb: EXPRESS_VERBS.get(access.name.text)!, paths: literalPaths(args[0]!), receiver: recv.key, handler: expressHandler(node, file), rule: 'express_route' })
       continue
     }
     // A leading string is the mount path; without one, every router passed is mounted at the receiver's own path.
@@ -2828,9 +3033,13 @@ function indexRoutes(progress: () => void): void {
     for (const a of prefixed ? args.slice(1) : args) {
       const child = expressReceiver(ts.isAwaitExpression(a) ? a.expression : a)
       const own = prefixed ? literalPaths(first) : [''], under = backend ? own?.map((p) => joinPath(backend, p)) : own
-      if (child) { receivers.set(child.key, child.kind); mounts.push({ parent: recv.key, child: child.key, prefixes: under }) }
+      if (child) { receivers.set(child.key, child.kind); mounts.push({ file, parent: recv.key, child: child.key, prefixes: under }) }
     }
   }
+}
+/** Each endpoint of the routes read (readRoutes), declared by the first site that names it, and what it exposes. */
+function declareRoutes(progress: () => void): void {
+  const { routes, receivers, mounts } = routesRead
   /** The paths a receiver serves under, one per chain of mounts up to an application; null where a prefix is not a literal. */
   const prefixesOf = (key: string, seen: Set<string>): Array<string | null> => {
     const parents = mounts.filter((m) => m.child === key)
@@ -2840,7 +3049,7 @@ function indexRoutes(progress: () => void): void {
   const declared = declaredEndpoints
   for (const r of routes) {
     progress()
-    const sf = r.site.getSourceFile(), site = { path: r.file, range: range(sf, r.site.getStart(sf), r.site.getEnd()) }
+    const site = { path: r.file, range: r.range }
     const facts = routeFacts.get(r.file) ?? routeFacts.set(r.file, []).get(r.file)!
     const unresolved = (why: string) => facts.push({ type: 'exposes', origin: 'framework_adapter', source: { symbol: r.handler }, site, resolution: 'unresolved', reason: 'outside_capability', detail: { rule: r.rule, why } })
     if (r.unread) { unresolved(r.unread); continue }
@@ -2854,6 +3063,8 @@ function indexRoutes(progress: () => void): void {
       facts.push({ type: 'exposes', origin: 'framework_adapter', source: { symbol: id }, site, resolution: 'resolved', target: { symbol: r.handler }, detail: { rule: r.rule } })
     }
   }
+  routes.length = mounts.length = 0
+  receivers.clear()
 }
 
 /** Endpoints already declared by a file, so one several files name is declared by the first (smallest) path. */
@@ -2880,9 +3091,17 @@ const nextSegment = (s: string) => (/^\(.*\)$/.test(s) ? '' : s.replace(/^\[\[\.
  * `page` file, or under a private (`_x`) or parallel-route (`@x`) folder, is no endpoint, and its exports say why.
  */
 // shortcut: intercepting routes `(.)x`, `basePath`, `i18n` locales, `pageExtensions` and `rewrites` in next.config are not read; add them when a repository relies on them.
-function indexNextRoutes(progress: () => void): void {
+/**
+ * The endpoints and facts of each file a pass over every file declares, by its path, when they wait for indexRoutes to declare its own
+ * first: a cold index that releases each program reads them as each program is read (#1303). Undefined: they are declared at once.
+ */
+let declaredLater: Array<[string, Array<() => void>]> | undefined
+const declare = (p: string, writes: Array<() => void>) => { if (declaredLater) declaredLater.push([p, writes]); else for (const w of writes) w() }
+const factsOf = (p: string) => routeFacts.get(p) ?? routeFacts.set(p, []).get(p)!
+function indexNextRoutes(progress: () => void, only?: Project): void {
   const listed = new Set(files.map((f) => f.path))
   for (const p of [...projectOf.keys()].sort()) {
+    if (only && projectOf.get(p) !== only) continue
     progress()
     const m = /^(?:(.*?)\/)?(src\/)?(app|pages)\/(.*?)([^/]+)\.(?:[cm]?[jt]s|[jt]sx)$/.exec(p)
     if (!m || /\.d\.[cm]?ts$/.test(p)) continue
@@ -2902,18 +3121,22 @@ function indexNextRoutes(progress: () => void): void {
     const modSym = checker.getSymbolAtLocation(sf)
     const exported = modSym ? checker.getExportsOfModule(modSym).filter((s) => (kind === 'app' ? NEXT_VERBS.has(s.name) : s.name === 'default')) : []
     nextKeys.set(p, `${exported.map((s) => s.name).sort().join(',')}:${why ?? ''}`)
+    const writes: Array<() => void> = []
     for (const exp of exported) {
       const verb = kind === 'app' ? exp.name : 'ANY', target = aliased(exp), decl = exp.declarations?.[0] ?? target?.declarations?.[0]
       if (!decl) continue
       const handlerDecl = target?.valueDeclaration ?? target?.declarations?.[0]
       const handler = (handlerDecl && (declLocal.get(keyOf(handlerDecl)) ?? (ts.isVariableDeclaration(handlerDecl) && handlerDecl.initializer ? declLocal.get(keyOf(handlerDecl.initializer)) : undefined))) ?? declLocal.get(keyOf(sf))!
       const named = ts.getNameOfDeclaration(decl), at = ts.isExportAssignment(decl) || !named ? [decl.getStart(sf), Math.min(decl.getEnd(), decl.getStart(sf) + 'export default'.length)] : [named.getStart(sf), named.getEnd()]
-      const site = { path: p, range: range(sf, at[0]!, at[1]!) }, facts = routeFacts.get(p) ?? routeFacts.set(p, []).get(p)!
-      if (why) { facts.push({ type: 'exposes', origin: 'framework_adapter', source: { symbol: handler }, site, resolution: 'unresolved', reason: 'outside_capability', detail: { rule: 'nextjs_route', why } }); continue }
+      const site = { path: p, range: range(sf, at[0]!, at[1]!) }
+      if (why) { writes.push(() => factsOf(p).push({ type: 'exposes', origin: 'framework_adapter', source: { symbol: handler }, site, resolution: 'unresolved', reason: 'outside_capability', detail: { rule: 'nextjs_route', why } })); continue }
       const endpoint = name(verb), id = `fw#endpoint#${endpoint}`
-      if (!declaredEndpoints.has(id)) { declaredEndpoints.add(id); symbolsByFile.get(p)!.push({ local_id: id, path: p, kind: 'endpoint', name: endpoint, qualified_name: endpoint, range: site.range, signature: null }) }
-      facts.push({ type: 'exposes', origin: 'framework_adapter', source: { symbol: id }, site, resolution: 'resolved', target: { symbol: handler }, detail: { rule: 'nextjs_route' } })
+      writes.push(() => {
+        if (!declaredEndpoints.has(id)) { declaredEndpoints.add(id); symbolsByFile.get(p)!.push({ local_id: id, path: p, kind: 'endpoint', name: endpoint, qualified_name: endpoint, range: site.range, signature: null }) }
+        factsOf(p).push({ type: 'exposes', origin: 'framework_adapter', source: { symbol: id }, site, resolution: 'resolved', target: { symbol: handler }, detail: { rule: 'nextjs_route' } })
+      })
     }
+    declare(p, writes)
   }
 }
 
@@ -2924,11 +3147,13 @@ function indexNextRoutes(progress: () => void): void {
  * A route whose path is not a string literal is still a route, named by the expression and marked `path_read: false`, never an unused claim.
  */
 // shortcut: only the exported `Route` constant of a module; code-based `createRoute` trees and the generated route tree are not read.
-function indexTanstackRoutes(progress: () => void): void {
+function indexTanstackRoutes(progress: () => void, only?: Project): void {
   for (const p of [...projectOf.keys()].sort()) {
+    if (only && projectOf.get(p) !== only) continue
     progress()
     const sf = projectOf.get(p)!.program.getSourceFile(path.join(workspace, p))
     if (!sf || !/create(?:LazyFileRoute|FileRoute|RootRoute)/.test(sf.text)) continue
+    const writes: Array<() => void> = []
     for (const st of sf.statements) {
       if (!ts.isVariableStatement(st) || !st.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue
       for (const d of st.declarationList.declarations) {
@@ -2940,7 +3165,7 @@ function indexTanstackRoutes(progress: () => void): void {
         if (!made || !/^@tanstack\//.test(made.module) || !(root || ['createFileRoute', 'createLazyFileRoute'].includes(made.name))) continue
         const handler = declLocal.get(keyOf(d))
         if (!handler) continue
-        const arg = root ? undefined : callee.arguments[0], site = { path: p, range: range(sf, d.name.getStart(sf), d.name.getEnd()) }, facts = routeFacts.get(p) ?? routeFacts.set(p, []).get(p)!
+        const arg = root ? undefined : callee.arguments[0], site = { path: p, range: range(sf, d.name.getStart(sf), d.name.getEnd()) }
         const literal = root || (!!arg && ts.isStringLiteralLike(arg))
         // A path the adapter cannot read still makes the module a route: it is named by the expression, and the exposes says the path is unread.
         // A pathless layout (`_x`) adds no segment; the root is `/`; an index keeps its trailing slash. A layout, a root and a lazy route share a path with another module, so each says what it is.
@@ -2948,10 +3173,13 @@ function indexTanstackRoutes(progress: () => void): void {
         const url = segs.filter((x) => !pathless(x)).map((x) => (x === '$' ? '{*splat}' : x.startsWith('$') ? `{${x.slice(1)}}` : x)).join('/')
         const endpoint = !literal ? `ROUTE ${arg ? arg.getText(sf) : '?'}` : root ? 'ROUTE / (root)'
           : `${endpointName('ROUTE', url)}${url.endsWith('/') && url !== '/' ? '/' : ''}${made.name === 'createLazyFileRoute' ? ' (lazy)' : pathless(segs.filter(Boolean).at(-1) ?? '') ? ` (layout ${segs.filter(Boolean).at(-1)})` : ''}`, id = `fw#endpoint#${endpoint}`
-        if (!declaredEndpoints.has(id)) { declaredEndpoints.add(id); symbolsByFile.get(p)!.push({ local_id: id, path: p, kind: 'endpoint', name: endpoint, qualified_name: endpoint, range: site.range, signature: null }) }
-        facts.push({ type: 'exposes', origin: 'framework_adapter', source: { symbol: id }, site, resolution: 'resolved', target: { symbol: handler }, detail: { rule: 'tanstack_route', ...(literal ? {} : { path_read: 'false', why: 'the route path is not a string literal, so it is not read' }) } })
+        writes.push(() => {
+          if (!declaredEndpoints.has(id)) { declaredEndpoints.add(id); symbolsByFile.get(p)!.push({ local_id: id, path: p, kind: 'endpoint', name: endpoint, qualified_name: endpoint, range: site.range, signature: null }) }
+          factsOf(p).push({ type: 'exposes', origin: 'framework_adapter', source: { symbol: id }, site, resolution: 'resolved', target: { symbol: handler }, detail: { rule: 'tanstack_route', ...(literal ? {} : { path_read: 'false', why: 'the route path is not a string literal, so it is not read' }) } })
+        })
       }
     }
+    declare(p, writes)
   }
 }
 
@@ -3584,35 +3812,57 @@ function importTarget(spec: string, p: string, sf: TS.SourceFile, project: Proje
   return { resolution: 'resolved_external', target: { external: { module: spec, name: '*' } } }
 }
 
+/**
+ * A file's facts as JSON text, but for those passes over every file give it (its symbolsByFile, its routeFacts), which `ok` says it takes:
+ * a cold index that releases each program analyses its files before those passes end, and adds them when the host asks (#1303).
+ */
+type FileFacts = { ok: boolean; symbols: string[]; relationships: string[]; file_results: string[]; diagnostics: string[] }
+/** Each file's facts by path, worked out as its program was read, in a cold index that releases each program (#1303). */
+const analysed = new Map<string, FileFacts>()
 function analyze(paths: string[]) {
   if (!projects.length) buildProjects()
   // A file is analysed whole: one read with blank bodies, which the index expected to keep its facts, is parsed again. The second request
   // that holds such a file parses every one whole, so a whole rebuild makes two new checkers, not one a request (#1144).
   const mine = paths.map((p) => path.join(workspace, p))
-  parseWholly(mine.some((f) => blankedFiles.has(f)) && ++blankRequests > 1 ? [...blankedFiles.keys()] : mine)
-  const symbols: unknown[] = [], relationships: unknown[] = [], file_results: unknown[] = [], diagnostics: unknown[] = []
+  if (!analysed.size) parseWholly(mine.some((f) => blankedFiles.has(f)) && ++blankRequests > 1 ? [...blankedFiles.keys()] : mine)
   // Each file's facts become JSON text once the file is read, so a batch holds its reply and not every fact object of its files as well (#32).
   const json = { symbols: [] as string[], relationships: [] as string[], file_results: [] as string[], diagnostics: [] as string[] }
-  const flush = () => {
-    for (const [out, facts] of [[json.symbols, symbols], [json.relationships, relationships], [json.file_results, file_results], [json.diagnostics, diagnostics]] as const) {
-      for (const f of facts) out.push(JSON.stringify(f))
-      facts.length = 0
-    }
-  }
   for (const p of paths) {
-    flush()
+    const facts = analysed.get(p) ?? analyzeFile(p)
+    if (facts.ok) for (const f of symbolsByFile.get(p) ?? []) json.symbols.push(JSON.stringify(f))
+    json.symbols.push(...facts.symbols)
+    json.relationships.push(...facts.relationships)
+    if (facts.ok) for (const f of routeFacts.get(p) ?? []) json.relationships.push(JSON.stringify(f))
+    json.file_results.push(...facts.file_results)
+    json.diagnostics.push(...facts.diagnostics)
+  }
+  // The result as pieces of JSON text, in order, so it is written a part at a time and never held as one string and its bytes.
+  const pieces: string[] = []
+  for (const [name, items] of Object.entries(json)) {
+    pieces.push(`${pieces.length ? '],' : '{'}"${name}":[`)
+    items.forEach((x, i) => pieces.push(i ? `,${x}` : x))
+  }
+  pieces.push(']}')
+  return pieces
+}
+
+function analyzeFile(p: string): FileFacts {
+  const symbols: unknown[] = [], relationships: unknown[] = [], file_results: unknown[] = [], diagnostics: unknown[] = []
+  const text = (ok: boolean): FileFacts => ({ ok, symbols: symbols.map((f) => JSON.stringify(f)), relationships: relationships.map((f) => JSON.stringify(f)), file_results: file_results.map((f) => JSON.stringify(f)), diagnostics: diagnostics.map((f) => JSON.stringify(f)) })
+  {
     const project = projectOf.get(p)
+    // A released program's files were analysed as it was read (analysed); one asked again would read no program.
+    if (project && !project.program) throw new Error(`${p} is in a program this index has released`)
     const sf = project?.program.getSourceFile(path.join(workspace, p))
     if (!project || !sf) {
       file_results.push({ path: p, status: 'failed', detail: 'not_in_program', capabilities: {} })
-      continue
+      return text(false)
     }
     use(project)
     // A component whose blocks cannot be read, whose script is in a language the checker does not read, or does not parse, goes to the syntax tier (FR2284).
     const sfc = sfcs.get(sf.fileName)
     const unread = sfc && (sfc.unread ?? (project.program.getSyntacticDiagnostics(sf).length ? 'script_syntax_error' : undefined))
-    if (unread) { file_results.push({ path: p, status: 'failed', detail: unread, capabilities: {} }); continue }
-    symbols.push(...(symbolsByFile.get(p) ?? []))
+    if (unread) { file_results.push({ path: p, status: 'failed', detail: unread, capabilities: {} }); return text(false) }
     let unresolvedCalls = 0, unresolvedImports = 0, graphqlUnread = 0
     const endpoints = new Set<string>(), clientEndpoints: Array<Record<string, unknown>> = []
     /** One reference per user and target (and access, for a property), cited at its first site, with every way the user uses the target and every further site (protocol 1.3). */
@@ -3768,7 +4018,7 @@ function analyze(paths: string[]) {
     visit(sf)
     if (sfc) relationships.push(...templateFacts(sf, sfc, p, (target, start, end) => refer(declLocal.get(keyOf(sf))!, target, start, end, 'value')))
     for (const r of references.values()) relationships.push({ type: 'references', origin: 'semantic_resolver', source: { symbol: r.from }, site: { path: p, range: range(sf, ...r.site) }, ...(r.more.length ? { sites: r.more.map((at) => range(sf, ...at)) } : {}), resolution: 'external' in r.target ? 'resolved_external' : 'resolved', target: r.target, detail: { use: [...r.uses].sort().join(','), ...(r.access ? { access: r.access } : {}) } })
-    relationships.push(...(routeFacts.get(p) ?? []))
+    // The file's routeFacts follow these when the host asks (analyze); they name symbols only, so carryOnce leaves them as they are.
     carryOnce(relationships)
     symbols.push(...clientEndpoints)
     file_results.push({
@@ -3777,15 +4027,7 @@ function analyze(paths: string[]) {
       capabilities: { text: 'complete', syntax: 'complete', symbols: 'complete', imports: unresolvedImports ? 'partial' : 'complete', references: 'partial', resolved_calls: unresolvedCalls ? 'partial' : 'complete', framework: sfc || clientEndpoints.length || graphqlUnread || federation.unread.length ? 'partial' : 'unsupported', ...(configuration ? { configuration } : {}) },
     })
   }
-  flush()
-  // The result as pieces of JSON text, in order, so it is written a part at a time and never held as one string and its bytes.
-  const pieces: string[] = []
-  for (const [name, items] of Object.entries(json)) {
-    pieces.push(`${pieces.length ? '],' : '{'}"${name}":[`)
-    items.forEach((x, i) => pieces.push(i ? `,${x}` : x))
-  }
-  pieces.push(']}')
-  return pieces
+  return text(true)
 }
 
 /** Where replies go: stdout, or the connection a warm process is serving (#625). */
@@ -3846,8 +4088,11 @@ function handle(line: string, done: () => void): void {
 function reset(): void {
   for (const c of [projectOf, declLocal, navigationByFile, navigationKeys, overloadOrdinals, overloadedSymbols, declarationKeys, constructorOf, resourceLocal, declaredTables, prismaTables, routeFacts, symbolsByFile, globalSites,
     unitKeys, named, refNames, localFunctions, byteMaps, sfcs, components, relOf, resolutionCaches, resolverOf, blankedFiles, parseWhole, siteBlanks, outlinesKept, programDigests, libraries, declaredEndpoints, nextKeys, nextRoots, declaredAt]) c.clear()
-  projects.length = routeSites.length = resolverRoots.length = 0
-  program = undefined
+  for (const c of [analysed, viewsOf, routesRead.receivers]) c.clear()
+  projects.length = routeSites.length = resolverRoots.length = routesRead.routes.length = routesRead.mounts.length = 0
+  declaredLater = undefined
+  routesLater = claimsLater = false
+  program = current = undefined
   externalInputs = []
   outlineDigest = ''
   outlineStore = outlineVocab = tape = share = undefined

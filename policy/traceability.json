@@ -8243,6 +8243,18 @@
     "FR12343": [
       "packages/proofmesh/test/snapshot-transfer.test.ts"
     ],
+    "FR12350": [
+      "packages/proofmesh/test/ts-program-release-1303.test.ts"
+    ],
+    "FR12351": [
+      "packages/proofmesh/test/ts-program-release-1303.test.ts"
+    ],
+    "FR12352": [
+      "packages/proofmesh/test/ts-program-release-1303.test.ts"
+    ],
+    "FR12353": [
+      "packages/proofmesh/test/ts-program-release-1303.test.ts"
+    ],
     "FR12330": [
       "packages/proofmesh/test/unread-imports-1297.test.ts",
       "packages/proofmesh/test/coverage.test.ts"
