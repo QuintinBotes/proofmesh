@@ -2225,7 +2225,7 @@ class FactWriter {
         const kind = r.detail?.kind ?? '', group = kind === 'dynamic' ? kind : ''
         const key = `${source.id}\n${group}\n${target.id ?? `unresolved:${r.site.path}:${r.site.range.start_byte}`}`
         // An unresolved statement is its own assertion, so it keeps the adapter's detail: the module it names (FR115).
-        const entry = imports.get(key) ?? { source: source.id, target: target.id, targetKind: target.kind, resolution: r.resolution, reason: r.reason ?? null, group, kind, ...(!r.detail ? {} : target.id && !r.detail.rule ? (r.detail.basis ? { detail: { basis: r.detail.basis } } : {}) : { detail: r.detail }), evidence: [], origin: r.origin, p }
+        const entry = imports.get(key) ?? { source: source.id, target: target.id, targetKind: target.kind, resolution: r.resolution, reason: r.reason ?? null, group, kind, ...(!r.detail ? {} : target.id && !r.detail.rule ? (r.detail.basis || r.detail.package_specifier ? { detail: { ...(r.detail.basis ? { basis: r.detail.basis } : {}), ...(r.detail.package_specifier ? { package_specifier: r.detail.package_specifier } : {}) } } : {}) : { detail: r.detail }), evidence: [], origin: r.origin, p }
         if (IMPORT_KINDS.indexOf(kind) < IMPORT_KINDS.indexOf(entry.kind)) entry.kind = kind
         if (p.id === 'typescript' && r.detail?.definition_bindings) {
           entry.detail = { ...entry.detail, [`definition_bindings_${r.site.range.start_byte}`]: r.detail.definition_bindings }

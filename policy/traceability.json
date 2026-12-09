@@ -8036,6 +8036,22 @@
     "FR12264": [
       "packages/proofmesh/test/csharp-units-warm-1282.test.ts"
     ],
+    "FR12270": [
+      "packages/proofmesh/test/ts-declared-dependency-1285.test.ts"
+    ],
+    "FR12271": [
+      "packages/proofmesh/test/ts-declared-dependency-1285.test.ts"
+    ],
+    "FR12272": [
+      "packages/proofmesh/test/ts-declared-dependency-1285.test.ts"
+    ],
+    "FR12273": [
+      "packages/proofmesh/test/ts-declared-dependency-1285.test.ts",
+      "packages/proofmesh/test/external-uninstalled-1076.test.ts"
+    ],
+    "FR12274": [
+      "packages/proofmesh/test/ts-declared-dependency-1285.test.ts"
+    ],
     "FR12020": [
       "packages/proofmesh/test/csharp-warm-view-locations-1252.test.ts"
     ],

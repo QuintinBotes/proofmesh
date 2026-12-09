@@ -12,7 +12,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.66'
+const VERSION = '0.2.67'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -3297,7 +3297,7 @@ const aliased = (sym: TS.Symbol | undefined) => {
   if (sym && sym.flags & ts.SymbolFlags.Alias) { try { return checker.getAliasedSymbol(sym) } catch { /* keep the alias */ } }
   return sym
 }
-type Resolution = { resolution: string; target?: Ref; reason?: string }
+type Resolution = { resolution: string; target?: Ref; reason?: string; detail?: Record<string, string> }
 
 /** The local or external symbol a declaration names, as a resolved target. */
 function targetOf(sym: TS.Symbol, decl: TS.Declaration): Resolution {
@@ -3539,6 +3539,29 @@ function fromManifest(spec: TS.Node | undefined, p: string): boolean {
   return name !== undefined && !installed(path.posix.dirname(p), name)
 }
 
+/** The packages the nearest package.json above a file declares, by directory (#1285). */
+const declaredAt = new Map<string, Set<string>>()
+function declaredNear(p: string): Set<string> {
+  const dir = path.posix.dirname(p)
+  let found = declaredAt.get(dir)
+  if (!found) {
+    const manifest = dir === '.' ? 'package.json' : `${dir}/package.json`
+    const json = files.some((f) => f.path === manifest) ? readJson(path.join(workspace, manifest)) : undefined
+    found = json ? new Set(Object.keys({ ...json.dependencies, ...json.devDependencies, ...json.peerDependencies, ...json.optionalDependencies })) : dir === '.' ? new Set<string>() : declaredNear(dir)
+    declaredAt.set(dir, found)
+  }
+  return found
+}
+/** A bare specifier no install answers, read as the external package the nearest package.json declares, unless a workspace member or a tsconfig paths or baseUrl entry could name it (#1285). */
+function declaredPackage(spec: string, p: string, options: TS.CompilerOptions): Resolution | undefined {
+  if (!/^[a-zA-Z@]/.test(spec)) return undefined
+  const parts = spec.split('/'), name = spec.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]!
+  // shortcut: a baseUrl matches when a listed file or directory under it has the package's name; read the compiler's lookups if that misleads.
+  const base = options.baseUrl ? rel(path.join(options.baseUrl, name)) : undefined
+  if (members.has(name) || mapsName(options.paths, spec) || (base && files.some((f) => f.path === base || noExt(f.path) === base || f.path.startsWith(`${base}/`))) || !declaredNear(p).has(name)) return undefined
+  return { resolution: 'resolved_external', target: { external: { module: spec, name: '*' } }, detail: { package_specifier: spec } }
+}
+
 /** What an import specifier names: a Node.js built-in (FR093), a file this adapter indexes, a package, or why none of them. */
 function importTarget(spec: string, p: string, sf: TS.SourceFile, project: Project): Resolution {
   const own = resolverFor(sf.fileName, program!.getCompilerOptions(), project.byName)
@@ -3554,7 +3577,7 @@ function importTarget(spec: string, p: string, sf: TS.SourceFile, project: Proje
     return files.some((f) => f.path === file) ? { resolution: 'resolved', target: { file } } : { resolution: 'unresolved', reason: 'not_indexed' }
   }
   const resolved = resolve()
-  if (!resolved) return { resolution: 'unresolved', reason: 'import_unresolved' }
+  if (!resolved) return declaredPackage(spec, p, own.options) ?? { resolution: 'unresolved', reason: 'import_unresolved' }
   const file = rel(resolved.resolvedFileName)
   // A file in the repository is never external: indexed, or not_indexed.
   if (inWorkspace(resolved.resolvedFileName)) return files.some((f) => f.path === file) ? { resolution: 'resolved', target: { file } } : { resolution: 'unresolved', reason: 'not_indexed' }
@@ -3623,7 +3646,7 @@ function analyze(paths: string[]) {
         const lazyFrom = lazyLocal ? owner(node) ?? declLocal.get(keyOf(sf)) : undefined
         if (lazyLocal && lazyFrom && lazyFrom !== lazyLocal) refer(lazyFrom, lazyLocal, node.getStart(sf), node.getEnd(), 'value')
         const bindings = importBindings(node, spec, sf)
-        relationships.push({ type: 'imports', origin: 'semantic_resolver', source: { file: p }, site: { path: p, range: range(sf, node.getStart(sf), node.getEnd()) }, ...r, detail: { kind, ...(r.resolution === 'unresolved' && ts.isStringLiteralLike(spec) && /^[a-zA-Z@]/.test(spec.text) ? { package_specifier: spec.text } : {}), ...(bindings ? { definition_bindings: bindings } : {}), ...(r.resolution === 'resolved' && fromManifest(spec, p) ? { basis: 'workspace_manifest' } : {}) } })
+        relationships.push({ type: 'imports', origin: 'semantic_resolver', source: { file: p }, site: { path: p, range: range(sf, node.getStart(sf), node.getEnd()) }, ...r, detail: { kind, ...(r.detail ?? {}), ...(r.resolution === 'unresolved' && ts.isStringLiteralLike(spec) && /^[a-zA-Z@]/.test(spec.text) ? { package_specifier: spec.text } : {}), ...(bindings ? { definition_bindings: bindings } : {}), ...(r.resolution === 'resolved' && fromManifest(spec, p) ? { basis: 'workspace_manifest' } : {}) } })
       }
       if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
         const from = owner(node) ?? declLocal.get(keyOf(sf))
@@ -3789,7 +3812,7 @@ function handle(line: string, done: () => void): void {
         capabilities: { syntax: true, symbols: true, imports: true, resolved_calls: true, references: true, framework: false },
         external_inputs: externalInputs,
         // One unit per file, keyed by the outlines it can read: an edit inside a body reanalyses that file alone, an outline change the files importing it (#31).
-        units: [...projectOf.keys()].sort().map((p) => ({ id: `${unitKeys.has(p) ? `${p} closure:${unitKeys.get(p)}` : `${p} outline:${outlineDigest}`}${nextKeys.has(p) ? ` next:${nextKeys.get(p)}` : ''}`, files: [p] })),
+        units: [...projectOf.keys()].sort().map((p) => ({ id: `${unitKeys.has(p) ? `${p} closure:${unitKeys.get(p)}` : `${p} outline:${outlineDigest}`}${nextKeys.has(p) ? ` next:${nextKeys.get(p)}` : ''}${declaredNear(p).size ? ` deps:${createHash('sha256').update([...declaredNear(p)].sort().join('\n')).digest('hex').slice(0, 16)}` : ''}`, files: [p] })),
       } })
     } else if (req.method === 'workspace') {
       // Every fact this adapter produces belongs to one analysed file.
@@ -3822,7 +3845,7 @@ function handle(line: string, done: () => void): void {
  */
 function reset(): void {
   for (const c of [projectOf, declLocal, navigationByFile, navigationKeys, overloadOrdinals, overloadedSymbols, declarationKeys, constructorOf, resourceLocal, declaredTables, prismaTables, routeFacts, symbolsByFile, globalSites,
-    unitKeys, named, refNames, localFunctions, byteMaps, sfcs, components, relOf, resolutionCaches, resolverOf, blankedFiles, parseWhole, siteBlanks, outlinesKept, programDigests, libraries, declaredEndpoints, nextKeys, nextRoots]) c.clear()
+    unitKeys, named, refNames, localFunctions, byteMaps, sfcs, components, relOf, resolutionCaches, resolverOf, blankedFiles, parseWhole, siteBlanks, outlinesKept, programDigests, libraries, declaredEndpoints, nextKeys, nextRoots, declaredAt]) c.clear()
   projects.length = routeSites.length = resolverRoots.length = 0
   program = undefined
   externalInputs = []

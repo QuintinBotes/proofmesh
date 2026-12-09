@@ -18,7 +18,7 @@
     ["src/Button.vue", "function", "src/Button:press", 7, 9]
   ],
   "facts": [
-    ["src/App.test.ts", 1, "imports", "src/App.test.ts", null, "unresolved", "import_unresolved", "static"],
+    ["src/App.test.ts", 1, "imports", "src/App.test.ts", "@vue/test-utils:*", "resolved_external", null, "static"],
     ["src/App.test.ts", 2, "imports", "src/App.test.ts", "src/App.vue", "resolved", null, "static"],
     ["src/App.test.ts", 5, "calls", "src/App.test:testAppRenders", null, "unresolved", "dependency_missing", null],
     ["src/App.test.ts", 5, "renders", "src/App.test:testAppRenders", "src/App:App", "resolved", null, "mount"],
