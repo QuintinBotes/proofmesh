@@ -3424,3 +3424,6 @@ FR11504: MUST give FR11500 to FR11503 entries in `policy/traceability.json` and 
 - FR12272: MUST keep an import of a bare specifier declared nowhere `unresolved` with reason `import_unresolved`, so the file's `imports` capability stays `partial`.
 - FR12273: MUST give a warm index of such a tree the snapshot id and `debug dump --normalized` of a cold index, and keep `get_external_usage` naming a declared, uninstalled package as imported by N files but not installed.
 - FR12274: MUST report the TypeScript adapter at version 0.2.67 or later.
+- FR12280: MUST, in a patch, write every evidence row a written assertion's detail names (a call's `overload_use` and `overload_declaration`), not only the evidence its citations name, so no assertion names evidence the snapshot lacks (#1289).
+- FR12281: MUST give a patch of an edit to a file that calls an overloaded function, with or without a warm adapter, the snapshot id and `debug dump --normalized` of a cold index of the same tree.
+- FR12282: MUST give each of FR12280 and FR12281 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
