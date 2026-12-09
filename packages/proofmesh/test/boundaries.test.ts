@@ -70,7 +70,7 @@ describe('FR2120 FR2121 FR2122 FR2123 FR2124 FR2125 FR2126 FR2127 FR10870 archit
       expect(ask({ from: 'features/a/x', to: 'features/b/y' }).status).toBe('denied')
       expect(ask({ from: 'features/a/x', to: 'features/a/y' }).status).toBe('allowed')
       expect(ask({ from: 'api/new.ts', to: 'package:boundary-driver' }).status).toBe('allowed')
-      expect(ask().violations).toMatchObject([{ rule: 'driver', path: 'src/driver.ts', line: 1, basis: 'inferred', to: { key: 'package:boundary-driver' } }])
+      expect(ask().violations).toMatchObject([{ rule: 'driver', path: 'src/driver.ts', line: 1, basis: 'observed', to: { key: 'package:boundary-driver' } }])
       fs.writeFileSync(file, spec({ one: 'src/**', two: 'src/domain/**' }, []))
       expect(register(file)).toMatchObject({ status: 2, stderr: expect.stringMatching(/both one and two/) })
       fs.writeFileSync(file, source.replace('deny: [storage]', 'deny: [unknown]'))

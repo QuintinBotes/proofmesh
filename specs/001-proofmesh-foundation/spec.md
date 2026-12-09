@@ -3419,3 +3419,8 @@ FR11504: MUST give FR11500 to FR11503 entries in `policy/traceability.json` and 
 - FR12262: MUST give a warm index after a body-only edit and after a public-member edit the snapshot id and `debug dump --normalized` of a cold index of the same tree.
 - FR12263: MUST keep why each candidate stays in its project's unit when the step's result is kept, so a reused result still names the reasons for the files the next index reads again.
 - FR12264: MUST report the C# adapter at version 0.1.66 or later, and give each of FR12260 to FR12263 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR12270: MUST, in the TypeScript adapter, record as `resolved_external` to its package, with its `package_specifier`, an import that no install resolves and whose bare specifier is declared by the nearest package.json in dependencies, devDependencies, peerDependencies or optionalDependencies. For a subpath such as `pkg/sub` or `@scope/pkg/sub`, the package name is what must be declared. This applies when no workspace member has that name and no tsconfig `paths` or `baseUrl` mapping matches it.
+- FR12271: MUST NOT count such an import against the file's `imports` capability.
+- FR12272: MUST keep an import of a bare specifier declared nowhere `unresolved` with reason `import_unresolved`, so the file's `imports` capability stays `partial`.
+- FR12273: MUST give a warm index of such a tree the snapshot id and `debug dump --normalized` of a cold index, and keep `get_external_usage` naming a declared, uninstalled package as imported by N files but not installed.
+- FR12274: MUST report the TypeScript adapter at version 0.2.67 or later.
