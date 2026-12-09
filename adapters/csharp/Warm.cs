@@ -329,6 +329,7 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
             || key.StartsWith("ef\0", StringComparison.Ordinal) || key.StartsWith("efctx\0", StringComparison.Ordinal) || key.StartsWith("refit\0", StringComparison.Ordinal);
         // Keys read across files: a writer ("fw+") brings in every reader ("fw?") of its key only when what it writes may have changed (its file
         // changed or binds a declaration that did); a writer read again for another key writes what it wrote, and a reader brings in nothing (#1252).
+        // A body edit to a writer still brings its readers in: an "fw+" key names no content, and a reader binds the writer's body itself (#1263).
         string? Joins(string key, string file) => Shares(key) ? key : key.StartsWith("fw+\0", StringComparison.Ordinal) && scope.Probed.Contains(file) ? $"fw?\0{key[4..]}" : null;
         // A constructor whose calls a Finish over all a rule gathered reads (an EF table name built from its argument): only that Finish follows it.
         static bool Watched(string key) => key.StartsWith("efnew\0", StringComparison.Ordinal);
@@ -363,6 +364,25 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         var ids = template.Select(x => x.Id).ToList();
         string Key(string k) => $"{k.Replace((char)0, (char)32)} (rule {string.Join(", ", (Trace.Rules.GetValueOrDefault(k) ?? []).Select(r => ids[r]))})";
         var gathering = Enumerable.Range(0, template.Count).Where(i => Gathers(template[i])).ToList();
+        // Must a body edit to a class bind the files that scan its assembly? No (#1263): a class's matches read only its name, bases and
+        // assembly and each scan's sites, assemblies and filter, and with no declaration changed anywhere such an edit leaves all of them as
+        // they were (what a scan's assemblies follow into another file is a property or field initializer, outside bodies). So the edited
+        // file keeps its matches from the last run and its scans' files are not bound for it, unless one of them is read again anyway, a
+        // scan of its assembly runs, or its own scan sites moved; then they are all read again with it, as before.
+        // shortcut: an action's conventional routes ("gather? route#") still bind every file that maps one; do the same if a retest shows them.
+        var scanRule = template.FindIndex(x => x is AssemblyScans);
+        var keeps = new Dictionary<string, string>(StringComparer.Ordinal);
+        var unkept = new HashSet<string>(StringComparer.Ordinal);
+        bool Keeps(string f, string k)
+        {
+            if (scope.Declarations || !k.StartsWith("gather?\0scan#", StringComparison.Ordinal) || !scope.Changed.Contains(f) || !Files.ContainsKey(f) || !scope.Files.ContainsKey(f) || unkept.Contains(f)) return false;
+            keeps[f] = k[8..];
+            return true;
+        }
+        bool Matched(FactRelationship r, FrameworkTrace.Origin o) => o.Order is [1, var rule, ..] && rule == scanRule && r.Detail?.GetValueOrDefault("rule") == "assembly_scan_match";
+        // The places of a file's scan sites, which fix the places of its classes (a class makes no fact but its matches).
+        List<string> Sites(FrameworkTrace t, string f, Func<FrameworkTrace.Origin, FrameworkTrace.Origin> at) =>
+            t.Relationships.Where(r => r.From.File == f && r.From.Order is [1, var rule, ..] && rule == scanRule && !Matched(r.Fact, r.From)).Select(r => string.Join(',', at(r.From).Order[..^1])).Distinct().ToList();
         // Each file's place in its project, when a file was added or removed (null when no project's files changed).
         var places = scope.Projects.Select(p => p.Paths).SequenceEqual(Projects.Select(p => p.Paths), PathsEqual) ? null
             : scope.Projects.Select(p => { var d = new Dictionary<string, int>(StringComparer.Ordinal); for (var i = 0; i < p.Paths.Count; i++) if (p.Paths[i] is { } path) d.TryAdd(path, i); return d; }).ToList();
@@ -389,7 +409,7 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
                                 if (g.Length == 0) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {Key(j)}{Chain(f, k)}");
                                 if (read.Add(g)) (grew, via[g], from[g]) = (true, k, f);
                             }
-                        else foreach (var g in Gather(k)) if (read.Add(g)) (grew, via[g], from[g]) = (true, k, f);
+                        else if (!Keeps(f, k)) foreach (var g in Gather(k)) if (read.Add(g)) (grew, via[g], from[g]) = (true, k, f);
                 }
             }
             if (Reach() is { } why) return Stop<FrameworkRun>(why);
@@ -407,7 +427,7 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
                             if (g.Length == 0) return Stop<FrameworkRun>($"a Finish over all a rule gathered touches {Key(j)}{Chain(f, k)}");
                             if (read.Add(g)) (more, via[g], from[g]) = (true, k, f);
                         }
-                    else foreach (var g in Gather(k)) if (read.Add(g)) (more, via[g], from[g]) = (true, k, f);
+                    else if (!Keeps(f, k)) foreach (var g in Gather(k)) if (read.Add(g)) (more, via[g], from[g]) = (true, k, f);
             foreach (var f in ran)
             {
                 var provided = (Trace.Touches.GetValueOrDefault(f) ?? []).Where(k => Provided(k) is not null).ToHashSet(StringComparer.Ordinal);
@@ -415,6 +435,14 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
                 foreach (var k in provided)
                     foreach (var g in touchers.GetValueOrDefault($"gather?\0{Provided(k)}") ?? [])
                         if (read.Add(g)) (more, via[g], from[g]) = (true, $"gather?\0{Provided(k)}", f);
+            }
+            foreach (var (f, set) in keeps.ToList())
+            {
+                var scanning = providers.GetValueOrDefault(set) ?? [];
+                if (!scanning.Overlaps(read) && !now.Touches.Values.Any(v => v.Any(k => k.StartsWith($"gather+\0{set}\0", StringComparison.Ordinal))) && Sites(Trace, f, Moved).SequenceEqual(Sites(now, f, o => o))) continue;
+                keeps.Remove(f);
+                unkept.Add(f);
+                foreach (var g in scanning) if (read.Add(g)) (more, via[g], from[g]) = (true, $"gather?\0{set}", f);
             }
             var registeredNow = seeded.Concat(now.Touches.Values.SelectMany(v => v).Where(k => k.StartsWith("svc+\0", StringComparison.Ordinal)).Select(k => k[5..])).ToHashSet(StringComparer.Ordinal);
             foreach (var k in registered.Concat(registeredNow).Where(k => registered.Contains(k) != registeredNow.Contains(k)))
@@ -457,7 +485,7 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         }
         var merged = new FrameworkTrace(index);
         merged.Symbols.AddRange(Trace.Symbols.Where(s => s.From.File is null || !read.Contains(s.From.File)).Select(s => (s.Fact, From: Moved(s.From))).Concat(now.Symbols).OrderBy(s => s.From.Order, FrameworkTrace.InOrder));
-        merged.Relationships.AddRange(Trace.Relationships.Where(r => r.From.File is null || !read.Contains(r.From.File)).Select(r => (r.Fact, From: Moved(r.From))).Concat(now.Relationships).OrderBy(r => r.From.Order, FrameworkTrace.InOrder));
+        merged.Relationships.AddRange(Trace.Relationships.Where(r => r.From.File is null || !read.Contains(r.From.File) || keeps.ContainsKey(r.From.File) && Matched(r.Fact, r.From)).Select(r => (r.Fact, From: Moved(r.From))).Concat(now.Relationships).OrderBy(r => r.From.Order, FrameworkTrace.InOrder));
         foreach (var (file, keys) in Trace.Touches) if (!read.Contains(file)) merged.Touches[file] = keys;
         foreach (var (file, keys) in now.Touches) merged.Touches[file] = keys;
         foreach (var (k, r) in now.Rules.Concat(Trace.Rules)) (merged.Rules.TryGetValue(k, out var by) ? by : merged.Rules[k] = []).UnionWith(r);
