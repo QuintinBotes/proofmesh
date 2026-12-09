@@ -220,6 +220,9 @@ const DISPOSITION: Record<Discovered['status'], string> = { capture: 'pending', 
 /** Every file row reports each capability separately (FR003): what its adapter reported, and `fill` for each it left out. */
 const capabilities = (reported: Record<string, string>, fill: string) => canonicalJson({ ...Object.fromEntries(CAPS.map((k) => [k, fill])), ...reported })
 const NOT_RUN = capabilities({}, 'not_run')
+/** A file no adapter reads that is prose, data or binary by its census kind cannot import code, so its imports are unsupported rather than not run (#1297). */
+const NO_IMPORTS = capabilities({ imports: 'unsupported' }, 'not_run')
+const unreadCaps = (d: Discovered) => (d.status === 'unsupported' && ['prose', 'data', 'binary'].includes(d.census?.kind ?? '') ? NO_IMPORTS : NOT_RUN)
 /** Workspace facts without the places they cite: a fact in an unchanged file keeps its place, and a patch writes again those in the files it re-analyses (#829). */
 const placeless = (ws: AnalyzeResponse) => ({
   symbols: ws.symbols.map(({ range: _, ...s }) => ({ ...s, detail: s.detail && { ...s.detail, overloads: s.detail.overloads?.length } })),
@@ -607,8 +610,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
         db.transaction(() => {
           for (const d of discovered) {
             const id = fileId(d.path)
-            if (updateDiscovery && !added.has(d.path)) updateDiscovery.run({ id, size: d.size, language: d.language, capture: Number(d.status === 'capture'), status: DISPOSITION[d.status], detail: d.detail, capabilities: NOT_RUN })
-            else insertFile.run(id, d.path, null, d.size, d.language, DISPOSITION[d.status], d.detail, NOT_RUN)
+            if (updateDiscovery && !added.has(d.path)) updateDiscovery.run({ id, size: d.size, language: d.language, capture: Number(d.status === 'capture'), status: DISPOSITION[d.status], detail: d.detail, capabilities: unreadCaps(d) })
+            else insertFile.run(id, d.path, null, d.size, d.language, DISPOSITION[d.status], d.detail, unreadCaps(d))
           }
           // A patch that adds or removes files (#740) puts the file rows in the order a clean index writes them; the rows that cite a removed file go with the files it re-analyses.
           if (patch && (patch.added.length || patch.removed.length)) {
