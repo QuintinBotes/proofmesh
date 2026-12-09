@@ -7990,6 +7990,12 @@
     "FR12214": [
       "packages/proofmesh/test/patch-added-symbol-1278.test.ts"
     ],
+    "FR12220": [
+      "packages/proofmesh/test/csharp-warm-razor-chain-1270.test.ts"
+    ],
+    "FR12221": [
+      "packages/proofmesh/test/csharp-warm-razor-chain-1270.test.ts"
+    ],
     "FR12020": [
       "packages/proofmesh/test/csharp-warm-view-locations-1252.test.ts"
     ],
