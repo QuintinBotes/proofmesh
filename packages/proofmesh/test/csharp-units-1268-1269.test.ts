@@ -63,7 +63,7 @@ describe('#1268 the C# unit step stays near-linear when properties are named aft
     expect(same(warm, repo).stays).toEqual(['Acme.Core/Widget1100.cs stays in its project\'s unit: a file binds it through more than 500 names'])
   }, 600_000)
 
-  it('FR12167 a file that more than 500 files can bind stays in and says so', () => {
+  it('FR12167 FR12292 a file that more than 500 files can bind stays in and says so, naming the member most of them bind it through', () => {
     const repo = tmpDir('pm-cs-1268-money-')
     write(repo, 'Acme.Core/Acme.Core.csproj', '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>\n')
     write(repo, 'Acme.Core/Money.cs', 'namespace Acme.Core;\npublic sealed class Money { public int Cents() => 1; }\n')
@@ -73,7 +73,7 @@ describe('#1268 the C# unit step stays near-linear when properties are named aft
     const warm = fresh(repo)
     same(warm, repo)
     edit(repo, 'Acme.Core/Money.cs', '=> 1;', '=> 2;')
-    expect(same(warm, repo).stays).toEqual(['Acme.Core/Money.cs stays in its project\'s unit: more than 500 files can bind it'])
+    expect(same(warm, repo).stays).toEqual(['Acme.Core/Money.cs stays in its project\'s unit: more than 500 files can bind it via Catalog.Price'])
   }, 600_000)
 })
 

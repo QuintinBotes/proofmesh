@@ -32,6 +32,21 @@ public sealed class DeclarationIndex
     public bool Indexed(SyntaxTree tree) => indexed.Contains(tree);
     internal string? CompilationInputOf(SyntaxTree tree) => files[tree].CompilationInput;
 
+    /// <summary>
+    /// What <paramref name="reader"/> can read of a tree it reaches only through names (#1290): the tree's compilation input without each
+    /// ordinary member of a class, struct, interface or record whose names the reader never writes and that the language binds only by its
+    /// name (<see cref="Surfaces.BoundWithoutName"/>), a constant field excepted, whose value other constants read. A file binds such a member
+    /// only by writing its name, so renaming or changing it keys only the files that write the old or the new name. The whole input for a
+    /// tree with a syntax error or a directive, or a Razor file.
+    /// </summary>
+    internal string? CompilationInputOf(SyntaxTree tree, SyntaxTree reader)
+    {
+        if (tree.GetRoot() is not CompilationUnitSyntax { ContainsDiagnostics: false, ContainsDirectives: false } root || files[tree].Razor is not null) return CompilationInputOf(tree);
+        var writes = treeReads.GetValue(reader, ReadTree).Bound.ToHashSet(StringComparer.Ordinal);
+        return Convert.ToHexStringLower(Surface(root, n => n is MemberDeclarationSyntax m and not (BaseTypeDeclarationSyntax or DelegateDeclarationSyntax) && m.Parent is TypeDeclarationSyntax
+            && !(m is FieldDeclarationSyntax f && f.Modifiers.Any(SyntaxKind.ConstKeyword)) && !Surfaces.BoundWithoutName(m) && !Surfaces.NamesOf(m).Any(writes.Contains)));
+    }
+
     // Namespace membership and symbol binding can differ between compilations, even for the same linked file.
     internal IReadOnlyList<string> NamespacePaths(Compilation compilation, INamespaceSymbol ns)
     {
@@ -117,7 +132,7 @@ public sealed class DeclarationIndex
     /// What the facts of other files can depend on: every token and directive outside the bodies a binder never enters from another file.
     /// Whitespace and comments count for nothing, since a local ID holds no position and documentation comments are not parsed.
     /// </summary>
-    internal static byte[] Surface(CompilationUnitSyntax root)
+    internal static byte[] Surface(CompilationUnitSyntax root, Func<SyntaxNode, bool>? unread = null)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void Add(string s) { hash.AppendData(BitConverter.GetBytes(s.Length)); hash.AppendData(Utf8(s)); }
@@ -126,7 +141,7 @@ public sealed class DeclarationIndex
             foreach (var t in trivia)
                 if (t.IsDirective || t.IsKind(SyntaxKind.DisabledTextTrivia)) Add(t.ToFullString());
         }
-        foreach (var item in root.DescendantNodesAndTokens(n => !IsBody(n) && !IsHidden(n)))
+        foreach (var item in root.DescendantNodesAndTokens(n => !IsBody(n) && !IsHidden(n) && unread?.Invoke(n) != true))
         {
             if (item.AsNode() is { } node)
             {
@@ -207,7 +222,7 @@ public sealed class DeclarationIndex
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SyntaxTree, TreeRead> treeReads = new();
 
     // The last result, by the paths of its trees, with the key of all it read (#1282).
-    private (string Key, HashSet<string> Trees, Dictionary<string, List<string>> Named, Dictionary<string, string> Kept)? lastUnits;
+    private (string Key, HashSet<string> Trees, Dictionary<string, List<string>> Named, Dictionary<string, string> Kept, HashSet<(string, string)> ByName)? lastUnits;
 
     /// <summary>Whether the last <see cref="Unnamed"/> reused the result before it, for the debug log (#1282).</summary>
     internal bool UnitsReused { get; private set; }
@@ -222,14 +237,15 @@ public sealed class DeclarationIndex
     /// changes the facts of no other file but the trees that write one of its names, which a unit of the writing tree's own keys by it, and
     /// the imports of a `using` that names its namespace, which a unit of the using file's own keys (#844). When another tree does write one
     /// there, a third file reaches it through the declarations that write it: the names are followed through them (<see cref="Surfaces.Reach"/>,
-    /// over the trees <paramref name="sees"/> says can see it), and each tree that writes one is keyed by it (#1261); a tree stays in when a
+    /// over the trees <paramref name="sees"/> says can see it), and each tree that writes one is keyed by it (#1261), but for one that writes
+    /// only held names, and by only the members whose names it writes unless it derives from a reached type (<c>ByName</c>, #1290); a tree stays in when a
     /// global using of a project that sees it imports its namespace or names one as a type it imports (#1269), which a file reads without
     /// writing it, when one is a contextual keyword, or when more than <see cref="ReachLimit"/> files can bind it (#1268, #1281). For each tree of
     /// <paramref name="report"/> that stays in, <c>Kept</c> says why (#1253). Given <paramref name="scope"/>, a string per tree that fixes what
     /// <paramref name="sees"/> answers for it, the result is kept with the key of all the step read, and the next call whose key is equal (a
     /// body edit that changes no name, header or surface) reuses it (#1282); a tree a warm process kept is read once in any case.
     /// </summary>
-    internal (HashSet<SyntaxTree> Trees, Dictionary<SyntaxTree, List<SyntaxTree>> Named, Dictionary<SyntaxTree, string> Kept) Unnamed(IReadOnlyList<SyntaxTree> trees, IReadOnlySet<SyntaxTree> candidates, IReadOnlySet<SyntaxTree>? report = null, Func<SyntaxTree, SyntaxTree, bool>? sees = null, Func<SyntaxTree, string>? scope = null)
+    internal (HashSet<SyntaxTree> Trees, Dictionary<SyntaxTree, List<SyntaxTree>> Named, Dictionary<SyntaxTree, string> Kept, HashSet<(SyntaxTree Reader, SyntaxTree Tree)> ByName) Unnamed(IReadOnlyList<SyntaxTree> trees, IReadOnlySet<SyntaxTree> candidates, IReadOnlySet<SyntaxTree>? report = null, Func<SyntaxTree, SyntaxTree, bool>? sees = null, Func<SyntaxTree, string>? scope = null)
     {
         sees ??= (_, _) => true;
         UnitsReused = false;
@@ -247,7 +263,8 @@ public sealed class DeclarationIndex
             var byPath = read.Select((r, i) => (Path: paths[i]!, Tree: r.Tree)).ToDictionary(x => x.Path, x => x.Tree);
             return (last.Trees.Select(p => byPath[p]).ToHashSet(),
                 last.Named.ToDictionary(n => byPath[n.Key], n => n.Value.Select(p => byPath[p]).ToList()),
-                last.Kept.Where(k => report?.Contains(byPath[k.Key]) == true).ToDictionary(k => byPath[k.Key], k => k.Value));
+                last.Kept.Where(k => report?.Contains(byPath[k.Key]) == true).ToDictionary(k => byPath[k.Key], k => k.Value),
+                last.ByName.Select(p => (byPath[p.Item1], byPath[p.Item2])).ToHashSet());
         }
         // With a key, why each candidate stays in is kept for every candidate, since the next index reads again other trees.
         bool Reports(SyntaxTree t) => key is not null || report?.Contains(t) == true;
@@ -266,10 +283,12 @@ public sealed class DeclarationIndex
         foreach (var r in read)
             foreach (var u in r.Root.Usings.Where(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)))
                 foreach (var k in Imported(u)) (global.TryGetValue(k, out var by) ? by : global[k] = []).Add(r.Tree);
-        ILookup<string, (SyntaxTree Tree, string Type, string? Member, bool Header)>? writers = null;
+        ILookup<string, (SyntaxTree Tree, string Type, string? Member, bool Header, bool Pattern)>? writers = null;
         ILookup<string, SyntaxTree>? byName = null;
         // Each tree left out whose names another tree writes outside a body, with the trees that can bind it through them.
         var reached = new List<(SyntaxTree Tree, List<SyntaxTree> Readers)>();
+        // Each reader of a tree in it that reads only the members whose names it writes (#1290).
+        var byNames = new HashSet<(SyntaxTree Reader, SyntaxTree Tree)>();
         foreach (var r in read)
         {
             if (!candidates.Contains(r.Tree)) continue;
@@ -291,10 +310,15 @@ public sealed class DeclarationIndex
                 // it, so it stays in as the bound on readers below keeps it, and keying every file it reaches would cost the square of the
                 // solution (#1268). A bound on the names alone kept in a tree bound through a long chain of names written in one file.
                 var binders = new HashSet<SyntaxTree>();
-                var reach = Surfaces.Reach(written, writers, t => t == tree || sees(t, tree) && binders.Count <= ReachLimit && (binders.Add(t) || true), int.MaxValue)!;
+                HashSet<string> held = new(StringComparer.Ordinal);
+                var via = new Dictionary<string, string>(StringComparer.Ordinal);
+                var reach = Surfaces.Reach(written, writers, t => t == tree || sees(t, tree) && binders.Count <= ReachLimit && (binders.Add(t) || true), int.MaxValue, held, via)!;
+                byName ??= read.SelectMany(x => x.Read.Bound.Select(n => (Name: n, Tree: x.Tree))).ToLookup(x => x.Name, x => x.Tree, StringComparer.Ordinal);
+                // The member through which most files bind the tree, for the reason it stays in (#1290).
+                string Via() => via.MaxBy(v => byName![v.Key].Count()) is { Value: { } m } ? $" via {m}" : "";
                 if (binders.Count > ReachLimit)
                 {
-                    if (Reports(r.Tree)) kept[r.Tree] = reach.Count > ReachLimit ? $"a file binds it through more than {ReachLimit} names" : $"more than {ReachLimit} files can bind it";
+                    if (Reports(r.Tree)) kept[r.Tree] = reach.Count > ReachLimit ? $"a file binds it through more than {ReachLimit} names" : $"more than {ReachLimit} files can bind it{Via()}";
                     continue;
                 }
                 // A global using binds only in its own project, which must see the tree (#1269).
@@ -310,15 +334,20 @@ public sealed class DeclarationIndex
                     continue;
                 }
                 // A namespace's declaration and a `using` that imports it bind no type or member (a `using` imports through its own unit, #844).
-                byName ??= read.SelectMany(x => x.Read.Bound.Select(n => (Name: n, Tree: x.Tree))).ToLookup(x => x.Name, x => x.Tree, StringComparer.Ordinal);
-                var readers = reach.SelectMany(n => byName[n]).Distinct().Where(reader => reader != tree && sees(reader, tree)).Take(ReachLimit + 1).ToList();
+                // A file that writes only held names (a type that exposes the tree's through a member) reaches nothing of it without writing that
+                // member's name, which is reached strongly (#1290).
+                var readers = reach.Where(n => !held.Contains(n)).SelectMany(n => byName[n]).Distinct().Where(reader => reader != tree && sees(reader, tree)).Take(ReachLimit + 1).ToList();
                 if (readers.Count > ReachLimit)
                 {
-                    if (Reports(r.Tree)) kept[r.Tree] = $"more than {ReachLimit} files can bind it";
+                    if (Reports(r.Tree)) kept[r.Tree] = $"more than {ReachLimit} files can bind it{Via()}";
                     continue;
                 }
                 left.Add(r.Tree);
                 reached.Add((r.Tree, readers));
+                // A reader that declares a type whose header writes a reached name (one that derives from or implements the tree's) reads its
+                // members without writing their names; any other reads only the members whose names it writes (#1290).
+                foreach (var reader in readers)
+                    if (!split.Contains(reader) && !Surfaces.Of(reader).Types.Any(x => x.Header.Overlaps(reach))) byNames.Add((reader, tree));
                 continue;
             }
             left.Add(r.Tree);
@@ -336,10 +365,11 @@ public sealed class DeclarationIndex
         {
             lastUnits = (key, left.Select(t => PathOf(t)!).ToHashSet(StringComparer.Ordinal),
                 named.ToDictionary(n => PathOf(n.Key)!, n => n.Value.Select(t => PathOf(t)!).ToList(), StringComparer.Ordinal),
-                kept.ToDictionary(k => PathOf(k.Key)!, k => k.Value, StringComparer.Ordinal));
+                kept.ToDictionary(k => PathOf(k.Key)!, k => k.Value, StringComparer.Ordinal),
+                byNames.Select(p => (PathOf(p.Reader)!, PathOf(p.Tree)!)).ToHashSet());
             kept = kept.Where(k => report?.Contains(k.Key) == true).ToDictionary(k => k.Key, k => k.Value);
         }
-        return (left, named, kept);
+        return (left, named, kept, byNames);
     }
 
     /// <summary>
@@ -362,7 +392,7 @@ public sealed class DeclarationIndex
         var global = root.Usings.Where(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)).SelectMany(Imported);
         static string Sorted(IEnumerable<string> s) => string.Join('\u0001', s.Order(StringComparer.Ordinal));
         var key = string.Join('\u0000', Sorted(names), Sorted(exposed), Sorted(namespaces), Sorted(bound), Sorted(WrittenTypes(root)), Sorted(global), AmbientCause(root) ?? "",
-            RazorOf(tree) is null ? "" : "razor", Sorted(shape.Types.Select(t => $"{t.Name}\u0002{Sorted(t.Header)}")), Sorted(shape.Members.Select(m => $"{m.Name}\u0002{m.Type}\u0002{Sorted(m.Surface)}")));
+            RazorOf(tree) is null ? "" : "razor", Sorted(shape.Types.Select(t => $"{t.Name}\u0002{Sorted(t.Header)}")), Sorted(shape.Members.Select(m => $"{m.Name}\u0002{m.Type}\u0002{Sorted(m.Surface)}\u0002{m.Pattern}")));
         return new(root, names, exposed, namespaces, bound, Convert.ToHexStringLower(SHA256.HashData(Utf8(key))));
     }
 
