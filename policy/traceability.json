@@ -7960,6 +7960,21 @@
     "FR12064": [
       "packages/proofmesh/test/patch-write-scale-1253.test.ts"
     ],
+    "FR12190": [
+      "packages/proofmesh/test/patch-changed-rows-1253.test.ts"
+    ],
+    "FR12191": [
+      "packages/proofmesh/test/patch-changed-rows-1253.test.ts"
+    ],
+    "FR12192": [
+      "packages/proofmesh/test/patch-changed-rows-1253.test.ts"
+    ],
+    "FR12193": [
+      "packages/proofmesh/test/patch-changed-rows-1253.test.ts"
+    ],
+    "FR12194": [
+      "packages/proofmesh/test/patch-changed-rows-1253.test.ts"
+    ],
     "FR12020": [
       "packages/proofmesh/test/csharp-warm-view-locations-1252.test.ts"
     ],

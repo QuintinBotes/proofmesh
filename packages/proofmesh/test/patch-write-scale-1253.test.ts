@@ -30,11 +30,11 @@ describe('#1253 a patch past a share of its adapter\'s files is built whole', ()
     const d = fresh(repo)
     index(d, repo)
     const file = path.join(repo, 'packages/format/src/currency.ts')
-    // One file of the fixture's TypeScript files is more than 5% of them: with the least count lowered to one, the index builds whole.
+    // One file of the fixture's TypeScript files is more than 10% of them (FR12193): with the least count lowered to one, the index builds whole.
     fs.appendFileSync(file, '\nexport const ONE = 1\n')
     const over = index(d, repo, { PROOFMESH_TEST_PATCH_MIN_FILES: '1' })
     expect(over.patched).toBe(false)
-    expect(over.whole).toMatch(/^1 of \d+ files are analysed again, more than the 5% a patch writes faster than a whole build$/)
+    expect(over.whole).toMatch(/^1 of \d+ files are analysed again, more than the 10% a patch writes faster than a whole build$/)
     // A whole build that reads the other files' facts from the cache.
     expect(Number(over.reused![1])).toBeGreaterThan(0)
     sameAsClean(repo, d, over.id)

@@ -56,8 +56,12 @@ export const bySite = (adapter: string, file: string): boolean => adapter === 's
  * `same` holds, for each of those files whose content `prev` holds, the facts object it replayed: a file whose new facts are that
  * object again is written as `prev` holds it, as if replayed, however many files are analysed again.
  */
-/** A patch that analyses again more than this share of its adapter's files, and at least this many, is built whole instead (#1253). */
-const PATCH_MAX_SHARE = 0.05, PATCH_MIN_FILES = 100
+/**
+ * A patch that analyses again more than this share of its adapter's files, and at least this many, is built whole instead (#1253). Measured
+ * on 3,000-file C# and TypeScript synthetics once a patch left the relationships it did not change: a patch of body edits is faster up to
+ * 10% to 20% of the files; one that adds a symbol to each file it edits, which moves the symbol rows after it, up to about 5%.
+ */
+const PATCH_MAX_SHARE = 0.1, PATCH_MIN_FILES = 100
 
 export function planPatch(prev: Database.Database, a: {
   identity: Record<string, unknown>

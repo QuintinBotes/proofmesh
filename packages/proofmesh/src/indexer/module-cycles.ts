@@ -35,8 +35,12 @@ const byKey = (a: CyclePair, b: CyclePair) => (a.src < b.src ? -1 : a.src > b.sr
 
 /** Every pair of modules the syntax tier binds, in module and type order. */
 export function cyclePairs(db: Database.Database): CyclePair[] {
+  return countPairs(bindings(db))
+}
+
+function countPairs(rows: Array<{ src: string; dst: string; type: string; id: string }>): CyclePair[] {
   const pairs = new Map<string, CyclePair>()
-  for (const b of bindings(db)) {
+  for (const b of rows) {
     const p = pairs.get(pairKey(b))
     if (!p) pairs.set(pairKey(b), { src: b.src, dst: b.dst, type: b.type, sites: 1, assertion_id: b.id })
     else { p.sites++; if (b.id < p.assertion_id) p.assertion_id = b.id }
@@ -46,19 +50,24 @@ export function cyclePairs(db: Database.Database): CyclePair[] {
 
 /**
  * The pairs a patch leaves, from those of the snapshot it copied (`was`): the bindings of the assertions it wrote or removed, as the copy held
- * them, taken away, and as they are now, added (#625). Undefined, for a whole recount, when the modules files belong to may have changed (a
- * project's `contains` edge, a module or project symbol, a symbol that moved file), or when a removed binding was the lowest of its pair.
+ * them, taken away, and as they are now, added (#625). A pair whose lowest binding was taken away is counted again from the bindings of its
+ * source module alone, not every module's (#1253). Undefined, for a whole recount, when the module a file the patch kept belongs to may have
+ * changed (a project's `contains` edge, a module or project symbol, a symbol that moved file): a file it added or removed changes only its own.
  */
 export function patchPairs(db: Database.Database, base: Database.Database, was: CyclePair[], changed: (table: string) => Array<{ was?: Record<string, unknown>; now?: Record<string, unknown> }> | undefined): CyclePair[] | undefined {
   const [assertions, candidates, symbols, edges] = ['assertion', 'assertion_candidate', 'symbol', 'edge'].map(changed)
   if (!assertions || !candidates || !symbols || !edges) return undefined
+  // A file only one side holds was added or removed: every binding of it is an assertion the patch wrote or removed (#1253).
+  const holds = [base, db].map((d) => d.prepare('select 1 from file where id = ?').pluck())
+  const onlyIn = (side: 0 | 1, file: unknown) => !holds[1 - side]!.get(file)
+  const fileOf = [base, db].map((d) => d.prepare('select file_id from symbol where id = ?').pluck())
   // Only a project's `contains` edge says which module a file belongs to, and only one added or removed changes it: one written again as it
   // was has the same ends (FR11700).
   const project = [base, db].map((d) => d.prepare("select 1 from symbol where id = ? and kind = 'project'").pluck())
-  if (edges.some((r) => !(r.was && r.now) && [r.was, r.now].some((e) => e?.type === 'contains' && project.some((p) => p.get(e.src))))) return undefined
+  if (edges.some((r) => !(r.was && r.now) && ([[r.was, 0], [r.now, 1]] as const).some(([e, side]) => e?.type === 'contains' && project.some((p) => p.get(e.src)) && !onlyIn(side, fileOf[side]!.get(e.dst))))) return undefined
   // A symbol written again as it was (a Go file's module is) changes no owner.
-  const owning = (s?: Record<string, unknown>) => s?.kind === 'module' || s?.kind === 'project'
-  if (symbols.some((r) => (r.was && r.now) ? r.was.file_id !== r.now.file_id || r.was.kind !== r.now.kind : owning(r.was) || owning(r.now))) return undefined
+  const owning = (s: Record<string, unknown> | undefined, side: 0 | 1) => (s?.kind === 'module' || s?.kind === 'project') && !onlyIn(side, s.file_id)
+  if (symbols.some((r) => (r.was && r.now) ? r.was.file_id !== r.now.file_id || r.was.kind !== r.now.kind : owning(r.was, 0) || owning(r.now, 1))) return undefined
   const ids = [...new Set([...assertions.flatMap((r) => [r.was?.id, r.now?.id]), ...candidates.flatMap((r) => [r.was?.assertion_id, r.now?.assertion_id])].filter((x): x is string => typeof x === 'string'))]
   // A binding the patch rewrote as it was is neither taken away nor added.
   const delta = new Map<string, { b: { src: string; dst: string; type: string; id: string }; n: number }>()
@@ -66,10 +75,12 @@ export function patchPairs(db: Database.Database, base: Database.Database, was: 
     for (const b of rows) { const k = `${pairKey(b)}\n${b.id}`; const d = delta.get(k) ?? delta.set(k, { b, n: 0 }).get(k)!; d.n += n }
   }
   const pairs = new Map(was.map((p) => [pairKey(p), { ...p }]))
+  const recount = new Set<string>()
   for (const { b, n } of delta.values()) {
     if (n >= 0) continue
     const p = pairs.get(pairKey(b))
-    if (!p || p.assertion_id === b.id || p.sites + n < 0) return undefined
+    if (!p || p.sites + n < 0) return undefined
+    if (p.assertion_id === b.id) recount.add(p.src)
     if ((p.sites += n) === 0) pairs.delete(pairKey(b))
   }
   for (const { b, n } of delta.values()) {
@@ -77,6 +88,17 @@ export function patchPairs(db: Database.Database, base: Database.Database, was: 
     const p = pairs.get(pairKey(b))
     if (!p) pairs.set(pairKey(b), { src: b.src, dst: b.dst, type: b.type, sites: n, assertion_id: b.id })
     else { p.sites += n; if (b.id < p.assertion_id) p.assertion_id = b.id }
+  }
+  if (recount.size) {
+    // The syntax-tier assertions a module's files are the source of, which bind every pair it is the source of.
+    const sourced = db.prepare(`select a.id from edge c join symbol m on m.id = c.dst and m.kind = 'module' join symbol s on s.file_id = m.file_id
+        join assertion a on a.source_id = s.id where c.src = @p and c.type = 'contains' and a.origin = 'syntax' and a.source_kind <> 'file'
+      union select a.id from edge c join symbol m on m.id = c.dst and m.kind = 'module' join assertion a on a.source_id = m.file_id
+        where c.src = @p and c.type = 'contains' and a.origin = 'syntax' and a.source_kind = 'file'`).pluck()
+    for (const src of recount) {
+      for (const [k, p] of pairs) if (p.src === src) pairs.delete(k)
+      for (const p of countPairs(bindings(db, sourced.all({ p: src }) as string[]).filter((b) => b.src === src))) pairs.set(pairKey(p), p)
+    }
   }
   return [...pairs.values()].sort(byKey)
 }
