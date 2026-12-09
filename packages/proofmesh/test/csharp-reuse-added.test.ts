@@ -80,7 +80,8 @@ describe('FR8591 a file that another file can read re-analyses the files that ca
   it.each<[string, Record<string, string>, string[], string[]]>([
     // U2.cs names it in a body only, so it alone is analysed again (FR11962).
     ['a type another file names', { 'App/Missing.cs': 'namespace App;\npublic static class Missing { public static int Value => 1; }\n' }, ['App/U2.cs'], ['App/U2.cs']],
-    ['an attribute another file writes without its suffix', { 'App/Tagged.cs': 'namespace App;\npublic class TaggedAttribute : System.Attribute { }\n' }, ALL, ['App/U3.cs']],
+    // U3.cs writes it on its class, outside a body, so only the files that can bind it are analysed again (FR12121).
+    ['an attribute another file writes without its suffix', { 'App/Tagged.cs': 'namespace App;\npublic class TaggedAttribute : System.Attribute { }\n' }, ['App/U3.cs'], ['App/U3.cs']],
     ['an extension method', { 'App/More.cs': 'public static class More { public static string Describe(this object o) => ""; }\n' }, ALL, ['App/U3.cs']],
     ['a part of a partial type', { 'Lib/BoxMore.cs': 'namespace Lib;\npublic partial class Box { public int Open(int x) => x; }\n' }, ['App/U1.cs', 'App/U2.cs', 'App/U3.cs', 'Lib/Calc.cs'], []],
     // No file writes Deep or Thing (FR11962).

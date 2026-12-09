@@ -201,15 +201,20 @@ public sealed class DeclarationIndex
     /// <summary>
     /// The trees no other tree can read (#800), of <paramref name="candidates"/>, with, for each tree, the trees left out whose names it writes
     /// (#1241). A tree is left out when it holds nothing another file reads without writing its name (an extension method, a global using, an
-    /// assembly attribute, a top-level statement) and no syntax error, and no other tree writes a name it declares (a type outside a type, a
-    /// type named `XAttribute` also as `X`, a namespace no other tree declares or encloses) where a third file could reach it: outside a body,
-    /// other than as the name a member, variable or parameter declares, a namespace a `using` imports or a namespace declaration. A member is
-    /// reached through its type's name, so adding, editing or removing such a tree changes the facts of no other file but the trees that write
-    /// one of its names, which a unit of the writing tree's own keys by it, and the imports of a `using` that names its namespace, which a unit
-    /// of the using file's own keys (#844). For each tree of <paramref name="report"/> that stays in, <c>Kept</c> says why (#1253).
+    /// assembly attribute, a top-level statement) and no syntax error, and no part of a type split across trees. A member is reached through
+    /// its type's name, so when no other tree writes a name it declares (a type outside a type, a type named `XAttribute` also as `X`, a
+    /// namespace no other tree declares or encloses) where a third file could reach it (outside a body, other than as the name a member,
+    /// variable or parameter declares, a namespace a `using` imports or a namespace declaration), adding, editing or removing such a tree
+    /// changes the facts of no other file but the trees that write one of its names, which a unit of the writing tree's own keys by it, and
+    /// the imports of a `using` that names its namespace, which a unit of the using file's own keys (#844). When another tree does write one
+    /// there, a third file reaches it through the declarations that write it: the names are followed through them (<see cref="Surfaces.Reach"/>,
+    /// over the trees <paramref name="sees"/> says can see it), and each tree that writes one is keyed by it (#1261); a tree stays in when a
+    /// global using names one, which a file reads without writing it, or one is a contextual keyword. For each tree of
+    /// <paramref name="report"/> that stays in, <c>Kept</c> says why (#1253).
     /// </summary>
-    internal (HashSet<SyntaxTree> Trees, Dictionary<SyntaxTree, List<SyntaxTree>> Named, Dictionary<SyntaxTree, string> Kept) Unnamed(IReadOnlyList<SyntaxTree> trees, IReadOnlySet<SyntaxTree> candidates, IReadOnlySet<SyntaxTree>? report = null)
+    internal (HashSet<SyntaxTree> Trees, Dictionary<SyntaxTree, List<SyntaxTree>> Named, Dictionary<SyntaxTree, string> Kept) Unnamed(IReadOnlyList<SyntaxTree> trees, IReadOnlySet<SyntaxTree> candidates, IReadOnlySet<SyntaxTree>? report = null, Func<SyntaxTree, SyntaxTree, bool>? sees = null)
     {
+        sees ??= (_, _) => true;
         // A .razor file names a component by its tag, which is no C# token (#881).
         var read = trees.AsParallel().AsOrdered().Select(t => (Tree: t, Root: (CompilationUnitSyntax)t.GetRoot())).Select(t => (t.Tree, t.Root,
             Names: t.Root.DescendantTokens().Where(k => k.IsKind(SyntaxKind.IdentifierToken)).Select(k => k.ValueText).Concat(RazorOf(t.Tree)?.Tags.Select(g => g.Name.Split('.')[^1]) ?? []).ToHashSet(),
@@ -225,6 +230,16 @@ public sealed class DeclarationIndex
         var kept = new Dictionary<SyntaxTree, string>();
         // Each name a tree left out declares that other trees write, with the trees that declare it.
         var declaring = new Dictionary<string, List<SyntaxTree>>(StringComparer.Ordinal);
+        // The trees that hold a part of a type split across trees (#1261): a warm process reads every declaration again when one changes, so none is reported.
+        var split = partsOf.Values.Where(v => v.Select(n => n.SyntaxTree).Distinct().Skip(1).Any()).SelectMany(v => v.Select(n => n.SyntaxTree)).ToHashSet();
+        // The names a global using writes, with the tree it is in.
+        var global = new Dictionary<string, SyntaxTree>(StringComparer.Ordinal);
+        foreach (var r in read)
+            foreach (var u in r.Root.Usings.Where(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)))
+                foreach (var k in u.DescendantTokens().Where(k => k.IsKind(SyntaxKind.IdentifierToken))) global.TryAdd(k.ValueText, r.Tree);
+        ILookup<string, (SyntaxTree Tree, string Type, string? Member, bool Header)>? writers = null;
+        // Each tree left out whose names another tree writes outside a body, with every name through which a file binds it.
+        var reached = new List<(SyntaxTree Tree, HashSet<string> Names)>();
         foreach (var r in read)
         {
             if (!candidates.Contains(r.Tree)) continue;
@@ -239,16 +254,40 @@ public sealed class DeclarationIndex
                 // `[Route]` names RouteAttribute.
                 return name.EndsWith("Attribute", StringComparison.Ordinal) ? [name, name[..^"Attribute".Length]] : new[] { name };
             }).Concat(r.Namespaces.Where(ns => !Elsewhere(namespaces, ns, r.Tree)).Select(ns => ns[(ns.LastIndexOf('.') + 1)..])).Distinct().ToList();
-            if (written.FirstOrDefault(w => Elsewhere(exposed, w, r.Tree)) is { } outside)
+            if (split.Contains(r.Tree)) continue;
+            if (written.Any(w => Elsewhere(exposed, w, r.Tree)))
             {
-                // The one other tree that writes it, or the first of several.
-                if (report?.Contains(r.Tree) == true) kept[r.Tree] = $"{outside} is written outside a body in {PathOf(exposed[outside] ?? read.First(o => o.Tree != r.Tree && o.Exposed.Contains(outside)).Tree)}";
+                writers ??= Surfaces.Writers(trees);
+                var tree = r.Tree;
+                var reach = Surfaces.Reach(written, writers, t => t == tree || sees(t, tree));
+                if (reach.FirstOrDefault(global.ContainsKey) is { } g)
+                {
+                    if (report?.Contains(r.Tree) == true) kept[r.Tree] = $"{g} is named by a global using in {PathOf(global[g])}";
+                    continue;
+                }
+                if (reach.FirstOrDefault(Surfaces.IsContextual) is { } c)
+                {
+                    if (report?.Contains(r.Tree) == true) kept[r.Tree] = $"{c}, a contextual keyword, is a name a file binds it through";
+                    continue;
+                }
+                left.Add(r.Tree);
+                reached.Add((r.Tree, reach));
                 continue;
             }
             left.Add(r.Tree);
             foreach (var w in written.Where(w => Elsewhere(names, w, r.Tree))) (declaring.TryGetValue(w, out var by) ? by : declaring[w] = []).Add(r.Tree);
         }
         var named = new Dictionary<SyntaxTree, List<SyntaxTree>>();
+        if (reached.Count > 0)
+        {
+            // A namespace's declaration and a `using` that imports it bind no type or member (a `using` imports through its own unit, #844).
+            var byName = read.AsParallel().AsOrdered().SelectMany(r => r.Root.DescendantTokens(n => n is not UsingDirectiveSyntax { Alias: null, StaticKeyword.RawKind: 0 } && !(n.Parent is BaseNamespaceDeclarationSyntax ns && ns.Name == n))
+                .Where(k => k.IsKind(SyntaxKind.IdentifierToken)).Select(k => k.ValueText).Concat(RazorOf(r.Tree)?.Tags.Select(g => g.Name.Split('.')[^1]) ?? []).Distinct().Select(n => (Name: n, r.Tree)))
+                .ToLookup(x => x.Name, x => x.Tree, StringComparer.Ordinal);
+            foreach (var (tree, reach) in reached)
+                foreach (var reader in reach.SelectMany(n => byName[n]).Distinct())
+                    if (reader != tree && sees(reader, tree)) (named.TryGetValue(reader, out var of) ? of : named[reader] = []).Add(tree);
+        }
         if (declaring.Count > 0)
             foreach (var r in read)
                 foreach (var name in r.Names)

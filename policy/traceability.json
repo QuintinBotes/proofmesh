@@ -7990,6 +7990,28 @@
     ],
     "FR12085": [
       "packages/proofmesh/test/csharp-warm-routes-scans-1196.test.ts"
+    ],
+    "FR12120": [
+      "packages/proofmesh/test/csharp-warm-partial-public-1261.test.ts"
+    ],
+    "FR12121": [
+      "packages/proofmesh/test/csharp-warm-partial-public-1261.test.ts",
+      "packages/proofmesh/test/csharp-warm-razor-newfile-1240.test.ts"
+    ],
+    "FR12122": [
+      "packages/proofmesh/test/csharp-warm-partial-public-1261.test.ts"
+    ],
+    "FR12123": [
+      "packages/proofmesh/test/csharp-warm-partial-public-1261.test.ts"
+    ],
+    "FR12124": [
+      "packages/proofmesh/test/csharp-warm-partial-public-1261.test.ts"
+    ],
+    "FR12125": [
+      "packages/proofmesh/test/patch-write-scale-1253.test.ts"
+    ],
+    "FR12126": [
+      "packages/proofmesh/test/csharp-warm-partial-public-1261.test.ts"
     ]
   },
   "manual": {
