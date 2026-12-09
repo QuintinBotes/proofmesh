@@ -8052,6 +8052,18 @@
     "FR12274": [
       "packages/proofmesh/test/ts-declared-dependency-1285.test.ts"
     ],
+    "FR12300": [
+      "packages/proofmesh/test/patch-env-kept-1293.test.ts"
+    ],
+    "FR12301": [
+      "packages/proofmesh/test/patch-env-kept-1293.test.ts"
+    ],
+    "FR12302": [
+      "packages/proofmesh/test/patch-env-kept-1293.test.ts"
+    ],
+    "FR12303": [
+      "packages/proofmesh/test/patch-env-kept-1293.test.ts"
+    ],
     "FR12020": [
       "packages/proofmesh/test/csharp-warm-view-locations-1252.test.ts"
     ],

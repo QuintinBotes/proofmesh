@@ -496,3 +496,17 @@ export function redactValues(p: string, bytes: Buffer): Buffer {
   }
   return Buffer.from(out)
 }
+
+/**
+ * Whether a patch that left the environment-variable rows as they were must write them again (#1293): one of `fileIds` holds a resource
+ * (a hosting resource's environment map defines variables) or calls a function that reads a variable through a dynamic name (a wrapper,
+ * whose calls are reads at their sites).
+ */
+export function envStale(db: Database.Database, fileIds: string[]): boolean {
+  const files = JSON.stringify(fileIds)
+  return !!db.prepare(`select 1 from json_each(@files) j cross join symbol s on s.file_id = j.value where s.kind = 'resource'
+    union all select 1 from json_each(@files) j cross join evidence e on e.file_id = j.value cross join assertion_evidence ae on ae.evidence_id = e.id
+      cross join assertion a on a.id = ae.assertion_id
+      where a.type = 'calls' and a.resolution = 'resolved' and a.target_id in (select source_id from assertion where adapter = 'env-vars' and type = 'reads_env' and source_kind = 'symbol' and detail like '%"expression"%')
+    limit 1`).get({ files })
+}

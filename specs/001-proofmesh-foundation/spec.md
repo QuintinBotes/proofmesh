@@ -3424,3 +3424,7 @@ FR11504: MUST give FR11500 to FR11503 entries in `policy/traceability.json` and 
 - FR12272: MUST keep an import of a bare specifier declared nowhere `unresolved` with reason `import_unresolved`, so the file's `imports` capability stays `partial`.
 - FR12273: MUST give a warm index of such a tree the snapshot id and `debug dump --normalized` of a cold index, and keep `get_external_usage` naming a declared, uninstalled package as imported by N files but not installed.
 - FR12274: MUST report the TypeScript adapter at version 0.2.67 or later.
+- FR12300: MUST, in a patch outside Go as in a Go one, leave the environment-variable and configuration rows as the copy holds them when no file is added or removed, the definer files are as they were, and no re-analysed file reads, defines or had a variable, and log `patch left the environment variables as they were` (#1293).
+- FR12301: MUST write those rows again, logging `patch writes the environment variables again`, when a re-analysed file holds a resource or calls a function that reads a variable through a dynamic name (a wrapper).
+- FR12302: MUST give each such patch, left or written again, the snapshot id and `debug dump --normalized` of a cold index of the same tree.
+- FR12303: MUST give each of FR12300 to FR12302 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

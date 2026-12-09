@@ -38,6 +38,8 @@ describe('#625 a one-file TypeScript patch writes its symbols without reading ev
   it('FR11660 FR11661 FR11662 FR11663 FR11664 an appended function patches without them, to the snapshot a clean index seals', async () => {
     const { repo, dataDir, repoId } = await indexedRepo(FILES)
     fs.appendFileSync(path.join(repo, 'src/core.ts'), 'export function twice(n: number): number { return add(n, n) }\n')
+    // A file that reads a variable is edited too, so the environment-variable rows are cleared and written again (#1293 leaves them otherwise).
+    fs.appendFileSync(path.join(repo, 'src/env.ts'), 'export const loud = mode.toUpperCase()\n')
     let result: Awaited<ReturnType<typeof indexRepository>> | undefined
     const sql = await statements(async () => { result = await indexRepository(dataDir, repoId) })
     expect(result!.patched).toBe(true)
