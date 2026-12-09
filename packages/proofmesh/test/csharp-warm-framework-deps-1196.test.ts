@@ -109,8 +109,8 @@ describe('#1196 a warm C# adapter reads again only the files a framework fact de
     // A class declared beside the scan: its file and the scan's file.
     write(repo, 'src/App/Widget.cs', 'namespace App;\npublic class Widget { public int Size() => 1; }\npublic class Sprocket { }\n')
     expect(same(warm, repo)).toEqual([2, 12])
-    // A body edit: the edited file and the scan's file, which every class of the assembly it scans reads again with it.
+    // A body edit: the edited file alone, which keeps its matches; not the scan's file (#1263 FR12200).
     write(repo, 'src/App/Gadget.cs', 'namespace App;\npublic class Gadget { public int Weight() => 3; }\n')
-    expect(same(warm, repo)).toEqual([2, 12])
+    expect(same(warm, repo)).toEqual([1, 12])
   }, 600_000)
 })
