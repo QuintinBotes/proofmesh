@@ -12,7 +12,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.64'
+const VERSION = '0.2.66'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -942,16 +942,16 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
       }
       return undefined
     }
-    const reasons = new Map<number, { first: string; n: number }>()
+    // One line per edit (#1282): a barrel edit changes the key of hundreds of roots, and a line for each drowned the log.
+    const changed: { p: string; x: number }[] = []
     for (const { p, root } of roots) {
       const x = label[number.get(root)!]!, now = nextParts.get(p)?.reach, was = memo.parts.get(p)?.reach
       if (x < 0 || now === undefined || was === undefined || now === was) continue
-      const c = reasons.get(x)
-      if (c) c.n++
-      else reasons.set(x, { first: p, n: 1 })
+      changed.push({ p, x })
     }
-    for (const [x, { first, n }] of [...reasons].sort((a, b) => a[0] - b[0])) {
-      send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `${n} reach-keyed roots changed, first ${first}: ${why(x) ?? `the declarations other files name of ${rel(order[x]!.fileName)} changed`}` } })
+    if (changed.length) {
+      const x = changed[0]!.x
+      send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `${changed.length} reach-keyed roots changed, first ${changed.slice(0, 3).map((c) => c.p).join(', ')}: ${why(x) ?? `the declarations other files name of ${rel(order[x]!.fileName)} changed`}` } })
     }
     // Text that changed with no change to a file it reads whole: another file names more or fewer of its declarations, or state of this
     // process leaked into it, which a warm index with no edit must never show.

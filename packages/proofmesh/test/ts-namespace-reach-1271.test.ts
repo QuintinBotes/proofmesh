@@ -83,7 +83,11 @@ describe('FR12170 to FR12175: TypeScript namespace imports and reach-keyed roots
     fs.appendFileSync(path.join(repo, 'clk/b.ts'), 'export const probe2 = (): number => 2\n')
     const read = same(warm, repo)
     expect(read.declarations).toEqual([44, 1139])
-    expect(read.log).toMatch(/41 reach-keyed roots changed, first app\/e1\.ts: app\/lazy\.ts reads clk\/b\.ts whole/)
+    expect(read.log).toMatch(/41 reach-keyed roots changed, first app\/e1\.ts(, \S+)*: app\/lazy\.ts reads clk\/b\.ts whole/)
+    // FR12250, FR12254 (warm and cold seal the same, checked by same): edits to two modules with different roots in one index print the reach-keyed line once, not once for each.
+    fs.appendFileSync(path.join(repo, 'clk/a.ts'), 'export const probe3 = (): number => 3\n')
+    fs.appendFileSync(path.join(repo, 'clk/b.ts'), 'export const probe4 = (): number => 4\n')
+    expect(same(warm, repo).log.match(/reach-keyed roots changed/g)).toHaveLength(1)
     fs.rmSync(repo, { recursive: true, force: true }); fs.rmSync(warm, { recursive: true, force: true })
   }, 600000)
 })

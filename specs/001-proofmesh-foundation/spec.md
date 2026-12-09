@@ -3408,3 +3408,14 @@ FR11504: MUST give FR11500 to FR11503 entries in `policy/traceability.json` and 
 - FR12234: MUST report the C# adapter at version 0.1.63 or later, and give each of FR12230 to FR12233 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR12240: MUST, in a warm C# adapter, read again under its key a Razor file that the edit did not change and that a key, or a name it writes, brings in, like any other file the framework stage also binds, instead of running the whole stage; only a Razor file the edit changed outside method bodies, or one added or removed, runs the whole stage (#1240, #1270).
 - FR12241: MUST report the C# adapter at version 0.1.64 or later, and give FR12240 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR12250: MUST print the TypeScript adapter's `<n> reach-keyed roots changed, first …` debug line once for an edit, with the count of all changed roots and the first three, not once for each root (#1282).
+- FR12251: MUST add the `#` note that a service fetched through an accessor is not followed to an empty C# `injects` answer when the subject is an interface, as it does for a class (#1282).
+- FR12252: MUST count a Razor view change that alters only line endings as no change to the view's text, so a view whose generated C# has errors does not build the snapshot whole (#1282).
+- FR12253: MUST report the C# adapter at version 0.1.65 or later and the TypeScript adapter at 0.2.66 or later.
+- FR12254: MUST give each of FR12250 to FR12252 a test that checks a warm index seals the same snapshot and normalized dump as a cold one.
+- FR12255: MUST give each of FR12250 to FR12254 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR12260: MUST, in a warm C# adapter, reuse the unit step's last result when every tree's names, exposed names, namespaces, bound names, declared types, global usings, ambient content and declaration surfaces, the candidates, the split types and what each tree's project sees are as they were (a body-only edit), and log `units reused from the last index` (#1282).
+- FR12261: MUST, when an edit changes any of those, run the unit step again, reading anew only the trees whose text changed, with a result equal to a cold index's.
+- FR12262: MUST give a warm index after a body-only edit and after a public-member edit the snapshot id and `debug dump --normalized` of a cold index of the same tree.
+- FR12263: MUST keep why each candidate stays in its project's unit when the step's result is kept, so a reused result still names the reasons for the files the next index reads again.
+- FR12264: MUST report the C# adapter at version 0.1.66 or later, and give each of FR12260 to FR12263 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
