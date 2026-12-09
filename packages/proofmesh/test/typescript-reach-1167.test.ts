@@ -36,13 +36,16 @@ const repoOf = () => {
     // Imported whole, directly and through the `export *` barrel: these read every export, a new one included.
     'src/app/star.ts': "import { all } from '../hub'\nimport * as u from '../util'\nexport const star = all.length + Object.keys(u).length\n",
     'src/app/ns.ts': "import { all } from '../hub'\nimport * as b from '../barrel'\nexport const viaBarrel = all.length + Object.keys(b).length\n",
+    // #1259: a declaration imports the barrel whole; lazy.ts reads it, e.ts names only lazyLabel and does not.
+    'src/app/lazy.ts': "import { all } from '../hub'\nexport const loadUtil = () => import('../barrel')\nexport const lazyLabel = String(all.length)\n",
+    'src/app/e.ts': "import { all } from '../hub'\nimport { lazyLabel } from './lazy'\nexport const e = all.length + lazyLabel\n",
   })
   return repo
 }
-const FILES = LEAVES + 8
+const FILES = LEAVES + 10
 
 describe('#1167 an export no closure can name re-analyses no file past MAX_CLOSURE', () => {
-  it('FR11440 FR11441 FR11442: an appended export re-analyses its own file and the files that import it whole, and seals what a clean index seals (traced with its changelog line, FR11442)', () => {
+  it('FR11440 FR11441 FR11442 FR12101: an appended export re-analyses its own file and the files that import it whole, and seals what a clean index seals (traced with its changelog line, FR11442)', () => {
     const repo = repoOf(), d = fresh(repo)
     expect(index(d, repo).reused).toBe(0)
     const step = (edit: () => void, reused: number) => {
@@ -52,9 +55,11 @@ describe('#1167 an export no closure can name re-analyses no file past MAX_CLOSU
       expect(was.id).toBe(cold.id)
       expect(dump(d, was.id)).toBe(dump(clean, cold.id))
     }
-    // FR11440: util.ts, and star.ts and ns.ts, which import it whole; hub, named and plain reach it but cannot name `probe`.
-    step(() => fs.appendFileSync(path.join(repo, 'src/util.ts'), 'export function probe(): number { return 2 }\n'), FILES - 3)
-    // FR11441: once another file spells `probe`, every file past MAX_CLOSURE that reaches util.ts reads it: named, hub, plain, star, ns.
-    step(() => write(repo, { 'src/app/named.ts': "import { all } from '../hub'\nimport { share, probe } from '../barrel'\nexport const named = all.length + share() + probe()\n" }), FILES - 5)
+    // FR11440: util.ts, and star.ts and ns.ts, which import it whole; hub, named and plain reach it but cannot name `probe`. FR12101:
+    // lazy.ts, whose loadUtil imports it whole, too; e.ts, which names only lazyLabel, does not.
+    step(() => fs.appendFileSync(path.join(repo, 'src/util.ts'), 'export function probe(): number { return 2 }\n'), FILES - 4)
+    // FR11441: once another file spells `probe`, every file past MAX_CLOSURE that reaches util.ts reads it: named, hub, plain, star, ns,
+    // lazy and e.
+    step(() => write(repo, { 'src/app/named.ts': "import { all } from '../hub'\nimport { share, probe } from '../barrel'\nexport const named = all.length + share() + probe()\n" }), FILES - 7)
   }, 600000)
 })
