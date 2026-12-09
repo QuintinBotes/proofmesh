@@ -3,9 +3,9 @@ import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { cli, tmpDir } from './helpers.js'
 
-// #1270: when a warm C# framework stage binds every file because an edit reaches a Razor view through a req key, its reason names the
-// chain from the edited declaration to that key: the edited file, the name a file read for it writes, then the key. Each index seals what
-// a cold index seals. FR12220 is the trace; FR12221 lists it.
+// #1270: an edit that reaches a Razor view through a req key, through a file read because it writes a name the edit changed, ran a warm
+// C# framework stage whole; FR12220 named the chain in that reason. The view is unchanged, so since part 2 (FR12240) it is read again under
+// the key instead, and the debug log names the key. Each index seals what a cold index seals. FR12220 is the trace; FR12221 lists it.
 const WARM = { PROOFMESH_WARM: '1', PROOFMESH_LOG_LEVEL: 'debug', PROOFMESH_WARM_IDLE_MS: '120000' }
 const started = new Set<number>()
 afterAll(() => { for (const pid of started) try { process.kill(-pid, 'SIGKILL') } catch { /* gone */ } })
@@ -17,16 +17,17 @@ const fresh = (repo: string) => {
 }
 const snapshotOf = (stdout: string) => /snapshot (snap_\w+) (?:published|unchanged)/.exec(stdout)![1]!
 const dump = (d: string, id: string) => { const r = cli(['--data-dir', d, 'debug', 'dump', '--normalized', id]); expect(r.status, r.stderr).toBe(0); return r.stdout }
-/** Indexes warm and cold, checks both seal the same, and returns the framework stage's fallback reason. */
+/** Indexes warm and cold, checks both seal the same, and returns the framework stage's fallback reason and the files it also bound. */
 const same = (warm: string, repo: string) => {
   const r = cli(['--data-dir', warm, 'index', repo], WARM)
   expect(r.status, r.stderr).toBe(0)
   for (const m of r.stderr.matchAll(/"msg":"warm adapter started".*?"entry":"[^"]+\.dll".*?"pid":(\d+)/g)) started.add(Number(m[1]))
   const why = /"message":"framework bound in all files: ([^"]+)"/.exec(r.stderr)?.[1]
+  const also = [...r.stderr.matchAll(/"message":"framework also bound ([^"]+)"/g)].map((m) => m[1]!)
   const cold = fresh(repo), c = snapshotOf(cli(['--data-dir', cold, 'index', repo]).stdout), w = snapshotOf(r.stdout)
   expect(dump(warm, w)).toBe(dump(cold, c))
   expect(w).toBe(c)
-  return { why }
+  return { why, also }
 }
 const write = (repo: string, p: string, text: string) => { fs.mkdirSync(path.dirname(path.join(repo, p)), { recursive: true }); fs.writeFileSync(path.join(repo, p), text) }
 const plain = (name: string) => `namespace Acme.Web;\npublic class ${name} { public int Size() => 1; }\n`
@@ -45,14 +46,15 @@ const repoWith = () => {
   return repo
 }
 
-describe('#1270 a warm C# framework stage that binds every file through a req key names the chain to it', () => {
-  it('FR12220 names the edited file and the name a file read for it writes before the req key that reaches the Razor view', () => {
+describe('#1270 a warm C# framework stage reads an unchanged Razor view a req key brings in again under that key', () => {
+  it('FR12220 FR12240 the view a file read for the edited Widget shares a req key with is read again through that key, not the whole stage', () => {
     const repo = repoWith()
     const warm = fresh(repo)
     same(warm, repo)
     // A public method added to Widget: Pager writes Widget, and shares the query's req key with the view, which does not write it.
     write(repo, 'src/Acme.Web/Widget.cs', 'namespace Acme.Web;\npublic class Widget { public int Size() => 1; public int Weight() => 2; }\n')
-    const { why } = same(warm, repo)
-    expect(why).toMatch(/^an edit reaches a Razor file, first src\/Acme\.Web\/Views\/Home\/Index\.cshtml, through req \S*GetWidgetsQuery\S* \(rule [^)]*\btyped-executors\b[^)]*\) via Widget\.cs → Widget → req \S*GetWidgetsQuery\S*$/)
+    const { why, also } = same(warm, repo)
+    expect(why).toBeUndefined()
+    expect(also).toContainEqual(expect.stringMatching(/^src\/Acme\.Web\/Views\/Home\/Index\.cshtml read again through req \S*GetWidgetsQuery/))
   }, 600_000)
 })

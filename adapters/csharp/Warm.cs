@@ -201,7 +201,7 @@ public sealed class FrameworkTrace(DeclarationIndex index)
 /// routes and each class's matches to its file, which reads every route or scan it rests on again with it ("gather?"); a route or scan
 /// whose provision changed ("gather+") reads every action or class again. A rule whose Finish reads what it gathered across files
 /// (EF migrations) must gather from those files what it gathered before, and nothing when a
-/// declaration changed; its Finish is kept, and a file read again that a fact of it cites or a key of it touches runs the whole stage. Anything else (a project or its references changed, a file in several projects or moved between them, a Razor file other than one
+/// declaration changed; its Finish is kept, and a file read again that a fact of it cites or a key of it touches runs the whole stage. Anything else (a project or its references changed, a file in several projects or moved between them, an edited Razor file other than one
 /// whose edit kept its generated C# outside method bodies, a rule that failed, more than half the files) runs the whole stage. A file that holds part of
 /// a type split across files is read again with every other part, so the facts its parts emit together are emitted again in a whole run's order (#1261).
 /// </summary>
@@ -530,8 +530,9 @@ public sealed record FrameworkRun(AnalyzeResult Facts, FrameworkTrace Trace, Dic
         string? Reach()
         {
             // A removed file is read as an empty one.
-            // A Razor file is read again only when its edit kept its generated C# outside method bodies (#1240).
-            var hit = read.FirstOrDefault(p => scope.Files.ContainsKey(p) ? Razor.IsRazor(p) && !scope.Markup.Contains(p) || scope.Shared.Contains(p) : !Files.ContainsKey(p));
+            // An edited Razor file is read again only when its edit kept its generated C# outside method bodies (#1240); one the edit did not
+            // touch keeps its tree and generated C# (#1198), so a key, or a name it writes, brings it in like any other file (#1270).
+            var hit = read.FirstOrDefault(p => scope.Files.ContainsKey(p) ? Razor.IsRazor(p) && scope.Changed.Contains(p) && !scope.Markup.Contains(p) || scope.Shared.Contains(p) : !Files.ContainsKey(p));
             if (hit is null && read.Count * 2 <= scope.Files.Count) return null;
             // More than half: the key that brought in the most files.
             var key = hit is null ? via.Values.GroupBy(k => k).MaxBy(g => g.Count())?.Key : via.GetValueOrDefault(hit);
