@@ -7990,6 +7990,22 @@
     ],
     "FR12085": [
       "packages/proofmesh/test/csharp-warm-routes-scans-1196.test.ts"
+    ],
+    "FR12100": [
+      "packages/proofmesh/test/ts-whole-import-1259.test.ts"
+    ],
+    "FR12101": [
+      "packages/proofmesh/test/ts-whole-import-1259.test.ts",
+      "packages/proofmesh/test/typescript-reach-1167.test.ts"
+    ],
+    "FR12102": [
+      "packages/proofmesh/test/ts-whole-import-1259.test.ts"
+    ],
+    "FR12103": [
+      "packages/proofmesh/test/ts-union-keys-1205.test.ts"
+    ],
+    "FR12104": [
+      "packages/proofmesh/test/ts-whole-import-1259.test.ts"
     ]
   },
   "manual": {

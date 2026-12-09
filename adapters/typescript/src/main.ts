@@ -12,7 +12,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.62'
+const VERSION = '0.2.63'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -731,7 +731,9 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
   // every file whose declarations any file can see without an import (FR1122). Of an imported file that is its outline less the top-level
   // declarations no name the importer can reach spells: an appended export, or a parameter added to a function, re-analyses the files
   // that name it, directly or through a declaration they name, and no other importer (#31). A file imported whole (`import * as`, `import()`,
-  // `require`) gives all of its declarations, and so does each file it re-exports with `export *`.
+  // `require`) gives all of its declarations, and so does each file it re-exports with `export *`. One held by a top-level declaration
+  // (`const load = () => import('./x')`) gives them only when that declaration is read: an importer naming only the file's other
+  // declarations reads neither (#1259).
   const globalDigest = global.digest('hex'), parts = new Map<string, string>()
   const order = [...outlines.keys()], number = new Map(order.map((f, i) => [f, i]))
   const fileChunks: number[][] = [], chunkFile: number[] = [], chunkHash: string[] = [], chunkTokens: number[][] = [], chunksNamed = new Map<number, number[]>()
@@ -745,22 +747,35 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
       return id
     }))
   })
-  const edges: Array<Array<[number, Edge]> | undefined> = []
-  const depsOf = (sf: TS.SourceFile): Array<[number, Edge]> => {
+  // Each edge's third item is the chunk of the top-level declaration whose text holds the import, else -1; heldWholes lists the files
+  // each such chunk imports whole.
+  const edges: Array<Array<[number, Edge, number]> | undefined> = [], heldWholes = new Map<number, number[]>()
+  const depsOf = (sf: TS.SourceFile): Array<[number, Edge, number]> => {
     const at = number.get(sf)!
     let out = edges[at]
     if (!out) {
       const project = views.get(sf)!
       const imports = (sf as unknown as { imports: readonly TS.StringLiteralLike[] }).imports
       const resolve = (project.program as unknown as { getResolvedModule(f: TS.SourceFile, name: string, mode: TS.ResolutionMode): { resolvedModule?: TS.ResolvedModuleFull } | undefined }).getResolvedModule
-      out = imports.flatMap((lit, i): Array<[number, Edge]> => {
+      out = imports.flatMap((lit, i): Array<[number, Edge, number]> => {
         const to = resolve.call(project.program, sf, lit.text, project.program.getModeForResolutionAtIndex(sf, i))?.resolvedModule?.resolvedFileName
         const dep = to && project.program.getSourceFile(to)
-        return dep && number.has(dep) ? [[number.get(dep)!, edgeOf(lit)]] : []
+        if (!dep || !number.has(dep)) return []
+        const edge = edgeOf(lit), held = edge === 'whole' ? holderOf(at, sf, lit) : -1
+        if (held >= 0) heldWholes.set(held, [...(heldWholes.get(held) ?? []), number.get(dep)!])
+        return [[number.get(dep)!, edge, held]]
       })
       edges[at] = out
     }
     return out
+  }
+  // The chunk of the top-level declaration whose text holds an import, found by its first name as shapeOf names chunks; -1 for one in `rest`.
+  const holderOf = (at: number, sf: TS.SourceFile, lit: TS.Node): number => {
+    let s: TS.Node = lit
+    while (s.parent && s.parent !== sf) s = s.parent
+    const name = s.parent === sf ? (hasModifier(s, ts.SyntaxKind.DefaultKeyword) ? [] : declaredNames(s as TS.Statement))[0] : undefined
+    const id = name === undefined ? undefined : vocab.get(name)
+    return (id === undefined ? undefined : chunksNamed.get(id)?.find((c) => chunkFile[c] === at && chunkHash[c])) ?? -1
   }
   // Files that import each other in a cycle read the same files: what they read is worked out once per cycle, and each file adds only the
   // declarations its own text names (#751). The key is the same function of what the file can read as when it was worked out per file.
@@ -785,57 +800,90 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
   }).sort((a, b) => a.at - b.at)
   // One set of arrays for every closure, cleared through the entries a closure set: a closure costs its own size, not the workspace's.
   const seen = new Uint8Array(order.length), whole = new Uint8Array(order.length), included = new Uint8Array(chunkFile.length), demanded = new Uint8Array(vocab.size)
+  // The file whose import made each file read whole, for the debug line on a key that changed.
+  const wholeVia = new Int32Array(order.length)
+  type Marks = { wholes: number[]; includes: number[]; demands: number[] }
+  // The names a text spells, each declaration of the closure one of them names, and by fixpoint those spelled by each declaration
+  // read; a file read whole gives every declaration. Each mark goes in `into`, so a closure's or a root's marks are cleared through it.
+  const reader = (into: Marks) => {
+    const queue: number[] = []
+    const demand = (tokens: number[]) => { for (const t of tokens) if (t < demanded.length && !demanded[t]) { demanded[t] = 1; into.demands.push(t); queue.push(t) } }
+    const include = (c: number): void => {
+      if (included[c]) return
+      included[c] = 1
+      into.includes.push(c)
+      demand(chunkTokens[c]!)
+      for (const d of heldWholes.get(c) ?? []) all(d, chunkFile[c]!)
+    }
+    const all = (i: number, via: number): void => {
+      if (whole[i] || !seen[i]) return
+      whole[i] = 1
+      wholeVia[i] = via
+      into.wholes.push(i)
+      for (const c of fileChunks[i]!) include(c)
+      for (const [d, e] of edges[i]!) if (e === 'star') all(d, via)
+    }
+    const drain = () => { while (queue.length) for (const c of chunksNamed.get(queue.pop()!) ?? []) if (seen[chunkFile[c]!]) include(c) }
+    return { demand, all, drain }
+  }
+  const unmark = (m: Marks) => { for (const i of m.wholes) whole[i] = 0; for (const c of m.includes) included[c] = 0; for (const t of m.demands) demanded[t] = 0 }
+  // Roots whose key changed in a warm process, by the first file they read whole that changed and the file whose import reads it (#1259).
+  const causes = new Map<string, { first: string; n: number }>()
   const listedAt = order.map((sf) => Number(listed.has(rel(sf.fileName))))
-  let base: { at: number; closure: number[]; wholes: number[]; includes: number[]; demands: number[]; digest?: string } | undefined
-  let reach: string[] | undefined
+  let base: (Marks & { at: number; closure: number[]; digest?: string }) | undefined
+  let reach: string[] | undefined, read: ReturnType<typeof readable> | undefined
   // shortcut: past MAX_CLOSURE files the key is every outline the file reaches that any closure could read, so a signature edit re-analyses every file that reaches it, not only those naming it; work out the names incrementally if that costs too much.
-  const reachOf = (r: number) => `reach:${(reach ??= reachDigests(order.length, cycle, (i) => edges[i]!.map(([d]) => d), readable(order, shapes, words, fileChunks, chunkHash, edges, listedAt)))[cycle[r]!]}`
+  // The root reads its own declarations, so every file one of them imports whole as well (#1259).
+  const reachOf = (r: number) => {
+    read ??= readable(order, shapes, words, fileChunks, chunkHash, edges, listedAt)
+    reach ??= reachDigests(order.length, cycle, (i) => edges[i]!.map(([d]) => d), read.text)
+    return `reach:${reach[cycle[r]!]}${edges[r]!.flatMap(([d, e, h]) => (e === 'whole' && h >= 0 ? [read!.whole(d)] : [])).join('')}`
+  }
   for (const { p, project, root, at } of roots) {
     progress('Computing TypeScript cache units')
     const r = number.get(root)!, kept = memo && !stale[r] ? memo.parts.get(p) : undefined
     if (kept && kept.print === print[r]) { parts.set(p, kept.part ?? reachOf(r)); nextParts.set(p, kept); continue }
     worked++
-    const queue: number[] = []
     if (base?.at !== at) {
-      if (base) { for (const i of base.closure) seen[i] = 0; for (const i of base.wholes) whole[i] = 0; for (const c of base.includes) included[c] = 0; for (const t of base.demands) demanded[t] = 0 }
+      if (base) { for (const i of base.closure) seen[i] = 0; unmark(base) }
       const closure = [r], stack = [root]
       seen[r] = 1
       while (stack.length && closure.length <= MAX_CLOSURE) for (const [d] of depsOf(stack.pop()!)) if (!seen[d]) { seen[d] = 1; closure.push(d); stack.push(order[d]!) }
       base = { at, closure, wholes: [], includes: [], demands: [] }
       if (closure.length <= MAX_CLOSURE) {
         closure.sort((a, b) => a - b)
-        const { wholes, includes, demands } = base
-        // The names the closure's outlines spell, and by fixpoint those spelled by each declaration of the closure that one of them names.
-        const demand = (tokens: number[]) => { for (const t of tokens) if (!demanded[t]) { demanded[t] = 1; demands.push(t); queue.push(t) } }
-        const all = (i: number): void => {
-          if (whole[i] || !seen[i]) return
-          whole[i] = 1
-          wholes.push(i)
-          for (const c of fileChunks[i]!) demand(chunkTokens[c]!)
-          for (const [d, e] of edges[i]!) if (e === 'star') all(d)
-        }
-        for (const i of closure) { demand(shapes.get(order[i]!)!.restTokens); for (const [d, e] of edges[i]!) if (e === 'whole') all(d) }
-        while (queue.length) for (const c of chunksNamed.get(queue.pop()!) ?? []) if (seen[chunkFile[c]!] && !whole[chunkFile[c]!] && !included[c]) { included[c] = 1; includes.push(c); demand(chunkTokens[c]!) }
+        const { demand, all, drain } = reader(base)
+        // The names the closure's outlines spell outside their declarations, and the files they import whole there.
+        for (const i of closure) { demand(shapes.get(order[i]!)!.restTokens); for (const [d, e, h] of edges[i]!) if (e === 'whole' && h < 0) all(d, i) }
+        drain()
         // In the order the files were numbered.
         const digest = createHash('sha256')
         for (const i of closure) {
           digest.update(`${shapes.get(order[i]!)!.rest}${listedAt[i]}`)
-          for (const c of fileChunks[i]!) if ((whole[i] || included[c]) && chunkHash[c]) digest.update(chunkHash[c]!)
+          for (const c of fileChunks[i]!) if (included[c] && chunkHash[c]) digest.update(chunkHash[c]!)
         }
         base.digest = digest.digest('hex')
       }
     }
     if (base.digest === undefined) { parts.set(p, reachOf(r)); nextParts.set(p, { print: print[r]! }); continue }
     // The declarations of the closure only this file's own text names: added to the cycle's, then taken out again.
-    const added: number[] = [], extra: number[] = []
-    const demand = (tokens: number[]) => { for (const t of tokens) if (t < demanded.length && !demanded[t]) { demanded[t] = 1; added.push(t); queue.push(t) } }
+    const mine: Marks = { wholes: [], includes: [], demands: [] }, { demand, drain } = reader(mine)
     demand(words.get(root)!)
-    while (queue.length) for (const c of chunksNamed.get(queue.pop()!) ?? []) if (seen[chunkFile[c]!] && !whole[chunkFile[c]!] && !included[c]) { included[c] = 1; extra.push(c); demand(chunkTokens[c]!) }
-    const own = extra.sort((a, b) => a - b).map((c) => chunkHash[c]).join('')
-    for (const t of added) demanded[t] = 0
-    for (const c of extra) included[c] = 0
-    parts.set(p, `${base.digest}${own}`)
-    nextParts.set(p, { print: print[r]!, part: `${base.digest}${own}` })
+    drain()
+    const part = `${base.digest}${[...mine.includes].sort((a, b) => a - b).map((c) => chunkHash[c]).join('')}`
+    const was = memo?.parts.get(p)?.part
+    if (was !== undefined && was !== part) {
+      const i = base.closure.find((i) => whole[i] && !memo!.prints.has(print[i]!))
+      const why = i === undefined ? undefined : `${rel(order[i]!.fileName)} whole through the import in ${rel(order[wholeVia[i]!]!.fileName)}`
+      if (why) { const c = causes.get(why); if (c) c.n++; else causes.set(why, { first: p, n: 1 }) }
+    }
+    unmark(mine)
+    parts.set(p, part)
+    nextParts.set(p, { print: print[r]!, part })
+  }
+  // Why a warm process works out a root's declarations again when it reads a changed file whole, which an edit anywhere in it reaches (#1259).
+  for (const [why, { first, n }] of [...causes].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+    send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `declaration keys of ${n} files changed, ${first} first: they read ${why}` } })
   }
   if (serving && records) lastUnits[slot] = { prints: new Set(print), parts: nextParts }
   // How many roots' parts were worked out rather than kept, for `--timings` readers and tests (#687).
@@ -873,9 +921,10 @@ function cyclesOf(n: number, next: (v: number) => number[]): Int32Array {
  * What each file gives the files that reach it past MAX_CLOSURE: its `rest`, and each top-level declaration a closure could read. A closure
  * reads a declaration when a name it demands spells one of the declaration's names, and it demands only names some other file's text, or
  * another part of the declaring file's outline, spells; so a declaration no such text names, as an export just appended, is left out (#1167).
- * A file imported whole gives every declaration of its own and of each file it re-exports with `export *`, as `all` does in closureParts.
+ * A file imported whole gives every declaration of its own and of each file it re-exports with `export *`, as `all` does in closureParts;
+ * one a declaration imports whole, only when that declaration is read.
  */
-function readable(order: TS.SourceFile[], shapes: Map<TS.SourceFile, Shape>, words: Map<TS.SourceFile, number[]>, fileChunks: number[][], chunkHash: string[], edges: Array<Array<[number, Edge]> | undefined>, listedAt: number[]): (i: number) => string {
+function readable(order: TS.SourceFile[], shapes: Map<TS.SourceFile, Shape>, words: Map<TS.SourceFile, number[]>, fileChunks: number[][], chunkHash: string[], edges: Array<Array<[number, Edge, number]> | undefined>, listedAt: number[]): { text: (i: number) => string; whole: (d: number) => string } {
   const spelling = new Map<number, number>()
   for (const sf of order) for (const t of words.get(sf)!) spelling.set(t, (spelling.get(t) ?? 0) + 1)
   const wholes = new Map<number, string>()
@@ -888,12 +937,14 @@ function readable(order: TS.SourceFile[], shapes: Map<TS.SourceFile, Shape>, wor
     }
     return out
   }
-  return (i) => {
+  const text = (i: number) => {
     const shape = shapes.get(order[i]!)!, own = new Map<number, number>()
     for (const tokens of [shape.restTokens, ...shape.chunks.map((c) => c.tokens)]) for (const t of new Set(tokens)) own.set(t, (own.get(t) ?? 0) + 1)
-    const read = shape.chunks.flatMap((c, k) => (c.names.some((t) => (spelling.get(t) ?? 0) > 1 || (own.get(t) ?? 0) > Number(c.tokens.includes(t))) ? [chunkHash[fileChunks[i]![k]!]] : []))
-    return `${shape.rest}${listedAt[i]}${read.join('')}${edges[i]!.flatMap(([d, e]) => (e === 'whole' ? [whole(d)] : [])).join('')}`
+    const read = new Set(shape.chunks.flatMap((c, k) => (c.names.some((t) => (spelling.get(t) ?? 0) > 1 || (own.get(t) ?? 0) > Number(c.tokens.includes(t))) ? [fileChunks[i]![k]!] : [])))
+    // A file imported whole by a declaration is read only when that declaration is (#1259).
+    return `${shape.rest}${listedAt[i]}${[...read].map((c) => chunkHash[c]).join('')}${edges[i]!.flatMap(([d, e, h]) => (e === 'whole' && (h < 0 || read.has(h)) ? [whole(d)] : [])).join('')}`
   }
+  return { text, whole }
 }
 
 /**
@@ -2016,7 +2067,8 @@ function referenceOf(id: TS.Identifier): { target: string; use: string; access?:
   const sym = aliased(ts.isShorthandPropertyAssignment(p) ? checker.getShorthandAssignmentValueSymbol(p) : checker.getSymbolAtLocation(id))
   // A receiver whose value comes from operands of types the checker reduced to the one it made first reads every operand's property, as a
   // union does (#1213).
-  const operands = ts.isPropertyAccessExpression(p) && p.name === id && sym?.declarations ? operandMembers(p, sym.declarations) : undefined
+  // So does a callback parameter typed by a T the checker inferred from a union argument (#1260).
+  const operands = ts.isPropertyAccessExpression(p) && p.name === id && sym?.declarations ? operandMembers(p, sym.declarations) ?? inferredMembers(p, sym.declarations) : undefined
   // A union can expose several unrelated properties under one spelling.
   const named = operands ?? sym?.declarations
   if (ts.isPropertyAccessExpression(p) && p.name === id && named && new Set(named).size > 1 &&
@@ -2265,6 +2317,39 @@ function operandMembers(access: TS.PropertyAccessExpression, picked: readonly TS
     const type = checker.getTypeAtLocation(o).getNonNullableType(), constructs = type.getConstructSignatures()
     return (constructs.length ? constructs.map(s => s.getReturnType()) : [type]).flatMap(t => t.getProperty(access.name.text)?.declarations ?? [])
   }))
+  return found.size > 1 && picked.every(p => found.has(p)) ? [...found].sort(inSourceOrder) : undefined
+}
+
+/**
+ * Every member `x.m` names when x is an untyped parameter of a callback passed to a generic call, typed by the call's type parameter T, and
+ * T is inferred from an argument whose type is a union, as `sumBy(items, (item) => item.total)` with `items: LineA[] | LineB[]`: the checker
+ * infers T as the member it made first, so the read named LineA's property in one index and LineB's in the next (#1260). Undefined unless
+ * the checker's own pick is among them and they are more than one.
+ */
+function inferredMembers(access: TS.PropertyAccessExpression, picked: readonly TS.Declaration[]): TS.Declaration[] | undefined {
+  const param = ts.isIdentifier(access.expression) ? checker.getSymbolAtLocation(access.expression)?.valueDeclaration : undefined
+  if (!param || !ts.isParameter(param) || param.type || !(ts.isArrowFunction(param.parent) || ts.isFunctionExpression(param.parent))) return undefined
+  let arg: TS.Node = param.parent
+  while (ts.isParenthesizedExpression(arg.parent)) arg = arg.parent
+  const call = arg.parent
+  if (!ts.isCallExpression(call)) return undefined
+  const at = call.arguments.indexOf(arg as TS.Expression)
+  const generic = at < 0 ? undefined : (checker.getResolvedSignature(call) as { target?: TS.Signature } | undefined)?.target
+  const slot = generic?.getTypeParameterAtPosition(at).getCallSignatures()[0]?.parameters[param.parent.parameters.indexOf(param)]
+  const T = slot && checker.getTypeOfSymbol(slot)
+  if (!T || !(T.flags & ts.TypeFlags.TypeParameter)) return undefined
+  const typeArguments = (x: TS.Type) => (x.flags & ts.TypeFlags.Object && (x as TS.ObjectType).objectFlags & ts.ObjectFlags.Reference ? checker.getTypeArguments(x as TS.TypeReference) : [])
+  // What each member of a union argument makes T: the member, where the parameter is T, or the type argument in T's place of a generic
+  // type the parameter and the member share (an array of either kind counts as one).
+  const infer = (from: TS.Type, to: TS.Type): TS.Type[] => {
+    if (from.isUnion()) return from.types.flatMap(f => infer(f, to))
+    if (to === T) return [from]
+    const a = typeArguments(from), b = typeArguments(to)
+    const same = (from as TS.TypeReference).target === (to as TS.TypeReference).target || (checker.isArrayType(from) && checker.isArrayType(to))
+    return same && a.length === b.length ? b.flatMap((t, i) => infer(a[i]!, t)) : []
+  }
+  const found = new Set(call.arguments.flatMap((a, i) => (i === at ? [] : infer(checker.getTypeAtLocation(a), generic!.getTypeParameterAtPosition(i))))
+    .flatMap(t => t.getNonNullableType().getProperty(access.name.text)?.declarations ?? []))
   return found.size > 1 && picked.every(p => found.has(p)) ? [...found].sort(inSourceOrder) : undefined
 }
 
