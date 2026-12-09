@@ -8231,6 +8231,18 @@
     "FR12323": [
       "packages/proofmesh/test/csharp-framework-log-1292.test.ts"
     ],
+    "FR12340": [
+      "packages/proofmesh/test/snapshot-transfer.test.ts"
+    ],
+    "FR12341": [
+      "packages/proofmesh/test/snapshot-transfer.test.ts"
+    ],
+    "FR12342": [
+      "packages/proofmesh/test/snapshot-transfer.test.ts"
+    ],
+    "FR12343": [
+      "packages/proofmesh/test/snapshot-transfer.test.ts"
+    ],
     "FR12330": [
       "packages/proofmesh/test/unread-imports-1297.test.ts",
       "packages/proofmesh/test/coverage.test.ts"

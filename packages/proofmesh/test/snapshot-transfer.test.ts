@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import zlib from 'node:zlib'
 import Database from 'better-sqlite3'
 import { describe, expect, it } from 'vitest'
 import { canonicalJson, sha256 } from '../src/core/hash.js'
@@ -102,12 +103,34 @@ describe('FR1080 to FR1085 start from a snapshot built elsewhere for the same co
     let at = second + 1
     const store = bytes.subarray(at, at += m.store.bytes)
     expect(sha256(store)).toBe(m.store.sha256)
-    for (const part of m.objects) expect(sha256(bytes.subarray(at, at += part.bytes))).toBe(part.sha256)
+    for (const part of m.objects) {
+      const stored = bytes.subarray(at, at += part.bytes)
+      expect(sha256(part.encoding === 'gzip' ? zlib.gunzipSync(stored) : stored)).toBe(part.sha256)
+    }
     expect(at).toBe(bytes.length)
     const db = path.join(tmpDir('pm-xfer-layout-'), 'store.db')
     fs.writeFileSync(db, store)
     const h = new Database(db, { readonly: true })
     try { expect(h.prepare('select count(*) from evidence where object_hash is not null').pluck().get()).toBeGreaterThan(0) } finally { h.close() }
+  })
+
+  it('FR12340 FR12341 FR12342 FR12343 an export stores each object gzip-compressed, smaller than the object, and imports it back to the same bytes', () => {
+    const { a, file, clone, b } = exported()
+    const bytes = fs.readFileSync(file)
+    const first = bytes.indexOf(0x0a), second = bytes.indexOf(0x0a, first + 1)
+    const m = JSON.parse(bytes.subarray(first + 1, second).toString('utf8'))
+    expect(m.objects.length).toBeGreaterThan(0)
+    expect(m.objects.every((o: { encoding?: string }) => o.encoding === 'gzip')).toBe(true)
+    const c = Catalog.open(a)
+    let raw = 0
+    try { raw = m.objects.reduce((n: number, o: { sha256: string }) => n + fs.statSync(path.join(a, 'objects', 'sha256', o.sha256.slice(0, 2), o.sha256.slice(2, 4), o.sha256)).size, 0) } finally { c.close() }
+    expect(m.objects.reduce((n: number, o: { bytes: number }) => n + o.bytes, 0)).toBeLessThan(raw / 2)
+    expect(cli(['--data-dir', b, 'snapshot', 'import', clone, file]).status).toBe(0)
+    for (const o of m.objects) expect(sha256(fs.readFileSync(path.join(b, 'objects', 'sha256', o.sha256.slice(0, 2), o.sha256.slice(2, 4), o.sha256)))).toBe(o.sha256)
+    // A flipped byte in a compressed object is refused, nothing imported.
+    const bad = Buffer.from(bytes); bad[bad.length - 20] = bad[bad.length - 20]! ^ 0xff
+    const badFile = path.join(tmpDir('pm-xfer-gz-'), 'bad.pms'); fs.writeFileSync(badFile, bad)
+    expect(cli(['--data-dir', tmpDir('pm-xfer-gzb-'), 'snapshot', 'import', clone, badFile]).status).not.toBe(0)
   })
 
   it('FR1080 FR1081 FR1083 FR1084 a clone at the same commit imports the snapshot, answers at once, and every answer says imported with its origin', () => {
