@@ -12,7 +12,7 @@ import { readAngularTemplate } from '../../syntax/src/angular.js'
 import { isFramework, readSfc, templateUses, virtualText, type Framework, type Sfc, type TemplateScope } from '../../syntax/src/sfc.js'
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS
-const VERSION = '0.2.63'
+const VERSION = '0.2.64'
 const INITIALIZE_PROGRESS_MS = 30_000
 type Range = { start_byte: number; end_byte: number; start_line: number; end_line: number }
 type Declaration = { signature: string; doc?: string }
@@ -673,7 +673,7 @@ function outlineKey(i: number, sf: TS.SourceFile, resolved: Array<{ pos: number;
  * (no part kept) reaches as many files as before, and its part is read from this call's reach digests. Kept by the call's place in
  * the index: the second call, after routes, reads the sites the first did not, so each is compared with the same call of the last index.
  */
-const lastUnits: Array<{ prints: Set<string>; parts: Map<string, { print: string; part?: string }> } | undefined> = []
+const lastUnits: Array<{ prints: Set<string>; parts: Map<string, { print: string; part?: string; reach?: string }>; texts?: Map<string, string> } | undefined> = []
 let unitCall = 0
 /**
  * What each analysed file can read of the workspace (#31): its imports' outlines, as unitKeys reads them, and the outlines of every file
@@ -733,7 +733,8 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
   // that name it, directly or through a declaration they name, and no other importer (#31). A file imported whole (`import * as`, `import()`,
   // `require`) gives all of its declarations, and so does each file it re-exports with `export *`. One held by a top-level declaration
   // (`const load = () => import('./x')`) gives them only when that declaration is read: an importer naming only the file's other
-  // declarations reads neither (#1259).
+  // declarations reads neither (#1259). A top-level `import * as NS` or `export * as NS` is a declaration of NS with no text of its own:
+  // it gives them only when a name read spells NS (#1271).
   const globalDigest = global.digest('hex'), parts = new Map<string, string>()
   const order = [...outlines.keys()], number = new Map(order.map((f, i) => [f, i]))
   const fileChunks: number[][] = [], chunkFile: number[] = [], chunkHash: string[] = [], chunkTokens: number[][] = [], chunksNamed = new Map<number, number[]>()
@@ -750,6 +751,8 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
   // Each edge's third item is the chunk of the top-level declaration whose text holds the import, else -1; heldWholes lists the files
   // each such chunk imports whole.
   const edges: Array<Array<[number, Edge, number]> | undefined> = [], heldWholes = new Map<number, number[]>()
+  // The chunk each top-level `import * as NS` or `export * as NS` adds to its file: NS's id, and whether other files can name it.
+  const namespaces = new Map<number, { name: number; exported: boolean }>()
   const depsOf = (sf: TS.SourceFile): Array<[number, Edge, number]> => {
     const at = number.get(sf)!
     let out = edges[at]
@@ -761,13 +764,33 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
         const to = resolve.call(project.program, sf, lit.text, project.program.getModeForResolutionAtIndex(sf, i))?.resolvedModule?.resolvedFileName
         const dep = to && project.program.getSourceFile(to)
         if (!dep || !number.has(dep)) return []
-        const edge = edgeOf(lit), held = edge === 'whole' ? holderOf(at, sf, lit) : -1
+        const edge = edgeOf(lit), ns = edge === 'whole' ? namespaceOf(sf, lit) : undefined
+        let held = edge === 'whole' && !ns ? holderOf(at, sf, lit) : -1
+        if (ns) {
+          held = chunkFile.push(at) - 1
+          chunkHash.push('')
+          chunkTokens.push([])
+          fileChunks[at]!.push(held)
+          chunksNamed.set(ns.name, [...(chunksNamed.get(ns.name) ?? []), held])
+          namespaces.set(held, ns)
+        }
         if (held >= 0) heldWholes.set(held, [...(heldWholes.get(held) ?? []), number.get(dep)!])
         return [[number.get(dep)!, edge, held]]
       })
       edges[at] = out
     }
     return out
+  }
+  // The name a top-level `import * as NS` or `export * as NS` binds, when the vocabulary spells it as one word; exported when other files
+  // can import NS, as `export { NS }` lets them.
+  const namespaceOf = (sf: TS.SourceFile, lit: TS.StringLiteralLike): { name: number; exported: boolean } | undefined => {
+    const p = lit.parent as TS.Node | undefined
+    if (!p || p.parent !== sf) return undefined
+    const b = ts.isImportDeclaration(p) ? p.importClause?.namedBindings : ts.isExportDeclaration(p) ? p.exportClause : undefined
+    if (!b || !(ts.isNamespaceImport(b) || ts.isNamespaceExport(b))) return undefined
+    const name = vocab.get(b.name.text), text = b.name.text
+    const exported = ts.isExportDeclaration(p) || sf.statements.some((s) => ts.isExportDeclaration(s) && !s.moduleSpecifier && !!s.exportClause && ts.isNamedExports(s.exportClause) && s.exportClause.elements.some((e) => !e.propertyName && e.name.text === text))
+    return name === undefined ? undefined : { name, exported }
   }
   // The chunk of the top-level declaration whose text holds an import, found by its first name as shapeOf names chunks; -1 for one in `rest`.
   const holderOf = (at: number, sf: TS.SourceFile, lit: TS.Node): number => {
@@ -784,14 +807,14 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
   // file reaches it still, through files that did not change and so import as they did (#687).
   const print = order.map((sf) => prints.get(sf)!)
   const stale = new Uint8Array(order.length)
+  const importers: number[][] = order.map(() => [])
   if (memo) {
-    const importers: number[][] = order.map(() => [])
     order.forEach((_, i) => { for (const [d] of edges[i]!) importers[d]!.push(i) })
     const stack = order.flatMap((_, i) => (memo.prints.has(print[i]!) ? [] : [i]))
     for (const i of stack) stale[i] = 1
     while (stack.length) for (const j of importers[stack.pop()!]!) if (!stale[j]) { stale[j] = 1; stack.push(j) }
   }
-  const nextParts = new Map<string, { print: string; part?: string }>()
+  const nextParts = new Map<string, { print: string; part?: string; reach?: string }>()
   let worked = 0
   // A cycle's files in a row, so each cycle's closure is worked out once.
   const roots = [...projectOf].flatMap(([p, project]) => {
@@ -832,17 +855,28 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
   const listedAt = order.map((sf) => Number(listed.has(rel(sf.fileName))))
   let base: (Marks & { at: number; closure: number[]; digest?: string }) | undefined
   let reach: string[] | undefined, read: ReturnType<typeof readable> | undefined
+  // Each file's reach text by its print, a digest of each of its three parts, to compare with the last call's (#1271).
+  const texts = new Map<string, string>()
   // shortcut: past MAX_CLOSURE files the key is every outline the file reaches that any closure could read, so a signature edit re-analyses every file that reaches it, not only those naming it; work out the names incrementally if that costs too much.
   // The root reads its own declarations, so every file one of them imports whole as well (#1259).
   const reachOf = (r: number) => {
-    read ??= readable(order, shapes, words, fileChunks, chunkHash, edges, listedAt)
-    reach ??= reachDigests(order.length, cycle, (i) => edges[i]!.map(([d]) => d), read.text)
+    read ??= readable(order, shapes, words, fileChunks, chunkHash, chunkTokens, edges, listedAt, namespaces)
+    reach ??= reachDigests(order.length, cycle, (i) => edges[i]!.map(([d]) => d), (i) => {
+      const text = read!.text(i)
+      if (serving && records) texts.set(print[i]!, text.map((t) => createHash('sha256').update(t).digest('hex').slice(0, 16)).join(''))
+      return text.join('')
+    })
     return `reach:${reach[cycle[r]!]}${edges[r]!.flatMap(([d, e, h]) => (e === 'whole' && h >= 0 ? [read!.whole(d)] : [])).join('')}`
   }
   for (const { p, project, root, at } of roots) {
     progress('Computing TypeScript cache units')
     const r = number.get(root)!, kept = memo && !stale[r] ? memo.parts.get(p) : undefined
-    if (kept && kept.print === print[r]) { parts.set(p, kept.part ?? reachOf(r)); nextParts.set(p, kept); continue }
+    if (kept && kept.print === print[r]) {
+      const part = kept.part ?? reachOf(r)
+      parts.set(p, part)
+      nextParts.set(p, kept.part ? kept : { print: kept.print, reach: part })
+      continue
+    }
     worked++
     if (base?.at !== at) {
       if (base) { for (const i of base.closure) seen[i] = 0; unmark(base) }
@@ -865,7 +899,7 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
         base.digest = digest.digest('hex')
       }
     }
-    if (base.digest === undefined) { parts.set(p, reachOf(r)); nextParts.set(p, { print: print[r]! }); continue }
+    if (base.digest === undefined) { const part = reachOf(r); parts.set(p, part); nextParts.set(p, { print: print[r]!, reach: part }); continue }
     // The declarations of the closure only this file's own text names: added to the cycle's, then taken out again.
     const mine: Marks = { wholes: [], includes: [], demands: [] }, { demand, drain } = reader(mine)
     demand(words.get(root)!)
@@ -885,7 +919,50 @@ function closureParts(lap: (name: string) => void, progress: (message: string) =
   for (const [why, { first, n }] of [...causes].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `declaration keys of ${n} files changed, ${first} first: they read ${why}` } })
   }
-  if (serving && records) lastUnits[slot] = { prints: new Set(print), parts: nextParts }
+  // A file whose reach text changed though its print did not (#1271): it reads a changed file whole, or another file names more or fewer of
+  // its declarations. Each reach-keyed root whose part changed is counted under the first such file it reaches.
+  if (memo?.texts && texts.size) {
+    const shifted = order.flatMap((_, i) => { const was = memo.texts!.get(print[i]!); return was !== undefined && was !== texts.get(print[i]!) ? [i] : [] })
+    const label = new Int32Array(order.length).fill(-1)
+    for (const x of shifted) {
+      if (label[x]! >= 0) continue
+      const stack = [x]
+      label[x] = x
+      while (stack.length) for (const j of importers[stack.pop()!]!) if (label[j]! < 0) { label[j] = x; stack.push(j) }
+    }
+    // The first changed file a file reads whole, through `export *` and what the declarations of a file read whole import whole.
+    const why = (x: number): string | undefined => {
+      const seen = new Set<number>(), stack = edges[x]!.flatMap(([d, e]) => (e === 'whole' ? [d] : []))
+      while (stack.length) {
+        const f = stack.pop()!
+        if (seen.has(f)) continue
+        seen.add(f)
+        if (!memo.prints.has(print[f]!)) return `${rel(order[x]!.fileName)} reads ${rel(order[f]!.fileName)} whole`
+        for (const [g, e, h] of edges[f]!) if (e === 'star' || (e === 'whole' && h >= 0)) stack.push(g)
+      }
+      return undefined
+    }
+    const reasons = new Map<number, { first: string; n: number }>()
+    for (const { p, root } of roots) {
+      const x = label[number.get(root)!]!, now = nextParts.get(p)?.reach, was = memo.parts.get(p)?.reach
+      if (x < 0 || now === undefined || was === undefined || now === was) continue
+      const c = reasons.get(x)
+      if (c) c.n++
+      else reasons.set(x, { first: p, n: 1 })
+    }
+    for (const [x, { first, n }] of [...reasons].sort((a, b) => a[0] - b[0])) {
+      send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `${n} reach-keyed roots changed, first ${first}: ${why(x) ?? `the declarations other files name of ${rel(order[x]!.fileName)} changed`}` } })
+    }
+    // Text that changed with no change to a file it reads whole: another file names more or fewer of its declarations, or state of this
+    // process leaked into it, which a warm index with no edit must never show.
+    const quiet = shifted.filter((x) => why(x) === undefined)
+    if (quiet.length) {
+      const x = quiet[0]!, was = memo.texts.get(print[x]!)!, now = texts.get(print[x]!)!
+      const part = ['its own outline', 'which of its declarations other files name', 'which files it reads whole'].filter((_, k) => was.slice(16 * k, 16 * k + 16) !== now.slice(16 * k, 16 * k + 16)).join(' and ')
+      send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `reach text of ${quiet.length} files changed with no change to a file they read whole, ${rel(order[x]!.fileName)} first: ${part}` } })
+    }
+  }
+  if (serving && records) lastUnits[slot] = { prints: new Set(print), parts: nextParts, ...(texts.size ? { texts } : {}) }
   // How many roots' parts were worked out rather than kept, for `--timings` readers and tests (#687).
   send({ jsonrpc: '2.0', method: 'log', params: { level: 'debug', message: `cache units worked out ${worked} of ${roots.length} files` } })
   lap('cache units')
@@ -924,7 +1001,7 @@ function cyclesOf(n: number, next: (v: number) => number[]): Int32Array {
  * A file imported whole gives every declaration of its own and of each file it re-exports with `export *`, as `all` does in closureParts;
  * one a declaration imports whole, only when that declaration is read.
  */
-function readable(order: TS.SourceFile[], shapes: Map<TS.SourceFile, Shape>, words: Map<TS.SourceFile, number[]>, fileChunks: number[][], chunkHash: string[], edges: Array<Array<[number, Edge, number]> | undefined>, listedAt: number[]): { text: (i: number) => string; whole: (d: number) => string } {
+function readable(order: TS.SourceFile[], shapes: Map<TS.SourceFile, Shape>, words: Map<TS.SourceFile, number[]>, fileChunks: number[][], chunkHash: string[], chunkTokens: number[][], edges: Array<Array<[number, Edge, number]> | undefined>, listedAt: number[], namespaces: Map<number, { name: number; exported: boolean }>): { text: (i: number) => [string, string, string]; whole: (d: number) => string } {
   const spelling = new Map<number, number>()
   for (const sf of order) for (const t of words.get(sf)!) spelling.set(t, (spelling.get(t) ?? 0) + 1)
   const wholes = new Map<number, string>()
@@ -932,17 +1009,23 @@ function readable(order: TS.SourceFile[], shapes: Map<TS.SourceFile, Shape>, wor
     let out = wholes.get(d)
     if (out === undefined) {
       const h = createHash('sha256'), seen = new Set([d]), stack = [d]
-      while (stack.length) { const f = stack.pop()!; for (const c of fileChunks[f]!) h.update(chunkHash[c]!); for (const [g, e] of edges[f]!) if (e === 'star' && !seen.has(g)) { seen.add(g); stack.push(g) } }
+      // Read whole, a file's declarations are all read, and so is every file one of them imports whole.
+      while (stack.length) { const f = stack.pop()!; for (const c of fileChunks[f]!) h.update(chunkHash[c]!); for (const [g, e, held] of edges[f]!) if ((e === 'star' || (e === 'whole' && held >= 0)) && !seen.has(g)) { seen.add(g); stack.push(g) } }
       wholes.set(d, out = h.digest('hex'))
     }
     return out
   }
-  const text = (i: number) => {
+  // In three parts: the file's own outline, the declarations of it read, and the files read whole.
+  const text = (i: number): [string, string, string] => {
     const shape = shapes.get(order[i]!)!, own = new Map<number, number>()
     for (const tokens of [shape.restTokens, ...shape.chunks.map((c) => c.tokens)]) for (const t of new Set(tokens)) own.set(t, (own.get(t) ?? 0) + 1)
     const read = new Set(shape.chunks.flatMap((c, k) => (c.names.some((t) => (spelling.get(t) ?? 0) > 1 || (own.get(t) ?? 0) > Number(c.tokens.includes(t))) ? [fileChunks[i]![k]!] : [])))
-    // A file imported whole by a declaration is read only when that declaration is (#1259).
-    return `${shape.rest}${listedAt[i]}${[...read].map((c) => chunkHash[c]).join('')}${edges[i]!.flatMap(([d, e, h]) => (e === 'whole' && (h < 0 || read.has(h)) ? [whole(d)] : [])).join('')}`
+    // A file imported whole by a declaration is read only when that declaration is (#1259); one by `import * as NS` when `rest` or a
+    // declaration read spells NS, or when NS is exported (`export * as NS`, `export { NS }`) and another file spells it (#1271).
+    const spelled = (ns: { name: number; exported: boolean }) => (ns.exported && (spelling.get(ns.name) ?? 0) > 1) ||
+      shape.restTokens.includes(ns.name) || [...read].some((c) => chunkTokens[c]!.includes(ns.name))
+    const reads = (h: number) => h < 0 || read.has(h) || (namespaces.has(h) && spelled(namespaces.get(h)!))
+    return [`${shape.rest}${listedAt[i]}`, [...read].map((c) => chunkHash[c]).join(''), edges[i]!.flatMap(([d, e, h]) => (e === 'whole' && reads(h) ? [whole(d)] : [])).join('')]
   }
   return { text, whole }
 }
