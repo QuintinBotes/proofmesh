@@ -58,7 +58,7 @@ const warmIndex = (d: string, repo: string) => {
 }
 
 describe('#1253 a warm C# adapter says why a file it read again stays in its project\'s unit', () => {
-  it('FR12062 FR12064 names the name another file writes outside a body, and that file; a file left out, and a first index, log nothing', () => {
+  it('FR12062 FR12064 FR12125 names why a file stays in its project\'s unit; a file left out, and a first index, log nothing', () => {
     const repo = tmpDir('pm-1253-cs-')
     write(repo, 'src/Acme.Billing/Acme.Billing.csproj', '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>\n')
     write(repo, 'src/Acme.Billing/Invoice.cs', 'namespace Acme.Billing;\npublic class Invoice { public int Total() => 1; }\n')
@@ -69,8 +69,12 @@ describe('#1253 a warm C# adapter says why a file it read again stays in its pro
     // A type only a method body names is left out of the unit: nothing to say.
     write(repo, 'src/Acme.Billing/Widget.cs', 'namespace Acme.Billing;\npublic static class Widget { public static int Measure(string s) => s.Length; }\n')
     expect(warmIndex(d, repo)).toEqual([])
-    // A type a signature names stays in: the line names the name and the file that writes it.
+    // FR12125 a type a signature names is left out too, keyed in the files that can bind it (FR12121): nothing to say.
     write(repo, 'src/Acme.Billing/Coupon.cs', 'namespace Acme.Billing;\npublic class Coupon { public int Off() => 5; }\n')
-    expect(warmIndex(d, repo)).toEqual(['src/Acme.Billing/Coupon.cs stays in its project\'s unit: Coupon is written outside a body in src/Acme.Billing/Shop.cs'])
+    expect(warmIndex(d, repo)).toEqual([])
+    // FR12125 a type a global using names stays in: the line names the name and the using's file.
+    write(repo, 'src/Acme.Billing/Rates.cs', 'namespace Acme.Billing;\npublic static class Rates { public static int Vat => 21; }\n')
+    write(repo, 'src/Acme.Billing/Usings.cs', 'global using static Acme.Billing.Rates;\n')
+    expect(warmIndex(d, repo)).toEqual(['src/Acme.Billing/Rates.cs stays in its project\'s unit: Rates is named by a global using in src/Acme.Billing/Usings.cs', 'src/Acme.Billing/Usings.cs stays in its project\'s unit: it holds a global using, which other files read without writing a name'])
   }, 600_000)
 })

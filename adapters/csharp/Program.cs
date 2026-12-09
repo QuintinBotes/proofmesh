@@ -39,7 +39,7 @@ Heartbeat.Start(TimeSpan.FromSeconds(10), () =>
     catch (Exception) when (warm is not null) { }
 });
 
-const string AdapterVersion = "0.1.57";
+const string AdapterVersion = "0.1.58";
 CapturedWorkspace? workspace = null;
 string mode = "no_execution";
 var extensionPaths = new List<string>();
@@ -264,8 +264,16 @@ object[]? Units(bool fingerprints)
     string Hash<T>(T value) => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
     // A file no other file can read is left out of its project's unit and keyed by its own content and the project's unit, so adding it re-analyses only it (#800).
     // A file whose types other files name only in bodies is left out too, and each of those files is keyed by it (#1241). A file linked into several projects is never left out.
+    // The assemblies each tree's projects compile against: a file binds a declaration only in its own project or one it references (#1261).
+    var visible = new Dictionary<SyntaxTree, HashSet<string>>();
+    foreach (var p in projects!)
+    {
+        var sees = p.Compilation.References.OfType<CompilationReference>().Select(r => r.Compilation.AssemblyName ?? "").Append(p.Compilation.AssemblyName ?? "").ToHashSet(StringComparer.Ordinal);
+        foreach (var t in p.Trees) (visible.TryGetValue(t, out var v) ? v : visible[t] = new(StringComparer.Ordinal)).UnionWith(sees);
+    }
     var (unnamed, named, kept) = fingerprints
-        ? index.Unnamed(projectOf.Keys.ToList(), projects!.SelectMany(p => p.Trees.Distinct()).GroupBy(t => t).Where(g => g.Count() == 1 && index.PathOf(g.Key) is not null).Select(g => g.Key).ToHashSet(), readAgain)
+        ? index.Unnamed(projectOf.Keys.ToList(), projects!.SelectMany(p => p.Trees.Distinct()).GroupBy(t => t).Where(g => g.Count() == 1 && index.PathOf(g.Key) is not null).Select(g => g.Key).ToHashSet(), readAgain,
+            (reader, declaring) => !visible.TryGetValue(reader, out var v) || v.Contains(projectOf[declaring].Compilation.AssemblyName ?? ""))
         : ([], [], []);
     // Why a file a warm process read again (one added or edited) stays in its project's unit, which re-keys the project and those that reference it (#1253).
     foreach (var (tree, why) in kept.OrderBy(k => index.PathOf(k.Key), StringComparer.Ordinal))

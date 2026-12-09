@@ -228,9 +228,9 @@ describe('FR7863 a C# body edit patches the snapshot', () => {
     expect(grown.stdout).toContain('reused the facts of 9 of 10 files')
     expect(grown.patched).toBe(true)
     expect(withSnapshot(dataDir, (db) => rows(db, 'calls').filter((r) => r.to === 'Lib.Other.Name').map((r) => r.from))).toContain('Lib.Calc.Add')
-    // A signature re-analyses every file that names Calc, and the snapshot is built whole; Other.cs, which does not, keeps its facts (FR11962).
+    // A signature re-analyses every file that names Calc, and the snapshot is patched (FR12122); Other.cs, which does not, keeps its facts (FR11962).
     const signature = await reindexed(repo, dataDir, 'Lib/Calc.cs', repoFiles['Lib/Calc.cs'].replace('int a, int b', 'long a, int b'))
-    expect(signature.patched).toBe(false)
+    expect(signature.patched).toBe(true)
     expect(signature.stdout).toContain('reused the facts of 1 of 10 files')
   }, 120000)
 
@@ -275,14 +275,18 @@ describe('FR11450 to FR11453 a private method only its own type can read re-anal
     expect(await added('Lib/Calc.cs', 'private int Mul(int a) => -a;')).toEqual({ again: ['App/Use.cs'], changed: ['App/Use.cs'] })
   })
 
+  it('FR11452 a private method of a type with several parts, which its other parts read, re-analyses the project and the projects that reference it', async () => {
+    expect((await added('Lib/Box.cs', 'private int Probe() { return 1; }')).again).toEqual(all('Lib/Box.cs'))
+  })
+
+  // Use.cs names Calc in a signature, so Calc.cs is left out of its project's unit and only Use.cs, which can bind it, is analysed again (FR12121).
   it.each<[string, string, string]>([
-    ['a private method of a type with several parts, which its other parts read', 'Lib/Box.cs', 'private int Probe() { return 1; }'],
     ['a private protected method, which derived types read', 'Lib/Calc.cs', 'private protected int Probe() { return 1; }'],
     ['a private overload, which renumbers the methods of its name', 'Lib/Calc.cs', 'private int Add(long a, int b) => 0;'],
     ['a private constructor, which takes the place of the implicit one', 'Lib/Calc.cs', 'private Calc() { }'],
     ['a private method whose name a pattern or a framework convention binds', 'Lib/Calc.cs', 'private int Handle(Calc c) => 0;'],
-  ])('FR11452 %s re-analyses the project and the projects that reference it', async (_, file, member) => {
-    expect((await added(file, member)).again).toEqual(all(file))
+  ])('FR11452 FR12121 %s re-analyses the files that can bind the type', async (_, file, member) => {
+    expect((await added(file, member)).again).toEqual(['App/Use.cs'])
   })
 
   it('FR11450 an index after a private method reuses every other file, and after one in a partial type rebuilds, to the snapshot a clean index seals', async () => {
