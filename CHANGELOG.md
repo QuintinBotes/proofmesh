@@ -3,6 +3,7 @@
 All notable changes are listed here. The format follows Keep a Changelog; versions follow semantic versioning.
 
 ## Unreleased
+- A warm C# framework stage logs one line for a key that brings in more than three files read again, with the count and the first three, instead of a line per file (2,300 or more lines per patch on a large solution) (Closes #1292; FR12320 to FR12323; C# adapter 0.1.68).
 - A patch of an edit to a file that calls an overloaded function no longer drops the call's overload-use evidence, so its dump matches a cold index again under the same snapshot id (regression from #1277; Closes #1289; FR12280 to FR12282).
 - Renaming a C# interface member, or changing its signature, now re-analyses only the files that write the old or the new name: a file that names only a type exposing the interface as a property (`Workshop.Gadgets`) is no longer keyed by the interface's file, and a file that names the interface is keyed only by the members it writes, so the issue's repro patches at 400 and 600 such files instead of building whole; a file kept in its unit by the 500-file bound now says `via <Type>.<Member>` (#1290, FR12290 to FR12294; C# adapter 0.1.67).
 - A one-edit patch in any language now leaves the environment-variable and configuration rows as they were when the edit cannot change them, instead of clearing and writing them all again (about 23,000 rows on a large TypeScript monorepo); an edit that adds a call of a wrapper or a hosting resource still writes them again (Closes #1293; FR12300 to FR12303).

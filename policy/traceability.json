@@ -8218,6 +8218,18 @@
     ],
     "FR12294": [
       "packages/proofmesh/test/csharp-member-rename-1290.test.ts"
+    ],
+    "FR12320": [
+      "packages/proofmesh/test/csharp-framework-log-1292.test.ts"
+    ],
+    "FR12321": [
+      "packages/proofmesh/test/csharp-framework-log-1292.test.ts"
+    ],
+    "FR12322": [
+      "packages/proofmesh/test/csharp-framework-log-1292.test.ts"
+    ],
+    "FR12323": [
+      "packages/proofmesh/test/csharp-framework-log-1292.test.ts"
     ]
   },
   "manual": {
