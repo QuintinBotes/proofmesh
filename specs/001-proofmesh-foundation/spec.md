@@ -3401,3 +3401,5 @@ FR11504: MUST give FR11500 to FR11503 entries in `policy/traceability.json` and 
 - FR12214: MUST give each of FR12210 to FR12213 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
 - FR12220: MUST, in a warm C# adapter, when the framework stage runs whole because an edit reaches a Razor file through a shared key, end the reason with the chain from the edited file through the declaration name that a file read for it writes to that key (`via Widget.cs → Widget → req <type>`) (#1270).
 - FR12221: MUST report the C# adapter at version 0.1.62 or later, and give FR12220 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.
+- FR12240: MUST, in a warm C# adapter, read again under its key a Razor file that the edit did not change and that a key, or a name it writes, brings in, like any other file the framework stage also binds, instead of running the whole stage; only a Razor file the edit changed outside method bodies, or one added or removed, runs the whole stage (#1240, #1270).
+- FR12241: MUST report the C# adapter at version 0.1.64 or later, and give FR12240 an entry in `policy/traceability.json` and a line in `CHANGELOG.md`.

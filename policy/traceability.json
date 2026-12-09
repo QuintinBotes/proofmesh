@@ -7996,6 +7996,13 @@
     "FR12221": [
       "packages/proofmesh/test/csharp-warm-razor-chain-1270.test.ts"
     ],
+    "FR12240": [
+      "packages/proofmesh/test/csharp-warm-razor-key-1270.test.ts",
+      "packages/proofmesh/test/csharp-warm-razor-chain-1270.test.ts"
+    ],
+    "FR12241": [
+      "packages/proofmesh/test/csharp-warm-razor-key-1270.test.ts"
+    ],
     "FR12020": [
       "packages/proofmesh/test/csharp-warm-view-locations-1252.test.ts"
     ],
