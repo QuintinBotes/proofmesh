@@ -8230,6 +8230,21 @@
     ],
     "FR12323": [
       "packages/proofmesh/test/csharp-framework-log-1292.test.ts"
+    ],
+    "FR12310": [
+      "packages/proofmesh/test/patch-batched-reads-625.test.ts"
+    ],
+    "FR12311": [
+      "packages/proofmesh/test/patch-batched-reads-625.test.ts"
+    ],
+    "FR12312": [
+      "packages/proofmesh/test/patch-batched-reads-625.test.ts"
+    ],
+    "FR12313": [
+      "packages/proofmesh/test/patch-batched-reads-625.test.ts"
+    ],
+    "FR12314": [
+      "packages/proofmesh/test/patch-batched-reads-625.test.ts"
     ]
   },
   "manual": {

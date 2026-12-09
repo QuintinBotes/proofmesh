@@ -12,7 +12,7 @@ import type { AnalyzeResponse, InitializeResponse } from '../core/generated.js'
 import { Catalog, type SnapshotRow } from '../meshstore/catalog.js'
 import { acquireIndexLock, type HeldLock } from '../meshstore/index-lock.js'
 import { changedKeys, trackChanges } from '../meshstore/delta.js'
-import { analyseOnThread, startValidation, type Validation } from './validate.js'
+import { analyseOnThread, checkpointOnThread, startValidation, type Validation } from './validate.js'
 import { capturedFileHashes, cloneStagingStore, readThrough, READ_THROUGH_MAX_BYTES, createStagingStore, deferIndexes, faultPoint, FORMAT_VERSION, metaValue, openSnapshot, openStagingStore, restoreIndexes, sealAndPublish, sealedPath, stagingDir } from '../meshstore/snapshot.js'
 import { CAPS, computeSummary, patchHubs, patchSample, patchUnresolved, unresolvedCounts, type SnapshotSummary } from '../query/summary.js'
 import { fillAggregates } from '../query/overview.js'
@@ -583,6 +583,8 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
     let analysed = false
     let measuring: Measuring | undefined
     let validation: Validation | undefined
+    // A patch's log, copied into the file on threads beside the stages that follow its largest writes (checkpointOnThread).
+    const checkpoints: Array<ReturnType<typeof checkpointOnThread>> = []
     const reuse = { reused: 0, analysed: 0 }
     try {
       // Memoised: the writer asks for a file's id and size once per fact, millions of times on a large repository.
@@ -1101,6 +1103,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
           writer.cleanKinds(linked, touched)
           writer.relationships(touched, writeProgress)
         })()
+        checkpoints.push(checkpointOnThread(stagingFile))
       } else {
         if (hasBySite) relationships = writer.relationshipDigests(linked)
         statusAndMetrics()
@@ -1199,6 +1202,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       // Past here a patch writes no symbol, edge or assertion: the passes below share what it changed of them.
       if (patch) settleRows(db, ['symbol', 'edge', 'assertion'])
       if (patch) db.transaction(() => { withBase((base) => dropUncited(db, evidenceFiles, [...SEAMS, ...MENTIONS, ...rewritten, ...(reown ? ['codeowners'] : [])], base)); reownAfter?.(true) })()
+      if (patch) checkpoints.push(checkpointOnThread(stagingFile))
       // A removed file's rows are gone once nothing cites them; one still cited would name a file the snapshot does not hold.
       if (patch?.removed.length && db.prepare('select 1 from evidence where file_id in (select value from json_each(@f)) union all select 1 from symbol where file_id in (select value from json_each(@f)) limit 1').get({ f: JSON.stringify(patch.removed.map(fileId)) })) throw new NotPatchable('a row still cites a removed file')
       // Build modules a syntax-tier edge ties into a cycle, in an ecosystem whose builds forbid one (FR178).
@@ -1292,7 +1296,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       // The whole-file checks of validate run on their own threads beside the stages since; the seal needs the file to itself.
       progress({ phase: 'seal', stage: 'validation', done: 0, total: 0 })
       await validation!.finish()
-      await Promise.all([durable, factsDurable])
+      await Promise.all([durable, factsDurable, ...checkpoints.map((c) => c.done)])
       progress({ phase: 'seal', stage: 'publish', done: 0, total: 0 })
       const keys = patch && changedKeys(db)
       // The rows a patch wrote or removed, by table: a measure of its work that time on a busy machine is not (#1253).
@@ -1312,6 +1316,7 @@ async function indexOnce(dataDir: string, repoIdOrPath: string, onProgress?: (p:
       }
       measuring?.stop()
       validation?.stop()
+      for (const c of checkpoints) c.stop()
       if (db.open) db.close()
       if (e instanceof NotPatchable) { if (analysed) e.reuse = reuse }
       else catalog.markFailed(snapshotId, storedMessage(e))
@@ -1345,6 +1350,8 @@ function countDispositions(dispositions: string[]): IndexResult['counts'] {
 /** An assertion a patch asked for and the rows that go with it, each as its statement takes it (#1253). */
 type Pending = { row: unknown[]; edge: unknown[][]; candidate: unknown[][]; assertionEvidence: unknown[][] }
 const ASSERTION_COLUMNS = ['type', 'origin', 'resolution', 'source_kind', 'source_id', 'target_kind', 'target_id', 'reason', 'detail', 'adapter', 'adapter_version', 'analysis_mode']
+/** An assertion's row as the patched copy holds it, with its candidates and the evidence it cites. */
+type Copied = Record<string, unknown> & { candidates: string; evidence: string }
 
 /** Turns adapter facts into snapshot rows: IDs, evidence slices, assertions, and traversal edges. */
 class FactWriter {
@@ -1407,10 +1414,11 @@ class FactWriter {
       candidate: db.prepare('insert or ignore into assertion_candidate (assertion_id, symbol_id, rank, reason) values (?, ?, ?, ?)'),
       moduleOf: db.prepare("select s.id from symbol s where s.file_id = ? and s.kind = 'module' order by s.id limit 1"),
       oldAssertion: db.prepare('select type, source_id, target_id from assertion where id = ?'),
-      copiedAssertion: db.prepare(`select ${ASSERTION_COLUMNS.join(', ')},
-        (select json_group_array(json_array(symbol_id, rank, reason)) from (select symbol_id, rank, reason from assertion_candidate where assertion_id = @id order by symbol_id)) as candidates,
-        (select json_group_array(json_array(id, source_kind)) from (select e.id, e.source_kind from assertion_evidence ae join evidence e on e.id = ae.evidence_id where ae.assertion_id = @id order by e.id)) as evidence
-        from assertion where id = @id`),
+      // Every pending assertion's row in one statement, not one a row (#625).
+      copiedAssertion: db.prepare(`select a.id, ${ASSERTION_COLUMNS.map((c) => `a.${c}`).join(', ')},
+        (select json_group_array(json_array(symbol_id, rank, reason)) from (select symbol_id, rank, reason from assertion_candidate where assertion_id = a.id order by symbol_id)) as candidates,
+        (select json_group_array(json_array(id, source_kind)) from (select e.id, e.source_kind from assertion_evidence ae join evidence e on e.id = ae.evidence_id where ae.assertion_id = a.id order by e.id)) as evidence
+        from json_each(?) j cross join assertion a on a.id = j.value`),
       dropEdge: db.prepare('delete from edge where src = ? and type = ? and dst = ? and assertion_id = ?'),
       dropAssertionEvidence: db.prepare('delete from assertion_evidence where assertion_id = ?'),
       dropCitation: db.prepare('delete from assertion_evidence where assertion_id = ? and evidence_id = ?'),
@@ -1481,8 +1489,9 @@ class FactWriter {
     this.pending = undefined
     this.deferred = new Map()
     const writing: Array<[string, Pending, string[] | undefined]> = []
+    const copies = new Map((this.stmt.copiedAssertion!.all(JSON.stringify([...pending.keys()])) as Array<Copied & { id: string }>).map((r) => [r.id, r]))
     for (const [id, a] of pending) {
-      const was = this.copied(id, a)
+      const was = this.copied(copies.get(id), a)
       const now = [...new Set(a.assertionEvidence.map((r) => r[1] as string))].sort()
       if (was && was.length === now.length && was.every(([ev, kind], i) => ev === now[i] && (!deferred.has(ev) || deferred.get(ev)![7] === kind))) { this.unchanged.add(id); this.written.add(id) }
       else writing.push([id, a, was?.map(([ev]) => ev)])
@@ -1513,8 +1522,7 @@ class FactWriter {
   }
 
   /** The evidence the copy's row of this assertion cites with each one's kind, by id, when its row and candidates are the ones the patch asks for. */
-  private copied(id: string, a: Pending): Array<[string, string]> | undefined {
-    const old = this.stmt.copiedAssertion!.get({ id }) as Record<string, unknown> & { candidates: string; evidence: string } | undefined
+  private copied(old: Copied | undefined, a: Pending): Array<[string, string]> | undefined {
     if (!old || ASSERTION_COLUMNS.some((c, i) => old[c] !== a.row[i])) return undefined
     // Candidates and citations are inserted or ignored: the first of each key is the one written.
     const candidates = new Map<unknown, unknown[]>()

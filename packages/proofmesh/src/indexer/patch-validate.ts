@@ -37,6 +37,8 @@ export function patchedViolation(db: Database.Database, store: EvidenceStore, hi
     return [...groups.values()]
   })
   let goneHashes: string | undefined
+  // A parent's removed keys are the same for each child that names it: they are read, and kept in a table, once per parent (#625).
+  const goneOf = new Map<string, string[]>()
   for (const fk of fks) {
     const own = pk(fk.table), parentKey = pk(fk.parent)
     // A reference to anything but the parent's primary key, or to a table whose keys are not logged, is checked whole.
@@ -47,16 +49,23 @@ export function patchedViolation(db: Database.Database, store: EvidenceStore, hi
     const match = fk.from.map((c, i) => `p.${q(parentKey[i]!)} = c.${q(c)}`).join(' and ')
     if (db.prepare(`select 1 from changed_key k join ${q(fk.table)} c on ${at('c', own)} where k.tbl = ? and ${fk.from.map((c) => `c.${q(c)} is not null`).join(' and ')} and not exists (select 1 from ${q(fk.parent)} p where ${match}) and not exists (select 1 from patch_same s where s.tbl = k.tbl and s.k = k.k) limit 1`).get(fk.table)) return `foreign_key_check: ${fk.table} row without ${fk.parent}`
     // The removed keys go in a keyed temporary table, so one pass over a child with no index on its reference finds a row naming any of them.
-    const gone = db.prepare(`select k.k from changed_key k where k.tbl = ? and not exists (select 1 from ${q(fk.parent)} p where ${at('p', parentKey)})`).pluck().all(fk.parent) as string[]
+    const gone = goneOf.get(fk.parent) ?? db.prepare(`select k.k from changed_key k where k.tbl = ? and not exists (select 1 from ${q(fk.parent)} p where ${at('p', parentKey)})`).pluck().all(fk.parent) as string[]
+    const table = `temp.${q(`patch_gone_${fk.parent}`)}`
+    if (!goneOf.has(fk.parent) && gone.length) {
+      const cols = parentKey.map((_, i) => `k${i}`).join(', ')
+      db.exec(`drop table if exists ${table}; create table ${table} (${cols}, primary key (${cols})) without rowid`)
+      db.prepare(`insert or ignore into ${table} select ${parentKey.map((_, i) => `json_extract(value, '$[${i}]')`).join(', ')} from json_each(?)`).run(`[${gone.join(',')}]`)
+      // With its size known, the planner looks each removed key up in a child's index on its reference rather than reading every child row.
+      db.exec(`analyze ${table}`)
+    }
+    goneOf.set(fk.parent, gone)
     if (!gone.length) continue
-    db.exec(`drop table if exists temp.patch_gone; create temp table patch_gone (${fk.from.map((_, i) => `k${i}`).join(', ')}, primary key (${fk.from.map((_, i) => `k${i}`).join(', ')})) without rowid`)
-    db.prepare(`insert or ignore into patch_gone select ${fk.from.map((_, i) => `json_extract(value, '$[${i}]')`).join(', ')} from json_each(?)`).run(`[${gone.join(',')}]`)
     // A row with a file cites evidence over its own file's bytes, and a row the patch kept cites what it cited in the copy, so with the bytes the
     // removed evidence rows were over (`wasHashes`), only the rows of the files that have those bytes now can name one (FR11702).
     const files = fk.parent === 'evidence' && wasHashes && (db.prepare(`pragma table_info(${q(fk.table)})`).all() as Array<{ name: string }>).some((c) => c.name === 'file_id')
       ? (goneHashes ??= JSON.stringify(wasHashes(gone.map((k) => (JSON.parse(k) as string[])[0]!)))) : undefined
     const from = files ? `(select id from file where content_hash in (select value from json_each(@files))) f cross join ${q(fk.table)} c on c.file_id = f.id` : `${q(fk.table)} c`
-    if (db.prepare(`select 1 from ${from} join patch_gone g on ${fk.from.map((c, i) => `g.k${i} = c.${q(c)}`).join(' and ')} limit 1`).get(files ? { files } : {})) return `foreign_key_check: ${fk.table} names a removed ${fk.parent}`
+    if (db.prepare(`select 1 from ${from} join ${table} g on ${fk.from.map((c, i) => `g.k${i} = c.${q(c)}`).join(' and ')} limit 1`).get(files ? { files } : {})) return `foreign_key_check: ${fk.table} names a removed ${fk.parent}`
   }
   for (const ev of db.prepare(`select e.object_hash, max(e.end_byte) end_byte from changed_key k join evidence e on ${at('e', pk('evidence'))} where k.tbl = 'evidence' group by e.object_hash`).iterate() as Iterable<{ object_hash: string; end_byte: number }>) {
     const size = store.size(ev.object_hash)
